@@ -562,7 +562,8 @@ def p7004(c: Cast) -> None:
     me = c.me
 
     def slip(ev: Dropped) -> None:
-        if sworn(c.world, me, ev.actor) and c.may("shift away", who=me):
+        if c.may("shift away", who=me):
             c.shift(max(1, c.dex_mod), who=me)
 
-    c.watch(Dropped, slip, until=When.ENCOUNTER, on=me, label=f"{c.ref} on the kill")
+    c.watch(Dropped, slip, until=When.ENCOUNTER, on=me, label=f"{c.ref} on the kill",
+            waits=lambda ev: sworn(c.world, me, ev.actor))

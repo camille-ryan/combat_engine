@@ -140,6 +140,8 @@ from combat_engine.engine import (
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.events import Bloodied, Event, ForcedMove
 from combat_engine.engine.grid import spread
+from combat_engine.engine.movement import stand as get_up
+from combat_engine.engine.triggers import would_hit_me
 from combat_engine.engine.zones import Zone
 
 ITEM = "item"
@@ -1104,7 +1106,7 @@ def i2417x1(c: Cast) -> None:
 
 
 @power("i2417p1", level=2, cls=ITEM, usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(5), target=ONE_CREATURE, keywords=[Keyword.FEAR])
+       reach=Ranged(5), no_provoke=True, target=ONE_CREATURE, keywords=[Keyword.FEAR])
 def i2417p1(c: Cast) -> None:
     c.penalty("attack", 2, until=When.EONT)
 
@@ -2662,7 +2664,7 @@ def i2491x1(c: Cast) -> None:
 def i2887x1(c: Cast) -> None:
     """Initiative is a place in the order rather than a modifier, so the
     bonus is applied rather than stored."""
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="item")
 
 
 @power("i2887p1", level=4, cls=ITEM, usage=DAILY, action=ActionType.NONE,
@@ -2777,7 +2779,7 @@ def i535x1(c: Cast) -> None:
 
 
 @power("i535p1", level=4, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(10), target=ONE_CREATURE)
+       reach=Ranged(10), no_provoke=True, target=ONE_CREATURE)
 def i535p1(c: Cast) -> None:
     """The printed benefit is *which* enemy may be cursed, so the row is
     simply the curse aimed where the player wants it."""
@@ -2806,7 +2808,7 @@ def i610x1(c: Cast) -> None:
     The old note here said the draw "costs no action the engine charges",
     which was simply wrong about `_wielding`.
     """
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="power")
     c.draws_free()
 @power("i632p1", level=4, cls=ITEM, usage=DAILY, action=REACTION,
        reach=PERSONAL, target=NO_TARGET,
@@ -2961,7 +2963,8 @@ def i2013p1(c: Cast) -> None:
 
 @power("i2049p1", level=5, cls=ITEM, usage=ENCOUNTER, action=INTERRUPT,
        reach=PERSONAL, target=SELF, trigger="an enemy hits you",
-       on=Trigger(AttackDeclared, _hit_my_ac, "an enemy attacks your AC"))
+       on=Trigger(AttackRolled, both(_hit_my_ac, would_hit_me),
+                  "an enemy hits your AC"))
 def i2049p1(c: Cast) -> None:
     """An interrupt has to arrive before the roll, so this answers the
     declaration; `once=True` spends it on that one attack."""
@@ -3143,7 +3146,7 @@ def i3119p1(c: Cast) -> None:
 
 
 @power("i3122p1", level=5, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(5), target=ONE_CREATURE)
+       reach=Ranged(5), no_provoke=True, target=ONE_CREATURE)
 def i3122p1(c: Cast) -> None:
     """"Until that enemy drops below 1 hit point" is free: `c.enemies`
     leaves out the dead, so the gate stops holding when it falls."""
@@ -3309,7 +3312,7 @@ def i545p1(c: Cast) -> None:
 
 
 @power("i545p2", level=5, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(5), target=ONE_ALLY, keywords=[Keyword.HEALING])
+       reach=Ranged(5), no_provoke=True, target=ONE_ALLY, keywords=[Keyword.HEALING])
 def i545p2(c: Cast) -> None:
     """You spend the surge; the ally heals "as though" one had been
     spent, so none leaves their pool.
@@ -4043,7 +4046,7 @@ def i1708p1(c: Cast) -> None:
 
 
 @power("i1751p1", level=9, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(10),
+       reach=Ranged(10), no_provoke=True,
        target=Target("enemy", 1, surface=("earth", "sand"),
                      label="One creature standing on soil or sand"))
 def i1751p1(c: Cast) -> None:
@@ -4051,7 +4054,7 @@ def i1751p1(c: Cast) -> None:
 
 
 @power("i1785p1", level=9, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(3), target=ONE_CREATURE)
+       reach=Ranged(3), no_provoke=True, target=ONE_CREATURE)
 def i1785p1(c: Cast) -> None:
     c.pull(3)
     if c.adjacent():
@@ -4234,7 +4237,8 @@ def i3131p1(c: Cast) -> None:
     if not c.is_(Condition.DYING, on=c.me):
         return
     c.surge(on=c.me)
-    c.cure(Condition.PRONE, on=c.me)
+    if c.is_(Condition.PRONE, on=c.me):
+        get_up(c.world, c.me)
     c.resist(5 + c.enhancement, DamageType.NECROTIC)
     c.vulnerable(5 + c.enhancement, DamageType.RADIANT,
                  until=When.ENCOUNTER, on=c.me)

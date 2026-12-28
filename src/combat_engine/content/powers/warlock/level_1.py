@@ -228,7 +228,7 @@ def p1457(c: Cast) -> None:
             return
         fired = True
         # The extra damage is printed untyped, unlike the hit line.
-        c.flat(c.world.rng.roll("1d6").total + c.cha_mod, on=victim, from_attack=False)
+        c.flat(c.world.rng.roll("1d6").total + c.attack_mod, on=victim, from_attack=False)
 
     c.watch(Moved, closing, until=When.EOTNT)
 

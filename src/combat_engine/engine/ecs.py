@@ -264,7 +264,7 @@ class World:
         #: while that world is live, and a live object's address is not
         #: reused.
         self.latches: set[Any] = set()
-        #: Four guards, each here and not in its module: creature numbers start
+        #: Five guards, each here and not in its module: creature numbers start
         #: over in every world, and a fight can stop half way to ask a player.
         #: Kept for the whole program, one waiting fight held them against every
         #: other fight. #2470.
@@ -273,6 +273,8 @@ class World:
         #: reach itself: two creatures whose basic attack is "on a miss, an ally
         #: attacks" handed it back and forth 131 times before the stack died.
         self.in_flight: set[tuple[int, str]] = set()
+        #: Which of those are already one blow deep in themselves: `dsl.one_deeper`.
+        self.deeper: set[tuple[int, str]] = set()
         #: The uses running now, innermost last. Read by `dsl.running_below`: "the
         #: ally also becomes a target of the power" reaches the use around it.
         self.running: list[Any] = []
@@ -295,6 +297,9 @@ class World:
         self.decider: Callable[[int, str, list[Any], str], Any] | None = None
         #: What the "trigger" question being asked right now is about.
         self.asking: Asking | None = None
+        #: Whom the "may" question being asked right now is about: "slide it 1
+        #: square?" None when it is about the asker, or nobody. #2264.
+        self.about: int | None = None
 
     # -- choices -------------------------------------------------------------
 

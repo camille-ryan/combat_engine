@@ -500,7 +500,7 @@ def f1031(c: Cast) -> None:
     (#1183) -- and it clamps and announces, which a field write does not.
     Latched per character, and the surge itself is handed over because a
     character arriving at the old ceiling is otherwise one short."""
-    c.initiative(3, on=c.me)
+    c.initiative(3, on=c.me, kind="feat")
     # The sentence is about the character sheet and a trait re-arms every
     # fight, so the ceiling has to move exactly once.
     if not c.once_per_board(c.me):
@@ -514,7 +514,7 @@ def f1031(c: Cast) -> None:
 def f1074(c: Cast) -> None:
     """Rolling an Intimidate check twice is narrative; the initiative
     bonus is why this is not an `out_of_combat` row."""
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="feat")
 
 
 # -- riders on a racial power that arrives as a ref -------------------------

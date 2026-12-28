@@ -32,6 +32,7 @@ from combat_engine.engine import (
     DAILY,
     EACH_ENEMY,
     MINOR,
+    MOVE,
     ONE_CREATURE,
     REF,
     STANDARD,
@@ -51,8 +52,8 @@ from combat_engine.engine import (
     get,
     power,
 )
-from combat_engine.engine.events import DamageApplied
-from combat_engine.engine.query import adjacent, distance_between
+from combat_engine.engine.events import DamageApplied, EnterSquare, Miss
+from combat_engine.engine.query import adjacent, distance_between, squares
 
 from .rage import enter, held_by, lends
 
@@ -166,14 +167,15 @@ def p10056(c: Cast) -> None:
     def step(ev: Hit) -> None:
         if ev.attacker == me or ev.attacker not in c.allies():
             return
-        if ev.target not in c.enemies() or not adjacent(c.world, me, ev.target):
+        if ev.target not in c.enemies():
             return
         if c.may("shift with the blow", who=me):
             c.shift(2)
 
     held_by(
         c, stance,
-        c.watch(Hit, step, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage"),
+        c.watch(Hit, step, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage",
+                waits=lambda ev: adjacent(c.world, me, ev.target)),
     )
 
 
@@ -226,9 +228,6 @@ def p10057(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p10058(c: Cast) -> None:
-    """"This damage cannot be resisted or negated" has no expression -- every
-    door into hit points runs through resistance -- so the 3 is dealt the
-    ordinary way and the exemption is in the report."""
     if c.strike():
         c.damage(c.w(3), c.str_mod)
     else:
@@ -240,7 +239,7 @@ def p10058(c: Cast) -> None:
 
     def bleed(ev: TurnStart) -> None:
         if ev.actor == me and not ev.ghost:
-            c.flat(3, on=me)
+            c.flat(3, on=me, unpreventable=True, from_attack=False)  # "cannot be resisted"
 
     held_by(
         c, stance,
@@ -300,9 +299,6 @@ def p4824(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p4825(c: Cast) -> None:
-    """"You can shift 2 squares as a move action" adds an option to the turn
-    for as long as the rage runs, and nothing in `Cast` grants an action;
-    see the report. The speed half is the whole of what is written."""
     if c.strike():
         c.damage(c.w(3), c.str_mod)
     else:
@@ -313,6 +309,7 @@ def p4825(c: Cast) -> None:
     held_by(
         c, stance,
         c.bonus("speed", 2, on=c.me, until=When.ENCOUNTER, kind="untyped"),
+        c.grant_action("shift", MOVE, squares_=2, on=c.me, until=When.ENCOUNTER),
     )
 
 
@@ -470,7 +467,8 @@ def p4936(c: Cast) -> None:
     held_by(
         c, stance,
         c.watch(
-            DamageApplied, again, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage"
+            DamageApplied, again, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage",
+            waits=True,
         ),
     )
 
@@ -487,18 +485,47 @@ def p4936(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p5234(c: Cast) -> None:
-    """The rage's whole rider is a licence to walk through one or two enemies
-    each turn, and the extra damage it pays out only exists once that licence
-    has been used. `c.phasing` is the nearest thing and it is wider -- it
-    walks through walls and through any number of creatures -- so neither
-    half is written; see the report.
+    """"One or two enemies' spaces during each of your turns": the third is refused.
+    The extra damage is for the next attack on that enemy, whether it lands or not.
     """
     if c.strike():
         c.damage(c.w(3), c.str_mod)
     else:
         c.half_damage(c.w(3), c.str_mod)
-    if c.first:
-        enter(c)
+    if not c.first:
+        return
+    me = c.me
+    crossed: list[int] = []
+    owed: set[int] = set()
+
+    def fresh(ev: TurnStart) -> None:
+        if ev.actor == me:
+            crossed.clear()
+            owed.clear()
+
+    def over(ev: EnterSquare) -> None:
+        if ev.actor != me or c.world.turn != me:
+            return
+        for foe in c.enemies():
+            if ev.square in squares(c.world, foe):
+                owed.add(foe)
+                if foe not in crossed:
+                    crossed.append(foe)
+
+    def paid(ev: Hit | Miss) -> None:
+        if ev.attacker != me or ev.target not in owed or c.world.turn != me:
+            return
+        owed.discard(ev.target)
+        if isinstance(ev, Hit):
+            c.damage(c.w(1), on=ev.target)
+
+    held_by(
+        c, enter(c),
+        c.may_enter(side="enemy", on=me, until=When.ENCOUNTER, when=lambda ctx: (
+            c.world.turn == me and (ctx["occupant"] in crossed or len(crossed) < 2))),
+        *(c.watch(event, fn, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage")
+          for event, fn in ((TurnStart, fresh), (EnterSquare, over), (Hit, paid), (Miss, paid))),
+    )
 
 
 @power(

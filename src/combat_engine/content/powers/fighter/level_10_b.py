@@ -472,7 +472,7 @@ def p12703(c: Cast) -> None:
     victim = c.target
     if victim is None or defence(c.world, victim, WILL) > 12 + c.level:
         return
-    if c.may("shove it back", who=c.me):
+    if c.may("shove it back", on=c.target, who=c.me):
         c.push(1)
 
 

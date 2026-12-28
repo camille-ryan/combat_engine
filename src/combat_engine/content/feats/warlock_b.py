@@ -77,6 +77,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Health, Position
 from combat_engine.engine.events import Bloodied
 from combat_engine.engine.grid import spread
+from combat_engine.engine.triggers import both, struck_bloodied
 
 #: The class feature that lays the curse, and the name its extra damage
 #: reads its bonus under. `extra_damage` pays
@@ -129,9 +130,12 @@ def _shadow_concealed(c: Cast) -> bool:
     also arms two watches, and those are effects with the ref as their
     whole label and last the encounter.
     """
+    return _shadowed(c.world, c.me)
+
+
+def _shadowed(world: Any, me: int) -> bool:
     return any(
-        eff.label.startswith(f"{SHADOW} concealment")
-        for eff in c.world.effects.of(c.me)
+        eff.label.startswith(f"{SHADOW} concealment") for eff in world.effects.of(me)
     )
 
 
@@ -562,37 +566,30 @@ def f1153(c: Cast) -> None:
 @power("f2080", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit a bloodied enemy under your curse",
-       on=Trigger(Hit, _hit_by_me, "you hit with an attack"))
+       on=Trigger(Hit, both(_hit_by_me, struck_bloodied, cursed_by_me),
+                  "you hit a bloodied enemy under your curse"))
 def f2080(c: Cast) -> None:
-    """Both halves of the condition are board questions, so they are
-    asked after the blow rather than in the predicate -- a predicate is
-    handed no `Cast` and neither `c.cursed` nor `c.bloodied` is a field
-    on the event."""
-    foe = c.trigger.target
-    if _cursed(c, foe) and c.bloodied(foe):
-        _next_save(c, foe, -2)
+    _next_save(c, c.trigger.target, -2)
 
 
 @power("f2761", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you score a critical hit against the target of your curse",
-       on=Trigger(Hit, _crit_by_me, "you score a critical hit"))
+       on=Trigger(Hit, both(_crit_by_me, cursed_by_me), "you crit a foe you cursed"))
 def f2761(c: Cast) -> None:
     """`Hit.critical` is a declared field, so the crit is in the
     predicate and only the curse is left for the body."""
-    foe = c.trigger.target
-    if _cursed(c, foe):
-        c.teleport(3, who=foe)
+    c.teleport(3, who=c.trigger.target)
 
 
 @power("f2763", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you score a critical hit against the target of your curse",
-       on=Trigger(Hit, _crit_by_me, "you score a critical hit"))
+       on=Trigger(Hit, both(_crit_by_me, cursed_by_me), "you crit a foe you cursed"))
 def f2763(c: Cast) -> None:
-    """f2761's sibling: the warlock goes rather than the target."""
-    if _cursed(c, c.trigger.target):
-        c.teleport(4, who=c.me)
+    """f2761's sibling: the warlock goes rather than the target. A foe that dies of the
+    crit loses the curse at once, so the curse is asked in the trigger."""
+    c.teleport(4, who=c.me)
 
 
 @power("f2079", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -701,7 +698,9 @@ def f2082(c: Cast) -> None:
 @power("f2291", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="an enemy hits you with a melee attack",
-       on=Trigger(Hit, _melee_hit_on_me, "an enemy hits you in melee"))
+       on=Trigger(Hit, lambda w, me, ev: (
+           _melee_hit_on_me(w, me, ev) and _shadowed(w, me)
+       ), "an enemy hits you in melee"))
 def f2291(c: Cast) -> None:
     """The reprisal for being caught in the dark.
 
@@ -710,8 +709,7 @@ def f2291(c: Cast) -> None:
     it is still standing when this runs, because the feature grants it
     until the end of the warlock's next turn.
     """
-    if _shadow_concealed(c):
-        c.grants_advantage(on=c.trigger.attacker, until=When.EONT)
+    c.grants_advantage(on=c.trigger.attacker, until=When.EONT)
 
 
 # -- the pact boon: four rows and one hole ----------------------------------
@@ -875,7 +873,7 @@ def f2035(c: Cast) -> None:
 
         c.instead_of_now(BOON, pay)
 
-    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
 
 
 @power("f1358", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -952,7 +950,7 @@ def f2759(c: Cast) -> None:
 
     def bloodied(ev: Any) -> None:
         foe = getattr(ev, "actor", None)
-        if foe is None or not c.cursed(foe):
+        if foe is None:
             return
         if not c.may("take the hexblade boon early, losing the curse"):
             return
@@ -969,7 +967,8 @@ def f2759(c: Cast) -> None:
             if hold.source == me and (hold.label or "").endswith("curse"):
                 c.world.effects.end(hold, f"{c.ref} traded it for the boon")
 
-    c.watch(Bloodied, bloodied, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Bloodied, bloodied, until=When.ENCOUNTER, on=me, label=c.ref,
+            waits=lambda ev: c.cursed(ev.actor))
 
 @power("f2193", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
@@ -1092,15 +1091,14 @@ def f2197(c: Cast) -> None:
     """Resist 5 fire while you have temporary hit points.
 
     Gated, so it goes in as a modifier rather than onto `Defences` --
-    `c.resist` routes a `when=` through `c.bonus` and `resolve.damage`
-    reads it after the flat pool, which adds. That is also the second
-    printed sentence: "if you already have fire resistance, add 5 to
-    your resistance" is the same arithmetic this already does.
+    `c.resist` routes a `when=` through `c.bonus`. `more=True` is the second
+    printed sentence, "if you already have fire resistance, add 5 to your
+    resistance"; with none to add to, it is resist 5.
     """
     me = c.me
     c.resist(
         5, DamageType.FIRE, on=me, until=When.ENCOUNTER,
-        when=lambda ctx: _has_temp_hp(c, me),
+        when=lambda ctx: _has_temp_hp(c, me), more=True,
     )
 
 

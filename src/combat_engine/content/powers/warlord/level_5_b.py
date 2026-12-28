@@ -315,7 +315,7 @@ def p10927(c: Cast) -> None:
         else:
             c.shift(step, who=friend)
 
-    c.watch(Hit, opening, until=When.ENCOUNTER, on=me, label=f"{c.ref} opening")
+    c.watch(Hit, opening, until=When.ENCOUNTER, on=me, label=f"{c.ref} opening", waits=True)
 
 
 @power(

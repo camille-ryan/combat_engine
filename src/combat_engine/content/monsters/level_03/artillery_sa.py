@@ -1788,6 +1788,7 @@ def m6270a2(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("3d4", 8, kind=LIMITED),
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def m6270a3(c: Cast) -> None:
     """The printed Effect runs before the attack, in that order: the shift,

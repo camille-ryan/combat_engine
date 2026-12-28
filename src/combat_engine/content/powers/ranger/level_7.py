@@ -138,12 +138,8 @@ def p1418(c: Cast) -> None:
     attack_alt=Attack(DEX, vs=AC),
 )
 def p1419(c: Cast) -> None:
-    """"Ignore any penalties from cover or concealment (but not superior
-    cover or total concealment)" -- the engine's cover penalty is the whole
-    of what `ignore_cover` drops, and superior cover is not modelled apart
-    from it, so the parenthesis has nothing left to exclude.
-    """
-    if c.strike(plus=c.wis_mod, ignore_cover=True):
+    c.ignore_cover(on=c.me, partial=True, until=When.EOT, once=True)
+    if c.strike(plus=c.wis_mod):
         c.damage(c.w(2), c.attack_mod)
 
 
@@ -336,6 +332,7 @@ def p10628(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p10629(c: Cast) -> None:
     """The walk is aimed at the swing that follows it. `c.move` hands the

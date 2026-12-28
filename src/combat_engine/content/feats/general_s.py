@@ -770,7 +770,7 @@ def f3698(c: Cast) -> None:
         if flurry:
             c.use_power(flurry, on=ev.target)
 
-    c.watch(Hit, struck, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, struck, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power("f3699", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -945,7 +945,7 @@ def f3703(c: Cast) -> None:
         ):
             c.slide(1, on=ev.target)
 
-    c.watch(Hit, struck, until=When.ENCOUNTER)
+    c.watch(Hit, struck, until=When.ENCOUNTER, waits=True)
 
 
 @power("f3704", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -982,7 +982,7 @@ def f3708(c: Cast) -> None:
     is read by nothing -- `c.initiative` is the only door to the order --
     and the divination clauses beside it are ritual mastery, which is
     not a dropped clause but a thing outside a fight entirely."""
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="feat")
 
 
 @power("f3709", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -2879,7 +2879,7 @@ def f3787(c: Cast) -> None:
         if ev.attacker == me and ev.critical and _keyword(ev.power, Keyword.ARCANE):
             c.prone(on=ev.target)
 
-    c.watch(Hit, crit, until=When.ENCOUNTER)
+    c.watch(Hit, crit, until=When.ENCOUNTER, waits=True)
 
     doubled = 2 * (1 + (c.level >= 11) + (c.level >= 21))
     c.bonus(

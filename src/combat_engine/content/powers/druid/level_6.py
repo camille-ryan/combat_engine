@@ -45,6 +45,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.query import distance_between, team
+from combat_engine.engine.skills import SKILLS
 
 from .forms import ends_with, in_beast_form
 
@@ -143,10 +144,12 @@ def p13520(c: Cast) -> None:
     keywords=PRIMAL,
 )
 def p13521(c: Cast) -> None:
-    """Low-light vision has nothing to read it: there is no light level and
-    concealment is not modelled."""
+    c.low_light(on=c.target, until=When.ENCOUNTER)
     c.bonus(WILL, 1, until=When.ENCOUNTER, kind="power")
-    c.note(f"{c.ref}: low-light vision, and +2 to Wisdom-based checks")
+    for skill, ability in SKILLS.items():
+        if ability is Ability.WIS:
+            c.bonus(f"skill:{skill}", 2, on=c.target, until=When.ENCOUNTER, kind="power")
+    c.bonus("ability:wis", 2, on=c.target, until=When.ENCOUNTER, kind="power")
 
 
 @power(

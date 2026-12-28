@@ -409,7 +409,7 @@ def p13591(c: Cast) -> None:
 
     def rolled(ev: InitiativeRolled) -> None:
         if getattr(ev, "actor", 0) == c.me:
-            c.initiative(4, on=c.me)
+            c.initiative(4, on=c.me, kind="power")
 
     c.watch(InitiativeRolled, rolled, until=When.STANCE, on=c.me,
             label=c.ref)

@@ -52,7 +52,6 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.level_05.skirmishers import _reach_kind
-from combat_engine.content.monsters.level_06.controllers import _living
 from combat_engine.content.monsters.level_07.brutes import _crit_line
 from combat_engine.content.monsters.level_07.controllers import _vanish
 from combat_engine.content.monsters.level_07.lurkers import _clocked_veil
@@ -96,6 +95,8 @@ from combat_engine.engine import (
     Melee,
     Miss,
     Ranged,
+    Relation,
+    Target,
     TurnStart,
     UpTo,
     Usage,
@@ -405,30 +406,16 @@ def m1580a2(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=Melee(3),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one bloodied living creature", bloodied=True, living=True),
     keywords=[Keyword.HEALING, Keyword.PSYCHIC],
     attack=Attack(vs=FORT, printed=13),
     damage=Damage("2d8", 9, dtype=DamageType.PSYCHIC, kind=LIMITED),
 )
 def m1580a3(c: Cast) -> None:
-    """"One bloodied living creature" is a target line no `Target` can say --
-    one carries a side and a count -- so the aim is narrowed here. Living is
-    asked of the type line, which is the only place the engine records
-    anything about being alive.
-
-    The fourteen is an Effect line in all but name: it is printed on the hit,
+    """The fourteen is an Effect line in all but name: it is printed on the hit,
     so it goes with the blow.
     """
     victim = c.target
-    if victim is None or not c.bloodied(victim) or not _living(c, victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in sorted(c.enemies())
-                if c.distance(foe) <= 3 and c.bloodied(foe) and _living(c, foe)
-            ],
-            "m1580a3: which bloodied creature",
-        )
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -847,7 +834,10 @@ def _blind_neighbour(world: World, eid: int) -> bool:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature that cannot see it",
+        relation=Relation.HIDDEN_FROM,
+    ),
     keywords=[Keyword.PSYCHIC, Keyword.WEAPON],
     attack=Attack(vs=WILL, printed=13),
     requires=_blind_neighbour,
@@ -859,8 +849,7 @@ def m4990a2(c: Cast) -> None:
     No damage line: the burn and the daze are the whole of the hit, and they
     are one effect because the card prints one saving throw.
 
-    "One creature that cannot see the m4990" is a target line no `Target` can
-    say, so the aim is narrowed here. `Condition.REMOVED` is what the engine
+    `Condition.REMOVED` is what the engine
     has for a creature that is present and out of the fight; it hangs on the
     victim's own hold rather than on a clock, and the way back is a square
     beside the victim chosen when the hold ends rather than now. Dropping the
@@ -868,11 +857,6 @@ def m4990a2(c: Cast) -> None:
     """
     me = c.me
     victim = c.target
-    if victim is None or not _unseen_by(c, victim):
-        victim = c.choose(
-            [foe for foe in sorted(c.enemies()) if c.adjacent(foe) and _unseen_by(c, foe)],
-            "m4990a2: which creature",
-        )
     if victim is None or not c.strike(on=victim):
         return
     hold = c.condition(

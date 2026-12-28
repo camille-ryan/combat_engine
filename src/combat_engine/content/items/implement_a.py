@@ -154,6 +154,8 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.components import Companion
+from combat_engine.engine.query import adjacent
 
 ITEM = "item"
 
@@ -433,6 +435,12 @@ def _is_row(ref: str):  # noqa: ANN202
     return gate
 
 
+def _beside_my_companion(world: World, me: int, ev: Hit) -> bool:
+    """Somebody with no companion on the board is not held to it."""
+    mine = [e for e in world.having(Companion) if world.need(e, Companion).owner == me]
+    return not mine or adjacent(world, mine[0], ev.target)
+
+
 HIT_BY_ME = Trigger(Hit, by_me, "you hit an enemy with this implement")
 #: For extra damage on that same hit, which cannot wait until it is over.
 HARDER_HIT = replace(HIT_BY_ME, at_once=True)
@@ -590,10 +598,11 @@ def i1583x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING, Keyword.SPIRIT],
     trigger="you hit an enemy adjacent to your spirit companion",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, both(by_me, _beside_my_companion), "you hit an enemy beside your companion"),
 )
 def i1583p1(c: Cast) -> None:
     """The adjacency gate is only applied when there *is* a companion on the
@@ -601,9 +610,6 @@ def i1583p1(c: Cast) -> None:
     limitation rather than a creature the row should refuse."""
     foe = _struck(c)
     if foe is None:
-        return
-    mine = c.companion()
-    if mine is not None and not c.adjacent_to(mine, foe):
         return
     c.surge(on=c.me)
     mates = [a for a in c.within(2, of=foe, side="ally") if a != c.me]
@@ -618,6 +624,7 @@ def i1583p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this ki focus",
     on=HIT_BY_ME,
@@ -739,6 +746,7 @@ def i1923x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING],
     trigger="you hit an enemy with a primal implement power using this totem",
@@ -806,6 +814,7 @@ def i1930p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="an attack with this orb hits the target's Fortitude",
     on=HIT_BY_ME,
@@ -829,6 +838,7 @@ def i1943p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you deal fire damage to an enemy",
@@ -870,6 +880,7 @@ def i1975p1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a creature with a power using this rod",
     on=HIT_BY_ME,
@@ -889,6 +900,7 @@ def i2118p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a primal attack power using this totem",
     on=HIT_BY_ME,
@@ -1009,6 +1021,7 @@ def i2299x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an implement power using this rod",
     on=HIT_BY_ME,
@@ -1067,6 +1080,7 @@ def i2318p1(c: Cast) -> None:
     cls=ITEM,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an implement power using this rod",
     on=HIT_BY_ME,
@@ -1090,9 +1104,10 @@ def i2320p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a cursed enemy with an attack power using this rod",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, both(by_me, cursed_by_me), "you hit a cursed enemy with this implement"),
     requires=on_leg("vestige"),
     requires_text="needs the pact that prints primary vestiges",
 )
@@ -1122,9 +1137,6 @@ def i2341p1(c: Cast) -> None:
     `HIT_BY_ME` is the file's shape for the printed "using this rod" and a
     second predicate would be a second place to keep the implement test.
     """
-    foe = c.target
-    if foe is None or not c.cursed(on=foe):
-        return
     c.bargain(*c.vestiges(primary=True))
 
 
@@ -1134,6 +1146,7 @@ def i2341p1(c: Cast) -> None:
     cls=ITEM,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy",
     on=HIT_BY_ME,
@@ -1530,6 +1543,7 @@ def i2641p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a divine attack power using this symbol",
     on=HIT_BY_ME,
@@ -1547,6 +1561,7 @@ def i2769p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
 )
@@ -1615,6 +1630,7 @@ def i2773p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
     on=HIT_BY_ME,
@@ -1630,6 +1646,7 @@ def i2778p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack made with this holy symbol",
     on=HIT_BY_ME,
@@ -1657,6 +1674,7 @@ def i2780p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target with an attack delivered by this holy symbol",
     on=HIT_BY_ME,
@@ -1676,6 +1694,7 @@ def i2792p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack delivered by this symbol",
     on=HIT_BY_ME,
@@ -1868,6 +1887,7 @@ def i2900p1(c: Cast) -> None:
     usage=DAILY,
     action=REACTION,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.THUNDER],
     trigger="an enemy hits your spirit companion or a nearby ally in melee",
@@ -2106,6 +2126,7 @@ def i577x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you hit an enemy with a primal implement power using this totem",
@@ -2187,6 +2208,7 @@ def i928p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you bloody an enemy with an attack",
     on=Trigger(Bloodied, _i_bloodied_one, "you bloody an enemy"),
@@ -2293,7 +2315,7 @@ def i1283x1(c: Cast) -> None:
         if ev.source == c.me:
             c.shift(1)
 
-    c.watch(Dropped, felled, until=When.ENCOUNTER)
+    c.watch(Dropped, felled, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2346,7 +2368,7 @@ def i1344x1(c: Cast) -> None:
         if _crit_by_me(c, ev):
             c.prone(on=ev.target)
 
-    c.watch(Hit, flatten, until=When.ENCOUNTER)
+    c.watch(Hit, flatten, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2356,6 +2378,7 @@ def i1344x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FORCE],
     trigger="you hit with a power that has the force keyword",
@@ -2470,6 +2493,7 @@ def i1534p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack power using this rod",
     on=HIT_BY_ME,
@@ -2491,7 +2515,7 @@ def i1555p1(c: Cast) -> None:
         c.shift(3)
         c.conceal(on=c.me, until=When.EONT)
 
-    c.watch(Miss, missed, until=When.ENCOUNTER)
+    c.watch(Miss, missed, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2594,6 +2618,7 @@ def i1656x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.ACID],
     trigger="you hit a target with an attack using this rod",
@@ -2925,7 +2950,7 @@ def i1828x1(c: Cast) -> None:
                 and _hit_through("i1828", ev)):
             c.push(1, on=ev.target)
 
-    c.watch(Hit, shove, until=When.ENCOUNTER)
+    c.watch(Hit, shove, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -3147,6 +3172,7 @@ def i1927p1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=MINOR,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
 )
 def i1949p1(c: Cast) -> None:
@@ -3213,6 +3239,7 @@ def i1949p2(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(5),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="an enemy within 5 squares of you saves against ongoing damage",
     on=Trigger(
@@ -3246,6 +3273,7 @@ def i1952p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack made with this orb",
     on=HIT_BY_ME,
@@ -3284,6 +3312,7 @@ def i1960p1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an arcane attack power using this orb",
     on=HIT_BY_ME,
@@ -3477,7 +3506,7 @@ def i1970x1(c: Cast) -> None:
     The printed type word has nowhere to go: moving a creature in the order
     is not a modifier, so two of these would both splice. One implement is
     the only case that arises."""
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="item")
 
 
 @power(
@@ -3565,7 +3594,7 @@ def i1982p1(c: Cast) -> None:
             return
         c.prone(on=ev.target)
 
-    c.watch(Hit, flatten, until=When.EOT)
+    c.watch(Hit, flatten, until=When.EOT, waits=True)
 
 
 @power(
@@ -3604,6 +3633,7 @@ def _arcanist_leg_by_me(world, me: int, ev: Any) -> bool:  # noqa: ANN001
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you use cf:wizard-arcanist-f0 on a creature this orb hit",
     on=Trigger(PowerUsed, _arcanist_leg_by_me,
@@ -3704,6 +3734,7 @@ def i1986p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target with an attack with this implement",
     on=HIT_BY_ME,
@@ -3822,15 +3853,14 @@ def i2289x1(c: Cast) -> None:
     offers the clause once."""
 
     def boon(ev: Dropped) -> None:
-        if not cursed_by_me(c.world, c.me, ev):
-            return
         held = [foe for foe in c.enemies() if c.cursed(on=foe)]
         if not held or not c.may("slide each cursed enemy a square"):
             return
         for foe in held:
             c.slide(1, on=foe)
 
-    c.watch(Dropped, boon, until=When.ENCOUNTER, on=c.me)
+    c.watch(Dropped, boon, until=When.ENCOUNTER, on=c.me,
+            waits=lambda ev: cursed_by_me(c.world, c.me, ev))
 
 
 @power(
@@ -3993,6 +4023,7 @@ def i2296x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with a divine attack power using this rod",
 )
@@ -4147,6 +4178,7 @@ def i2603x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="an attack with this implement hits",
     on=HIT_BY_ME,
@@ -4164,6 +4196,7 @@ def i2603p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(3),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a nearby enemy with a psychic attack using this staff",
     on=Trigger(
@@ -4499,6 +4532,7 @@ def i2759p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
     on=HIT_BY_ME,
@@ -4636,6 +4670,7 @@ def i2771x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack made with this holy symbol",
     on=HIT_BY_ME,
@@ -4651,6 +4686,7 @@ def i2779p1(c: Cast) -> None:
     usage=DAILY,
     action=INTERRUPT,
     reach=Ranged(5),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="an enemy attacks a nearby ally with an energy power",
     on=Trigger(

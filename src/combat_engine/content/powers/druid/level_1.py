@@ -208,7 +208,7 @@ def p14497(c: Cast) -> None:
 def p14498(c: Cast) -> None:
     if c.strike():
         c.damage("1d4", c.wis_mod)
-        if c.may("push the target 1 square"):
+        if c.may("push the target 1 square", on=c.target):
             c.push(1)
 
 

@@ -105,6 +105,7 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.movement import walk
 from combat_engine.engine.query import in_the_shape_of
 from combat_engine.engine.skills import SKILLS
@@ -599,7 +600,7 @@ def p12323(c: Cast) -> None:
         picks.append("stand up")
     pick = c.choose(picks, "which benefit")
     if pick == "stand up":
-        c.cure(Condition.PRONE, on=who)
+        get_up(c.world, who)
     elif pick == "shrug it off":
         c.cure(Condition.DAZED, Condition.STUNNED, on=who)
     elif c.may("spend a healing surge", who=who):
@@ -1551,14 +1552,14 @@ def p16366(c: Cast) -> None:
                     defensive, 1, on=mate, until=When.SONT, kind="power"
                 )
 
-        c.watch(Hit, landed, until=When.SONT)
+        c.watch(Hit, landed, until=When.SONT, waits=True)
 
     def tactics() -> None:
         def landed(ev: Hit) -> None:
             if ev.attacker == c.me and _is_mba({"power": ev.power}):
                 c.shift(1)
 
-        c.watch(Hit, landed, until=When.SONT)
+        c.watch(Hit, landed, until=When.SONT, waits=True)
 
     def each_turn(ev: TurnStart) -> None:
         if ev.ghost or ev.actor != c.me:

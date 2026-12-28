@@ -465,7 +465,7 @@ def p13139(c: Cast) -> None:
         c.flat(5, on=ev.other)
         c.slide(2, on=ev.other)
 
-    hold = c.watch(AdjacencyGained, snap, until=When.ENCOUNTER)
+    hold = c.watch(AdjacencyGained, snap, until=When.ENCOUNTER, waits=True)
     posture.on_end.append(lambda: c.world.effects.end(hold, "stance ended"))
 
 

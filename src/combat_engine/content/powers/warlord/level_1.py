@@ -850,14 +850,14 @@ def p1572(c: Cast) -> None:
         # "you or an ally within 10 squares of you" is asked when the hit
         # happens, not now -- people move.
         allowed = lambda who: who in squad and (who == c.me or c.distance(who) <= 10)  # noqa: E731
-        c.watch(Hit, nudge, until=When.ENCOUNTER, label="p1572 (hit)")
+        c.watch(Hit, nudge, until=When.ENCOUNTER, label="p1572 (hit)", waits=True)
     else:
         pool = [a for a in c.within(10, side="ally") if a != c.me]
         chosen = c.choose(pool, "who learns the trick") if pool else None
         if chosen is None:
             return
         allowed = lambda who: who == chosen  # noqa: E731
-        c.watch(Hit, nudge, until=When.ENCOUNTER, label="p1572 (miss)")
+        c.watch(Hit, nudge, until=When.ENCOUNTER, label="p1572 (miss)", waits=True)
 
 
 # The class feature, p1590, is already written -- it is the same printed row

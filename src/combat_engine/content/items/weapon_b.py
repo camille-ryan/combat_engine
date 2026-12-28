@@ -32,6 +32,7 @@ the wrong tool -- it takes the *character's* level back out again.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from combat_engine.content.features.builds import SWORDMAGE_F1_OPTIONS
@@ -124,6 +125,7 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.triggers import beside_me
 from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
 from combat_engine.weapons import melee as melee_weapons
@@ -365,6 +367,23 @@ def _shoved_by_me(world: World, me: int, ev: Any) -> bool:
     )
 
 
+def _moved_with(ref: str, shove: Callable[[World, int, Any], bool]):  # noqa: ANN202
+    """`shove`, by an attack made with the weapon `ref` is on.
+
+    A push names the power behind it and not the weapon, so the blow it came of is
+    looked up: my last hit or miss with that power. #1986.
+    """
+
+    def check(world: World, me: int, ev: Any) -> bool:
+        if not shove(world, me, ev):
+            return False
+        blow = next((e for e in reversed(world.bus.log) if isinstance(e, (Hit, Miss))
+                     and e.attacker == me and e.power == ev.power), None)
+        return blow is not None and by_this(ref)(world, me, blow)
+
+    return check
+
+
 def _pushed_by_me(world: World, me: int, ev: Any) -> bool:
     return (
         getattr(ev, "source", None) == me
@@ -504,6 +523,11 @@ def _free_beside(c: Cast, who: int) -> list[Any]:
         return []
     return [s for s in spread({here}, 1)
             if s != here and c.world.grid.passable(s) and not c.in_squares([s])]
+
+
+def _burning(world: World, me: int, ev: Any) -> bool:
+    """Already, that is: not from this very hit."""
+    return any(e.ongoing is not None for e in world.effects.of(ev.target))
 
 
 def _raise_ongoing(c: Cast, who: int, extra: int) -> bool:
@@ -730,6 +754,7 @@ def i1335p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you would attack an enemy benefiting from concealment or cover",
     on=Trigger(
@@ -796,6 +821,7 @@ def i1363p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.COLD],
     trigger="you hit with the weapon",
@@ -846,16 +872,16 @@ def i1397x1(c: Cast) -> None:
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1397p1(c: Cast) -> None:
-    """The augment is read back off how many points were spent on this row.
-    The extra `1[W]` is a second application rather than a rider, because
-    the basic attack rolls its own damage out of reach of a modifier laid
-    here."""
+    """The augment is read back off how many points were spent on this row."""
     foe = c.target
     if foe is None:
         return
-    made = c.basic(on=foe)
-    if made and c.landed and c.points_spent(c.ref) >= 2:
-        c.damage(c.w(), on=foe)
+    more = c.bonus("damage", 0, dice=c.w(), on=c.me, until=When.EOT, once=True,
+                   when=lambda ctx: ctx.get("target") == foe,
+                   ) if c.points_spent(c.ref) >= 2 else None
+    c.basic(on=foe)
+    if more is not None:
+        c.end_effect(more)
     c.shift(c.enhancement)
 
 
@@ -888,15 +914,13 @@ def i1473x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="an enemy adjacent to you scores a critical hit against you",
-    on=Trigger(Hit, _crit_on_me, "an enemy crits you"),
+    on=Trigger(Hit, both(_crit_on_me, beside_me), "an enemy beside you crits you"),
 )
 def i1473p1(c: Cast) -> None:
     """"This weapon's critical damage dice, including the property" is
     exactly the `crit_damage` modifier the column and the row above both
     write into, so it is read rather than rebuilt."""
-    foe = c.target
-    if foe is not None and c.adjacent(foe):
-        c.flat(c.total("crit_damage"), on=foe)
+    c.flat(c.total("crit_damage"), on=c.trigger.attacker)
 
 
 @power(
@@ -987,7 +1011,7 @@ def i1556x1(c: Cast) -> None:
     """`c.initiative` carries no bonus type, and nothing reads an
     `"initiative"` modifier -- so a typed `c.bonus` would be silently
     ignored rather than slightly too generous."""
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="item")
 
 
 @power(
@@ -1026,7 +1050,8 @@ def i1556p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you push or slide an enemy with an attack using this weapon",
-    on=Trigger(ForcedMove, _shoved_by_me, "you push or slide an enemy"),
+    on=Trigger(ForcedMove, _moved_with("i1618p1", _shoved_by_me),
+               "you push or slide an enemy"),
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1618p1(c: Cast) -> None:
@@ -1093,6 +1118,7 @@ def i1619x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you hit a target with an attack made with this weapon",
@@ -1420,6 +1446,7 @@ def i2060p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target with this weapon",
     on=Trigger(Hit, by_this("i2116p1"), "you hit with this weapon"),
@@ -1481,6 +1508,7 @@ def i2188x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
     on=Trigger(Hit, by_this("i2402p1"), "you hit with the weapon", at_once=True),
@@ -1566,6 +1594,7 @@ def i2554x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.ILLUSION],
     trigger="you hit an enemy with a bard power using this weapon",
@@ -1652,6 +1681,7 @@ def i2744p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this weapon",
     on=Trigger(Hit, by_this("i2821p1"), "you hit an enemy with this weapon"),
@@ -1687,6 +1717,7 @@ def i2821p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.THUNDER],
     trigger="you hit with the weapon",
@@ -1785,6 +1816,7 @@ def i2979x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.POISON],
     trigger="you hit an enemy using this weapon",
@@ -1828,7 +1860,7 @@ def i3002p1(c: Cast) -> None:
 def i3044x1(c: Cast) -> None:
     """`c.initiative` carries no bonus type; nothing reads an
     `"initiative"` modifier, so a typed `c.bonus` would be ignored."""
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="item")
 
 
 @power(
@@ -1951,15 +1983,14 @@ def i3147p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit an adjacent enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i3154p1"), "you hit an adjacent enemy with this weapon"),
+    on=Trigger(Hit, both(by_this("i3154p1"), beside_me),
+               "you hit an adjacent enemy with this weapon"),
 )
 def i3154p1(c: Cast) -> None:
     """The destination is named by the card, so it is worked out rather
     than left to the mover's own decider, which would happily pick a square
     nowhere near the enemy."""
-    foe = c.target
-    if foe is None or not c.adjacent(foe):
-        return
+    foe = c.trigger.target
     spots = [s for s in _free_beside(c, foe) if s != c.here]
     if spots:
         c.teleport(2, to=c.choose(spots, "where you reappear"))
@@ -2482,6 +2513,7 @@ def i867x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC],
     trigger="you hit with the weapon",
@@ -2602,6 +2634,7 @@ def i1231x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC],
     trigger="you hit an enemy with this weapon",
@@ -2645,7 +2678,7 @@ def i1502x1(c: Cast) -> None:
         for e in c.within(1, side="enemy"):
             c.prone(on=e)
 
-    c.watch(Dropped, on_kill, until=When.ENCOUNTER)
+    c.watch(Dropped, on_kill, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2741,7 +2774,8 @@ def i1699x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you push a target with a weapon power or a critical hit",
-    on=Trigger(ForcedMove, _pushed_by_me, "you push a target"),
+    on=Trigger(ForcedMove, _moved_with("i1699p1", _pushed_by_me),
+               "you push a target"),
 )
 def i1699p1(c: Cast) -> None:
     """Declared `SELF`: the shove event names no attacker, so a
@@ -3014,6 +3048,7 @@ def i1935p1(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.IMMEDIATE_REACTION,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="an enemy hits you with a melee or a close attack",
     on=Trigger(Hit, both(targets_me, by_melee), "an enemy hits you in melee"),
@@ -3110,6 +3145,7 @@ def i2418x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with this weapon",
     on=Trigger(Hit, by_this("i2418p1"), "you hit an enemy with this weapon"),
@@ -3240,6 +3276,7 @@ def i2723p2(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a ranged attack using this weapon",
     on=Trigger(Hit, both(by_this("i2729p1"), by_ranged), "you hit with a ranged attack"),
@@ -3346,6 +3383,7 @@ def i2842p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR],
     trigger="you hit with the weapon",
@@ -3556,6 +3594,7 @@ def i2959x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this weapon",
     on=Trigger(Hit, by_me, "you hit an enemy with this weapon", at_once=True),
@@ -3763,6 +3802,7 @@ def i3092x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
     on=Trigger(Hit, by_this("i3092p1"), "you hit with the weapon"),
@@ -4046,7 +4086,7 @@ def i3430x1(c: Cast) -> None:
         if p is not None and set(_ELEMENTAL) & set(p.keywords) and c.may("shift"):
             c.shift(step)
 
-    c.watch(Hit, on_hit, until=When.ENCOUNTER)
+    c.watch(Hit, on_hit, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -4277,6 +4317,7 @@ def i625p1(c: Cast) -> None:
     cls=ITEM,
     action=FREE,
     reach=Ranged(5),
+    no_provoke=True,
     target=NO_TARGET,
     trigger="an ally within 5 squares makes a d20 roll",
     on=(
@@ -4406,6 +4447,7 @@ def i1306p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you hit with the weapon",
@@ -4461,8 +4503,9 @@ def i1711x1(c: Cast) -> None:
     spent on the next roll against the same creature."""
     count: dict[int, int] = {}
     holds: dict[int, Effect] = {}
-    # "Your next attack": a hit is heard before its own damage is rolled.
-    later: list[bool] = []
+    # "Your next attack": a hit is heard before its own damage is rolled, so each bonus
+    # knows how many attacks there had been when it was laid.
+    swung: list[int] = []
 
     def drop(keep: int | None) -> None:
         for who in list(holds):
@@ -4496,7 +4539,7 @@ def i1711x1(c: Cast) -> None:
         if not by_this("i1711x1")(c.world, c.me, ev):
             return
         drop(None)
-        later.clear()
+        foe, before = ev.target, len(swung)
         c.bonus(
             "damage",
             2,
@@ -4504,12 +4547,12 @@ def i1711x1(c: Cast) -> None:
             on=c.me,
             until=When.EONT,
             once=True,
-            when=with_this(c, lambda ctx, foe=ev.target: later and ctx.get("target") == foe),
+            when=with_this(c, lambda ctx: len(swung) > before and ctx.get("target") == foe),
         )
 
     def swings(ev: AttackDeclared) -> None:
         if ev.attacker == c.me:
-            later.append(True)
+            swung.append(ev.target)
 
     c.watch(AttackDeclared, swings, until=When.ENCOUNTER, window=Window.BEFORE)
     c.watch(Miss, on_miss, until=When.ENCOUNTER)
@@ -4556,6 +4599,7 @@ def i1739p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.LIGHTNING],
     trigger="you hit with the weapon",
@@ -4656,6 +4700,7 @@ def i1905p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.POISON],
     trigger="you hit with the weapon",
@@ -4841,7 +4886,8 @@ def i2855x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy that is taking ongoing damage",
-    on=Trigger(Hit, by_this("i2866p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, both(by_this("i2866p1"), _burning),
+               "you hit an enemy that is taking ongoing damage"),
 )
 def i2866p1(c: Cast) -> None:
     """"Increase it by 5" is written by reading what is standing and laying
@@ -4996,6 +5042,7 @@ def i3085p1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
 )
 def i3085p2(c: Cast) -> None:
@@ -5077,7 +5124,7 @@ def i3085p2(c: Cast) -> None:
 def i3157x1(c: Cast) -> None:
     """`c.initiative` carries no bonus type; nothing reads an
     `"initiative"` modifier, so a typed `c.bonus` would be ignored."""
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="item")
 
 
 @power(
@@ -5162,7 +5209,7 @@ def i3408p2(c: Cast) -> None:
 def i3452x1(c: Cast) -> None:
     """Whether a creature was a minion is not asked: its hit points are in
     the database and the downfall event says nothing about them."""
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="item")
     plus = c.enhancement
 
     def on_kill(ev: Dropped) -> None:
@@ -5474,11 +5521,9 @@ def i1468x1(c: Cast) -> None:
     `as_` in the attack context, which is the key the bull rush modifiers
     already gate on.
 
-    The other two printed clauses need nothing. "You can use this weapon
-    to grab" is already allowed -- `grab_attempt`'s free-hand test is
-    `len(gear.held) >= 2`, which counts *held items* and not hands, so one
-    polearm does not fail it -- and nothing here stops a grabber attacking
-    what it holds."""
+    "You can use this weapon to grab" is the free hand waived, for a polearm
+    leaves none. #1969. Nothing here stops a grabber attacking what it holds."""
+    c.bonus("grab_handless", 1, on=c.me, until=When.ENCOUNTER, kind="item")
     c.bonus(
         "attack", c.enhancement, on=c.me, until=When.ENCOUNTER, kind="enhancement",
         when=_grabbing,
@@ -5707,6 +5752,7 @@ def i2114x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with a ranged attack using this weapon",
     on=Trigger(Hit, both(by_this("i2114p1"), by_ranged), "you hit with a ranged attack"),
@@ -5859,7 +5905,7 @@ def i2981x1(c: Cast) -> None:
             c.shift(1)
 
     c.watch(TurnStart, fresh, until=When.ENCOUNTER)
-    c.watch(Hit, landed, until=When.ENCOUNTER)
+    c.watch(Hit, landed, until=When.ENCOUNTER, waits=True)
 
 
 def _hit_twice(world: World, ev: Any) -> int | None:
@@ -6199,6 +6245,7 @@ def i1075x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you miss with a ranged attack using this weapon",
     on=Trigger(Miss, both(by_this("i1075p1"), by_ranged), "you miss with a ranged attack"),
@@ -6289,6 +6336,7 @@ def i1128x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR],
     trigger="you hit with this weapon",
@@ -6377,6 +6425,7 @@ def i1346p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FORCE],
     trigger="you hit with the weapon",
@@ -7007,6 +7056,7 @@ def i2389p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this weapon",
     on=Trigger(Hit, by_this("i2416p1"), "you hit an enemy with this weapon"),

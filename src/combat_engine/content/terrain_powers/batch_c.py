@@ -150,7 +150,7 @@ def x2_122(c: Cast) -> None:
 
 
 @power("x2_123", level=1, usage=Usage.AT_WILL, action=ActionType.STANDARD,
-       reach=Ranged(10), target=UpTo(2, adjacent_to_each_other=True),
+       reach=Ranged(10), no_provoke=True, target=UpTo(2, adjacent_to_each_other=True),
        check=Check("athletics", "moderate"),
        attack=Attack(level_plus=3, vs=Defense.REF))
 def x2_123(c: Cast) -> None:
@@ -187,7 +187,7 @@ def x2_123(c: Cast) -> None:
 
 
 @power("x2_127", level=1, usage=Usage.AT_WILL, action=ActionType.STANDARD,
-       reach=Ranged(3), target=ONE_CREATURE,
+       reach=Ranged(3), no_provoke=True, target=ONE_CREATURE,
        check=Check("arcana", dc=13),
        attack=Attack(printed=6, vs=Defense.REF),
        damage=Damage("1d4", dtype=DamageType.FIRE),
@@ -322,7 +322,7 @@ def x2_129(c: Cast) -> None:
 
 
 @power("x2_130", level=1, usage=Usage.AT_WILL, action=ActionType.STANDARD,
-       reach=Ranged(10), target=EACH_CREATURE,
+       reach=Ranged(10), no_provoke=True, target=EACH_CREATURE,
        check=Check("athletics", "moderate"),
        attack=Attack(level_plus=3, vs=Defense.REF))
 def x2_130(c: Cast) -> None:

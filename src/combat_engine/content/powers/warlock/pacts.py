@@ -159,5 +159,5 @@ def p4311(c: Cast) -> None:
     clear_tally(c)
     if dealt >= 12:
         raise_tally(c)
-        if c.may("weaken it for the attack", who=c.me):
+        if c.may("weaken it for the attack", on=foe, who=c.me):
             c.weakened(on=foe, until=When.EOT)

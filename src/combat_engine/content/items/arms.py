@@ -99,6 +99,8 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Gear as _Gear
 from combat_engine.engine.components import Powers as _Powers
 from combat_engine.engine.dsl import PROVOKING_KINDS
+from combat_engine.engine.query import struck_with
+from combat_engine.engine.triggers import would_hit_me
 
 ITEM = "item"
 
@@ -309,22 +311,22 @@ def _protect(c: Cast, defence: Any, value: int) -> None:
     """The four "an attack against <defence> would hit an adjacent ally"
     interrupts, which are one shape printed four times.
 
-    Declared on `AttackDeclared` rather than on `Hit`: the bonus is meant
-    to apply to the attack being answered, and by the time a `Hit` exists
-    the defence has already been compared against.
+    Asked on `AttackRolled`, once it would hit: the defence is read again
+    after that, so the bonus can still turn the attack into a miss.
     """
     ally = getattr(c.trigger, "target", None)
     if ally is not None:
-        c.bonus(defence, value, on=ally, until=When.EOT, kind="power")
+        c.bonus(defence, value, on=ally, until=When.EOT, kind="power", once=True)
 
 
 # -- predicates -------------------------------------------------------------
 
 
-def _adjacent_ally_targeted(*defences: Any):  # noqa: ANN202
+def _adjacent_ally_struck(*defences: Any):  # noqa: ANN202
+    """An attack hits, or as things stand would hit, a friend beside me."""
     def check(world: World, me: int, ev: Any) -> bool:
         who = getattr(ev, "target", None)
-        if not _friend(world, me, who):
+        if not _friend(world, me, who) or not would_hit_me(world, who, ev):
             return False
         if defences and getattr(ev, "vs", None) not in defences:
             return False
@@ -1187,7 +1189,7 @@ def i963p1(c: Cast) -> None:
 @power("i1094p1", level=5, cls=ITEM, usage=DAILY, action=INTERRUPT,
        reach=Melee(1), target=NO_TARGET,
        trigger="an attack against Fortitude hits an ally adjacent to you",
-       on=Trigger(AttackDeclared, _adjacent_ally_targeted(FORT),
+       on=Trigger(AttackRolled, _adjacent_ally_struck(FORT),
                   "Fortitude is attacked on an adjacent ally"))
 def i1094p1(c: Cast) -> None:
     _protect(c, FORT, 4)
@@ -1362,7 +1364,7 @@ def i2122p1(c: Cast) -> None:
 @power("i2492p1", level=5, cls=ITEM, usage=DAILY, action=INTERRUPT,
        reach=Melee(1), target=NO_TARGET,
        trigger="an attack against Reflex would hit an ally adjacent to you",
-       on=Trigger(AttackDeclared, _adjacent_ally_targeted(REF),
+       on=Trigger(AttackRolled, _adjacent_ally_struck(REF),
                   "Reflex is attacked on an adjacent ally"))
 def i2492p1(c: Cast) -> None:
     _protect(c, REF, 4)
@@ -1480,7 +1482,7 @@ def i804p1(c: Cast) -> None:
 @power("i935p1", level=5, cls=ITEM, usage=DAILY, action=INTERRUPT,
        reach=Melee(1), target=NO_TARGET,
        trigger="an attack against Will would hit an ally adjacent to you",
-       on=Trigger(AttackDeclared, _adjacent_ally_targeted(WILL),
+       on=Trigger(AttackRolled, _adjacent_ally_struck(WILL),
                   "Will is attacked on an adjacent ally"))
 def i935p1(c: Cast) -> None:
     _protect(c, WILL, 4)
@@ -1519,16 +1521,17 @@ def i1302p1(c: Cast) -> None:
 @power("i1334p1", level=6, cls=ITEM, usage=DAILY, action=INTERRUPT,
        reach=Melee(1), target=NO_TARGET,
        trigger="an attack against AC or Reflex hits an ally adjacent to you",
-       on=Trigger(AttackDeclared, _adjacent_ally_targeted(AC, REF),
-                  "AC or Reflex is attacked on an adjacent ally"))
+       on=Trigger(AttackRolled, _adjacent_ally_struck(AC, REF),
+                  "an attack on AC or Reflex hits an adjacent ally"))
 def i1334p1(c: Cast) -> None:
     """"Already marked by you or an ally" is `Condition.MARKED` standing on
-    the attacker, whoever laid it."""
+    the attacker, whoever laid it. The penalty is to an attack already
+    rolled, so it comes off that roll."""
     foe = getattr(c.trigger, "attacker", None)
     if foe is None:
         return
     if c.is_(Condition.MARKED, on=foe):
-        c.penalty("attack", 2, on=foe, until=When.EOT)
+        c.boost_roll(-2)
     else:
         c.mark(on=foe, until=When.SAVE_ENDS)
 
@@ -1587,12 +1590,8 @@ def i3036p1(c: Cast) -> None:
 @power("i783x1", level=6, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i783x1(c: Cast) -> None:
-    """The damage context carries no weapon, so the group is asked of what
-    the wearer is holding when the trait arms and the bonus is then gated
-    on the attack being a ranged one."""
-    if c.held(what="bow") or c.held(what="crossbow"):
-        c.bonus("damage", 2, on=c.me, until=When.ENCOUNTER, kind="item",
-                when=_reach_is("ranged"))
+    c.bonus("damage", 2, on=c.me, until=When.ENCOUNTER, kind="item",
+            when=lambda ctx: struck_with(c.world, c.me, ctx, "bow", "crossbow"))
 
 
 @power("i783p1", level=6, cls=ITEM, usage=DAILY, action=MINOR,
@@ -1787,17 +1786,10 @@ def i788p1(c: Cast) -> None:
 @power("i1501x1", level=8, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i1501x1(c: Cast) -> None:
-    """Hammer is a printed group the weapon table carries and `chargen`
-    now deals, so the gate is real. An always-on Property is armed once
-    and watches from there; the group is read off what is in hand,
-    because `Hit` names the power and not the weapon."""
     me = c.me
 
     def landed(ev: Hit) -> None:
-        gear = c.world.get(me, _Gear)
-        if ev.attacker != me or gear is None:
-            return
-        if any(w.group == "hammer" for w in gear.held):
+        if ev.attacker == me and struck_with(c.world, me, ev, "hammer"):
             for where in (AC, FORT, REF, WILL):
                 c.bonus(where, 1, on=me, until=When.SONT)
 
@@ -1922,7 +1914,7 @@ def i3206x1(c: Cast) -> None:
 
 
 @power("i3206p1", level=8, cls=ITEM, usage=DAILY, action=REACTION,
-       reach=Ranged(10), target=NO_TARGET,
+       reach=Ranged(10), no_provoke=True, target=NO_TARGET,
        keywords=[Keyword.LIGHTNING, Keyword.THUNDER],
        trigger="an enemy within 10 squares hits you",
        on=Trigger(Hit, _enemy_within_10_hits_me, "an enemy within 10 hits you"))
@@ -2236,15 +2228,13 @@ def i798p1(c: Cast) -> None:
 @power("i1487p1", level=10, cls=ITEM, usage=DAILY, action=INTERRUPT,
        reach=Melee(1), target=NO_TARGET,
        trigger="an adjacent ally is hit by an attack",
-       on=Trigger(AttackDeclared, _adjacent_ally_targeted(),
-                  "an attack is aimed at an adjacent ally"))
+       on=Trigger(Hit, _adjacent_ally_struck(),
+                  "an attack hits an adjacent ally"))
 def i1487p1(c: Cast) -> None:
     """The blow is moved with `c.redirect`. "Half the damage dealt by the
-    attack" cannot be read where the interrupt runs -- nothing has been
+    attack" cannot be read where the interrupt runs -- no damage has been
     rolled yet -- so the resistance is laid by the `DamageApplied` that
-    follows, which is the first moment the number exists. "(if any)" is
-    the card allowing for a miss, which is the `once=` watch simply never
-    firing."""
+    follows, which is the first moment the number exists."""
     if not c.redirect(to=c.me):
         return
 

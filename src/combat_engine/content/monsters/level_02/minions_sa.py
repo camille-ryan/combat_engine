@@ -374,9 +374,7 @@ def m3243a1(c: Cast) -> None:
     symbol that will never arrive -- nothing is missing from the spec,
     which prints the weapon plainly.
     """
-    reachable = [foe for foe in c.within(1, side="enemy")]
-    if reachable:
-        c.basic(on=reachable[0])
+    c.grant_basic(c.me, melee=True)
 
 
 # --------------------------------------------------------------------------
@@ -591,6 +589,7 @@ def m4633a0(c: Cast) -> None:
     damage=Damage(bonus=5, kind=MINION),
     requires=_above_an_enemy,
     requires_text="must be on a surface above the target",
+    moves_first=("shift", 3),
 )
 def m4633a1(c: Cast) -> None:
     """The drop comes before the swing, as printed. "It does not take falling

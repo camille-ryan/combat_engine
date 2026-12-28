@@ -94,7 +94,8 @@ from combat_engine.engine.events import (
     PowerResolved,
     SkillCheck,
 )
-from combat_engine.engine.query import allies, has_combat_advantage, swung_by
+from combat_engine.engine.query import allies, has_combat_advantage, struck_with
+from combat_engine.engine.triggers import by_ranged
 
 from .styles import (
     among,
@@ -276,14 +277,15 @@ def _watch_payout(c: Cast) -> Callable[[], object]:
     return lambda: seen[-1] if seen else None
 
 
-def _pay(c: Cast, who: int) -> int:
+def _pay(c: Cast, hit: Hit) -> int:
     """Pay the extra damage once, dice and modifier both.
 
     `c.sneak_damage` is the dice and `c.total` is what `extra_damage`
     adds on top, so a build feature that raises one raises this too.
     """
     return c.damage(
-        c.sneak_damage(), c.total(f"{_SNEAK} damage"), on=who, detail=_SNEAK
+        c.sneak_damage(), c.total(f"{_SNEAK} damage"), on=hit.target,
+        detail=_SNEAK, hit=hit,
     )
 
 
@@ -303,7 +305,7 @@ def _spare_use(c: Cast, paid: Callable[[], object]) -> None:
         if ev.attacker != c.me or paid() != _window(c):
             return
         if has_combat_advantage(c.world, c.me, ev.target):
-            _pay(c, ev.target)
+            _pay(c, ev)
 
     c.watch(
         Hit, spend, on=c.me, until=When.EOT, once=True,
@@ -419,15 +421,15 @@ def f2350(c: Cast) -> None:
     attack: the ally walks in and out of it while the bonus stands."""
     me = c.me
     gear = c.world.get(me, Gear)
-    if gear is None or not any(
+    if gear is not None and any(
         w.group in ("axe", "hammer", "mace") and "versatile" in w.properties
         for w in gear.melee
     ):
-        return
-    c.as_basic("p4488", "p2284", window="opportunity")
+        c.as_basic("p4488", "p2284", window="opportunity")
 
     def on_hit(ev: Any) -> None:
-        if not _my_martial_encounter_hit(c.world, me, ev):
+        if not _my_martial_encounter_hit(c.world, me, ev) or not struck_with(
+                c.world, me, ev, "axe", "hammer", "mace", prop="versatile"):
             return
         for friend in [a for a in allies(c.world, me) if a != me]:
             c.bonus(
@@ -457,11 +459,7 @@ def f2369(c: Cast) -> None:
     rather than the instant, because there is no duration shorter than
     the turn and the row is the only attack being made inside it.
     """
-    gear = c.world.get(c.me, Gear)
-    if gear is None or not any(
-        w.group in ("hammer", "flail", "mace") and not w.two_handed
-        for w in gear.melee
-    ):
+    if not struck_with(c.world, c.me, c.trigger, "hammer", "flail", "mace", hands=1):
         return
     if isinstance(c.trigger, PowerUsed):
         c.rattling(on=c.me, until=When.EOT)
@@ -658,8 +656,9 @@ def f2338(c: Cast) -> None:
         )
 
     def exempt(ev: Any) -> None:
-        if (ev.attacker != me or not _holding(c, "bow", "crossbow")
-                or swung_by(c.world, ev) is None):
+        # Nothing is rolled yet, so whether it is a shot is asked of the power.
+        shot = {"power": ev.power, "ranged": by_ranged(c.world, me, ev)}
+        if ev.attacker != me or not struck_with(c.world, me, shot, "bow", "crossbow"):
             return
         c.no_provoke(from_=ev.target, on=me, until=When.EOT)
 
@@ -1022,7 +1021,7 @@ def f2076(c: Cast) -> None:
             return
         if c.within(1, of=ev.target, side="other") != [me]:
             return
-        pay_extra(c, _SNEAK, c.sneak_damage(), on=ev.target, per_turn=True)
+        pay_extra(c, _SNEAK, c.sneak_damage(), on=ev.target, per_turn=True, hit=ev)
 
     c.watch(Hit, also, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1275,7 +1274,7 @@ def f826(c: Cast) -> None:
             c.basic(ranged=True, on=who, with_="w3627")
 
     c.watch(Hit, crit, until=When.ENCOUNTER, on=c.me,
-            label=f"{c.ref} on a critical")
+            label=f"{c.ref} on a critical", waits=True)
 
 
 @power("f2073", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

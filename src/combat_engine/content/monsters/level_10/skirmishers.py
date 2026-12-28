@@ -622,8 +622,8 @@ def m445a2(c: Cast) -> None:
         if getattr(ev, "attacker", None) == me and by_charge(c.world, me, ev):
             c.shift(2)
 
-    c.watch(Hit, slip, until=When.ENCOUNTER, on=me, label=f"{c.ref} hit")
-    c.watch(Miss, slip, until=When.ENCOUNTER, on=me, label=f"{c.ref} missed")
+    c.watch(Hit, slip, until=When.ENCOUNTER, on=me, label=f"{c.ref} hit", waits=True)
+    c.watch(Miss, slip, until=When.ENCOUNTER, on=me, label=f"{c.ref} missed", waits=True)
 
 
 @power(

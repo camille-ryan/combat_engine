@@ -293,7 +293,7 @@ def p5273(c: Cast) -> None:
         far = 1
 
     def lead(ev: TurnStart) -> None:
-        if not ev.ghost and ev.actor == victim and c.may("walk it", who=c.me):
+        if not ev.ghost and ev.actor == victim and c.may("walk it", on=victim, who=c.me):
             c.slide(far, on=victim)
 
     c.watch(
@@ -342,10 +342,8 @@ def p5274(c: Cast) -> None:
     attack=Attack(CHA, vs=REF),
 )
 def p554(c: Cast) -> None:
-    """"Ignores cover and concealment, but not superior cover or total
-    concealment" is `ignore_cover`, which drops the penalty the grid works
-    out; superior cover is not separately exempted here."""
-    if c.strike(ignore_cover=True):
+    c.ignore_cover(on=c.me, partial=True, until=When.EOT, once=True)
+    if c.strike():
         c.damage("3d10", c.cha_mod, dtype=DamageType.LIGHTNING)
     else:
         c.half_damage("3d10", c.cha_mod, dtype=DamageType.LIGHTNING)
@@ -417,6 +415,7 @@ def p5848(c: Cast) -> None:
     keywords=[*ARCANE_IMPLEMENT, Keyword.PSYCHIC, Keyword.TELEPORTATION],
     attack=Attack(CHA, vs=WILL),
     trigger=_HIT_FROM_CLOSE,
+    moves_first=("teleport", lambda c: c.speed_of()),
     on=Trigger(
         AttackRolled, when=both(would_hit_me, enemy_within(5)), text=_HIT_FROM_CLOSE
     ),

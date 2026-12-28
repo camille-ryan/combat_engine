@@ -44,7 +44,6 @@ from combat_engine.content.monsters.forms import _shapechange, _shapes
 from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
-from combat_engine.content.monsters.level_01.skirmishers_sa import _moved_far
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _another_to_come,
@@ -363,6 +362,7 @@ def m115791a4(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d4", 6),
+    moves_first=("move", 2),
 )
 def m1165a0(c: Cast) -> None:
     c.no_provoke(on=c.me, until=When.EOT)
@@ -398,11 +398,12 @@ def m1165a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d4", 6, kind=LIMITED),
+    moves_first=("shift", 3),
 )
 def m1165a2(c: Cast) -> None:
-    c.shift(3)
-    if c.strike():
-        c.hit()
+    with c.either_side("shift 3 squares", lambda: c.shift(3)):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -498,12 +499,7 @@ def m1498a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1498a3(c: Cast) -> None:
-    me = c.me
-
-    def paid() -> None:
-        c.bonus("damage", 0, dice="1d8", on=me, until=When.SOTNT)
-
-    _moved_far(c, me, 4, paid)
+    c.after_moving(lambda: c.bonus("damage", 0, dice="1d8", on=c.me, until=When.SONT), far=4)
 
 
 # ==========================================================================
@@ -791,7 +787,8 @@ def m3245a3(c: Cast) -> None:
     mate = c.target
     if mate is None:
         return
-    foe = next((f for f in c.enemies() if distance_between(c.world, mate, f) <= 1), None)
+    foe = c.whom([f for f in c.enemies() if distance_between(c.world, mate, f) <= 1],
+                 "who is drawn into swinging", to="swing")
     if foe is None:
         return
     me = c.me
@@ -801,7 +798,8 @@ def m3245a3(c: Cast) -> None:
             return
         c.basic(on=foe)
 
-    c.watch(Hit, retaliate, until=When.EOT, on=me, once=True, label=f"{c.ref} retaliate")
+    c.watch(Hit, retaliate, until=When.EOT, on=me, once=True, label=f"{c.ref} retaliate",
+            waits=True)
     c.provoke(foe, on=mate)
 
 
@@ -985,9 +983,9 @@ def m3532a1(c: Cast) -> None:
     for chosen in planned:
         victim = chosen if chosen is not None and c.adjacent(chosen) else None
         if victim is None:
-            victim = next(
-                (f for f in c.enemies() if f not in swung and c.adjacent(f)), None
-            )
+            victim = c.whom(
+                [f for f in c.enemies() if f not in swung and c.adjacent(f)],
+                "who to attack", to="swing")
         if victim is None:
             continue
         swung.append(victim)
@@ -2254,6 +2252,7 @@ def m5747a3(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=8),
     damage=Damage("2d8", 4),
+    moves_first=("shift", 2),
 )
 def m5747a4(c: Cast) -> None:
     c.shift(2)
@@ -2471,11 +2470,12 @@ def m5892a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d8", 9),
+    moves_first=("shift", 1),
 )
 def m5892a2(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-        c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -2610,12 +2610,11 @@ def m5923a3(c: Cast) -> None:
     def extra(ev: Hit) -> None:
         if ev.attacker != me or ev.target != victim:
             return
-        if boosted not in c.world.effects.of(victim):
-            return
         c.shift(1)
         c.slide(1, on=victim)
 
-    c.watch(Hit, extra, until=When.SAVE_ENDS, on=me, label=f"{c.ref} rattled watch")
+    c.watch(Hit, extra, until=When.SAVE_ENDS, on=me, label=f"{c.ref} rattled watch",
+            waits=lambda ev: boosted in c.world.effects.of(victim))
 
 
 @power(
@@ -2662,15 +2661,16 @@ def m5923a5(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d6", 3),
+    moves_first=("shift", 1),
 )
 def m5943a0(c: Cast) -> None:
-    c.shift(1)
-    if c.strike():
-        victim = c.target
-        if victim is not None and has_combat_advantage(c.world, c.me, victim):
-            c.damage("3d6", 3)
-        else:
-            c.hit()
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            victim = c.target
+            if victim is not None and has_combat_advantage(c.world, c.me, victim):
+                c.damage("3d6", 3)
+            else:
+                c.hit()
 
 
 @power(
@@ -2755,6 +2755,7 @@ def m6012a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d8", 4),
+    moves_first=("shift", 2),
 )
 def m6012a1(c: Cast) -> None:
     c.shift(2)
@@ -3019,6 +3020,7 @@ def m6476a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d6", 6),
+    moves_first=("shift", 1),
 )
 def m6476a1(c: Cast) -> None:
     c.shift(1)
@@ -3268,6 +3270,7 @@ def m842a0(c: Cast) -> None:
     keywords=[Keyword.MARTIAL, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d4", 6, kind=LIMITED),
+    moves_first=("move", 2),
 )
 def m842a1(c: Cast) -> None:
     c.move(2)

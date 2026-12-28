@@ -42,6 +42,7 @@ from combat_engine.engine.events import (
     TurnEnd,
 )
 from combat_engine.engine.falling import SQUARES_PER_DIE
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.query import held_by, is_
 
 SKILL = "acrobatics"
@@ -108,11 +109,9 @@ def _too_short_to_hurt(world: World, me: int, ev: Fell) -> bool:
     requires_text="you must be prone",
 )
 def p9295(c: Cast) -> None:
-    """Standing up is the end of the prone effect and nothing else --
-    `actions.legal`'s own `stand` branch is the same two lines. What this
-    row buys is the cheaper action, which is header data, so the body is
-    the ordinary stand."""
-    c.cure(Condition.PRONE, on=c.me)
+    """What this row buys is the cheaper action, which is header data, so the
+    body is the ordinary stand."""
+    get_up(c.world, c.me)
 
 
 @power(

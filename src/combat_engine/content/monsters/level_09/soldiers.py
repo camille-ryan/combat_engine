@@ -182,11 +182,9 @@ def _refuses_the_shove(c: Cast) -> None:
     damage=Damage("2d10", 6),
 )
 def m122a0(c: Cast) -> None:
-    """The escape DC is the grab's own, worked out from the creature rather
-    than printed on the card, so the hold is all there is to write."""
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=17)
 
 
 @power(

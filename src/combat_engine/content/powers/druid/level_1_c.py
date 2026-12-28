@@ -159,7 +159,7 @@ def p14502(c: Cast) -> None:
             continue
         if c.strike(on=who):
             c.damage("1d10", c.wis_mod, dtype=DamageType.POISON, on=who)
-            if c.may("slide the target", who=c.me):
+            if c.may("slide the target", on=who, who=c.me):
                 c.slide(1, on=who)
 
 

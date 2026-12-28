@@ -141,13 +141,11 @@ def p9815(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p13601(c: Cast) -> None:
-    """The Effect line is a damage bonus to one named class feature's attack,
-    and the warden's chassis carries no ref for that feature to gate on, so
-    only the Hit line is written. `c.bonus("damage", when=..., kind="power")` would say it
-    the moment the feature has an id."""
     if c.strike():
         c.damage(c.w(), c.str_mod)
         c.grants_advantage(until=When.SONT)
+    c.bonus("damage", 2, on=c.me, until=When.SONT, kind="power",
+            when=lambda ctx: ctx.get("power") == "p5093")
 
 
 @power(

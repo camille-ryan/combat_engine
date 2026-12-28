@@ -141,7 +141,7 @@ def p11305(c: Cast) -> None:
     reach=MeleeOrRanged(1, 5),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.FIRE],
-    attack=Attack(CHA, vs=WILL),
+    attack=Attack((CHA, CON), vs=WILL),
 )
 def p12895(c: Cast) -> None:
     """**"Has cover against all creatures except you" is written now.** The
@@ -158,10 +158,10 @@ def p12895(c: Cast) -> None:
     """
     victim = c.target
     if not c.strike():
-        c.half_damage("2d8", c.cha_mod, dtype=DamageType.FIRE)
+        c.half_damage("2d8", c.attack_mod, dtype=DamageType.FIRE)
         c.immobilized()
         return
-    c.damage("2d8", c.cha_mod, dtype=DamageType.FIRE)
+    c.damage("2d8", c.attack_mod, dtype=DamageType.FIRE)
     if victim is None:
         return
     c.prone()
@@ -191,7 +191,7 @@ def p12895(c: Cast) -> None:
     reach=Ranged(5),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.CHARM],
-    attack=Attack(CHA, vs=WILL),
+    attack=Attack((CON, CHA), vs=WILL),
 )
 def p16494(c: Cast) -> None:
     """Printed as "Constitution or Charisma", fixed once at first level; the
@@ -371,7 +371,7 @@ def p4115(c: Cast) -> None:
     def drags(ev: DamageApplied) -> None:
         if ev.target != victim or ev.dtype is not DamageType.POISON:
             return
-        if ev.source == c.me and ev.amount > 0 and c.may("drag it a step", who=c.me):
+        if ev.source == c.me and ev.amount > 0 and c.may("drag it a step", on=victim, who=c.me):
             c.slide(1, on=victim)
 
     burn.subs.append(c.world.bus.on(DamageApplied, drags))

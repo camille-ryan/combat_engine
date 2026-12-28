@@ -539,7 +539,8 @@ def m2927a3(c: Cast) -> None:
             c.prone(on=foe)
 
     watching = c.watch(
-        AdjacencyGained, alongside, until=When.ENCOUNTER, on=me, label="m2927a3"
+        AdjacencyGained, alongside, until=When.ENCOUNTER, on=me, label="m2927a3",
+        waits=True,
     )
     try:
         for _ in range(5):
@@ -1184,19 +1185,14 @@ def m4788a1(c: Cast) -> None:
     keywords=[Keyword.RANGED],
     attack=Attack(vs=REF, printed=7),
     damage=Damage("1d6", 4),
+    dropped=("c.grab(attackable=)",),
 )
 def m4788a2(c: Cast) -> None:
     """One creature on the line at a time, so the previous one is cut loose.
 
-    The printed line makes that a rule rather than a courtesy, and the hold
-    carries this row's ref as its label, which is the only thing that tells
-    one strand from anything else the creature has going.
-
-    Not written: the Sustain Standard line, which repeats the damage and the
-    pull. `Effect` can be sustained -- the clock refreshes -- but nothing
-    runs when it is, so "Sustain Standard: *do this*" has nowhere to go. Nor
-    is the filament attackable: it has no position and no hit points of its
-    own, and a creature is the only thing an attack can be aimed at here.
+    A standard action pulls again; the hold itself lasts until a save whether or
+    not it is paid for. A teleport breaks it. Missing: striking the filament in
+    the target's square to free them, since there is nothing there to aim at.
     """
     victim = c.target
     if victim is None:
@@ -1208,7 +1204,21 @@ def m4788a2(c: Cast) -> None:
         return
     c.hit()
     c.pull(3)
-    c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS)
+    line = c.condition(
+        Condition.RESTRAINED, until=When.SAVE_ENDS, sustain_cost=STANDARD)
+    if line is None:
+        return
+
+    def reel_in() -> None:
+        c.damage("1d6", 4, on=victim, detail=c.ref)
+        c.pull(3, on=victim)
+
+    def slipped(ev: Moved) -> None:
+        if ev.actor == victim and ev.kind_ == "teleport" and not line.ended:
+            c.world.effects.end(line, "it teleported off the line")
+
+    c.on_sustain(line, reel_in)
+    line.subs.append(c.world.bus.on(Moved, slipped))
 
 
 # --------------------------------------------------------------------------
@@ -1573,7 +1583,7 @@ def m5053a2(c: Cast) -> None:
             c.shift(to=landing)
 
     held: list[Effect | None] = [
-        c.watch(Moved, follow, until=When.ENCOUNTER, on=me, label="m5053a2 follow")
+        c.watch(Moved, follow, until=When.ENCOUNTER, on=me, label="m5053a2 follow", waits=True)
     ]
     held += [
         c.bonus(d, 4, until=When.ENCOUNTER, on=me, kind="untyped")

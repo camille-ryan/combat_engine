@@ -229,7 +229,7 @@ def f3526(c: Cast) -> None:
     initiative, which decides who goes first -- so the row is written
     for that and the skills are left where every other skill bonus in
     this file is left."""
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="feat")
 
 
 @power("f1072", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

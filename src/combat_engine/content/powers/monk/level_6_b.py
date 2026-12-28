@@ -31,7 +31,7 @@ from combat_engine.engine.events import PowerUsed
 #: the same slot; a monk has exactly one of them.
 FLURRY = ("p11207", "p13123", "p16131", "p16132", "p7448")
 
-_USED_IT = "you use your class's level 0 feature row"
+_USED_IT = "you make the free attack your class gives you after a hit"
 
 
 def _used_my_feature(world: World, me: int, ev: PowerUsed) -> bool:

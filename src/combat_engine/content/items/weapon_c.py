@@ -387,7 +387,7 @@ def i2950x1(c: Cast) -> None:
         if ev.attacker == c.me and ev.critical:
             c.prone(on=ev.target)
 
-    c.watch(Hit, on_crit, until=When.ENCOUNTER)
+    c.watch(Hit, on_crit, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -1963,6 +1963,7 @@ def i2531x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an airborne target using this weapon",
     on=Trigger(Hit, by_this("i2531p1"), "you hit with this weapon"),
@@ -1998,6 +1999,7 @@ def i2552x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.CHARM],
     trigger="you hit an enemy with a charm power using this weapon",
@@ -2245,7 +2247,7 @@ def i3149p1(c: Cast) -> None:
         ):
             c.prone(on=ev.target)
 
-    c.watch(Hit, down, until=When.EOT, once=True)
+    c.watch(Hit, down, until=When.EOT, once=True, waits=True)
 
 
 @power(
@@ -2278,7 +2280,7 @@ def i3429x1(c: Cast) -> None:
         if who is not None:
             c.slide(squares, on=who)
 
-    c.watch(Hit, zap, until=When.ENCOUNTER)
+    c.watch(Hit, zap, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2441,6 +2443,7 @@ def i968x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with a ranged weapon attack using this weapon",
     on=Trigger(Hit, both(by_this("i968p1"), by_ranged), "you hit with a ranged attack"),
@@ -3238,7 +3241,7 @@ def i3096x1(c: Cast) -> None:
         ):
             return
         c.unlatch(_SNEAK, on=me)
-        pay_extra(c, _SNEAK, c.sneak_damage(), on=ev.target, per_turn=True)
+        pay_extra(c, _SNEAK, c.sneak_damage(), on=ev.target, per_turn=True, hit=ev)
 
     c.watch(Hit, crit, on=me, until=When.ENCOUNTER, label=c.ref)
 

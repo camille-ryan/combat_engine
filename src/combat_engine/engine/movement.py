@@ -61,6 +61,7 @@ from .query import (
     enemies,
     free_swings,
     is_,
+    is_trap,
     off_the_board,
     provoked_by_allies,
     squares,
@@ -217,9 +218,10 @@ Gait = tuple[bool, bool, bool, bool]
 
 
 def _gait(world: World, eid: int, kind: str) -> Gait:
-    from .query import can_move, can_shift, can_walk
+    from .query import can_move, can_run, can_shift, can_walk
 
-    may = {"shift": can_shift, "walk": can_walk, "charge": can_walk}.get(kind, can_move)
+    may = {"shift": can_shift, "walk": can_walk, "charge": can_walk,
+           "run": can_run}.get(kind, can_move)
     return (can_move(world, eid), may(world, eid),
             is_(world, eid, Condition.PRONE), is_(world, eid, Condition.SLOWED))
 
@@ -243,6 +245,21 @@ def _stopped(world: World, eid: int, kind: str, was: Gait) -> bool:
     mv = world.get(eid, Movement)
     return (now[2] and not was[2]) or (
         now[3] and not was[3] and mv is not None and mv.went >= 2)
+
+
+def _still(world: World, eid: int, kind: str, was: Gait) -> Gait:
+    """`was`, less what the creature has shaken off since. Laid again, it is new. #1896."""
+    now = _gait(world, eid, kind)
+    return (was[0] or now[0], was[1] or now[1], was[2] and now[2], was[3] and now[3])
+
+
+def _off_its_path(world: World, eid: int, to: Square) -> bool:
+    """Has something moved it so that the next square isn't beside it? #1895.
+
+    The move ends there: no page says it finds a new way with what it had left.
+    """
+    pos = world.get(eid, Position)
+    return pos is not None and grid_distance(pos.square, to) > 1
 
 
 def _fall_back(world: World, eid: int, last: Square | None) -> None:
@@ -470,13 +487,17 @@ def step(
     return pos.square != from_
 
 
-def overrun(world: World, eid: int, to: Square, *, kind: str = "walk") -> list[int]:
+def overrun(world: World, eid: int, to: Square, *, kind: str = "walk",
+            each: Callable[[int], Any] | None = None) -> list[int]:
     """Walk to a square, going straight through anybody in the way.
 
     Returns everyone whose space was entered, in the order they were
     trampled, so the body can attack each one. The mover must end somewhere
     free -- the trample ends where it can stand -- and the walk stops at the
     last square it could.
+
+    `each` is called for everyone as their space is entered, for an attack that needs
+    them in reach: by the end the first of them may be far behind. #2021.
     """
     entered: list[int] = []
     pos = world.get(eid, Position)
@@ -493,14 +514,17 @@ def overrun(world: World, eid: int, to: Square, *, kind: str = "walk") -> list[i
             for who in world.grid.bodies(s)
             if who != eid
         }
-        if _stopped(world, eid, kind, was) or not step(
+        if _off_its_path(world, eid, sq) or _stopped(world, eid, kind, was) or not step(
                 world, eid, sq, kind=kind, through=True):
             break
+        was = _still(world, eid, kind, was)
         if mv is not None:
             mv.went += 1
         for who in sorted(under):
             if who not in entered:
                 entered.append(who)
+                if each is not None:
+                    each(who)
     # It cannot finish standing on somebody, so shuffle into the nearest
     # free square. That is the printed rule rather than a convenience.
     if _occupied(world, eid, pos.squares):
@@ -1295,9 +1319,11 @@ def walk(
     # creature charges, correctly, and always did. Camille caught me naming it here
     # as the hazard; measured, `can_walk` is True under `rooted` and False under
     # `immobilized`, and the charge covers 0 squares under the second.
-    from .query import can_walk
+    from .query import can_run, can_walk
 
     if kind in ("walk", "charge") and not can_walk(world, eid):
+        return 0
+    if kind == "run" and not can_run(world, eid):
         return 0
     mode = mode_of(world, eid, mode)
     # **The in-flight grant is cleared BEFORE `MoveStart` is announced**,
@@ -1385,7 +1411,7 @@ def walk(
         `MoveStart`. `frm` and `spent` are the only state that crosses a
         leg boundary, which is why they are `nonlocal` and boxed.
         """
-        nonlocal frm, rest
+        nonlocal frm, rest, was
         hops = mode == "fly" and len(leg) > 1
         last = len(leg) - 1
         # **The printed exception**, hoisted for the same reason `price`
@@ -1407,12 +1433,13 @@ def walk(
             over = hops and n != last
             if mv is not None:
                 mv.passing = over
-            if _stopped(world, eid, kind, was) or not step(
+            if _off_its_path(world, eid, sq) or _stopped(world, eid, kind, was) or not step(
                     world, eid, sq, kind=kind, mode=mode,
                     room=STOP if n == last else PASS):
                 if mv is not None:
                     mv.passing = False
                 return False
+            was = _still(world, eid, kind, was)
             # **The cost waiver is the one the exception narrows, and the
             # hazard waiver above is not.** The printed sentence is about
             # difficult *terrain*, so a zone that both slows and burns
@@ -1655,7 +1682,8 @@ def shift(
     rest = _rests(world, eid)
     for i, square in enumerate(route):
         last = i == len(route) - 1
-        if _stopped(world, eid, "shift", was) or not step(
+        if (path and _off_its_path(world, eid, square)) or _stopped(
+                    world, eid, "shift", was) or not step(
                     world, eid, square, kind="shift", mode=walked,
                     through=share and last,
                     stretched=stretched if last else 0,
@@ -1663,6 +1691,7 @@ def shift(
             _fall_back(world, eid, rest)
             break
         moved = True
+        was = _still(world, eid, "shift", was)
         rest = _rests(world, eid) or rest
     pos = world.get(eid, Position)
     # `credit` for the same reason the shove above carries one: a feat
@@ -1719,7 +1748,8 @@ def forced(
     which squares are allowed, and no card prints both.
     """
     pos = world.get(target, Position)
-    if pos is None or amount <= 0:
+    # A trap has a turn and a square and is no creature. #2044.
+    if pos is None or amount <= 0 or is_trap(world, target):
         return 0
     if anchor is None:
         src = world.get(source, Position)

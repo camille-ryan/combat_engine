@@ -48,11 +48,9 @@ from combat_engine.engine import (
     Melee,
     Ranged,
     Relation,
-    Square,
     Target,
     Usage,
     When,
-    distance,
     get,
     power,
     spread,
@@ -62,8 +60,6 @@ from combat_engine.engine.events import (
     AttackRolled,
     Hit,
     Miss,
-    MoveEnd,
-    MoveStart,
     RelationCleared,
 )
 from combat_engine.engine.monster_math import LIMITED
@@ -103,37 +99,9 @@ def _is_ranged(ref: str) -> bool:
     target=NO_TARGET,
 )
 def m188a0(c: Cast) -> None:
-    """Covering ground makes its shooting more accurate until its next turn.
-
-    The starting point is taken when the move begins rather than at the top
-    of the turn: the printed line measures one move, and a creature that
-    moves twice has each of them measured on its own. The bonus is a gated
-    modifier rather than one put on and taken off, so a melee swing in the
-    same turn does not get it.
-    """
-    me = c.me
-    began: list[Square] = []
-
-    def off(ev: MoveStart) -> None:
-        if ev.actor == me:
-            began.append(c.here)
-
-    def landed(ev: MoveEnd) -> None:
-        if ev.actor != me or not began:
-            return
-        start = began.pop()
-        if distance(start, ev.at) < 4:
-            return
-        c.bonus(
-            "attack",
-            2,
-            until=When.SONT,
-            on=me,
-            when=lambda ctx: _is_ranged(ctx["power"]),
-        )
-
-    c.watch(MoveStart, off, until=When.ENCOUNTER, on=me, label="m188a0")
-    c.watch(MoveEnd, landed, until=When.ENCOUNTER, on=me, label="m188a0 mobile")
+    c.after_moving(lambda: c.bonus(
+        "attack", 2, until=When.SONT, on=c.me, when=lambda ctx: _is_ranged(ctx["power"])),
+        far=4, any_turn=True)
 
 
 @power(

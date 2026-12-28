@@ -54,7 +54,6 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.gear import armed_with
-from combat_engine.content.monsters.level_01.skirmishers_sa import _moved_far
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
 from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
@@ -508,10 +507,8 @@ def m1097a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1097a4(c: Cast) -> None:
-    def pay() -> None:
-        c.bonus("damage", 0, dice="2d6", on=c.me, until=When.SONT, when=_melee_only)
-
-    _moved_far(c, c.me, 4, pay)
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="2d6", on=c.me, until=When.SONT, when=_melee_only), far=4)
 
 
 # ==========================================================================
@@ -1137,11 +1134,10 @@ def m1405a12(c: Cast) -> None:
     )
 
     def slain(ev: Dropped) -> None:
-        if not c.cursed(on=ev.actor):
-            return
         c.teleport(3)
 
-    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} curse-slain")
+    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} curse-slain",
+            waits=lambda ev: c.cursed(on=ev.actor))
 
 
 @power(
@@ -1756,10 +1752,8 @@ def m2089a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2089a3(c: Cast) -> None:
-    def pay() -> None:
-        c.bonus("damage", 0, dice="2d8", on=c.me, until=When.SONT, when=_melee_only)
-
-    _moved_far(c, c.me, 3, pay)
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="2d8", on=c.me, until=When.SONT, when=_melee_only), far=3, any_turn=True)
 
 
 @power(
@@ -2524,8 +2518,10 @@ def m4011a5(c: Cast) -> None:
         if getattr(ev, "attacker", None) == me and getattr(ev, "charge", False):
             c.shift(2)
 
-    c.watch(Hit, charged, until=When.ENCOUNTER, on=me, label=f"{c.ref} after-charge-hit")
-    c.watch(Miss, charged, until=When.ENCOUNTER, on=me, label=f"{c.ref} after-charge-miss")
+    c.watch(Hit, charged, until=When.ENCOUNTER, on=me, label=f"{c.ref} after-charge-hit",
+            waits=True)
+    c.watch(Miss, charged, until=When.ENCOUNTER, on=me, label=f"{c.ref} after-charge-miss",
+            waits=True)
 
 
 @power(
@@ -2540,10 +2536,10 @@ def m4011a6(c: Cast) -> None:
     me = c.me
 
     def slain(ev: Dropped) -> None:
-        if c.cursed(on=ev.actor):
-            c.teleport(5)
+        c.teleport(5)
 
-    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} curse-slain")
+    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} curse-slain",
+            waits=lambda ev: c.cursed(on=ev.actor))
 
 
 # ==========================================================================
@@ -3014,10 +3010,8 @@ def m4471a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4471a5(c: Cast) -> None:
-    def pay() -> None:
-        c.bonus("damage", 0, dice="1d8", on=c.me, until=When.SONT, when=_melee_only)
-
-    _moved_far(c, c.me, 4, pay)
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="1d8", on=c.me, until=When.SONT, when=_melee_only), far=4, any_turn=True)
 
 
 @power(
@@ -3334,7 +3328,7 @@ def m5671a0(c: Cast) -> None:
     me = c.me
     for mate in c.allies():
         if mate != me and c.distance(mate) <= 5:
-            c.initiative(5, on=mate)
+            c.initiative(5, on=mate, kind="power")
 
 
 @power(
@@ -3647,7 +3641,7 @@ def m5813a2(c: Cast) -> None:
     if c.strike(on=victim):
         c.hit(on=victim)
         c.pull(3, on=victim)
-        grabbed = c.grab(on=victim)
+        grabbed = c.grab(on=victim, dc=18)
         hold = c.ongoing(5, on=victim, until=When.ENCOUNTER)
         if grabbed is not None and hold is not None:
             grabbed.on_end.append(lambda: c.world.effects.end(hold, "the grab ended"))
@@ -4001,7 +3995,7 @@ def m6110a1(c: Cast) -> None:
         foe = met[0]
         if c.strike(on=foe):
             c.hit(on=foe)
-            c.grab(on=foe)
+            c.grab(on=foe, dc=18)
 
     label = f"{c.ref} drags"
     if any(e.label == label for e in c.world.effects.of(me)):
@@ -4232,8 +4226,8 @@ def m6481a2(c: Cast) -> None:
         if getattr(ev, "attacker", None) == me:
             c.shift(2, toward=getattr(ev, "target", None))
 
-    c.watch(Hit, after, until=When.ENCOUNTER, on=me, label=f"{c.ref} glide-hit")
-    c.watch(Miss, after, until=When.ENCOUNTER, on=me, label=f"{c.ref} glide-miss")
+    c.watch(Hit, after, until=When.ENCOUNTER, on=me, label=f"{c.ref} glide-hit", waits=True)
+    c.watch(Miss, after, until=When.ENCOUNTER, on=me, label=f"{c.ref} glide-miss", waits=True)
 
 
 @power(

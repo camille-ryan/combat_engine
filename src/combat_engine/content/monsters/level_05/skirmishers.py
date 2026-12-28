@@ -181,9 +181,11 @@ def _trample_to(c: Cast, squares_: int) -> Square | None:
     anything on the far side of the one being trampled. Occupied squares are
     left out, which is the printed "must end its movement in an unoccupied
     square".
+
+    The line over the most enemies comes first, as in `c.overrun`. #2021.
     """
     here = squares(c.world, c.me)
-    options = sorted(
+    options = c.most_trampled(
         sq
         for sq in spread(here, squares_) - here
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
@@ -421,8 +423,7 @@ def m15a1(c: Cast) -> None:
     dest = _trample_to(c, 4)
     if dest is None:
         return
-    for who in c.overrun(to=dest):
-        c.basic(on=who)
+    c.overrun(to=dest, kind="shift", each=lambda who: c.basic(on=who))
 
 
 # --------------------------------------------------------------------------
@@ -849,6 +850,7 @@ def m2995a2(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d10", 5),
+    moves_first=("shift", 1),
 )
 def m2995a3(c: Cast) -> None:
     """The one row here whose movement is printed *before* the swing as well

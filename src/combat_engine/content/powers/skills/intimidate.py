@@ -224,7 +224,7 @@ def p16521(c: Cast) -> None:
         if ev.target == c.me and who is not None:
             c.push(1, on=who)
 
-    held.append(c.watch(Miss, shoved, until=When.EOT))
+    held.append(c.watch(Miss, shoved, until=When.EOT, waits=True))
     c.move(c.speed_of())
     for eff in held:
         if eff is not None:

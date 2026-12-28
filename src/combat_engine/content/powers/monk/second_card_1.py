@@ -373,10 +373,10 @@ def p16137b(c: Cast) -> None:
     c.shift(1)
 
     def floor(ev: Hit) -> None:
-        if ev.target == c.me and c.adjacent(ev.attacker):
-            c.prone(on=ev.attacker)
+        c.prone(on=ev.attacker)
 
-    c.watch(Hit, floor, until=When.SONT, once=True)
+    c.watch(Hit, floor, until=When.SONT, once=True,
+            waits=lambda ev: ev.target == c.me and c.adjacent(ev.attacker))
 
 
 @power(

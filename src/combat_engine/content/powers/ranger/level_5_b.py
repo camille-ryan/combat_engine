@@ -267,12 +267,14 @@ def p10615(c: Cast) -> None:
 )
 def p10616(c: Cast) -> None:
     """Naming the quarry is an Effect line, so it happens before the run and
-    whether or not the swing lands. The companion's half of the charge is
-    dropped -- the beast is not modelled."""
+    whether or not the swing lands. The beast runs first, as somebody has to."""
     victim = c.target
     if victim is None:
         return
     c.quarry(on=victim)
+    beast = c.beast()
+    if beast is not None:
+        c.charge_at(victim, who=beast)
     if not c.run_in(victim):
         return
     if c.strike():
@@ -312,7 +314,7 @@ def p10617(c: Cast) -> None:
             return
         c.prone(on=victim)
 
-    c.watch(Hit, trip, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, trip, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(
@@ -495,7 +497,7 @@ def p16480(c: Cast) -> None:
         if ev.attacker == victim and c.may("step aside", who=me):
             c.shift(1)
 
-    watching = c.watch(Miss, sidestep, until=When.ENCOUNTER, on=me, label=c.ref)
+    watching = c.watch(Miss, sidestep, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
     held.on_end.append(lambda: c.world.effects.end(watching, "the blinding ended"))
 
 

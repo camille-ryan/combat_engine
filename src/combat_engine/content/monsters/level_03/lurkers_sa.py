@@ -912,7 +912,7 @@ def m4680a4(c: Cast) -> None:
         c.damage("1d6", on=ev.target, detail=ref)
         c.push(2, on=ev.target)
 
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
+    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref, waits=True)
 
 
 # --------------------------------------------------------------------------

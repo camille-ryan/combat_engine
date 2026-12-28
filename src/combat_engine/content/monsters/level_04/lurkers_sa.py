@@ -36,15 +36,12 @@ Nineteen helpers are imported rather than rewritten.
 
 from __future__ import annotations
 
-from typing import Any
-
 from combat_engine.content.monsters.level_01.artillery_sa import (
     _recharge_when_bloodied,
 )
 from combat_engine.content.monsters.level_01.skirmishers_sa import (
     _adjacent_foes,
     _mobile_attack,
-    _moved_far,
 )
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _edge_damage,
@@ -64,6 +61,7 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _while_bloodied,
 )
 from combat_engine.content.monsters.level_04.brutes import _has_hold, _holding
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -116,9 +114,7 @@ from combat_engine.engine.events import (
     Hit,
     Miss,
     Moved,
-    PowerResolved,
     PowerUsed,
-    TurnEnd,
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED
@@ -268,26 +264,6 @@ def _drags_its_catch(c: Cast) -> None:
                 c.grab(on=victim, by=me)
 
     c.watch(Moved, along, until=When.ENCOUNTER, on=me, label=f"{c.ref} drag")
-
-
-def _hit_me_since_my_turn(c: Cast) -> set[int]:
-    """Who has landed a blow on this creature since its last turn ended.
-
-    From the end of that turn and not from its latest `TurnStart`: asked on its
-    own turn, that one is this turn's, and nobody has hit it yet.
-
-    Read off the log, which is the only record of it: nothing on a creature
-    remembers who hurt it, and the question is asked as the next attack rolls
-    rather than when the row was used.
-    """
-    me = c.me
-    recent: set[int] = set()
-    for ev in reversed(c.world.bus.log):
-        if isinstance(ev, TurnEnd) and ev.actor == me and not ev.ghost:
-            break
-        if isinstance(ev, Hit) and ev.target == me:
-            recent.add(ev.attacker)
-    return recent
 
 
 def _shoved_me_by_a_foe(world: World, me: int, ev: ForcedMove) -> bool:
@@ -961,7 +937,8 @@ def m4737a2(c: Cast) -> None:
     who = c.rider()
     if who is None:
         return
-    foe = next((f for f in c.enemies() if c.adjacent_to(f, who)), None)
+    foe = c.whom([f for f in c.enemies() if c.adjacent_to(f, who)],
+                 "who the rider attacks", to="swing", by=who, who=who)
     if foe is None:
         return
     c.no_provoke(from_=foe, on=who, until=When.EOT)
@@ -1019,10 +996,8 @@ def m4737a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5485a0(c: Cast) -> None:
-    """"At least 5 squares during its turn" is a tally of the whole turn and
-    not of one step, which is what `_moved_far` keeps."""
-    me = c.me
-    _moved_far(c, me, 5, lambda: c.conceal(on=me, until=When.EONT))
+    """*"At least 5 squares during its turn"* counts squares, over the whole turn."""
+    c.after_moving(lambda: c.conceal(on=c.me, until=When.EONT), steps=5)
 
 
 @power(
@@ -1801,7 +1776,7 @@ def m6628a0(c: Cast) -> None:
         if foe is not None:
             c.grant_attack(mate, on=foe)
 
-    c.watch(Dropped, felled, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
+    c.watch(Dropped, felled, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura", waits=False)
 
 
 @power(
@@ -2185,27 +2160,5 @@ def m915a3(c: Cast) -> None:
     target=SELF,
 )
 def m915a4(c: Cast) -> None:
-    """Who has hurt it lately is asked as the next attack rolls, not now:
-    "since his last turn" is a window that is still open while the bonus
-    stands, and a list taken here would be stale the moment anybody else
-    swung. The 3 is for the same attack, so if that one misses it is lost.
-    """
-    me, world = c.me, c.world
-
-    def paid_back(ctx: dict[str, Any]) -> bool:
-        return ctx.get("target") in _hit_me_since_my_turn(c)
-
     _recharge_when_bloodied(c)
-    aim = c.bonus(
-        "attack", 1, on=me, kind="power", until=When.ENCOUNTER, once=True,
-        when=paid_back,
-    )
-    blow = c.bonus("damage", 3, on=me, until=When.ENCOUNTER, once=True, when=paid_back)
-
-    def over(ev: Miss | PowerResolved) -> None:
-        mine = ev.attacker if isinstance(ev, Miss) else ev.actor
-        if mine == me and aim is not None and aim.ended and blow is not None and not blow.ended:
-            world.effects.end(blow, "that attack is over")
-
-    c.watch(Miss, over, until=When.ENCOUNTER, on=me, label=f"{c.ref} missed")
-    c.watch(PowerResolved, over, until=When.ENCOUNTER, on=me, label=f"{c.ref} over")
+    pay_back(c, 3)

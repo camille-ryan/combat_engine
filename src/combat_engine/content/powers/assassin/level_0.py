@@ -54,6 +54,7 @@ from combat_engine.engine import (
     Melee,
     Miss,
     Ranged,
+    Target,
     Trigger,
     UpTo,
     Usage,
@@ -64,11 +65,12 @@ from combat_engine.engine import (
     get,
     power,
 )
-from combat_engine.engine.query import adjacent, creatures, distance_between
+from combat_engine.engine.query import adjacent, creatures, distance_between, hidden_from
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 
 SHROUD_MAX = 4
+SHROUD_ROW = "p9400"
 
 
 def _wielding(name: str):  # noqa: ANN202
@@ -148,6 +150,49 @@ def _killed_beside_me(world: World, me: int, ev: Event) -> bool:
 # -- the features ----------------------------------------------------------
 
 
+def invokes_shrouds(c: Cast) -> None:
+    """Arm the cash-in, once a fight: for the feature as it starts, so that shrouds hung
+    by another row count too, and for `p9400` by whoever came by it otherwise. #2504."""
+    label = f"{SHROUD_ROW} shrouds"
+    if any(eff.label == label for eff in c.world.effects.of(c.me)):
+        return
+    # Paid as the card's own damage, whoever armed it.
+    card = Cast(world=c.world, me=c.me, ref=SHROUD_ROW)
+    per = 0 if c.level < 11 else (3 if c.level < 21 else 6)
+
+    def invoke(ev: Any) -> None:
+        if ev.attacker != c.me or c.shrouds(ev.target) <= 0:
+            return
+        # **The printed choice, all or none.** `p9405` rewards declining,
+        # so this cannot be hard-wired -- see the docstring.
+        if not card.may("invoke your shrouds"):
+            return
+        count = c.shrouds(ev.target) - (1 if isinstance(ev, Miss) else 0)
+        if count > 0:
+            # **Per shroud**, which is why the face is read and the count is
+            # not. f3638 raises the die each shroud is worth; how many there
+            # are is the board's business and no feat's.
+            face = card.dice_for(card.ref, "1d6").split("d")[-1]
+            card.flat(card.roll(f"{count}d{face}") + count * per, on=ev.target)
+        # **`f3636`'s clause, written here per #550.** It keeps the count
+        # on the target when the blow that invoked them was a critical hit
+        # with a shadow power. The event answers both halves -- `Miss`
+        # carries no `critical` at all, so a miss never reaches it -- and
+        # the keyword is the attacking row's, not this feature's.
+        aimed = get(ev.power)
+        if (
+            getattr(ev, "critical", False)
+            and aimed is not None
+            and Keyword.SHADOW in aimed.keywords
+            and c.feat("f3636")
+        ):
+            return
+        c.spend_shrouds()
+
+    c.watch(Hit, invoke, until=When.ENCOUNTER, on=c.me, label=label)
+    c.watch(Miss, invoke, until=When.ENCOUNTER, on=c.me, label=label)
+
+
 @power(
     "p9400",
     level=0,
@@ -160,7 +205,7 @@ def _killed_beside_me(world: World, me: int, ev: Event) -> bool:
     once_per_turn=True,
 )
 def p9400(c: Cast) -> None:
-    """Invoking is armed once as a watch on my own attacks against whoever
+    """Invoking is `invokes_shrouds`, a watch on my own attacks against whoever
     currently carries the shrouds: hit or miss the dice land, one die fewer
     on a miss, and the count clears.
 
@@ -188,45 +233,8 @@ def p9400(c: Cast) -> None:
     if victim is None:
         return
     c.shroud(on=victim, cap=SHROUD_MAX)
-    # The count lives on the creature as a `Shrouds` component; this is only
-    # the once-per-fight arming flag, so that a second encounter arms its own
-    # watch. It was a module dict keyed on `id(c.world)`, which is the bug
-    # `World.latches` is about -- and this row is where it was found.
-    if not c.once_per_board(c.me):
-        return
-    per = 0 if c.level < 11 else (3 if c.level < 21 else 6)
-
-    def invoke(ev: Any) -> None:
-        if ev.attacker != c.me or c.shrouds(ev.target) <= 0:
-            return
-        # **The printed choice, all or none.** `p9405` rewards declining,
-        # so this cannot be hard-wired -- see the docstring.
-        if not c.may("invoke your shrouds"):
-            return
-        count = c.shrouds(ev.target) - (1 if isinstance(ev, Miss) else 0)
-        if count > 0:
-            # **Per shroud**, which is why the face is read and the count is
-            # not. f3638 raises the die each shroud is worth; how many there
-            # are is the board's business and no feat's.
-            face = c.dice_for(c.ref, "1d6").split("d")[-1]
-            c.flat(c.roll(f"{count}d{face}") + count * per, on=ev.target)
-        # **`f3636`'s clause, written here per #550.** It keeps the count
-        # on the target when the blow that invoked them was a critical hit
-        # with a shadow power. The event answers both halves -- `Miss`
-        # carries no `critical` at all, so a miss never reaches it -- and
-        # the keyword is the attacking row's, not this feature's.
-        aimed = get(ev.power)
-        if (
-            getattr(ev, "critical", False)
-            and aimed is not None
-            and Keyword.SHADOW in aimed.keywords
-            and c.feat("f3636")
-        ):
-            return
-        c.spend_shrouds()
-
-    c.watch(Hit, invoke, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} shrouds")
-    c.watch(Miss, invoke, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} shrouds")
+    if c.once_per_board(c.me):
+        invokes_shrouds(c)
 
 
 @power(
@@ -371,12 +379,12 @@ def p14399(c: Cast) -> None:
     the row; `dtypes` is the third option neither half considered, and it is
     the fourth time this class of claim has been wrong in this tree. #1341.
 
-    The free shroud that comes with the form is still dropped, and the
-    reason is unchanged and correct: it is a rule about another power's
-    usage limit -- "does not count against the limit on the number of times
-    per round" -- not an effect. Shrouds themselves **are** modelled
-    (`c.shroud`, `c.shrouds`, `c.spend_shrouds`); the per-round limit is
-    what has no door."""
+    The shroud that comes with the form costs p9400 no use.
+    """
+    foes = c.within(10, side="enemy")
+    foe = c.choose(foes, "who the shroud goes on", optional=True) if foes else None
+    if foe is not None:
+        c.use_power("p9400", on=foe, spend=False, again=True)
     amount = 5 if c.level < 11 else (10 if c.level < 21 else 15)
     armour = c.resist(amount, until=When.EONT, on=c.me)
 
@@ -405,11 +413,15 @@ def p14399(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        label="one creature you are hidden from",
+        fits=lambda world, eid, foe: foe in hidden_from(world, eid),
+    ),
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=REF),
     requires=_wielding("w3663"),
-    requires_text="must use a garrote, against a creature you are hidden from",
+    requires_text="must use a garrote",
+    moves_first=("shift", 2),
 )
 def p13793(c: Cast) -> None:
     """The grab is held on a named effect rather than on `c.grab`, because
@@ -488,6 +500,7 @@ def p13794(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=AC),
+    moves_first=("shift", 1),
 )
 def p13795(c: Cast) -> None:
     """"Shift back to your starting position" names the square outright, so
@@ -718,6 +731,7 @@ def p15912(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=REF),
+    requires=_wielding("w3750"),
     requires_text="must use a kusari-gama",
 )
 def p15913(c: Cast) -> None:

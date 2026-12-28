@@ -55,11 +55,8 @@ Each stat block in ref order.
 
 from __future__ import annotations
 
-from typing import Any
-
 from combat_engine.content.monsters.level_01 import aquatic_edge
-from combat_engine.content.monsters.level_05.skirmishers import _reach_kind
-from combat_engine.content.monsters.level_06.skirmishers import _after_moving, _renew
+from combat_engine.content.monsters.level_02.skirmishers_sa import _melee_only
 from combat_engine.content.monsters.level_07.lurkers import _shift_beside
 from combat_engine.content.monsters.level_07.soldiers import _recharge_on
 from combat_engine.content.monsters.level_08.brutes import _is_bloodied
@@ -106,7 +103,6 @@ from combat_engine.engine import (
     When,
     World,
     by_melee,
-    distance,
     power,
     use,
 )
@@ -781,33 +777,6 @@ def m76a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m76a5(c: Cast) -> None:
-    """Filed as a standard action and plainly a trait: extra weight behind
-    its blows for having covered ground.
-
-    Measured the way the printed line measures it -- where the move ended
-    against where it began, not how many squares were walked -- and read at
-    the end of each move, which is the only moment both ends are known.
-
-    The rider is *replaced* each time it is earned rather than laid beside
-    its predecessor, which would pay the 2d8 twice, and it is dealt as its
-    own packet rather than as a damage modifier so that the reach can be
-    asked about: the printed line is about its melee attacks, and the damage
-    context carries no reach of its own.
-    """
-    me = c.me
-    held: list[Effect] = []
-
-    def heavier(ev: Hit) -> None:
-        if ev.attacker == me and _reach_kind(ev) == "melee":
-            c.damage("2d8", on=ev.target, detail=c.ref)
-
-    def far_enough(_kind: str, start: Any, end: Any, _steps: int) -> None:
-        if start is None or c.turn_of() != me or distance(start, end) < 4:
-            return
-        _renew(
-            c,
-            held,
-            lambda: c.watch(Hit, heavier, until=When.SONT, on=me, label=c.ref),
-        )
-
-    _after_moving(c, far_enough)
+    """Filed as a standard action and plainly a trait."""
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="2d8", until=When.SONT, on=c.me, when=_melee_only), far=4)

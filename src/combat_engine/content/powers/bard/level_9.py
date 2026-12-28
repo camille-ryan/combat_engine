@@ -232,7 +232,7 @@ def p5001(c: Cast) -> None:
                 c.slide(2, on=ev.target, to=spot)
                 return
 
-    c.watch(Hit, herd, until=When.ENCOUNTER, on=c.me, label="p5001")
+    c.watch(Hit, herd, until=When.ENCOUNTER, on=c.me, label="p5001", waits=True)
 
 
 @power(

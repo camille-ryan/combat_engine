@@ -946,7 +946,7 @@ def m1792a1(c: Cast) -> None:
     def nudge(turn: TurnStart) -> None:
         if turn.ghost or turn.actor != who or hold.ended:
             return
-        if c.may("slide it 1 square", who=me):
+        if c.may("slide it 1 square", on=who, who=me):
             c.slide(1, on=who)
 
     hold.subs.append(c.world.bus.on(TurnStart, nudge, owner=me))
@@ -2234,7 +2234,7 @@ def m3828a3(c: Cast) -> None:
         if hold is not None:
             hold.escalate = sapped
 
-    c.watch(Hit, bite, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, bite, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(
@@ -2619,7 +2619,7 @@ def m5220a0(c: Cast) -> None:
             c.prone(on=me)
 
     c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
+    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises", waits=False)
 
 
 @power(

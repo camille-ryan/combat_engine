@@ -439,7 +439,7 @@ def m6404a4(c: Cast) -> None:
         if _melee_weapon_hit_by_me(c, ev):
             c.shift(1)
 
-    c.watch(Hit, step, until=When.STANCE, on=me, label=f"{c.ref} step")
+    c.watch(Hit, step, until=When.STANCE, on=me, label=f"{c.ref} step", waits=True)
 
 
 @power(

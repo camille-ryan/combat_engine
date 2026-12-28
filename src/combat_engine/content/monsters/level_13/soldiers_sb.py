@@ -78,7 +78,6 @@ from combat_engine.content.monsters.level_06.controllers import _living
 from combat_engine.content.monsters.level_07.brutes import _aura
 from combat_engine.content.monsters.level_08.brutes import _has_hold, _holding
 from combat_engine.content.monsters.level_09.brutes import _put_beside, _volley
-from combat_engine.content.monsters.level_10.lurkers_sa import _restricted_to
 from combat_engine.content.monsters.level_11.skirmishers import _release_earlier
 from combat_engine.content.monsters.level_13.soldiers import _burn_and_hold
 from combat_engine.engine import (
@@ -126,6 +125,7 @@ from combat_engine.engine import (
     SavingThrow,
     Size,
     Summon,
+    Target,
     TurnEnd,
     TurnStart,
     UpTo,
@@ -147,7 +147,6 @@ from combat_engine.engine.query import (
     alive,
     bloodied,
     distance_between,
-    has_combat_advantage,
     team,
 )
 from combat_engine.engine.triggers import (
@@ -721,21 +720,20 @@ def m1616a0(c: Cast) -> None:
     recharge=4,
     action=STANDARD,
     reach=Ranged(5),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one immobilized creature",
+        conditions=frozenset({Condition.IMMOBILIZED}),
+    ),
     keywords=[Keyword.HEALING, Keyword.NECROTIC, Keyword.RANGED],
     attack=Attack(vs=FORT, printed=16),
     damage=Damage("2d8", 8, dtype=DamageType.NECROTIC, kind=LIMITED),
 )
 def m1616a1(c: Cast) -> None:
-    """"Affects an immobilized target only" is a restriction no `Target` can
-    say, so the aim is narrowed here rather than thrown away: where another
-    creature in range qualifies, the row goes there.
-
-    The ten heals its own kind within two squares as well as itself, and it
+    """The ten heals its own kind within two squares as well as itself, and it
     lands whether or not the blow did -- the printed Hit line is one sentence
     and the healing is the back half of it, so it is inside the branch.
     """
-    victim = _restricted_to(c, 5, lambda who: c.is_(Condition.IMMOBILIZED, on=who))
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -823,7 +821,7 @@ def m2032a2(c: Cast) -> None:
     recharge=0,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature granting combat advantage to it", grants_ca=True),
     keywords=[Keyword.HEALING],
     attack=Attack(vs=FORT, printed=15),
     damage=Damage("4d12", kind=LIMITED),
@@ -832,17 +830,12 @@ def m2032a2(c: Cast) -> None:
                           "when an adjacent creature becomes bloodied"),
 )
 def m2032a3(c: Cast) -> None:
-    """"Requires combat advantage against the target" is about a pair, and
-    `requires=` is handed one creature, so the restriction is asked here --
-    and where another creature in reach qualifies the row goes there rather
-    than being thrown away.
-
-    "Regains 63 hit points" is a quarter of its maximum, which is what
+    """"Regains 63 hit points" is a quarter of its maximum, which is what
     `c.surge_value` computes from the database. Writing 63 in would be
     hand-writing a number `game.db` already holds. No surge is spent: the
     card does not say one is.
     """
-    victim = _restricted_to(c, 1, lambda who: has_combat_advantage(c.world, c.me, who))
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -1439,7 +1432,7 @@ def m2531a1(c: Cast) -> None:
             c.world.effects.end(worse, "the swings are made")
     if caught:
         c.damage("1d12", on=victim)
-        if c.may("take hold of it", who=c.me):
+        if c.may("take hold of it", on=victim, who=c.me):
             c.grab(on=victim)
 
 
@@ -1526,17 +1519,19 @@ def m2603a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=NO_TARGET,
+    target=Target(
+        "enemy", 1, label="one slowed creature",
+        conditions=frozenset({Condition.SLOWED}),
+    ),
     attack=Attack(vs=FORT, printed=18),
 )
 def m2603a1(c: Cast) -> None:
     """No damage line: the hold is the whole of the hit.
 
-    "Slowed targets only" is narrower than `Target` can say, so the aim is
-    narrowed here and redirected rather than thrown away. The Aftereffect
+    The Aftereffect
     hangs on the hold ending; the -2 rides on the hold it is printed under.
     """
-    victim = _restricted_to(c, 1, lambda who: c.is_(Condition.SLOWED, on=who))
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     held = c.condition(
@@ -1557,7 +1552,10 @@ def m2603a1(c: Cast) -> None:
     action=MINOR,
     once_per_round=True,
     reach=Melee(1),
-    target=NO_TARGET,
+    target=Target(
+        "enemy", 1, label="one restrained creature",
+        conditions=frozenset({Condition.RESTRAINED}),
+    ),
 )
 def m2603a2(c: Cast) -> None:
     """It picks a held creature up and carries it.
@@ -1572,7 +1570,7 @@ def m2603a2(c: Cast) -> None:
     on the restraint ending, which is the printed condition for it.
     """
     me = c.me
-    victim = _restricted_to(c, 1, lambda who: c.is_(Condition.RESTRAINED, on=who))
+    victim = c.target
     if victim is None:
         return
     c.world.relations.set(Relation.RIDDEN_BY, me, victim)
@@ -2729,22 +2727,17 @@ def m4610a0(c: Cast) -> None:
     recharge=4,
     action=STANDARD,
     reach=Melee(1),
-    target=NO_TARGET,
+    target=Target(
+        "enemy", 1, label="one immobilized, stunned or unconscious creature",
+        conditions=frozenset({
+            Condition.IMMOBILIZED, Condition.STUNNED, Condition.UNCONSCIOUS,
+        }),
+    ),
     attack=Attack(vs=AC, printed=18),
     damage=Damage("2d6", 6, kind=LIMITED),
 )
 def m4610a1(c: Cast) -> None:
-    """"Targets an immobilized, stunned or unconscious creature" is narrower
-    than any `Target` can say, so the aim is narrowed here and redirected
-    rather than thrown away."""
-    victim = _restricted_to(
-        c,
-        1,
-        lambda who: any(
-            c.is_(cond, on=who)
-            for cond in (Condition.IMMOBILIZED, Condition.STUNNED, Condition.UNCONSCIOUS)
-        ),
-    )
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -3468,16 +3461,16 @@ def m5522a1(c: Cast) -> None:
     recharge=5,
     action=STANDARD,
     reach=CloseBurst(5),
-    target=UpTo(2),
+    target=Target(
+        "enemy", 2, label="one or two creatures it has marked",
+        relation=Relation.MARKED_BY,
+    ),
     keywords=[Keyword.IMPLEMENT, Keyword.PSYCHIC],
     attack=Attack(vs=WILL, printed=16),
     damage=Damage("4d6", 7, dtype=DamageType.PSYCHIC, kind=LIMITED),
 )
 def m5522a2(c: Cast) -> None:
-    """"One or two creatures in the burst marked by it" is a count `Target`
-    can say and a restriction it cannot, so the aim is narrowed here and
-    redirected rather than thrown away."""
-    victim = _restricted_to(c, 5, lambda who: c.marked(who))
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)

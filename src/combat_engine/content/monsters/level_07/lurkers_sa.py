@@ -1231,8 +1231,7 @@ def m6077a1(c: Cast) -> None:
     module docstring. While already grabbing somebody it can only swing at
     that one and hits automatically; the collective drain pays out once a
     turn no matter how many of its kind are grabbing, off the lowest eid
-    among them, the shape `m1033a1` settled two levels down. "Escape DC 16"
-    has nowhere to go, the usual simplification."""
+    among them, the shape `m1033a1` settled two levels down."""
     me = c.me
     held = c.grabbing()
     victim = held[0] if held else c.target
@@ -1244,7 +1243,7 @@ def m6077a1(c: Cast) -> None:
         if not c.strike(on=victim):
             return
         c.hit(on=victim)
-    c.grab(on=victim)
+    c.grab(on=victim, dc=16)
 
     def toll(ev: TurnStart) -> None:
         if ev.ghost or ev.actor != victim:

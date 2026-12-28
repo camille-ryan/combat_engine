@@ -344,7 +344,7 @@ def p5280(c: Cast) -> None:
     c.damage("3d8", c.cha_mod, dtype=DamageType.PSYCHIC)
 
     def tripped(ev: MoveEnd) -> None:
-        if ev.actor == victim and c.may("trip it", who=c.me):
+        if ev.actor == victim and c.may("trip it", on=victim, who=c.me):
             c.prone(on=victim)
 
     c.watch(

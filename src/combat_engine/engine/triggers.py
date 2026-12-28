@@ -36,17 +36,19 @@ from typing import TYPE_CHECKING, Any
 
 from . import settle
 from .components import Powers, Side
+from .conditions import rules
 from .ecs import Asking
 from .events import (
     AttackRolled,
     ConditionApplied,
+    EffectApplied,
     Event,
     Miss,
     RelationSet,
     SavingThrow,
     SkillCheck,
 )
-from .query import alive, can_act, unused_by
+from .query import adjacent, alive, bloodied, can_act, hidden_from, unused_by
 from .relations import IMPLIES
 from .types import ActionType, Condition, Keyword, Window
 
@@ -241,6 +243,11 @@ def _shrugging(ev: Event, eid: int) -> Condition | None:
         return ev.condition
     if isinstance(ev, RelationSet) and getattr(ev, "target", None) == eid:
         return IMPLIES.get(ev.kind_)
+    # "It may save against an effect as it lands": the stun it brings is on already. The
+    # one that bars the most, when it brings several. #2489.
+    if isinstance(ev, EffectApplied) and ev.target == eid:
+        return max(getattr(ev, "conditions", ()), default=None,
+                   key=lambda one: (rules(one).cannot_act, rules(one).no_reactions))
     return None
 
 
@@ -490,7 +497,10 @@ class Triggers:
                         (ev, partial(self._later, eid, ref, t, ev, window, aimed)))
                 elif self._able(eid, ref, t, ev):
                     now.append((ref, t))
-            for ref, t in now:
+            for n, (ref, t) in enumerate(now):
+                # The answer before it may have spent the action it needs. #2512.
+                if n and not self._able(eid, ref, t, ev):
+                    continue
                 self._ask(eid, ref, ev, t.branch, _wasted(
                     self.world, eid, ref, ev, window))
                 if ev.cancelled:
@@ -607,6 +617,7 @@ class Triggers:
         installed the first option wins, so taking it comes first: a declared
         reaction that never fired would be the harder bug to see.
         """
+        from . import foresee
         from .dsl import get, use
 
         p = get(ref)
@@ -635,7 +646,11 @@ class Triggers:
             options = ["", *options[:-1]]
         # Put back, not cleared: one question can come inside another.
         before = self.world.asking
-        self.world.asking = Asking(ref, ev, wasted=wasted, branch=branch)
+        self.world.asking = Asking(
+            ref, ev, wasted=wasted, branch=branch,
+            turns=None if self.world.decider is None or not foresee.may_turn(ref)
+            else foresee.turns(self.world, eid, ref, ev, branch=branch,
+                                targets=self._at(p, eid, ev)))
         try:
             taken = self.world.decide(eid, "trigger", options, printed)
         finally:
@@ -729,6 +744,49 @@ def targets_me(world: World, me: int, ev: Event) -> bool:
 
 def by_me(world: World, me: int, ev: Event) -> bool:
     return getattr(ev, "attacker", getattr(ev, "source", None)) == me
+
+
+# An answer to a hit waits until the hit is finished (`settle`), and by then the damage is
+# done and the push made. So what the card says of the moment of the hit is asked here, in
+# the trigger, and not in the row's body. #2493.
+
+
+def _other(me: int, ev: Event) -> int | None:
+    """The other party to an attack: whom I attacked, or who attacked me."""
+    struck = getattr(ev, "target", None)
+    return getattr(ev, "attacker", None) if struck == me else struck
+
+
+def struck_bloodied(world: World, me: int, ev: Event) -> bool:
+    """"You hit a **bloodied** enemy"."""
+    struck = getattr(ev, "target", None)
+    return struck is not None and bloodied(world, struck)
+
+
+def struck_unbloodied(world: World, me: int, ev: Event) -> bool:
+    """"You hit an **unbloodied** enemy": also when this very blow bloodies it."""
+    return not struck_bloodied(world, me, ev)
+
+
+def beside_me(world: World, me: int, ev: Event) -> bool:
+    """"You hit an **adjacent** enemy", or an adjacent enemy hits you."""
+    other = _other(me, ev)
+    return other is not None and adjacent(world, me, other)
+
+
+def unseen_by_it(world: World, me: int, ev: Event) -> bool:
+    """"You hit an enemy you are **hidden** from": the attack then gives you away."""
+    struck = getattr(ev, "target", None)
+    return struck is not None and struck in hidden_from(world, me)
+
+
+def under_my(ref: str) -> Callable[[World, int, Event], bool]:
+    """"While you are under the effect of your <ref>"."""
+
+    def check(world: World, me: int, ev: Event) -> bool:
+        return any(one.source == me and ref in one.label for one in world.effects.of(me))
+
+    return check
 
 
 def by_action_point(world: World, me: int, ev: Event) -> bool:
@@ -986,16 +1044,21 @@ def ally_within(squares: int) -> Callable[[World, int, Event], bool]:
     return check
 
 
+def _against(world: World, me: int, who: int | None) -> bool:
+    """Is this an enemy of mine? Terrain and a trap have no side, and are nobody's. #2071."""
+    from .query import team
+
+    side = None if who is None else team(world, who)
+    return side is not None and side is not team(world, me)
+
+
 def enemy_within(squares: int) -> Callable[[World, int, Event], bool]:
-    from .query import distance_between, team
+    from .query import distance_between
 
     def check(world: World, me: int, ev: Event) -> bool:
         who = getattr(ev, "actor", getattr(ev, "attacker", None))
-        if who is None or who == me:
-            return False
-        if team(world, who) is team(world, me):
-            return False
-        return distance_between(world, me, who) <= squares
+        return (who is not None and _against(world, me, who)
+                and distance_between(world, me, who) <= squares)
 
     return check
 
@@ -1342,14 +1405,8 @@ def hits_me(world: World, me: int, ev: Event) -> bool:
     `enemy_within(n)` forces a distance the printed line does not name, and
     "an enemy hits it" names none.
     """
-    from .query import team
-
-    who = getattr(ev, "attacker", None)
-    return (
-        getattr(ev, "target", None) == me
-        and who is not None
-        and team(world, who) is not team(world, me)
-    )
+    return (getattr(ev, "target", None) == me
+            and _against(world, me, getattr(ev, "attacker", None)))
 
 
 def cursed_by_me(world: World, me: int, ev: Event) -> bool:
@@ -1431,7 +1488,7 @@ def _wasted(world: World, eid: int, ref: str, ev: Event, window: Window) -> bool
         if isinstance(ev, SavingThrow):
             return ev.saved or ev.natural + ev.bonus + adds < 10
         got = getattr(ev, "result", None)
-        if got is None or ev.target == eid:
+        if got is None or getattr(ev, "target", None) == eid:
             return False
         short = got.target_defence - got.total
         return short <= 0 if got.hit else got.natural == 1 or short > adds
@@ -1514,7 +1571,6 @@ def hits_my_companion(world: World, me: int, ev: Event) -> bool:
     printed line silently false for every row that carries it.
     """
     from .components import Companion
-    from .query import team
 
     victim = getattr(ev, "target", None)
     if victim is None:
@@ -1522,8 +1578,7 @@ def hits_my_companion(world: World, me: int, ev: Event) -> bool:
     mine = world.get(victim, Companion)
     if mine is None or mine.owner != me:
         return False
-    who = getattr(ev, "attacker", getattr(ev, "source", None))
-    return who is not None and team(world, who) is not team(world, me)
+    return _against(world, me, getattr(ev, "attacker", getattr(ev, "source", None)))
 
 
 def about_my_companion(world: World, me: int, ev: Event) -> bool:

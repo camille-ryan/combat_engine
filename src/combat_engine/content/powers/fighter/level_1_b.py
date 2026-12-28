@@ -54,11 +54,11 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.events import DamageRolled, Hit, Miss
+from combat_engine.engine.events import DamageRolled, Hit, Miss, MoveStart
 from combat_engine.engine.query import adjacent, allies, distance_between, team
 from combat_engine.engine.query import squares as squares_of
 
-from .footwork import beside_me, ends_when_apart
+from .footwork import beside_me, changes_grip, ends_when_apart
 from .grips import hand_free, has_shield, two_melee
 from .holds import grab_until
 
@@ -152,14 +152,20 @@ def p10331(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p10332(c: Cast) -> None:
-    """The two weapon riders are alternatives rather than a list: one weapon
-    is in hand. Sheathing one and drawing another before the attack is a
-    change of grip mid-row and has no expression; see the report.
-    """
+    """"You may sheathe a weapon and draw a different one" is `changes_grip`."""
+    changes_grip(c)
     victim = c.target
     if not c.strike() or victim is None:
         return
     c.damage(c.w(1), c.str_mod + (c.con_mod if c.wielding("axe") else 0))
+    if c.wielding("mace"):
+        c.slide(1)
+    if c.wielding("spear") or c.wielding("polearm"):
+        def slips(ev: MoveStart) -> None:
+            if ev.actor == victim and ev.kind_ == "shift":
+                c.provoke(c.me, on=victim, why="it shifted")
+
+        c.watch(MoveStart, slips, until=When.EONT, on=c.me, label=f"{c.ref} point")
     if c.wielding("heavy blade"):
         c.bonus(
             AC, 1, on=c.me, until=When.EONT,
@@ -579,7 +585,7 @@ def p10482(c: Cast) -> None:
         if c.push(1, on=ev.target) and vacated is not None and c.may("step in", who=me):
             c.shift(1, to=vacated)
 
-    held = c.watch(Hit, follow, until=When.ENCOUNTER, on=me, label=c.ref)
+    held = c.watch(Hit, follow, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
     stance.on_end.append(lambda: c.world.effects.end(held, "stance ended"))
 
 

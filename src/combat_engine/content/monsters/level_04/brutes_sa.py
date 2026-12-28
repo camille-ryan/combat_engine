@@ -1275,9 +1275,7 @@ def m4313a2(c: Cast) -> None:
     on=Trigger(Dropped, _m1065_fell_near, "one of the named block nearby drops"),
 )
 def m4313a3(c: Cast) -> None:
-    near = _press(c)
-    if near:
-        c.use_power("m4313a0", on=near[0])
+    c.use_on_a_foe("m4313a0")
 
 
 # --------------------------------------------------------------------------
@@ -2528,13 +2526,12 @@ def m6603a2(c: Cast) -> None:
 def m6603a3(c: Cast) -> None:
     """Power, because that is the word the card prints in front of "bonus".
     Both modifiers belong to the handed-over blow and come off after it."""
-    near = _press(c)
-    if not near:
+    if not _press(c):
         return
     boost = c.bonus("attack", 4, on=c.me, until=When.EOT, kind="power")
     extra = c.bonus("damage", 0, dice="1d6", on=c.me, until=When.EOT)
     try:
-        c.basic(on=near[0])
+        c.grant_basic(c.me, melee=True)
     finally:
         c.end_effect(boost, why="the swing is over")
         c.end_effect(extra, why="the swing is over")

@@ -505,7 +505,7 @@ def cavalier_charge(c: Cast) -> None:
         if getattr(ev, "power", "") != CHANNEL:
             return
         aimed = list(getattr(ev, "targets", ()) or ())
-        if not aimed or not c.may("teleport to it"):
+        if not aimed or not c.may("teleport to it", on=aimed[0]):
             return
         c.teleport(5, who=me, toward=aimed[0])
 
@@ -627,6 +627,11 @@ def _printed_pick(ref: str, options: tuple[str, ...], what: str) -> Any:
     `c.grant_row` grants a power ref as readily as a feature one.
     """
 
+    from combat_engine.chargen import PICKED_BY_LEVEL
+
+    # The table's pick at that level is this one, so the hand holds it already. #2445.
+    numbered = ref in PICKED_BY_LEVEL
+
     @power(
         ref,
         level=0,
@@ -636,6 +641,7 @@ def _printed_pick(ref: str, options: tuple[str, ...], what: str) -> Any:
         reach=PERSONAL,
         target=NO_TARGET,
         keywords=[Keyword.DIVINE],
+        out_of_combat=numbered,
     )
     def row(c: Cast) -> None:
         # **Every option the build took, not the first of them.** A
@@ -645,7 +651,7 @@ def _printed_pick(ref: str, options: tuple[str, ...], what: str) -> Any:
         # fourth, so granting `[0]` alone would hand over one aspect and
         # silently drop the rest. `chargen.OPTION_PICKS` and
         # `chargen.EXTRA_PICKS` decide how many.
-        for took in c.chosen_options(ref) or options[:1]:
+        for took in c.chosen_options(ref) or options[:0 if numbered else 1]:
             c.grant_row(took, on=c.me, until=When.ENCOUNTER)
 
     row.__name__ = "cavalier_pick_" + ref.rsplit("-f", 1)[-1]

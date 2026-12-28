@@ -487,7 +487,7 @@ def m1000a4(c: Cast) -> None:
         if ev.attacker == me and ev.critical:
             c.slide(1, on=ev.target)
 
-    c.watch(Hit, slid, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, slid, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 # ==========================================================================
@@ -809,7 +809,7 @@ def m115863a1(c: Cast) -> None:
         c.hit()
         c.ongoing(5, DamageType.NECROTIC)
         c.pull(2)
-        c.grab()
+        c.grab(dc=18)
 
 
 @power(
@@ -956,7 +956,7 @@ def _enemy_moves_within(radius: int):  # noqa: ANN202
 def m115893a4(c: Cast) -> None:
     foe = getattr(c.trigger, "actor", None)
     if foe is not None and c.strike(on=foe):
-        c.grab(on=foe)
+        c.grab(on=foe, dc=18)
 
 
 # ==========================================================================
@@ -1144,7 +1144,7 @@ def m2025a2(c: Cast) -> None:
         c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
                     label=down, on_end=[get_up])
 
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
 
 
 # ==========================================================================
@@ -1347,7 +1347,7 @@ def m2067a2(c: Cast) -> None:
         if ev.attacker == me and getattr(ev, "charge", False):
             c.prone(on=ev.target)
 
-    c.watch(Hit, floored, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, floored, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 # ==========================================================================
@@ -1505,7 +1505,7 @@ def m2068a4(c: Cast) -> None:
         c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
                     label=down, on_end=[get_up])
 
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
 
 
 # ==========================================================================
@@ -2114,7 +2114,7 @@ def m3795a3(c: Cast) -> None:
         c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
                     label=down, on_end=[get_up])
 
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
 
 
 # ==========================================================================
@@ -2219,7 +2219,7 @@ def m3832a6(c: Cast) -> None:
         if ev.attacker == me and getattr(ev, "opportunity", False):
             c.prone(on=ev.target)
 
-    c.watch(Hit, floored, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, floored, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power("m3832a7", level=10, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -4839,7 +4839,7 @@ def m6179a4(c: Cast) -> None:
 def m6282a0(c: Cast) -> None:
     for ally in c.allies():
         if c.distance(ally) <= 5:
-            c.initiative(2, on=ally)
+            c.initiative(2, on=ally, kind="power")
 
 
 @power("m6282a1", level=10, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -5023,7 +5023,7 @@ def m6642a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.damage("1d10", 0, dtype=DamageType.POISON)
-        c.grab()
+        c.grab(dc=18)
 
 
 @power(

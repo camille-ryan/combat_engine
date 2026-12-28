@@ -106,7 +106,7 @@ def p13445(c: Cast) -> None:
         if ev.attacker == me and by_melee(c.world, me, ev) and c.may("blink", who=me):
             c.teleport(3, who=me)
 
-    c.watch(Hit, blink, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, blink, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(

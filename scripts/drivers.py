@@ -9311,6 +9311,100 @@ def leaving_a_square_beside_a_foe_provokes(out: Result) -> None:
              "a walk past a foe goes wide of it when that is no longer", f"{route}")
 
 
+def shrouds_are_hung_and_paid(out: Result) -> None:
+    """The assassin never hung a shroud: a forecast used them up on the miss it tried
+    first, and the cash-in was armed once on a measuring board that is used again. And a
+    shroud hung by another row could not be cashed in before `p9400` was used. #2504."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import actions as A
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Powers, Shrouds
+    from combat_engine.engine.events import Hit, Miss
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    hang, blow = "p9400", "p9406"
+
+    def fight(*at: tuple[int, int]) -> tuple[Any, ...]:
+        w = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("assassin", 5, [], race="r7"), (5, 5))
+        w.need(me, Powers).known = ["cf:assassin-f0", hang, blow]
+        foes = [loader.spawn(w, "m75", sq, team=Team.ENEMY) for sq in at]
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(me)
+        for foe, sq in zip(foes, at, strict=True):
+            place(w, foe, sq)
+        return (w, enc, me, *foes)
+
+    def pick(w: World, enc: Encounter, me: int) -> Any:
+        return D.DoctrinePolicy().act(w, enc, me, A.legal(w, enc, me))
+
+    def told(w: World, me: int, foe: int, landed: bool) -> int:
+        """What the cash-in takes off a foe when a blow by `me` is told to have landed so."""
+        health = w.need(foe, Health)
+        had = health.hp
+        w.bus.emit(Hit(attacker=me, target=foe, power=blow, critical=False) if landed
+                   else Miss(attacker=me, target=foe, power=blow))
+        return had - health.hp
+
+    w, enc, me, foe = fight((6, 5))
+    out.that(told(w, me, foe, True) == 0, "THE CONTROL: with no shroud a hit pays nothing extra")
+    c = Cast(world=w, me=me, ref="p9409")
+    c.shroud(on=foe)
+    c.shroud(on=foe)
+    got = told(w, me, foe, True)
+    out.that(2 <= got <= 12 and c.shrouds(foe) == 0,
+             "**two shrouds hung by another row are cashed in, and are gone**", f"{got}")
+    for _ in range(3):
+        c.shroud(on=foe)
+    got = told(w, me, foe, False)
+    out.that(2 <= got <= 12 and c.shrouds(foe) == 0, "a miss pays one fewer", f"{got}")
+    c.shroud(on=foe)
+    out.that(told(w, me, foe, False) == 0, "so one shroud and a miss is nothing")
+
+    w, enc, me, foe = fight((6, 5))
+    bare = T.expected_vs(w, me, blow, foe)
+    first = pick(w, enc, me)
+    out.that(first.ref == hang and first.targets == (foe,),
+             "**the shroud is hung before the blow, on the foe about to be hit**", f"{first}")
+    A.perform(w, enc, me, first)
+    T.keep_up(w)
+    one = T.expected_vs(w, me, blow, foe)
+    second = pick(w, enc, me)
+    out.that(second.ref == blow, "and once: the blow is next", f"{second}")
+    w.need(me, Shrouds).count = 3
+    D.forget()
+    three = T.expected_vs(w, me, blow, foe)
+    out.that(bare < one < three, "the more shrouds on a foe, the more a blow at it is worth",
+             f"{bare:.2f}, {one:.2f}, {three:.2f}")
+    D.forget()
+    out.that(abs(T.expected_vs(w, me, blow, foe) - three) < 1e-9
+             and abs(T.row_damage(w, me, blow)
+                     - T.row_damage(w, me, blow, sort=frozenset())) < 1e-9,
+             "asked again, the answer is the same")
+    bench, mine, dummy = T.memo(w, T.BOARDS)[me]
+    T._pose_the_sort(bench, mine, dummy, frozenset({f"{T.SHROUDED}3"}))
+    hung = T.shrouds(bench, mine, dummy)
+    T.scrub(bench, mine, dummy)
+    out.that(hung == 3 and T.shrouds(bench, mine, dummy) == 0,
+             "and the measuring board is wiped of them", f"{hung}")
+
+    # Three hang on one foe. On another they would all be lost for one.
+    w, enc, me, foe, other = fight((6, 5), (4, 5))
+    w.add(me, Shrouds(on=other, count=3))
+    D.forget()
+    away, more = (T.mark_gain(w, me, hang, blow, who) for who in (foe, other))
+    out.that(away < 0 < more, "a shroud that takes three off somebody else is worth less than none",
+             f"{away:.2f}, {more:.2f}")
+    first = pick(w, enc, me)
+    out.that(first.targets == (other,), "so it stays on the foe that carries them", f"{first}")
+
+
 def a_shot_that_spreads_sees_who_stands_there(out: Result) -> None:
     """A shot that hurts all beside its target was aimed by the target alone. #2430."""
     from combat_engine import chargen
@@ -20580,18 +20674,13 @@ def a_feature_sized_resistance(out: Result) -> None:
     2** at heroic tier, and its 11th and 21st lines are past
     `etl.MAX_POWER_LEVEL`.
 
-    **The two halves are a flat resist and a gated one, and that is the
-    structural claim.** `Defences.resist` is a flat value per type and
-    resistances of a type do **not** stack -- the larger applies -- so
-    `c.resist(2)` written twice would still shrug off 2 and the printed
-    "increases by 2" would be lost. `resolve.damage` reads the gated form
-    through `_mods` after the flat one and adds it, which is why the pair
-    comes to 4. Asserted as damage actually taken rather than as the
-    numbers on the component, because the component cannot show the
-    addition.
+    Resistances do **not** stack -- the highest applies -- so `c.resist(2)`
+    written twice would still shrug off 2 and the printed "increases by 2"
+    would be lost. `c.resist(more=True)` adds, which is why the pair comes
+    to 4. Asserted as damage actually taken.
     """
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Health
+    from combat_engine.engine.components import Health, Mods
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.types import DamageType
 
@@ -20599,6 +20688,9 @@ def a_feature_sized_resistance(out: Result) -> None:
         """20 damage, minus whatever is shrugged off."""
         world, me, _ = _board("p16083", 1)
         health = must(world.get(me, Health), "the caster has Health")
+        # The class resistance this hero is dealt is higher, and only the highest counts.
+        mods = must(world.get(me, Mods), "the caster carries modifiers")
+        mods.items = [m for m in mods.items if m.what != "resist"]
         if run_row:
             REGISTRY["p16083"].body(Cast(world=world, me=me, ref="p16083"))
         health.hp = (health.max_hp // 2) if bloodied else health.max_hp
@@ -20606,13 +20698,7 @@ def a_feature_sized_resistance(out: Result) -> None:
         world.damage(me, me, 20, DamageType.UNTYPED, detail="probe")
         return before - health.hp
 
-    # **Deltas against a no-row baseline on the same board, not absolutes.**
-    # Two drafts asserted the damage taken outright and both failed on the
-    # premise: `_board` deals a character already shrugging off 10 of 20
-    # through a class feature, and that resistance is a **gated** `Mods`
-    # entry rather than `Defences.resist`, so clearing the component did not
-    # remove it either. The row's own contribution is the difference, and it
-    # is the thing the card is about.
+    # Against a board where the row was not run, not outright: this is its own part.
     whole = took(False, run_row=False) - took(False)
     hurt = took(True, run_row=False) - took(True)
     out.that(took(False, run_row=False) > 0,
@@ -20625,9 +20711,8 @@ def a_feature_sized_resistance(out: Result) -> None:
              f"{whole}")
     out.that(hurt == 4,
              'and 4 while bloodied, which is the printed "increases by 2".'
-             " A flat resist plus a gated one: two flat resists of a type do"
-             " not stack, so writing `c.resist(2)` twice would still shrug"
-             " off 2 and this assertion is what tells the two apart",
+             " Two resistances do not stack, so without `more=True` this would"
+             " still be 2",
              f"{hurt}")
     out.that(hurt > whole,
              "so being bloodied shrugs off strictly more, which is the"
@@ -23344,6 +23429,7 @@ def an_initiative_bonus_moves_the_order(out: Result) -> None:
     world2.encounter = Encounter(world2)
     init = world2.get(me2, Initiative) or world2.add(me2, Initiative())
     init.rolled = 10
+    init.kinds.clear()  # another feature of this hero paid a power bonus already
     c = Cast(world=world2, me=me2, ref="p4834")
     REGISTRY["p4834"].body(c)
     after = must(world2.get(me2, Initiative), "the initiative").rolled
@@ -31632,13 +31718,11 @@ def a_bloodied_enemy_can_be_cowed_into_surrender(out: Result) -> None:
     from combat_engine.engine.events import Bloodied, Dropped
     from combat_engine.engine.movement import place
     from combat_engine.engine.query import bloodied, can_act, enemies, is_
-    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import ActionType, Condition
 
     # -- the offer, which belongs to everybody ----------------------------
     world, _, _ = _board("p16005", 1)
-    world.encounter = enc = Encounter(world)
-    enc.start()
+    enc = must(world.encounter, "the fight `_board` began")
     actor = must(world.turn, "the creature whose turn it is")
     foes = sorted(enemies(world, actor))
     out.that(bool(foes), "the board deals the turn-holder an enemy",
@@ -31671,8 +31755,7 @@ def a_bloodied_enemy_can_be_cowed_into_surrender(out: Result) -> None:
     # -- the rule itself, sampled -----------------------------------------
     def attempt(seed: int) -> dict | None:
         w, _, _ = _board("p16005", seed)
-        w.encounter = e = Encounter(w)
-        e.start()
+        e = must(w.encounter, "the fight `_board` began")
         act = must(w.turn, "the creature whose turn it is")
         them = sorted(enemies(w, act))
         if not them:
@@ -31750,8 +31833,7 @@ def a_bloodied_enemy_can_be_cowed_into_surrender(out: Result) -> None:
     # -- `p16005` grants the timing and nothing else -----------------------
     def by_the_card(seed: int, *, dropped: bool) -> dict | None:
         w, mine, _ = _board("p16005", seed)
-        w.encounter = e = Encounter(w)
-        e.start()
+        e = must(w.encounter, "the fight `_board` began")
         them = sorted(enemies(w, mine))
         spot = w.get(mine, Position)
         if not them or spot is None:
@@ -32141,7 +32223,6 @@ def a_card_may_print_a_second_way_of_being_used(out: Result) -> None:
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import PowerUsed, SavingThrow, TurnStart
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import ActionType
 
     row = REGISTRY["p16497"]
@@ -32170,8 +32251,6 @@ def a_card_may_print_a_second_way_of_being_used(out: Result) -> None:
             return None
         if "p16497" not in known.all:
             known.known.append("p16497")
-        world.encounter = enc = Encounter(world)
-        enc.start()
         if dominate != "none":
             foe = next(iter(sorted(enemies(world, me))), -1)
             if foe < 0:
@@ -32331,7 +32410,6 @@ def a_printed_effect_can_run_before_the_row_aims(out: Result) -> None:
     from combat_engine.engine.grid import distance
     from combat_engine.engine.movement import place
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.turns import Encounter
 
     row = REGISTRY["p12236"]
     out.that(row.effect_before is not None and row.target is not None
@@ -32362,8 +32440,6 @@ def a_printed_effect_can_run_before_the_row_aims(out: Result) -> None:
             return None
         if "p12236" not in known.all:
             known.known.append("p12236")
-        world.encounter = Encounter(world)
-        world.encounter.start()
         foes = sorted(enemies(world, me))
         if len(foes) < 2:
             return None
@@ -32592,10 +32668,9 @@ def an_ally_may_spend_its_action_to_free_a_row(out: Result) -> None:
     never built. Four of twelve seeds pose this at all.
     """
     from combat_engine.engine import actions
-    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.components import Budget, Health, Position, Powers
     from combat_engine.engine.events import SurgeSpent
     from combat_engine.engine.query import allies
-    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import ActionType
 
     def pose(seed: int, *, apart: bool = False) -> dict | None:
@@ -32609,13 +32684,14 @@ def an_ally_may_spend_its_action_to_free_a_row(out: Result) -> None:
             return None
         if "p11546" not in known.all:
             known.known.append("p11546")
-        world.encounter = enc = Encounter(world)
-        enc.start()
+        enc = must(world.encounter, "the fight `_board` began")
         mates = [a for a in sorted(allies(world, owner)) if a != owner]
         if not mates:
             return None
         # The turn-holder, because the offer costs a standard action.
-        helper = world.turn if world.turn in mates else mates[0]
+        helper = mates[0]
+        world.turn = helper
+        world.add(helper, Budget())
         spot = world.get(owner, Position)
         if spot is None:
             return None
@@ -32767,7 +32843,6 @@ def a_miss_can_land_on_the_creature_you_ride(out: Result) -> None:
     from combat_engine.engine.events import Miss as _Miss
     from combat_engine.engine.movement import place
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.turns import Encounter
 
     def ride(seed: int, *, swinger_is_victim: bool,
              kinds: tuple[str, ...] | None = None) -> dict | None:
@@ -32781,8 +32856,6 @@ def a_miss_can_land_on_the_creature_you_ride(out: Result) -> None:
         would pass for the wrong reason.
         """
         world, me, _ = _board("p9433", seed)
-        world.encounter = Encounter(world)
-        world.encounter.start()
         foes = sorted(enemies(world, me))
         if len(foes) < 2:
             return None
@@ -32957,13 +33030,12 @@ def a_second_action_cost_carries_the_row_alone(out: Result) -> None:
     """
     from combat_engine.engine import actions
     from combat_engine.engine.dsl import get
-    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.query import enemies
     from combat_engine.engine.types import ActionType
 
     for ref in ("m1171a1", "m1178a1"):
         world, me, _ = _board(ref, 1)
-        world.encounter = enc = Encounter(world)
-        enc.start()
+        enc = must(world.encounter, "the fight `_board` began")
         p = must(get(ref), f"a declared row named {ref}")
         out.that(p.branches == (0, 1),
                  f"`{ref}` declares two branches -- one melee line, two"
@@ -32977,6 +33049,7 @@ def a_second_action_cost_carries_the_row_alone(out: Result) -> None:
                  " *'standard or opportunity'*, in that order",
                  f"{p.action_of(0).value} / {p.action_of(1).value}")
 
+        world.turn = min(enemies(world, me))
         # **The pair that matters.** The board hands the turn to somebody
         # else, so the monster's standard is gone and its opportunity
         # action is not. A row whose only cost is a standard is simply
@@ -33273,12 +33346,10 @@ def a_minor_buys_a_refusal_instead_of_a_penalty(out: Result) -> None:
     from combat_engine.engine.components import Mods
     from combat_engine.engine.events import OpportunityWindow
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Condition
 
     def arm(enhanced: bool) -> dict:
         world, me, _ = _board("p12340", 1)
-        world.encounter = Encounter(world)
         victim = sorted(enemies(world, me))[0]
         c = Cast(world=world, me=me, ref="p12340")
         c.target, c.index = victim, 0
@@ -35819,8 +35890,8 @@ def a_variant_race_inherits_and_is_not_dealt(out: Result) -> None:
              f"and inherits that parent's sheet ({thin or 'speed and size match'})")
 
     held = Character(cls="fighter", level=1, race="r67")
-    out.that("race:r67" in held.choices,
-             "a character may still **name** one, and carries `race:r67` so"
+    out.that({"race:r1", "variant:r67"} <= held.choices,
+             "a character may still **name** one, and carries its parent and itself so"
              f" a row can gate on it ({sorted(held.choices)[:3]})")
 
     drawn = {deal_race(Random(s), "fighter") for s in range(200)}
@@ -36199,9 +36270,9 @@ def a_choose_one_race_actually_chooses(out: Result) -> None:
         if {tuple(line.granted(Random(f"s{s}:{ref}"))) for s in range(40)}
         != {tuple(line.granted())}
     ]
-    out.that(movable == ["r1", "r16", "r33", "r44", "r6", "r68", "r7"],
-             f"exactly seven races can have their hand moved by this"
-             f" ({movable}) -- the other 48 cannot, whatever the seed")
+    out.that(movable == ["r1", "r16", "r33", "r44", "r6", "r7"],
+             f"exactly six races can have their hand moved by this"
+             f" ({movable}) -- the other 49 cannot, whatever the seed")
 
     sizes = {
         ref: (len(RACES[ref].granted()), len(RACES[ref].granted(Random("x"))))
@@ -41071,6 +41142,19 @@ def an_active_search_finds_a_trap(out: Result) -> None:
              " rather than a free answer",
              "it was found anyway, so the roll is not being consulted")
 
+    # -- one seen in passing is found when a turn begins. #2301 ----------
+    for dc, seen in ((1, True), (60, False), (None, False)):
+        world, enc, me, eid = board_with(dc)
+        trap = world.need(eid, Trap)
+        trap.disable_skill, trap.disable_dc = "thievery", 10
+        enc._begin(me)
+        menu = [a.kind for a in acts.legal(world, enc, me) if eid in a.targets]
+        out.that((trap.found, "disable" in menu, "search" in menu)
+                 == (seen, seen, dc == 60),
+                 f"a trap with a number of {dc} is {'' if seen else 'not '}found without"
+                 " looking, and only what is found can be disarmed",
+                 f"found {trap.found}, offered {menu}")
+
     # -- not offered twice, and not for a trap already gone off ---------
     world, enc, me, _ = board_with(10, found=True)
     out.that(not offered(world, enc, me),
@@ -42948,6 +43032,50 @@ def a_zero_damage_row_says_why(out: Result) -> None:
              " while `#314` is undecided")
 
 
+def a_trap_that_misses_does_half_where_its_card_says(out: Result) -> None:
+    """*"Miss: Half damage."* A miss did nothing at all. #2249."""
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Grid, Rng, World, traps
+    from combat_engine.engine.components import Health
+
+    def lost(ref: str, die: int, **over: Any) -> tuple[int, bool, int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        who = chargen.spawn(world, chargen.Character("fighter", 20, [], race="r7"), (5, 5))
+        row = must(terrain.named_trap(ref), ref) | {"damage": "21", "damage_types": None} | over
+        eid = terrain.arm(world, (5, 6), level=int(row["level"] or 1), printed=row)
+        before = world.need(who, Health).hp
+        world.rng.loaded = die
+        hit = traps.fire(world, eid, who, why="drivers")
+        world.rng.loaded = None
+        return before - world.need(who, Health).hp, hit, len(world.effects.of(who))
+
+    half, plain = "t:19", "t:16"
+    out.that(half in terrain.HALF_ON_A_MISS and plain not in terrain.HALF_ON_A_MISS,
+             "one card of each sort")
+    out.that(lost(half, 20)[:2] == (21, True), "a hit does it all", str(lost(half, 20)))
+    out.that(lost(half, 1)[:2] == (10, False),
+             "a miss does half, rounded down, and is still a miss", str(lost(half, 1)))
+    out.that(lost(plain, 1)[:2] == (0, False), "and nothing where the card doesn't say so",
+             str(lost(plain, 1)))
+    rider = next(r for r in sorted(terrain.HALF_ON_A_MISS)
+                 if (terrain.named_trap(r) or {}).get("rider"))
+    out.that(lost(rider, 20)[2] > lost(rider, 1)[2], "a miss lays no burn", rider)
+
+    cards = {ref: re.sub(r"\s+", " ", text or "")
+             for ref, text in game().execute("SELECT ref, spec FROM trap")}
+    says = re.compile(r"Miss ?: ?half damage", re.I)
+    wrong = sorted(r for r in terrain.HALF_ON_A_MISS if not says.search(cards[r]))
+    left = {r for r, text in cards.items() if says.search(text)} - terrain.HALF_ON_A_MISS
+    out.that(not wrong, "every trap on the list prints it", str(wrong))
+    out.that(left == {f"t:{n}" for n in (16, 98, 152, 194, 197, 283, 321, 442, 515, 525,
+                                         1033, 1082)},
+             "and those left off are the ones that print it for a later attack", str(left))
+
+
 def a_trap_hits_what_its_card_reaches(out: Result) -> None:
     """A trap with a burst or a shot attacked only who stood on its own square. #2075."""
     import json
@@ -43310,11 +43438,9 @@ def a_readied_attack_waits_for_reach_and_is_spent_either_way(out: Result) -> Non
     from combat_engine.engine.events import AttackDeclared
     from combat_engine.engine.movement import step
     from combat_engine.engine.query import alive, enemies
-    from combat_engine.engine.turns import Encounter
 
     world, me, _ = _board("f2743", 1)
-    enc = Encounter(world)
-    enc.start()
+    enc = must(world.encounter, "the fight `_board` began")
     foe = next(f for f in enemies(world, me) if alive(world, f))
     mine = world.need(me, Position).square
 
@@ -43449,8 +43575,7 @@ def a_readied_attack_waits_for_reach_and_is_spent_either_way(out: Result) -> Non
     # trigger doesn't occur or you choose to ignore it, you can't use your
     # readied action"* -- so it needs a hold that never fires at all.
     world2, me2, _ = _board("f2743", 1)
-    enc2 = Encounter(world2)
-    enc2.start()
+    enc2 = must(world2.encounter, "the fight `_board` began")
     foe2 = next(f for f in enemies(world2, me2) if alive(world2, f))
     mine2 = world2.need(me2, Position).square
     for dx in range(1, 5):
@@ -44230,7 +44355,6 @@ def a_vestige_bargain_selects_one_remnant(out: Result) -> None:
       start mid-bargain.
     """
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.turns import Encounter
 
     world, me, _ = _board("f1028", 1)
     c = Cast(world=world, me=me, ref="cf:warlock-f1c12")
@@ -44295,8 +44419,7 @@ def a_vestige_bargain_selects_one_remnant(out: Result) -> None:
     # wrong reason. Measured -- planting `When.EOT` was green until this
     # walked the order properly, which is the third control in this file to
     # need it.
-    enc = Encounter(world)
-    enc.start()
+    enc = must(world.encounter, "the fight `_board` began")
     walked = []
     for _ in range(24):
         nxt = enc.advance()
@@ -62944,6 +63067,9 @@ def a_prerequisite_term_resolves(out: Result) -> None:
             # character.
             return Character(cls="cleric", level=10, race="r2",
                               worships=str(leaf["deity"])), []
+        if "trait" in leaf:
+            # A leg of the race's "choose one", which nobody here has chosen.
+            return Character(cls="fighter", level=10, race="r2"), []
         if "shield_prof" in leaf:
             cls = next((c for c in sorted(chargen.CLASSES)
                         if int(getattr(chargen.CLASSES[c], "shield", 0) or 0)
@@ -66515,7 +66641,6 @@ def a_power_that_fires_when_you_die(out: Result) -> None:
     from combat_engine.engine.dsl import use
     from combat_engine.engine.events import Died, Dropped
     from combat_engine.engine.query import enemies
-    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import ActionType
 
     def hurt(world: World, foes: list[int]) -> list[int]:
@@ -66531,8 +66656,7 @@ def a_power_that_fires_when_you_die(out: Result) -> None:
         " arm below depends on",
         "the caster does not know p16654",
     )
-    enc = Encounter(world)
-    enc.start()
+    enc = must(world.encounter, "the fight `_board` began")
     offered = [
         a for a in actions.legal(world, enc, me, include_blocked=True)
         if a.kind == "power" and a.ref == "p16654"
@@ -68621,6 +68745,13 @@ def mage_school_riders(out: Result) -> None:
                      "the struck creature sees an enemy more than 2 squares off"
                      " badly, and a closer one plainly",
                      f"far {at_far}, near {at_near}")
+        away = [e for e in foes[1:] if distance_between(world, victim, e) > 2]
+        if not away:
+            out.skip(f"{ref}: the board puts no friend of the victim over 2 squares off")
+        else:
+            seen = concealment_of(world, away[0], {"attacker": victim, "target": away[0]})
+            out.that(seen == Cover.NONE,
+                     "and its own friend plainly, however far off", f"{seen}")
 
     # ---- the pyromancy tier: a damage rider and no fire resistance ------
     ref = "cf:wizard-mage-f0s5"
@@ -74257,6 +74388,1529 @@ def the_fight_is_lost_once_all_are_down(out: Result) -> None:
              "**the last foe dead as the last hero falls is still a win**")
 
 
+def a_clause_said_missing_is_there(out: Result) -> None:
+    """Clauses whose rows said "see the report" and never did them. #2388.
+
+    Each claim is the card's own sentence. What is picked is the first answer offered
+    unless `want` says otherwise.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import (
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Relation,
+        Rng,
+        World,
+        charge,
+        dsl,
+    )
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import (
+        Conditions,
+        Gear,
+        Health,
+        Position,
+        Powers,
+        Stats,
+        Weapon,
+    )
+    from combat_engine.engine.events import (
+        ActionSpent,
+        AttackDeclared,
+        DamageApplied,
+        Hit,
+        OpportunityWindow,
+        TurnStart,
+        ZoneResized,
+    )
+    from combat_engine.engine.movement import may_enter, place, shift, walk
+    from combat_engine.engine.query import adjacent
+    from combat_engine.engine.types import Ability, ActionType, Condition, Size, Team
+
+    def scene(cls: str, *powers: str, level: int = 9, race: str = "", foes: int = 1,
+              build: str = "") -> tuple[World, int, list[int], Encounter]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(cls=cls, level=level, powers=list(powers),
+                                                    race=race, build=build), (6, 5))
+        spots = [(7, 5), (6, 6), (5, 5)]
+        them = [loader.spawn(world, "m212", spots[n], team=Team.ENEMY) for n in range(foes)]
+        for n, eid in enumerate(them):
+            world.need(eid, Position).size = Size.MEDIUM
+            place(world, eid, spots[n])
+        for eid in (me, *them):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 500
+        enc = Encounter(world)
+        enc.start()
+        world.turn = me
+        world.rng.loaded = 19
+        return world, me, them, enc
+
+    def want(world: World, *words: str, last: str = "") -> None:
+        def pick(_who: int, _kind: str, options: list[Any], prompt: str = "") -> Any:
+            if last and last in prompt:
+                return options[-1]
+            return next((o for o in options if o in words), options[0])
+        world.decider = pick
+
+    def swing(world: World, me: int, ref: str, foe: int | None) -> None:
+        dsl.use(world, me, ref, targets=None if foe is None else [foe], spend=False)
+
+    def hits(world: World, since: int = 0) -> list[Hit]:
+        return [e for e in world.bus.log[since:] if isinstance(e, Hit)]
+
+    # -- "No mark can supersede this one", "or until you are knocked unconscious"
+    world, me, (foe,), _ = scene("fighter", "p4315")
+    ally = loader.spawn(world, "m212", (8, 6), team=Team.PC)
+    swing(world, me, "p4315", foe)
+    marked = world.relations.holds
+    Cast(world=world, me=ally, ref="drivers:m", target=foe, targets=[foe]).mark()
+    out.that(marked(Relation.MARKED_BY, me, foe) and not marked(Relation.MARKED_BY, ally, foe),
+             "**no mark takes the place of p4315's**")
+    Cast(world=world, me=foe, ref="drivers:m", target=me, targets=[me]).flat(505, on=me)
+    out.that(not marked(Relation.MARKED_BY, me, foe), "**and it ends when the fighter falls**")
+    Cast(world=world, me=ally, ref="drivers:m", target=foe, targets=[foe]).mark()
+    out.that(marked(Relation.MARKED_BY, ally, foe), "after which anybody may mark that foe")
+
+    # -- "one creature you're flanking"
+    world, me, (foe,), _ = scene("fighter", "p4314")
+    def aimed(world: World, me: int, foe: int) -> bool:
+        row = must(dsl.get("p4314"), "p4314")
+        return foe in dsl.candidates(world, me, row)
+    alone = aimed(world, me, foe)
+    loader.spawn(world, "m212", (8, 5), team=Team.PC)
+    out.that(not alone and aimed(world, me, foe), "**p4314 needs its target flanked**")
+
+    # -- a race's own line
+    def dealt(ref: str, race: str) -> int:
+        world, me, (foe,), _ = scene("fighter", ref, race=race)
+        world.need(me, Stats).scores[Ability.DEX] = 18
+        world.need(me, Stats).scores[Ability.STR] = 18
+        Cast(world=world, me=me, ref="drivers:g").grant_row(ref, on=me)
+        gear = world.need(me, Gear)
+        gear.weapons = [Weapon(ref="w:long", group="polearm", reach=2,
+                               properties=frozenset({"reach"}))]
+        gear.stowed, gear.shield = set(), 0
+        swing(world, me, ref, foe)
+        return sum(e.amount for e in world.bus.log if isinstance(e, DamageApplied)
+                   and e.target == foe)
+    dex = Stats(scores={Ability.DEX: 18}).mod(Ability.DEX)
+    out.that(dealt("p4325", "r3") == dealt("p4325", "r33") + dex > dex,
+             "**p4325 adds Dexterity for an r3 and for nobody else**",
+             f"{dealt('p4325', 'r3')} {dealt('p4325', 'r33')}")
+
+    # -- "until you end it as a free action"
+    world, me, (foe,), enc = scene("fighter", "p10153")
+    swing(world, me, "p10153", foe)
+    ends = [a for a in legal(world, enc, me) if a.kind == "drop"]
+    out.that(bool(ends) and ends[0].cost.value == "free",
+             "**p10153's guard can be given up as a free action**", str(ends)[:120])
+
+    # -- "you can shift 2 squares as a move action", "cannot be resisted"
+    world, me, (foe,), enc = scene("barbarian", "p4825")
+    swing(world, me, "p4825", foe)
+    out.that(any(e.label.startswith("p4825") and "shift" in str(e.label + str(e.mods))
+                 for e in world.effects.of(me))
+             or any(a.kind == "granted" for a in legal(world, enc, me)),
+             "**p4825's rage offers a shift of 2**",
+             str([e.label for e in world.effects.of(me)]))
+
+    # -- "one or two enemies' spaces", and the blow after it
+    world, me, them, _ = scene("barbarian", "p5234", foes=3)
+    swing(world, me, "p5234", them[0])
+    world.bus.emit(TurnStart(actor=me, round=2))
+    world.turn = me
+    out.that(may_enter(world, me, them[0]), "**p5234's rage lets it through an enemy**")
+    walk(world, me, [(7, 5), (8, 5)], kind="walk")
+    out.that(world.need(me, Position).square == (8, 5), "and it comes out the far side",
+             str(world.need(me, Position).square))
+    walk(world, me, [(7, 5), (6, 5), (6, 6), (6, 7)], kind="walk")
+    out.that(world.need(me, Position).square == (6, 7) and may_enter(world, me, them[1])
+             and not may_enter(world, me, them[2]), "**a third enemy is not walked through**",
+             str(world.need(me, Position).square))
+    since = len(world.bus.log)
+    world.rng.loaded = 15
+    swing(world, me, must(world.need(me, Powers).basic, "basic"), them[1])
+    first = sum(isinstance(e, DamageApplied) and e.target == them[1] for e in world.bus.log[since:])
+    since = len(world.bus.log)
+    swing(world, me, must(world.need(me, Powers).basic, "basic"), them[1])
+    again = sum(isinstance(e, DamageApplied) and e.target == them[1]
+                for e in world.bus.log[since:])
+    out.that((first, again) == (2, 1), "**and the next blow at one it crossed hurts more, once**",
+             f"{first} {again}")
+
+    # -- each adjacent enemy, and what its rage does to `cf:barbarian-f3`
+    world, me, them, _ = scene("barbarian", "p9570", foes=3)
+    swing(world, me, "p9570", None)
+    out.that({h.target for h in hits(world)} >= set(them),
+             "**p9570 strikes every enemy beside it**",
+             str([h.target for h in hits(world)]))
+    for eid, spot in zip(them, [(7, 5), (6, 6), (5, 5)], strict=True):
+        place(world, eid, spot)
+    if "cf:barbarian-f3" not in world.need(me, Powers).all:
+        Cast(world=world, me=me, ref="drivers:f").grant_row("cf:barbarian-f3", on=me)
+        dsl.use(world, me, "cf:barbarian-f3", spend=False)
+    since = len(world.bus.log)
+    result = hits(world)[0]
+    world.bus.emit(Hit(attacker=me, target=them[0], power="p9570", critical=True,
+                       result=result.result))
+    swung = {e.target for e in world.bus.log[since + 1:] if isinstance(e, AttackDeclared)}
+    beside = {f for f in them if adjacent(world, me, f)}
+    out.that(bool(beside) and swung == beside,
+             "**and in its rage a critical hit is answered by a blow at each**",
+             f"{swung} {beside}")
+
+    # -- "your p12660 expands to an aura 2", and the shift before the blow
+    world, me, (foe,), _ = scene("barbarian", "p14426")
+    dsl.use(world, me, "p12660", spend=False)
+    swing(world, me, "p14426", foe)
+    out.that(any(isinstance(e, ZoneResized) and e.to == 2 for e in world.bus.log),
+             "**p14426 widens the aura to 2**")
+    world, me, (foe,), _ = scene("barbarian", "p14426")
+    swing(world, me, "p14426", foe)
+    dsl.use(world, me, "p12660", spend=False)
+    out.that(any(isinstance(e, ZoneResized) and e.to == 2 for e in world.bus.log),
+             "**and one turned on afterwards is as wide**")
+
+    # -- "this damage ignores the insubstantial quality"
+    def through(thin: bool) -> int:
+        world, me, (foe,), _ = scene("barbarian", "p14425")
+        if thin:
+            Cast(world=world, me=foe, ref="drivers:i").insubstantial(on=foe)
+        swing(world, me, "p14425", foe)
+        return max(e.amount for e in world.bus.log if isinstance(e, DamageApplied)
+                   and e.target == foe)
+    out.that(through(True) == through(False), "**p14425 is not halved by the insubstantial**",
+             f"{through(True)} {through(False)}")
+
+    # -- "you can sheathe a weapon and draw a different one", and what each weapon adds
+    def swapped(ref: str, group: str) -> tuple[World, int, int]:
+        world, me, (foe,), _ = scene("fighter", ref)
+        gear = world.need(me, Gear)
+        gear.weapons = [Weapon(ref="w:blade", group="heavy blade"),
+                        Weapon(ref="w:new", group=group)]
+        gear.stowed = {"w:new"}
+        want(world, "w:new")
+        swing(world, me, ref, foe)
+        return world, me, foe
+
+    world, me, foe = swapped("p10336", "mace")
+    held = world.need(me, Gear).main
+    out.that(held is not None and held.ref == "w:new", "**p10336 lets you change weapon first**")
+    out.that(world.need(foe, Conditions).counts.get(Condition.PRONE, 0) > 0,
+             "**and a mace knocks the target prone**")
+    world, me, foe = swapped("p10336", "spear")
+    out.that(world.need(foe, Position).square != (7, 5) and adjacent(world, me, foe),
+             "**a spear slides it, and you may step beside it again**",
+             f"{world.need(foe, Position).square} {world.need(me, Position).square}")
+    world, me, foe = swapped("p10332", "mace")
+    out.that(world.need(foe, Position).square != (7, 5), "**p10332's mace slides it 1**")
+    for group, opens in (("polearm", True), ("axe", False)):
+        world, me, foe = swapped("p10332", group)
+        world.turn, since = foe, len(world.bus.log)
+        shift(world, foe, (8, 5))
+        out.that(any(isinstance(e, OpportunityWindow) and e.provoker == foe
+                     for e in world.bus.log[since:]) is opens,
+                 f"**its shift {'gives you an opening' if opens else 'is safe'} with {group}**")
+
+    # -- "as an immediate action or an opportunity action", with the off-hand weapon
+    def off_hand(kind: ActionType | None, opportunity: bool = False) -> int:
+        world, me, them, _ = scene("fighter", "p10496", foes=2)
+        gear = world.need(me, Gear)
+        gear.weapons = [Weapon(ref="w:one", group="axe"),
+                        Weapon(ref="w:two", group="axe", properties=frozenset({"off-hand"}))]
+        gear.stowed = set()
+        swing(world, me, "p10496", them[0])
+        world.turn, since = them[1], len(world.bus.log)
+        if kind is not None:
+            world.bus.emit(ActionSpent(actor=me, cost=kind))
+        dsl.use(world, me, must(world.need(me, Powers).basic, "basic"), targets=[them[1]],
+                spend=False, opportunity=opportunity)
+        return sum(isinstance(e, AttackDeclared) and e.target == them[1]
+                   for e in world.bus.log[since:])
+
+    out.that(off_hand(None, True) == 2,
+             "**p10496 adds a blow to an opportunity attack, at anybody**",
+             str(off_hand(None, True)))
+    out.that(off_hand(ActionType.IMMEDIATE_REACTION) == 2,
+             "**and to one made as an immediate action**",
+             str(off_hand(ActionType.IMMEDIATE_REACTION)))
+    out.that(off_hand(None) == 1, "THE CONTROL: and to no other", str(off_hand(None)))
+
+    # -- a blow given in the middle of the same blow
+    world, me, them, _ = scene("fighter", "p9365", foes=2)
+    gear = world.need(me, Gear)
+    gear.weapons = [Weapon(ref="w:one", group="axe"),
+                    Weapon(ref="w:two", group="axe", properties=frozenset({"off-hand"}))]
+    gear.stowed, gear.shield = set(), 0
+    Cast(world=world, me=me, ref="drivers:g").grant_row("p9365", on=me)
+    dsl.use(world, me, "p9365", spend=False)
+    dsl.use(world, me, "mba", targets=[them[0]], spend=False)
+    out.that([(h.target, h.result.weapon) for h in hits(world)]
+             == [(them[1], "w:two"), (them[0], "w:one")]
+             or [(h.target, h.result.weapon) for h in hits(world)]
+             == [(them[0], "w:one"), (them[1], "w:two")],
+             "**p9365's off-hand blow comes after a basic attack too, once**",
+             str([(h.target, h.result.weapon) for h in hits(world)]))
+
+    # -- "it can attack you instead of the original target of its charge"
+    world, me, (foe,), _ = scene("fighter", "p2110")
+    ally = loader.spawn(world, "m212", (12, 5), team=Team.PC)
+    place(world, foe, (16, 5))
+    place(world, me, (11, 6))
+    world.turn = foe
+    world.decider = lambda _who, _kind, options, prompt="": (
+        me if me in options else options[0])
+    run = next(r for r in charge.runs(world, foe, [ally]))
+    with charge.charging(world, foe, run.ref):
+        got = charge.go(world, foe, run)
+        drawn = Cast(world=world, me=me, ref="p2110").draws_charge(foe)
+        since = len(world.bus.log)
+        place(world, me, (13, 6))
+        charge.blow(world, foe, run.ref, [ally], spend=False)
+    at = [e.target for e in world.bus.log[since:] if isinstance(e, AttackDeclared)]
+    out.that(got and drawn and at[:1] == [me], "**a charger drawn off may swing at the fighter**",
+             f"{got} {drawn} {at}")
+    since = len(world.bus.log)
+    with charge.charging(world, foe, run.ref):
+        charge.blow(world, foe, run.ref, [ally], spend=False)
+    at = [e.target for e in world.bus.log[since:] if isinstance(e, AttackDeclared)]
+    out.that(at[:1] == [ally], "and its next charge ends where it was aimed", f"{at}")
+    out.that(not Cast(world=world, me=me, ref="p2110").draws_charge(foe),
+             "THE CONTROL: and a walker is not drawn off")
+
+    # -- the wall that grows
+    world, me, (foe,), _ = scene("wizard", "p14561", level=10)
+    swing(world, me, "p14561", None)
+    def size() -> int:
+        return sum(len(z.squares) for _z, z in world.zones.all() if z.label == "p14561")
+    was = size()
+    dsl.use(world, me, "p14561:grow", spend=False)
+    grown = size()
+    want(world, last="new shape")
+    out.that(grown == was + 2, "**p14561's wall grows by 2**", f"{was} {grown}")
+
+    # -- the druid's second card
+    world, me, (foe,), _ = scene("druid", "p10852", "p10852b")
+    row = must(dsl.get("p10852b"), "p10852b")
+    before = dsl.usable(world, me, row)[0]
+    dsl.use(world, me, "p10852", spend=False)
+    out.that(not before and dsl.usable(world, me, row)[0],
+             "**p10852's own attack opens once the shape is on** (#2413)")
+
+    # -- eleven more, found while reading for #2462
+    from combat_engine.engine import Cover, When
+    from combat_engine.engine.events import DamageRolled, MoveStart
+    from combat_engine.engine.query import concealment_of, cover_between, has_combat_advantage
+
+    def beast(world: World, me: int, kind: str, at: tuple[int, int]) -> int:
+        pet = Cast(world=world, me=me, ref="drivers:m").call_companion(kind)
+        assert pet is not None, kind
+        place(world, pet, at)
+        return pet
+
+    def lost(world: World, since: int, by: int, foe: int) -> list[int]:
+        return [e.amount for e in world.bus.log[since:]
+                if isinstance(e, DamageRolled) and e.source == by and e.target == foe]
+
+    for ref in ("p4386", "p10610"):
+        world, me, (foe,), _ = scene("ranger", ref)
+        pet = beast(world, me, "comp:1", (8, 5))
+        world.rng.loaded = 1
+        swing(world, me, ref, foe)
+        out.that(any(isinstance(e, AttackDeclared) and e.attacker == pet and e.target == foe
+                     for e in world.bus.log), f"**{ref}: the beast swings, though you missed**")
+    for ref, named, other in (("p4386", "comp:4", "comp:1"), ("p4393", "comp:1", "comp:8")):
+        took = []
+        for kind in (named, other):
+            world, me, (foe,), _ = scene("ranger", ref)
+            beast(world, me, kind, (12, 9))
+            since = len(world.bus.log)
+            swing(world, me, ref, foe)
+            took.append(sum(lost(world, since, me, foe)))
+            wis = Cast(world=world, me=me, ref="drivers:m").wis_mod
+        out.that(wis > 0 and took[0] == took[1] + wis,
+                 f"**{ref}: the beasts its card names add Wisdom**", f"{took} {wis}")
+    for quarry, at, want_burn in ((True, (8, 5), True), (False, (8, 5), False),
+                                  (True, (12, 9), False)):
+        world, me, (foe,), _ = scene("ranger", "p4393")
+        pet = beast(world, me, "comp:1", at)
+        if quarry:
+            Cast(world=world, me=me, ref="drivers:m").quarry(on=foe)
+        world.rng.loaded = 1
+        swing(world, me, "p4393", foe)
+        burns = [e for e in world.effects.of(foe) if e.by == "p4393"]
+        opened = world.relations.holds(Relation.GRANTS_CA_TO, foe, pet)
+        out.that(bool(burns) is want_burn and opened is want_burn,
+                 f"p4393: quarry {quarry}, beast at {at}: burning and open {want_burn}",
+                 f"{burns} {opened}")
+
+    world, me, (foe,), _ = scene("warden", "p11077")
+    ally = loader.spawn(world, "m212", (9, 9), team=Team.PC)
+    seen = {"attacker": ally, "target": foe}
+    was = concealment_of(world, foe, seen)
+    world.rng.loaded = 1
+    dsl.use(world, me, "p11077", origin=(7, 5), spend=False)
+    assert foe in world.zones.occupants(world.zones.all()[-1][0]), "the premise"
+    smoky = concealment_of(world, foe, seen)
+    place(world, foe, (14, 11))
+    world.zones.refresh()
+    out.that(was == Cover.NONE and smoky == Cover.PARTIAL
+             and concealment_of(world, foe, seen) == Cover.NONE,
+             "**p11077's smoke hides who stands in it, and nobody else**", f"{was} {smoky}")
+
+    lows = []
+    for ref in ("p11575", ""):
+        world, me, (foe, second), _ = scene("ranger", "p11575", foes=2,
+                                             build=chargen.build_for("ranger", "p11575"))
+        if ref:
+            world.rng.loaded = 1
+            Cast(world=world, me=me, ref="drivers:m").quarry(on=foe)
+            swing(world, me, ref, foe)
+        paid = Cast(world=world, me=me, ref="cf:ranger-f1")
+        world.rng.loaded = None
+        rolls: dict[int, list[int]] = {foe: [], second: []}
+        for who, got in rolls.items():
+            paid.target = who
+            for _ in range(60):
+                since = len(world.bus.log)
+                paid.damage("1d6", on=who, detail="cf:ranger-f1")
+                got += lost(world, since, me, who)
+                world.need(who, Health).hp = 500
+        lows.append((min(rolls[foe]), min(rolls[second])))
+    out.that(lows[0][0] == lows[0][1] + 2 == lows[1][0] + 2,
+             "**p11575: no quarry die shows a 1 or a 2 against that foe, and only that foe**",
+             str(lows))
+
+    world, me, (foe,), _ = scene("runepriest", "p11387")
+    archer = loader.spawn(world, "m212", (2, 5), team=Team.PC)
+    place(world, me, (7, 7))
+    place(world, foe, (7, 6))
+    loader.spawn(world, "m212", (5, 6), team=Team.ENEMY)
+    place(world, archer, (3, 6))
+    ctx = {"attacker": archer, "target": foe}
+    was = cover_between(world, archer, foe, ranged=True, ctx=ctx)
+    world.rng.loaded = 1
+    swing(world, me, "p11387", foe)
+    now = cover_between(world, archer, foe, ranged=True, ctx=ctx)
+    world.grid.blocking.update({(5, 5), (5, 6), (5, 7), (5, 8)})
+    walled = cover_between(world, archer, foe, ranged=True, ctx=ctx)
+    out.that(was != Cover.NONE and now == Cover.NONE and walled != Cover.NONE,
+             "**p11387: its friends stop covering it, and a wall still does**",
+             f"{was} {now} {walled}")
+
+    world, me, (foe,), _ = scene("warden", "p13601")
+    world.rng.loaded = 1
+    swing(world, me, "p13601", foe)
+    more = [Cast(world=world, me=me, ref="drivers:m").total(
+        "damage", ctx={"power": r, "attacker": me, "target": foe}) for r in ("p5093", "p13601")]
+    out.that(more[0] == more[1] + 2, "**p13601: p5093 deals 2 more, and nothing else does**",
+             str(more))
+
+    for spent, far, blinks in ((0, 2, False), (1, 0, False), (2, 0, True)):
+        world, me, (foe,), _ = scene("battlemind", "p13053", "p10439")
+        world.decider = lambda _w, _k, opts, prompt="", n=spent: (
+            n if n in opts else opts[0])
+        world.rng.loaded = 1 if spent else 19
+        swing(world, me, "p13053", foe)
+        mind = Cast(world=world, me=me, ref="p10439")
+        got = [mind.squares_for("p10439", 1, ctx={"actor": who}) for who in (foe, me)]
+        should = far or 1 + (max(0, mind.wis_mod) if spent == 1 else 0)
+        leaps = any(e.label == "p13053:leap" for e in world.effects.of(foe))
+        out.that(got == [should, 1] and leaps is blinks,
+                 f"**p13053 at {spent}: {should} squares, leap {blinks}**", f"{got} {leaps}")
+        if blinks:
+            mind.trigger = MoveStart(actor=foe, kind_="shift")
+            since = len(world.bus.log)
+            must(dsl.get("p10439"), "p10439").body(mind)
+            out.that([e.kind_ for e in world.bus.log[since:] if isinstance(e, MoveStart)]
+                     == ["teleport"],
+                     "**and p10439 leaps in place of its step**")
+
+    for die, left in ((1, True), (19, False)):
+        world, me, (foe,), _ = scene("warlock", "p13637")
+        world.rng.loaded = die
+        dsl.use(world, me, "p13637", targets=[foe])
+        out.that((world.need(me, Powers).used.get("p13637", 0) == 0) is left,
+                 f"**p13637 rolled {die}: still there to use, {left}**")
+
+    paid_out = []
+    for open_, dealt_ in ((True, False), (False, False), (True, True)):
+        world, me, (foe, second), _ = scene("rogue", "p2515", foes=2)
+        world.need(me, Powers).known.append("cf:rogue-scoundrel-f4")
+        if dealt_:
+            # Earlier this round, on somebody else's turn.
+            world.need(me, Powers).latched["cf:rogue-scoundrel-f4"] = (world.round, -1)
+        if open_:
+            Cast(world=world, me=me, ref="drivers:m").grants_advantage(
+                on=second, until=When.ENCOUNTER)
+        assert has_combat_advantage(world, me, second) is open_, "the premise"
+        since = len(world.bus.log)
+        want(world, last="turned on")
+        swing(world, me, "p2515", foe)
+        paid_out.append([e.target for e in world.bus.log[since:] if isinstance(e, DamageRolled)
+                         and e.detail == "cf:rogue-scoundrel-f4" and e.target == second])
+    out.that(len(paid_out[0]) == 1 and not paid_out[1] and not paid_out[2],
+             "**p2515: sneak attack lands too, if that foe is open and you haven't this round**",
+             str(paid_out))
+
+
+def a_clause_said_impossible_is_there(out: Result) -> None:
+    """More clauses whose rows said the engine couldn't do them. #2388.
+
+    Concealment, a cloud that is moved, damage of two types, a familiar in the way: each
+    had a verb by now. Each claim is the card's own sentence.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.content.powers.cleric.level_2_b import _prayers_since_last_turn
+    from combat_engine.engine import (
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Rng,
+        World,
+        dsl,
+        falling,
+        skills,
+    )
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import (
+        Companion,
+        Conjuration,
+        Health,
+        Movement,
+        Position,
+        Powers,
+    )
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        DamageApplied,
+        Hit,
+        PowerUsed,
+        SurgeSpent,
+        TurnEnd,
+        TurnStart,
+    )
+    from combat_engine.engine.movement import may_enter, place, reachable, walk
+    from combat_engine.engine.query import (
+        concealment_of,
+        concealment_waived,
+        flanked_by,
+        has_combat_advantage,
+        light_level,
+    )
+    from combat_engine.engine.types import (
+        ActionType,
+        Cover,
+        DamageType,
+        Light,
+        Size,
+        Team,
+    )
+    from combat_engine.engine.zones import Zone
+
+    def scene(cls: str, *refs: str, foes: int = 1) -> tuple[World, int, list[int], Encounter]:
+        world = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(cls=cls, level=10, powers=list(refs)), (6, 6))
+        spots = [(7, 6), (6, 7), (5, 6)]
+        them = [loader.spawn(world, "m212", spots[n], team=Team.ENEMY) for n in range(foes)]
+        for n, eid in enumerate(them):
+            world.need(eid, Position).size = Size.MEDIUM
+            place(world, eid, spots[n])
+        for eid in (me, *them):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 500
+        enc = Encounter(world)
+        enc.start()
+        world.turn = me
+        world.rng.loaded = 19
+        c = Cast(world=world, me=me, ref="drivers:g")
+        for ref in set(refs) - set(world.need(me, Powers).known):
+            c.grant_row(ref, on=me)
+        return world, me, them, enc
+
+    def swing(world: World, me: int, ref: str, foe: int | None = None, **how: Any) -> bool:
+        return bool(dsl.use(world, me, ref, targets=None if foe is None else [foe],
+                            spend=False, **how))
+
+    def seen(world: World, who: int, by: int) -> Cover:
+        ctx = {"attacker": by, "target": who, "vs": "ac"}
+        got = concealment_of(world, who, ctx)
+        return Cover.NONE if concealment_waived(world, by, who, ctx) >= int(got) else got
+
+    def zone_of(world: World, me: int) -> tuple[int, Zone]:
+        return next((z, held) for z, held in world.zones.all() if held.owner == me)
+
+    def types(world: World, foe: int) -> set[tuple[str, ...]]:
+        return {tuple(sorted(str(d) for d in (e.dtypes or (e.dtype,))))
+                for e in world.bus.log if isinstance(e, DamageApplied) and e.target == foe}
+
+    def moves_it(world: World, me: int, enc: Encounter) -> bool:
+        return any(a.kind == "move_zone" and a.cost is ActionType.MOVE
+                   for a in legal(world, enc, me))
+
+    # -- "While you are within the zone, you gain concealment ..."
+    world, me, (foe,), _ = scene("avenger", "p3601")
+    swing(world, me, "p3601", foe)
+    inside = seen(world, me, foe)
+    place(world, me, (12, 12))
+    world.zones.refresh()
+    fresh = seen(world, me, foe)
+    world.bus.emit(TurnEnd(actor=me, round=1))
+    out.that(inside is fresh is Cover.PARTIAL and seen(world, me, foe) is Cover.NONE,
+             "**p3601: concealed in the shadows, and to the end of the turn once out**",
+             f"{inside} {fresh} {seen(world, me, foe)}")
+
+    # -- "even if the target is outside your melee reach", "for the first time"
+    world, me, (foe,), _ = scene("battlemind", "p13024")
+    place(world, foe, (14, 6))
+    row = must(dsl.get("p13024"), "p13024")
+    hears = must(row.triggers[0].when, "p13024 trigger")
+    first = Hit(attacker=foe, target=me, power="m212a0", critical=False)
+    world.bus.emit(first)
+    could = (foe in dsl.candidates(world, me, row), hears(world, me, first))
+    out.that(could == (True, True), "**p13024 reaches whoever hit you**", f"{could}")
+    out.that(not hears(world, me, Hit(
+        attacker=foe, target=me, power="m212a0", critical=False)), "but only the first time")
+
+    # -- "the target cannot benefit from any concealment", "fire and radiant damage"
+    world, me, (foe,), _ = scene("cleric", "p14236")
+    Cast(world=world, me=foe, ref="drivers:c").conceal(on=foe, total=True, until=When.ENCOUNTER)
+    before = seen(world, foe, me)
+    swing(world, me, "p14236", foe)
+    out.that(before is not Cover.NONE and seen(world, foe, me) is Cover.NONE,
+             "**p14236 takes its target's concealment away**", f"{before}")
+
+    # -- two types in one blow
+    for cls, ref, both in (("cleric", "p14236", {"fire", "radiant"}),
+                           ("invoker", "p7188", {"lightning", "thunder"}),
+                           ("paladin", "p10100", {"necrotic", "psychic"})):
+        world, me, (foe,), _ = scene(cls, ref)
+        swing(world, me, ref, foe)
+        out.that(any(both == set(t) for t in types(world, foe)),
+                 f"**{ref} deals both its types at once**", f"{types(world, foe)}")
+
+    # -- "allies can move through it"
+    world, me, (foe,), _ = scene("cleric", "p3432")
+    ally = loader.spawn(world, "m212", (12, 12), team=Team.PC)
+    swing(world, me, "p3432", foe)
+    pillar = next(iter(world.having(Conjuration)))
+    out.that(may_enter(world, ally, pillar) and not may_enter(world, foe, pillar),
+             "**p3432: allies walk through the pillar, enemies don't**")
+
+    # -- "for each time you used ... you conjure an additional angel"
+    world, me, _, _ = scene("cleric", "p9982")
+    ally = loader.spawn(world, "m212", (9, 9), team=Team.PC)
+    world.bus.emit(PowerUsed(actor=me, power="p1455", targets=[]))
+    world.bus.emit(TurnStart(actor=me, round=1))
+    world.bus.emit(PowerUsed(actor=me, power="p1455", targets=[]))
+    said = _prayers_since_last_turn(Cast(world=world, me=me, ref="p9982"))
+    swing(world, me, "p9982")
+    angels = sorted(world.having(Conjuration))
+    out.that(said == 2 and len(angels) == 3, "**p9982: one angel more for each prayer**",
+             f"{said} {angels}")
+    place(world, ally, next(sq for sq in ((x, y) for x in range(20) for y in range(16))
+                            if world.grid.occupant(sq) is None and max(
+                                abs(sq[0] - world.need(angels[-1], Position).square[0]),
+                                abs(sq[1] - world.need(angels[-1], Position).square[1])) == 1))
+    world.need(ally, Health).hp = 1
+    world.bus.emit(SurgeSpent(actor=ally, left=1))
+    out.that(world.need(ally, Health).hp == 5, "and each of them heals who is beside it",
+             f"{world.need(ally, Health).hp}")
+
+    # -- "+5 power bonus to Insight checks and Perception checks", "bright light"
+    world, me, _, _ = scene("cleric", "p12612")
+    was = skills.modifier(world, me, "perception")
+    world.grid.light[(6, 6)] = Light.DARK
+    swing(world, me, "p12612")
+    out.that(skills.modifier(world, me, "perception") == was + 5
+             and light_level(world, (6, 6)) is Light.BRIGHT,
+             "**p12612: +5 to Perception, and the zone is lit**", f"{was}")
+    world, me, _, _ = scene("druid", "p13515")
+    was = skills.modifier(world, me, "endurance")
+    swing(world, me, "p13515", me)
+    out.that(skills.modifier(world, me, "endurance") == was + 2, "**p13515: +2 to Endurance**")
+
+    # -- "increase its size by 1 to a maximum of blast 5"
+    world, me, _, _ = scene("invoker", "p7180")
+    swing(world, me, "p7180")
+    _, fog = zone_of(world, me)
+    old, sizes = fog.squares, []
+    for _ in range(3):
+        for again in must(fog.effect, "the fog lasts").on_sustain:
+            again()
+        sizes.append(len(fog.squares))
+    out.that(sizes == [16, 25, 25] and old <= fog.squares, "**p7180 grows to blast 5 and stops**",
+             f"{len(old)} {sizes}")
+
+    # -- "As a move action, you can move the zone"
+    for cls, ref in (("invoker", "p7188"), ("wizard", "p67")):
+        world, me, (foe,), enc = scene(cls, ref)
+        before = moves_it(world, me, enc)
+        swing(world, me, ref, foe)
+        out.that(not before and moves_it(world, me, enc),
+                 f"**{ref}: the zone can be moved as a move action**")
+    out.that(zone_of(world, me)[1].obscured == Light.DARK
+             and must(zone_of(world, me)[1].effect, "held").sustain_cost is ActionType.MINOR,
+             "and p67's cloud is dark, and can be sustained")
+
+    # -- "cannot benefit from any concealment until the start of its next turn"
+    world, me, (foe,), _ = scene("paladin", "p16479")
+    swing(world, me, "p16479", foe)
+    Cast(world=world, me=foe, ref="drivers:c").conceal(on=foe, until=When.ENCOUNTER)
+    before = seen(world, foe, me)
+    world.bus.emit(TurnStart(actor=foe, round=2))
+    out.that(before is Cover.PARTIAL and seen(world, foe, me) is Cover.NONE,
+             "**p16479: whoever starts its turn in the light is plain to see**")
+
+    # -- "altitude limit 2"
+    for cls, ref, top in (("psion", "p11324", 2), ("sorcerer", "p16243", 4)):
+        world, me, (foe,), _ = scene(cls, ref)
+        swing(world, me, ref, me)
+        Cast(world=world, me=me, ref="drivers:up").rise(9)
+        high = falling.height(world, me)
+        out.that(high == top, f"**{ref} flies no higher than {top}**", f"{high}")
+    out.that(has_combat_advantage(world, foe, me), "p16243: aloft, you grant combat advantage")
+    falling.drop(world, me, safe=True)
+    world.need(me, Movement).using = ""
+    out.that(not has_combat_advantage(world, foe, me), "and on the ground you don't")
+
+    # -- a ranger's beast has its half
+    for ref, kind, far in (("p4411", "comp:8", 1), ("p4411", "comp:1", 0)):
+        world, me, (foe,), _ = scene("ranger", ref)
+        place(world, foe, (20, 16))
+        c = Cast(world=world, me=me, ref="drivers:b")
+        beast = must(c.call_companion(kind="beast"), "a beast")
+        world.need(beast, Companion).ref = kind
+        for who in (me, beast):
+            world.need(who, Movement).speed = 3
+        start = {who: world.need(who, Position).square for who in (me, beast)}
+        world.decider = lambda _w, _k, opts, _p="", s=start: max(
+            opts, key=lambda o: (max(abs(o[0] - 6), abs(o[1] - 6)), o)
+            if isinstance(o, tuple) else (0, (0, 0)))
+        swing(world, me, ref, me)
+        went = [max(abs(a - b) for a, b in zip(start[w], world.need(w, Position).square,
+                                               strict=True)) for w in (me, beast)]
+        out.that(went[0] >= 3 + far and went[1] > 0 and (far or went[0] == 3),
+                 f"**p4411: both move, {far} farther with {kind}**", f"{went}")
+    world, me, (foe,), _ = scene("ranger", "p10616")
+    place(world, foe, (12, 6))
+    beast = must(Cast(world=world, me=me, ref="drivers:b").call_companion(
+        "comp:8", kind="beast"), "a beast")
+    swing(world, me, "p10616", foe)
+    out.that(any(isinstance(e, Hit) and e.attacker == beast and e.target == foe
+                 for e in world.bus.log), "**p10616: the beast charges as well**")
+
+    # -- "move through squares occupied by enemies you hit with this attack"
+    world, me, them, _ = scene("rogue", "p10735", foes=3)
+    passed: list[bool] = []
+
+    def watch_shift(_who: int, kind: str, options: list[Any], prompt: str = "") -> Any:
+        if kind == "shift":
+            passed.extend(may_enter(world, me, foe) for foe in them)
+        return True if True in options else options[0]
+
+    world.decider = watch_shift
+    dsl.use(world, me, "p10735", targets=them, spend=False)
+    out.that(passed == [True] * 3 and not may_enter(world, me, them[0]),
+             "**p10735's shift goes through whoever it hit, and only that shift**", f"{passed}")
+
+    # -- "your spirit companion can flank", "+5 to Perception while adjacent to it"
+    for ref in ("p5510", "p3778"):
+        world, me, (foe,), _ = scene("shaman", ref)
+        spirit = must(Cast(world=world, me=me, ref="drivers:s").call_companion(), "a spirit")
+        place(world, spirit, (8, 6))
+        before = (bool(flanked_by(world, foe, me)), skills.modifier(world, me, "perception"))
+        swing(world, me, ref, foe)
+        if ref == "p5510":
+            out.that(not before[0] and bool(flanked_by(world, foe, me)),
+                     "**p5510: the spirit flanks with you**")
+        else:
+            far_off = skills.modifier(world, me, "perception")
+            place(world, spirit, (6, 5))
+            out.that(far_off == before[1]
+                     and skills.modifier(world, me, "perception") == before[1] + 5,
+                     "**p3778: +5 to Perception beside the spirit**")
+
+    # -- "1 extra square for each square of movement toward you"
+    world, me, (foe,), _ = scene("sorcerer", "p16239")
+    place(world, foe, (7, 7))
+    swing(world, me, "p16239")
+    price = world.crossing(foe, "walk")
+    near, off = price((7, 7), (7, 6)), price((7, 7), (8, 8))
+    nearer = price((8, 8), (7, 7))
+    out.that(light_level(world, (7, 7)) is Light.DIM and nearer == 2 and off == 1 and near == 1,
+             "**p16239 costs extra only towards you, and hides who is in it**",
+             f"{near} {off} {nearer}")
+    # This hero's staff makes the zone bigger, so it is a long way out.
+    walk(world, foe, [(8, 8), (9, 9), (10, 10)], kind="walk")
+    out.that(world.crossing(foe, "walk")((10, 10), (9, 9)) == 1, "and nothing once out of it")
+
+    # -- "you can shift up to 2 additional squares in the zone"
+    world, me, (foe,), enc = scene("warlock", "p16266")
+    place(world, foe, (15, 6))
+    swing(world, me, "p16266")
+    _, mist = zone_of(world, me)
+    ends = {a.dest for a in legal(world, enc, me) if a.kind == "shift" and a.dest is not None}
+    out.that((9, 6) in ends, "**p16266: a shift of 3 in the zone**", f"{sorted(ends)[-3:]}")
+    place(world, me, (8, 6))
+    ends = {a.dest for a in legal(world, enc, me) if a.kind == "shift" and a.dest is not None}
+    out.that((5, 6) in ends and ends <= mist.squares, "and near the edge it stays in the zone",
+             f"{sorted(ends)[-3:]}")
+    place(world, me, (12, 6))
+    world.zones.refresh()
+    ends = {a.dest for a in legal(world, enc, me) if a.kind == "shift" and a.dest is not None}
+    out.that(bool(ends) and all(max(abs(x - 12), abs(y - 6)) == 1 for x, y in ends),
+             "and 1 square again outside it", f"{sorted(ends)[-3:]}")
+
+    # -- "or until you end it as a minor action"
+    for ref in ("p1164", "p1424"):
+        world, me, (foe,), enc = scene("wizard", ref)
+        swing(world, me, ref, foe)
+        out.that(any(a.kind == "drop" and a.cost is ActionType.MINOR
+                     for a in legal(world, enc, me)), f"**{ref}'s zone can be ended early**")
+
+    # -- "ignores 5 points of necrotic resistance"
+    def hurt(resist: int) -> int:
+        world, me, (foe,), _ = scene("wizard", "p14542")
+        if resist:
+            Cast(world=world, me=foe, ref="drivers:r").resist(
+                resist, DamageType.NECROTIC, on=foe, until=When.ENCOUNTER)
+        swing(world, me, "p14542", foe)
+        return sum(e.amount for e in world.bus.log
+                   if isinstance(e, DamageApplied) and e.target == foe)
+    out.that(hurt(0) == hurt(5) > hurt(6), "**p14542 ignores 5 points of resistance**",
+             f"{hurt(0)} {hurt(5)} {hurt(6)}")
+
+    # -- "use your space or the double's space as the origin"
+    world, me, (foe,), enc = scene("wizard", "p16284", "p1164")
+    place(world, foe, (20, 6))
+
+    def reaches() -> bool:
+        return any(a.ref == "p1164" and foe in a.targets for a in legal(world, enc, me))
+
+    world.decider = lambda _w, _k, opts, _p="": max(opts) if isinstance(
+        opts[0], tuple) else opts[0]
+    before = reaches()
+    swing(world, me, "p16284")
+    out.that(not before and reaches(),
+             "**p16284: a spell reaches from where the double stands**")
+    out.that(len(reachable(world, me, 1)) > 0, "and you can still walk")
+
+
+def a_card_keeps_its_own_limits(out: Result) -> None:
+    """Uses per day, superior cover, the nearest enemy: the limits on nine cards. #2388, #2484."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.content.powers.avenger.oath import swear
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, dsl, skills
+    from combat_engine.engine.components import Health, Mods, Position, Powers, Stats
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        ActionPointSpent,
+        AttackRolled,
+        Hit,
+        Miss,
+        TurnStart,
+    )
+    from combat_engine.engine.movement import place, shift
+    from combat_engine.engine.query import hidden_from
+    from combat_engine.engine.types import Ability, ActionType, Size, Team
+
+    def scene(cls: str, *refs: str, foes: int = 1, build: str = "",
+              ) -> tuple[World, int, list[int], Encounter]:
+        world = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(
+            cls=cls, level=10, powers=list(refs), build=build), (6, 6))
+        spots = [(7, 6), (6, 7), (5, 6)]
+        them = [loader.spawn(world, "m212", spots[n], team=Team.ENEMY) for n in range(foes)]
+        for n, eid in enumerate(them):
+            world.need(eid, Position).size = Size.MEDIUM
+            place(world, eid, spots[n])
+        for eid in (me, *them):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 500
+        enc = Encounter(world)
+        enc.start()
+        world.turn = me
+        world.rng.loaded = 19
+        c = Cast(world=world, me=me, ref="drivers:g")
+        for ref in set(refs) - set(world.need(me, Powers).known):
+            c.grant_row(ref, on=me)
+        return world, me, them, enc
+
+    # -- "a number of times per day equal to your Wisdom modifier (minimum 1)"
+    def day(ref: str, wis: int, lent: bool = False) -> tuple[int, int]:
+        world, me, (foe,), _ = scene("fighter" if lent else "paladin", *(() if lent else (ref,)))
+        world.need(me, Stats).scores[Ability.WIS] = wis
+        if lent:
+            Cast(world=world, me=me, ref="drivers:g").grant_row(ref, on=me)
+        pal = loader.spawn(world, "m212", (6, 5), team=Team.PC)
+        aim = foe if ref == "p8097" else pal
+        row, used, twice = must(dsl.get(ref), ref), 0, 0
+        for turn in range(1, 9):
+            world.round = turn
+            if dsl.usable(world, me, row)[0]:
+                world.need(me, Health).surges = 9
+                used += bool(dsl.use(world, me, ref, targets=[aim]))
+                twice += dsl.usable(world, me, row)[0]
+        return used, twice
+
+    for ref in ("p1566", "p7240", "p8097"):
+        got = (day(ref, 18), day(ref, 8))
+        out.that(got == ((4, 0), (1, 0)),
+                 f"**{ref}: Wisdom modifier times a day, at least once, once a round**", f"{got}")
+    out.that(day("p7240", 18, lent=True) == (1, 0), "and one lent by a feat is once a day",
+             f"{day('p7240', 18, lent=True)}")
+    world, me, _, _ = scene("paladin", "p1566")
+    world.need(me, Stats).scores[Ability.WIS] = 14
+    world.need(me, Powers).per_day["p1566"] = 2
+    out.that(not dsl.usable(world, me, must(dsl.get("p1566"), "p1566"))[0],
+             "**what an earlier fight spent today is gone**")
+
+    # -- "as an opportunity attack against your ... target"
+    def answers(build: str, oath: bool) -> bool:
+        world, me, (foe,), _ = scene("avenger", "p6998", build=build)
+        c = Cast(world=world, me=me, ref="drivers:o")
+        if oath:
+            swear(c, foe)
+        world.decider = lambda _w, _k, opts, _p="": "p6998" if "p6998" in opts else opts[0]
+        c.basic(on=foe, window="opportunity")
+        return any(isinstance(e, AttackRolled) and e.power == "p6998" for e in world.bus.log)
+
+    got3 = (answers("pursuit", True), answers("pursuit", False), answers("retribution", True))
+    out.that(got3 == (True, False, False),
+             "**p6998 answers an opening from the sworn foe only, and for one build only**",
+             f"{got3}")
+
+    # -- "Low-light vision", "+2 to Wisdom-based skill checks"
+    world, me, _, _ = scene("druid", "p13521")
+    pal = loader.spawn(world, "m212", (6, 5), team=Team.PC)
+    was = [skills.modifier(world, pal, k) for k in ("nature", "stealth")]
+    mine = skills.modifier(world, me, "nature")
+    dsl.use(world, me, "p13521", targets=[pal], spend=False)
+    now = [skills.modifier(world, pal, k) for k in ("nature", "stealth")]
+    out.that(now == [was[0] + 2, was[1]] and skills.modifier(world, me, "nature") == mine,
+             "**p13521: +2 to its target's Wisdom checks and no others**", f"{was} {now}")
+    world, me, _, _ = scene("druid", "p13521")
+    dsl.use(world, me, "p13521", targets=[me], spend=False)
+    out.that(any(m.what == "low_light" and m.kind == "p13521" for m in world.need(me, Mods).items),
+             "and it sees in dim light")
+
+    # -- "but not superior cover or total concealment"
+    def paid(cls: str, ref: str, what: str) -> int:
+        """What the swing lost to that cover."""
+        bonus = []
+        for hidden in ("", what):
+            world, me, (foe,), _ = scene(cls, ref, build="archer" if ref == "p4395" else "")
+            veil = Cast(world=world, me=foe, ref="drivers:v")
+            if "cover" in hidden:
+                veil.cover(on=foe, superior=hidden == "superior cover", until=When.ENCOUNTER)
+            elif hidden:
+                veil.conceal(on=foe, total=hidden == "total concealment", until=When.ENCOUNTER)
+            dsl.use(world, me, ref, targets=[foe], spend=False)
+            bonus.append(next(e.bonus for e in world.bus.log
+                              if isinstance(e, AttackRolled) and e.power == ref))
+        return bonus[0] - bonus[1]
+
+    ways = ("cover", "superior cover", "concealment", "total concealment")
+    for cls, ref, cost in (("ranger", "p1419", [0, 5, 0, 5]), ("sorcerer", "p554", [0, 5, 0, 5]),
+                           ("ranger", "p4395", [0, 5, 2, 5]), ("assassin", "p9404", [0, 0, 2, 5])):
+        lost = [paid(cls, ref, way) for way in ways]
+        out.that(lost == cost, f"**{ref} ignores what it says and no more**", f"{lost}")
+
+    # -- "whenever you are hit", "use your ... power once as part of the same action"
+    world, me, (foe,), _ = scene("assassin", "p9400", "p9434", "p14399")
+    c = Cast(world=world, me=me, ref="drivers:a")
+    c.shroud(on=foe, cap=4)
+    world.rng.loaded = 19
+    dsl.use(world, me, "p9434", targets=[foe], spend=False)
+    left = c.shrouds(foe)
+    world.bus.emit(Hit(attacker=foe, target=me, power="m212a0", critical=False))
+    world.bus.emit(Hit(attacker=foe, target=foe, power="m212a0", critical=False))
+    out.that(c.shrouds(foe) == left + 1, "**p9434: a shroud each time you are hit**",
+             f"{left} {c.shrouds(foe)}")
+    row = must(dsl.get("p9400"), "p9400")
+    world, me, (foe,), _ = scene("assassin", "p9400", "p14399")
+    world.decider = lambda _w, _k, opts, _p="": foe if foe in opts else opts[0]
+    dsl.use(world, me, "p14399", targets=[me], spend=False)
+    out.that(Cast(world=world, me=me, ref="d").shrouds(foe) == 1
+             and dsl.usable(world, me, row)[0],
+             "**p14399 lays a shroud, and p9400 can still be used this turn**")
+
+    # -- "invisible to your enemies if you are not their nearest enemy"
+    world, me, (foe,), _ = scene("psion", "p8237")
+    pal = loader.spawn(world, "m212", (16, 6), team=Team.PC)
+    dsl.use(world, me, "p8237", targets=[me], spend=False)
+    near = foe in hidden_from(world, me)
+    shift(world, foe, (8, 6))
+    place(world, foe, (15, 6))
+    shift(world, foe, (15, 7))
+    far = foe in hidden_from(world, me)
+    place(world, foe, (7, 6))
+    shift(world, foe, (7, 7))
+    back = foe in hidden_from(world, me)
+    out.that((near, far, back) == (False, True, False),
+             "**p8237: hidden from whoever has somebody nearer, as they move**",
+             f"{near} {far} {back}")
+    place(world, foe, (15, 6))
+    shift(world, foe, (15, 7))
+    world.bus.emit(Hit(attacker=me, target=foe, power="m212a0", critical=False))
+    shift(world, foe, (15, 6))
+    out.that(foe not in hidden_from(world, me) and pal > 0, "and your first hit ends it")
+
+    # -- "using that creature's space as the attack's origin square"
+    world, me, them, _ = scene("seeker", "p9501", "p9502", foes=2)
+    place(world, them[0], (12, 6))
+    place(world, them[1], (16, 6))
+    row = must(dsl.get("p9501"), "p9501")
+    bow = must(dsl.get("rba"), "rba")
+    shot: list[tuple[int, list[int]]] = []
+    world.bus.on(AttackRolled, lambda e: shot.append(
+        (e.target, dsl.origins(world, me, bow.reach, bow))))
+    dsl.use(world, me, "p9501", trigger=Miss(attacker=me, target=them[0], power="rba"))
+    gone = dsl.usable(world, me, row)[0]
+    world.bus.emit(ActionPointSpent(actor=me, cost=ActionType.STANDARD))
+    out.that(shot == [(them[1], [them[0]])] and dsl.origins(world, me, bow.reach, bow) == [me],
+             "**p9501 shoots from where the missed foe stands**", f"{shot}")
+    out.that(not gone and dsl.usable(world, me, row)[0],
+             "and an action point gives the use back")
+
+    # -- "You instead shift 2 + your Charisma modifier squares"
+    def goes(build: str) -> int:
+        world, me, (foe,), _ = scene("rogue", "p10170", build=build)
+        world.need(me, Stats).scores[Ability.CHA] = 14
+        place(world, foe, (7, 7))
+        world.decider = lambda _w, k, opts, _p="": max(opts) if isinstance(
+            opts[0], tuple) else opts[0]
+        dsl.use(world, me, "p10170", targets=[foe], spend=False)
+        x, y = world.need(me, Position).square
+        return max(abs(x - 6), abs(y - 6))
+
+    went = [goes(b) for b in ("trickster", "aerialist", "brawny")]
+    out.that(went == [4, 4, 2], "**p10170: two squares more for both legs of that option**",
+             f"{went}")
+    world.bus.emit(TurnStart(actor=me, round=2))
+
+
+def what_a_monster_leaves_as_it_dies_stays(out: Result) -> None:
+    """"The burst creates a zone that lasts until the end of the encounter", by the dead. #2492."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health, Ident
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Zone
+
+    def dies(ref: str, first: bool = False) -> tuple[World, int, Encounter, set[Square]]:
+        world = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+        it = loader.spawn(world, ref, (6, 6), team=Team.ENEMY)
+        far = dummy.spawn(world, 30, (12, 6), team=Team.PC)
+        near = dummy.spawn(world, 30, (7, 6), team=Team.PC)
+        dummy.spawn(world, 30, (20, 15), team=Team.ENEMY)
+        world.encounter = enc = Encounter(world)
+        enc.start()
+        world.turn = far
+        if first:
+            Cast(world=world, me=it, ref="drivers:x").zone({(3, 3)}, until=When.ENCOUNTER)
+        Cast(world=world, me=far, ref="drivers:x").flat(999, on=it)
+        held = {sq for z in world.having(Zone) for sq in world.need(z, Zone).squares}
+        return world, near, enc, held
+
+    # (the monster, its zone's squares, does it hurt who stays, does it last the fight)
+    for ref, size, hurts, lasts in (
+            ("m2604", 9, False, True), ("m2858", 9, True, False), ("m3056", 25, True, True),
+            ("m3057", 25, True, True), ("m4200", 25, False, True), ("m4201", 9, True, True),
+            ("m4417", 25, True, True), ("m4983", 9, True, True)):
+        world, near, enc, held = dies(ref)
+        before = world.need(near, Health).hp
+        for _ in range(8):
+            enc.advance()
+        lost = before - world.need(near, Health).hp
+        still = bool(list(world.having(Zone)))
+        out.that((len(held), lost > 0, still) == (size, hurts, lasts),
+                 f"**{ref}: what it leaves is there, and does what the card says**",
+                 f"{len(held)} squares, {lost} lost, still there: {still}")
+        if ref in ("m3056", "m3057"):
+            new = [e for e, who in world.each(Ident) if who.ref == "m3058"]
+            out.that(len(new) == 1, f"**{ref}: one m3058 comes out of the fire**", f"{len(new)}")
+
+    held = dies("m4983", first=True)[3]
+    out.that(bool(held) and (3, 3) not in held,
+             "CONTROL: a zone it laid while alive ends as it dies", f"{sorted(held)}")
+
+
+def two_builds_with_one_option_share_its_riders(out: Result) -> None:
+    """A rogue built as `aerialist` has the option its riders ask for as `trickster`. #2485."""
+    import inspect
+    import re
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.types import Team
+
+    def built(cls: str, leg: str) -> set[str]:
+        who = chargen.Character(cls, 3, [], build=leg)
+        return {word for word in who.choices if ":" not in word}
+
+    pair = {"trickster", "aerialist"}
+    out.that(built("rogue", "aerialist") == built("rogue", "trickster") == pair,
+             "**each of the two answers to both names**", f"{built('rogue', 'aerialist')}")
+    more = [(cls, leg.name) for cls, legs in chargen.BUILDS.items() for leg in legs
+            if leg.name not in pair and built(cls, leg.name) != {leg.name}]
+    out.that(not more, "and every other build answers to its own only", f"{more}")
+
+    def played(ref: str, leg: str) -> list[str]:
+        world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character("rogue", 7, [ref], build=leg), (6, 6))
+        foe = loader.spawn(world, "m1007", (7, 6), team=Team.ENEMY)
+        world.encounter = enc = Encounter(world)
+        enc.start()
+        world.turn, world.rng.loaded = me, 15
+        asked: list[str] = []
+        real = Cast.build
+
+        def noted(self: Any, choice: str, *, on: int | None = None) -> bool:
+            got = real(self, choice, on=on)
+            if self.ref == ref and choice == "trickster":
+                asked.append(f"{got}")
+            return got
+
+        with patch.object(Cast, "build", noted):
+            dsl.use(world, me, ref, targets=[foe], spend=False)
+        return asked
+
+    rows = [ref for ref, p in dsl.REGISTRY.items() if p.cls == "rogue" and p.body is not None
+            and re.search(r'build\("trickster"\)', inspect.getsource(p.body))]
+    said = {ref: (played(ref, "aerialist"), played(ref, "brawny")) for ref in rows}
+    heard = {ref: got for ref, got in said.items() if got[0] or got[1]}
+    out.that(len(heard) >= 5 and all("False" not in yes and "True" not in no
+                                     for yes, no in heard.values()),
+             "**their powers pay the rider to an aerialist, and not to a brawny one**",
+             f"{len(heard)} of {len(rows)} asked: {heard}")
+
+
+def what_a_card_asks_of_the_hit_is_asked_at_the_hit(out: Result) -> None:
+    """"You hit a bloodied enemy": not one your damage then bloodied. #2493.
+
+    Each row twice: what the card names is so at the hit and gone by the end of it, and
+    the other way round. It answers the first and not the second.
+    """
+    from collections.abc import Callable
+    from unittest.mock import patch
+
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, settle
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied, Hit, Miss, PowerUsed
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Condition, DamageType, Defense, Relation, Team
+
+    AC = Defense.AC
+    Turn = Callable[[World, int, int, bool], None]
+
+    def hurt(world: World, me: int, foe: int, on: bool) -> None:
+        body = world.need(foe, Health)
+        body.hp = body.max_hp // 3 if on else body.max_hp
+
+    def whole(world: World, me: int, foe: int, on: bool) -> None:
+        hurt(world, me, foe, not on)
+
+    def close(world: World, me: int, foe: int, on: bool) -> None:
+        place(world, foe, (7, 6) if on else (12, 6))
+
+    def slow(world: World, me: int, foe: int, on: bool) -> None:
+        if on:
+            Cast(world=world, me=me, ref="drivers:x").condition(
+                Condition.SLOWED, on=foe, until=When.ENCOUNTER)
+        else:
+            for one in world.effects.of(foe):
+                world.effects.end(one)
+
+    def marked(world: World, me: int, foe: int, on: bool) -> None:
+        if on:
+            Cast(world=world, me=me, ref="drivers:x").mark(on=foe, until=When.ENCOUNTER)
+        else:
+            for one in world.effects.of(foe):
+                world.effects.end(one)
+
+    def cursed(world: World, me: int, foe: int, on: bool) -> None:
+        body = world.need(foe, Health)
+        body.hp = body.max_hp // 3
+        if on:
+            Cast(world=world, me=me, ref="drivers:x").curse(on=foe)
+        else:
+            world.relations.clear_source(Relation.CURSED_BY, me, "it is dead")
+
+    def unseen(world: World, me: int, foe: int, on: bool) -> None:
+        if on:
+            Cast(world=world, me=me, ref="drivers:x").invisible(on=me, until=When.ENCOUNTER)
+        else:
+            for one in world.effects.of(me):
+                world.effects.end(one)
+            world.relations.clear_source(Relation.HIDDEN_FROM, me, "attacked")
+
+    def held(*, burn: bool) -> Turn:
+        def turn(world: World, me: int, foe: int, on: bool) -> None:
+            if not on:
+                for one in world.effects.of(foe):
+                    world.effects.end(one)
+            elif burn:
+                Cast(world=world, me=me, ref="drivers:x").ongoing(5, on=foe)
+            else:
+                Cast(world=world, me=me, ref="drivers:x").insubstantial(
+                    on=foe, until=When.ENCOUNTER)
+        return turn
+
+    def under(ref: str) -> Turn:
+        def turn(world: World, me: int, foe: int, on: bool) -> None:
+            if on:
+                Cast(world=world, me=me, ref=ref).bonus(AC, 2, on=me, until=When.ENCOUNTER)
+            else:
+                for one in world.effects.of(me):
+                    if ref in one.label:
+                        world.effects.end(one)
+        return turn
+
+    def answers(ref: str, power: str, turn: Turn, at_the_hit: bool, *, on_me: bool = False,
+                miss: bool = False, stays: bool = False) -> bool:
+        world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        me = dummy.spawn(world, 10, (6, 6), team=Team.PC)
+        foe = dummy.spawn(world, 10, (7, 6), team=Team.ENEMY)
+        world.need(me, Powers).known.append(ref)
+        if ref == "p16538":
+            dummy.spawn(world, 10, (7, 7), team=Team.PC)
+        world.encounter = enc = Encounter(world)
+        enc.start()
+        world.turn = foe if on_me else me
+        turn(world, me, foe, at_the_hit)
+        a, b = (foe, me) if on_me else (me, foe)
+        blow = settle.begin(world, a, (b,), many=False)
+        blow.open = True
+        ev = Miss(a, b, power) if miss else Hit(a, b, power, critical=True)
+        ev.vs = AC  # ty: ignore[invalid-assignment]
+        world.bus.emit(ev)
+        if not (stays and at_the_hit):
+            turn(world, me, foe, not at_the_hit)
+        settle.play(blow)
+        settle.end(world, blow)
+        return any(isinstance(e, PowerUsed) and e.power == ref for e in world.bus.log)
+
+    for ref, power, turn, more in (
+            ("f1311", "p917", whole, {}), ("f1321", "p4541", whole, {}),
+            ("f2287", "mba", hurt, {}),
+            ("f2404", "mba", marked, {}), ("f3528", "mba", slow, {}),
+            ("f1859", "mba", under("p2484"), {"on_me": True}),
+            ("f3299", "mba", under("p2475"), {"on_me": True, "miss": True}),
+            # An answer has to reach its foe when it comes, so these stay beside them.
+            ("i1473p1", "mba", close, {"on_me": True, "stays": True}),
+            ("i3185p1", "mba", close, {"stays": True}),
+            ("i3432p1", "mba", close, {"stays": True}), ("i998p1", "mba", whole, {}),
+            ("p16385", "mba", hurt, {}), ("p16538", "p16535b", close, {}),
+            ("f2080", "mba", cursed, {}), ("f2761", "mba", cursed, {}),
+            ("f2763", "mba", cursed, {}), ("f3324", "p11269", unseen, {}),
+            ("m1077a2", "mba", unseen, {}), ("i1953p1", "mba", held(burn=False), {})):
+        got = [answers(ref, power, turn, so, **more) for so in (True, False)]
+        out.that(got == [True, False], f"**{ref} asks at the hit, not after it**", f"{got}")
+
+    # And with a real blow that kills: the dead lose the curse before the answer comes.
+    world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+    me = dummy.spawn(world, 10, (6, 6), team=Team.PC)
+    foe = dummy.spawn(world, 10, (7, 6), team=Team.ENEMY)
+    dummy.spawn(world, 10, (16, 9), team=Team.ENEMY)
+    world.need(me, Powers).known.append("f2763")
+    world.encounter = enc = Encounter(world)
+    enc.start()
+    world.turn = me
+    c = Cast(world=world, me=me, ref="drivers:x")
+    c.curse(on=foe)
+    world.need(foe, Health).hp = 1
+    world.rng.loaded = 20
+    c.basic(on=foe)
+    out.that(world.need(foe, Health).hp <= 0 and not c.cursed(on=foe) and any(
+        isinstance(e, PowerUsed) and e.power == "f2763" for e in world.bus.log),
+        "**a crit that kills the cursed foe still pays f2763**",
+        f"hp {world.need(foe, Health).hp}, cursed {c.cursed(on=foe)}")
+
+    # "Shifts 1 square (or 4 squares if the attack bloodies the m5009)"
+    far = []
+    for start in (1.0, 0.4):
+        world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        it = loader.spawn(world, "m5009", (6, 6), team=Team.ENEMY)
+        foe = dummy.spawn(world, 10, (7, 6), team=Team.PC)
+        world.encounter = enc = Encounter(world)
+        enc.start()
+        world.turn = foe
+        body = world.need(it, Health)
+        body.hp = int(body.max_hp * start)
+        loss = body.hp - body.max_hp // 2 if start == 1.0 else 1
+        body.hp -= loss
+        world.rng.loaded = 10
+        with patch.object(Cast, "shift", lambda self, n, **k: far.append(n)):
+            world.bus.emit(DamageApplied(foe, it, loss, DamageType.UNTYPED, 0, body.hp, "mba"))
+    out.that(far == [4, 1],
+             "**m5009a4 goes 4 squares for the blow that bloodies it only**", f"{far}")
+
+
+def a_monsters_note_said_it_could_not(out: Result) -> None:
+    """Clauses the engine can do and an old note on the row said it can't. #2388."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import (
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Rng,
+        World,
+        actions,
+        dsl,
+        falling,
+        settle,
+    )
+    from combat_engine.engine.components import Budget, Health, Movement, Position, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        AttackRolled,
+        DamageApplied,
+        Dropped,
+        MoveEnd,
+        SavingThrow,
+    )
+    from combat_engine.engine.movement import place, shift, step
+    from combat_engine.engine.query import has_combat_advantage, is_, light_level
+    from combat_engine.engine.types import ActionType, Condition, DamageType, Light, Size, Team
+    from combat_engine.engine.zones import Zone
+
+    def scene(ref: str, heroes: int = 1, at: tuple[int, int] = (7, 6),
+              ) -> tuple[World, int, list[int], Encounter, Cast]:
+        world = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(5))
+        me = loader.spawn(world, ref.rsplit("a", 1)[0], (6, 6), team=Team.ENEMY)
+        world.need(me, Position).size = Size.MEDIUM
+        place(world, me, (6, 6))
+        them = [dummy.spawn(world, 5, (at[0], at[1] + 3 * n), team=Team.PC)
+                for n in range(heroes)]
+        for eid in (me, *them):
+            hp = world.need(eid, Health)
+            hp.max_hp, hp.hp = 500, 400
+        enc = Encounter(world)
+        world.encounter = enc
+        enc.start()
+        world.turn = me
+        budget = world.need(me, Budget)
+        budget.standard = budget.move = budget.minor = 1
+        world.rng.loaded = 19
+        return world, me, them, enc, Cast(world=world, me=me, ref="drivers:m")
+
+    def hurt(world: World, who: int, since: int) -> int:
+        return sum(1 for e in world.bus.log[since:]
+                   if isinstance(e, DamageApplied) and e.target == who and e.amount > 0)
+
+    # -- "Sustain Standard: ... the target takes 2d8 + 4 damage"
+    for ref, cost in (("m3101a1", ActionType.STANDARD), ("m4800a2", ActionType.MINOR),
+                      ("m4788a2", ActionType.STANDARD)):
+        world, me, (foe,), enc, _ = scene(ref, at=(7, 6) if ref != "m4788a2" else (11, 6))
+        dsl.use(world, me, ref, targets=[foe], spend=False)
+        kept = world.effects.sustaining(me)
+        ok = len(kept) == 1 and kept[0].sustain_cost is cost
+        out.that(ok, f"**{ref}: its hold can be kept up, for the action printed**", f"{kept}")
+        if not ok:
+            continue
+        mark, hp, x = len(world.bus.log), world.need(me, Health).hp, world.need(foe, Position)
+        if ref == "m4788a2":
+            place(world, foe, (11, 6))
+        world.effects.sustain(kept[0])
+        out.that(hurt(world, foe, mark) == 1, f"**{ref}: and keeping it up hurts**")
+        if ref == "m3101a1":
+            out.that(world.need(me, Health).hp == hp + 5, "**and feeds the m3101 5**",
+                     f"{hp} {world.need(me, Health).hp}")
+        if ref == "m4788a2":
+            out.that(x.square[0] == 8, "**and pulls 3 again**", f"{x.square}")
+            Cast(world=world, me=foe, ref="drivers:t").teleport(4, who=foe)
+            out.that(not is_(world, foe, Condition.RESTRAINED), "**a teleport breaks the line**")
+
+    # -- "sustain the zone as a minor action, moving it up to 5 squares"
+    world, me, _, _, _ = scene("m238a3", at=(14, 6))
+    dsl.use(world, me, "m238a3", spend=False)
+    kept = world.effects.sustaining(me)
+    zone = kept[0].owner if kept else 0
+    was = sorted(world.need(zone, Zone).squares) if kept else []
+    if kept:
+        world.effects.sustain(kept[0])
+    out.that(bool(kept) and sorted(world.need(zone, Zone).squares) != was,
+             "**m238a3: keeping the zone up moves it**")
+
+    # -- "ranged attacks against the triggering enemy ... ignore cover and concealment"
+    world, me, (foe, other), _, c = scene("m5026a5", heroes=2)
+    dsl.use(world, me, "m5026a5", spend=False, trigger=MoveEnd(actor=foe, at=(7, 6)))
+    for eid in (foe, other):
+        Cast(world=world, me=eid, ref="drivers:v").cover(
+            on=eid, superior=True, until=When.ENCOUNTER)
+    lost = []
+    for eid in (foe, other):
+        dsl.use(world, me, "m5026a4", targets=[eid], spend=False)
+        lost.append(next(e.bonus for e in reversed(world.bus.log)
+                         if isinstance(e, AttackRolled) and e.target == eid))
+    out.that(lost[0] == lost[1] + 5, "**m5026a5: its shots at that enemy pass cover, no others**",
+             f"{lost}")
+
+    # -- "makes a saving throw against the triggering effect"
+    for ref in ("m277a2", "m276a2", "m278a4", "m274a3", "m2981a4"):
+        world, me, (foe,), _, _ = scene(ref)
+        world.rng.loaded = None
+        hero = Cast(world=world, me=foe, ref="drivers:slow")
+        world.rng.loaded = 2
+        old = hero.condition(Condition.SLOWED, on=me, until=When.SAVE_ENDS)
+        known = world.need(me, Powers)
+        known.used.pop(ref, None)
+        world.need(me, Budget).immediate_round = -1
+        world.rng.loaded = 19
+        mark = len(world.bus.log)
+        Cast(world=world, me=foe, ref="drivers:burn").ongoing(
+            5, DamageType.FIRE, on=me, until=When.SAVE_ENDS)
+        burning = [e for e in world.effects.of(me) if e.ongoing]
+        threw = [e.against for e in world.bus.log[mark:] if isinstance(e, SavingThrow)]
+        out.that(not burning and old is not None and not old.ended,
+                 f"**{ref} saves against the burn that set it off, not the older slow**",
+                 f"{burning} {threw}")
+        known.used.pop(ref, None)
+        world.need(me, Budget).immediate_round = -1
+        # Within a blow, as in play: the answer waits for its end, and is stunned by then.
+        blow = settle.begin(world, foe, (me,), many=False)
+        blow.open = True
+        Cast(world=world, me=foe, ref="drivers:stun").condition(
+            Condition.STUNNED, on=me, until=When.SAVE_ENDS)
+        held = is_(world, me, Condition.STUNNED)
+        settle.play(blow)
+        settle.end(world, blow)
+        out.that(held and not is_(world, me, Condition.STUNNED),
+                 f"**and {ref} can answer a stun**", f"stunned before the answer: {held}")
+
+    # -- "while the m729 is not flying"
+    def bites(up: int) -> bool:
+        world, me, (foe,), _, _ = scene("m729a2")
+        if up:
+            world.need(me, Position).height = up
+            world.need(me, Movement).using = "fly"
+        world.turn = foe
+        step(world, foe, (8, 6))
+        return any(isinstance(e, AttackRolled) and e.power == "m729a2" for e in world.bus.log)
+
+    out.that((bites(0), bites(1)) == (True, False), "**m729a2 answers from the ground only**",
+             f"{bites(0)} {bites(1)}")
+
+    # -- "one creature granting combat advantage", "half the normal hit points from healing"
+    world, me, (foe, near), _, c = scene("m719a4", heroes=2)
+    place(world, near, (6, 7))
+    row = must(dsl.get("m719a4"), "m719a4")
+    out.that(not dsl.candidates(world, me, row), "m719a4 has nobody to aim at")
+    c.grants_advantage(on=near, to="me", until=When.ENCOUNTER)
+    out.that(dsl.candidates(world, me, row) == [near], "**and then only the one off guard**",
+             f"{dsl.candidates(world, me, row)}")
+    dsl.use(world, me, "m719a4", targets=[near], spend=False)
+    before = world.need(near, Health).hp
+    world.heal(near, near, 20)
+    out.that(world.need(near, Health).hp == before + 10, "**whose healing is halved**",
+             f"{before} {world.need(near, Health).hp}")
+
+    # -- the swarm, the ooze, the runner, the charger
+    world, me, (foe,), _, _ = scene("m717a1")
+    world.turn = foe
+    out.that(step(world, foe, (6, 6)) and world.need(foe, Position).square == (6, 6),
+             "**m717a1: an enemy can walk into the swarm**", f"{world.need(foe, Position).square}")
+    world, me, (foe,), _, c = scene("m3055a0")
+    c.condition(Condition.SQUEEZING, on=me, until=When.ENCOUNTER)
+    out.that(not has_combat_advantage(world, foe, me), "**m3055a0 squeezes and gives no opening**")
+    world, me, (foe,), enc, _ = scene("m3009a3", at=(16, 6))
+    run = next(a for a in actions.legal(world, enc, me) if a.kind == "run")
+    actions.perform(world, enc, me, run)
+    out.that(not has_combat_advantage(world, foe, me), "**m3009a3 runs and gives no opening**")
+    world, me, (foe,), enc, _ = scene("m3091a3", at=(11, 6))
+    go = next(a for a in actions.legal(world, enc, me) if a.kind == "charge")
+    actions.perform(world, enc, me, go)
+    left = world.need(me, Budget)
+    out.that((left.standard, left.minor) == (0, 1),
+             "**m3091a3 charges and can still act**", f"{left}")
+
+    # -- "reduce the distance it falls by 20 feet when determining ... damage"
+    fell = []
+    for ref in ("m674a2", "m212a0"):
+        for up in (4, 6):
+            world, me, _, _, _ = scene(ref)
+            world.need(me, Position).height = up
+            world.rng.loaded = None
+            fell.append(falling.drop(world, me))
+    out.that(fell[0] == 0 < fell[1] <= 10 and min(fell[2:]) > 0,
+             "**m674a2: a fall is 20 feet shorter for it alone**", f"{fell}")
+
+    # -- "all other creatures have combat advantage ... when making melee attacks"
+    world, me, (foe, pal), _, _ = scene("m105a4", heroes=2)
+    got = [has_combat_advantage(world, pal, foe, power=p) for p in ("mba", "rba")]
+    got.append(has_combat_advantage(world, me, foe, power="mba"))
+    shift(world, me, (5, 6))
+    shift(world, me, (4, 6))
+    got.append(has_combat_advantage(world, pal, foe, power="mba"))
+    out.that(got == [True, False, False, False],
+             "**m105a4: an opening for everybody else's melee attacks, while close**", f"{got}")
+
+    # -- "The zone is lightly obscured"
+    world, me, _, _, _ = scene("m4983a1", at=(12, 6))
+    world.need(me, Health).hp = 0
+    dsl.use(world, me, "m4983a1", spend=False, trigger=Dropped(actor=me, dead=True, source=me))
+    lit = [light_level(world, at) for at in ((6, 7), (12, 6))]
+    out.that(lit == [Light.DIM, Light.BRIGHT], "**m4983a1 leaves a dim cloud**", f"{lit}")
+
+
+def a_grab_is_as_strong_as_its_card(out: Result) -> None:
+    """Every monster card that prints an escape number holds its victim by that number. #2486."""
+    import sqlite3
+
+    from combat_engine.db import GAME
+    from combat_engine.engine import dsl
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Relation
+
+    book = sqlite3.connect(f"file:{GAME}?mode=ro", uri=True)
+    printed = {ref: {int(n) for n in re.findall(r"escape DC (\d+)", spec, re.I)}
+               for ref, spec in book.execute(
+                   "SELECT ref, spec FROM monster_power WHERE spec LIKE '%scape DC %'")}
+    wrong: list[str] = []
+    held, never = 0, []
+    for ref, numbers in sorted(printed.items()):
+        row = dsl.get(ref)
+        if row is None or not numbers or row.todo or row.defect:
+            continue
+        got: set[int] = set()
+        for seed in (1, 2, 3):
+            world, me, _ = _board(ref, seed)
+            foes = sorted(enemies(world, me))
+            for foe in foes:
+                world.need(foe, Health).hp = 500
+            near = dsl.candidates(world, me, row) or foes
+            world.rng.loaded = 20
+            dsl.use(world, me, ref, targets=near[:1], spend=False)
+            got = {e.escape_dc for e in world.effects.live.values()
+                   if e.source == me and (e.escape_dc or any(
+                       kind is Relation.GRABBED_BY for kind, _s, _t in e.relations))}
+            if got:
+                break
+        held += bool(got)
+        if not got:
+            never.append(ref)
+        if got and not got <= numbers:
+            wrong.append(f"{ref} {sorted(numbers)} holds {sorted(got)}")
+    out.that(held >= 90 and not wrong, "**each grab holds by the number on its card**",
+             f"{held} of {len(printed)} held somebody; {wrong[:6]}; never: {never}")
+
+
 def out_cold_it_takes_no_free_action(out: Result) -> None:
     """*"You can mark each adjacent enemy as a free action"*, at -7 hit points. #2395.
 
@@ -74716,6 +76370,437 @@ def a_card_that_charges_keeps_the_rules_of_a_charge(out: Result) -> None:
     out.that(bool(well) and not any(well) and all(bloody),
              "**m3547a1 gives openings on a charge until it is bloodied, and then none**",
              f"{well} {bloody}")
+
+
+def a_long_move_pays_once(out: Result) -> None:
+    """*"If it ends its move at least 4 squares from where it started, it deals 1d6 extra
+    damage until the start of its next turn"*: once, at the end of the move, and in time
+    for the attack after it. #2513.
+
+    Some rows laid it again for every step past the fourth. Some laid it as the turn ended,
+    when the attack was over.
+    """
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Mods, Position
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.movement import forced, place, shift, walk
+    from combat_engine.engine.types import Forced, Team
+
+    def board(ref: str) -> tuple[World, int, int, Encounter]:
+        world = World(bus=Bus(), grid=Grid(30, 14), rng=Rng(3))
+        me = loader.spawn(world, ref.rsplit("a", 1)[0], (4, 6), team=Team.ENEMY)
+        foe = dummy.spawn(world, 9, (25, 6), team=Team.PC)
+        for who in (me, foe):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 500
+        fight = world.encounter = Encounter(world)
+        fight.start()
+        while fight.advance() != me:
+            pass
+        return world, me, foe, fight
+
+    def held(world: World, me: int, ref: str) -> int:
+        """How many times over the row has laid its bonus."""
+        laid = [m for m in world.need(me, Mods).items if m.label.startswith(ref)]
+        return max((sum(m.what == n.what for m in laid) for n in laid), default=0)
+
+    def east(world: World, me: int, far: int, by: Any = walk) -> None:
+        x, y = world.need(me, Position).square
+        way = [(x + n, y) for n in range(1, far + 1)]
+        if by is walk:
+            walk(world, me, way)
+        else:
+            shift(world, me, way[-1], path=way)
+
+    rows = {"m76a5": 4, "m188a0": 4, "m353a3": 4, "m387a2": 4, "m665a0": 4, "m1097a4": 4,
+            "m1441a6": 4, "m1488a4": 4, "m1498a3": 4, "m2089a3": 3, "m2637a8": 4,
+            "m2885a3": 4, "m3009a4": 4, "m3332a3": 4, "m3934a3": 4, "m4471a5": 4,
+            "m4476a1": 4, "m4616a1": 4, "m5002a0": 4, "m5485a0": 5, "m5497a0": 4,
+            "m6027a0": 3, "m6063a1": 3, "m818a2": 4, "m1168a2": 3, "m115691a0": 4}
+    wrong: dict[str, Any] = {}
+    for ref, far in rows.items():
+        world, me, _, fight = board(ref)
+
+        def laid(world: World = world, me: int = me, ref: str = ref) -> int:
+            # Unseen is no number: what the row laid besides its own watches.
+            if ref == "m1168a2":
+                return sum(e.label.startswith(ref) and not e.label.endswith((" moving", " seen"))
+                           for e in world.effects.of(me))
+            return held(world, me, ref)
+
+        got = [laid()]
+        east(world, me, far - 1)
+        got.append(laid())
+        while fight.advance() != me:
+            pass
+        east(world, me, far + 2)
+        got.append(laid())
+        east(world, me, far + 1)
+        got.append(laid())
+        if got != [0, 0, 1, 1]:
+            wrong[ref] = got
+    out.that(not wrong, f"{len(rows)} rows: nothing before, nothing for a short move, one for a"
+             " long move as it ends, still one after a second", str(wrong))
+
+    def bite(far: int) -> list[int]:
+        world, me, foe, _ = board("m4616a1")
+        dealt: list[int] = []
+        world.bus.on(DamageApplied, lambda ev: dealt.append(ev.amount))
+        if far:
+            east(world, me, far)
+        x, y = world.need(me, Position).square
+        place(world, foe, (x + 1, y))
+        world.rng.loaded = 18
+        Cast(world=world, me=me, ref="drivers", target=foe).basic(who=me, on=foe)
+        return dealt
+
+    near, long = bite(0), bite(8)
+    out.that(len(near) == len(long) == 1 and 1 <= long[0] - near[0] <= 8 + 3,
+             "**eight squares and one blow: one extra die on it**", f"{near} {long}")
+
+    world, me, _, _ = board("m5515a0")
+    east(world, me, 3, by=shift)
+    once = held(world, me, "m5515a0")
+    walked, him, _, _ = board("m5515a0")
+    east(walked, him, 5)
+    out.that((once, held(walked, him, "m5515a0")) == (1, 0),
+             "m5515a0: once for a shift of three squares, and never for a walk")
+
+    world, me, foe, _ = board("m4616a1")
+    east(world, me, 1)
+    place(world, foe, (4, 6))
+    forced(world, foe, me, Forced.PUSH, 6)
+    out.that(world.need(me, Position).square[0] == 11 and held(world, me, "m4616a1") == 0,
+             "being pushed six squares is not its move", str(world.need(me, Position).square))
+    world, me, _, _ = board("m4616a1")
+    walk(world, me, [(5, 6), (6, 6), (7, 6), (8, 6), (7, 7), (6, 7), (5, 7)])
+    out.that(world.need(me, Position).square == (5, 7) and held(world, me, "m4616a1") == 0,
+             "nor is it paid for passing through a square four away and coming back")
+
+
+def an_ally_lent_an_attack_swings_at_a_foe(out: Result) -> None:
+    """*"Each ally in the burst can make a basic attack"*: seven rows never said at whom,
+    and the ally hit itself. #2510."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.events import AttackDeclared, DamageApplied, Moved
+    from combat_engine.engine.query import team
+    from combat_engine.engine.types import ActionType, Team
+
+    def played(ref: str, move: bool = False) -> tuple[World, int, int, int]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = loader.spawn(world, ref.rsplit("a", 1)[0], (4, 6), team=Team.ENEMY)
+        ally = loader.spawn(world, "m1794" if ref != "m2234a1" else "m259", (6, 6),
+                            team=Team.ENEMY)
+        foe = dummy.spawn(world, 9, (7, 6), team=Team.PC)
+        for who in (me, ally, foe):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 500
+        world.encounter = Encounter(world)
+        world.encounter.start()
+        world.turn = me
+
+
+        def answer(_who: int, _kind: str, options: list[Any], _prompt: str = "") -> Any:
+            if move and "move" in options:
+                return "move"
+            if (6, 6) in options:  # a slide that leaves it beside the foe
+                return (6, 7) if (6, 7) in options else (6, 6)
+            return options[0]
+
+        world.decider = answer
+        world.rng.loaded = 15
+        world.bus.log.clear()
+        row = must(get(ref), ref)
+        use(world, me, ref, targets=[] if not row.target.side else [ally], spend=False)
+        return world, me, ally, foe
+
+    for ref in ("m952a1", "m5889a2", "m6604a6", "m2234a1", "m3447a3", "m6347a5", "m1794a1"):
+        world, _, ally, foe = played(ref)
+        swings = [e for e in world.bus.log if isinstance(e, AttackDeclared)]
+        wrong = [e for e in world.bus.log if isinstance(e, AttackDeclared | DamageApplied)
+                 and e.target != foe]
+        by = {e.attacker for e in swings}
+        mine = ref == "m1794a1"
+        out.that(bool(swings) and not wrong and (mine or by == {ally})
+                 and all(team(world, who) != team(world, foe) for who in by),
+                 f"{ref}: whoever is lent the attack swings at a foe, and at nobody else",
+                 f"{swings} {wrong}")
+
+    world, _, ally, _ = played("m2234a1", move=True)
+    gone = [e.actor for e in world.bus.log if isinstance(e, Moved)]
+    out.that(bool(gone) and set(gone) == {ally}, "m2234a1: or that ally moves, there and then",
+             str(gone))
+    out.that(must(get("m2234a1"), "m2234a1").action is ActionType.STANDARD,
+             "and it costs the standard action its card prints")
+    out.that(must(get("m1794a1"), "m1794a1").attack is None,
+             "m1794a1 makes no attack but the basic ones")
+
+
+def a_charge_can_end_in_a_bull_rush(out: Result) -> None:
+    """*"When you charge, you gain a +2 bonus to damage and a +2 bonus to bull rush
+    attempts"* -- `f9`, and the book's charge ends in a basic attack or a bull rush.
+    #2371.
+
+    With the two rows that ask for a bull rush by name: `p4565` answers an ally's, and
+    `f2607`'s opening comes from the one made as an opportunity attack.
+    """
+    from combat_engine import chargen
+    from combat_engine.chargen import Character
+    from combat_engine.content import dummy, loader  # noqa: F401
+    from combat_engine.engine import Bus, Grid, Rng, World, actions
+    from combat_engine.engine.actions import Action
+    from combat_engine.engine.components import Budget, Position, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import AttackDeclared, AttackRolled
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.query import has_combat_advantage
+    from combat_engine.engine.triggers import Trigger
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, Size, Team
+
+    def scene(*feats: str, away: int = 5, size: Size = Size.MEDIUM,
+              ) -> tuple[World, int, int, Encounter]:
+        world = World(Grid(16, 12), Rng(3), Bus())
+        me = chargen.spawn(world, Character("fighter", 6, [], feats=list(feats)), (2, 6))
+        foe = dummy.spawn(world, 1, (2 + away, 6), team=Team.ENEMY)
+        world.need(foe, Position).size = size
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        world.turn = me
+        world.need(me, Budget).refresh()
+        world.rng.loaded = 19
+        return world, me, foe, enc
+
+    def shoves(world: World, me: int, enc: Encounter) -> list[Action]:
+        return [a for a in actions.legal(world, enc, me) if a.kind == "bull_rush"]
+
+    def charges(world: World, me: int, enc: Encounter) -> list[Action]:
+        return [a for a in actions.legal(world, enc, me) if a.kind == "charge"]
+
+    world, me, foe, enc = scene()
+    found = shoves(world, me, enc)
+    out.that(len(found) == 1 and bool(found[0].path),
+             "**a foe down the line can be charged and shoved**", f"{found}")
+    if not found:
+        return
+    actions.perform(world, enc, me, found[0])
+    rolls = [e for e in world.bus.log if isinstance(e, AttackRolled) and e.attacker == me]
+    out.that(len(rolls) == 1 and rolls[0].as_ == "bull_rush" and rolls[0].charge,
+             "and it rolls one bull rush, as a charge", f"{rolls}")
+    spots = world.need(foe, Position).square, world.need(me, Position).square
+    out.that(spots[1] == (7, 6) and distance(spots[0], (7, 6)) == 1,
+             "the foe goes back one and the hero follows", f"{spots}")
+    left = world.need(me, Budget)
+    out.that((left.standard, left.move, left.minor) == (0, 0, 0), "and the turn is over",
+             f"{left}")
+
+    said = [e for e in world.bus.log if isinstance(e, AttackDeclared) and e.attacker == me]
+    friend = chargen.spawn(world, Character("warlord", 6, []), (6, 9))
+    answers = REGISTRY["p4565"].on
+    out.that(bool(said) and isinstance(answers, Trigger) and answers.when is not None
+             and answers.when(world, friend, said[-1]), "**p4565 answers an ally's bull rush**")
+
+    world, me, foe, enc = scene(away=2)
+    out.that(not shoves(world, me, enc), "no run of one square")
+    world, me, foe, enc = scene(away=1)
+    out.that([a.path for a in shoves(world, me, enc)] == [()],
+             "beside a foe there is the plain bull rush and no run")
+    world, me, foe, enc = scene(size=Size.HUGE)
+    out.that(not shoves(world, me, enc) and bool(charges(world, me, enc)),
+             "one too big to shove can only be struck")
+    world, me, foe, enc = scene()
+    known = world.need(me, Powers)
+    known.forbidden = type(known.forbidden)({*known.forbidden, *(
+        a.ref for a in charges(world, me, enc))})
+    out.that(not charges(world, me, enc) and len(shoves(world, me, enc)) == 1,
+             "**one barred from its basic attack can still charge and shove**")
+
+    def total(away: int, *feats: str) -> int:
+        world, me, _, enc = scene(*feats, away=away)
+        actions.perform(world, enc, me, shoves(world, me, enc)[0])
+        return next(e.total for e in world.bus.log
+                    if isinstance(e, AttackRolled) and e.attacker == me)
+
+    got = [total(5, "f9") - total(5), total(1, "f9") - total(1), total(5) - total(1)]
+    out.that(got == [2, 0, 1], "**f9 adds 2 to the one that ends a charge, and a charge adds 1**",
+             f"{got}")
+
+    def open_to(cost: ActionType) -> bool:
+        world, me, foe, enc = scene("f2607", away=1)
+        actions.perform(world, enc, me, Action(kind="bull_rush", cost=cost, targets=(foe,)))
+        return has_combat_advantage(world, me, foe)
+
+    out.that((open_to(ActionType.OPPORTUNITY), open_to(ActionType.STANDARD)) == (True, False),
+             "**f2607's opening is for the bull rush made as an opportunity attack**")
+
+
+def a_row_that_moves_first_is_aimed_after_its_move(out: Result) -> None:
+    """*"Before the attack, you shift 2 squares."* So somebody two squares further off can
+    be picked, and the shift then goes where they are in reach. #2280, #2431.
+
+    The menu measured from where the hero stood, so the step reached nobody new.
+    """
+    import re
+    import sqlite3
+
+    from combat_engine import chargen
+    from combat_engine.chargen import Character
+    from combat_engine.content import dummy, loader  # noqa: F401
+    from combat_engine.engine import Bus, Grid, Rng, World, actions, dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Health, Position, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackDeclared, AttackRolled, DamageApplied, MoveEnd
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import creatures, enemies
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Team
+
+    def scene(ref: str, away: int, cls: str = "rogue") -> tuple[World, int, int, Encounter]:
+        world = World(Grid(22, 9), Rng(3), Bus())
+        me = chargen.spawn(world, Character(cls, 5, [ref]), (3, 4))
+        foe = dummy.spawn(world, 1, (3 + away, 4), team=Team.ENEMY)
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        world.turn = me
+        world.need(me, Budget).refresh()
+        world.rng.loaded = 19
+        return world, me, foe, enc
+
+    def picks(world: World, me: int, enc: Encounter, ref: str, foe: int) -> list[Any]:
+        return [a for a in actions.legal(world, enc, me)
+                if a.kind == "power" and a.ref == ref and foe in a.targets]
+
+    def rolled(world: World, me: int) -> list[int]:
+        return [e.target for e in world.bus.log if isinstance(e, AttackRolled) and e.attacker == me]
+
+    # -- one square, on either side of the blow
+    got = [bool(picks(w, me, enc, "p10732", foe))
+           for w, me, foe, enc in (scene("p10732", n) for n in (1, 2, 3))]
+    out.that(got == [True, True, False], "**p10732 is offered at 1 and 2 squares, not at 3**",
+             f"{got}")
+    asked: dict[int, list[str]] = {}
+    for away in (1, 2):
+        world, me, foe, enc = scene("p10732", away)
+        said = asked.setdefault(away, [])
+        spots: list[Any] = []
+
+        def person(_who: int, kind: str, options: list[Any], prompt: str = "",
+                   said: list[str] = said, spots: list[Any] = spots) -> Any:
+            said.append(prompt)
+            if kind == "shift":
+                spots.extend(options)
+            return options[-1]
+
+        world.decider = person
+        pick = picks(world, me, enc, "p10732", foe)
+        if pick:
+            actions.perform(world, enc, me, pick[0])
+        if away == 2:
+            theirs = world.need(foe, Position).square
+            out.that(rolled(world, me) == [foe], "**the foe two squares off is attacked**",
+                     f"{rolled(world, me)}")
+            out.that(bool(spots) and all(distance(sq, theirs) <= 1 for sq in spots),
+                     "**and only squares beside it are offered**", f"{spots}")
+    out.that(any("before the attack" in p for p in asked[1])
+             and not any("before the attack" in p for p in asked[2]),
+             "which side is asked only where both can be done", f"{asked}")
+
+    # -- held fast, or stopped on the way
+    world, me, foe, enc = scene("p10732", 2)
+    Cast(world=world, me=foe, ref="drivers:first").condition(
+        Condition.IMMOBILIZED, on=me, until=When.ENCOUNTER)
+    out.that(not picks(world, me, enc, "p10732", foe), "nobody held fast steps up to a foe")
+    world, me, foe, enc = scene("p10742", 5)
+    pick = picks(world, me, enc, "p10742", foe)
+    sent = [0]
+
+    def back(ev: MoveEnd) -> None:
+        if ev.actor == me and not sent[0]:
+            sent[0] = 1
+            place(world, me, (3, 4))
+
+    world.bus.on(MoveEnd, back)
+    if pick:
+        actions.perform(world, enc, me, pick[0])
+    hurt = [e for e in world.bus.log if isinstance(e, DamageApplied) and e.target == foe]
+    out.that(bool(pick) and sent[0] == 1 and not rolled(world, me) and not hurt,
+             "**one stopped short makes no attack, and does no half damage**",
+             f"{len(pick)} {sent} {rolled(world, me)} {hurt}")
+
+    # -- the other ways of going
+    got = [bool(picks(w, me, enc, "p5117", foe))
+           for w, me, foe, enc in (scene("p5117", n, "warden") for n in (6, 8))]
+    out.that(got == [True, False], "p5117 teleports 5 and reaches a foe 6 away", f"{got}")
+    world, me, foe, enc = scene("p9421", 5, "assassin")
+    bare = bool(picks(world, me, enc, "p9421", foe))
+    Cast(world=world, me=me, ref="p9400").shroud(on=foe)
+    out.that(not bare and bool(picks(world, me, enc, "p9421", foe)),
+             "**p9421 goes only for the one its card names**", f"without: {bare}")
+
+    # -- each of them, played from as far as it can come
+    def stood(ref: str, far: int) -> tuple[World, int, int]:
+        world, me, _ = _board(ref, 5, pose=True)
+        foe = sorted(enemies(world, me))[0]
+        body = world.need(me, Position)
+        wide = max(x for x, _ in body.squares) - min(x for x, _ in body.squares)
+        y = world.grid.height // 2
+        for i, other in enumerate(f for f in creatures(world) if f not in (me, foe)):
+            place(world, other, (1 + 2 * (i % 9), 0 if i < 9 else world.grid.height - 1))
+        place(world, me, (2, y))
+        place(world, foe, (2 + wide + far, y))
+        world.turn = me
+        world.need(me, Budget).refresh()
+        for eid in (me, foe):
+            world.need(eid, Health).max_hp = world.need(eid, Health).hp = 500
+        world.need(me, Powers).used.clear()
+        return world, me, foe
+
+    never, idle, played = [], [], 0
+    for ref, row in sorted(dsl.REGISTRY.items()):
+        if (row.moves_first is None or row.on is not None or row.unfinished
+                or row.reach.kind != "melee" or row.target.fits is not None):
+            continue
+        world, me, foe = stood(ref, 1)
+        if not picks(world, me, must(world.encounter, "a fight"), ref, foe):
+            continue        # it asks for something the board has not got
+        played += 1
+        reach = dsl.reach_of(world, me, row).size
+        world, me, foe = stood(ref, reach + 1)
+        found = picks(world, me, must(world.encounter, "a fight"), ref, foe)
+        if not found:
+            never.append(ref)
+            continue
+        mark = len(world.bus.log)
+        actions.perform(world, must(world.encounter, "a fight"), me, found[0])
+        # Declared and not rolled: the board bars some of them from attacking.
+        if not any(isinstance(e, AttackDeclared) and e.target == foe and e.attacker == me
+                   for e in world.bus.log[mark:]):
+            idle.append(ref)
+    out.that(played >= 60, "THE CONTROL: most of them can be played on this board", str(played))
+    out.that(not never, "**each is offered one square further than it reaches**", str(never))
+    out.that(not idle, "**and gets there and attacks**", str(idle))
+
+    # -- the cards
+    from combat_engine.db import GAME
+
+    says = re.compile(r"Before (?:or after |and after )?the attack, you (?:can )?"
+                      r"(?:shift|move|teleport)|You (?:can )?shift (?:up to )?\d squares? "
+                      r"before the attack", re.I)
+    book = sqlite3.connect(GAME)
+    #: Aimed by its body, a burst, only for one who is hidden, or it is not the user
+    #: who moves.
+    apart = {"p10403", "p12236", "p12340", "p12343", "p10760", "p10635", "p9739",
+             "p5192", "p5192b", "p13057"}
+    left = sorted(ref for ref, spec in book.execute("SELECT ref, spec FROM power")
+                  if spec and says.search(" ".join(spec.split())) and ref not in apart
+                  and (row := dsl.get(ref)) is not None and row.reach.kind != "personal"
+                  and row.moves_first is None)
+    out.that(not left, "**every hero's card that says so is declared so**", str(left))
 
 
 def a_charge_offers_what_its_cards_allow(out: Result) -> None:
@@ -80013,17 +82098,9 @@ def a_grant_records_which_row_handed_the_card_over(out: Result) -> None:
     -- `grant_row`'s `on_end` drops it beside the ref it drops from
     `known`, the same arrangement `granted_uses` has.
 
-    **And it does NOT reach the four rows the issue names, which is the
-    finding this rule exists to pin.** A dealt psion, ardent and
-    battlemind carry an at-will attack power and an EMPTY `granted_by`:
-    their bonus at-will comes from the class's own `ATTACK_GAINS` table
-    and is never *granted* at all. So `Swap.select` -- step two of the
-    chain -- has nothing to select on for exactly the three classes it was
-    written for, and the step before it is bigger than the issue says.
-
-    Asserted rather than left to be rediscovered: a reader who sees
-    `granted_by` land and assumes `select` is now buildable would write a
-    selector that matches nothing.
+    A dealt psion, ardent and battlemind have an EMPTY `granted_by`: their
+    at-wills are the class's own and nothing granted them. The bonus at-will of
+    the card is a human's, off `rt:r7-t4`; `skill_swap` has it.
     """
     from combat_engine import chargen
     from combat_engine.content import loader  # noqa: F401
@@ -80064,11 +82141,7 @@ def a_grant_records_which_row_handed_the_card_over(out: Result) -> None:
                  f"{at_wills}")
         out.that(not theirs.granted_by,
                  f"**and {cls}'s `granted_by` is EMPTY** -- its bonus"
-                 " at-will comes from `ATTACK_GAINS` and is never granted,"
-                 " so `Swap.select` has nothing to select on for the three"
-                 " classes it was written for. `#1614` step two is blocked"
-                 " on moving that gain onto the feature, which changes"
-                 " every psionic hand",
+                 " at-will comes from `ATTACK_GAINS` and is never granted",
                  f"{dict(theirs.granted_by)}")
 
     # -- and the record ENDS with the grant ------------------------------
@@ -88581,6 +90654,41 @@ def one_save_ends_both(out: Result) -> None:
                  f"{got}")
 
 
+def a_rogues_missile_power_asks_for_a_missile_weapon(out: Result) -> None:
+    """`p163` prints "Requirement: You must be wielding a crossbow, a light thrown
+    weapon, or a sling". It asked for a light blade, so a rogue with a sling was
+    refused and one with a short sword was not. #2164.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.engine.types import Team
+
+    def offered(arm: Any, ref: str = "p163") -> bool:
+        world = World(Grid(30, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("rogue", 5, [], race="r7"), (5, 5))
+        loader.spawn(world, "m1000", (6, 5), team=Team.ENEMY)
+        world.add(me, Gear(weapons=[arm]))
+        known = world.need(me, Powers).known
+        if ref not in known:
+            known.append(ref)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        return any(a.ref == ref and a.available for a in legal(world, enc, me))
+
+    for arm in (chargen.CROSSBOW, chargen.HAND_CROSSBOW, chargen.SLING, chargen.DAGGER):
+        out.that(offered(arm), f"**p163 may be used with {must(arm, 'weapon').ref}**")
+    for arm in (chargen.SHORTSWORD, chargen.MACE):
+        out.that(not offered(arm), f"**and not with {arm.ref}**")
+    out.that(offered(chargen.SHORTSWORD, "p971"),
+             "THE CONTROL: on that board a power for a light blade is offered")
+
+
 def a_worse_burn_supersedes_only_the_burn(out: Result) -> None:
     """#1326. Ongoing damage of one type does not stack -- the highest
     applies -- and the hold **carrying** it is not what gets superseded.
@@ -88709,6 +90817,35 @@ def a_worse_burn_supersedes_only_the_burn(out: Result) -> None:
     out.that(cold == [9],
              "and exactly the worse cold burn is left",
              f"{cold}")
+
+    # ---- an equal burn leaves nothing to save against. #2275 ----------
+    from combat_engine.engine.events import SavingThrow, TurnEnd
+
+    def second(extra: bool) -> tuple[int, int]:
+        """`(saves rolled at the turn's end, the penalty that stands)`."""
+        world, me, _ = _board()
+        foe = sorted(enemies(world, me))[0]
+        hand = Cast(world=world, me=me, ref="probe-equal", target=foe, targets=[foe])
+        was = world.get(foe, Mods)
+        before = was.total("attack") if was else 0
+        hand.ongoing(5, DamageType.COLD)
+        late = hand.ongoing(5, DamageType.COLD)
+        if extra:
+            hand.penalty("attack", 2, on=foe, onto=late)
+        now = world.get(foe, Mods)
+        stands = (now.total("attack") if now else 0) - before
+        rolled: list[str] = []
+        world.bus.on(SavingThrow, lambda ev: rolled.append(ev.against))
+        world.bus.emit(TurnEnd(actor=foe, round=1))
+        return len(rolled), stands
+
+    out.that(second(extra=False) == (1, 0),
+             "**set on fire twice by the same burn, it rolls one save and not two**",
+             str(second(extra=False)))
+    out.that(second(extra=True) == (2, -2),
+             "THE CONTROL: a beaten burn that also laid a penalty keeps its hold,"
+             " and that one is saved against",
+             str(second(extra=True)))
 
 
 def a_green_row_ran_its_own_body(out: Result) -> None:
@@ -94070,8 +96207,10 @@ def the_scouts_off_hand_forks_read_the_hand_and_not_each_other(
     # -- the four out_of_combat rows, and why not `narrative=` ------------
     inert = sorted(r for r in rows if REGISTRY[r].out_of_combat)
     out.that(inert == ["cf:ranger-scout-f17s1", "cf:ranger-scout-f17s2",
-                       "cf:ranger-scout-f17s3", "cf:ranger-scout-f17s4"],
-             "four rows are `out_of_combat=True` and NOT `narrative=` -- "
+                       "cf:ranger-scout-f17s3", "cf:ranger-scout-f17s4",
+                       # The level table deals these three, so the row has no more to give. #2445.
+                       "cf:ranger-scout-f18", "cf:ranger-scout-f19", "cf:ranger-scout-f20"],
+             "four rows and three dealt picks are `out_of_combat=True` and NOT `narrative=` -- "
              "the second marks one clause of a row that otherwise plays, "
              "and these have no second clause. Written as `narrative=` "
              "first, and the sweep reported all four newly silent instead "
@@ -95079,8 +97218,8 @@ def a_hero_is_dealt_as_many_powers_as_its_page_gives(out: Result) -> None:
         # *"No encounter or daily attack powers"*. Its element's at-will is
         # printed with no level, so it is not counted; one more at 9th.
         ("sorcerer", "elementalist"): (0, 2, 4),
-        # An encounter attack at 1, 5 and 9 in place of a daily.
-        ("wizard", "bladesinger"): (1, 4, 6),
+        # Its attacks are the ones ready in its book: `book_kept` counts those. #2498.
+        ("wizard", "bladesinger"): UTILITIES_ONLY,
         # Two 1st-level dailies.
         ("bard", "skald"): (5, 10, 12),
         # Its own rows ready the ordinary number when a fight starts: below.
@@ -95895,7 +98034,6 @@ def the_poison_recipes_and_the_spellbook_are_both_dealt(out: Result) -> None:
     short rest giving everything back looks identical to one giving
     nothing back if only the spellbook is read.
     """
-    from random import Random
 
     from combat_engine import chargen, db
     from combat_engine.engine import Build as BuildState
@@ -95929,47 +98067,17 @@ def the_poison_recipes_and_the_spellbook_are_both_dealt(out: Result) -> None:
              "an executioner learns TWO recipes at 1st, three at 5th and "
              "four at 9th -- the printed ladder, counted off the hand",
              f"{ {k: v[0] for k, v in got.items()} }")
-    # **The vials are counted off what the dealer returned, not off
+    # **The vials are counted off what was brewed, not off
     # `carried`.** The ordinary consumable draw deals from the same pool,
     # so a poison in `carried` need not be a prepared vial -- counting
     # them read 2 vials at 1st level where the dealer had made 1.
     made = {}
     for level in WANT:
-        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(7))
-        seen: list[list[str]] = []
-        real = chargen._stock_vials
-
-        # **Both bound explicitly, through a factory rather than through
-        # default arguments.** The closure is consumed inside this
-        # iteration, but a loop-captured accumulator is how a rule comes
-        # to record another level's answer. A factory binds the same two
-        # things at the same moment and leaves the replacement's signature
-        # identical to what it replaces -- two extra defaulted parameters
-        # made it a different callable, which is exactly the shape of
-        # mismatch a monkeypatch must not have.
-        # No return annotation, deliberately: a `Callable[[...], ...]` has
-        # no parameter *names*, so it reads as positional-only and would
-        # not match the named-parameter function being replaced. The inner
-        # `def` is fully annotated, so the inferred type is exact and the
-        # assignment below is checked rather than waived.
-        def make_spy(_real: Callable[..., list[str]],  # noqa: ANN202
-                     _into: list[list[str]]):
-            def spy(gear: Gear | None, powers: Powers | None,
-                    held: set[str], knows: list[str],
-                    rng: Random) -> list[str]:
-                out_ = _real(gear, powers, held, knows, rng)
-                _into.append(list(out_))
-                return out_
-
-            return spy
-
-        chargen._stock_vials = make_spy(real, seen)
-        try:
-            chargen.spawn(world, chargen.Character(
-                "assassin", level, [], chassis="executioner"), (4, 6))
-        finally:
-            chargen._stock_vials = real
-        made[level] = seen[0] if seen else []
+        world, eid = dealt("assassin", "executioner", level)
+        made[level] = [*chargen.brewed({*world.need(eid, Powers).known},
+                                       world.need(eid, BuildState).choices).values()]
+        out.that(all(world.need(eid, Gear).carried.count(r) >= made[level].count(r)
+                     for r in made[level]), f"and they are carried, at level {level}")
     out.that({k: len(v) for k, v in made.items()}
              == {k: n for k, (_r, n) in WANT.items()},
              "and prepares ONE vial at 1st, two at 5th and three at 9th -- "
@@ -96024,8 +98132,12 @@ def the_poison_recipes_and_the_spellbook_are_both_dealt(out: Result) -> None:
     mine = sorted(known.as_daily)[:2]
     attacks = {r for r, in g.execute(
         "select ref from power where usage='encounter' and kind='Attack'")}
-    control = [r for r in known.known
-               if r in attacks and r not in known.as_daily][:2]
+    # It learns none that come back after a short rest, so two are put in its hand.
+    out.that(not [r for r in known.known if r in attacks and r not in known.as_daily
+                  and r != "p14285"], "a bladesinger has no attack that every fight gives back",
+             f"{[r for r in known.known if r in attacks and r not in known.as_daily]}")
+    control = [r for r in sorted(attacks) if r not in known.as_daily][:2]
+    known.known += control
     out.that(len(mine) == 2 and len(control) == 2,
              "the board's bladesinger holds two spellbook powers AND two "
              "ordinary encounter attacks -- without the second pair a "
@@ -96100,6 +98212,351 @@ def the_poison_recipes_and_the_spellbook_are_both_dealt(out: Result) -> None:
              "and every one is still a wizard encounter ATTACK power -- the "
              "ceiling rose, the kind did not",
              f"{stray_book[:3] or 'none'}")
+
+
+def _of_kind(answer: Callable[[Any], int], chassis: str) -> Callable[[Any], int]:
+    """`answer`, but this is the kind of the class to be."""
+    def told(question: Any) -> int:
+        if question.key == "chassis" and chassis:
+            return [o.ref for o in question.options].index(chassis)
+        return answer(question)
+    return told
+
+
+def a_kind_picks_one_power_a_slot(out: Result) -> None:
+    """*"You gain one of the following powers of your choice"* is the pick its table gives
+    at that level, and not a second one. Eight kinds got both. And only the first druid
+    has beast form. #2445."""
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Keyword
+    from combat_engine.story import maker
+
+    lists = {ref: chargen.options_for(ref) for ref in chargen.PICKED_BY_LEVEL}
+    kinds = sorted({tuple(ref[3:].rsplit("-", 1)[0].split("-")) for ref in lists})
+    seen: set[str] = set()
+    double, off, plain = [], [], 0
+    for cls, chassis in kinds:
+        for seed in range(4):
+            sheet = maker.interview(_of_kind(maker.take_default, chassis), cls=cls, level=10,
+                                    seed=seed, show=None)
+            world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
+            eid = chargen.spawn(world, sheet.character, (4, 6))
+            Encounter(world).start()
+            fights = {*world.need(eid, Powers).all}
+            # A feat that trades one power for another may take it, or bring another.
+            trades = any(getattr(get(f), "swap", None) for f in sheet.feats)
+            for ref in (r for r in lists if r.startswith(f"cf:{cls}-{chassis}-")):
+                has = fights & {*lists[ref]}
+                if ref in sheet.powers:
+                    seen.add(ref)
+                if trades:
+                    continue
+                plain += 1
+                if has - {*sheet.powers}:
+                    double.append((ref, sorted(has - {*sheet.powers})))
+                if not has:
+                    off.append((ref, seed))
+    out.that(len(kinds) == 9 and seen == {*lists}, "every such list is in play by 10th level",
+             f"{len(seen)} of {len(lists)}")
+    out.that(plain > 60, "CONTROL: most of them have no feat that trades powers", str(plain))
+    out.that(not double, "nobody fights with a power off the list that they did not pick",
+             f"{double[:4]}")
+    out.that(not off, "and what is dealt is one off the page's list", f"{off[:4]}")
+
+    # A player sees the page's list first, and may take another of the class.
+    offered: dict[str, list[str]] = {}
+
+    def look(question: maker.Question) -> int:
+        if question.key == "power":
+            offered[f"{question.kind}{question.level}"] = [o.ref for o in question.options]
+            suits[f"{question.kind}{question.level}"] = question.suits
+        return question.default
+
+    suits: dict[str, frozenset[str]] = {}
+    maker.interview(_of_kind(look, "knight"), cls="fighter", level=2, seed=3, show=None)
+    page, first = lists["cf:fighter-knight-f23"], offered["utility2"]
+    able = suits["utility2"]  # each asks for a skill, and this hero has two of the four
+    out.that(able and able == {*page} & {*first} and {*first[:len(able)]} == able
+             and len(first) > len(page),
+             "the list comes first, and the rest of the class after it", f"{first[:6]}")
+
+    # Beast form is a feature of the first druid alone.
+    shapes = {}
+    for chassis in chargen.declared_chassis("druid"):
+        hands = [maker.interview(_of_kind(maker.take_default, chassis), cls="druid", level=10,
+                                 seed=n, show=None).powers for n in range(6)]
+        wild = {r for h in hands for r in h if (row := get(r)) is not None
+                and r != "p5032" and Keyword.BEAST_FORM in (row.keywords or ())}
+        shapes[chassis] = (sum("p5032" in h for h in hands), bool(wild))
+    out.that(shapes == {c: (6, True) if c == chargen.ORIGINAL else (0, False) for c in shapes}
+             and len(shapes) == 3,
+             "only the first kind of druid has the shape and the powers that need it",
+             f"{shapes}")
+
+
+def a_choice_on_the_sheet_was_asked(out: Result) -> None:
+    """A card that says "choose" when the hero is made asks the player, and so does an
+    item the hero starts with. Four items and one ancestry drew it. #2441."""
+    from dataclasses import asdict
+
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.story import Sheet, maker
+
+    made = 0
+    silent: dict[str, str] = {}
+    for cls in chargen.CLASSES:
+        for chassis in chargen.declared_chassis(cls) or ("",):
+            for level, race in ((1, "r1"), (10, "")):
+                kinds: set[str] = set()
+
+                def answer(question: maker.Question) -> int:
+                    kinds.add(question.kind)  # noqa: B023
+                    refs = [o.ref for o in question.options]
+                    return refs.index(race) if question.key == "race" and race else (  # noqa: B023
+                        question.default)
+
+                sheet = maker.interview(_of_kind(answer, chassis), cls=cls, level=level,
+                                        seed=3, race=race, show=None)
+                made += 1
+                line = sheet.character
+                hand = {*sheet.powers, *sheet.feats}
+                for record in sheet.choices:
+                    took = chargen.option_value(record)
+                    ref = record[len("option:"):-len(took) - 1] if took else ""
+                    if not ref or ref in kinds or ref.partition(".")[0] in kinds:
+                        continue
+                    offers = chargen._open_to(ref, line.build, hand)
+                    if len(offers) > sum(r.startswith(f"option:{ref}:") for r in sheet.choices):
+                        silent.setdefault(ref, f"{cls} {chassis} {level}: {took} of {offers[:4]}")
+    out.that(made > 80 and not silent,
+             "every choice on a new hero's sheet was asked for", f"{made} made, {silent}")
+
+    # The breath of `p1448`, the player's way.
+    def last(question: maker.Question) -> int:
+        question.meant = question.kind in asks
+        return len(question.options) - 1 if question.meant else question.default
+
+    asks = {"p1448"}
+    kinds_of = chargen.options_for("p1448")
+    breath = maker.interview(last, cls="fighter", level=1, seed=3, race="r1", show=None)
+    out.that(f"option:p1448:{kinds_of[-1]}" in breath.choices,
+             "the breath deals what the player said", f"{breath.choices}")
+
+    # What is worn: one that is found, and one that is on the sheet from the start.
+    def chosen(sheet: Sheet, ref: str, seed: int) -> list[str]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
+        eid = chargen.spawn(world, sheet.character, (4, 6))
+        return Cast(world=world, me=eid, ref=ref).chosen_options(ref)
+
+    for item, block in (("i2775", "i2775x1"), ("i1392", "i1392p1"), ("i2900", "i2900x1")):
+        sheet = maker.dealt("cleric", level=3, seed=3)
+        magic = must(chargen.magic_for(item, plus=1, powers=chargen._blocks_of(item)), item)
+        sheet.kit = [asdict(magic)]
+        found = {tuple(chosen(sheet, block, seed)) for seed in (3, 4, 5, 6)}
+        want = chargen.OPTION_PICKS.get(block, 1)
+        out.that(len(found) == 1 and len(next(iter(found))) == want,
+                 f"{block} has its {want} chosen, the same in every fight", f"{found}")
+        said = chargen.options_for(block)[-want:]
+        sheet.choices = [*sheet.choices, *(f"option:{block}:{s}" for s in said)]
+        out.that(chosen(sheet, block, 3) == sorted(said),
+                 f"and {block} does what the sheet says", f"{said}")
+        records = maker.ask_items(lambda q: len(q.options) - 1, magic.powers, "", "3")
+        out.that(len(records) == want and any(said[-1] in r for r in records),
+                 f"and {block} asks a new hero who starts with it", f"{records}")
+
+
+#: A yes-or-no question whose "it" or "them" is no creature, or is two of them, or
+#: the one who is asked: a roll, a surge, a use, a fog, a poison.
+_IT_IS_NOBODY = frozenset({
+    "roll it twice and keep the better result", "lose the surge instead of spending it",
+    "aim it at Intimidate", "reroll it and keep the second result",
+    "push the target and ride the wind", "spend it on m431a2 rather than keep it",
+    "try to shake it off", "lose 25 hit points to ready it again",
+    "take ten to get it back", "drop your guard for it",
+    "charge rather than swing from where it stands", "hold it a turn longer",
+    "make it poison", "swap the two of them", "shake it off",
+    "spend a minor action to enhance it", "tear free of it",
+    "spend a surge for more of it", "trade the two of them about",
+    "try to throw it off", "steady them anyway", "drop flat rather than be caught in it",
+    "shift clear of it",
+    # `Cast.either_side`: "it" is the attack.
+    " before the attack, not after it", "have the beast shift before the attack, not after it",
+})
+
+
+def a_question_says_whom_it_is_about(out: Result) -> None:
+    """"Slide it 1 square?" after a burst that hit three names the one it means. #2264."""
+    import ast
+    import re
+    from pathlib import Path
+
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.query import enemies
+
+    says_it = re.compile(r"\b(it|them|their|the target)\b", re.I)
+    asked, bare, spent = 0, [], set()
+    for path in sorted(Path("src/combat_engine").rglob("*.py")):
+        for call in ast.walk(ast.parse(path.read_text())):
+            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                    and call.func.attr == "may" and call.args):
+                continue
+            first = call.args[0]
+            words = "".join(str(n.value) for n in ast.walk(first)
+                            if isinstance(n, ast.Constant))
+            if not says_it.search(words):
+                continue
+            asked += 1
+            if any(k.arg == "on" for k in call.keywords):
+                continue
+            spent.add(words)
+            if words not in _IT_IS_NOBODY:
+                bare.append(f"{path.name}:{call.lineno} {words}")
+    out.that(asked > 100, "the walk finds the questions that say \"it\"", str(asked))
+    out.that(not bare, "each says whom, or is on the list of those about nobody", str(bare))
+    out.that(spent == _IT_IS_NOBODY, "and nothing on that list is out of date",
+             str(sorted(_IT_IS_NOBODY ^ spent)))
+
+    world, me, _ = _board("p16135", 1)
+    foe, other = sorted(enemies(world, me))[:2]
+    heard: list[tuple[int, str, int | None]] = []
+
+    def decide(actor: int, kind: str, options: list, prompt: str) -> object:
+        if kind == "may":
+            heard.append((actor, prompt, world.about))
+        return options[0]
+
+    world.decider = decide
+    c = Cast(world=world, me=me, ref="p16135", target=foe)
+    c.may("slide it 1 square", on=other)
+    c.may("shake it off")
+    c.may("get up", who=me, on=me)
+    out.that([about for _, _, about in heard] == [other, None, None],
+             "the board holds whom while it is asked, and nobody for the asker's own affair",
+             str(heard))
+    out.that(world.about is None, "and forgets it after", str(world.about))
+    heard.clear()
+    world.rng.loaded = 20
+    use(world, me, "p16135", targets=[foe], spend=False)
+    world.rng.loaded = None
+    out.that((me, "slide the target 1 square", foe) in heard,
+             "a power that offers a slide says whom it would slide", str(heard))
+
+
+def a_bladesinger_keeps_the_book_it_chose(out: Result) -> None:
+    """*"You add two 1st-level wizard encounter attack powers of your choice to your
+    spellbook"*, and two more at 5th and 9th. The player chooses, and the sheet keeps
+    them, so every fight has the same ones. #2466."""
+    from combat_engine import chargen, db
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Usage
+    from combat_engine.story import Sheet, maker
+
+    first, fifth, ninth = (f"cf:wizard-bladesinger-f{n}" for n in (2, 11, 14))
+
+    def fought(sheet: Sheet, seed: int) -> list[str]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
+        eid = chargen.spawn(world, sheet.character, (4, 6))
+        has = world.need(eid, Powers)
+        ready.append(sorted(has.as_daily & {*has.known}))
+        dailies.extend(r for r in {*has.known, *has.owned} if r.startswith("p")
+                       and must(get(r), r).usage is Usage.DAILY and r not in utility)
+        return sorted(has.as_daily)
+
+    utility = {r for r, in db.game().execute("select ref from power where kind='Utility'")}
+    ready: list[list[str]] = []
+    dailies: list[str] = []
+
+    def written(sheet: Sheet) -> dict[str, list[str]]:
+        return {r: [c[len(f"option:{r}:"):] for c in sheet.choices
+                    if c.startswith(f"option:{r}:")] for r in (first, fifth, ninth)}
+
+    asked: list[tuple[str, list[str]]] = []
+    readied: list[str] = []
+
+    def last(question: maker.Question) -> int:
+        if question.kind not in chargen.SPELLBOOK:
+            return question.default
+        if question.key == "ready":
+            readied.append(question.options[-1].ref)
+            return len(question.options) - 1
+        asked.append((question.kind, [o.ref for o in question.options]))
+        return len(question.options) - 1
+
+    def make(answer: maker.Answerer, level: int) -> Sheet:
+        asked.clear()
+        return maker.interview(_of_kind(answer, "bladesinger"), cls="wizard", level=level,
+                               seed=3, show=None)
+
+    dealt, mine = make(maker.take_default, 1), make(last, 1)
+    offers = list(asked)
+    out.that([k for k, _ in offers] == [first] * 2, "a new bladesinger is asked for two spells",
+             f"{[k for k, _ in offers]}")
+    want = sorted(r[-1] for _, r in offers)
+    out.that(written(mine)[first] == want and want != written(dealt)[first],
+             "what the player picked is on the sheet, and it is not what is dealt",
+             f"{written(mine)[first]}, dealt {written(dealt)[first]}")
+    seen = {tuple(fought(mine, seed)) for seed in (3, 4, 5)}
+    out.that(seen == {tuple(want)}, "three fights have those two, and no others", f"{seen}")
+    out.that(ready == [[want[-1]]] * 3 and readied == [want[-1]],
+             "one of them is ready, the one the player said, and one waits in the book",
+             f"{ready}, said {readied}")
+
+    # A new level adds two, and never one that is there.
+    for _ in range(4):
+        asked.clear()
+        mine.grow(maker.level_up(mine, last, seed=3))
+    five = written(mine)
+    out.that([k for k, _ in asked] == [fifth] * 2 and five[first] == want,
+             "at 5th level two more are asked for, and the first two stay",
+             f"{[k for k, _ in asked]}, {five}")
+    out.that(len(five[fifth]) == 2 and not any(set(want) & set(r) for _, r in asked),
+             "and what is in the book is not offered again", f"{five}")
+    seen = {tuple(fought(mine, seed)) for seed in (3, 4, 5)}
+    out.that(seen == {tuple(sorted([*want, *five[fifth]]))},
+             "three fights have all four", f"{seen}")
+
+    tall = written(make(last, 9))
+    every = [r for refs in tall.values() for r in refs]
+    out.that(len(every) == len(set(every)) == 6,
+             "one made at 9th level chooses six, all different", f"{tall}")
+
+    # *"You cannot prepare more than one attack power ... of any given level."*
+    counts, same = {}, []
+    for level in (1, 4, 5, 8, 9, 10):
+        for how in (maker.take_default, last):
+            ready.clear()
+            fought(make(how, level), 3)
+            counts.setdefault(level, set()).add(len(ready[0]))
+            levels = [must(get(r), r).level for r in ready[0]]
+            if len(levels) != len(set(levels)):
+                same.append((level, ready[0]))
+    out.that(all(max(n) <= 1 + (at >= 5) + (at >= 9) for at, n in counts.items())
+             and [max(n) for n in counts.values()] == [1, 1, 2, 2, 3, 3],
+             "one is ready at 1st level, two at 5th and three at 9th", f"{counts}")
+    out.that(not same, "and never two of one level", f"{same}")
+    out.that(not dailies, "no daily attack of the class is in the hand or the book",
+             f"{sorted(set(dailies))[:5]}")
+
+    # A hero saved before this has no book on the sheet.
+    old = make(maker.take_default, 1)
+    old.choices = [c for c in old.choices if not c.startswith(f"option:{first}:")]
+    was = {tuple(fought(old, seed)) for seed in (3, 4, 5)}
+    out.that(len(was) == 1 and len(next(iter(was))) == 2,
+             "an old hero with no book gets one, the same in every fight", f"{was}")
+    hand = list(old.powers)
+    old.grow(maker.level_up(old, maker.take_default, seed=3))
+    out.that(tuple(written(old)[first]) in was and {tuple(fought(old, 6))} == was,
+             "and its next level writes that same book down", f"{written(old)[first]}, {was}")
+    out.that(set(hand) <= set(old.powers), "and takes nothing out of its hand",
+             f"{set(hand) - set(old.powers)}")
 
 
 def a_short_rest_spends_surges_and_the_song_pays_per_surge(out: Result) -> None:
@@ -96883,7 +99340,7 @@ def three_more_facilities_the_class_work_asked_for(out: Result) -> None:
     booked = {}
     granted = {}
     for ref in picks:
-        if ref in ITEM_FORKS:
+        if ref in ITEM_FORKS or ref in chargen.SPELLBOOK:  # `book_kept` holds the book's
             continue
         world, me, _ = _board(ref, 1)
         from combat_engine.engine.components import Build, Powers
@@ -108396,6 +110853,462 @@ def a_trade_asks_which_powers(out: Result) -> None:
              "a hero who gains a level is asked the same", str(pair))
 
 
+def a_hit_that_is_refused_misses(out: Result) -> None:
+    """*"The attack misses instead."* The row fired and the blow landed all the same, on
+    every row that refused a `Hit`."""
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import Hit, Miss
+    from combat_engine.engine.types import Team
+
+    def shot(ref: str, at: str) -> tuple[int, list[str], int]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = dummy.spawn(world, 5, (4, 6), team=Team.PC)
+        them = {"me": me, "friend": dummy.spawn(world, 5, (4, 7), team=Team.PC),
+                "far": dummy.spawn(world, 5, (4, 13), team=Team.PC),
+                "foe": dummy.spawn(world, 5, (6, 7), team=Team.ENEMY)}
+        shooter = dummy.spawn(world, 5, (6, 6), team=Team.ENEMY)
+        if ref:
+            world.need(me, Powers).known = [ref]
+        world.encounter = fight = Encounter(world)
+        fight.start()
+        world.turn = shooter
+        world.rng.loaded = 17
+        world.bus.log.clear()
+        hp = world.need(them[at], Health).hp
+        use(world, shooter, "dummy:rba", targets=[them[at]], spend=False)
+        return (hp - world.need(them[at], Health).hp,
+                [type(e).__name__ for e in world.bus.log if isinstance(e, Hit | Miss)],
+                world.need(me, Powers).times(ref) if ref else 0)
+
+    lost = shot("", "me")[0]
+    out.that(lost > 0, "CONTROL: with nothing to stop it the shot hurts", str(lost))
+    for ref in ("i3467p1", "m3210a1"):
+        got = shot(ref, "me")
+        out.that(got[:2] == (0, ["Hit", "Miss"]), f"**{ref}: it is a miss, and does nothing**",
+                 str(got))
+    out.that(shot("i3467p1", "friend")[0] == 0, "a friend beside you is spared as well")
+    out.that(shot("i3467p1", "far") == (lost, ["Hit"], 1) == shot("i3467p1", "foe"),
+             "one 7 squares off is not, nor a foe, and the power is kept",
+             f"{shot('i3467p1', 'far')} {shot('i3467p1', 'foe')}")
+
+
+def a_question_says_whether_yes_turns_the_hit(out: Result) -> None:
+    """`Asking.turns` and `may_turn`: would this power make the hit a miss? #2447."""
+    from combat_engine.content import dummy
+    from combat_engine.engine import (
+        AC,
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Rng,
+        When,
+        World,
+        foresee,
+    )
+    from combat_engine.engine.components import Health, Mods, PowerPoints, Powers, Stats
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import AttackRolled, Hit
+    from combat_engine.engine.foresee import may_turn
+    from combat_engine.engine.query import defence
+    from combat_engine.engine.types import Ability, Defense, Team
+
+    # -- the card, with no fight on ----------------------------------------
+    raises = ("p1235", "p1411", "p4398", "p9313", "p11580", "p14143", "p10774", "p9299", "p7643",
+              "i846p1", "i1055p1", "i3028p1", "p10498")
+    out.that(all(map(may_turn, raises)), "a power that raises a defence or stops the blow may",
+             str([r for r in raises if not may_turn(r)]))
+    others = ("p12412", "p7021", "p16400", "p10513", "p1146", "p11041", "p12193", "i1375p1",
+              "p1450", "p997")
+    out.that(not any(map(may_turn, others)),
+             "one that rolls again, rolls its bonus, steps away or strikes back has no answer",
+             str([r for r in others if may_turn(r)]))
+
+    later = ("p4380", "p16376", "i1122p1", "f368", "p9648", "p12701", "p749", "p2475", "f1765b")
+    out.that(not any(map(may_turn, later)),
+             "nor one that answers your own hit, or guards against the attacks after this one",
+             str([r for r in later if may_turn(r)]))
+
+    waits = [ref for ref, row in REGISTRY.items() if not ref.startswith("m") and any(
+        set(t.event if isinstance(t.event, tuple) else (t.event,)) & {AttackRolled, Hit}
+        for t in row.triggers)]
+    able = [ref for ref in waits if may_turn(ref)]
+    out.that(len(able) >= 30, f"{len(able)} of the {len(waits)} that answer an attack may",
+             str(able))
+
+    # -- the question, against what then happens ---------------------------
+    def board(ref: str) -> tuple[Any, int, int, int]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = dummy.spawn(world, 5, (4, 6), team=Team.PC)
+        pal = dummy.spawn(world, 5, (4, 7), team=Team.PC)
+        foe = dummy.spawn(world, 5, (5, 6), team=Team.ENEMY)
+        for who in (me, pal):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 400
+            world.need(who, Stats).scores = dict.fromkeys(Ability, 16)
+        world.need(me, Powers).known = [ref]
+        world.add(me, PowerPoints(points=4, maximum=4))
+        world.encounter = fight = Encounter(world)
+        fight.start()
+        world.turn = foe
+        world.bus.log.clear()
+        return world, me, pal, foe
+
+    def blow(ref: str, over: int, vs: Defense, friend: bool, far: bool, yes: bool, *,
+             standing: int = 0, die: int = 10) -> tuple[list[Any], Any, Any]:
+        """A foe hits by `over`. What was said each time `ref` was offered, and the blow."""
+        world, me, pal, foe = board(ref)
+        struck = pal if friend else me
+        if standing:
+            Cast(world=world, me=me, ref="drivers:x").bonus(
+                vs, standing, on=struck, until=When.ENCOUNTER, kind="power")
+        said: list[Any] = []
+
+        def answer(_who: int, kind: str, options: list[Any], _prompt: str = "") -> Any:
+            if kind == "trigger" and world.asking is not None and world.asking.ref == ref:
+                said.append(world.asking.turns)
+                if not yes:
+                    return ""
+                return next(o for o in options if o)
+            return options[0]
+
+        world.decider = answer
+        world.rng.loaded = die
+        got = Cast(world=world, me=foe, ref="dummy:rba" if far else "dummy:mba",
+                   targets=[struck], target=struck).attack(
+            defence(world, struck, vs) - 10 + over, vs, on=struck)
+        return said, got, world
+
+    met: set[str] = set()
+    wrong: list[tuple[Any, ...]] = []
+    seen = {True: 0, False: 0}
+    for ref in able:
+        for friend in (False, True):
+            for far in (False, True):
+                for vs in (Defense.AC, Defense.WILL):
+                    for over in (0, 1, 3, 5, 7):
+                        said, got, _ = blow(ref, over, vs, friend, far, yes=True)
+                        if len(said) != 1:
+                            break
+                        met.add(ref)
+                        if said[0] is None:
+                            continue
+                        seen[said[0]] += 1
+                        if said[0] is (got.hit and not got.cancelled):
+                            wrong.append((ref, vs.value, over, said[0]))
+    out.that(len(met) >= 20, f"{len(met)} of them were offered on this board", str(sorted(met)))
+    out.that(not wrong and min(seen.values()) > 40,
+             f"**every answer is what then happened: {seen[True]} yes, {seen[False]} no**",
+             str(wrong[:12]))
+
+    said, got, _ = blow("p1235", 3, AC, False, False, yes=True)
+    out.that(said == [True] and not got.hit, "+4 against a hit by 3 turns it")
+    said, got, _ = blow("p1235", 3, AC, False, False, yes=True, standing=2)
+    out.that(said == [False] and got.hit,
+             "**a power bonus of 2 already there: only 2 more, and a hit by 3 stays**", str(said))
+    said, got, _ = blow("p1235", 0, AC, False, False, yes=True, die=20)
+    out.that(said == [False] and got.hit, "a natural 20 hits whatever the defence")
+    said, _, _ = blow("p1235", 3, Defense.WILL, False, False, yes=True)
+    out.that(said == [None] or said == [False], "AC and Reflex are no help against Will", str(said))
+
+    # -- asking changes nothing --------------------------------------------
+    def left(world: Any) -> tuple[Any, ...]:
+        """Everything a look could have moved."""
+        return ([repr(e) for e in world.bus.log], world.rng.d20().total,
+                [(h.hp, h.temp) for _, h in world.each(Health)],
+                [len(m.items) for _, m in world.each(Mods)], len(world.effects.live),
+                [(p.points, p.temporary) for _, p in world.each(PowerPoints)])
+
+    real, moved = foresee.turns, []
+    for ref in able:
+        told = left(blow(ref, 3, AC, False, False, yes=False)[2])
+        foresee.turns = lambda *_a, **_kw: None  # ty: ignore[invalid-assignment]
+        try:
+            plain = left(blow(ref, 3, AC, False, False, yes=False)[2])
+        finally:
+            foresee.turns = real
+        if told != plain:
+            moved.append(ref)
+    out.that(not moved, "**asking rolls nothing, tells nobody and lays nothing**", str(moved))
+
+
+def a_watch_that_acts_waits_for_the_hit(out: Result) -> None:
+    """A step, a shove or an attack a row lays by hand comes after the hit, as a printed
+    trigger's does. #2456."""
+    import ast
+    import inspect
+    import textwrap
+
+    from combat_engine.content import dummy
+    from combat_engine.engine import (
+        ONE_CREATURE,
+        ActionType,
+        Attack,
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Melee,
+        Rng,
+        Usage,
+        When,
+        World,
+        power,
+    )
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import REGISTRY, CloseBurst, use
+    from combat_engine.engine.events import ConditionApplied, DamageApplied, Hit, Moved
+    from combat_engine.engine.types import Ability, Condition, Defense, Team
+
+    # -- every such watch in the tree says which it is ---------------------
+    settled = {"Hit", "Miss", "DamageApplied", "Dropped", "Died", "Bloodied",
+               "ConditionApplied", "EffectApplied"}
+    acts = {"slide", "push", "pull", "shift", "move", "teleport", "strike", "attack",
+            "basic", "grant_attack", "use_power", "charge", "prone", "swap", "flee",
+            "grant_basic"}
+
+    def names(node: Any) -> set[str]:
+        """The verbs called on something in it."""
+        return {n.func.attr for n in ast.walk(node)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+
+    silent, said = [], 0
+    for ref, row in REGISTRY.items():
+        try:
+            tree = ast.parse(textwrap.dedent(inspect.getsource(row.body)))
+        except (OSError, SyntaxError, TypeError):
+            continue
+        inner = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                    and n.func.attr == "watch" and len(n.args) > 1):
+                continue
+            words = {k.arg for k in n.keywords}
+            events = {e.id for e in ast.walk(n.args[0]) if isinstance(e, ast.Name)}
+            fn = n.args[1]
+            body = inner.get(fn.id) if isinstance(fn, ast.Name) else fn
+            if not events & settled or body is None or "window" in words:
+                continue
+            if names(body) & acts:
+                said += "waits" in words
+                if "waits" not in words:
+                    silent.append(ref)
+    out.that(said > 200 and not silent,
+             f"{said} watches that act on a hit say whether they wait for it", str(silent[:20]))
+
+    # -- the verb ----------------------------------------------------------
+    told: list[str] = []
+    made: list[str] = []
+
+    def row(ref: str, body: Any, **kw: Any) -> str:
+        made.append(ref)
+        head: dict[str, Any] = {"level": 1, "usage": Usage.AT_WILL, "action": ActionType.STANDARD,
+                                "reach": Melee(1), "target": ONE_CREATURE,
+                                "attack": Attack(Ability.STR, vs=Defense.AC), **kw}
+        power(ref, **head)(body)
+        return ref
+
+    def board(hp: int = 90) -> tuple[Any, int, int, int]:
+        world = World(bus=Bus(), grid=Grid(24, 16), rng=Rng(3))
+        me = dummy.spawn(world, 10, (5, 5), team=Team.PC)
+        pal = dummy.spawn(world, 10, (6, 4), team=Team.PC)
+        foe = dummy.spawn(world, 10, (6, 5), team=Team.ENEMY)
+        world.encounter = fight = Encounter(world)
+        fight.start()
+        world.turn = me
+        world.need(foe, Health).hp = hp
+        told.clear()
+        return world, me, pal, foe
+
+    def swing(c: Cast) -> None:
+        if c.strike(plus=40):
+            c.flat(5)
+            told.append("line")
+
+    def shoves(c: Cast) -> None:
+        if c.strike(plus=40):
+            c.push(3)
+            told.append("line")
+
+    def hit_with(world: World, who: int, ref: str, *foes: int, die: int = 15) -> None:
+        world.rng.loaded = die
+        world.need(who, Powers).known.append(ref)
+        world.turn = who
+        out.that(use(world, who, ref, targets=list(foes), spend=False), f"premise: {ref} is used")
+
+    try:
+        one = row("drivers:swing", swing)
+        far = row("drivers:shoves", shoves)
+        wide = row("drivers:burst", swing, reach=CloseBurst(1))
+
+        for waits, want in ((False, ["act", "line"]), (True, ["line", "act"])):
+            world, me, _pal, foe = board()
+            Cast(world=world, me=me, ref="drivers:x").watch(
+                Hit, lambda ev: told.append("act"), until=When.ENCOUNTER, waits=waits)
+            hit_with(world, me, one, foe)
+            out.that(told == want, f"waits={waits}: {', then '.join(want)}", str(told))
+
+        world, me, _pal, foe = board()
+        c = Cast(world=world, me=me, ref="drivers:x")
+        c.watch(Hit, lambda ev: told.append(f"act {c.adjacent(foe)}"), until=When.ENCOUNTER,
+                waits=lambda ev: c.adjacent(ev.target))
+        hit_with(world, me, far, foe)
+        out.that(told == ["line", "act False"],
+                 "**a question is asked when the hit lands, and the act comes after**", str(told))
+        told.clear()
+        world.rng.loaded = 15
+        c.attack(5, Defense.AC, on=foe)
+        out.that(told == [], "the question answered no: nothing", str(told))
+
+        world, me, _pal, foe = board()
+        other = dummy.spawn(world, 10, (5, 6), team=Team.ENEMY)
+        c = Cast(world=world, me=me, ref="drivers:x")
+
+        def act(ev: Hit) -> None:
+            told.append("act")
+            c.flat(1, on=ev.target)
+
+        hold = c.watch(Hit, act,
+                       until=When.ENCOUNTER, once=True, waits=True)
+        hit_with(world, me, wide, foe, other)
+        out.that(told.count("line") == 2 and told.count("act") == 1 and hold.ended,
+                 "**a burst that hits two pays a `once` watch once**", str(told))
+
+        world, me, _pal, foe = board()
+        c = Cast(world=world, me=me, ref="drivers:x")
+
+        def again(ev: Any) -> None:
+            told.append("act")
+            if len(told) < 9:
+                c.attack(40, Defense.AC, on=foe)
+
+        c.watch(Hit, again, until=When.ENCOUNTER, waits=True)
+        hit_with(world, me, one, foe)
+        out.that(told == ["line", "act"], "**its own attack does not set it off again**", str(told))
+
+        # -- the rows ------------------------------------------------------
+        def at(world: World, cls: type, **want: Any) -> int:
+            """Where in the log this first is, or -1."""
+            for i, ev in enumerate(world.bus.log):
+                if isinstance(ev, cls) and all(getattr(ev, k) == v for k, v in want.items()):
+                    return i
+            return -1
+
+        def last_hurt(world: World, foe: int) -> int:
+            return max((i for i, ev in enumerate(world.bus.log)
+                        if isinstance(ev, DamageApplied) and ev.target == foe), default=-1)
+
+        def laid(world: World, who: int, ref: str, target: int | None = None,
+                 die: int = 15) -> None:
+            world.rng.loaded = die
+            REGISTRY[ref].body(Cast(world=world, me=who, target=target, ref=ref))
+            world.bus.log.clear()
+
+        world, me, _pal, foe = board()
+        laid(world, me, "p1495", foe)
+        hit_with(world, me, one, foe)
+        slid = at(world, Moved, actor=foe)
+        out.that(slid > last_hurt(world, foe) > -1,
+                 "p1495: the slide comes after the damage", f"{slid}")
+
+        for down, word in ((False, "floors it"), (True, "hurts it")):
+            world, me, _pal, foe = board()
+            laid(world, me, "p4837", foe, die=2)
+            if down:
+                Cast(world=world, me=me, ref="drivers:x").prone(on=foe)
+                world.bus.log.clear()
+            hit_with(world, me, one, foe)
+            fell = at(world, ConditionApplied, target=foe, condition=Condition.PRONE)
+            out.that((fell > last_hurt(world, foe)) is not down and (fell == -1) is down,
+                     f"p4837 {word}: a foe {'on the ground' if down else 'standing'}, "
+                     "and never both", f"{fell}")
+
+        world, me, pal, foe = board()
+        laid(world, me, "p10056", foe, die=2)
+        hit_with(world, pal, far, foe)
+        shoved, slipped = at(world, Moved, actor=foe), at(world, Moved, actor=me)
+        out.that(-1 < shoved < slipped,
+                 "**p10056: an ally's hit throws the foe from my side, and I still shift after**",
+                 f"{shoved} {slipped}")
+
+        for ref in ("m1405a12", "m4011a6"):
+            world, me, _pal, foe = board(hp=1)
+            Cast(world=world, me=me, ref="drivers:x").curse(on=foe, until=When.ENCOUNTER)
+            laid(world, me, ref, foe)
+            hit_with(world, me, one, foe)
+            gone = at(world, Moved, actor=me)
+            out.that(gone > last_hurt(world, foe) > -1,
+                     f"**{ref}: the cursed one falls, the curse goes, and it still teleports**",
+                     f"{gone}")
+
+        world, me, _pal, foe = board()
+        laid(world, me, "m2776a3")
+        dummy.spawn(world, 10, (7, 5), team=Team.PC)
+        hit_with(world, me, one, foe)
+        out.that(at(world, ConditionApplied, target=foe, condition=Condition.PRONE)
+                 > last_hurt(world, foe), "m2776a3: a flanked foe falls, after the damage")
+    finally:
+        for ref in made:
+            REGISTRY.pop(ref, None)
+
+
+def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
+    """A row's reach says how far off its target may be. Whether that makes it a ranged
+    power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
+    import re
+    import sqlite3
+
+    from combat_engine import db
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY, provokes_for
+    from combat_engine.engine.events import OpportunityWindow
+    from combat_engine.engine.types import Team
+
+    held = sqlite3.connect(f"file:{db.GAME}?mode=ro", uri=True)
+    cards = dict(held.execute(
+        "select ref, spec from power union all select ref, spec from item_block"
+        " union all select ref, spec from terrain"))
+    printed = re.compile(
+        r"\b(?:Ranged|Area)\b|ranged (?:basic )?attack|as a ranged|ranged \d|area burst"
+        r"|\bAs the \S+ p\d+|\bAs the \S+s p\d+")
+    world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+    me = dummy.spawn(world, 10, (4, 6), team=Team.PC)
+    wrong, asked = [], 0
+    for ref, row in REGISTRY.items():
+        if ref not in cards or not provokes_for(world, me, row):
+            continue
+        asked += 1
+        # "You hit with a ranged attack using this weapon" is what sets it off, and no shot.
+        said = re.sub(r"(?:Trigger: |Use this power (?:when|after))[^.]*[.]", "", cards[ref] or "")
+        if not printed.search(said):
+            wrong.append(ref)
+    out.that(asked > 1000 and not wrong,
+             f"of {asked} rows that draw a free attack, each card prints a range", str(wrong[:20]))
+
+    def drawn(ref: str) -> bool:
+        """Somebody beside a foe hits, and answers with this item."""
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = dummy.spawn(world, 10, (4, 6), team=Team.PC)
+        foe = dummy.spawn(world, 10, (5, 6), team=Team.ENEMY)
+        world.need(me, Powers).known.append(ref)
+        world.encounter = fight = Encounter(world)
+        fight.start()
+        world.turn = me
+        world.rng.loaded = 19
+        Cast(world=world, me=me, ref="drivers:x").basic(on=foe)
+        log = world.bus.log
+        used = any(getattr(e, "power", "") == ref for e in log)
+        out.that(used, f"premise: {ref} answers the hit")
+        return any(isinstance(e, OpportunityWindow) and e.provoker == me for e in log)
+
+    for ref in ("i2778p1", "i1587p1"):
+        out.that(not drawn(ref), f"**{ref} answers a hit and draws no free attack**")
+
+
 def the_curse_goes_on_the_nearest_you_can_see(out: Result) -> None:
     """A row that names only sight reaches any distance and leaves no opening. #2457."""
     from combat_engine import chargen
@@ -108452,7 +111365,7 @@ def the_curse_goes_on_the_nearest_you_can_see(out: Result) -> None:
 
 
 def a_card_with_a_choice_of_ability_uses_the_best(out: Result) -> None:
-    """"Strength, Constitution, or Dexterity vs. AC", and the same for damage. #2458."""
+    """"Strength, Constitution, or Dexterity vs. AC", and the same for damage. #2458, #2459."""
     import re
     import sqlite3
 
@@ -108467,8 +111380,10 @@ def a_card_with_a_choice_of_ability_uses_the_best(out: Result) -> None:
     words = {a.name: a for a in Ability}
     held = sqlite3.connect(f"file:{db.GAME}?mode=ro", uri=True)
     cards: dict[str, tuple[set[Any], str]] = {}
-    for ref, spec in held.execute("select ref, spec from power where class glob 'r[0-9]*'"):
-        line = re.search(r"^Attack: (.*)$", spec or "", re.M)
+    for ref, spec in held.execute("select ref, spec from power"):
+        line = re.search(r"^Attack: (.*?)(?:(?<!vs)\. .*)?$", spec or "", re.M)
+        if line and "melee" in line[1]:
+            continue  # one ability up close and the other at range
         said = {words[w[:3].upper()] for w in re.findall(
             r"Strength|Constitution|Dexterity|Intelligence|Wisdom|Charisma",
             line[1] if line else "")}
@@ -108504,7 +111419,7 @@ def a_card_with_a_choice_of_ability_uses_the_best(out: Result) -> None:
             (played if all(got) else unseen).append(ref)
             if any(g != got[0] for g in got):
                 uneven.append(f"{ref} {got}")
-    out.that(len(cards) >= 9, f"{len(cards)} racial cards print a choice of ability")
+    out.that(len(cards) >= 36, f"{len(cards)} cards print a choice of ability")
     out.that(not narrow, "each attacks with whichever the hero is best at", str(narrow))
     out.that(not uneven and "p2480" in played,
              f"and the damage is from the same one (seen for {played}, never landed for {unseen})",
@@ -108841,6 +111756,21 @@ def an_answer_waits_until_the_hit_is_finished(out: Result) -> None:
         got = order("drv:one", "drv:on-hit")
         out.that(got == ["line a", "answer Hit a"], "a free action waits for the hit's line",
                  str(got))
+        for n in "12":
+            answer(f"drv:both{n}", Hit, targets_me, heard, at_once=True,
+                   action=ActionType.IMMEDIATE_REACTION)
+        world, me, foes = board("drv:one", theirs=["drv:both1", "drv:both2"])
+        asked: list[str] = []
+
+        def says_yes(_who: int, kind: str, options: list[Any], _prompt: str = "") -> Any:
+            if kind == "trigger":
+                asked.append(options[0])
+            return options[0]
+
+        world.decider = says_yes
+        use(world, me, "drv:one", targets=foes[:1])
+        out.that(asked == ["drv:both1"],
+                 "one with two answers and one action left is asked about one", str(asked))
         got = order("drv:one", theirs=["drv:struck"])
         out.that(got == ["line a", "answer Hit a"], "so does the victim's reaction", str(got))
         got = order("drv:one", "drv:on-hit-now")
@@ -108972,19 +111902,20 @@ def an_answer_waits_until_the_hit_is_finished(out: Result) -> None:
                 got |= calls(kid)
         return got
 
-    late, asked = [], 0
+    slow: list[str] = []
+    seen_ = 0
     for ref, p in REGISTRY.items():
         if p.obsolete or p.declined or p.defect or not any(
                 not t.at_once and any(issubclass(k, (Hit, Miss)) for k in t.classes)
                 and (t.window or WINDOW_OF.get(p.action_of(t.branch))) is Window.AFTER
                 for t in p.triggers):
             continue
-        asked += 1
+        seen_ += 1
         whole = ast.parse(textwrap.dedent(inspect.getsource(p.body))).body[0]
         if changes & calls(whole):
-            late.append(ref)
-    out.that(asked > 500 and not late, "no row that changes its own hit waits for it to be over",
-             f"{len(late)} of {asked}: {late[:12]}")
+            slow.append(ref)
+    out.that(seen_ > 500 and not slow, "no row that changes its own hit waits for it to be over",
+             f"{len(slow)} of {seen_}: {slow[:12]}")
 
 
 def an_effect_line_happens_on_a_miss(out: Result) -> None:
@@ -109160,7 +112091,7 @@ def a_trigger_question_says_what_it_is_about(out: Result) -> None:
     made = ("drv:first", "drv:second", "drv:check")
 
     def again(c: Cast) -> None:
-        c.reroll_check(c.trigger)
+        c.reroll_check(ev=c.trigger)
 
     try:
         for ref, on in ((made[0], Trigger(AttackRolled, lambda *_: True, "a roll", at_once=True)),
@@ -118116,7 +121047,7 @@ def a_party_draws_the_rooms_it_has_been_in(out: Result) -> None:
                                         if secret else [])} if sid == "hall" else {}),
             "doors": [{"to": to, "says": says, "needs": ["crypt"] if says == "a barred door"
                        else []} for to, says in joins.get(sid, {}).items()]}
-            for i, sid in enumerate(ORDER)]}, "p")
+            for i, sid in enumerate(ORDER)]}, Path("p"))
 
     def walk(module: Any, *picks: str) -> list[Any]:
         camp = Campaign(module="p", seed=5, scene="road", party=Party.of(PARTY[:4], 3, seed=5))
@@ -121310,7 +124241,7 @@ def every_default_makes_the_character_the_dealer_would_have(out: Result) -> None
     def only(key: str) -> mk.Answerer:
         def pick(question: mk.Question) -> int:
             if question.key == key and len(question.options) > 1:
-                return 1
+                return 0 if question.default == 1 else 1
             return question.default
         return pick
 
@@ -146438,12 +149369,12 @@ def a_carried_consumable_is_offered_and_spent_by_using_it(out: Result) -> None:
     # **`gear.carried` holds TWO populations and these two claims are
     # about one of them.** Both assertions read the whole list and both
     # failed on the assassin: it carries **three** -- the ordinary two
-    # plus a poison vial from `_stock_vials`, which does
-    # `gear.carried.extend(made)` -- and on one seed two of those were
+    # plus a poison vial from `brewed`, which goes into
+    # the same list -- and on one seed two of those were
     # the same ref.
     #
     # Neither is a fault. The executioner's ladder is *meant* to add
-    # vials, and `_stock_vials`' own docstring settles the duplicate:
+    # vials, and `brewed`'s own docstring settles the duplicate:
     # *"`rng.choice` per vial and not `sample`: the card says how many
     # vials, not how many different ones, and two of the same poison is a
     # legal and sometimes sensible preparation."* So a no-duplicates rule
@@ -146488,7 +149419,7 @@ def a_carried_consumable_is_offered_and_spent_by_using_it(out: Result) -> None:
              "and never two of a kind -- a block's budget is its printed "
              "usage, so a second copy of a daily potion is undrinkable "
              "(#1238). Vials are excluded deliberately: two of the same "
-             "poison is printed and `_stock_vials` says so",
+             "poison is printed and `brewed` says so",
              f"{[(c, s, h) for c, s, h in drawn if len(set(h)) != len(h)]}")
 
     # -- the blocks are granted ------------------------------------------
@@ -168968,27 +171899,35 @@ def a_monster_swings_at_somebody_in_reach(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World, dsl
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Powers
+    from combat_engine.engine.components import Health, Powers
     from combat_engine.engine.events import AttackDeclared
     from combat_engine.engine.types import Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install
 
     def swings(ref: str, *heroes: tuple[int, int], mate: bool = False,
+               weak: int | None = None, kill: bool = False,
                ) -> tuple[list[tuple[int, str]], list[int]]:
         world = World(bus=Bus(), grid=Grid(30, 9), rng=Rng(3))
         pcs = [chargen.spawn(world, chargen.Character("fighter", 6, []), at) for at in heroes]
+        if weak is not None:
+            world.need(pcs[weak], Health).hp = 3
         m = re.match(r"m\d+", ref)
         assert m is not None
         me = loader.spawn(world, m.group(), (10, 4), team=Team.ENEMY)
         who = loader.spawn(world, "m1007", (6, 4), team=Team.ENEMY) if mate else me
-        install(world, Encounter(world), {}, default=D.DoctrinePolicy())
+        enc = Encounter(world)
+        install(world, enc, {}, default=D.DoctrinePolicy())
         got: list[tuple[int, str]] = []
 
         def seen(ev: AttackDeclared) -> None:
             if ev.attacker == who:
                 got.append((ev.target, ev.power))
         world.bus.on(AttackDeclared, seen)
+        if kill:
+            enc.start()
+            Cast(world=world, me=pcs[0], ref="mba", targets=[me]).flat(500, on=me)
+            return got, pcs
         row = dsl.get(ref)
         assert row is not None
         if ref not in world.need(me, Powers).all:
@@ -169019,6 +171958,28 @@ def a_monster_swings_at_somebody_in_reach(out: Result) -> None:
              " and not who is nearest the one who told it**", str(got))
     got, _ = swings("m3592a4", (11, 4), mate=True)
     out.that(not got, "and nobody, with nobody beside it", str(got))
+
+    # Two heroes beside it, and the second is nearly down.
+    beside = ((11, 5), (11, 3))
+    for ref in ("m5846a2", "m1134a2", "m6034a2", "m850a1", "m5925a3", "m1503a2", "m5501a1",
+                "m115741a1", "m2779a2", "m5979a1", "m1930a1", "m6409a4", "m5529a4",
+                "m3242a1", "m3242a2", "m3243a1", "m3268a4", "m351a2", "m3934a2", "m4310a1",
+                "m4313a3", "m5003a2", "m5003a3", "m5649a2", "m5732a4", "m5916a3", "m6269a4",
+                "m6501a4", "m6603a3", "m821a3", "m997a4"):
+        got, (_, two) = swings(ref, *beside, weak=1)
+        out.that([t for t, _ in got[:1]] == [two],
+                 f"{ref}: the monster picks who to hit, and not the first in the list",
+                 str(got))
+    got, _ = swings("m4623a2", *beside)
+    out.that(len(got) == 1, "m4623a2 prints one melee basic attack and makes one", str(got))
+    got, pcs = swings("m5501a1", *beside)
+    out.that(len(got) == 1, "m5501a1 makes its one attack once", str(got))
+    got, pcs = swings("m1826a3", *beside)
+    out.that(sorted(t for t, _ in got) == sorted(pcs),
+             "\"each creature adjacent to it\" is each of them, once", str(got))
+    for ref in ("m4623a3", "m144a3", "m3325a3"):
+        got, _ = swings(ref, *beside, kill=True)
+        out.that(len(got) == 1, f"**{ref}: the swing it makes as it drops is made**", str(got))
 
 
 def the_hunters_shots(out: Result) -> None:
@@ -170021,7 +172982,7 @@ def a_shape_lands_on_its_target(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Position, Powers
     from combat_engine.engine.resolve import AttackResult
-    from combat_engine.engine.types import Size, Team
+    from combat_engine.engine.types import ActionType, Size, Team
 
     def hit(self: Any, **_kw: Any) -> AttackResult:
         self.result = AttackResult(hit=True, target=self.target)
@@ -170109,12 +173070,24 @@ def a_shape_lands_on_its_target(out: Result) -> None:
                  and saves == (1 if cls else 0),
                  f"**{ref} makes its target Tiny, on one hold and at most one save**",
                  f"{len(held)} shapes, {world.need(on, Position).size}, {saves} saves")
+        if cls:
+            # "The only actions it can take are to move its speed or shift". #2372.
+            while world.turn != on:
+                enc.end_turn()
+                enc.advance()
+            world.need(on, Budget).minor = 1
+            paid = {a.kind for a in legal(world, enc, on)
+                    if a.available and a.cost not in (ActionType.FREE, ActionType.NONE)}
+            out.that(paid == {"move", "shift"},
+                     f"**in the shape of {ref} it may move or shift, and nothing else**",
+                     str(sorted(paid)))
         barred = world.need(on, Powers).forbidden
         out.that(bool(cls) or "mba" in barred, f"and {ref} bars what it prints")
         Cast(world=world, me=me, ref=ref, target=on, targets=[on]).flat(1)
         out.that(not any(e.label == ref for e in world.effects.of(on))
                  and world.need(on, Position).size is not Size.TINY
-                 and not world.need(on, Powers).forbidden,
+                 and not world.need(on, Powers).forbidden
+                 and not world.need(on, Powers).only_actions,
                  f"**any damage ends {ref}, and its size and its bars with it**")
 
     for how in ("dropped", "lapsed", "sustained"):
@@ -170569,6 +173542,278 @@ def a_weapon_pays_for_its_own_hits_and_not_the_other_hands(out: Result) -> None:
         used = c._wielded()
         out.that(used is not None and used.ref == arms[0],
                  f"and a swing is {arms[0]}", f"{used and used.ref}")
+
+
+def a_variant_has_its_own_traits_in_place_of_its_parents(out: Result) -> None:
+    """Each trait a variant race prints ends *"This benefit replaces ..."*, naming one
+    of its parent's: so it has its own, has the parent's that are not named, and
+    not the ones that are. #1979.
+
+    It had none of the parent's traits and most of its own were not written; two
+    kept a power their page takes away, and one that gains two had to pick.
+    """
+    from combat_engine import chargen
+    from combat_engine.chargen import RACES, Character, meets, race_skill_pool
+    from combat_engine.content import loader  # noqa: F401
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Initiative
+    from combat_engine.engine.query import race_of
+    from combat_engine.engine.skills import modifier
+    from combat_engine.engine.turns import Encounter
+
+    # what is lost, one the parent keeps, one of its own
+    swaps = {
+        "r54": ("rt:r2-t0", "rt:r2-t4", "rt:r54-t0"),
+        "r55": ("rt:r2-t2", "rt:r2-t0", "rt:r55-t1"),
+        "r56": ("rt:r3-t0", "rt:r3-t2", "rt:r56-t1"),
+        "r57": ("rt:r3-t1", "rt:r3-t2", "rt:r57-t2"),
+        "r58": ("p1450", "rt:r4-t4", "rt:r58-t0"),
+        "r59": ("rt:r4-t3", "rt:r4-t1", "rt:r59-t0"),
+        "r64": ("rt:r3-t1", "p1449", "rt:r64-t1"),
+        "r67": ("rt:r1-t1", "p16654", "rt:r67-t0"),
+        "r68": ("rt:r1-t0", "p16655", "p16656"),
+    }
+    for ref, (lost, kept, own) in swaps.items():
+        has = RACES[ref].granted()
+        out.that(lost not in has and kept in has and own in has,
+                 f"{ref} has {own} and {kept}, and not {lost}", f"{has}")
+    out.that("rt:r2-t0" in RACES["r2"].granted() and "p1450" in RACES["r4"].granted(),
+             "the parents themselves lose nothing")
+
+    skills = {r: dict(RACES[r].skills) for r in ("r3", "r56", "r57", "r64")}
+    out.that(skills == {
+        "r3": {"arcana": 2, "history": 2}, "r56": {"insight": 2, "streetwise": 2},
+        "r57": {"bluff": 2, "insight": 2}, "r64": {"history": 2, "insight": 2}},
+        "the skill bonuses are swapped as printed", f"{skills}")
+    up = sorted(a.value for a in RACES["r68"].fixed)
+    out.that(up == ["cha", "dex"] and not RACES["r68"].choices,
+             "r68 raises its own two scores and offers no choice", f"{up}")
+    pools = {r: len(race_skill_pool("fighter", r)) for r in ("r3", "r56", "r57", "r64")}
+    out.that(pools["r3"] == pools["r64"] > 0 and pools["r56"] == pools["r57"] == 0,
+             "the free trained skill goes only where its trait is replaced", f"{pools}")
+    out.that(chargen.armour_opened(["rt:r55-t1"])[1] == 1,
+             "r55 may carry a light shield")
+
+    gold = Character(cls="fighter", level=1, race="r54")
+    out.that(meets({"race": "r2"}, gold, []) and meets({"race": "r54"}, gold, [])
+             and not meets({"race": "r3"}, gold, [])
+             and not meets({"race": "r54"}, Character(cls="fighter", level=1, race="r2"), []),
+             "a variant meets what asks for its parent, and not the other way round")
+
+    from combat_engine.engine.events import InitiativeChanged
+
+    def rolled(race: str) -> tuple[World, int, int]:
+        world = World(Grid(30, 12), Rng(3), Bus())
+        me = chargen.spawn(world, Character("ranger", 5, [], race=race), (5, 5))
+        near = chargen.spawn(world, Character("cleric", 5, [], race="r7"), (6, 5))
+        far = chargen.spawn(world, Character("cleric", 5, [], race="r7"), (28, 5))
+        for ally in (near, far):
+            world.need(ally, Initiative).bonus = -5
+        world.rng.loaded = 10
+        # So the check is the better of the two, whatever was dealt.
+        world.need(me, Initiative).bonus = -5
+        world.encounter = Encounter(world)
+        world.encounter.start()
+        return world, me, near
+
+    world, me, near = rolled("r59")
+    out.that(race_of(world, me) == "r4", "on the board it counts as its parent",
+             race_of(world, me))
+    # Before what an item or a feat then adds to it.
+    got = next((e.total for e in world.bus.log if isinstance(e, InitiativeChanged)
+                and e.who == me and e.by == "rt:r59-t0"), 0)
+    want = 10 + modifier(world, me, "perception")
+    out.that(got == want, "r59 acts on its Perception result", f"{got}, wanted {want}")
+    far = max(world.encounter.order)
+    lead = world.need(near, Initiative).rolled - world.need(far, Initiative).rolled
+    out.that(lead == 2 and world.need(far, Initiative).rolled < got,
+             "an ally within 10 squares and behind it gains 2, one farther off nothing",
+             f"{lead}")
+    plain, elf, _near = rolled("r4")
+    out.that(plain.need(elf, Initiative).rolled < 10 + modifier(plain, elf, "perception"),
+             "its parent acts on the roll")
+
+
+def a_magic_arm_goes_on_the_arm_its_page_names(out: Result) -> None:
+    """A magic orb is an orb, "any weapon" is a weapon, and an instrument is an
+    implement for the one class its page names. #2218.
+
+    An item whose base line is empty went on anything, so a rogue's dagger was a
+    magic `i2002`, and `"any"` weapon went on a holy symbol.
+    """
+    from combat_engine import chargen
+    from combat_engine.db import game
+    from combat_engine.story import Party
+
+    rows = {r["ref"]: r for r in game().execute(
+        "SELECT * FROM item WHERE enh_to = 'attack_damage'")}
+
+    def fits(ref: str, arm: Any, cls: str) -> bool:
+        return chargen.goes_on(rows[ref], arm, "", cls)
+
+    tools, dagger = chargen.IMPLEMENTS, chargen.DAGGER
+    took = {k for k, arm in tools.items() if fits("i2002", arm, "wizard")}
+    out.that({"w:orb", "w:rod", "w:staff", "w:wand"} <= took
+             and not took & {"w:holy-symbol", "w:totem", "w:tome", "w:ki-focus"}
+             and not fits("i2002", dagger, "rogue"),
+             "i2002 is an orb, a rod, a staff or a wand, and never a dagger", f"{sorted(took)}")
+    anything = [r for r, row in rows.items() if row["base"] == '["any"]']
+    out.that(len(anything) > 30 and all(fits(r, dagger, "rogue") for r in anything)
+             and not any(fits(r, arm, "cleric") for r in anything for arm in tools.values()),
+             f"each of {len(anything)} cards for any weapon goes on a dagger and on no implement")
+    horns = [r for r, row in rows.items() if row["slot"] == "wondrous"]
+    owner = {r: [c for c in ("bard", "wizard", "cleric", "fighter")
+                 if fits(r, tools["w:wand"], c)] for r in horns}
+    out.that(len(horns) == 7 and owner.pop("i2843") == ["wizard"]
+             and all(who == ["bard"] for who in owner.values()),
+             "an instrument is a bard's implement, and the one fan a wizard's", f"{owner}")
+    out.that(not any(fits(r, dagger, "bard") for r in horns),
+             "and none is the magic on a dagger")
+
+    odd, seen = [], 0
+    for seed in range(1, 7):
+        for sheet in Party.of(["rogue", "fighter", "cleric", "wizard", "bard"], 4,
+                              seed=seed).sheets:
+            for one in sheet.kit:
+                if one["slot"] not in ("weapon", "implement", "wondrous"):
+                    continue
+                seen += 1
+                row = rows[one["ref"]]
+                cast = one["slot"] == "implement"
+                if (row["slot"] == "implement" and not cast) or (
+                        cast and row["base"] == '["any"]'):
+                    odd.append((sheet.cls, seed, one["ref"]))
+    out.that(seen > 30 and not odd,
+             f"of {seen} magic arms dealt, none is on the wrong kind of arm", f"{odd[:5]}")
+
+
+def a_human_swaps_the_bonus_at_will(out: Result) -> None:
+    """*"You swap out your bonus at-will attack power for a skill power for which you
+    meet the prerequisites."* -- `f2580`, for a human with `rt:r7-t4`. #1614.
+
+    `f2618` buys a skill power too, and gave a party's hero none: their powers are
+    dealt before their feats.
+    """
+    from combat_engine import chargen
+    from combat_engine.chargen import Character, meets
+    from combat_engine.chargen.choices import feat_gates
+    from combat_engine.content import loader  # noqa: F401
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.skills import SKILLS
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.story import Party
+
+    build = chargen.BUILDS["rogue"][0]
+    for feat in ("f2580", "f2618"):
+        def buys(level: int, *skills: str, feat: str = feat) -> list[str]:
+            return chargen.power_buys([], [feat], level, build, "k", skills=skills,
+                                      cls="rogue", race="r7")
+
+        got = buys(4, "stealth")
+        out.that(len(got) == 1 and REGISTRY[got[0]].cls == "stealth"
+                 and REGISTRY[got[0]].level <= 4,
+                 f"{feat} teaches one power of a trained skill, of the hero's level or lower",
+                 f"{got}")
+        out.that(not buys(4), f"and none to somebody trained in nothing ({feat})")
+
+    gate = feat_gates()["f2580"]
+
+    def may(race: str, *said: str) -> bool:
+        return meets(gate, Character("rogue", 4, race=race, choices_pinned=said), [])
+
+    out.that(may("r7") and may("r7", "manifest:r7:rt:r7-t4")
+             and not may("r7", "manifest:r7:p13213") and not may("r1"),
+             "only a human with the bonus at-will may take it")
+
+    def lent(*feats: str) -> list[str]:
+        world = World(Grid(12, 12), Rng(3), Bus())
+        me = chargen.spawn(world, Character(
+            "rogue", 4, [], race="r7", feats=list(feats),
+            choices_pinned=("manifest:r7:rt:r7-t4",)), (5, 5))
+        world.encounter = Encounter(world)
+        world.encounter.start()
+        return [r for r, by in world.need(me, Powers).granted_by.items() if by == "rt:r7-t4"]
+
+    out.that(len(lent("f2618")) == 1 and not lent("f2580"),
+             "the trait hands over an at-will, and none to somebody who swapped it",
+             f"{lent('f2618')} {lent('f2580')}")
+
+    def skilled(*feats: str) -> int:
+        hero = Party.of(["rogue"], 4, seed=5, feats={"rogue": list(feats)}).sheets[0]
+        return sum(REGISTRY[p].cls in SKILLS for p in hero.powers if p in REGISTRY)
+
+    base = skilled("f162")
+    out.that(skilled("f2580") == skilled("f2618") == base + 1,
+             "a party's hero has it in the hand", f"{base} without")
+
+
+def a_feat_asks_which_weapon_made_the_attack(out: Result) -> None:
+    """"When you attack with a light blade", "attack rolls using axes and hammers",
+    "weapon attacks that you make with a weapon from that group": the weapon that
+    struck, in either hand, and not one that is only held. #1986.
+
+    One hero with a different weapon in each hand swings each in turn, with the
+    feat and without it, on the same die. Only the named one may roll higher.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, When, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.query import struck_with
+    from combat_engine.engine.types import Condition, Team
+
+    SWORD, DAGGER = "w3610", "w3594"
+    hammer = next(ref for ref, w in sorted(chargen.PRINTED.items())
+                  if w.group == "hammer" and not w.two_handed)
+
+    def rolled(feat: str, main: str, off: str, hand: str) -> int:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character(
+            "fighter", 1, ["mba", *([feat] if feat else [])], build="great-weapon", race="r5"),
+            (4, 6))
+        foe = dummy.spawn(w, 1, (5, 6), team=Team.ENEMY)
+        gear = w.need(me, Gear)
+        gear.weapons[:] = [replace(chargen.PRINTED[ref]) for ref in (main, off)]
+        gear.stowed.clear()
+        gear.shield = 0
+        Encounter(w).start()
+        w.turn = me
+        Cast(world=w, me=me, ref="drv").condition(
+            Condition.DAZED, on=foe, until=When.ENCOUNTER)
+        w.rng.loaded = 10
+        mark = len(w.bus.log)
+        Cast(world=w, me=me, ref="mba", target=foe).strike(on=foe, hand=hand)
+        return next(e.total for e in w.bus.log[mark:]
+                    if isinstance(e, AttackRolled) and e.attacker == me)
+
+    for feat, main, off, pays in (
+        ("f1032", SWORD, DAGGER, "main"),
+        ("f238", SWORD, DAGGER, "off"),
+        ("f238", DAGGER, SWORD, "main"),
+        ("f1402", SWORD, hammer, "off"),
+    ):
+        for hand in ("main", "off"):
+            more = rolled(feat, main, off, hand) - rolled("", main, off, hand)
+            out.that(more == (hand == pays),
+                     f"{feat}, {main} and {off}: the {hand} hand's attack is"
+                     f" {'paid' if hand == pays else 'not paid'}", f"+{more}")
+
+    # -- a spell is not made with the sword in the hand -------------------
+    w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+    me = chargen.spawn(w, chargen.Character(
+        "fighter", 1, [], build="great-weapon", race="r5"), (4, 6))
+    w.need(me, Gear).weapons[:] = [replace(chargen.PRINTED[SWORD])]
+    spell = {"power": "p1166", "weapon": "", "implement": SWORD}
+    out.that(not struck_with(w, me, spell, "heavy blade"),
+             "a spell does not count as an attack with the sword")
+    out.that(struck_with(w, me, spell, "heavy blade", implement=True),
+             "unless the card counts one cast through it")
 
 
 def a_hero_is_the_same_whoever_was_dealt_first(out: Result) -> None:
@@ -176422,7 +179667,7 @@ def a_power_asks_when_the_player_wants_it_to(out: Result) -> None:
 
     def struck(said: str = "", where: str = line) -> tuple[Any, bool, int, Any]:
         fight = Session.create(seed=4, level=3, pcs=pcs)
-        hero = fight.current
+        hero = must(fight.current, "whose turn")
         if said:
             asks.choose(fight, hero, ref, where, said)
         policy = fight.policy
@@ -176483,9 +179728,9 @@ def a_power_asks_when_the_player_wants_it_to(out: Result) -> None:
         wire.advance(story)
         file = wire.KEPT / f"{story.id}.json"
         before = json.loads(file.read_text())
-        fight = SESSIONS[story.gate.question.options[0]["id"]]
+        fight: Any = SESSIONS[must(story.gate.question, "the fight").options[0]["id"]]
         hero = next(iter(fight.mine))
-        slot, name = fight.seat.party.index(hero), fight.wire.id(hero)
+        slot, name = fight.seat.party.index(hero), str(fight.wire.id(hero))
         # In the middle of a fight the sheet is ahead of the file.
         story.campaign.party.sheets[slot].coins += 7
 
@@ -176650,8 +179895,7 @@ def the_page_shows_the_powers_that_come_along(out: Result) -> None:
             p.ref: p.by for p in step.given}
 
     def fights(answers: dict[str, str]) -> set[str]:
-        """What they have in each of two fights. A bladesinger's book is dealt anew
-        in every one, so what is only in one of them can't be promised. #2466."""
+        """What they have in either of two fights."""
         sheet = hero.made(1, 3, Party(), answers, "A")[0]
         seen: list[set[str]] = []
         for seed in (4, 5):
@@ -176660,7 +179904,7 @@ def the_page_shows_the_powers_that_come_along(out: Result) -> None:
             world = Session.create(party=party, seed=seed).world
             [me] = [e for e, i in world.each(Ident) if i.ref.startswith("c:")]
             seen.append({r for r in world.need(me, Powers).all if used(r)})
-        return seen[0] & seen[1]
+        return seen[0] | seen[1]
 
     kinds: list[dict[str, str]] = []
     for cls in sorted(chargen.CLASSES):
@@ -182197,7 +185441,7 @@ def a_foe_is_as_big_as_its_page_and_an_ally_has_a_letter(out: Result) -> None:
                             if not w.grid.passable((x, y)))
             return was(self, *a, **k)
         book = mod.parse(copy.deepcopy(said), Path("<driver>"))
-        Encounter.start = begun  # ty: ignore[invalid-assignment]
+        Encounter.start = begun
         try:
             run.step(run.begin(book, seed=seed), book, record=False)
         finally:
@@ -198353,7 +201597,7 @@ def a_destruction_nothing_answers(out: Result) -> None:
     rather than visibly unfinished. One guard at the door means no row
     needs to know.
 
-    So the measurement is taken at `Triggers._answers`, the function that
+    So the measurement is taken at `Triggers._triggered`, the function that
     decides whether a creature may answer an event, rather than by
     reading the flag back off the event it was written on:
 
@@ -198380,7 +201624,7 @@ def a_destruction_nothing_answers(out: Result) -> None:
     world.bus.on(Dropped, lambda ev: heard.append(getattr(ev, "silent", False)))
 
     asked: list[bool] = []
-    original = Triggers._answers
+    original = Triggers._triggered
 
     def spy(self, eid, ev, window):  # noqa: ANN001, ANN202
         got = list(original(self, eid, ev, window))
@@ -198388,7 +201632,7 @@ def a_destruction_nothing_answers(out: Result) -> None:
             asked.append(getattr(ev, "silent", False))
         return got
 
-    Triggers._answers = spy
+    Triggers._triggered = spy
     try:
         world.bus.emit(Dropped(actor=foe, dead=True, source=me, power="d"))
         loud = len(asked)
@@ -198396,7 +201640,7 @@ def a_destruction_nothing_answers(out: Result) -> None:
                                silent=True))
         quiet = len(asked) - loud
     finally:
-        Triggers._answers = original
+        Triggers._triggered = original
 
     out.that(
         heard == [False, True],
@@ -205897,35 +209141,90 @@ def a_summoned_body_fits_the_square_it_is_given(out: Result) -> None:
              f"fired {ran.fired}, silent {ran.silent}")
 
 
+def only_the_highest_resistance_counts(out: Result) -> None:
+    """"If you have resist 5 cold and then gain resist 2 to all damage, you still have
+    resist 5 cold, not resist 7 cold." With a condition on it or without. #2455."""
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Cast, Grid, Rng, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.types import DamageType, Team
+
+    cold, fire = DamageType.COLD, DamageType.FIRE
+
+    def yes(ctx: dict[str, Any]) -> bool:
+        return True
+
+    def takes(*held: tuple[int, dict[str, Any]], dtype: Any = cold, blow: int = 30,
+              **how: Any) -> int:
+        """How much of a blow is shrugged off. Each resistance is from another row."""
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = dummy.spawn(world, 10, (4, 6), team=Team.PC)
+        foe = dummy.spawn(world, 10, (5, 6))
+        for n, (much, more) in enumerate(held):
+            Cast(world=world, me=me, ref=f"drivers:r{n}").resist(much, on=me, **more)
+        body = world.need(me, Health)
+        body.hp = body.max_hp = 200
+        deal_damage(world, foe, me, blow, dtype, **how)
+        return blow - (200 - body.hp)
+
+    if_so = {"when": yes}
+    for held, want, why in (
+            ([(5, {"dtype": cold}), (2, {})], 5, "the page's own example"),
+            ([(3, if_so), (3, if_so)], 3, "two with a condition, from two rows"),
+            ([(5, if_so), (2, if_so)], 5, "a higher and a lower with a condition"),
+            ([(5, {"dtype": cold}), (8, if_so)], 8, "a plain one and a higher conditional one"),
+            ([(8, {"dtype": cold}), (5, if_so)], 8, "a higher plain one and a conditional one"),
+            ([(5, if_so), (7, {"dtype": cold, **if_so})], 7, "to all and to cold"),
+            ([(5, {"dtype": cold}), (4, {"more": True, **if_so})], 9, "one that adds"),
+            ([(4, {"more": True})], 4, "one that adds, with nothing to add to"),
+            ([(5, {"dtype": fire, **if_so})], 0, "the wrong type"),
+            ([(5, {"when": lambda ctx: False})], 0, "a condition that is not met")):
+        got = takes(*held)
+        out.that(got == want, f"{why}: {want} off", f"{got}")
+    both = (cold, fire)
+    out.that(takes((9, {"dtype": cold}), (4, {"dtype": fire, **if_so}), dtypes=both) == 4,
+             "a blow of two types: the weaker of the two")
+    out.that(takes((9, {"dtype": cold}), (4, if_so), unpreventable=True) == 0,
+             "damage that cannot be reduced is not, by either kind")
+
+    def row(ref: str, start: dict[Any, int]) -> int:
+        """What this row takes off 30 fire damage on top of what is there."""
+        from combat_engine.engine.components import Defences
+
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = dummy.spawn(world, 10, (4, 6), team=Team.PC)
+        foe = dummy.spawn(world, 10, (5, 6))
+        shield = world.get(me, Defences) or world.add(me, Defences())
+        shield.resist.update(start)
+        body = world.need(me, Health)
+        body.hp, body.max_hp, body.temp = 200, 200, 0
+        c = Cast(world=world, me=me, ref=ref, target=me, targets=[me])
+        must(REGISTRY[ref], ref).body(c)
+        c.temp_hp(1, on=me)
+        c.conceal(until=When.ENCOUNTER, on=me)
+        world.damage(foe, me, 30, fire)
+        return 30 - 1 - (200 - body.hp)
+
+    for ref in ("f2197", "p14219"):
+        got = row(ref, {}), row(ref, {fire: 10})
+        out.that(got == (5, 15), f"{ref}: resist 5 fire, or 5 more than there was", f"{got}")
+
+
 def ignoring_resistance_is_spent_once(out: Result) -> None:
-    """An ignore-resistance modifier is spent once across both resistance
-    arms. `#1237`.
+    """What an attacker ignores comes off the target's resistance once. `#1237`.
 
-    `resolve.deal_damage` read `_ignored_resist` in **both** of its
-    resistance arms -- the flat one reducing `resist`, the gated one
-    reducing `amount` -- so a creature holding a flat and a gated
-    resistance of one type lost it twice.
+    30 cold damage. Of the two resistances only the higher counts (#2455), so an
+    ignore of 5 against 5 and 15 leaves 10:
 
-    The table, measured on a live board with 30 cold damage. Only the
-    split case was ever wrong, which is why it stayed hidden:
-
-        flat gated ignore   before   right
-          5    15     0       10      10    control
-          5    15     5     * 20 *    15    the bug
-          0    20     5       15      15    control, all gated
-         20     0     5       15      15    control, all flat
-          5    15    20       30      30    control, fully ignored
-
-    **Carried, not precomputed.** The two arms are structurally different
-    -- the second has its own per-type `min` -- so subtracting one smaller
-    number in both places is the same bug with different numbers. The flat
-    arm spends what it can and hands the remainder on.
-
-    And the remainder is `None` rather than `0` when the flat arm never
-    looked: that block is conditional on the target having `Defences` and
-    the blow being preventable, and `0` would silently read as *"all of it
-    was spent"* and take the ignore away from every target with no flat
-    resistance of the type.
+        flat gated ignore   taken
+          5    15     0      15
+          5    15     5      20
+          0    20     5      15
+         20     0     5      15
+          5    15    20      30
     """
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
@@ -205951,17 +209250,15 @@ def ignoring_resistance_is_spent_once(out: Result) -> None:
         return before - hp.hp
 
     # The case the issue is about.
-    out.that(took(5, 15, 5) == 15,
-             "a split resistance spends the ignore ONCE -- flat 5 + gated"
-             " 15 against an ignore of 5 leaves 15 standing, where it used"
-             " to take 20",
+    out.that(took(5, 15, 5) == 20,
+             "resist 5 and resist 15 against an ignore of 5 leaves 10",
              f"{took(5, 15, 5)}")
 
     # The three controls from the issue, each of which was already right
     # and so each of which catches a fix that moved the ignore to the
     # wrong arm.
     for flat, gated, ignore, want, why in (
-        (5, 15, 0, 10, "no ignore at all"),
+        (5, 15, 0, 15, "no ignore at all"),
         (0, 20, 5, 15, "all gated"),
         (20, 0, 5, 15, "all flat"),
         (5, 15, 20, 30, "fully ignored"),
@@ -205973,19 +209270,14 @@ def ignoring_resistance_is_spent_once(out: Result) -> None:
 
     # Two the issue does not name, and both are about the carry itself.
     out.that(took(0, 0, 5) == 30,
-             "a target with NO resistance of the type takes everything --"
-             " the flat arm never spends, so the remainder must not read"
-             " as zero",
+             "a target with NO resistance of the type takes everything",
              f"{took(0, 0, 5)}")
     out.that(took(10, 10, 25) == 30,
              "and an ignore larger than the whole resistance does not go"
              " negative and start adding damage",
              f"{took(10, 10, 25)}")
 
-    # **A target with NO `Defences` component at all**, which is the case
-    # the `None` remainder exists for and the one a plain `0` default
-    # breaks. The flat block is conditional on that component, so it never
-    # runs here and the gated arm has to read the modifier itself.
+    # **A target with NO `Defences` component at all.**
     #
     # Reachable rather than theoretical: three creatures on this board
     # carry `Health` and no `Defences`.
@@ -206008,8 +209300,7 @@ def ignoring_resistance_is_spent_once(out: Result) -> None:
     world.damage(me, foe, 30, DamageType.COLD)
     out.that(before - hp.hp == 15,
              "gated 20 against an ignore of 5 on a target with no"
-             " `Defences` takes 15 -- the flat arm never ran, so a"
-             " remainder defaulting to 0 would hand it the full 20",
+             " `Defences` takes 15",
              f"{before - hp.hp}")
 
 
@@ -211257,6 +214548,893 @@ def everybody_starts_somewhere_they_fit(out: Result) -> None:
              f"{len(now)} new, {len(came)} came")
 
 
+def a_step_goes_before_or_after_the_attack(out: Result) -> None:
+    """*"Before or after the attack, you shift 1 square."* One side was built in. #2281."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import AttackRolled, MoveStart
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Team
+
+    early = {"p10732": True, "p6834": True, "p5555": True, "p12340": True, "p12343": True,
+             "p12360": True, "p1386": False, "p4410": False, "p5261": False}
+    for ref, usual in early.items():
+        for want in (None, True, False):
+            if ref in ("p12360", "p5261"):
+                # One steps only when alone, and the shared board is rough underfoot.
+                world = World(Grid(16, 12), Rng(3), Bus())
+                me = chargen.spawn(world, chargen.Character("sorcerer", 9, [ref]), (4, 6))
+                foes = [dummy.spawn(world, 5, (5, 6), team=Team.ENEMY)]
+            else:
+                world, me, _ = _board(ref, 9, pose=True)
+                foes = sorted(enemies(world, me))
+            world.need(me, Powers).known = [ref]  # nothing else of its own that moves it
+            order: list[str] = []
+            asked: list[str] = []
+            world.bus.on(AttackRolled, lambda ev, me=me, order=order: order.append("roll")
+                         if ev.attacker == me else None)
+            world.bus.on(MoveStart, lambda ev, me=me, order=order: order.append("step")
+                         if ev.actor == me else None)
+
+            def decide(actor: int, kind: str, options: list, prompt: str,
+                       want: bool | None = want, asked: list[str] = asked) -> object:
+                if kind == "may" and "before the attack, not after it" in prompt:
+                    asked.append(prompt)
+                    if want is not None:
+                        return next(o for o in options if o.startswith("yes") == want)
+                return options[0]
+
+            world.decider = decide
+            world.rng.loaded = 2  # a miss, so that the step on a hit stays out of it
+            use(world, me, ref, targets=foes[:1], spend=False)
+            world.rng.loaded = None
+            first = usual if want is None else want
+            if ref == "p5555":  # moves a spirit, or is a slide of its own
+                out.that(len(asked) == 1, f"{ref}: asked once", str(asked))
+                continue
+            out.that(len(asked) == 1 and order.count("step") == 1 and "roll" in order
+                     and (order[0] == "step") == first,
+                     f"{ref}: told {want}, it steps {'before' if first else 'after'}",
+                     f"{asked} {order}")
+
+
+def one_blow_pays_it_back(out: Result) -> None:
+    """*"+1 to its next attack roll against an enemy that hit it since its last turn. If
+    the attack hits and deals damage, it deals 5 extra damage."* A miss kept the 5 for
+    the attack after. #2081, #2082."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import AttackRolled, Bus, Hit, TurnEnd
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Team
+
+    paying = {"m451a2": 3, "m452a3": 5, "m840a3": 5, "m915a4": 3, "m970a3": 2,
+              "m1030a3": 2, "m2079a5": 7, "m2354a4": 5, "m3262a5": 3, "m3642a3": 3,
+              "m3815a3": 5, "m4120a4": 5, "m4309a4": 5, "m958a5": 0, "m964a5": 0}
+
+    def fight(ref: str, dice: list[int], *, hit_it: bool = True, late: bool = False,
+              armed: bool = True) -> list[tuple[int, int, int]]:
+        """(roll's total, damage, squares pushed) of each blow in turn."""
+        w = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(1))
+        me = loader.spawn(w, ref.split("a")[0], (8, 8), team=Team.ENEMY)
+        foe = dummy.spawn(w, 1, (9, 8), team=Team.PC)
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp = 900
+        if late:
+            w.bus.emit(Hit(attacker=foe, target=me, power="p1", critical=False))
+        w.bus.emit(TurnEnd(actor=me, round=1))
+        if hit_it and not late:
+            w.bus.emit(Hit(attacker=foe, target=me, power="p1", critical=False))
+        if armed:
+            use(w, me, ref, spend=False)
+        swing = next(r for r in w.need(me, Powers).known
+                     if (row := get(r)) is not None and row.attack and row.damage
+                     and row.usage.name == "AT_WILL" and row.target.count == 1)
+        got = []
+        for n in dice:
+            totals: list[int] = []
+            at = w.bus.on(AttackRolled, lambda ev, t=totals: t.append(ev.total))
+            hp, was = w.need(foe, Health).hp, w.need(foe, Position).square
+            w.rng.loaded = n
+            use(w, me, swing, targets=[foe], spend=False)
+            w.rng.loaded = None
+            w.bus.off(at)
+            now = w.need(foe, Position).square
+            got.append((totals[0] if totals else 0, hp - w.need(foe, Health).hp,
+                        max(abs(now[0] - was[0]), abs(now[1] - was[1]))))
+        return got
+
+    for ref, more in paying.items():
+        plain = fight(ref, [19, 19], armed=False)
+        hits = fight(ref, [19, 19])
+        gain = [(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+                for a, b in zip(hits, plain, strict=True)]
+        shove = 0 if more else 1
+        out.that(gain[0] == (1, more, shove) and gain[1][:2] == (0, 0),
+                 f"{ref}: the next blow is better, and only that one", str(gain))
+        base, missed = fight(ref, [1, 19], armed=False), fight(ref, [1, 19])
+        out.that(missed[0][0] == base[0][0] + 1 and missed[1] == base[1],
+                 f"{ref}: a miss uses it up", f"{missed} {base}")
+    out.that(fight("m2354a4", [19], hit_it=False) == fight("m2354a4", [19], armed=False),
+             "nobody hit it, so nobody is paid back")
+    out.that(fight("m2354a4", [19], late=True) == fight("m2354a4", [19], armed=False),
+             "a hit from before its last turn ended doesn't count")
+
+
+def aimed_only_where_printed(out: Result) -> None:
+    """A row is offered the creatures its target line prints and nobody else.
+
+    "One dazed creature", "one creature grabbed by it", "one creature grabbing
+    it". These rows were offered against anybody in reach and then hit somebody
+    else who did fit, so the player and the AI chose a target they did not get.
+    #2225.
+
+    For each row two like creatures stand beside it. Neither fits, so neither is
+    offered; then one is made to fit, and that one alone is. A row that prints
+    "while it has a creature grabbed, only that one" offers both until it does.
+    """
+    from combat_engine.content import dummy
+    from combat_engine.engine import Condition, Relation, When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY, candidates
+    from combat_engine.engine.events import Hit
+    from combat_engine.engine.grid import spread
+    from combat_engine.engine.query import squares as squares_of
+    from combat_engine.engine.query import team
+    from combat_engine.engine.types import Team
+
+    def suffers(*what: Condition):  # noqa: ANN202
+        return lambda w, me, a, _b: Cast(world=w, me=me, ref="x").condition(
+            *what, on=a, until=When.ENCOUNTER)
+
+    def held(w, me, a, _b):  # noqa: ANN001, ANN202
+        w.relations.set(Relation.GRABBED_BY, me, a)
+
+    def marked(w, me, a, _b):  # noqa: ANN001, ANN202
+        w.relations.set(Relation.MARKED_BY, me, a)
+
+    def holds_it(w, me, a, _b):  # noqa: ANN001, ANN202
+        w.relations.set(Relation.GRABBED_BY, a, me)
+
+    def held_by_a_friend(w, _me, a, b):  # noqa: ANN001, ANN202
+        w.relations.set(Relation.GRABBED_BY, b, a)
+
+    def hurt(w, _me, a, _b):  # noqa: ANN001, ANN202
+        hp = w.need(a, Health)
+        hp.hp = max(1, hp.max_hp // 2 - 1)
+
+    def clawed(w, me, a, b):  # noqa: ANN001, ANN202
+        hurt(w, me, a, b)
+        hurt(w, me, b, a)
+        w.bus.log.append(Hit(attacker=me, target=a, power="m5494a0", critical=False))
+        w.bus.log.append(Hit(attacker=me, target=b, power="m5494a1", critical=False))
+
+    def labelled(what: str):  # noqa: ANN202
+        return lambda w, me, a, _b: w.effects.apply(
+            a, me, When.ENCOUNTER, label=what)
+
+    asked = (
+        ("m5049a1", suffers(Condition.DAZED), False),
+        ("m3083a5", suffers(Condition.PRONE), False),
+        ("m1879a1", suffers(Condition.IMMOBILIZED), False),
+        ("m2347a1", suffers(Condition.RESTRAINED), False),
+        ("m2603a1", suffers(Condition.SLOWED), False),
+        ("m102a1", suffers(Condition.DAZED), False),
+        ("m153a1", hurt, False),
+        ("m249a4", held, False),
+        ("m251a1", held, False),
+        ("m115876a4", held, False),
+        ("m1154a1", marked, False),
+        ("m5522a2", marked, False),
+        ("m6210a0", holds_it, False),
+        ("m6018a3", held_by_a_friend, False),
+        ("m1831a4", labelled("m1831a2 struck"), False),
+        ("m4940a1", labelled("m4940a4 link"), False),
+        ("m5494a5", clawed, False),
+        ("m4205a1", held, True),
+        ("m2530a0", held, True),
+    )
+    for ref, fit, before in asked:
+        world, me, _ = _board(ref, 1)
+        side = Team.PC if team(world, me) is Team.ENEMY else Team.ENEMY
+        mine = squares_of(world, me)
+        free = [sq for sq in sorted(spread(mine, 1) - mine)
+                if world.grid.passable(sq) and world.grid.occupant(sq) is None]
+        if len(free) < 2:
+            out.skip(f"{ref}: no room for two beside it")
+            continue
+        pair = [dummy.spawn(world, 5, sq, team=side) for sq in (free[0], free[-1])]
+        row = REGISTRY[ref]
+        a, b = pair
+
+        def offered(w=world, who=me, row=row, pair=tuple(pair)):  # noqa: ANN001, ANN202
+            return [x for x in pair if x in candidates(w, who, row)]
+
+        first = offered()
+        out.that(first == (pair if before else []),
+                 f"{ref}: {'anybody' if before else 'nobody'} is offered while"
+                 " nobody fits", f"offered {first} of {pair}")
+        fit(world, me, a, b)
+        out.that(offered() == [a], f"{ref}: only the one that fits is offered",
+                 f"offered {offered()}, wanted [{a}]")
+
+
+def a_grab_needs_a_free_hand(out: Result) -> None:
+    """*"You must have at least one hand free to make a grab attempt."* What was held was
+    counted, not the hands, so a sword and shield could grab. #1969."""
+    from combat_engine import chargen
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.query import adjacent, enemies
+
+    def offers(cls: str, *, bare: bool = False) -> tuple[int, bool, bool]:
+        world, me, _ = _board("m145a0", 1)
+        foe = next(e for e in sorted(enemies(world, me)) if adjacent(world, me, e))
+        gear = world.need(chargen.spawn(
+            world, chargen.Character(cls, 1, [], race="r7"), (1, 1)), Gear)
+        if bare:
+            gear.weapons = []
+        world.add(me, gear)
+        menu = any(a.kind == "grab" for a in legal(world, world.encounter, me))
+        before = len(world.rng.rolls)
+        Cast(world=world, me=me, ref="drivers").grab_attempt(on=foe)
+        return gear.hands_free, menu, len(world.rng.rolls) > before
+
+    got = {cls: offers(cls) for cls in ("fighter", "barbarian", "paladin")}
+    for cls, (free, menu, rolled) in got.items():
+        out.that((menu, rolled) == (free > 0, free > 0),
+                 f"a {cls} with {free} hands free is {'' if free else 'not '}offered a grab",
+                 f"offered {menu}, rolled {rolled}")
+    out.that(any(free == 0 for free, _, _ in got.values()), "one of them has both hands full",
+             str(got))
+    out.that(offers("fighter", bare=True) == (2, True, True), "bare hands can grab")
+
+
+def two_of_a_kind_do_not_add(out: Result) -> None:
+    """*"You gain a +2 power bonus to initiative."* Twice is still 2. #2120."""
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Initiative
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.turns import Encounter
+
+    def after(*rows: str) -> int:
+        world, me, _ = _board("p4834", 1)
+        world.encounter = Encounter(world)
+        world.need(me, Initiative).rolled = 10
+        world.need(me, Initiative).kinds.clear()  # the board's own opening roll
+        for ref in rows:
+            REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
+        return world.need(me, Initiative).rolled - 10
+
+    out.that(after("p4834") == 5 and after("x7_982f10") == 4, "each alone pays what it prints")
+    out.that(after("p4834", "x7_982f10") == 5 and after("x7_982f10", "p4834") == 5,
+             "of two power bonuses the larger counts, whichever comes first",
+             f"{after('p4834', 'x7_982f10')} {after('x7_982f10', 'p4834')}")
+    out.that(after("p4834", "f1074") == 7, "a feat bonus adds to a power bonus",
+             str(after("p4834", "f1074")))
+    out.that(after("p1440", "p4834") == 15, "one with no word adds to all",
+             str(after("p1440", "p4834")))
+    world, me, _ = _board("p4834", 1)
+    world.need(me, Initiative).kinds["power"] = 9
+    world.encounter = Encounter(world)
+    world.encounter.start()
+    out.that(world.need(me, Initiative).kinds.get("power", 0) == 5,
+             "the next fight's check starts with none")
+
+
+def a_race_sees_as_its_page_says(out: Result) -> None:
+    """*"Vision: Low-light."* It was read off the page and used nowhere. #2144."""
+    from combat_engine import chargen
+    from combat_engine.engine.query import sees_in
+    from combat_engine.engine.types import Light
+
+    for race, want in {"r7": (False, False), "r2": (True, False), "r16": (True, True)}.items():
+        world, _, _ = _board("m145a0", 1)
+        who = chargen.spawn(world, chargen.Character("fighter", 1, [], race=race), (1, 1))
+        got = tuple(sees_in(world, who, level, 3) for level in (Light.DIM, Light.DARK))
+        out.that(got == want, f"{race} sees in dim light and in the dark: {want}", str(got))
+
+
+def each_domain_has_its_own_power(out: Result) -> None:
+    """Eight powers are listed for nine domains, and the one left out is the fourth. #2107."""
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Build, Powers
+    from combat_engine.engine.dsl import REGISTRY, get
+
+    owns = ("p14237", "p13944", "p16422", "p13711", "p14250", "p14263", "p12639", "p12652",
+            "p14276")
+    for n, own in enumerate(owns):
+        world, me, _ = _board("p4834", 1)
+        known = world.need(me, Powers).known
+        known.clear()
+        world.add(me, Build(choices={
+            f"option:cf:cleric-warpriest-f1:cf:cleric-warpriest-f1s{n}"}))
+        REGISTRY["cf:cleric-warpriest-f3"].body(
+            Cast(world=world, me=me, ref="cf:cleric-warpriest-f3"))
+        for ref in [r for r in known if r.startswith("cf:")]:
+            REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
+        got = [r for r in known if (row := get(r)) is not None and row.level == 3]
+        out.that(got == [own], f"the domain at {n} holds its own level 3 power", str(got))
+        # The list for a level we don't play is one short, and raised for the last domain.
+        for fork in (0, 1, 3, 5, 6, 8, 9, 10, 11, 12):
+            ref = f"cf:cleric-warpriest-f{fork}"
+            REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
+        out.that(True, f"and every one of its features can be dealt, at {n}")
+
+
+def a_card_says_who_is_in_the_area(out: Result) -> None:
+    """*"Each enemy in the burst"* read as "each creature". #2410."""
+    from combat_engine.engine import EACH_CREATURE, EACH_ENEMY, ONE_CREATURE
+    from combat_engine.engine.dsl import Target, get, use
+    from combat_engine.engine.events import AttackDeclared
+    from combat_engine.engine.query import allies
+
+    out.that(str(EACH_ENEMY) == "Each enemy in the area", "only foes", str(EACH_ENEMY))
+    out.that(str(EACH_CREATURE) == "Each creature in the area", "everybody", str(EACH_CREATURE))
+    out.that(str(ONE_CREATURE) == "One creature", "one of them", str(ONE_CREATURE))
+    out.that(str(Target("enemy", 99, everyone=True, objects=True))
+             == "Each enemy or object in the area", "and things")
+    for ref in ("p1166", "p9420", "p9425", "p10704"):
+        row = get(ref)
+        out.that(row is not None and str(row.target) == "Each creature in the area",
+                 f"{ref}: friends in the area are hit too")
+    world, me, _ = _board("p1166", 1, pose=True)
+    friend = next(a for a in sorted(allies(world, me)) if a != me)
+    struck: list[int] = []
+    world.bus.on(AttackDeclared, lambda ev: struck.append(ev.target))
+    use(world, me, "p1166", targets=[friend], spend=False)
+    out.that(friend in struck, "and one caught in it is rolled against", str(struck))
+
+
+def a_cloud_can_be_treated(out: Result) -> None:
+    """*"A standard action to attempt a DC 10 Heal check to end this effect on himself or
+    herself or an adjacent ally."* It ran the whole fight. #2236."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import get, usable, use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Team
+
+    w = World(bus=Bus(), grid=Grid(24, 24), rng=Rng(1))
+    foe = loader.spawn(w, "m491", (10, 10), team=Team.ENEMY)
+    one, two, far = (dummy.spawn(w, 1, sq, team=Team.PC) for sq in ((6, 10), (6, 11), (20, 20)))
+
+    def held(who: int) -> int:
+        return sum(e.label.startswith("m491a7") and "grants" not in e.label
+                   for e in w.effects.of(who))
+
+    cure = must(get("m491a7b"), "m491a7b")
+    use(w, foe, "m491a7", spend=False)
+    out.that((held(one), held(two), held(far)) == (2, 2, 0), "it lands on those in the burst",
+             f"{held(one)} {held(two)} {held(far)}")
+    out.that(usable(w, one, cure)[0] and not usable(w, far, cure)[0],
+             "one beside the sick can treat them, one far off cannot")
+    w.rng.loaded = 1
+    use(w, one, "m491a7b", spend=False)
+    out.that(held(one) == 2, "a failed check ends nothing")
+    w.rng.loaded = 20
+    use(w, one, "m491a7b", spend=False)
+    out.that((held(one), held(two)) == (0, 2), "a good one ends it, on one person",
+             f"{held(one)} {held(two)}")
+    use(w, one, "m491a7b", spend=False)
+    out.that(held(two) == 0 and not usable(w, one, cure)[0], "then on the friend beside")
+    w.rng.loaded = None
+    use(w, foe, "m491a7", spend=False)
+    w.grid.lift(far)
+    w.need(far, Position).square = (6, 9)
+    w.grid.place(far, frozenset({(6, 9)}))
+    out.that(usable(w, far, cure)[0], "a friend it never touched can treat them too")
+
+
+def extra_dice_are_on_the_blow(out: Result) -> None:
+    """*"The target takes 1[W] extra damage from the triggering attack."* It was a blow of
+    its own: the weapon's bonus twice, resistance twice, not maxed on a critical. #2040."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+
+    def swing(ref: str, plus: int, resist: int = 0, die: int = 15) -> int:
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("fighter", 1, [], race="r7"), (5, 5))
+        foe = dummy.spawn(w, 1, (6, 5), team=Team.ENEMY)
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
+        known = w.need(me, Powers).known
+        known[:] = [ref] if ref else []
+        turns.arm_traits(w, me)
+        for arm in w.need(me, Gear).weapons:
+            arm.enhancement = plus
+        if resist:
+            Cast(world=w, me=foe, ref="drivers").resist(resist, on=foe)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = me
+        w.rng.loaded = die
+        use(w, me, "mba", targets=[foe], spend=False)
+        w.rng.loaded = None
+        return 500 - w.need(foe, Health).hp
+
+    for ref in ("p12668", "p14451"):
+        out.that(swing(ref, 0) > swing("", 0), f"{ref}: it adds to the hit",
+                 f"{swing(ref, 0)} {swing('', 0)}")
+        out.that(swing(ref, 2) - swing(ref, 0) == 2, f"{ref}: a +2 weapon adds 2, once",
+                 f"{swing(ref, 2)} {swing(ref, 0)}")
+        out.that(swing(ref, 0) - swing(ref, 0, 5) == 5, f"{ref}: resist 5 takes off 5, once",
+                 f"{swing(ref, 0)} {swing(ref, 0, 5)}")
+        big, plain = swing(ref, 0, die=20), swing("", 0, die=20)
+        out.that(big - plain >= 6, f"{ref}: a critical hit maxes the extra die", f"{big} {plain}")
+
+
+def a_strikers_extra_is_on_the_blow(out: Result) -> None:
+    """A striker's extra damage is part of the hit it is added to. It was a blow of its
+    own: a damage bonus twice, resistance twice, its dice not maxed on a critical. #2515."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences, Health, Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, DamageApplied
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType, Team
+
+    def swing(cls: str, *, plus: int = 0, once: bool = False, resist: int = 0,
+              weak: int = 0, die: int = 15) -> dict[str, int]:
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character(cls, 1, [], race="r7"), (5, 5))
+        foe = dummy.spawn(w, 1, (6, 5), team=Team.ENEMY)
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
+        turns.arm_traits(w, me)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = me
+        c = Cast(world=w, me=me, ref="drivers")
+        c.target = foe
+        c.gains_advantage(lambda ctx: True, on=me, until=When.ENCOUNTER)
+        if cls != "rogue":
+            w.need(me, Powers).known.append(EXTRA[cls])
+            REGISTRY[EXTRA[cls]].body(Cast(world=w, me=me, ref=EXTRA[cls], target=foe))
+        if plus:
+            c.bonus("damage", plus, on=me, until=When.ENCOUNTER, once=once)
+        if resist:
+            Cast(world=w, me=foe, ref="drivers").resist(resist, on=foe)
+        if weak:
+            w.need(foe, Defences).vulnerable[DamageType.UNTYPED] = weak
+        got: dict[str, int] = {}
+        w.bus.on(DamageApplied, lambda ev: got.__setitem__(
+            ev.detail, got.get(ev.detail, 0) + ev.amount))
+        w.rng.loaded = die
+        use(w, me, "mba", targets=[foe], spend=False)
+        w.rng.loaded = None
+        return got
+
+    EXTRA = {"rogue": "cf:rogue-scoundrel-f4", "ranger": "cf:ranger-f1",
+             "warlock": "cf:warlock-f4"}
+    for cls, extra in EXTRA.items():
+        plain = swing(cls)
+        total = sum(plain.values())
+        out.that(set(plain) == {extra, "mba"}, f"{cls}: the extra damage is paid, told apart",
+                 str(plain))
+        for once in (False, True):
+            got = swing(cls, plus=3, once=once)
+            out.that(sum(got.values()) == total + 3 and got["mba"] == plain["mba"] + 3,
+                     f"{cls}: +3 to damage{', once,' if once else ''} is added once, to the blow",
+                     f"{plain} {got}")
+        got = swing(cls, resist=2)
+        out.that(sum(got.values()) == total - 2, f"{cls}: resist 2 takes off 2, once",
+                 f"{plain} {got}")
+        got = swing(cls, resist=1)
+        out.that(sum(got.values()) == total - 1, f"{cls}: resist 1 takes off 1",
+                 f"{plain} {got}")
+        got = swing(cls, weak=5)
+        out.that(sum(got.values()) == total + 5, f"{cls}: vulnerable 5 adds 5, once",
+                 f"{plain} {got}")
+        most = {"rogue": 12, "ranger": 6, "warlock": 6}[cls]
+        got = swing(cls, die=20)
+        out.that(got.get(extra, 0) >= most, f"{cls}: a critical hit maxes the extra dice", str(got))
+
+
+def a_hero_says_what_is_ready_for_the_day(out: Result) -> None:
+    """A mage chooses its spells *"at the end of each of your extended rests"*, and an
+    executioner brews then. Nobody asked, and the poison was another one in every
+    fight. #2108, #2111."""
+    from combat_engine import chargen
+    from combat_engine.chargen.ready import make_ready, may_ready
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.story import Sheet, maker
+
+    def made(cls: str, chassis: str, level: int) -> Sheet:
+        return maker.interview(_of_kind(maker.take_default, chassis), cls=cls, level=level,
+                               seed=3, show=None)
+
+    def fought(sheet: Sheet, seed: int) -> tuple[Any, Any]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
+        eid = chargen.spawn(world, sheet.character, (4, 6))
+        turns.arm_traits(world, eid)
+        return world.need(eid, Powers), world.need(eid, Gear)
+
+    from combat_engine.engine import turns
+
+    for cls, chassis, level, slots in (("wizard", "mage", 1, 2), ("wizard", "bladesinger", 5, 2),
+                                       ("assassin", "executioner", 9, 3)):
+        sheet = made(cls, chassis, level)
+        there = may_ready(sheet)
+        out.that(len(there) == slots and all(o.now in o.options for o in there),
+                 f"{chassis}: {slots} things to have ready", f"{there}")
+        if not there:
+            continue
+        for seed in (3, 4, 5):
+            has, gear = fought(sheet, seed)
+            held = {*has.known} if there[0].kind == "spell" else {*gear.carried}
+            out.that({o.now for o in there} <= held, f"{chassis}: and has them, in fight {seed}",
+                     f"{[o.now for o in there]}")
+        others = [c for c in sheet.choices if not c.startswith("ready:")]
+        slot = there[0]
+        other = next(r for r in slot.options if r != slot.now)
+        make_ready(sheet, {slot.slot: other})
+        has, gear = fought(sheet, 3)
+        if slot.kind == "spell":
+            out.that(other in has.known and slot.now not in has.known and slot.now in has.owned,
+                     f"**{chassis}: another one is ready, and the first waits in the book**",
+                     f"{slot.now} {other}")
+        else:
+            out.that(gear.carried.count(other) >= 1, f"**{chassis}: another one is brewed**",
+                     f"{slot.now} {other} {gear.carried}")
+        out.that(others == [c for c in sheet.choices if not c.startswith("ready:")]
+                 and [o.now for o in may_ready(sheet)][1:] == [o.now for o in there][1:],
+                 f"{chassis}: and nothing else is changed")
+        make_ready(sheet, {slot.slot: slot.now})
+        out.that([o.now for o in may_ready(sheet)] == [o.now for o in there],
+                 f"{chassis}: and the day after, back again")
+        kept = list(sheet.choices)
+        for wrong in ({slot.slot: "p1"}, {"no such slot": other}):
+            try:
+                make_ready(sheet, wrong)
+                told = False
+            except ValueError:
+                told = True
+            out.that(told and sheet.choices == kept, f"{chassis}: what it hasn't got is refused",
+                     f"{wrong}")
+
+    hand = made("assassin", "executioner", 9)
+    same = may_ready(hand)[0].options[0]
+    make_ready(hand, {o.slot: same for o in may_ready(hand)})
+    _, gear = fought(hand, 4)
+    out.that(gear.carried.count(same) >= 3, "one recipe may be brewed three times over",
+             f"{gear.carried}")
+    out.that(may_ready(made("fighter", "", 1)) == [],
+             "THE CONTROL: a fighter has nothing to choose")
+
+
+def an_answer_to_a_hit_waits_for_the_hit(out: Result) -> None:
+    """*"You are hit by an attack"*, *"when an attack hits an ally adjacent to you"*. These
+    answered an attack before any die was rolled, so they were used up on one that would
+    have missed. Three asked whether it hit so early that they never went off. #2523."""
+    from combat_engine.content import dummy
+    from combat_engine.engine import turns
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, Hit, Miss, PowerUsed
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Relation, Team
+
+    shot, blade, gas = "m1020a1", "mba", "m1081a1"
+    bolt, scare, burst = "m1011a1", "m4930a3", "m1046a2"
+
+    def swing(ref: str, attack: str, die: int, on: str, *,
+              marked: bool = False) -> tuple[bool, list[tuple[str, bool]]]:
+        """Was `ref` used against this attack, and who did it hit or miss?"""
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        side = Team.ENEMY if ref.startswith("m") else Team.PC
+        other = Team.PC if side is Team.ENEMY else Team.ENEMY
+        me = dummy.spawn(w, 5, (6, 6), team=side)
+        pal = dummy.spawn(w, 5, (6, 7), team=side)
+        foe = dummy.spawn(w, 5, (7, 6), team=other)
+        held = dummy.spawn(w, 5, (5, 5), team=other)
+        w.need(foe, Powers).known.append(attack)
+        w.need(me, Powers).known.append(ref)
+        turns.arm_traits(w, me)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = foe
+        w.relations.set(Relation.GRABBED_BY, me, held)
+        if marked:
+            w.relations.set(Relation.MARKED_BY, me, foe)
+        names, used, got = {me: "me", pal: "pal", held: "held"}, [], []
+        w.bus.on(PowerUsed, lambda ev: used.append(ev.power))
+        for kind, hit in ((Hit, True), (Miss, False)):
+            w.bus.on(kind, lambda ev, hit=hit: got.append((names[ev.target], hit))
+                     if ev.attacker == foe else None)
+        w.rng.loaded = die
+        use(w, foe, attack, targets=[me if on == "me" else pal], spend=False)
+        w.rng.loaded = None
+        return ref in used, got
+
+    # What each does with a hit that only just lands.
+    turned, still, moved, dragged = "a miss", "a hit", "on me", "on the held one"
+    rows = {
+        "p3741": (blade, "me", turned), "p5277": (blade, "me", turned),
+        "p5859": (scare, "me", turned), "p3059": (blade, "me", still),
+        "p5511": (burst, "me", still), "i2049p1": (blade, "me", turned),
+        "i822p1": (shot, "me", still), "i1094p1": (gas, "pal", turned),
+        "i2492p1": (bolt, "pal", turned), "i935p1": (scare, "pal", turned),
+        "i1334p1": (blade, "pal", still), "i1487p1": (shot, "pal", moved),
+        "p10777": (blade, "pal", moved), "m853a4": (blade, "me", turned),
+        "m1817a3": (blade, "me", turned), "m6472a5": (blade, "me", still),
+        "m5761a4": (blade, "me", turned), "m5827a3": (blade, "pal", moved),
+        "m6193a3": (blade, "pal", moved), "m4796a5": (shot, "me", "on the pal"),
+        "m111a2": (shot, "me", dragged), "m202a3": (shot, "me", dragged),
+    }
+    for ref, (attack, on, want) in rows.items():
+        if ref not in REGISTRY or attack not in REGISTRY:
+            out.skip(f"{ref} or {attack} is not declared")
+            continue
+        least = next(n for n in range(2, 20) if swing("mba", attack, n, on)[1][-1][1])
+        out.that(swing(ref, attack, least - 1, on) == (False, [(on, False)]),
+                 f"**{ref} isn't used on an attack that misses**",
+                 f"{swing(ref, attack, least - 1, on)}")
+        used, got = swing(ref, attack, least, on)
+        last = {turned: (on, False), still: (on, True), moved: ("me", True),
+                dragged: ("held", True), "on the pal": ("pal", True)}[want]
+        out.that(used and got[-1] == last, f"{ref} is used on one that hits, and it is {want}",
+                 f"used {used}, {got}")
+
+    # A marked attacker takes 2 off the roll already made, instead of a mark.
+    die = next(n for n in range(2, 20) if swing("mba", blade, n, "pal", marked=True)[1][-1][1])
+    for n, want in ((die, False), (20, True)):
+        got = swing("i1334p1", blade, n, "pal", marked=True)
+        out.that(got == (True, [("pal", want)]),
+                 f"i1334p1 takes 2 off a marked attacker's roll: a {n} "
+                 f"{'still hits' if want else 'now misses'}", f"{got}")
+
+
+def a_guard_is_against_one_attack(out: Result) -> None:
+    """*"+2 power bonus to all defenses against the attack."* An attack in between used the
+    bonus up, so the one it answered still hit. And two cards laid theirs once the attack
+    was settled, for the next one. #2514."""
+    from combat_engine.content import dummy
+    from combat_engine.engine import turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import AttackRolled, Bus, Hit, Miss
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team, Window
+
+    def blows(ref: str, die: int, *, between: int = 0, again: int = 0,
+              arm: Callable[[World, int, int], None] | None = None) -> list[bool]:
+        """Did each blow at the hero hit, in the order they were settled?"""
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        me = dummy.spawn(w, 5, (6, 6), team=Team.PC)
+        pal = dummy.spawn(w, 5, (6, 7), team=Team.PC)
+        foe, other = (dummy.spawn(w, 5, sq, team=Team.ENEMY) for sq in ((7, 6), (5, 6)))
+        for who in (foe, other):
+            w.need(who, Powers).known.append("mba")
+        if ref:
+            w.need(pal if ref == "p10893" else me, Powers).known.append(ref)
+        turns.arm_traits(w, me)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = foe
+        if arm is not None:
+            arm(w, me, pal)
+        got: list[tuple[int, bool]] = []
+        for kind, hit in ((Hit, True), (Miss, False)):
+            w.bus.on(kind, lambda ev, hit=hit: got.append((ev.attacker, hit))
+                     if ev.target == me else None)
+        cut = [between == 0]
+
+        def cut_in(ev: AttackRolled) -> None:
+            if cut[0] or ev.attacker != foe:
+                return
+            cut[0] = True
+            w.rng.loaded = between
+            use(w, other, "mba", targets=[me], spend=False)
+            w.rng.loaded = die
+
+        # After the answers to this same roll, and before it is settled.
+        w.bus.on(AttackRolled, cut_in, window=Window.BEFORE)
+        for n in (die, *([again] if again else [])):
+            w.rng.loaded = n
+            use(w, foe, "mba", targets=[me], spend=False)
+        w.rng.loaded = None
+        return [hit for who, hit in got if who == foe or between > 2]
+
+    least = next(n for n in range(2, 20) if blows("", n) == [True])
+    out.that(blows("", least, between=2) == [True], "THE CONTROL: it hits, with nothing up")
+    for ref in ("p14546", "p10893", "p5277"):
+        if ref not in REGISTRY:
+            out.skip(f"{ref} is not declared")
+            continue
+        out.that(blows(ref, least) == [False], f"{ref} turns a near hit into a miss",
+                 f"{blows(ref, least)}")
+        out.that(blows(ref, least, between=2) == [False],
+                 f"**{ref}: and still does with another attack in between**",
+                 f"{blows(ref, least, between=2)}")
+        out.that(blows(ref, least, between=least) == [True, False],
+                 f"{ref}: and the one in between hits as if it weren't there",
+                 f"{blows(ref, least, between=least)}")
+        out.that(blows(ref, least, again=least) == [False, True],
+                 f"{ref}: the next attack doesn't meet it", f"{blows(ref, least, again=least)}")
+
+    def ward(w: World, me: int, _pal: int) -> None:
+        REGISTRY["p7642"].body(Cast(world=w, me=me, ref="p7642", target=me, targets=[me]))
+
+    out.that(blows("", least + 3, arm=ward, again=least + 1) == [False, True],
+             "**p7642: the +4 is against the attack that hit, and then all of it is gone**",
+             f"{blows('', least + 3, arm=ward, again=least + 1)}")
+    out.that(blows("", least + 3, arm=ward, between=2) == [False],
+             "with another attack in between, too")
+    out.that(blows("", least + 4, arm=ward, again=least) == [True, False],
+             "and it isn't given up where it wouldn't help",
+             f"{blows('', least + 4, arm=ward, again=least)}")
+
+
+def a_free_swap_beside_a_light_shield(out: Result) -> None:
+    """*"Draw or stow a weapon and then draw another weapon."* With a light shield the new
+    one went to the shield's hand, which can't attack, for no way to swap free. #2106."""
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Weapon
+    from combat_engine.engine.types import ActionType
+
+    def swap(*, card: bool) -> tuple[set[ActionType], list[str]]:
+        world, me, _ = _board("m145a0", 1)
+        one = Weapon(ref="w3611", group="light blade")
+        two = Weapon(ref="w3632", group="heavy blade")
+        gear = world.add(me, Gear(weapons=[one, two], shield=1))
+        gear.stowed = {"w3632"}
+        world.turn = me
+        if card:
+            Cast(world=world, me=me, ref="drivers").draws_free(per_turn=1, swaps=True, on=me)
+        ways = [a for a in legal(world, world.encounter, me)
+                if a.kind == "wield" and a.ref == "w3632"]
+        cheap = min(ways, key=lambda a: a.cost is not ActionType.FREE)
+        perform(world, world.encounter, me, cheap)
+        return {a.cost for a in ways}, sorted(w.ref for w in gear.held)
+
+    out.that(swap(card=True) == ({ActionType.FREE}, ["w3632"]),
+             "with the card, the blade in hand is put away and the other drawn, free",
+             str(swap(card=True)))
+    out.that(swap(card=False) == ({ActionType.MINOR}, ["w3611", "w3632"]),
+             "without it, a draw is a minor action and puts nothing away",
+             str(swap(card=False)))
+
+
+def a_theme_animal_stays(out: Result) -> None:
+    """Calling a class's companion sent the theme's animal away. #2118."""
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Companion
+
+    for theirs in ("spirit", "beast"):
+        world, me, _ = _board("p4834", 1)
+        c = Cast(world=world, me=me, ref="drivers")
+        while c.dismiss_companion():
+            pass
+        pet = c.call_companion("x10_53", kind="beast")
+        world.need(pet, Companion).apart = True
+        first = c.call_companion(kind=theirs)
+        mine = [e for e in world.having(Companion) if world.need(e, Companion).owner == me]
+        out.that(first != pet and sorted(mine) == sorted([pet, first]),
+                 f"a {theirs} is called, and both stand", str(mine))
+        out.that(c.companion() == first, "the class's own is the one its cards mean")
+        again = c.call_companion(kind="familiar")
+        mine = [e for e in world.having(Companion) if world.need(e, Companion).owner == me]
+        out.that(sorted(mine) == sorted([pet, again]),
+                 "another kind takes the first one's place, not the animal's", str(mine))
+
+
+def terrain_is_nobodys_enemy(out: Result) -> None:
+    """*"An enemy within 2 squares of you starts its turn"* was set off by a trap. #2071."""
+    from combat_engine.engine.components import Position, Side, Trap
+    from combat_engine.engine.events import Hit, TurnStart
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.triggers import enemy_within, hits_me
+
+    world, me, _ = _board("m145a0", 1)
+    foe = sorted(enemies(world, me))[0]
+    trap = world.spawn(Position(square=world.need(me, Position).square), Trap(ref="t:drivers"))
+    out.that(world.get(trap, Side) is None, "a trap has no side")
+    for who, want in ((foe, True), (trap, False)):
+        near = enemy_within(40)(world, me, TurnStart(actor=who, round=1))
+        hit = hits_me(world, me, Hit(attacker=who, target=me, power="p1", critical=False))
+        out.that((near, hit) == (want, want),
+                 f"{'a foe' if want else 'a trap'} counts as an enemy: {want}", f"{near} {hit}")
+
+
+def a_mount_that_vanishes_sets_down_its_rider(out: Result) -> None:
+    """The rider of a mount taken out of play filled no square. #1898."""
+    from combat_engine.content import dummy
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid, Size
+    from combat_engine.engine.movement import walk
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Condition, Team
+
+    w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+    horse = dummy.spawn(w, 1, (5, 5), team=Team.PC)
+    rider = dummy.spawn(w, 1, (4, 5), team=Team.PC)
+    w.grid.lift(horse)
+    w.need(horse, Position).size = Size.LARGE
+    w.grid.place(horse, w.need(horse, Position).squares)
+    c = Cast(world=w, me=rider, ref="drivers")
+    c.ride(on=horse)
+    walk(w, horse, [(6, 5)])
+    out.that(c.mount() == horse and not w.grid.squares_of(rider),
+             "once the mount has walked, the rider fills no square")
+    gone = w.effects.apply(horse, horse, When.ENCOUNTER, label="drivers:gone",
+                           conditions=(Condition.REMOVED,))
+    out.that(bool(w.grid.squares_of(rider)) and c.mount() is None,
+             "the mount gone, the rider stands in a square of its own",
+             str(w.grid.squares_of(rider)))
+    w.effects.end(gone, "back")
+    both = set(w.grid.squares_of(horse)) & set(w.grid.squares_of(rider))
+    out.that(bool(w.grid.squares_of(horse)) and not both,
+             "and when the mount is back, not in the same one", str(both))
+
+
+def a_trample_goes_where_somebody_is(out: Result) -> None:
+    """A trample that names its distance ended in a corner and ran over nobody. #2021."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import movement
+    from combat_engine.engine.components import Health, Position, Trap
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import AttackDeclared, Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Forced, Team
+
+    w = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(1))
+    me = loader.spawn(w, "m15", (8, 8), team=Team.ENEMY)
+    foes = [dummy.spawn(w, 1, sq, team=Team.PC) for sq in ((9, 8), (10, 8))]
+    for foe in foes:
+        w.need(foe, Health).hp = 500
+    struck: list[int] = []
+    w.bus.on(AttackDeclared, lambda ev: struck.append(ev.target) if ev.attacker == me else None)
+    use(w, me, "m15a1", spend=False)
+    out.that(sorted(set(struck)) == foes, "it runs over both, and strikes each", str(struck))
+
+    # A trap is on a square and has a turn, and nothing moves it. #2044
+    trap = w.spawn(Position(square=(3, 3)), Trap(ref="t:drivers"))
+    out.that(movement.forced(w, me, trap, Forced.SLIDE, 1, to=(4, 3)) == 0
+             and w.need(trap, Position).square == (3, 3), "nothing slides a trap")
+    out.that(movement.forced(w, me, foes[0], Forced.SLIDE, 1) == 1, "though it does a foe")
+
+
 def a_move_can_be_stopped(out: Result) -> None:
     """A creature stopped part way through its move stays where it was
     stopped. #1891.
@@ -211337,8 +215515,6 @@ def a_move_can_be_stopped(out: Result) -> None:
 
     for what, do in stops.items():
         for kind in ("walk", "run", "charge"):
-            if what == "barred from walking" and kind == "run":
-                continue
             w, them, me = board()
             on_leaving(w, them, me, do)
             ends: list = []
@@ -211359,6 +215535,26 @@ def a_move_can_be_stopped(out: Result) -> None:
             movement.shift(w, me, (8, 5), path=[(5, 5), (6, 5), (7, 5), (8, 5)])
             out.that(at(w, me) == (6, 5), f"and so does a shift, {what}",
                      f"at {at(w, me)}")
+
+    # -- slid off its path, #1895 ----------------------------------------------
+    for far, end in ((3, (6, 8)), (1, (9, 5))):
+        w, them, me = board()
+        on_reaching(w, them, me, (6, 5), lambda w, by, on, far=far: movement.forced(
+            w, by, on, Forced.SLIDE, far, to=(6, 5 + far)))
+        went = movement.walk(w, me, east)
+        out.that(at(w, me) == end and went == (2 if far == 3 else 5),
+                 f"slid {far} on the way, it "
+                 + ("doesn't jump back to its path" if far == 3 else "still walks on"),
+                 f"at {at(w, me)}, went {went}")
+
+    # -- shaken off and laid again in one move, #1896 ---------------------------
+    w, them, me = board()
+    lay(C.PRONE)(w, them, me)
+    on_reaching(w, them, me, (5, 5), lambda w, by, on: w.effects.cure(on, [C.PRONE]))
+    on_reaching(w, them, me, (7, 5), lay(C.PRONE))
+    movement.walk(w, me, east)
+    out.that(at(w, me) == (7, 5), "prone, up, and knocked down again: it stops there",
+             f"at {at(w, me)}")
 
     # -- slowed ---------------------------------------------------------------
     for sq, last in (((5, 5), (6, 5)), ((6, 5), (6, 5)), ((8, 5), (8, 5))):
@@ -211838,7 +216034,8 @@ def rows_that_stand_somebody_up(out: Result) -> None:
             use(w, me, ref)
         return w, me
 
-    for ref in ("p10500", "p11232", "p12698", "p10072"):
+    # And #1899's, which took the condition off and stood in a friend's square.
+    for ref in ("p10500", "p11232", "p12698", "p10072", "p9295", "i448p1", "m6192a5"):
         extra = 1 if ref == "p10500" else 0         # it prints a shift as well
         w, me = play(ref, crowded=False, shut=False)
         far = distance(w.need(me, Position).square, (5, 5))
@@ -217159,6 +221356,10 @@ DRIVERS = {
         "a printed (save ends both) is ONE hold and one saving throw; the"
         " exceptions are named with the printed reason (#1326)",
     ),
+    "rogue_missile_weapon": (
+        a_rogues_missile_power_asks_for_a_missile_weapon,
+        "p163 wants a crossbow, a light thrown weapon or a sling in hand (#2164)",
+    ),
     "burn_supersedes_burn": (
         a_worse_burn_supersedes_only_the_burn,
         "a worse burn of the same type supersedes the BURN and not the"
@@ -218218,13 +222419,23 @@ DRIVERS = {
         a_trade_asks_which_powers,
         "a feat that takes a power, or brings one of your choice, asks which (#2448)",
     ),
+    "hit_refused": (
+        a_hit_that_is_refused_misses,
+        "a power that says the attack misses instead makes it miss",
+    ),
+    "would_miss": (a_question_says_whether_yes_turns_the_hit,
+                   "a question says whether a yes would turn the hit into a miss (#2447)"),
+    "watch_waits": (a_watch_that_acts_waits_for_the_hit,
+                    "a step or an attack a row lays by hand comes after the hit (#2456)"),
+    "range_printed": (only_a_printed_range_draws_a_free_attack,
+                      "only a card that prints a range draws a free attack (#2457)"),
     "curse_nearest": (
         the_curse_goes_on_the_nearest_you_can_see,
         "a row that names only sight reaches the nearest anywhere, and draws no attack (#2457)",
     ),
     "ability_choice": (
         a_card_with_a_choice_of_ability_uses_the_best,
-        "a racial attack that names two or three abilities uses the best of them (#2458)",
+        "an attack that names two or three abilities uses the best of them (#2458, #2459)",
     ),
     "after_the_blow": (
         an_answer_waits_until_the_hit_is_finished,
@@ -219534,6 +223745,38 @@ DRIVERS = {
         a_weapon_pays_for_its_own_hits_and_not_the_other_hands,
         "\"when you hit with your X\" is not \"while you hold an X\" (#1984, #1985)",
     ),
+    "variant_swaps": (
+        a_variant_has_its_own_traits_in_place_of_its_parents,
+        "a variant race swaps the traits its page names, and keeps the rest (#1979)",
+    ),
+    "magic_goes_on": (
+        a_magic_arm_goes_on_the_arm_its_page_names,
+        "a magic item goes only on the kind of arm its page names (#2218)",
+    ),
+    "moves_first": (
+        a_row_that_moves_first_is_aimed_after_its_move,
+        "a power that moves you first is offered against foes it reaches after (#2280, #2431)",
+    ),
+    "long_move": (
+        a_long_move_pays_once,
+        "extra damage for a long move is paid once, and in time for the attack (#2513)",
+    ),
+    "lent_blows": (
+        an_ally_lent_an_attack_swings_at_a_foe,
+        "an ally lent an attack swings at a foe and not at itself (#2510)",
+    ),
+    "charge_shoves": (
+        a_charge_can_end_in_a_bull_rush,
+        "a charge may end in a bull rush, and the rows that name one hear it (#2371)",
+    ),
+    "skill_swap": (
+        a_human_swaps_the_bonus_at_will,
+        "a feat that teaches a skill power does, and a human's costs the at-will (#1614)",
+    ),
+    "struck_with_it": (
+        a_feat_asks_which_weapon_made_the_attack,
+        "\"when you attack with an X\" asks the weapon that struck (#1986)",
+    ),
     "dealt_in_any_order": (
         a_hero_is_the_same_whoever_was_dealt_first,
         "dealing one class does not change what another class gets (#1982)",
@@ -219697,6 +223940,98 @@ DRIVERS = {
         the_mages_whole_ladder_was_refused_for_a_list_the_page_prints,
         "the mage's eleven ladder rungs were all defect= for lists the"
         " page prints, and each list pairs with its own rung (#1268)",
+    ),
+    "one_pick": (
+        a_kind_picks_one_power_a_slot,
+        "a page's own list is the pick at that level, not one more (#2445)",
+    ),
+    "all_asked": (
+        a_choice_on_the_sheet_was_asked,
+        "a choice a card, an ancestry or an item leaves open is asked for (#2441)",
+    ),
+    "either_side": (
+        a_step_goes_before_or_after_the_attack,
+        "\"before or after the attack\" is asked, once (#2281)",
+    ),
+    "pays_back": (
+        one_blow_pays_it_back,
+        "a bonus for the next blow is gone if that blow misses (#2081)",
+    ),
+    "aimed_where_printed": (
+        aimed_only_where_printed,
+        "a row is offered only the creatures its target line prints (#2225)",
+    ),
+    "free_hand": (
+        a_grab_needs_a_free_hand,
+        "a grab wants a free hand (#1969)",
+    ),
+    "two_of_a_kind": (
+        two_of_a_kind_do_not_add,
+        "two power bonuses to initiative don't add up (#2120)",
+    ),
+    "born_sight": (
+        a_race_sees_as_its_page_says,
+        "a race sees in the dark as its page says (#2144)",
+    ),
+    "domain_power": (
+        each_domain_has_its_own_power,
+        "each of the nine domains has its own level 3 power (#2107)",
+    ),
+    "who_is_hit": (
+        a_card_says_who_is_in_the_area,
+        "a card says whether friends are hit (#2410)",
+    ),
+    "cloud_treated": (
+        a_cloud_can_be_treated,
+        "a Heal check ends the cloud's hold on one person (#2236)",
+    ),
+    "extra_dice": (
+        extra_dice_are_on_the_blow,
+        "extra damage from the attack is one blow with it (#2040)",
+    ),
+    "ready_today": (
+        a_hero_says_what_is_ready_for_the_day,
+        "a mage's spells and an executioner's vials are chosen each day (#2108, #2111)",
+    ),
+    "waits_for_the_hit": (
+        an_answer_to_a_hit_waits_for_the_hit,
+        "a power that answers a hit isn't used on a miss, 22 rows (#2523)",
+    ),
+    "one_guard_one_blow": (
+        a_guard_is_against_one_attack,
+        "a bonus against the attack is met by that attack and no other (#2514)",
+    ),
+    "strikers_extra": (
+        a_strikers_extra_is_on_the_blow,
+        "a striker's extra damage is part of the hit (#2515)",
+    ),
+    "shield_swap": (
+        a_free_swap_beside_a_light_shield,
+        "a free weapon swap works beside a light shield (#2106)",
+    ),
+    "animal_stays": (
+        a_theme_animal_stays,
+        "a theme's animal stands beside the class's companion (#2118)",
+    ),
+    "no_side": (
+        terrain_is_nobodys_enemy,
+        "terrain and traps are nobody's enemy (#2071)",
+    ),
+    "set_down": (
+        a_mount_that_vanishes_sets_down_its_rider,
+        "a rider fills a square when the mount is taken out of play (#1898)",
+    ),
+    "tramples_somebody": (
+        a_trample_goes_where_somebody_is,
+        "a trample of a set length runs over whom it can (#2021)",
+    ),
+    "names_whom": (
+        a_question_says_whom_it_is_about,
+        "a yes-or-no question about a creature says which (#2264)",
+    ),
+    "book_kept": (
+        a_bladesinger_keeps_the_book_it_chose,
+        "a bladesinger's two spells a rung are asked for and kept on the sheet",
     ),
     "recipes_and_spellbook": (
         the_poison_recipes_and_the_spellbook_are_both_dealt,
@@ -220491,6 +224826,26 @@ DRIVERS = {
     "all_down": (
         the_fight_is_lost_once_all_are_down,
         "every hero down ends the fight, the dying still dying (#2394)",
+    ),
+    "impossible_clauses": (a_clause_said_impossible_is_there,
+                           "powers whose rows said the engine couldn't do a clause do it"),
+    "own_limits": (a_card_keeps_its_own_limits,
+                   "uses per day, superior cover and the nearest enemy, as the card says"),
+    "death_clouds": (what_a_monster_leaves_as_it_dies_stays,
+                     "a cloud or fire a monster leaves as it dies stays"),
+    "shared_option": (two_builds_with_one_option_share_its_riders,
+                      "two builds that are one printed option share its riders"),
+    "resist_highest": (only_the_highest_resistance_counts,
+                       "of several resistances only the highest counts (#2455)"),
+    "asked_at_the_hit": (what_a_card_asks_of_the_hit_is_asked_at_the_hit,
+                         "what a card asks of the hit is asked at the hit"),
+    "monster_notes": (a_monsters_note_said_it_could_not,
+                      "clauses an old note on a monster's row said could not be written"),
+    "grab_numbers": (a_grab_is_as_strong_as_its_card,
+                     "a monster's grab holds by the escape number its card prints"),
+    "missing_clauses": (
+        a_clause_said_missing_is_there,
+        "a clause its row said nobody had written is there",
     ),
     "out_cold": (
         out_cold_it_takes_no_free_action,
@@ -221551,6 +225906,9 @@ DRIVERS = {
         " and is spent at the start of the holder's next turn whether or"
         " not the trigger ever came (#996)",
     ),
+    "half_on_a_miss": (
+        a_trap_that_misses_does_half_where_its_card_says,
+        "a trap that misses does half damage where its card says so (#2249)"),
     "trap_reach": (
         a_trap_hits_what_its_card_reaches,
         "a trap with a burst, a blast or a shot hits whom its card reaches (#2075)"),
@@ -222799,6 +227157,10 @@ DRIVERS = {
         leaving_a_square_beside_a_foe_provokes,
         "leaving any square beside a foe provokes, wherever the step goes, and the"
         " page, the AI and f2417 go by the same test",
+    ),
+    "shrouds_are_hung_and_paid": (
+        shrouds_are_hung_and_paid,
+        "the assassin hangs its shrouds before the blow, and every one of them can be paid",
     ),
     "a_shot_that_spreads_sees_who_stands_there": (
         a_shot_that_spreads_sees_who_stands_there,

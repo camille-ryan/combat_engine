@@ -1837,8 +1837,9 @@ def m4621a1(c: Cast) -> None:
         return
     c.hit()
     near = [w for w in c.within(5, of=victim, side="any") if w not in (victim, c.me)]
-    if near:
-        c.flat(5, dtype=DamageType.LIGHTNING, on=near[0])
+    other = c.whom(near, "who else is hurt", to="harm", hp=5)
+    if other is not None:
+        c.flat(5, dtype=DamageType.LIGHTNING, on=other)
 
 
 @power(
@@ -2441,11 +2442,7 @@ def m5649a2(c: Cast) -> None:
     a plain 6+; the die stays in the header and the sentence is armed here."""
     _recharge_when_bloodied(c)
     for _ in range(2):
-        victim = min(
-            (f for f in c.enemies() if c.distance(f) <= 10), key=c.distance, default=None
-        )
-        if victim is not None:
-            c.use_power("m5649a1", on=victim)
+        c.use_on_a_foe("m5649a1")
 
 
 @power(
@@ -3428,17 +3425,9 @@ def m818a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m818a2(c: Cast) -> None:
-    """Nothing records how far a creature has travelled, so where it opened
-    its turn is kept and compared when the turn closes. `ranged` is a key the
-    attack context carries, which is what narrows the bonus."""
-
-    def pay() -> None:
-        c.bonus(
-            "attack", 2, on=c.me, until=When.SONT,
-            when=lambda ctx: bool(ctx.get("ranged")),
-        )
-
-    _moved_far(c, c.me, 4, pay)
+    c.after_moving(lambda: c.bonus(
+        "attack", 2, on=c.me, until=When.SONT, when=lambda ctx: bool(ctx.get("ranged"))),
+        far=4, since_turn=True)
 
 
 _M818_ROLLED = "it makes an attack roll"
