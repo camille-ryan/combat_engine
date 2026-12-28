@@ -148351,7 +148351,8 @@ def whoever_is_asked_rolls(out: Result) -> None:
             prompts.append(messages[-1]["content"])
             return {"speech": reply[0], "doing": ""}
 
-        with patch.object(llm, "structured", canned):
+        with patch.object(llm, "structured", canned), \
+                patch.object(llm, "chat", lambda *_a, **_k: "I do not know."):
             step = run_mod.step(
                 camp, module, record=False, director=Of(roles=llm.ROLES),
                 ask_human=lambda _a, _s: (
