@@ -152,6 +152,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.dsl import use
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
     ActionSpent,
     AttackDeclared,
@@ -532,7 +533,9 @@ def m1098a3(c: Cast) -> None:
     if second == "m1098a2":
         use(c.world, c.me, "m1098a2", spend=False)
         return
-    victim = _in_reach(c, 2, c.ref)
+    # A charge needs room to run, so it is aimed at somebody it can charge.
+    victim = (c.whom(c.chargeable(), "who to charge", to="swing") if second == "m1098a1"
+              else _in_reach(c, 2, c.ref))
     if victim is not None:
         use(c.world, c.me, second, targets=[victim], spend=False)
 
@@ -625,9 +628,9 @@ def m1152a3(c: Cast) -> None:
 # m115807
 # ==========================================================================
 
-_M115807_HEADS: dict[int, int] = {}
-_M115807_PENDING: dict[int, bool] = {}
-_M115807_SHIELDED: dict[int, bool] = {}
+_M115807_HEADS: PerFight[dict[int, int]] = PerFight(dict)
+_M115807_PENDING: PerFight[dict[int, bool]] = PerFight(dict)
+_M115807_SHIELDED: PerFight[dict[int, bool]] = PerFight(dict)
 _M115807_NEARBY_END = "an enemy ends its turn within 2 squares of it"
 
 
@@ -719,9 +722,9 @@ def m115807a2(c: Cast) -> None:
     rather than written down. A head grows back at the start of its next
     turn unless cold or acid reached it inside the window."""
     me = c.me
-    _M115807_HEADS[me] = 4
-    _M115807_PENDING[me] = False
-    _M115807_SHIELDED[me] = False
+    _M115807_HEADS(c.world)[me] = 4
+    _M115807_PENDING(c.world)[me] = False
+    _M115807_SHIELDED(c.world)[me] = False
     stats = c.world.get(me, Health)
     bounds = (
         [stats.max_hp * 3 // 4, stats.max_hp // 2, stats.max_hp // 4]
@@ -739,19 +742,19 @@ def m115807a2(c: Cast) -> None:
         for i, bound in enumerate(bounds):
             if i not in crossed and now.hp < bound:
                 crossed.add(i)
-                _M115807_HEADS[me] = max(1, _M115807_HEADS.get(me, 4) - 1)
-                _M115807_PENDING[me] = True
-                _M115807_SHIELDED[me] = False
+                _M115807_HEADS(c.world)[me] = max(1, _M115807_HEADS(c.world).get(me, 4) - 1)
+                _M115807_PENDING(c.world)[me] = True
+                _M115807_SHIELDED(c.world)[me] = False
         if DamageType.COLD in ev.types() or DamageType.ACID in ev.types():
-            _M115807_SHIELDED[me] = True
+            _M115807_SHIELDED(c.world)[me] = True
 
     def regrow(ev: TurnStart) -> None:
         if ev.ghost or ev.actor != me:
             return
-        if _M115807_PENDING.get(me) and not _M115807_SHIELDED.get(me):
-            _M115807_HEADS[me] = min(4, _M115807_HEADS.get(me, 4) + 2)
-        _M115807_PENDING[me] = False
-        _M115807_SHIELDED[me] = False
+        if _M115807_PENDING(c.world).get(me) and not _M115807_SHIELDED(c.world).get(me):
+            _M115807_HEADS(c.world)[me] = min(4, _M115807_HEADS(c.world).get(me, 4) + 2)
+        _M115807_PENDING(c.world)[me] = False
+        _M115807_SHIELDED(c.world)[me] = False
 
     c.watch(DamageApplied, lost_head, until=When.ENCOUNTER, on=me, label=f"{c.ref} heads")
     c.watch(TurnStart, regrow, until=When.ENCOUNTER, on=me, label=f"{c.ref} regrow")
@@ -803,10 +806,10 @@ def m115807a5(c: Cast) -> None:
     ever agree to make the row available sooner."""
     me = c.me
     if c.first:
-        seen = {"heads": _M115807_HEADS.get(me, 4)}
+        seen = {"heads": _M115807_HEADS(c.world).get(me, 4)}
 
         def shorter(ev: DamageApplied) -> bool:
-            now = _M115807_HEADS.get(me, 4)
+            now = _M115807_HEADS(c.world).get(me, 4)
             lost = now < seen["heads"]
             seen["heads"] = now
             return lost
@@ -838,7 +841,7 @@ def m115807a6(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    heads = _M115807_HEADS.get(c.me, 4)
+    heads = _M115807_HEADS(c.world).get(c.me, 4)
     bonus = 15 if heads == 1 else 5 if heads == 2 else 0
     for _ in range(max(heads, 1)):
         if not alive(c.world, victim):

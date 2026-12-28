@@ -316,7 +316,7 @@ def f1232(c: Cast) -> None:
     standing = [f for f in enemies(c.world, me) if not _is_my_quarry(c, f)]
     if not standing:
         return
-    near = [f for f in nearest_enemy(c.world, me) if f in standing]
+    near = [f for f in nearest_enemy(c.world, me, seen=True) if f in standing]
     fresh = c.whom(near, "who is the new quarry", to="mark", optional=True)
     if fresh is None:
         return
@@ -651,11 +651,11 @@ def f2069(c: Cast) -> None:
        on=Trigger(Hit, hit_with_one_of("p971", "p919", "p10890"),
                   "you hit with an associated power"))
 def f2352(c: Cast) -> None:
-    """"Until the end of your turn", so `When.EOT` and not `EONT` -- a
+    """"Until the end of your turn", so `When.EOYT` and not `EONT` -- a
     speed bonus that outlived the turn it was bought for would be worth
     twice what the card prints."""
     if _holding(c, "crossbow", "bow", "sling"):
-        c.bonus("speed", 1, on=c.me, until=When.EOT)
+        c.bonus("speed", 1, on=c.me, until=When.EOYT)
 
 
 @power("f2386", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

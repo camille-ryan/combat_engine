@@ -38,8 +38,10 @@ from combat_engine.content.races.powers_c import breath_type
 from combat_engine.engine import (
     AC,
     AT_WILL,
+    CHA,
     CON,
     DAILY,
+    DEX,
     EACH_ALLY,
     EACH_ENEMY,
     EACH_OTHER,
@@ -253,11 +255,10 @@ def _free_squares(c: Cast, area: Any) -> list[Square]:
     reach=CloseBurst(5),
     target=EACH_ENEMY,
     keywords=[Keyword.FEAR],
-    attack=Attack(STR, vs=WILL, plus=2),
+    attack=Attack((STR, CHA), vs=WILL, plus=2),
 )
 def p12577(c: Cast) -> None:
-    """"Strength or Charisma" is paid as `plus`, so the header stays one line."""
-    if c.strike(plus=max(0, c.cha_mod - c.str_mod)):
+    if c.strike():
         c.penalty("attack", 2, until=When.EONT)
         c.grants_advantage(until=When.EONT)
 
@@ -1069,7 +1070,7 @@ def p10044(c: Cast) -> None:
     action=MINOR,
     reach=CloseBurst(1),
     target=EACH_ENEMY,
-    attack=Attack(STR, vs=FORT, plus=2),
+    attack=Attack((STR, CON, DEX), vs=FORT, plus=2),
 )
 def p1767(c: Cast) -> None:
     """"Touching the ground" is left as it reads: a flying creature is not a
@@ -1079,11 +1080,10 @@ def p1767(c: Cast) -> None:
     this power one, which is `c.change_dice` used to turn damage on rather
     than to raise it -- the default is the empty string, so a character
     without that feat rolls nothing, exactly as printed."""
-    best = _best_of(c, c.str_mod, c.con_mod, c.dex_mod)
-    if c.strike(plus=max(0, best - c.str_mod)):
+    if c.strike():
         hurt = c.dice_for(c.ref, "")
         if hurt:
-            c.damage(hurt, best)
+            c.damage(hurt, c.attack_mod)
         c.prone()
 
 
@@ -1145,16 +1145,15 @@ def p14073(c: Cast) -> None:
     reach=CloseBurst(1),
     target=EACH_OTHER,
     keywords=[Keyword.FIRE, Keyword.RADIANT],
-    attack=Attack(STR, vs=REF, plus=2),
+    attack=Attack((STR, CON, DEX), vs=REF, plus=2),
     trigger="you are hit by an attack while bloodied",
     on=Trigger(Hit, _hit_me_bloodied, "you are hit while bloodied"),
 )
 def p14076(c: Cast) -> None:
     """One blow of two types, which is `dtypes=`: a creature resisting
     only fire or only radiant takes all of it."""
-    best = _best_of(c, c.str_mod, c.con_mod, c.dex_mod)
-    if c.strike(plus=max(0, best - c.str_mod)):
-        c.damage(0, best, dtypes=(DamageType.FIRE, DamageType.RADIANT))
+    if c.strike():
+        c.damage(0, c.attack_mod, dtypes=(DamageType.FIRE, DamageType.RADIANT))
         c.penalty("attack", 2, until=When.EOTNT)
         if c.bloodied():
             c.blinded(until=When.EOTNT)
@@ -1322,13 +1321,12 @@ def p16688(c: Cast) -> None:
     action=MINOR,
     reach=CloseBurst(1),
     target=EACH_OTHER,
-    attack=Attack(STR, vs=REF, plus=2),
+    attack=Attack((STR, CON, DEX), vs=REF, plus=2),
 )
 def p5599(c: Cast) -> None:
     """The die is asked for, not written in: f3786 raises it to a d8."""
-    best = _best_of(c, c.str_mod, c.con_mod, c.dex_mod)
-    if c.strike(plus=max(0, best - c.str_mod)):
-        c.damage(c.dice_for(c.ref, "1d6"), best)
+    if c.strike():
+        c.damage(c.dice_for(c.ref, "1d6"), c.attack_mod)
 
 
 @power(
@@ -2079,13 +2077,12 @@ def p16477(c: Cast) -> None:
     reach=CloseBurst(2),
     target=EACH_OTHER,
     keywords=[Keyword.ACID],
-    attack=Attack(CON, vs=REF, plus=2),
+    attack=Attack((STR, CON, DEX), vs=REF, plus=2),
     trigger="you die",
     on=Trigger(Died, about_me, "you die"),
 )
 def p16656(c: Cast) -> None:
-    best = _best_of(c, c.str_mod, c.con_mod, c.dex_mod)
-    if c.strike(plus=max(0, best - c.con_mod)):
+    if c.strike():
         c.damage("1d8", c.con_mod, dtype=DamageType.ACID)
         c.ongoing(5, DamageType.ACID)
 

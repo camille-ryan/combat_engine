@@ -817,6 +817,8 @@ class Party:
             Character,
             _build_options,
             _trained_skills,
+            background_learned,
+            beast_fork,
             build_of,
             chassis_of,
             class_training,
@@ -831,7 +833,9 @@ class Party:
             deal_theme,
             dealt_hand,
             feats_for,
+            keep_swapped,
             languages,
+            power_buys,
             power_swap,
             scores_for,
             superiors_for,
@@ -914,23 +918,43 @@ class Party:
             # chassis. So a dealt warpriest's `Sheet.powers` held the
             # templar's four features while the character it built held
             # the warpriest's nine. Shipped in `2ece3624` and fixed here.
+            # **And the background, for the reason the kit is dealt here.** `spawn`
+            # deals one off the *fight's* seed, so the same cleric came out
+            # of three fights with three histories and three different
+            # `background_skill` bonuses -- athletics, heal, arcana. Its own
+            # stream, keyed the way the others are. #1156.
+            #
+            # The god first, since some ask for one, and the skills after it, since some
+            # add to the class's list: the order `maker.interview` asks in. #2421, #2419.
+            god = deal_deity(Random(f"{seed}:{key}:deity"), key) if DEAL_DEITY else ""
+            history = deal_background(
+                Random(f"{seed}:{key}:background"),
+                Character(cls=key, level=level, build=build.name, race=race,
+                          chassis=chassis, worships=god))
+            learned = background_learned(history)
             learnt = sorted(class_training(
-                key, race, Random(f"{seed}:{key}:skills"), chassis=chassis))
+                key, race, Random(f"{seed}:{key}:skills"), chassis=chassis,
+                learned=learned))
             theme = (deal_theme(Random(f"{seed}:{key}:theme"), race, key,
                                 build, learnt, level) if themed else "")
             hand = dealt_hand(seed, key, level, build,
-                              who_chassis=chassis, race=race, theme=theme)
+                              who_chassis=chassis, race=race, theme=theme,
+                              trained=learnt)
+            beast = beast_fork(build, seed, key)
+            goes = tuple(f"option:{beast.ref}:{ref}" for ref in beast.dealt) if beast else ()
             taken = list((feats or {}).get(key, [])) or feats_for(
                 key, level, build,
                 Random(f"{seed}:{key}:{build.name}:feats"), list(hand), race,
-                skills=learnt, like=Character(key, level, chassis=chassis),
+                skills=learnt, like=Character(key, level, chassis=chassis, choices_pinned=goes),
             )
             # The same swap `spawn` makes, and it has to happen here too: a feat
             # that hands over a card takes one back, so a hand pinned before the
             # swap is a hand `spawn` would then alter -- which is the drift this
             # method exists to stop.
             traded: set[str] = set()
-            kept = power_swap(list(hand), list(taken), record=traded)
+            kept = keep_swapped(
+                list(hand), power_swap(list(hand), list(taken), record=traded), traded)
+            kept = power_buys(kept, taken, level, build, f"{seed}:{key}", record=traded)
             # **The kit, dealt here for the same reason the hand is.** It was
             # dealt inside `spawn` off `world.rng.seed` -- the fight's seed --
             # so a party walked into every encounter wearing different things:
@@ -957,14 +981,7 @@ class Party:
             # Its own stream, keyed the way the others are.
             trained = sorted(_trained_skills(
                 key, list(taken), Random(f"{seed}:{key}:skills"), race,
-                chassis=chassis))
-            # **And the background, for the reason directly above.** `spawn`
-            # deals one off the *fight's* seed, so the same cleric came out
-            # of three fights with three histories and three different
-            # `background_skill` bonuses -- athletics, heal, arcana. Its own
-            # stream, keyed the way the others are. #1156.
-            history = deal_background(Random(f"{seed}:{key}:background"))
-            god = deal_deity(Random(f"{seed}:{key}:deity"), key) if DEAL_DEITY else ""
+                chassis=chassis, learned=learned))
             race2, race2_power = deal_second_race(
                 Random(f"{seed}:{key}:second-race"), race, key, build)
             # **And the consumables, for the reason the kit is dealt here,

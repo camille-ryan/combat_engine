@@ -221,7 +221,7 @@ def p12162(c: Cast) -> None:
     the obvious spelling was measured and does not work.** `c.drop_target
     (c.me)` off a `PowerUsed` interrupt reads exactly right and returns
     **False** every time: `dsl.use` calls `cast.used()` -- which announces
-    `PowerUsed` -- *above* `_RUNNING.append(cast)`, so at the one moment
+    `PowerUsed` -- *above* `world.running.append(cast)`, so at the one moment
     this row is offered the use is not yet on the stack `dsl.running_below`
     reads, and there is nothing to edit. Driven by wrapping the verb: one
     call, `who is me`, returns False, and the row's only event was the

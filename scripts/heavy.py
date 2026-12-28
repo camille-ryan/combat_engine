@@ -14,6 +14,10 @@ waits: who goes first is a person's call.
 same exit. It is Camille's own machine: on 2026-12-24 our jobs filled its memory,
 then its disk, and Camille had to close other programs to go on. #2142.
 
+**On the desktop both locks are refused when little memory is free.** A model that
+is all on the card can still hold 8 GB of ordinary memory, and the practice days
+beside it hold the cpu, each with its own lock. #2115.
+
 **The lock is an `flock` on a file in the home directory**, so every worktree
 sees one lock, and the kernel frees it when the last process holding it dies.
 There is no pid to go stale and nothing to clear by hand.
@@ -60,6 +64,11 @@ BUSY = 75
 FIGHTS = 40
 #: What this Mac must have free before a heavy job: memory in per cent, disk in GB.
 MEMORY, DISK = 35, 5
+#: What the desktop must have free, in MB: 2.8 GB was left when its jobs had to stop.
+SPARE = 3000
+#: Free memory in MB, then the largest program's MB and name. Runs in the desktop's shell.
+_SPARE = ("$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)"
+          " $(ps -eo rss=,comm= --sort=-rss | awk 'NR==1 {print int($1/1024), $2}')")
 BEAT = 15
 LAPSE = 60
 
@@ -162,7 +171,21 @@ def room() -> tuple[int, int]:
     return int(said), shutil.disk_usage(Path.home()).free // 10**9
 
 
+def _short(said: str) -> str:
+    free, most, name = said.split(None, 2)
+    return (f"{free} MB of the desktop's memory free, {SPARE} needed;"
+            f" the most is held by {name}, {most} MB")
+
+
 def _need_room() -> None:
+    if not _AWAY:
+        said = subprocess.run(["bash", "-c", f"echo {_SPARE}"], capture_output=True,
+                              text=True, check=True).stdout
+        if int(said.split()[0]) < SPARE:
+            print(f"BUSY: short of memory, so this did not start.\n  {_short(said)}",
+                  file=sys.stderr, flush=True)
+            raise SystemExit(BUSY)
+        return
     memory, disk = room()
     if memory >= MEMORY and disk >= DISK:
         return
@@ -199,8 +222,7 @@ def take(name: str, what: str) -> None:
     if name == "gpu" and _AWAY:
         _take_away(name, what)
         return
-    if _AWAY:
-        _need_room()
+    _need_room()
     path = LOCKS / f"{name}.lock"
     # Half a second, because `status` takes it for an instant to look.
     fd = _grab(path, 0.5)
@@ -248,6 +270,10 @@ def _take_away(name: str, what: str) -> None:
         os.close(w)
         if said.startswith("BUSY "):
             _refuse(name, who(base64.b64decode(said[5:]).decode()))
+        if said.startswith("SHORT "):
+            print(f"BUSY: short of memory, so this did not start.\n  {_short(said[6:])}",
+                  file=sys.stderr, flush=True)
+            raise SystemExit(BUSY)
         print(f"BUSY: could not ask the desktop who has its card, so this"
               f" did not start.\n  {said or 'no answer'}", file=sys.stderr)
         raise SystemExit(BUSY)
@@ -255,11 +281,13 @@ def _take_away(name: str, what: str) -> None:
     print(f"# heavy: took {name} for {what}", file=sys.stderr, flush=True)
 
 
-def _script(name: str, record: str) -> str:
+def _script(name: str, record: str, room: bool) -> str:
     lock = f"~/{LOCKS.name}/{name}.lock"
     blob = base64.b64encode(record.encode()).decode()
     # The loop and `exit` are one line: `read` eats every line after it.
-    return (f"mkdir -p ~/{LOCKS.name}\n"
+    look = (f"M=\"{_SPARE}\"; if [ ${{M%% *}} -lt {SPARE} ]; then echo \"SHORT $M\";"
+            f" exit; fi\n") if room else ""
+    return (f"mkdir -p ~/{LOCKS.name}\n{look}"
             f"exec 9>>{lock}\n"
             f"if ! flock -w 1 9; then echo \"BUSY $(base64 -w0 {lock})\";"
             f" exit; fi\n"
@@ -279,7 +307,8 @@ def _keeper(name: str, record: str) -> int:
             stderr=subprocess.STDOUT, text=True, errors="replace")
         assert ssh.stdin is not None and ssh.stdout is not None
         with contextlib.suppress(OSError):  # said by the empty reply below
-            ssh.stdin.write(_script(name, record))
+            # Taking it back asks for no room: the job that held it is what fills it.
+            ssh.stdin.write(_script(name, record, room=first))
             ssh.stdin.flush()
         last = ""
         for line in ssh.stdout:
@@ -341,7 +370,8 @@ def status() -> int:
         f" then echo 'FREE {n}'; else echo \"TAKEN {n} $(base64 -w0 $L)\";"
         f" fi\n" for n in NAMES)
     ask += ("echo CARD $(nvidia-smi --query-gpu=memory.used,memory.total"
-            " --format=csv,noheader)\nexit\n")
+            " --format=csv,noheader)\n"
+            f"echo SPARE {_SPARE}\nexit\n")
     done = subprocess.run(
         ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", HOST],
         input=ask, capture_output=True, text=True, errors="replace")
@@ -356,6 +386,8 @@ def status() -> int:
                   + who(base64.b64decode(blob).decode()))
         elif kind == "CARD":
             print(f"card memory in use: {rest}, by anything at all")
+        elif kind == "SPARE":
+            print(_short(rest))
         heard = heard or kind in ("FREE", "TAKEN")
     if not heard:
         print("the desktop did not answer, so its locks are UNKNOWN")

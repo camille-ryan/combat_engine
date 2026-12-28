@@ -86,6 +86,18 @@ function prose(label, text) {
   return p;
 }
 
+/** What it does, a game term to a line. The server words them. #2326. */
+function terms(says) {
+  const list = document.createElement("ul");
+  list.className = "card-does";
+  for (const one of says) {
+    const li = document.createElement("li");
+    li.textContent = one;
+    list.appendChild(li);
+  }
+  return list;
+}
+
 function sentence(words) {
   return words.filter(Boolean).join(" ");
 }
@@ -111,8 +123,9 @@ export function creatureCard(a, names = (t) => t) {
   // A creature with no role sends null, one way, for all three spellings the
   // books use — so there is nothing to work around here any more (#340).
   const still = standsStill(a);
-  card.appendChild(div("card-lead", still ? a.does || "In the way until it breaks"
+  card.appendChild(div("card-lead", still ? "In the way until it breaks"
     : `${sentence([`Level ${a.level ?? "?"}`, a.calling || a.role])}${rank}`));
+  if (a.does?.length) card.appendChild(terms(a.does));
 
   const kind = sentence([a.origin, a.mtype]);
   const sub = a.subtypes ? ` (${a.subtypes})` : "";
@@ -235,7 +248,17 @@ export function zoneCard(zone, ownerLabel) {
   head.appendChild(div("card-name", zone.label || "zone"));
   card.appendChild(head);
   if (ownerLabel) card.appendChild(div("card-lead", ownerLabel));
-  if (zone.does) card.appendChild(div("card-does", zone.does));
+  if (zone.does?.length) card.appendChild(terms(zone.does));
+  return card;
+}
+
+/** A wall, rough ground or a dark square: the room itself, with nothing else on it. */
+export function groundCard(ground) {
+  const card = div("card-body");
+  const head = div("card-head");
+  head.appendChild(div("card-name", ground.label));
+  card.appendChild(head);
+  card.appendChild(terms(ground.does));
   return card;
 }
 
@@ -257,7 +280,7 @@ export function thingCard(thing) {
     : thing.kind));
   const wide = (thing.squares || []).length;
   if (!thing.land) card.appendChild(div("card-lead", `${wide} square${wide === 1 ? "" : "s"}`));
-  if (thing.does) card.appendChild(div("card-does", thing.does));
+  if (thing.does?.length) card.appendChild(terms(thing.does));
   return card;
 }
 

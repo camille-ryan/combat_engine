@@ -50,6 +50,7 @@ from combat_engine.engine import (
     power,
     would_hit_me,
 )
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.triggers import Trigger
 from combat_engine.engine.types import ActionType
 
@@ -61,7 +62,7 @@ ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
 _HIT_FROM_CLOSE = "an enemy within 5 squares of you hits you"
 
 #: p5848 picks its element once and reads it back on the second target.
-_element: list[DamageType | None] = [None]
+_element: PerFight[list[DamageType | None]] = PerFight(lambda: [None])
 
 
 @power(
@@ -385,17 +386,17 @@ def p5848(c: Cast) -> None:
 
     The element is chosen once for the whole power and read again on the
     second target -- the body runs once per target and a second `c.choose`
-    would ask a player the same question twice. `_IN_FLIGHT` keeps a row out
+    would ask a player the same question twice. `world.in_flight` keeps a row out
     of its own re-entry, so a single slot is enough to carry it.
 
     "Slowed and cannot shift (save ends both)" is one `c.condition` call so
     that one saving throw answers both, rather than two effects and two.
     """
     if c.first:
-        _element[0] = c.choose(
+        _element(c.world)[0] = c.choose(
             [DamageType.COLD, DamageType.RADIANT], f"{c.ref}: which element"
         )
-    kind = _element[0] or DamageType.COLD
+    kind = _element(c.world)[0] or DamageType.COLD
 
     if c.strike():
         c.damage("3d6", c.cha_mod, dtype=kind)

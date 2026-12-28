@@ -382,7 +382,7 @@ def _beside(c: Cast, who: int) -> Any:
     if pos is None:
         return None
     for sq in sorted(spread({pos.square}, 1)):
-        if sq != pos.square and not c.in_squares([sq]):
+        if c.world.grid.passable(sq) and sq != pos.square and not c.in_squares([sq]):
             return sq
     return None
 

@@ -303,6 +303,7 @@ class Range:
                            else f"Area burst {self.size} within {self.within}"),
             "wall": f"Area wall {self.size} within {self.within}",
             "personal": "Personal",
+            "sight": "Any distance you can see",
         }[self.kind]
         return f"{mine} or {self.alt}" if self.alt else mine
 
@@ -423,6 +424,11 @@ def MeleeOrRanged(melee: int = 1, ranged: int = 10, *, by_weapon: bool = False) 
 
 
 PERSONAL = Range("personal", 0)
+
+#: "An enemy you can see", with no range line: any distance, and **not** a ranged
+#: power, so using it draws no free attack. The size is only farther than any board.
+#: #2457.
+SIGHT = Range("sight", 200)
 
 #: A personal reach with a **second branch**, for a card whose own Special
 #: is a different action cost on the same power.
@@ -665,6 +671,8 @@ class Target:
     #: makes that clause mean something, which is why the two landed
     #: together. #1251.
     nearest: bool = False
+    #: Not one a curse is on already, whoever laid it. #2457.
+    uncursed: bool = False
     #: The target must be a creature of **this block**, by ref -- "up to
     #: four of its own kind", "each ally of its own kind".
     #:
@@ -1168,6 +1176,9 @@ ONE_CREATURE = Target("enemy", 1)
 #: is the row; `query.nearest_enemy` decides, so the shaman's clause that
 #: widens what counts is felt here without this knowing about it. #1251.
 NEAREST_ENEMY = Target("enemy", 1, nearest=True)
+#: The same line on a card that adds *"you can't place"* it on somebody who has one
+#: already, yours or anybody's.
+NEAREST_UNCURSED = Target("enemy", 1, nearest=True, uncursed=True)
 #: A power aimed at anybody at all. `ONE_CREATURE` is the *enemy* pool, so a
 #: beneficial row pointed at it is unusable on the only creatures it is ever
 #: meant for.
@@ -1749,6 +1760,8 @@ class PowerChoice:
     cls: str = ""
     #: How many of its attack powers the feat buys. One on both cards.
     extra: int = 1
+    #: The level it is bought at, for a card that names a moment.
+    at: int = 1
 
 
 @dataclass(frozen=True)
@@ -2587,6 +2600,9 @@ class Power:
     #: What this feat does to the attack powers a character may choose.
     #: `chargen.loadout` is the one reader. See `PowerChoice`.
     power_choice: PowerChoice | None = None
+    #: What to ask whoever takes this feat: one prompt for each `c.pick` in the body, in
+    #: order. The maker asks once and the sheet keeps the answer. #2448.
+    asks: tuple[str, ...] = ()
     #: The printed "Augment N" clauses this row honours by rewriting its
     #: own header -- a wider burst, a second target, a longer reach. The
     #: spend is settled before targeting and each affordable one is a
@@ -3209,6 +3225,7 @@ def power(
     swap: Swap | None = None,
     skill_powers: SkillPowers | None = None,
     power_choice: PowerChoice | None = None,
+    asks: Iterable[str] = (),
     augments: Iterable[Augment] = (),
 ) -> Callable[[Body], Body]:
     """Declare one power or one monster ability.
@@ -3523,6 +3540,7 @@ def power(
             swap=swap,
             skill_powers=skill_powers,
             power_choice=power_choice,
+            asks=tuple(asks),
             augments=tuple(augments),
         )
         return body
@@ -3720,6 +3738,9 @@ def area_of(
                                      {"power": p.ref, "range_kind": r.kind}))
     elif r.kind in ("melee", "ranged"):
         out = spread(mine, _reach_of(world, actor, r, p.ref, stretch=stretch))
+    elif r.kind == "sight":
+        return frozenset((x, y) for x in range(world.grid.width)
+                         for y in range(world.grid.height))
     else:
         out = frozenset(mine)
     out = frozenset(sq for sq in out if world.grid.inside(sq))
@@ -5013,6 +5034,19 @@ def _stands_in(world: World, actor: int, p: Power, window: str) -> bool:
     return window in windows or ("*" in windows and window != "ranged")
 
 
+def standing_in(world: World, actor: int, p: Power) -> bool:
+    """Is this row, right now, taking the place of an opportunity attack?
+
+    "Instead of making the usual melee basic attack, you can use" a power that charges
+    on its own card: it is made where you stand, at whoever provoked it. #2389.
+    """
+    window = world.provocation
+    known = world.get(actor, Powers)
+    return (window is not None and known is not None
+            and getattr(window, "actor", None) == actor
+            and p.ref in known.instead_of_basic("opportunity"))
+
+
 def basic_options(world: World, actor: int, window: str, own: str = "") -> list[str]:
     """What may be swung where the game *grants* a basic attack.
 
@@ -5108,7 +5142,7 @@ def basic_options(world: World, actor: int, window: str, own: str = "") -> list[
         # somebody in reach, it was offered only to a creature with a foe beside it. #2382.
         if p is None or not usable(
             world, actor, p, spent_ok=ref in known.instead_when_spent,
-            aimed=window == "charge",
+            aimed=window == "charge" or (p.is_charge and window == "opportunity"),
         )[0]:
             continue
         (free if p.usage is Usage.AT_WILL else costly).append(ref)
@@ -5297,6 +5331,8 @@ def candidates(
         # and the offered menu silently not.
         or aim.day_locked_by
         or aim.only_grabbed
+        or aim.nearest
+        or aim.uncursed
         or aim.holding
         or aim.carrying
         or aim.max_size is not None
@@ -5328,7 +5364,7 @@ def candidates(
     # so the print says "area burst" while this creature is holding a
     # close burst, and `aimed` came out True for a row that needs no
     # origin at all. #894.
-    if p.is_charge:
+    if p.is_charge and not standing_in(world, actor, p):
         from .charge import chargeable
 
         return [c for c in chargeable(world, actor, pool) if targetable(world, c)]
@@ -5474,6 +5510,7 @@ def candidates(
         and uncompelled(c)
         and not refuses(c)
         and (squares(world, c) & area or c in nearer)
+        and (shape.kind != "sight" or _within_reach(world, actor, p, c, branch))
         and (unblocked(c)
              or any(line_of_effect(world, eye, c) for eye in eyes))
     ]
@@ -5781,6 +5818,9 @@ def usable(
             return False, "already in this stance"
 
     powers = world.get(actor, Powers)
+    # "Even if you have used it": asked again by whoever answers the window, and by `use`.
+    spent_ok = spent_ok or (powers is not None and p.ref in powers.instead_when_spent
+                            and standing_in(world, actor, p))
     if powers is not None:
         # **`board` is the board's own power, which nobody knows.** A
         # terrain power belongs to a region rather than to a creature --
@@ -6174,7 +6214,7 @@ def _can_land(world: World, actor: int, p: Power, branch: int = 0, augment: int 
             candidates(world, actor, p, aim, branch, augment)
             for aim in aim_points(world, actor, p, augment)
         )
-    if p.is_charge:
+    if p.is_charge and not standing_in(world, actor, p):
         return bool(candidates(world, actor, p, None, branch, augment))
     if p.charges_of(augment):
         # A charge covers ground first, so the question is whether anybody
@@ -6370,8 +6410,10 @@ def _stands_right(world: World, actor: int, aim: Target, target: int, ref: str =
         # "the nearest enemy to *you*". And membership rather than
         # equality, because enemies tie and because one card widens the
         # set -- see `query.nearest_enemy`.
-        if target not in nearest_enemy(world, actor):
+        if target not in nearest_enemy(world, actor, seen=True):
             return False
+    if aim.uncursed and world.relations.anyone(Relation.CURSED_BY, target):
+        return False
     if aim.loose:
         from .components import Scenery
 
@@ -6653,13 +6695,17 @@ def _within_reach(
     # This one is read by the action menu, so it is also the site where a
     # wrong answer is *offered* rather than merely computed.
     r = reach_of(world, actor, p, branch, augment)
+    if r.kind == "sight":
+        from .query import unseen_by
+
+        return not unseen_by(world, actor, target)
     if r.kind not in ("melee", "ranged") or charge or reached:
         return True
     if trigger is not None and type(trigger).__name__ in _DEPARTING:
         for field in ("mover", "actor", "who", "target"):
             if getattr(trigger, field, None) == target:
                 return True
-    if p.is_charge:
+    if p.is_charge and not standing_in(world, actor, p):
         from .charge import chargeable
 
         return target in chargeable(world, actor, [target])
@@ -6770,6 +6816,8 @@ def _no_targets(world: World, actor: int, p: Power) -> str:
     span = f"within {furthest} square{'' if furthest == 1 else 's'}"
     anybody = "nothing" if aim.objects else "nobody"
     nobody = f"no {who}" if who else f"{anybody} you can target"
+    if furthest >= SIGHT.size:
+        return f"{nobody} that you can see"
     if not close:
         return f"{nobody} {span}; the nearest is {nearest} away"
     if not close & seen:
@@ -6782,26 +6830,13 @@ def _no_targets(world: World, actor: int, p: Power) -> str:
 # --------------------------------------------------------------------------
 
 
-#: Refs currently running, keyed by actor. A row that grants an attack can
-#: reach itself -- two creatures whose basic attack is "on a miss, an ally
-#: attacks" handed it back and forth 131 times before the stack died. The
-#: dispatcher kept a set like this for triggered rows; every other route in
-#: had none, so the guard lives here now and `triggers` shares it.
-_IN_FLIGHT: set[tuple[int, str]] = set()
-
-#: The uses that are running right now, innermost last. An immediate
-#: interrupt is a use nested inside the one it answers, and "the ally also
-#: becomes a target of the power" has to reach that outer one while its
-#: target list is still being walked. `Cast.add_target` is the only reader.
-_RUNNING: list[Any] = []
-
-
 def running_below(cast: Any) -> Any:
     """The use this one is nested inside, if any."""
-    for i in range(len(_RUNNING) - 1, -1, -1):
-        if _RUNNING[i] is cast:
-            return _RUNNING[i - 1] if i else None
-    return _RUNNING[-1] if _RUNNING else None
+    running = cast.world.running
+    for i in range(len(running) - 1, -1, -1):
+        if running[i] is cast:
+            return running[i - 1] if i else None
+    return running[-1] if running else None
 
 
 def use(
@@ -6998,7 +7033,7 @@ def use(
     # second time inside itself, which is the one case the guard below is
     # wrong about. It is never the default -- the guard exists because two
     # rows can otherwise hand a swing back and forth until the stack dies.
-    if not reentrant and (actor, ref) in _IN_FLIGHT:
+    if not reentrant and (actor, ref) in world.in_flight:
         return False
 
     # **The printed Effect that runs before the row aims.** See
@@ -7144,14 +7179,14 @@ def use(
     # encounter limit does not stop it either. Taken and released the way
     # the emit below does, and for the same reason: the release has to be
     # in a `finally` or a body that raises leaves the row refused.
-    guarded = (actor, ref) not in _IN_FLIGHT
+    guarded = (actor, ref) not in world.in_flight
     if guarded:
-        _IN_FLIGHT.add((actor, ref))
+        world.in_flight.add((actor, ref))
     try:
         cast.used()
     finally:
         if guarded:
-            _IN_FLIGHT.discard((actor, ref))
+            world.in_flight.discard((actor, ref))
 
     if not begun and provokes_for(world, actor, p, branch, augment) and not _survive_provoking(
         world, actor, swung(world, actor, p).ref if p.swings else ref
@@ -7272,9 +7307,9 @@ def use(
             world.bus.emit(_done)
             return True
 
-    fresh = (actor, ref) not in _IN_FLIGHT
-    _IN_FLIGHT.add((actor, ref))
-    _RUNNING.append(cast)
+    fresh = (actor, ref) not in world.in_flight
+    world.in_flight.add((actor, ref))
+    world.running.append(cast)
     rolls: list[Any] = []
     # **Every attack roll before any damage, for an area or a
     # several-targets line.** Camille's ruling on `#1394`:
@@ -7378,7 +7413,7 @@ def use(
             rolls.extend(made)
             landed = landed or any(r.hit for r in made)
     finally:
-        # **Paid before `_RUNNING` is popped and before `PowerResolved`.**
+        # **Paid before `world.running` is popped and before `PowerResolved`.**
         # A queued blow is still this use's damage, so everything reading
         # `dsl.running()` -- credit, the laying ref, a rider asking which
         # power dealt it -- has to see the same answer it would have seen
@@ -7393,9 +7428,9 @@ def use(
             owed, cast._deferred = list(cast._deferred), []
             for pay in owed:
                 pay()
-        _RUNNING.pop()
+        world.running.pop()
         if fresh:
-            _IN_FLIGHT.discard((actor, ref))
+            world.in_flight.discard((actor, ref))
 
     # **The use is over.** `PowerUsed` was announced before the body ran,
     # which is right for "when you use a power" and wrong for anything
@@ -7417,7 +7452,7 @@ def use(
     # must not leave the mark standing, or the row is refused for the
     # rest of the fight and looks merely unused.
     if fresh:
-        _IN_FLIGHT.add((actor, ref))
+        world.in_flight.add((actor, ref))
     try:
         # The same attribute as the early emit above, and for the reason
         # that note gives: both paths or neither.
@@ -7430,7 +7465,7 @@ def use(
         world.bus.emit(_done)
     finally:
         if fresh:
-            _IN_FLIGHT.discard((actor, ref))
+            world.in_flight.discard((actor, ref))
 
     # Reliable: a daily that misses everything is not spent. The keyword was
     # declared and nothing read it, so the two fighter dailies that carry it

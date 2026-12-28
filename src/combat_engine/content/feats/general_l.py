@@ -43,6 +43,7 @@ first blow of the fight.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -116,10 +117,10 @@ from combat_engine.engine.query import (
     alive,
     allies,
     distance_between,
-    holding,
-    swung,
     team,
 )
+
+from ._picked import group_for, swung_from, through_chosen
 
 #: The trait the five cards below are about. It hands over a 1st-level
 #: at-will borrowed from another class, and **which one is recorded**:
@@ -730,7 +731,8 @@ def f2694(c: Cast) -> None:
 
 
 @power("f2731", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which at-will power do you learn?",))
 def f2731(c: Cast) -> None:
     """A chosen 1st-level at-will of another class, once per encounter.
 
@@ -756,7 +758,8 @@ def f2731(c: Cast) -> None:
 
 
 @power("f2859", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which at-will power do you learn?",))
 def f2859(c: Cast) -> None:
     """A chosen arcane at-will used as an encounter power, rolled with the
     best ability the character has if a second feat is held.
@@ -774,6 +777,7 @@ def f2859(c: Cast) -> None:
     `borrow_row` returns the ref it settled on, which is what makes the swap
     nameable: the row is not known until the choice is made.
     """
+    from combat_engine.chargen import power_source
     from combat_engine.engine.dsl import REGISTRY
 
     arcane = [
@@ -783,8 +787,7 @@ def f2859(c: Cast) -> None:
         and row.usage is Usage.AT_WILL
         and row.attack is not None
         and not row.todo
-        and not ref.startswith("cf:")
-        and Keyword.ARCANE in row.keywords
+        and re.fullmatch(r"p\d+", ref) and power_source(row.cls) == "arcane"
     ]
     chosen = c.borrow_row(among=arcane, uses=1)
     if chosen and c.feat("f651"):
@@ -1064,7 +1067,8 @@ def f2693(c: Cast) -> None:
 
 
 @power("f2695", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which at-will power do you learn?",))
 def f2695(c: Cast) -> None:
     """The daily has a ref and is handed over; the "choose one 1st-level
     at-will" half names a set rather than a ref and is `c.borrow_row`.
@@ -1871,7 +1875,7 @@ def f2841(c: Cast) -> None:
         if ev.actor == me and getattr(ev, "kind_", "") == "shift":
             with c.credit("f651"):
                 c.bonus(
-                    "damage", 2, on=me, until=When.EOT, dtype=DamageType.FIRE
+                    "damage", 2, on=me, until=When.EOYT, dtype=DamageType.FIRE
                 )
 
     c.watch(Moved, shifted, on=me, until=When.ENCOUNTER)
@@ -2531,25 +2535,19 @@ def f2767(c: Cast) -> None:
 @power("f2785", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f2785(c: Cast) -> None:
-    """"Choose a weapon group and an implement type" is a build choice
-    nothing records, so it is read as the group the character is holding
-    -- `general_e.f1032`'s reasoning -- and the engine has one implement
-    group rather than the printed types, which is `general_c.f734`."""
+    """Two choices, asked when the feat is taken. For a hero nobody asked: the group
+    in hand, and every kind of implement. #2443."""
     me = c.me
-    gear = _gear(c)
-    arm = gear.main if gear is not None else None
-    group = arm.group if arm is not None else ""
+    group = group_for(c, "f2785.2")
     c.bonus(
         "attack", 1, on=me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: (p := get(ctx.get("power", ""))) is not None
         and (
             (
                 Keyword.WEAPON in p.keywords
-                and bool(group)
-                and swung(c.world, me, ctx) is not None
-                and bool(holding(c.world, me, group))
+                and swung_from(c, group, ctx)
             )
-            or Keyword.IMPLEMENT in p.keywords
+            or (Keyword.IMPLEMENT in p.keywords and through_chosen(c, "f2785"))
         ),
     )
 
@@ -3797,7 +3795,8 @@ def _f2865_choice(c: Cast) -> Keyword | None:
 
 
 @power("f2865", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which kind of damage do you deal more of?",))
 def f2865(c: Cast) -> None:
     """A chosen damage type is worth +1, and alchemical items more while
     you are running on temporary hit points.
@@ -3839,7 +3838,7 @@ def f2865(c: Cast) -> None:
     """
     from combat_engine.engine.components import Health
 
-    pick = _f2865_choice(c)
+    pick = c.pick(_F2865_SEVEN, ask=False, usual=_f2865_choice(c))
     if pick is None:
         return
     me = c.me

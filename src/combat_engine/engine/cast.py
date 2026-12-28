@@ -2586,7 +2586,7 @@ class Cast:
         ev = ev if ev is not None else self.trigger
         if ev is None or not hasattr(ev, "saved"):
             return False
-        again = self.world.rng.roll("1d20").total
+        die = again = self.world.rng.roll("1d20").total
         if keep == "best":
             again = max(again, ev.natural)
         elif keep == "worst":
@@ -2595,7 +2595,8 @@ class Cast:
         ev.natural = again
         ev.bonus += bonus
         ev.saved = again + ev.bonus >= 10
-        self._announce_reroll("save", was, again, actor=getattr(ev, "actor", self.me))
+        self._announce_reroll(
+            "save", was, again, die, actor=getattr(ev, "actor", self.me))
         return ev.saved
 
     def surge_value(self, of: int | None = None) -> int:
@@ -9664,11 +9665,15 @@ class Cast:
         # ("a damage bonus when the reroll lands") and read the list; the
         # rest want the moment. #496.
         result.rerolled_by.append(self.ref)
-        self._announce_reroll("attack", old, face, actor=who)
+        self._announce_reroll("attack", old, face, fresh, actor=who)
         return True
 
-    def _announce_reroll(self, roll: str, old: int, new: int, *, actor: int) -> None:
+    def _announce_reroll(
+        self, roll: str, old: int, new: int, die: int, *, actor: int
+    ) -> None:
         """One place that says a d20 was rolled again.
+
+        `die` is what the second d20 showed; `new` is the one that counts. #2451.
 
         Four paths roll a d20 again -- `reroll_attack`, `reroll_save`,
         `reroll_check` and `reroll_initiative` -- and a path that forgets to
@@ -9683,7 +9688,8 @@ class Cast:
         """
         from .events import Rerolled
 
-        said = Rerolled(actor=actor, roll=roll, by=self.ref, old=old, new=new)
+        said = Rerolled(
+            actor=actor, roll=roll, by=self.ref, old=old, new=new, die=die)
         # The live result rides along as a plain attribute rather than a
         # field, so it never reaches the wire or a replay fixture -- the same
         # arrangement `resolve` uses for `rolled.result`, and for the same
@@ -9972,7 +9978,8 @@ class Cast:
         """
         from .events import Rerolled
 
-        said = Rerolled(actor=actor, roll=roll, by=self.ref, old=old, new=new)
+        said = Rerolled(
+            actor=actor, roll=roll, by=self.ref, old=old, new=new, die=new)
         said.result = getattr(self.trigger, "result", None)
         said.replaced = True
         self.world.bus.emit(said)
@@ -10250,7 +10257,9 @@ class Cast:
         Without it the destination goes through the decider, which with no
         decider installed takes the lowest-sorted square -- fine for a player
         being asked, useless for a row whose printed line says exactly where
-        it arrives.
+        it arrives. **0 with `to` is "to that very square", however far**: the
+        row has asked about the distance already, or its line prints none. The
+        square still has to be free. #2479.
 
         `toward` names a creature to arrive near instead of the square to
         arrive in, for "it teleports 5 squares before each attack": a row that
@@ -10272,9 +10281,14 @@ class Cast:
         zone, and its own docstring counts 13 rows waiting on it. The
         predicate is theirs to write; this is the door. #685.
         """
+        from .grid import distance as _apart
+
         mover = self.me if who is None else who
         # See `c.shift`: the print before anything lengthens it, so the
         # arrival can say how much of the extra was actually used.
+        origin = squares(self.world, mover)
+        if to is not None and squares_ == 0:
+            squares_ = min((_apart(at, to) for at in origin), default=0)
         printed = squares_
         # **The reach is asked per candidate square, not once.** An
         # unconditional extension is added here as before; a
@@ -10287,7 +10301,6 @@ class Cast:
         flat = self._extra_every(mover, "teleport")
         squares_ += flat
         reach = printed + self._extra_every_most(mover, "teleport")
-        origin = squares(self.world, mover)
         # Filtered by the mover's whole footprint, not by the one square.
         # `movement.step` requires every square a Large creature covers to
         # be clear, so offering it a destination that only checks the
@@ -10306,8 +10319,6 @@ class Cast:
                 and (share or self.world.grid.occupant(s) in (None, mover))
                 for s in covered
             )
-
-        from .grid import distance as _apart
 
         def allowed(sq: Square) -> bool:
             """Is this square inside the reach THIS square is allowed?"""
@@ -11959,12 +11970,8 @@ class Cast:
         membership is written down. Where the card names the candidates
         outright, pass them as `among` instead.
 
-        **Which one is a build choice with nowhere to live**, so it goes
-        to `world.decide` like any other -- the same arrangement `f1224`
-        makes for "choose a damage type", and inside one encounter a
-        choice made at arming and a choice made at character creation are
-        the same choice. A campaign that carried between fights would
-        want `chargen` to record it.
+        **Which one is `c.pick`'s**: the sheet's answer where the feat was asked
+        about, and `world.decide` for a hero nobody asked. #2448.
 
         `uses` is passed straight to `c.grant_row`, so the printed "once
         per encounter" survives the row being an at-will. Returns the ref
@@ -12008,7 +12015,9 @@ class Cast:
             # class *has* at a level; they arrive with the feature. Left
             # in, "choose a 1st-level at-will of that class" offered a
             # curse card off a feature the character cannot own.
-            and (bool(among) or not ref.startswith("cf:"))
+            # Nor is the second card of a power, which its first one hands over.
+            and (bool(among) or re.fullmatch(r"p\d+", ref) is not None)
+            and not (p.obsolete or p.declined or p.defect)
             and (bool(among) or p.cls == cls)
             and (bool(among) or p.level == level)
             and (bool(among) or p.usage is want)
@@ -12020,9 +12029,9 @@ class Cast:
         # One the borrower's own gear can make, if there is one. #1943.
         from .dsl import unmet_requirement
 
-        pool = [ref for ref in pool if not unmet_requirement(
+        fits = [ref for ref in pool if not unmet_requirement(
             self.world, self.me, REGISTRY[ref])] or pool
-        taken = self.choose(sorted(pool), self.ref)
+        taken = self.pick(sorted(fits), self.ref, also=sorted(set(pool) - set(fits)))
         if not taken:
             return ""
         # **The suppression goes on BEFORE the grant.** `grant_row`'s own
@@ -16653,8 +16662,12 @@ class Cast:
         nobody moves, when there is no charge to make.
         """
         from .charge import charging, go, runs
+        from .dsl import get, standing_in
 
-        if self.charge:   # a charge brought it here with this row as its blow
+        row = get(self.ref)
+        # A charge brought it here with this row as its blow, or it stands in for an
+        # opportunity attack, which is made where you are.
+        if self.charge or (row is not None and standing_in(self.world, self.me, row)):
             return True
         found = runs(self.world, self.me, [victim], [ref or self.ref])
         if not found:
@@ -18025,7 +18038,7 @@ class Cast:
         # log half of this verb has never once said what the creature had.
         before = getattr(self.world.get(who, Initiative), "rolled", 0) or 0
         rolled = enc.reroll_initiative(who)
-        self._announce_reroll("initiative", before, rolled, actor=who)
+        self._announce_reroll("initiative", before, rolled, rolled, actor=who)
         return rolled
 
     def autohit(self, ev: Any = None) -> bool:
@@ -20345,7 +20358,7 @@ class Cast:
         there is nowhere beside the mount to step into.
         """
         from .grid import neighbours
-        from .movement import step
+        from .movement import cuts_corner, step
         from .query import squares as occupies
 
         if from_ is not None:
@@ -20358,8 +20371,9 @@ class Cast:
         spots = sorted(
             sq for here in occupies(self.world, beast)
             for sq in neighbours(here)
-            if self.world.grid.inside(sq)
+            if self.world.grid.passable(sq)
             and self.world.grid.occupant(sq) is None
+            and not cuts_corner(self.world, self.me, occupies(self.world, self.me), {sq})
         )
         if not spots:
             return False
@@ -20560,7 +20574,7 @@ class Cast:
         was never the publishing, it was asking the question without
         reading the answer.
 
-        **`query._IN_FLIGHT` is what makes it askable, and it was already
+        **`world.weighing_advantage` is what makes it askable, and it was already
         there.** The marker's note said the question cannot be asked
         without reading the answer -- the gate consults the same
         `grants_ca_to` bucket `c.grants_advantage(when=)` writes. Measured,
@@ -23845,6 +23859,23 @@ class Cast:
             prompt or self.ref,
         )
         return None if isinstance(picked, _Decline) else picked
+
+    def pick[T](self, options: Sequence[T], prompt: str = "", *, nth: int = 1,
+                ask: bool = True, usual: T | None = None,
+                also: Sequence[T] = ()) -> T | None:
+        """A choice the card has its taker make once: *"Choose a damage type."*
+
+        What the sheet kept, and nothing is asked. With nothing kept, `c.choose`. The
+        row's `asks=` is the prompt for each of these, in order, and `nth` says which one
+        this is. `None` too when what was kept is not on the list any more. `ask=False`
+        is a row that never asked in a fight: `usual` stands in where nothing was kept.
+        `also` is what the card allows and nobody should be handed unasked. #2448.
+        """
+        kept = self.chosen_option(self.ref if nth == 1 else f"{self.ref}.{nth}")
+        if kept is None:
+            return self.choose(list(options), prompt) if ask else usual
+        return next((o for o in (*options, *also)
+                     if str(getattr(o, "value", o)) == kept), None)
 
     def whom(
         self, pool: Iterable[int], prompt: str = "", *, to: str, hp: int = 0,
@@ -27879,7 +27910,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         """
         from .events import CheckSubstituted
 
-        self._announce_reroll("check", old, ev.natural, actor=actor)
+        self._announce_reroll("check", old, ev.natural, fresh, actor=actor)
         if ev.skill != was:
             self.world.bus.emit(CheckSubstituted(
                 actor=actor, skill=ev.skill, was=was, by=self.ref))
@@ -28845,6 +28876,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         effect.latch = (
             until in (When.EONT, When.EOTNT, When.EOTAN)
             and self.world.turn == effect.clock
+            # As `Effects.apply`: that turn's end may have been gone through. #2333.
+            and effect.clock != self.world.effects._gone_by
         )
         # **Re-clocking TO `EOTAN` grants the extra end, and re-clocking
         # away from it takes it back.** Without the second half a hold

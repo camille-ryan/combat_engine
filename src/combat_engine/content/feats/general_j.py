@@ -42,6 +42,7 @@ what `RIDER_RETYPE` names, and it is a different gap from the one
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from combat_engine.content.features import CHANNEL_DIVINITY
@@ -1271,7 +1272,8 @@ def f1545(c: Cast) -> None:
 
 
 @power("f1552", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which at-will power do you learn?",))
 def f1552(c: Cast) -> None:
     """Swaps between a chosen at-will of another class and the one the
     r6 racial feature already granted.
@@ -1321,7 +1323,7 @@ def f1552(c: Cast) -> None:
         and p.level == 1
         and p.usage is AT_WILL
         and p.attack is not None
-        and not ref.startswith("cf:")
+        and re.fullmatch(r"p\d+", ref)
     ]
     mine = c.borrow_row(among=divine, uses=1)
 
@@ -1347,7 +1349,8 @@ def f1552(c: Cast) -> None:
 
 
 @power("f1557", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which channel divinity power do you learn?",))
 def f1557(c: Cast) -> None:
     """Adds a chosen channel divinity power of another class.
 
@@ -1363,7 +1366,7 @@ def f1557(c: Cast) -> None:
              for row in rows]
     if not offer:
         return
-    taken = c.choose(offer, c.ref)
+    taken = c.pick(offer, c.ref)
     if taken:
         c.grant_row(taken, on=c.me, until=When.ENCOUNTER)
 
@@ -1453,7 +1456,8 @@ def f1625(c: Cast) -> None:
 
 
 @power("f1627", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which channel divinity power do you learn?",))
 def f1627(c: Cast) -> None:
     """One chosen channel divinity power of another class, and the standing.
 
@@ -1469,13 +1473,12 @@ def f1627(c: Cast) -> None:
     held = [ref for ref in _CHANNEL if not c.feat(ref, on=c.me)]
     if not held:
         return
-    taken = c.choose(held, c.ref)
-    if not taken:
+    power = c.pick([row for ref in held for row in _CHANNEL[ref]], c.ref)
+    if not power:
         return
-    c.grant_row(taken, on=c.me, until=When.ENCOUNTER)
-    power = c.choose(list(_CHANNEL[taken]), f"{c.ref}:power")
-    if power:
-        c.grant_row(power, on=c.me, until=When.ENCOUNTER, uses=1)
+    c.grant_row(next(ref for ref in held if power in _CHANNEL[ref]),
+                on=c.me, until=When.ENCOUNTER)
+    c.grant_row(power, on=c.me, until=When.ENCOUNTER, uses=1)
 
 
 @power("f1628", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

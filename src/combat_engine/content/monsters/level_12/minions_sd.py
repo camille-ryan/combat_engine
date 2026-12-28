@@ -117,6 +117,7 @@ from combat_engine.engine import (
     power,
     targets_me,
 )
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import PowerResolved, PowerUsed
 from combat_engine.engine.monster_math import MINION
 from combat_engine.engine.query import alive, distance_between
@@ -1248,7 +1249,7 @@ def m5722a1(c: Cast) -> None:
 # is what the pair of them share.
 
 
-_M6128_LIVES: dict[int, int] = {}
+_M6128_LIVES: PerFight[dict[int, int]] = PerFight(dict)
 _M6128_START = 8
 _M6128_FELLED = "the m6128 drops to 0 hit points while an extra life remains"
 _M6128_SPENT_A_LIFE = "the m6128 spends one of her extra lives"
@@ -1256,7 +1257,7 @@ _M6128_REBIRTH = by_power("m6128a4")
 
 
 def _m6128_lives(c: Cast) -> int:
-    return _M6128_LIVES.setdefault(c.me, _M6128_START)
+    return _M6128_LIVES(c.world).setdefault(c.me, _M6128_START)
 
 
 def _m6128_spent_a_life(world: World, me: int, ev: Any) -> bool:
@@ -1273,7 +1274,7 @@ def _m6128_spent_a_life(world: World, me: int, ev: Any) -> bool:
     eight rather than a limit invented for it, and it is why the condition
     carries the count as well as the ref.
     """
-    return _M6128_REBIRTH(world, me, ev) and _M6128_LIVES.get(me, _M6128_START) > 0
+    return _M6128_REBIRTH(world, me, ev) and _M6128_LIVES(world).get(me, _M6128_START) > 0
 
 
 @power(
@@ -1301,11 +1302,11 @@ def m6128a0(c: Cast) -> None:
     stands it up.
     """
     me = c.me
-    _M6128_LIVES[me] = _M6128_START
+    _M6128_LIVES(c.world)[me] = _M6128_START
     c.revives_unless(on=me)
 
     def down_to(left: int) -> Any:
-        return lambda ctx: _M6128_LIVES.get(me, _M6128_START) <= left
+        return lambda ctx: _M6128_LIVES(c.world).get(me, _M6128_START) <= left
 
     for cap, amount in ((5, 2), (2, 4)):
         c.bonus("attack", amount, on=me, until=When.ENCOUNTER, when=down_to(cap))
@@ -1404,7 +1405,7 @@ def m6128a4(c: Cast) -> None:
     me = c.me
     if _m6128_lives(c) <= 0:
         return
-    _M6128_LIVES[me] = _m6128_lives(c) - 1
+    _M6128_LIVES(c.world)[me] = _m6128_lives(c) - 1
     c.heal(1, on=me)
     c.teleport(10)
     unseen = c.invisible(on=me, until=When.EONT)

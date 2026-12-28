@@ -996,13 +996,56 @@ def legal_feats(
     #: Sorted, so two callers naming the same options in a different order
     #: share a key rather than splitting it. Empty is the old answer
     #: exactly: an unnarrowed line.
+    from . import beast_said
+
+    options = (*options, *(c for c in beast_said(like) if c not in options))
     return list(_legal_feats(cls, level, (build or _build_of(cls)).name,
                              race, tuple(taken), tuple(sorted(skills)),
-                             worships, tuple(sorted(options)),
+                             worships or (like.worships if like else ""),
+                             tuple(sorted(options)),
                              tuple(sorted(like.scores.items())) if like else (),
                              like.race_up if like else "",
                              like.rises if like else (),
                              like.chassis if like else ""))
+
+
+def _asks_a_god(node: object) -> list[tuple[str, str]]:
+    """The gods and the domains a gate names, as `("deity", ref)` or `("deity_domain", word)`."""
+    if isinstance(node, list):
+        return [found for one in node for found in _asks_a_god(one)]
+    if not isinstance(node, dict):
+        return []
+    return [found for key, value in node.items() for found in (
+        [(key, str(value))] if key in ("deity", "deity_domain") else _asks_a_god(value))]
+
+
+@lru_cache(maxsize=64)
+def _gods_that_fit(asked: tuple[tuple[str, str], ...]) -> tuple[str, ...]:
+    from . import _all_deities, domains_of
+
+    want = {word.strip().lower() for key, word in asked if key == "deity_domain"}
+    named = {ref for key, ref in asked if key == "deity"}
+    return tuple(g for g in _all_deities() if g in named or want & domains_of(g))
+
+
+def shut_by_god(who: Character, taken: Sequence[str]) -> dict[str, tuple[str, ...]]:
+    """The feats only this hero's god closes, and the gods who would open each. #2345.
+
+    For a player who is told why a feat is shut and what to change. Ask it of somebody
+    who has everything else settled.
+    """
+    from . import meets, replace
+
+    held, out = list(taken), {}
+    for ref, node in feat_gates().items():
+        asked = tuple(_asks_a_god(node))
+        if not asked or ref in held or not _written(ref) or meets(node, who, held):
+            continue
+        fit = tuple(g for g in _gods_that_fit(asked)
+                    if meets(node, replace(who, worships=g), held))
+        if fit:
+            out[ref] = fit
+    return out
 
 
 def _build_of(cls: str):  # noqa: ANN202
@@ -1033,13 +1076,8 @@ def _legal_feats(
     exists for — and ~16 MB a worker. Eviction cannot change an answer, only
     recompute one.
     """
-    import re
-
-    from combat_engine.engine.dsl import REGISTRY, entry_defect
-
     from . import Character, meets
 
-    second_block = re.compile(r"f\d+[a-z]+").fullmatch
     gates = feat_gates()
     who = Character(cls=cls, level=level, build=leg_name, race=race,
                     skills=skills, worships=worships,
@@ -1049,7 +1087,20 @@ def _legal_feats(
     return tuple(
         ref
         for ref in sorted(gates)
-        if ref in REGISTRY
+        if ref not in held
+        and _written(ref)
+        and meets(gates[ref], who, held)
+    )
+
+
+def _written(ref: str) -> bool:
+    """Whether a feat is there for anybody to take, whoever they are."""
+    import re
+
+    from combat_engine.engine.dsl import REGISTRY, entry_defect
+
+    return (
+        ref in REGISTRY
         and not REGISTRY[ref].todo
         # Superseded by a rules change: not a candidate for anybody.
         and not REGISTRY[ref].obsolete
@@ -1065,8 +1116,7 @@ def _legal_feats(
         # any part of it is defective, which is Camille's rule of
         # 2026-10-15 and was already how a stat block behaved. #600.
         and not entry_defect(ref)
-        and not second_block(ref)
-        and ref not in held
+        and not re.fullmatch(r"f\d+[a-z]+", ref)
         # **A multiclass feat with no printed prerequisite is refused.**
         # `#1579`. A 4e multiclass feat prints an ability-score minimum,
         # and 141 of the 146 in `game.db` carry one. Five do not --
@@ -1098,7 +1148,6 @@ def _legal_feats(
         # question and ten times the answer. 401 feats carry no prereq at
         # all, 5 of them multiclass.
         and not _unguarded_multiclass(ref)
-        and meets(gates[ref], who, held)
     )
 
 

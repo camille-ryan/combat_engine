@@ -54,6 +54,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.components import Position, PowerPoints
+from combat_engine.engine.ecs import World
 from combat_engine.engine.grid import distance
 from combat_engine.engine.query import (
     distance_between,
@@ -91,25 +92,25 @@ def _psionic(ctx: dict[str, Any]) -> bool:
     return p is not None and Keyword.PSIONIC in p.keywords
 
 
-def _unaugmented_at_will(me: int, ctx: dict[str, Any]) -> bool:
+def _unaugmented_at_will(world: World, me: int, ctx: dict[str, Any]) -> bool:
     p = get(ctx.get("power", ""))
     return (
         p is not None
         and p.cls == "psion"
         and p.usage is Usage.AT_WILL
         and Keyword.PSIONIC in p.keywords
-        and not spent_on(me, p.ref)
+        and not spent_on(world, me, p.ref)
     )
 
 
-def _augmented_at_will(me: int, ctx: dict[str, Any]) -> bool:
+def _augmented_at_will(world: World, me: int, ctx: dict[str, Any]) -> bool:
     p = get(ctx.get("power", ""))
     return (
         p is not None
         and p.cls == "psion"
         and p.usage is Usage.AT_WILL
         and Keyword.PSIONIC in p.keywords
-        and bool(spent_on(me, p.ref))
+        and bool(spent_on(world, me, p.ref))
     )
 
 
@@ -119,7 +120,7 @@ def _psionic_hit(world, me: int, ev: Hit) -> bool:  # noqa: ANN001
 
 
 def _heavily_augmented_hit(world, me: int, ev: Hit) -> bool:  # noqa: ANN001
-    return _psionic_hit(world, me, ev) and spent_on(me, ev.power) >= 2
+    return _psionic_hit(world, me, ev) and spent_on(world, me, ev.power) >= 2
 
 
 def _daily_psionic_hit(world, me: int, ev: Hit) -> bool:  # noqa: ANN001
@@ -154,7 +155,7 @@ def f1634(c: Cast) -> None:
     me = c.me
     c.bonus(
         "attack", 1, on=me, until=When.EONT,
-        when=lambda ctx: _unaugmented_at_will(me, ctx),
+        when=lambda ctx: _unaugmented_at_will(c.world, me, ctx),
     )
 
 
@@ -166,7 +167,7 @@ def f3277(c: Cast) -> None:
     me = c.me
     c.bonus(
         "attack", 1, on=me, until=When.ENCOUNTER,
-        when=lambda ctx: c.bloodied(on=me) and _augmented_at_will(me, ctx),
+        when=lambda ctx: c.bloodied(on=me) and _augmented_at_will(c.world, me, ctx),
     )
 
 
@@ -188,7 +189,7 @@ def f3307(c: Cast) -> None:
         "damage", 0, dice="1d6", on=me, until=When.EONT, once=True,
         dtype=pick or DamageType.PSYCHIC,
         when=lambda ctx: (
-            ctx.get("target") == foe and _unaugmented_at_will(me, ctx)
+            ctx.get("target") == foe and _unaugmented_at_will(c.world, me, ctx)
         ),
     )
 
@@ -219,7 +220,7 @@ def f3291(c: Cast) -> None:
     me = c.me
 
     def inside(ctx: dict[str, Any]) -> bool:
-        if not _unaugmented_at_will(me, ctx):
+        if not _unaugmented_at_will(c.world, me, ctx):
             return False
         return any(
             zone.owner == me
@@ -395,7 +396,8 @@ def f1632(c: Cast) -> None:
 
 
 @power("f3398", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which other focus do you learn?",))
 def f3398(c: Cast) -> None:
     """"Choose and gain a `cf:psion-f0` other than one you already
     possess. You can use any powers associated with it as daily powers."
