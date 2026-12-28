@@ -671,7 +671,8 @@ def rt_r7_t4(c: Cast) -> None:
     The other leg of the fork is the racial power the page offers
     instead, read off `Powers.known` the way `rt:r6-t3` reads it.
     """
-    if _holds(c, "p13213"):
+    # `f2580` swaps this one for a skill power, dealt with the hand.
+    if _holds(c, "p13213") or c.feat("f2580"):
         return
     mine = _my_class(c)
     if own := c.build_choice(f"option:{c.ref}:"):

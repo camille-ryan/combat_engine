@@ -868,7 +868,7 @@ def interview(
         left = [a for a in left if a.value != took]
     like = chargen.Character(cls, level, build=build.name, race=race,
                              chassis=chassis, scores=chose, race_up=race_up,
-                             choices_pinned=tuple(beast))
+                             choices_pinned=(*beast, *([f"manifest:{race}:{leg}"] if leg else [])))
 
     # The dealer draws its feats without a look at the god, so `like` names none.
     faithful = chargen.replace(like, worships=god, skills=tuple(sorted(before)))
@@ -923,7 +923,8 @@ def interview(
         list(hand), list(taken), record=records, cls=cls, level=level,
         multiclass=chargen.multiclass_from(taken), choose=ask), records)
     kept = chargen.power_buys(
-        kept, taken, level, build, f"{seed}:{cls}", record=records, choose=ask)
+        kept, taken, level, build, f"{seed}:{cls}", record=records, choose=ask,
+        skills=sorted(before), cls=cls, race=race)
     # A class feature that a feat took goes with the choice made inside it. #2126.
     gone = {r.split(":", 2)[2] for r in records if r.startswith("traded:")}
     records -= {r for r in records if r.startswith("option:")

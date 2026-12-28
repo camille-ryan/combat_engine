@@ -5178,7 +5178,7 @@ _ATOM_KEYS = frozenset({
     "leg", "level", "multiclass", "paragon_multiclass", "race", "ref",
     "role", "shield_prof",
     "size",
-    "skill", "source", "term", "weapon", "weapon_prof",
+    "skill", "source", "term", "trait", "weapon", "weapon_prof",
 })
 
 
@@ -5350,6 +5350,14 @@ def beast_said(who: Character | None) -> tuple[str, ...]:
         return ()
     want = f"option:{BEAST_CHOICE}:"
     return tuple(c for c in (*who.line_options, *who.choices_pinned) if c.startswith(want))[:1]
+
+
+def manifest_said(who: Character | None) -> tuple[str, ...]:
+    """The records of what this character took of its race's "choose one"."""
+    if who is None:
+        return ()
+    return tuple(c for c in (*who.line_options, *who.choices_pinned)
+                 if c.startswith(f"manifest:{who.race}:"))
 
 
 def beast_of(who: Character) -> str:
@@ -5750,6 +5758,10 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
     # unconditionally would deal every one of them to characters that do
     # not qualify. A wrongly dealt feat fires its clauses. So this grows
     # a kind at a time, each slice with its own negative control. #1537.
+    if "trait" in node:
+        # One leg of a race's "choose one". Nobody said: it is not ruled out.
+        took = manifest_said(who)
+        return not took or f"manifest:{who.race}:{node['trait']}" in took
     if "term" in node:
         stands_for = TERM_MEANS.get(str(node["term"]))
         return meets(stands_for, who, powers) if stands_for else False
@@ -6554,9 +6566,8 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     # enters the hand -- this dict's own `racial` note says so and it is
     # still true: a dealt `r7` character carries no `rt:` ref at all,
     # measured. So `q119` pairs on the RACE, which every human has
-    # unconditionally: the trait it names is granted outright rather than
-    # chosen.
-    "q119": {"race": "r7"},         # rt:r7-t4, granted to every human
+    # unless it took the other leg of its choice. #1614.
+    "q119": {"all": [{"race": "r7"}, {"trait": "rt:r7-t4"}]},
     "q72": {"race": "r67"},         # p16654, an r67 racial power
     # -- themes, via each theme's own level-0 row -------------------------
     #
@@ -10348,24 +10359,40 @@ def deal_fork(race: str, feats: Iterable[str], key: str, chosen: str = "",
 
 def power_buys(powers: list[str], feats: Iterable[str], level: int, build: Build,
                key: str, *, record: set[str] | None = None,
-               choose: Callable[[str, str, list[str], str], str] | None = None) -> list[str]:
+               choose: Callable[[str, str, list[str], str], str] | None = None,
+               skills: Iterable[str] = (), cls: str = "",
+               race: str = "") -> list[str]:
     """The hand with what its feats buy outright: "choose one attack power, you gain it".
 
     `loadout` deals this for a hero with no hand yet. A sheet's hand is dealt before its
     feats, so without this such a feat gave a party's hero nothing. #2448.
+
+    `skills` is what the hero is trained in, for the two that teach a skill power.
+    #1614.
     """
     from combat_engine.engine.dsl import REGISTRY
 
-    out = list(powers)
+    out, feats = list(powers), list(feats)
+    opened = {s.lower() for s in skills}
+    for ref in feats:
+        if wider := getattr(REGISTRY.get(ref), "skill_powers", None):
+            opened |= {s.lower() for s in wider.as_trained}
     for ref in feats:
         grant = getattr(REGISTRY.get(ref), "power_choice", None)
-        if grant is None or grant.extra <= 0 or level < grant.at:
+        taught = getattr(REGISTRY.get(ref), "skill_powers", None)
+        if grant is not None and grant.extra > 0 and level >= grant.at:
+            word, words = class_word(grant.cls), {class_word(grant.cls)}
+            refused: frozenset[str] = frozenset()
+        elif taught is not None and taught.extra > 0 and opened:
+            word, words = cls, opened
+            refused = _refused_by_prereq(cls, level, build.name, race, opened)
+        else:
             continue
-        word = class_word(grant.cls)
         offer = sorted(
             p.ref for p in REGISTRY.values()
-            if p.cls == word and 0 < p.level <= level and p.attack is not None
-            and p.ref not in out and re.fullmatch(r"p\d+", p.ref)
+            if p.cls.lower() in words and 0 < p.level <= level
+            and (p.attack is None) is (grant is None)
+            and p.ref not in out and p.ref not in refused and re.fullmatch(r"p\d+", p.ref)
             and not (p.todo or p.obsolete or p.declined or p.defect))
         if not offer:
             continue

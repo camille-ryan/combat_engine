@@ -577,6 +577,8 @@ KNOWN_SILENT = {
     #
     # `drivers.a_feat_widens_the_skill_power_pool` is the proof and
     # measures the hand both ways for each.
+    "f2580": "swaps a human's bonus at-will for a skill power dealt with the hand -- "
+             "see `drivers.a_human_swaps_the_bonus_at_will`",
     "f2618": "buys an extra skill-power slot at deal time; nothing to do "
              "on a board -- see `drivers.a_feat_widens_the_skill_power_pool`",
     "f3548": "widens which skill powers may be chosen at deal time; "

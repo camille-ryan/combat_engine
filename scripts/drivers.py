@@ -81236,17 +81236,9 @@ def a_grant_records_which_row_handed_the_card_over(out: Result) -> None:
     -- `grant_row`'s `on_end` drops it beside the ref it drops from
     `known`, the same arrangement `granted_uses` has.
 
-    **And it does NOT reach the four rows the issue names, which is the
-    finding this rule exists to pin.** A dealt psion, ardent and
-    battlemind carry an at-will attack power and an EMPTY `granted_by`:
-    their bonus at-will comes from the class's own `ATTACK_GAINS` table
-    and is never *granted* at all. So `Swap.select` -- step two of the
-    chain -- has nothing to select on for exactly the three classes it was
-    written for, and the step before it is bigger than the issue says.
-
-    Asserted rather than left to be rediscovered: a reader who sees
-    `granted_by` land and assumes `select` is now buildable would write a
-    selector that matches nothing.
+    A dealt psion, ardent and battlemind have an EMPTY `granted_by`: their
+    at-wills are the class's own and nothing granted them. The bonus at-will of
+    the card is a human's, off `rt:r7-t4`; `skill_swap` has it.
     """
     from combat_engine import chargen
     from combat_engine.content import loader  # noqa: F401
@@ -81287,11 +81279,7 @@ def a_grant_records_which_row_handed_the_card_over(out: Result) -> None:
                  f"{at_wills}")
         out.that(not theirs.granted_by,
                  f"**and {cls}'s `granted_by` is EMPTY** -- its bonus"
-                 " at-will comes from `ATTACK_GAINS` and is never granted,"
-                 " so `Swap.select` has nothing to select on for the three"
-                 " classes it was written for. `#1614` step two is blocked"
-                 " on moving that gain onto the feature, which changes"
-                 " every psionic hand",
+                 " at-will comes from `ATTACK_GAINS` and is never granted",
                  f"{dict(theirs.granted_by)}")
 
     # -- and the record ENDS with the grant ------------------------------
@@ -172579,6 +172567,68 @@ def a_magic_arm_goes_on_the_arm_its_page_names(out: Result) -> None:
              f"of {seen} magic arms dealt, none is on the wrong kind of arm", f"{odd[:5]}")
 
 
+def a_human_swaps_the_bonus_at_will(out: Result) -> None:
+    """*"You swap out your bonus at-will attack power for a skill power for which you
+    meet the prerequisites."* -- `f2580`, for a human with `rt:r7-t4`. #1614.
+
+    `f2618` buys a skill power too, and gave a party's hero none: their powers are
+    dealt before their feats.
+    """
+    from combat_engine import chargen
+    from combat_engine.chargen import Character, meets
+    from combat_engine.chargen.choices import feat_gates
+    from combat_engine.content import loader  # noqa: F401
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.skills import SKILLS
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.story import Party
+
+    build = chargen.BUILDS["rogue"][0]
+    for feat in ("f2580", "f2618"):
+        def buys(level: int, *skills: str, feat: str = feat) -> list[str]:
+            return chargen.power_buys([], [feat], level, build, "k", skills=skills,
+                                      cls="rogue", race="r7")
+
+        got = buys(4, "stealth")
+        out.that(len(got) == 1 and REGISTRY[got[0]].cls == "stealth"
+                 and REGISTRY[got[0]].level <= 4,
+                 f"{feat} teaches one power of a trained skill, of the hero's level or lower",
+                 f"{got}")
+        out.that(not buys(4), f"and none to somebody trained in nothing ({feat})")
+
+    gate = feat_gates()["f2580"]
+
+    def may(race: str, *said: str) -> bool:
+        return meets(gate, Character("rogue", 4, race=race, choices_pinned=said), [])
+
+    out.that(may("r7") and may("r7", "manifest:r7:rt:r7-t4")
+             and not may("r7", "manifest:r7:p13213") and not may("r1"),
+             "only a human with the bonus at-will may take it")
+
+    def lent(*feats: str) -> list[str]:
+        world = World(Grid(12, 12), Rng(3), Bus())
+        me = chargen.spawn(world, Character(
+            "rogue", 4, [], race="r7", feats=list(feats),
+            choices_pinned=("manifest:r7:rt:r7-t4",)), (5, 5))
+        world.encounter = Encounter(world)
+        world.encounter.start()
+        return [r for r, by in world.need(me, Powers).granted_by.items() if by == "rt:r7-t4"]
+
+    out.that(len(lent("f2618")) == 1 and not lent("f2580"),
+             "the trait hands over an at-will, and none to somebody who swapped it",
+             f"{lent('f2618')} {lent('f2580')}")
+
+    def skilled(*feats: str) -> int:
+        hero = Party.of(["rogue"], 4, seed=5, feats={"rogue": list(feats)}).sheets[0]
+        return sum(REGISTRY[p].cls in SKILLS for p in hero.powers if p in REGISTRY)
+
+    base = skilled("f162")
+    out.that(skilled("f2580") == skilled("f2618") == base + 1,
+             "a party's hero has it in the hand", f"{base} without")
+
+
 def a_feat_asks_which_weapon_made_the_attack(out: Result) -> None:
     """"When you attack with a light blade", "attack rolls using axes and hammers",
     "weapon attacks that you make with a weapon from that group": the weapon that
@@ -221959,6 +222009,10 @@ DRIVERS = {
     "magic_goes_on": (
         a_magic_arm_goes_on_the_arm_its_page_names,
         "a magic item goes only on the kind of arm its page names (#2218)",
+    ),
+    "skill_swap": (
+        a_human_swaps_the_bonus_at_will,
+        "a feat that teaches a skill power does, and a human's costs the at-will (#1614)",
     ),
     "struck_with_it": (
         a_feat_asks_which_weapon_made_the_attack,
