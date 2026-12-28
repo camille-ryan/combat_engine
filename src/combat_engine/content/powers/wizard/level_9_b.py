@@ -85,7 +85,6 @@ from combat_engine.engine.components import Conditions
 from combat_engine.engine.events import (
     DamageApplied,
     MoveStart,
-    OpportunityWindow,
     ZoneEntered,
     ZoneExited,
 )
@@ -296,24 +295,14 @@ def p12746(c: Cast) -> None:
     if held is None:
         return
 
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel("cannot make opportunity attacks")
-
     def shaken(ev: DamageApplied) -> None:
         if getattr(ev, "power", "") == f"{c.ref}b":
             return
         if ev.target == victim and ev.amount > 0 and not held.ended:
             c.world.effects.save(held)
 
-    held.subs.extend(
-        [
-            c.world.bus.on(
-                OpportunityWindow, refuse, window=Window.BEFORE, owner=c.me
-            ),
-            c.world.bus.on(DamageApplied, shaken, owner=c.me),
-        ]
-    )
+    c.no_openings(on=victim, held=held)
+    held.subs.append(c.world.bus.on(DamageApplied, shaken, owner=c.me))
 
 
 @power(

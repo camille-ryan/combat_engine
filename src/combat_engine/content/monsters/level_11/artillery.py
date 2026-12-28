@@ -46,6 +46,7 @@ Artillery first, then the minions, each group in ref order.
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from combat_engine.content.monsters.level_03.controllers import _same_stock
@@ -271,19 +272,22 @@ def m5019a5(c: Cast) -> None:
     back False and simply does not arrive.
     """
     me = c.me
-    foes = sorted(c.enemies(), key=lambda foe: (c.distance(foe), foe))
-    victim = c.choose(foes, f"{c.ref}: who they all run at") if foes else None
-    if victim is None:
-        return
     pool = sorted(
         friend
         for friend in c.within(5, side="ally")
         if friend != me and alive(c.world, friend)
     )
+    # The one most of them can run at comes first.
+    able = Counter(foe for friend in pool for foe in c.chargeable(friend))
+    foes = sorted(able, key=lambda foe: (-able[foe], c.distance(foe), foe))
+    victim = c.choose(foes, f"{c.ref}: who they all run at") if foes else None
+    if victim is None:
+        return
     for _ in range(3):
-        if not pool:
+        ready = [friend for friend in pool if c.can_charge(victim, friend)]
+        if not ready:
             return
-        friend = c.choose(pool, f"{c.ref}: which ally charges")
+        friend = c.choose(ready, f"{c.ref}: which ally charges")
         if friend is None:
             return
         pool.remove(friend)

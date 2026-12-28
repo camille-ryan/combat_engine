@@ -74,6 +74,7 @@ from combat_engine.engine.query import (
     hidden_from,
     team,
 )
+from combat_engine.engine.types import ActionType
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL_RANGED = [Keyword.MARTIAL, Keyword.WEAPON, Keyword.RANGED]
@@ -930,6 +931,7 @@ def p4468(c: Cast) -> None:
     c.watch(
         AttackDeclared, riposte, until=When.SONT,
         window=Window.BEFORE, label=f"{c.ref} riposte",
+        action=ActionType.IMMEDIATE_INTERRUPT,
     )
 
 

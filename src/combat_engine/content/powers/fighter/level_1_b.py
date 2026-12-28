@@ -178,6 +178,7 @@ def p10332(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=hand_free,
     requires_text="needs a hand free",
+    instead_on_leg={"opportunity": "brawling"},
 )
 def p10470(c: Cast) -> None:
     if c.strike():
@@ -640,6 +641,8 @@ def p12846(c: Cast) -> None:
             a != me and distance_between(c.world, a, victim) <= 1
             for a in allies(c.world, me)
         ):
+            return
+        if not (adjacent(c.world, me, victim) or c.can_charge(victim)):
             return
         if not c.may("answer the approach", who=me):
             return

@@ -1139,12 +1139,18 @@ function press(entry, byKey) {
   relight();
 }
 
+const ONE_ACTION = [
+  "Surprise round: one action.", "Surprise round: your one action is used.",
+];
+
 /** Why there is nothing to do but end the turn. A bar of grey icons alone looks broken. */
 function whyStopped(s) {
   const me = (s.actors || []).find((a) => a.id === s.current);
   const why = me && ["surprised", "stunned", "unconscious", "dying", "dominated"]
     .find((c) => (me.conditions || []).includes(c));
-  return why ? `${me.label} is ${why} and can do nothing this turn. End the turn to go on.` : "";
+  if (why) return `${me.label} is ${why} and can do nothing this turn. End the turn to go on.`;
+  return me && s.economy?.surprise
+    ? `${me.label} has used the one action of a surprise round. End the turn to go on.` : "";
 }
 
 function renderBar(s) {
@@ -1183,7 +1189,9 @@ function renderBar(s) {
   const stopped = mine && !choices && ending && s.options.length === 1 && whyStopped(s);
   if (stopped) choices = { prompt: stopped, answers: [] };
   const others = mine && !choices ? otherWays(s) : [];
-  if (others.length) choices = { prompt: "", answers: others };
+  // Free actions may be left once the one action is used.
+  const surprise = mine && !choices && economy.surprise ? ONE_ACTION[Number((economy.spent || []).length > 2)] : "";
+  if (others.length || surprise) choices = { prompt: surprise, answers: others };
   drawBar(el.bar, {
     who: s.current,
     entries,

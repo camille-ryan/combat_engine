@@ -47,14 +47,12 @@ from combat_engine.engine import (
     Melee,
     Miss,
     MoveEnd,
-    OpportunityWindow,
     Ranged,
     Relation,
     Square,
     TurnEnd,
     TurnStart,
     When,
-    Window,
     ZoneEntered,
     distance,
     get,
@@ -120,19 +118,9 @@ def _on_zone(
 
 
 def _no_opportunity(c: Cast, held: Effect, who: int) -> None:
-    """"Cannot make opportunity attacks" -- a veto hung on the hold saying so.
+    """"Cannot make opportunity attacks", hung on the hold saying so."""
 
-    `c.no_provoke` is the other direction: it stops a creature *giving* an
-    opening, where this stops it taking one.
-    """
-
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == who:
-            ev.cancel("cannot make opportunity attacks")
-
-    held.subs.append(
-        c.world.bus.on(OpportunityWindow, refuse, window=Window.BEFORE, owner=c.me)
-    )
+    c.no_openings(on=who, held=held)
 
 
 @power(

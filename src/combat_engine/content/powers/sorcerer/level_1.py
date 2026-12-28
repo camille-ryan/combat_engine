@@ -106,12 +106,9 @@ _SIX_TYPES = (
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.VARIES],
     attack=Attack(CHA, vs=REF),
+    basic="ranged",
 )
 def p10319(c: Cast) -> None:
-    """"You can use this power as a ranged basic attack" is a property of the
-    creature -- `Powers.basic` -- and not of the row, so there is no header
-    field to declare it in. Written down and no more.
-    """
     # `rolled_energy` and not a bare roll: `f3435` lets a wild sorcerer
     # aiming this in melee through `f1028` roll twice and choose. The
     # helper is a plain roll for everybody else. #1606.
@@ -272,6 +269,7 @@ def p12467(c: Cast) -> None:
     attack=Attack(CHA, vs=AC),
     requires=dagger,
     requires_text="needs a dagger",
+    instead_of_basic="*",
 )
 def p13425(c: Cast) -> None:
     """**The riposte is written now, and "the fork is not modelled" was
@@ -291,9 +289,6 @@ def p13425(c: Cast) -> None:
     reading the marker `wear_soul` laid. With no soul worn there is no
     type, so the riposte does not fire -- which is right, since a
     sorcerer on neither implemented leg has no extra damage either.
-
-    "You can use this power in place of a melee basic attack" is still a
-    property of the creature rather than a header field; see `p10319`.
     """
     victim = c.target
     if not c.strike():

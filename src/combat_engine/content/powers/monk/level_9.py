@@ -36,6 +36,7 @@ from combat_engine.engine import (
     query,
 )
 from combat_engine.engine.events import Hit, MoveEnd, TurnStart
+from combat_engine.engine.types import ActionType
 
 # Psionic is printed on every one of these cards and the constant
 # omitted it, so 28 rows declared half their keyword line -- the
@@ -101,7 +102,7 @@ def p11229(c: Cast) -> None:
         if ev.actor == victim and ev.kind_ != "forced":
             c.shift(1)
 
-    c.watch(MoveEnd, slipped, until=When.EONT)
+    c.watch(MoveEnd, slipped, until=When.EONT, action=ActionType.FREE)
     c.effect(c.ref, on=victim, until=When.ENCOUNTER)
 
 

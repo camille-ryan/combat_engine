@@ -3005,7 +3005,9 @@ def m5476a5(c: Cast) -> None:
         if ev.actor in c.in_squares(area, side="enemy"):
             c.slide(2, on=ev.actor)
 
-    c.watch(TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone")
+    c.watch(
+        TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone", action=ActionType.FREE,
+    )
     _ = zone
 
 
@@ -3639,7 +3641,9 @@ def m5787a7(c: Cast) -> None:
         if ev.actor in c.in_squares(area, side="enemy"):
             c.slide(2, on=ev.actor)
 
-    c.watch(TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone")
+    c.watch(
+        TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone", action=ActionType.FREE,
+    )
     _ = zone
 
 
@@ -4897,11 +4901,7 @@ def m6366a1(c: Cast) -> None:
     on=Trigger(Bloodied, about_me, "it is first bloodied"),
 )
 def m6366a2(c: Cast) -> None:
-    c.bonus("attack", 2, on=c.me, until=When.EOT, once=True)
-    c.bonus("damage", 2, on=c.me, until=When.EOT, once=True)
-    foe = min(c.enemies(), key=lambda f: c.distance(to=f), default=None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True, attack_bonus=2, damage_bonus=2)
 
 
 @power(

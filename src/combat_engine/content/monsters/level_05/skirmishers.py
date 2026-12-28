@@ -51,7 +51,7 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _free_square_beside,
     _vanish_until_it_swings,
 )
-from combat_engine.content.monsters.level_04.skirmishers import _MIND_HELD, _basic_ref
+from combat_engine.content.monsters.level_04.skirmishers import _MIND_HELD
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -89,6 +89,7 @@ from combat_engine.engine import (
     Ranged,
     Relation,
     Square,
+    Target,
     UpTo,
     Usage,
     When,
@@ -114,7 +115,6 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.movement import walk
 from combat_engine.engine.query import (
     allies,
     distance_between,
@@ -136,6 +136,7 @@ from combat_engine.engine.triggers import (
     hits_me,
     targets_me,
 )
+from combat_engine.engine.types import Size
 
 #: The ranges a printed "melee attack" covers. A close burst is a melee
 #: attack in the rules and `Range.kind` spells the three separately.
@@ -167,45 +168,6 @@ def _airborne(world: World, eid: int) -> bool:
 def _fly_speed(c: Cast) -> int:
     moves = c.world.get(c.me, Movement)
     return (moves.modes.get("fly") if moves else 0) or c.speed_of()
-
-
-def _run_at(c: Cast, victim: int) -> bool:
-    """Walk into reach of a named creature, the way a charge's move does.
-
-    `c.move` picks its own destination through the decider, which is right
-    for "it moves" and useless for "it charges that one" -- so the path is
-    chosen here, shortest first, exactly as `actions._charges` chooses one.
-    Returns whether the target is in reach afterwards.
-    """
-    beside = spread(squares(c.world, victim), 1)
-    paths = c.world.reachable_paths(c.me, c.speed_of())
-    best = min(
-        (
-            (len(path), dest, path)
-            for dest, path in paths.items()
-            if dest in beside and path
-        ),
-        default=None,
-    )
-    if best is not None:
-        walk(c.world, c.me, list(best[2]))
-    return c.adjacent(victim)
-
-
-def _charge(c: Cast, victim: int, ref: str = "") -> bool:
-    """Run at somebody and swing, with the swing marked as a charge.
-
-    `actions.perform` makes a charge out of a walk plus `use(...,
-    charge=True)`, and a row whose printed Effect reads "it charges the
-    target" is doing the same thing from inside a body. The flag is not
-    decoration: it is what puts `charge` on the attack events and in both
-    modifier contexts, which is what every charge rider reads.
-    """
-    if not _run_at(c, victim):
-        return False
-    return use(
-        c.world, c.me, ref or _basic_ref(c), targets=[victim], spend=False, charge=True
-    )
 
 
 def _trample_to(c: Cast, squares_: int) -> Square | None:
@@ -539,11 +501,12 @@ def m272a1(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, max_size=Size.MEDIUM),
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d6", 3),
     requires=_airborne,
     requires_text="the m272 must be flying",
+    is_charge=True,
 )
 def m272a2(c: Cast) -> None:
     """A dive: it comes in at a run and this is the blow instead of a basic.
@@ -553,13 +516,6 @@ def m272a2(c: Cast) -> None:
     `use` to hand the flag to. It is the same flag `actions.perform` sets,
     and it is what buys the printed +1 and puts `charge` on the events.
 
-    The header's range is melee 1, which is what level 1 settled on for the
-    other row of this shape: a charge is a separate kind of action in the
-    engine rather than a range a power can print, so there is no header
-    field that says "anything it can run to" and the row is declared at the
-    reach it strikes from. The run-in is still taken, for whoever hands it a
-    target further off.
-
     "Lands in an unoccupied space adjacent to the target" needs no move of
     its own: altitude is not a thing the engine holds, and the run-in has
     already put it in a free square beside what it hit.
@@ -567,9 +523,8 @@ def m272a2(c: Cast) -> None:
     victim = c.target
     if victim is None or c.size_of(victim) not in _SMALL_ENOUGH:
         return
-    if not _run_at(c, victim):
+    if not c.run_in(victim):
         return
-    c.charge = True
     if c.strike():
         c.hit()
         c.prone()
@@ -1538,7 +1493,7 @@ def m5034a2(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    _charge(c, victim)
+    c.charge_at(victim)
 
 
 @power(

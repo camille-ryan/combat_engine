@@ -1574,7 +1574,7 @@ def i1515x1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
 )
 def i1515p1(c: Cast) -> None:
     """`c.borrowed_rows` is the list a row that swaps out the basic attack
@@ -3480,7 +3480,7 @@ def i2620p1(c: Cast) -> None:
         if ev.target == foe and c.may("slide it 1 square", who=c.me):
             c.slide(1, on=foe)
 
-    c.watch(DamageApplied, again, until=When.EONT)
+    c.watch(DamageApplied, again, until=When.EONT, action=ActionType.FREE)
 
 
 @power(

@@ -29,10 +29,17 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from combat_engine.engine.actions import Action, door_odds, legal, perform
 from combat_engine.engine.components import Gear, Health, Side
-from combat_engine.engine.dsl import get, keywords_of
+from combat_engine.engine.dsl import get, keywords_of, leaves_an_opening, not_refused, provokes_for
 from combat_engine.engine.events import DamageApplied, Event, OpportunityWindow, PowerUsed
 from combat_engine.engine.grid import distance
-from combat_engine.engine.query import alive, distance_between, enemies, speed
+from combat_engine.engine.query import (
+    alive,
+    can_answer,
+    distance_between,
+    enemies,
+    free_swings,
+    speed,
+)
 from combat_engine.engine.types import ActionType, Keyword, Team, Usage
 
 if TYPE_CHECKING:
@@ -356,8 +363,10 @@ def features(
         # a free attack. Without this a wizard happily stands in melee and
         # fires across the room all fight.
         f["provokes_now"] = float(
-            p.provokes_on(action.branch)
-            and any(_adjacent(world, actor, e) for e in enemies(world, actor))
+            provokes_for(world, actor, p, action.branch, action.augment)
+            and bool(beside := [e for e in enemies(world, actor)
+                                if _adjacent(world, actor, e) and can_answer(world, e)])
+            and bool(not_refused(world, actor, p.ref, beside))
         )
         # **Avoidably**, which is the distinction a flat penalty cannot draw.
         # A ranged attack from inside melee is sometimes the only play -- pinned,
@@ -538,13 +547,14 @@ def features(
                 world, actor, declared):
             f["swaps_stance"] = float(world.effects.stance_of(actor) is not None)
 
-    from .around import detours, opens_up
+    from .around import detours, gates_against, opens_up
     from .doctrine import foes as standing
     from .doctrine import provoked
 
     foes = standing(world, actor)
     if foes:
-        far = {e: detours(world, actor, e) for e in foes}
+        gates = gates_against(world, actor)
+        far = {e: detours(world, actor, e, gates) for e in foes}
         here = _square(world, actor)
         f["nearest_enemy"] = float(min(
             distance_between(world, actor, e) + far[e].get(here, 0) for e in foes))
@@ -646,7 +656,8 @@ def _attacks_would_provoke(world: World, actor: int) -> bool:
 
     for ref in swings(world, actor):
         declared = get(ref)
-        if declared is not None and declared.provokes:
+        if (declared is not None and declared.provokes
+                and leaves_an_opening(world, actor, declared)):
             return True
     return False
 

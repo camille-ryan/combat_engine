@@ -473,7 +473,7 @@ def p12363(c: Cast) -> None:
         if free is not None:
             c.world.effects.end(free, "the granted shift is over")
 
-    c.watch(TurnStart, prowl, until=When.ENCOUNTER, on=c.me)
+    c.watch(TurnStart, prowl, until=When.ENCOUNTER, on=c.me, action=ActionType.FREE)
 
 
 @power("p12364", level=6, cls="x7_673", usage=ENCOUNTER, action=REACTION,

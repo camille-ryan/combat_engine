@@ -1036,7 +1036,7 @@ def m2096a0(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.POISON, Keyword.WEAPON],
-    charges=True,
+    is_charge=True,
     requires=_can_charge_somebody,
     requires_text="the m2096 must be wielding a longsword, with somebody to charge",
 )
@@ -1579,11 +1579,7 @@ def m3934a2(c: Cast) -> None:
     )
     if shot is not None:
         use(c.world, me, "m3934a1", targets=[shot], spend=False)
-    victim = min(
-        (foe for foe in c.enemies() if alive(c.world, foe)), key=c.distance, default=None
-    )
-    if victim is not None:
-        c.charge_at(victim)
+    c.charge_one()
 
 
 @power(
@@ -1909,15 +1905,8 @@ def m4322a2(c: Cast) -> None:
     """"Melee or ranged" is the choice the card offers, taken once for the
     pair. `c.basic` swings whichever row this creature's basic attack
     actually is, melee or ranged, which is what the printed line names."""
-    far = (c.choose(["near", "far"], f"{c.ref}: melee or ranged") or "near") == "far"
     for _ in range(2):
-        prey = (
-            min(c.enemies(), key=c.distance, default=None)
-            if far
-            else _adjacent_foe(c, c.ref)
-        )
-        if prey is not None:
-            c.basic(on=prey, ranged=far)
+        c.grant_basic(c.me)
 
 
 @power(

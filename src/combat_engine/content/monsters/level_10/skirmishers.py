@@ -929,7 +929,8 @@ def m5002a2(c: Cast) -> None:
         c.watch(
             AdjacencyGained, closed, until=When.EOTNT, on=me, once=True,
             label=f"{ref} waiting",
-        )
+        action=ActionType.IMMEDIATE_REACTION,
+    )
     c.shift(2)
 
 

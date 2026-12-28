@@ -67,7 +67,7 @@ from . import doors as doors_mod
 from . import sight
 from .aid import Aid
 from .aid import read as read_aid
-from .away import Leaving
+from .away import Beaten, Leaving, read_beaten
 from .away import read as read_leaving
 from .bars import Bars
 from .bars import read as read_bars
@@ -95,6 +95,8 @@ from .sway import Sway
 from .sway import read as read_sway
 from .thrown import Thrown
 from .thrown import read as read_thrown
+from .town import Town
+from .town import read as read_town
 from .unquiet import Unquiet
 from .unquiet import read as read_unquiet
 
@@ -370,6 +372,8 @@ WHENS = {
     #: Everybody of this name has had a turn, or is dead. They come in right
     #: behind the last of those and stay there in the order. #2297.
     "acted": str,
+    #: A hero has come onto a square of this letter of the map. #2435.
+    "reached": str,
 }
 
 
@@ -1953,6 +1957,8 @@ class Scene:
     healer: Healer | None = None
     #: What happens to a party that runs from this fight, where the page says. `away.py`.
     leaving: Leaving | None = None
+    #: What the page says becomes of them if all of them fall. None ends the story. #2394.
+    beaten: Beaten | None = None
     #: Things in this fight a character can work on with a skill --
     #: a lock, a wall, a pit. **Combat only**, and refused on every
     #: other kind: nothing outside a fight spends the action they
@@ -2345,6 +2351,8 @@ class Module:
     timeline: tuple[Timed, ...] = ()
     #: What may break a rest, and where. `unquiet.py`.
     unquiet: tuple[Unquiet, ...] = ()
+    #: The town this book is, and not a road. `town.py`.
+    town: Town | None = None
     #: What has to be reached in time. `deadline.py`.
     deadlines: tuple[Deadline, ...] = ()
 
@@ -2372,8 +2380,15 @@ class Module:
         """
         if chose and chose in scene.exits:
             return chose
-        open_ = doors_mod.ways(self.scenes, scene, been, hidden)
+        open_ = self.ways(scene, been, hidden)
         return open_[0].to if open_ else ""
+
+    def ways(self, scene: Scene, been: Sequence[str],
+             hidden: Set[tuple[str, str]] = frozenset()) -> tuple[doors_mod.Door, ...]:
+        """Every way on from here, the book's own first."""
+        if self.town and self.town.open([*been, scene.id]):
+            return self.town.ways(self.scenes, scene, been)
+        return doors_mod.ways(self.scenes, scene, been, hidden)
 
 
 def _as_objective(raw: Any, where: str,
@@ -2567,6 +2582,11 @@ def _as_when(
             problems.append(f"{where}: when acted takes a foe's name, got {value!r}")
             return None
         return word, value.strip()
+    if word == "reached":
+        if not isinstance(value, str):
+            problems.append(f"{where}: when reached takes a letter of the map, got {value!r}")
+            return None
+        return word, value
     if WHENS[word] is str:
         if not isinstance(value, str) or not _REF_SHAPED.match(value):
             problems.append(
@@ -3973,15 +3993,20 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # A rider needs no square: it is on its mount's.
         (f.name, f.count, f.at <= 1 and f.when is None and not f.rides, f.spot)
         for f in foes],
-        DIFFICULT_LABELS.__contains__, problems) if raw.get("map") else None
+        DIFFICULT_LABELS.__contains__, problems,
+        [(t.name, t.count) for t in armed]) if raw.get("map") else None
+    for f in foes:
+        if f.when and f.when[0] == "reached" and (not raw.get("map") or (plan and not set(
+                plan.at(str(f.when[1]))) - plan.shut)):
+            problems.append(f"{where}: {f.name} comes when somebody has reached {f.when[1]!r}, "
+                            "and the map has no such letter to walk on")
     if raw.get("map"):
         if kind != "combat":
             problems.append(f"{where}: a {kind} scene has a map, and only a "
                             "combat scene builds a board")
         # These are put down by our own words for a room, not by square. Until
         # they can be drawn too, a map with one would lie about where it is.
-        if extra := [k for k in ("room", "solid", "features",
-                                 "traps") if raw.get(k)]:
+        if extra := [k for k in ("room", "solid", "features") if raw.get(k)]:
             problems.append(f"{where}: {', '.join(extra)} can't go on a map yet")
         if any(f.stands for f in foes):
             problems.append(f"{where}: with a map, the letters say who stands "
@@ -4431,6 +4456,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         problems.append(f"{where}: a shop goes on a roleplay or a rest scene, "
                         f"not a {kind}")
     leaving = read_leaving(raw["leaving"], where, problems) if "leaving" in raw else None
+    beaten = read_beaten(raw["beaten"], where, problems) if "beaten" in raw else None
+    if beaten and kind != "combat":
+        problems.append(f"{where}: 'beaten' goes on a fight, not a {kind}")
     if leaving and kind != "combat":
         problems.append(f"{where}: 'leaving' goes on a fight, not a {kind}")
     healer = read_healer(raw["healer"], where, problems) if raw.get("healer") else None
@@ -4618,6 +4646,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         dangers=dangers,
         rite=rite, bars=bars, sway=sway, aid=aid, quake=quake, shop=shop, healer=healer,
         leaving=leaving,
+        beaten=beaten,
         place=place,
         obstacles=tuple(obstacles),
         notices=notices,
@@ -4793,13 +4822,15 @@ def parse(raw: dict, path: Path) -> Module:
     deadlines = tuple(
         d for i, r in enumerate(raw.get("deadlines", ()) or ())
         if (d := read_deadline(r, f"deadline {i + 1}", scenes, problems)))
+    town = read_town(raw.get("town"), scenes, problems)
     broken = [e.scene for t in unquiet for e in t.events if e.scene]
     for named in {*broken, *(s for t in unquiet for s in (*t.where, *t.after)),
                   *(a.before for t in unquiet for e in t.events if e.sells
                     for a in e.sells.answers if a.before)}:
         if named not in scenes:
             problems.append(f"unquiet: {named!r} is not a scene")
-        elif named in broken and scenes[named].exits:
+        elif named in broken and scenes[named].exits and not (
+                town and named in town.roaming):
             problems.append(f"scene {named!r}: breaks a rest, so it has no "
                             "exits: the party goes on as it was")
     for named in {to for t in unquiet for e in t.events if e.calls
@@ -4854,15 +4885,22 @@ def parse(raw: dict, path: Path) -> Module:
     # construction -- that is what being on the clock means -- so without
     # this every timed event reported "nothing leads to it" and the one
     # genuine orphan would be lost among them.
+    for one in scenes.values():
+        if one.beaten and (one.beaten.to not in scenes or one.beaten.to == one.id):
+            problems.append(f"scene {one.id!r}: those beaten here wake in "
+                            f"{one.beaten.to!r}, which is no other scene")
     if start in scenes:
         roots = [start, *(t.scene for t in timeline if t.scene in scenes),
                  *(s for s in broken if s in scenes)]
+        if town:
+            roots += [*town.roaming, town.out, *(s for p in town.places for s in p.scenes)]
         seen, stack = set(roots), list(roots)
         while stack:
             here = scenes[stack.pop()]
             onward = [*here.exits, here.on_success, here.on_failure]
             onward += [a.leads_to for a in here.affordances]
             onward += [d.to for d in here.doors]
+            onward += [here.beaten.to] if here.beaten else []
             for exit_id in onward:
                 if exit_id in scenes and exit_id not in seen:
                     seen.add(exit_id)
@@ -5014,7 +5052,7 @@ def parse(raw: dict, path: Path) -> Module:
         cast=cast_list,
         quests=quests,
         timeline=timeline,
-        unquiet=unquiet, deadlines=deadlines,
+        unquiet=unquiet, deadlines=deadlines, town=town,
     )
 
 
@@ -5043,4 +5081,6 @@ def load(path: str | Path) -> Module:
         raise ModuleError(path, [f"not valid JSON: {exc}"]) from exc
     if not isinstance(raw, dict):
         raise ModuleError(path, ["the top level must be an object"])
-    return parse(raw, path)
+    from .floors import laid  # it reads scenes, and this makes them
+
+    return laid(parse(raw, path))

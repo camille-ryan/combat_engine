@@ -48,7 +48,6 @@ from combat_engine.engine import (
     Healed,
     Keyword,
     MoveEnd,
-    OpportunityWindow,
     Ranged,
     Target,
     TurnEnd,
@@ -60,6 +59,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.components import Defences
+from combat_engine.engine.types import Size
 from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -98,13 +98,8 @@ def _no_opportunity(c: Cast, held: Effect | None, who: int, *, only_me: bool = F
     if held is None:
         return
 
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == who and (not only_me or ev.provoker == c.me):
-            ev.cancel("cannot make opportunity attacks")
-
-    held.subs.append(
-        c.world.bus.on(OpportunityWindow, refuse, window=Window.BEFORE, owner=c.me)
-    )
+    c.no_openings(on=who, held=held,
+                  when=(lambda ctx: ctx["provoker"] == c.me) if only_me else None)
 
 
 def _reachable_from(c: Cast, swinger: int) -> list[int]:
@@ -151,7 +146,7 @@ def p10137(c: Cast) -> None:
     if not c.strike() or victim is None:
         return
     c.damage("1d6", dtype=DamageType.PSYCHIC)
-    _no_opportunity(c, c.effect(f"{c.ref} no openings", until=When.EONT), victim)
+    c.no_openings(on=victim, until=When.EONT, actions=True)
 
 
 @power(
@@ -561,15 +556,13 @@ def p13742(c: Cast) -> None:
 
     `Condition.SHAPED` is "no standard actions" and the daze is the rest of
     "the only actions it can take are to move its speed or shift".
-    `c.form` is the wrong instrument -- it shapes the caster, not a victim.
     """
     victim = c.target
     if victim is None:
         return
-    held = c.condition(
-        Condition.DAZED,
-        Condition.SHAPED,
-        until=When.SAVE_ENDS if c.strike() else When.EOTNT,
+    held = c.form(
+        on=victim, conditions=(Condition.DAZED, Condition.SHAPED), revert=None,
+        until=When.SAVE_ENDS if c.strike() else When.EOTNT, size=Size.TINY,
     )
     if held is None:
         return

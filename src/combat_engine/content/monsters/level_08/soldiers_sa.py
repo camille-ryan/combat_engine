@@ -1262,7 +1262,7 @@ def m3780a2(c: Cast) -> None:
 
 @power(
     "m3780a3", level=8, usage=AT_WILL, action=STANDARD, reach=Melee(2),
-    target=ONE_CREATURE, keywords=[Keyword.WEAPON], charges=True,
+    target=ONE_CREATURE, keywords=[Keyword.WEAPON], is_charge=True,
     attack=Attack(vs=AC, printed=15), damage=Damage("2d6", 5),
     requires=lambda world, eid: _is_mounted(world, eid) and True,
     requires_text="it must be mounted and charging, and must have a lance",
@@ -1271,6 +1271,8 @@ def m3780a3(c: Cast) -> None:
     """"Charging" is not a fact about the creature `requires=` can read in
     advance -- the lance half of the Requirement is its own kit and not a
     gate either, per #366."""
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.push(1)
@@ -3321,10 +3323,9 @@ def m5858a5(c: Cast) -> None:
     if known is not None:
         known.restore("m5858a3")
     c.shift(c.speed_of())
-    foe = next(iter(c.enemies()), None)
+    foe = c.use_on_a_foe("m5858a3", spend=False)
     if foe is None:
         return
-    c.use_power("m5858a3", on=foe, spend=False)
     body = c.world.get(foe, Health)
     if body is not None and body.hp <= 0:
         c.trigger.amount = 0
@@ -3526,14 +3527,12 @@ def m6020a4(c: Cast) -> None:
 
 @power(
     "m6020a5", level=8, usage=AT_WILL, action=REACTION, reach=PERSONAL, target=NO_TARGET,
-    trigger="an enemy adjacent to him and marked by him shifts away from him",
+    is_charge=True, trigger="an enemy adjacent to him and marked by him shifts away from him",
     on=Trigger(MoveStart, _marked_adjacent_shifts, "a marked adjacent enemy shifts away"),
 )
 def m6020a5(c: Cast) -> None:
     fled = getattr(c.trigger, "actor", None)
-    other = next((f for f in c.enemies() if f != fled), None)
-    if other is not None:
-        c.charge_at(other)
+    c.charge_one(among=[f for f in c.enemies() if f != fled])
 
 
 # ==========================================================================
@@ -3854,14 +3853,9 @@ def m6546a2(c: Cast) -> None:
     mate = next((a for a in c.allies() if c.can_see(a)), None)
     if mate is None:
         return
-    foe = next((f for f in c.enemies() if c.adjacent_to(mate, f)), None)
-    if foe is None:
-        return
-    made = (
-        c.charge_at(foe, who=mate) if not c.adjacent_to(mate, foe) else c.basic(on=foe, who=mate)
-    )
-    if made and c.landed:
-        c.flat(5, on=foe)
+    c.bonus("damage", 5, on=mate, until=When.EOT, kind="untyped", once=True)
+    if c.grant_basic(mate) is None:
+        c.charge_one(mate)
 
 
 @power(

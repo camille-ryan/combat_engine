@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from .components import (
     Barrier,
+    Budget,
     Build,
     Companion,
     Conditions,
@@ -44,6 +45,7 @@ from .conditions import rules_for as _rules_for
 from .grid import Square, between, footprint, linked_spread, spread
 from .types import (
     DEFENCES,
+    ActionType,
     Condition,
     Cover,
     DamageType,
@@ -3004,7 +3006,8 @@ def can_act(world: World, eid: int, *, ignoring: Condition | None = None) -> boo
     # they exist to make.
     if is_trap(world, eid) or is_conjuration(world, eid):
         return True
-    if not conscious(world, eid):
+    # "When it drops to 0 hit points, it charges": a card may look past that too.
+    if ignoring is not Condition.UNCONSCIOUS and not conscious(world, eid):
         return False
     held = [c for c in active(world, eid) if c is not ignoring]
     if not any(rules(c).cannot_act for c in held):
@@ -3086,6 +3089,60 @@ def barred_by(world: World, eid: int) -> frozenset[Condition]:
     if is_trap(world, eid) or is_conjuration(world, eid):
         return frozenset()
     return frozenset(c for c in active(world, eid) if rules(c).cannot_act)
+
+
+def refusals(world: World) -> list[Callable[[Any], bool]]:
+    """Every standing refusal of a free attack: `c.no_provoke`'s and `c.no_openings`'s."""
+    return [e.refuses for e in world.effects.live.values()
+            if e.refuses is not None and not e.suspended]
+
+
+def can_answer(world: World, eid: int) -> bool:
+    """Has this creature an opportunity action to take, whoever gives it the opening?"""
+    fight = world.encounter
+    if fight is None or world.get(eid, Budget) is None:
+        return can_react(world, eid)
+    return fight.can_spend(eid, ActionType.OPPORTUNITY)
+
+
+def attack_rolls_twice(world: World, eid: int, ctx: dict[str, Any]) -> bool:
+    """Does something standing let this attack be rolled twice, the better one kept? #2401.
+
+    For a forecast. What rolls the second die in a fight is the row that said so.
+    """
+    from .components import Mods
+
+    mods = world.get(eid, Mods)
+    return mods is not None and mods.total("attack_rolls_twice", ctx) > 0
+
+
+def free_swings(world: World, mover: int, foes: list[int], kind: str = "walk",
+                mode: str = "walk", step: tuple | None = None,
+                able: bool = False) -> list[int]:
+    """Those of `foes` who may swing at `mover` as it walks out of their reach. #2366.
+
+    **It doesn't say it leaves their reach**: that is the asker's to know. `movement.step`
+    opens the same window, and the refusals asked here are the ones that cancel it. They
+    are asked from where everybody stands now, before the first step. `step` is what the
+    window holds of the space left and the one stepped to. #2390. `able` says that who has
+    an opportunity action left was asked already.
+    """
+    from .events import OpportunityWindow
+
+    if not able:
+        foes = [f for f in foes if can_answer(world, f)]
+    said = refusals(world) if foes else []
+    if not said:
+        return foes
+    out = []
+    for f in foes:
+        window = OpportunityWindow(
+            actor=f, provoker=mover, why="moved away", kind_=kind, mode=mode)
+        if step is not None:
+            window.step = step  # ty: ignore[missing-attribute]
+        if not any(no(window) for no in said):
+            out.append(f)
+    return out
 
 
 def can_react(world: World, eid: int, *, ignoring: Condition | None = None) -> bool:
@@ -3180,6 +3237,16 @@ def in_form(world: World, eid: int, *names: str) -> bool:
     return bool(live & wanted) if wanted else True
 
 
+def in_the_shape_of(ref: str) -> Callable[[World, int], bool]:
+    """A `requires=`: the creature stands in the shape that row gives. #2428.
+
+    Not `in_form`, which allows everything to a creature that has taken no shape: this
+    is for an attack a hero has only while the shape lasts.
+    """
+    return lambda world, eid: any(
+        held.is_form and held.label == ref for held in world.effects.of(eid))
+
+
 def shaped(world: World, eid: int) -> bool:
     """Has this creature taken a shape that is not its own?
 
@@ -3271,7 +3338,18 @@ def can_shift(world: World, eid: int) -> bool:
 
 
 def can_move(world: World, eid: int) -> bool:
-    return can_act(world, eid) and not any(rules(c).cannot_move for c in active(world, eid))
+    from .components import Movement
+
+    move = world.get(eid, Movement)
+    despite = move.despite if move is not None else None
+    return can_act(world, eid, ignoring=despite) and not any(
+        rules(c).cannot_move for c in active(world, eid) if c is not despite)
+
+
+def may_attack(world: World, eid: int, target: int) -> bool:
+    """Has nothing told this creature it cannot attack that one? `c.cannot_attack`. #2370."""
+    return not any(e.bars is not None and not e.suspended and e.bars(target)
+                   for e in world.effects.of(eid))
 
 
 def can_charge(world: World, eid: int) -> bool:

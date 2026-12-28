@@ -465,13 +465,17 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
     So it was **seed 1**, until a blast could be centred on an empty square (#2313).
     10 of 12 clear before and after: all but 2 and 8, then all but 1 and 8.
 
-    So it is **seed 3**, the lowest that clears in both.
+    So it was **seed 3**, until the AI knew that a shift gives nobody a swing (#2390).
+    8 of 12 clear before, all but 1, 9, 10 and 12; 6 after: 2,4,5,6,10,11. On seed 3 the
+    last hero and the last foe now kill each other.
+
+    So it is **seed 2**, the lowest that clears in both.
 
     **The skip stays armed.** If a future change makes even this seed lose a
     leg, the run says so and names what went unexercised instead of quietly
     testing less -- which is the whole of #889.
     """
-    state = server.post("/api/day", {"level": 3, "seed": 3, "scales": [0.75, 1, 1.25]})
+    state = server.post("/api/day", {"level": 3, "seed": 2, "scales": [0.75, 1, 1.25]})
     did = state["id"]
     check.that(len(state["legs"]) == 3, "the day laid out the legs it was asked for",
                f"{len(state['legs'])}")
@@ -733,7 +737,7 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
             # commits appeared to fix a bug they had not touched.
             #
             # **The party losing a leg is a legitimate outcome of the
-            # fixture, not of the carry.** The seed is pinned (3) against a
+            # fixture, not of the carry.** The seed is pinned (2) against a
             # recorded distribution -- 11 of 24 seeds clear all three legs
             # at this level and these scales -- so a pinned seed that stops
             # reaching leg 1 is a fixture to re-pin, not a question to stop
@@ -1725,8 +1729,6 @@ def check_inn(server: Server, check: Checks, *, names: bool) -> None:
                "and joins by name", str(st["heroes"]))
     check.that(server.post_status(f"{where}/say", {"speech": "hello"}) == 400,
                "a line does not answer a choice")
-    check.that(server.post_status(f"{where}/hero", {"level": 1}) == 409,
-               "nor does a hero nobody asked for")
     said = " ".join(o["text"] for o in st["asking"]["options"])
     st = server.post(f"{where}/say", {"pick": 0})
     said += " ".join(line["text"] for line in st["lines"])
@@ -1773,6 +1775,9 @@ def check_heard(server: Server, check: Checks) -> None:
                                        "answers": {"class:0": "fighter"}})
     refs = [o["ref"] for o in st["asking"]["options"]]
     server.post(f"{where}/say", {"pick": refs.index("friend")})
+    # The inn takes a hero nobody asked for while it lists who may come. #2427.
+    check.that(server.post_status(f"{where}/hero", {"level": 1}) == 409,
+               "but no hero comes in while the inn asks about a friend")
     st = server.post(f"{where}/say", {"line": "take my friend Bezabel, an old wizard"})
     check.that(st["asking"]["kind"] == "choose" and "Bezabel" in st["asking"]["prompt"],
                "a friend described in the box is heard, whatever the line starts with",

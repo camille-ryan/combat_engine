@@ -1429,7 +1429,7 @@ def economy(session: Session) -> dto.EconomyDTO:
         buys["move"] = "move or minor"
     if budget.minor > 0:
         buys["minor"] = "minor"
-    return dto.EconomyDTO(spent=spent, buys=buys)
+    return dto.EconomyDTO(spent=spent, buys=buys, surprise=session.encounter.surprise_round)
 
 
 def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:

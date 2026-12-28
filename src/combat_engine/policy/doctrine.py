@@ -229,11 +229,19 @@ from typing import Any
 
 from combat_engine.engine.actions import Action
 from combat_engine.engine.components import Barrier, Budget, Health, Movement, Position, Side
-from combat_engine.engine.dsl import candidates, get, keywords_of, pick_targets
+from combat_engine.engine.dsl import (
+    candidates,
+    get,
+    keywords_of,
+    not_refused,
+    pick_targets,
+    provokes_for,
+)
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.query import (
     alive,
+    can_answer,
     creatures,
     distance_between,
     enemies,
@@ -259,7 +267,7 @@ from . import (
     features,
 )
 from . import threat as T
-from .around import detours, extra, walled_off
+from .around import detours, extra, gates_against, saved_by, walled_off
 
 #: The doctrine half of the weight table. Merged with `policy.WEIGHTS`'s 37 into the
 #: one dict the policy carries; kept separate here so `scripts/doctrine.py` can report
@@ -845,6 +853,7 @@ def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
 
     That is any attack on one that stands on the actor's own side, and a daily attack on
     any: a gate gives way to at-will blows as well, and the daily is gone until tomorrow.
+    And any attack on one that it is no slower to walk round. #2349.
     """
     if action.kind not in ("power", "charge") or not action.targets:
         return False
@@ -856,7 +865,20 @@ def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
     if set(enemies(world, actor)).isdisjoint(action.targets):
         return True
     p = get(action.ref) if action.ref else None
-    return p is not None and p.usage is Usage.DAILY
+    if p is not None and p.usage is Usage.DAILY:
+        return True
+    return all(quicker_round(world, actor, t, action.ref) for t in action.targets)
+
+
+def quicker_round(world: Any, actor: int, gate: int, ref: str = "") -> bool:
+    """Would walking round take no longer than breaking the gate down? #2349."""
+    foes = [f for f in enemies(world, actor)
+            if world.get(f, Barrier) is None and world.get(f, Position) is not None]
+    more = saved_by(world, actor, gate, foes)
+    if more is None:
+        return False
+    blow = (T.row_damage(world, actor, ref) if ref else 0) or 1
+    return more <= speed(world, actor) * max(1.0, world.need(gate, Health).hp / blow)
 
 
 def inert(world: Any, actor: int, ref: str) -> bool:
@@ -1059,14 +1081,26 @@ def _square_of(world: Any, eid: int) -> Any:
 def provoked(world: Any, actor: int, action: Action) -> list[int]:
     """Everybody who gets an opening from this move, by `movement.step`'s own test."""
     from combat_engine.engine.movement import provoked_along, threats_to
+    from combat_engine.engine.query import can_answer
 
     store = T.memo(world, OPENERS)
     key = (_round(world), actor)
     threats = store.get(key)
     if threats is None:
         threats = store[key] = threats_to(world, actor)
+    # Who has an opportunity action left is asked once for a whole menu.
+    now = (len(world.bus.log), world.turn)
+    asked, able = store.get(("able", actor), (None, threats))
+    if asked != now:
+        able = {foe: where for foe, where in threats.items() if can_answer(world, foe)}
+        store["able", actor] = now, able
     path = action.path or ([action.dest] if action.dest is not None else [])
-    return provoked_along(world, actor, path, threats)
+    return provoked_along(world, actor, path, able, _GOES.get(action.kind, action.kind),
+                          able=True)
+
+
+#: What `movement.step` calls each way of going, where the menu has another word.
+_GOES = {"move": "walk", "crawl": "walk", "move_in_zone": "walk"}
 
 
 def provokers(world: Any, actor: int, action: Action) -> list[int]:
@@ -1113,7 +1147,8 @@ def watchers(world: Any, actor: int) -> list[int]:
     out = []
     for foe in foes(world, actor):
         there = _square_of(world, foe)
-        if there is not None and distance(here, there) <= _reach_of(world, foe):
+        if (there is not None and distance(here, there) <= _reach_of(world, foe)
+                and can_answer(world, foe)):
             out.append(foe)
     return out
 
@@ -2159,8 +2194,9 @@ def doctrine_features(
     # three times firing next to one.
     if action.ref and not f.get("threat_conceded"):
         p = get(action.ref)
-        if p is not None and p.provokes_on(action.branch):
-            standing = watchers(world, actor)
+        if p is not None and provokes_for(
+                world, actor, p, action.branch, action.augment):
+            standing = not_refused(world, actor, p.ref, watchers(world, actor))
             if standing:
                 f["threat_conceded"] = conceded(world, actor, standing)
 
@@ -2519,7 +2555,8 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     if not near or len(moves) <= KEEP:
         return moves
 
-    far = {f: detours(world, actor, f) for f in near}
+    gates = gates_against(world, actor)
+    far = {f: detours(world, actor, f, gates) for f in near}
     shut = any(d.shut for d in world.grid.doors)
 
     def steps(sq: Any, foe: int) -> int:
@@ -2830,6 +2867,15 @@ class DoctrinePolicy:
             # this one predicate rather than a second copy of the approach rules.
             f["is_total_defence"] = 0.0
         f.update(doctrine_features(world, encounter, actor, action))
+        if (action.ref and len(action.targets) == 1 and not f.get("hp_swing")
+                and T.is_mark(action.ref) and not mindless(world, actor)
+                and T.for_blows(world, actor, action.ref)):
+            # A quarry, a curse, an oath: worth what it adds to the blows that follow, and
+            # not a flat for being a power. One that adds nothing wastes the action. #2401.
+            worth = T.mark_worth(world, actor, action.ref, action.targets[0],
+                                 world.need(actor, Budget).standard > 0)
+            f["is_power"], f["stance_gain"] = 0.0, worth
+            f["inert_wastes_action"] = float(worth < WORTH_A_BOOST)
         if mindless(world, actor):
             # Last, so that nothing added above can slip past it. Flanking counts
             # for a blow struck now and never for a step.
@@ -2921,11 +2967,14 @@ class DoctrinePolicy:
             if (p is None or a.kind != "power" or p.usage is Usage.DAILY or p.attack is not None
                     or a.cost not in (ActionType.MINOR, ActionType.FREE)
                     or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL)
-                    or tuple(a.targets) not in ((), (actor,))
+                    or not ((T.is_mark(a.ref) and tuple(a.targets) == tuple(blow.targets))
+                            or tuple(a.targets) in ((), (actor,)))
                     or is_stance(world, actor, a.ref)
                     or not self.leaves_the_blow(world, encounter, actor, a)):
                 continue
-            if is_shape(world, actor, a.ref):
+            if T.is_mark(a.ref):
+                gain = T.mark_gain(world, actor, a.ref, blow.ref, blow.targets[0])
+            elif is_shape(world, actor, a.ref):
                 gain = shape_gain(world, actor, a.ref, blow)
             elif running(world, actor, a.ref):
                 continue
@@ -2939,7 +2988,7 @@ class DoctrinePolicy:
         # There is one minor action, and somebody may need it more.
         if boost.cost is ActionType.MINOR and any(
                 self.score(world, encounter, actor, a) > gain for a in usable
-                if a.cost is ActionType.MINOR and a is not boost):
+                if a.cost is ActionType.MINOR and a.ref != boost.ref):
             return blow
         return boost
 

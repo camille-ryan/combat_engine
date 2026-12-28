@@ -528,7 +528,9 @@ def f2333(c: Cast) -> None:
     c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER,
             label=f"{c.ref} associated hit")
     c.watch(Moved, stepped_away, on=me, until=When.ENCOUNTER,
-            label=f"{c.ref} shift away")
+            label=f"{c.ref} shift away",
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power("f2353", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1046,7 +1048,9 @@ def f2053(c: Cast) -> None:
             c.shift(c.int_mod, who=near[0], away_from=ev.provoker)
 
     c.watch(OpportunityWindow, provoked, on=me, until=When.ENCOUNTER,
-            label=f"{c.ref} provoked")
+            label=f"{c.ref} provoked",
+        action=ActionType.OPPORTUNITY,
+    )
 
 
 @power("f827", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

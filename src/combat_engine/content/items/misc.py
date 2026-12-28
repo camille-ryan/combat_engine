@@ -1273,7 +1273,7 @@ def i1849x1(c: Cast) -> None:
         if _forced_on_me(c.world, c.me, ev):
             c.shift(1)
 
-    c.watch(ForcedMove, shoved, until=When.ENCOUNTER)
+    c.watch(ForcedMove, shoved, until=When.ENCOUNTER, action=ActionType.FREE)
 
 
 @power("i1849p1", level=3, cls=ITEM, usage=ENCOUNTER, action=MOVE,
@@ -1323,7 +1323,7 @@ def i1886x1(c: Cast) -> None:
         ):
             c.basic(on=ev.source)
 
-    c.watch(ForcedMove, hauled, until=When.ENCOUNTER)
+    c.watch(ForcedMove, hauled, until=When.ENCOUNTER, action=ActionType.OPPORTUNITY)
 
 
 @power("i1886p1", level=3, cls=ITEM, usage=DAILY, action=INTERRUPT,
@@ -1720,7 +1720,7 @@ def i3393p1(c: Cast) -> None:
         if ev.actor == foe:
             c.slide(1, on=foe)
 
-    c.watch(TurnStart, began, until=When.ENCOUNTER)
+    c.watch(TurnStart, began, until=When.ENCOUNTER, action=ActionType.FREE)
 
 
 @power("i3393p2", level=3, cls=ITEM, usage=DAILY, action=MINOR,
@@ -3378,7 +3378,7 @@ def i2419p1(c: Cast) -> None:
 
 @power("i2967p1", level=7, cls=ITEM, usage=DAILY, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE, keywords=[Keyword.BEAST],
-       charges=True)
+       is_charge=True)
 def i2967p1(c: Cast) -> None:
     """`charges=True` or the engine measures the reach before the run and
     refuses the row whenever the target is further off than a sword."""

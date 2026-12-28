@@ -36,6 +36,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.query import creatures
+from combat_engine.engine.types import ActionType
 
 from . import PSIONIC_WEAPON, teleport_beside
 
@@ -197,7 +198,7 @@ def p11160(c: Cast) -> None:
         if ev.actor == victim and c.may("teleport it back", who=c.me):
             teleport_beside(c, victim, c.me)
 
-    c.watch(TurnEnd, recall, until=hold, on=victim)
+    c.watch(TurnEnd, recall, until=hold, on=victim, action=ActionType.FREE)
 
 
 @power(

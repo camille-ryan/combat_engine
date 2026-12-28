@@ -497,7 +497,9 @@ def _carry(world: World, danger: Danger, zone: int, who: int,
             x, y = world.need(who, Position).square
             ahead = (x + dx, y + dy)
             if ahead not in spot:
-                return bool(danger.falls)
+                # Its lower end is the falls. A bank or a bridge on the way is neither.
+                return bool(danger.falls) and dx * x + dy * y == max(
+                    dx * a + dy * b for a, b in spot)
             if not forced(world, zone, who, Forced.SLIDE, 1, to=ahead,
                           power=danger.name):
                 break

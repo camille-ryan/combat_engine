@@ -106,7 +106,6 @@ from combat_engine.engine import (
     Stats,
     Usage,
     When,
-    Window,
     World,
     distance,
     power,
@@ -119,7 +118,6 @@ from combat_engine.engine.events import (
     DamageApplied,
     Hit,
     MoveEnd,
-    OpportunityWindow,
     PowerUsed,
     RelationSet,
     ZoneEntered,
@@ -871,29 +869,11 @@ def m3083a0(c: Cast) -> None:
 def m3083a1(c: Cast) -> None:
     """Nothing hurt or burning gets a swing at it on the way past.
 
-    Not `c.no_provoke`, which waives the window for one named creature or
-    for everybody: the printed line waives it for a *class* of creature and
-    which ones those are changes every time anything takes damage. So the
-    window is refused as it opens, which is the same seam `c.no_provoke`
-    uses. `ev.actor` is whoever would swing and `ev.provoker` is whoever
-    moved, which is the way round this line needs.
+    Which creatures those are changes every time anything takes damage, so it is
+    asked as the window opens. `ctx["actor"]` is whoever would swing.
     """
-    me = c.me
-
-    def veto(ev: OpportunityWindow) -> None:
-        if ev.provoker != me:
-            return
-        if c.bloodied(on=ev.actor) or _taking_ongoing(c, ev.actor):
-            ev.cancel("m3083a1")
-
-    c.watch(
-        OpportunityWindow,
-        veto,
-        until=When.ENCOUNTER,
-        window=Window.BEFORE,
-        on=me,
-        label="m3083a1",
-    )
+    c.no_provoke(until=When.ENCOUNTER, on=c.me, when=lambda ctx: (
+        c.bloodied(on=ctx["actor"]) or _taking_ongoing(c, ctx["actor"])))
 
 
 @power(

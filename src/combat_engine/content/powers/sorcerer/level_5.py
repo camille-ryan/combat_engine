@@ -52,6 +52,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.triggers import Trigger
+from combat_engine.engine.types import ActionType
 
 from . import has_familiar
 from .knives import dagger
@@ -176,7 +177,7 @@ def p13448(c: Cast) -> None:
         if ev.attacker != victim or not c.is_hidden(from_=victim):
             return
         c.flat(5, dtype=DamageType.PSYCHIC, on=victim)
-        if c.may("blink away", who=c.me):
+        if c.able(ActionType.FREE) and c.may("blink away", who=c.me):
             c.teleport(5)
 
     c.watch(
@@ -296,7 +297,8 @@ def p5273(c: Cast) -> None:
             c.slide(far, on=victim)
 
     c.watch(
-        TurnStart, lead, until=When.SAVE_ENDS, on=victim, label=f"{c.ref} leads"
+        TurnStart, lead, until=When.SAVE_ENDS, on=victim, label=f"{c.ref} leads",
+        action=ActionType.FREE,
     )
 
 

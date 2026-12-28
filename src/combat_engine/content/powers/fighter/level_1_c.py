@@ -32,6 +32,8 @@ from combat_engine.engine import (
     Miss,
     MoveEnd,
     Position,
+    Relation,
+    Target,
     UpTo,
     When,
     power,
@@ -40,6 +42,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import AttackDeclared
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.query import unseen_by
+from combat_engine.engine.types import ActionType
 
 from .grips import heavy_rider, two_handed, two_melee
 
@@ -443,15 +446,14 @@ def p7400(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="creature marked by you", relation=Relation.MARKED_BY),
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC, plus=-2),
     requires=two_handed,
     requires_text="needs a two-handed weapon",
+    instead_of_basic="*",
 )
 def p9993(c: Cast) -> None:
-    """"One creature marked by you" is a narrowing of the Target line that
-    the header cannot hold; see the report."""
     if c.strike():
         extra = 2 * c.con_mod if c.level >= 21 else c.con_mod
         c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod + extra)
@@ -576,7 +578,7 @@ def p4313(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=two_handed,
     requires_text="needs a two-handed weapon and a charge",
-    charges=True,
+    is_charge=True,
 )
 def p9991(c: Cast) -> None:
     """A row whose printed Requirement *is* the charge.
@@ -597,14 +599,10 @@ def p9991(c: Cast) -> None:
             c.flat(c.con_mod, on=ev.attacker, from_attack=False)
 
     guard = c.watch(AttackDeclared, answer, until=When.EOT, on=me, label=f"{c.ref} spines")
-    c.charge = True
-    try:
-        c.run_at(victim)
-        c.world.effects.end(guard, "the run is over")
-        if c.strike(on=victim):
-            c.damage(c.w(1), c.str_mod + c.con_mod, on=victim)
-    finally:
-        c.charge = False
+    ran = c.run_in(victim)
+    c.world.effects.end(guard, "the run is over")
+    if ran and c.strike(on=victim):
+        c.damage(c.w(1), c.str_mod + c.con_mod, on=victim)
 
 
 # -- daily ------------------------------------------------------------------
@@ -634,7 +632,10 @@ def p2119(c: Cast) -> None:
         if ev.actor == victim and steps and c.may("keep pace", who=me):
             c.shift(steps)
 
-    c.watch(MoveEnd, keep_up, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(
+        MoveEnd, keep_up, until=When.ENCOUNTER, on=me, label=c.ref,
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power(

@@ -104,6 +104,8 @@ class Question:
     refused: tuple[str, ...] = ()
     #: Feats that only the hero's god closes, and the gods who would open each. #2345.
     godless: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: Backgrounds this hero may not have, and what each is missing. #2421.
+    barred: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: Set by an answerer that means its answer, even where it is the default. A
     #: later draw may move a default and never one of these.
     meant: bool = False
@@ -308,21 +310,30 @@ def ask_languages(answer: Answerer, key: str, race: str, feats: list[str],
 
 
 def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
-                   show: int | None, chassis: str = "") -> str:
-    """Where a hero comes from, and which of its skills gets the +2. #1762."""
-    pool = dict(chargen._background_pool())
+                   show: int | None, chassis: str = "",
+                   who: chargen.Character | None = None) -> str:
+    """Where a hero comes from, and what it gives: +2 to one of its skills, or one of them
+    on the class's list. #1762, #2419.
+
+    `who` is the hero so far: what they may not have is told apart, never offered. #2421.
+    """
+    pool = chargen.background_picks()
     if not pool:
         return dealt
+    barred = {ref: lacks for ref in pool
+              if who is not None and (lacks := chargen.background_lacks(ref, who))}
+    pool = {ref: skills for ref, skills in pool.items() if ref not in barred}
     # First those with a skill the class trains in: the +2 adds to the training.
     mine = {s.lower() for s in chargen.skill_pool(cls, chassis)[0]}
     refs = sorted(pool, key=lambda r: (not mine & set(pool[r]), r))[:show]
     options = [Option(ref=r) for r in ([] if dealt in refs else [dealt]) + refs]
     ref = options[answer(Question(
         key="background", prompt="Where do you come from?", options=options,
-        default=_index_of(options, dealt)))].ref
-    if len(pool[ref]) > 1:
-        options = [Option(ref=s) for s in pool[ref]]
-        question = Question(key="knack", prompt="Which skill did it leave you good at?",
+        default=_index_of(options, dealt), barred=barred))].ref
+    options = [Option(ref=s) for s in pool[ref]] + [
+        Option(ref=f"learn:{s}") for s in chargen.background_learnable(ref, cls, chassis)]
+    if len(options) > 1:
+        question = Question(key="knack", prompt="What did it leave you with?",
                             options=options, default=0)
         took = options[answer(question)].ref
         if question.meant:
@@ -481,16 +492,17 @@ def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
 
 
 def ask_skills(answer: Answerer, cls: str, race: str, chassis: str,
-               dealt: Iterable[str]) -> frozenset[str]:
-    """The skills a hero is trained in before any feat: given, and picked."""
-    pool, picks = chargen.skill_pool(cls, chassis)
+               dealt: Iterable[str], learned: tuple[str, ...] = ()) -> frozenset[str]:
+    """The skills a hero is trained in before any feat: given, and picked. `learned` is
+    what a background put on the class's list. #2419."""
+    pool, picks = chargen.skill_pool(cls, chassis, learned)
     granted = set(chargen.given_skills(cls, race, chassis))
     want = [s for s in sorted(dealt) if s in pool and s not in granted][:picks]
     # An ancestry that picks one more may pick from this same list, so what is over
     # is that pick.
     extra = set(dealt) - granted - set(want)
     picked: list[str] = []
-    more = chargen.race_skill_pool(cls, race, chassis)
+    more = chargen.race_skill_pool(cls, race, chassis, learned)
     owed = next((s for s in sorted(extra) if s in more), "")
     extra.discard(owed)
     if owed and more == pool:
@@ -631,6 +643,19 @@ def interview(
         if question.meant:
             default_build = ""
 
+    def which_beast() -> set[str]:
+        fork = chargen.beast_fork(build, seed, cls)
+        if fork is None:
+            return set()
+        options = [Option(ref=ref) for ref in fork.offers]
+        question = Question(key="beast", kind=fork.ref, prompt="Which beast goes with you?",
+                            options=options, default=_index_of(options, fork.dealt[0]),
+                            usual=fork.dealt)
+        return {f"option:{fork.ref}:{options[answer(question)].ref}"}
+
+    # Right after the build, unless the ancestry may still change it below. #2440.
+    beast = which_beast() if not default_build else set()
+
     # -- race --------------------------------------------------------------
     if chargen.DEAL_RACES and not race:
         # **The dealer, off the key `Party.of` uses.** Re-deriving a "best
@@ -657,14 +682,19 @@ def interview(
     if chargen.DEAL_BUILDS and race and build.name == default_build:
         build = chargen.deal_build(
             Random(f"{seed}:{cls}:build"), cls, chassis, race)
+    beast = beast or which_beast()
 
     race_up, records, leg = ask_people(answer, cls, build, race, f"{seed}:{cls}")
+    records |= beast
     # Dealt on its own key, so asking moves no other draw. #1156, #1762.
-    history = ask_background(
-        answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background")),
-        records, show, chassis)
+    # The god first: some backgrounds ask for one. #2421.
     god = ask_god(answer, cls, chassis, chargen.deal_deity(
         Random(f"{seed}:{cls}:deity"), cls) if chargen.DEAL_DEITY else "")
+    so_far = chargen.Character(cls=cls, level=level, build=build.name, race=race,
+                               chassis=chassis, worships=god)
+    history = ask_background(
+        answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background"), so_far),
+        records, show, chassis, so_far)
     race2, race2_power = chargen.deal_second_race(
         Random(f"{seed}:{cls}:second-race"), race, cls, build)
 
@@ -672,9 +702,10 @@ def interview(
     # Before the powers, as on the page: some powers and feats ask for one. #2026.
     # The default is the dealer's own pick, slot by slot.
     stream = Random(f"{seed}:{cls}:skills")
+    learned = chargen.background_learned(history, records)
     before = ask_skills(
         answer, cls, race, chassis,
-        chargen.class_training(cls, race, stream, chassis=chassis))
+        chargen.class_training(cls, race, stream, chassis=chassis, learned=learned), learned)
     theme = ask_theme(answer, show, chargen.deal_theme(
         Random(f"{seed}:{cls}:theme"), race, cls, build, sorted(before), level)
         if themed else "")
@@ -756,7 +787,8 @@ def interview(
         chose[took] = value
         left = [a for a in left if a.value != took]
     like = chargen.Character(cls, level, build=build.name, race=race,
-                             chassis=chassis, scores=chose, race_up=race_up)
+                             chassis=chassis, scores=chose, race_up=race_up,
+                             choices_pinned=tuple(beast))
 
     # The dealer draws its feats without a look at the god, so `like` names none.
     faithful = chargen.replace(like, worships=god, skills=tuple(sorted(before)))

@@ -35,11 +35,6 @@ handing the decider a free shift that may walk the other way.
 **High crit is a weapon property like any other.** Six heavy blades in
 the table carry it, so a row that asks for "a heavy blade with the high
 crit property" can ask for both.
-
-**The opportunity window is public and cancellable.** `_survive_provoking`
-opens one per adjacent enemy with `why` naming the ranged row, so a
-narrowed exemption `c.no_provoke` cannot express is a `Window.BEFORE`
-watch that cancels the ones the card names. `f2406` writes it.
 """
 
 from __future__ import annotations
@@ -65,14 +60,12 @@ from combat_engine.engine import (
     Keyword,
     Miss,
     Moved,
-    OpportunityWindow,
     PowerUsed,
     Relation,
     SurgeSpent,
     Trigger,
     TurnStart,
     When,
-    Window,
     World,
     power,
 )
@@ -305,25 +298,13 @@ def f2391(c: Cast) -> None:
 def f2406(c: Cast) -> None:
     """Thrown shots stop provoking once you have swung in melee.
 
-    `c.no_provoke` was the wrong tool and the narrowing it could not
-    make was dropped: it exempts the caster from one creature or from
-    everybody and carries no gate on what the shot was made with. The
-    window it cancels is public -- `_survive_provoking` opens one per
-    adjacent enemy with `why` naming the ranged row -- so the veto is
-    written out here with the gate the card prints.
+    `ctx["by"]` is the ranged row that opened the window.
 
     Declared on `AttackDeclared` rather than on a hit: the card says
     "whenever you make a melee attack", which a miss is.
     """
-    me = c.me
-
-    def veto(ev: OpportunityWindow) -> None:
-        ref = ev.why.removesuffix(" is a ranged power")
-        if ev.provoker == me and ref != ev.why and _thrown_shot(c, ref):
-            ev.cancel(c.ref)
-
-    c.watch(OpportunityWindow, veto, on=me, until=When.SONT,
-            window=Window.BEFORE, label=f"{c.ref} thrown")
+    c.no_provoke(on=c.me, until=When.SONT, when=lambda ctx: bool(
+        ctx["by"] and _thrown_shot(c, ctx["by"])))
 
 
 @power("f2439", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

@@ -59,6 +59,7 @@ from .query import (
     can_move,
     creatures,
     enemies,
+    free_swings,
     is_,
     off_the_board,
     provoked_by_allies,
@@ -378,7 +379,7 @@ def step(
                     kind_=kind, mode=mode,
                 )
                 # Attached and not declared, for the reason the class gives of `by`.
-                window.step = (first, pos.squares, target)  # ty: ignore[unresolved-attribute]
+                window.step = (first, pos.squares, target)  # ty: ignore[missing-attribute]
                 # **Saved and restored, not set and cleared.** Windows nest:
                 # resolving one opportunity attack can move somebody and
                 # open another, and a `finally` that writes None would hand
@@ -1176,17 +1177,26 @@ def threats_to(world: World, eid: int) -> dict[int, frozenset[Square]]:
 
 
 def provoked_along(world: World, eid: int, path: Iterable[Square],
-                   threats: dict[int, frozenset[Square]] | None = None) -> list[int]:
-    """Who gets an opening when this creature walks that path, each of them once."""
+                   threats: dict[int, frozenset[Square]] | None = None,
+                   kind: str = "walk", able: bool = False) -> list[int]:
+    """Who gets an opening when this creature walks that path, each of them once.
+
+    Not those who have no opportunity action left, nor where something standing says that
+    this step gives none. #2366, #2390. `able`: `threats` holds only those who have one left.
+    """
     pos, out = world.get(eid, Position), []
     if pos is None:
         return out
     threats = threats_to(world, eid) if threats is None else threats
-    here, flies = pos.squares, mode_of(world, eid, None) == "fly"
+    here, mode = pos.squares, mode_of(world, eid, None)
+    flies, first = mode == "fly", True
     for sq in path if threats else ():
         there = footprint(sq, pos.size)
-        out += [who for who, where in threats.items()
+        near = [who for who, where in threats.items()
                 if who not in out and (here - there) & where]
+        if near:
+            out += free_swings(world, eid, near, kind, mode, (first, here, there), able)
+        first = False
         if flies:
             break       # it hops: only the first square it leaves
         here = there
@@ -1498,14 +1508,13 @@ def risk_along(world: World, eid: int, path: list[Square]) -> str:
         if zone.owner in threats:
             hostile |= zone.squares
 
-    flies, here = mode_of(world, eid, None) == "fly", pos.squares
+    provokes = bool(provoked_along(world, eid, path, threats=threats))
     for i, nxt in enumerate(path):
         there = footprint(nxt, pos.size)
-        if (i == 0 or not flies) and any((here - there) & at for at in threats.values()):
+        if provokes and provoked_along(world, eid, path[:i + 1], threats=threats):
             return "provokes an opportunity attack"
         if there & hostile:
             return "walks into an enemy zone"
-        here = there
     return ""
 
 

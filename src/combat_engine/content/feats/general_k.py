@@ -83,7 +83,6 @@ from combat_engine.engine import (
     Melee,
     Miss,
     Moved,
-    OpportunityWindow,
     PowerResolved,
     PowerUsed,
     Ranged,
@@ -1141,12 +1140,7 @@ def f2029(c: Cast) -> None:
     is the shape `f2024` and `f2041` already carry in this family."""
     victim = c.trigger.target
 
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel(f"{c.ref}: cannot make opportunity attacks")
-
-    c.watch(OpportunityWindow, refuse, until=When.EONT, window=Window.BEFORE,
-            on=victim, label=f"{c.ref} refuses openings")
+    c.no_openings(on=victim, until=When.EONT)
     # And the immediate half, which `attacks=True` is for: a bare
     # `c.no_immediate` would also deny the non-attack immediates this card
     # never mentions, which is what three other rows record as the reason
@@ -2027,7 +2021,10 @@ def f1760b(c: Cast) -> None:
         if ev.attacker == victim and ev.target != c.me:
             c.push(2, on=victim)
 
-    c.watch(AttackDeclared, riposte, on=c.me, until=When.EONT, once=True)
+    c.watch(
+        AttackDeclared, riposte, on=c.me, until=When.EONT, once=True,
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 _granted("f1761", "f1761b", swap=Swap(3, Usage.ENCOUNTER))

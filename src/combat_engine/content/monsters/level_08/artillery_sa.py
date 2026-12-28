@@ -2256,11 +2256,11 @@ def m6547a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6547a3(c: Cast) -> None:
-    which = c.choose(["m6547a1", "m6547a2"], f"{c.ref}: battleaxe or shortbow") or "m6547a1"
-    foe = next(iter(c.enemies()), None)
-    if foe is not None:
-        c.use_power(which, on=foe)
-        c.use_power(which, on=foe)
+    ways = [ref for ref in ("m6547a1", "m6547a2") if c.in_reach_of(ref)]
+    which = c.choose(ways, f"{c.ref}: which weapon")
+    if which:
+        c.use_on_a_foe(which)
+        c.use_on_a_foe(which)
 
 
 @power(

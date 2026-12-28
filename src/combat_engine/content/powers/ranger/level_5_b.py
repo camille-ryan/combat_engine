@@ -57,6 +57,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import Hit, Miss
 from combat_engine.engine.query import cover_between, line_of_effect, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL_RANGED = [Keyword.MARTIAL, Keyword.WEAPON, Keyword.RANGED]
@@ -139,7 +140,7 @@ def _melee_row(ref: str) -> bool:
     target=ONE_CREATURE,
     keywords=[*MARTIAL_WEAPON, Keyword.BEAST],
     attack=Attack(STR, vs=AC),
-    charges=True,
+    is_charge=True,
 )
 def p10156(c: Cast) -> None:
     """The square the target is pushed out of is read before the push.
@@ -193,8 +194,8 @@ def p10156(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.run_at(victim)
-    c.charge = True
+    if not c.run_in(victim):
+        return
     if not c.strike():
         return
     c.damage(c.w(2), c.str_mod)
@@ -204,7 +205,7 @@ def p10156(c: Cast) -> None:
     pet = c.companion()
     if pet is None:
         return
-    prey = sorted(f for f in c.enemies() if f != victim)
+    prey = sorted(f for f in c.chargeable(pet) if f != victim)
     mark = c.choose(prey, f"{c.ref}: who the beast runs at") if prey else None
     if mark is None:
         return
@@ -265,7 +266,7 @@ def p10615(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*MARTIAL_WEAPON, Keyword.BEAST],
     attack=Attack(STR, vs=AC),
-    charges=True,
+    is_charge=True,
 )
 def p10616(c: Cast) -> None:
     """Naming the quarry is an Effect line, so it happens before the run and
@@ -275,8 +276,8 @@ def p10616(c: Cast) -> None:
     if victim is None:
         return
     c.quarry(on=victim)
-    c.run_at(victim)
-    c.charge = True
+    if not c.run_in(victim):
+        return
     if c.strike():
         c.damage(c.w(2), c.str_mod)
     else:
@@ -350,7 +351,9 @@ def p10618(c: Cast) -> None:
         _clear_of_enemies(c, 3)
 
     for kind in (Hit, Miss):
-        watching = c.watch(kind, riposte, until=When.ENCOUNTER, label=c.ref)
+        watching = c.watch(
+            kind, riposte, until=When.ENCOUNTER, label=c.ref, action=ActionType.IMMEDIATE_REACTION,
+        )
         stance.on_end.append(
             lambda w=watching: c.world.effects.end(w, "stance ended")
         )
@@ -441,7 +444,10 @@ def p10701(c: Cast) -> None:
         if c.may("take the shot", who=me):
             c.basic(on=victim, ranged=True)
 
-    c.watch(TurnEnd, snipe, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(
+        TurnEnd, snipe, until=When.ENCOUNTER, on=me, label=c.ref,
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power(

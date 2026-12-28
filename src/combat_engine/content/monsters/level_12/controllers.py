@@ -231,26 +231,14 @@ def m167a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=15),
     damage=Damage("4d8", 5),
+    is_charge=True,
 )
 def m167a1(c: Cast) -> None:
-    """A charge with its own attack line in place of the basic one.
-
-    `c.charge_at` reaches the swing through `use`, which refuses to re-enter
-    a row already in flight -- and the row in flight is this one. So the flag
-    is raised by hand and `c.run_at` walks the approach; the flag is what
-    puts `charge` on the attack events and in both modifier contexts, and it
-    comes back down afterwards so no later rider is paid twice.
-    """
     victim = c.target
-    if victim is None:
-        return
-    c.charge = True
-    c.run_at(victim)
-    if c.strike(on=victim):
+    if victim is not None and c.run_in(victim) and c.strike(on=victim):
         c.hit(on=victim)
         c.push(1, on=victim)
         c.prone(on=victim)
-    c.charge = False
 
 
 @power(

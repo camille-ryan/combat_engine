@@ -64,10 +64,8 @@ from combat_engine.content.monsters.level_04.skirmishers import (
 )
 from combat_engine.content.monsters.level_05.skirmishers import (
     _MELEE_KINDS,
-    _charge,
     _fly_speed,
     _reach_kind,
-    _run_at,
 )
 from combat_engine.engine import (
     AC,
@@ -377,7 +375,7 @@ def m2850a2(c: Cast) -> None:
     if victim is None:
         return
     use(c.world, c.me, "m2850a1", targets=[victim], spend=False)
-    _charge(c, victim)
+    c.charge_at(victim)
 
 
 @power(
@@ -1644,6 +1642,7 @@ def m664a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    is_charge=True,
 )
 def m664a2(c: Cast) -> None:
     """The charge *is* this row, rather than a rider on an ordinary one.
@@ -1655,7 +1654,7 @@ def m664a2(c: Cast) -> None:
     which is what buys the printed +1 and what every charge rider reads.
     """
     victim = c.target
-    if victim is None or not _run_at(c, victim):
+    if victim is None or not c.run_in(victim):
         return
     for _ in range(2):
         use(

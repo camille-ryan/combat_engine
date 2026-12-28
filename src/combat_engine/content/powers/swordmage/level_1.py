@@ -39,6 +39,7 @@ from combat_engine.engine import (
     by_melee,
     power,
 )
+from combat_engine.engine.types import ActionType
 
 from . import ally_target_within, beside, by_my_mark, teleported_beside_me
 
@@ -180,7 +181,7 @@ def p16011(c: Cast) -> None:
         if spot is not None and c.teleport(10, who=me, to=spot):
             c.basic(on=victim, who=me)
 
-    c.watch(SavingThrow, follow, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(SavingThrow, follow, until=When.ENCOUNTER, on=me, label=c.ref, action=ActionType.FREE)
 
 
 @power(

@@ -60,6 +60,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import AdjacencyGained
 from combat_engine.engine.query import has_combat_advantage, hidden_from
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 from .level_1_b import _rogue_missile
 
@@ -618,6 +619,7 @@ def p4496(c: Cast) -> None:
     c.watch(
         AdjacencyGained, closed, until=When.ENCOUNTER, on=c.me,
         label=f"{c.ref} gives ground",
+        action=ActionType.IMMEDIATE_REACTION,
     )
 
 

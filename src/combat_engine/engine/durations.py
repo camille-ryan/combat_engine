@@ -154,6 +154,13 @@ class Effect:
     #: Runs on a failed save. This is how "and worsens" powers are written.
     escalate: Callable[[Effect], None] | None = None
     subs: list[Sub] = field(default_factory=list)
+    #: Would this call off that opportunity window? Set by `Cast.no_provoke`
+    #: and `Cast.no_openings`, and asked through `query.refusals` before there is a
+    #: window to call off. #2361, #2366.
+    refuses: Callable[[Any], bool] | None = None
+    #: Would this call off that creature's attack? Set by `Cast.cannot_attack`, and asked
+    #: through `query.may_attack` before one is offered. #2370.
+    bars: Callable[[int], bool] | None = None
     #: **`object`, not `None`.** These are fire-and-forget undo hooks and
     #: both call sites ignore what they return (`for fn in eff.on_end: fn()`),
     #: so `() -> None` demanded something the callers do not. A dozen are
@@ -828,6 +835,10 @@ class Effects:
         # the ignore has to sit on the side that reads.
         landed.credit = getattr(eff, "credit", "")  # ty: ignore[missing-attribute]
         self.world.bus.emit(landed)
+        # A save made as it landed: laid now, its conditions would have nothing left to
+        # take them off again. #2490.
+        if eff.ended:
+            return eff
         self._warn_sustainless(eff)
 
         self._install_conditions(eff, source, when.value)

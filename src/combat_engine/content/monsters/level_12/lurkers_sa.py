@@ -2360,11 +2360,7 @@ def m3822a2(c: Cast) -> None:
     victim in `on`, and leaving the second off a no-target row means the
     swing simply does not happen."""
     for _ in range(2):
-        prey = sorted(c.enemies(), key=lambda foe: (c.distance(foe), foe))
-        if not prey:
-            return
-        victim = prey[0]
-        c.basic(on=victim, ranged=c.distance(victim) > 1)
+        c.grant_basic(c.me)
 
 
 @power(

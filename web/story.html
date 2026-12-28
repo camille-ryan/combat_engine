@@ -11,7 +11,7 @@
   <h1 id="module-name">Story</h1>
   <div id="scene-line" class="scene-line"></div>
   <div id="party-line" class="party-line" aria-label="Your heroes"></div>
-  <a class="page-link" href="./hero.html">Make a hero</a>
+  <a class="page-link" id="make-hero" href="./hero.html">Make a hero</a>
   <button id="settings-open" class="settings-open" type="button">Stories</button>
 </header>
 
@@ -75,6 +75,10 @@
     <p id="lacks" class="skills-rule lacks" hidden></p>
     <div id="skills-list"></div>
   </details>
+  <details id="map" class="skills" hidden>
+    <summary id="map-sum">The map</summary>
+    <div id="map-box" class="map"></div>
+  </details>
   <details id="who-plays" class="skills" hidden>
     <summary id="who-plays-sum"></summary>
     <div id="who-plays-list" class="hands"></div>
@@ -84,6 +88,7 @@
   <div id="asking" class="asking" hidden>
     <p id="moment" class="moment" hidden></p>
     <label for="speech" id="asking-prompt">What would you like to do?</label>
+    <div id="bars" class="bars" hidden></div>
     <input type="text" id="speech" autocomplete="off"
            placeholder="say something, or describe what you do">
     <span id="how" class="how" role="group" aria-label="How your line is taken" hidden>

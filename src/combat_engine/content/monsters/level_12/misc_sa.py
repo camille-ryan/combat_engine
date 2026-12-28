@@ -62,6 +62,7 @@ def m1457a0(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     charges=True,
+    instead_of_basic="charge",
 )
 def m1457a1(c: Cast) -> None:
     """It runs in and swings twice, and two landing blows take hold.
@@ -82,7 +83,7 @@ def m1457a1(c: Cast) -> None:
     c.run_at(victim)
     landed = 0
     for _ in range(2):
-        if c.use_power("m1457a0", on=victim, spend=False) and c.landed:
+        if c.use_power("m1457a0", on=victim, spend=False, charge=c.charge) and c.landed:
             landed += 1
     if landed >= 2:
         c.grab(on=victim)

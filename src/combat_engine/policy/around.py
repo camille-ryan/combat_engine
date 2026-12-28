@@ -7,8 +7,9 @@ scored less than standing still. Both sides did it, and the fight ran out of rou
 **Extra steps and not steps**, so that a board with nothing in the way gives 0 and
 every sum made with it stays what it was.
 
-Creatures in the way are left out on purpose: they move. So is what the ground
-costs, which has terms of its own.
+Creatures in the way are left out on purpose: they move. A gate is a creature to the
+engine and doesn't, so it counts as solid. #2349. What the ground costs
+is left out as well, as it has terms of its own.
 """
 
 from __future__ import annotations
@@ -16,8 +17,8 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.engine.actions import door_held
-from combat_engine.engine.components import Position
-from combat_engine.engine.movement import phasing
+from combat_engine.engine.components import Barrier, Position
+from combat_engine.engine.movement import blocks_entry, phasing
 from combat_engine.engine.query import speed, squares
 
 from . import threat as T
@@ -62,6 +63,14 @@ def _ways(world: Any, actor: int, *, locked: bool, without: Any = None,
         for sq in d.squares)
 
 
+def gates_against(world: Any, actor: int) -> frozenset[Square]:
+    """The squares of standing gates that `actor` can't pass and the walls don't hold."""
+    return frozenset(
+        sq for gate, bars in world.each(Barrier)
+        if blocks_entry(world, gate, actor)
+        for sq in bars.squares if sq not in world.grid.blocking)
+
+
 def _off(at: int, goal: int, side: int) -> int:
     """How far one side of a body at `at` is from covering `goal`."""
     return max(goal - side + 1 - at, at - goal, 0)
@@ -74,21 +83,23 @@ def _cut(solid: set[Square], x: int, y: int, to_x: int, to_y: int, side: int) ->
 
 
 def _steps(world: Any, store: dict, goal: Square, side: int,
-           ways: frozenset[Square] = NONE) -> dict[Square, int]:
+           ways: frozenset[Square] = NONE, gates: frozenset[Square] = NONE,
+           ) -> dict[Square, int]:
     """Steps from every square a body `side` squares wide fits in, to covering `goal`.
 
     `ways` are solid squares to walk through all the same: doors it could open.
+    `gates` are open ones not to.
     """
-    key = (goal, side, ways)
+    key = (goal, side, ways, gates)
     got = store.get(key)
     if got is not None:
         return got
     grid = world.grid
-    fits = store.get((side, ways))
+    fits = store.get((side, ways, gates))
     if fits is None:
         free = {(x, y) for x in range(grid.width) for y in range(grid.height)
-                if (x, y) in ways or grid.passable((x, y))}
-        fits = store[side, ways] = free if side == 1 else {
+                if (x, y) not in gates and ((x, y) in ways or grid.passable((x, y)))}
+        fits = store[side, ways, gates] = free if side == 1 else {
             (x, y) for x, y in free
             if all((x + i, y + j) in free for i in range(side) for j in range(side))}
     solid = grid.blocking - grid.bridged - ways
@@ -114,14 +125,18 @@ def _steps(world: Any, store: dict, goal: Square, side: int,
     return got
 
 
-def detours(world: Any, actor: int, foe: int) -> dict[Square, int]:
+def detours(world: Any, actor: int, foe: int,
+            gates: frozenset[Square] | None = None) -> dict[Square, int]:
     """The squares from which `actor` has farther to walk to `foe` than it looks,
     and by how many steps. Empty where nothing is in the way.
 
     A square with no way at all is left out, so that nobody is stopped from
     coming closer. A shut door is a way, and a locked one where there is no other.
+    `gates` is `gates_against`, for somebody who asks about many foes.
     """
-    if not world.grid.blocking:
+    if gates is None:
+        gates = gates_against(world, actor)
+    if not world.grid.blocking and not gates:
         return {}
     store = _store(world)
     who = store["who"]
@@ -135,10 +150,10 @@ def detours(world: Any, actor: int, foe: int) -> dict[Square, int]:
         side, goal = mine.size.squares, theirs.square
         ways = _ways(world, actor, locked=False)
         every = _ways(world, actor, locked=True)
-        got = store.get(("far", goal, side, ways))
+        got = store.get(("far", goal, side, ways, gates))
         if got is None:
-            found = _steps(world, store, goal, side, ways)
-            if every != ways:
+            found = _steps(world, store, goal, side, ways, gates)
+            if every != ways or gates:
                 found = _steps(world, store, goal, side, every) | found
             got = {
                 sq: more for sq, steps in found.items()
@@ -146,7 +161,7 @@ def detours(world: Any, actor: int, foe: int) -> dict[Square, int]:
                                         _off(sq[1], goal[1], side)))}
             if max(got.values(), default=0) <= PILLAR:
                 got = {}
-            store["far", goal, side, ways] = got
+            store["far", goal, side, ways, gates] = got
     who[actor, foe] = got
     return got
 
@@ -178,10 +193,11 @@ def opens_up(world: Any, actor: int, sq: Square | None, foes: list[int],
         return 0
     store, side = _store(world), mine.size.squares
     others = _ways(world, actor, locked=False, without=door)
+    gates = gates_against(world, actor)
 
     def nearest(ways: frozenset[Square]) -> int | None:
         return min((got for foe in foes if (got := _steps(
-            world, store, world.need(foe, Position).square, side, ways).get(sq))
+            world, store, world.need(foe, Position).square, side, ways, gates).get(sq))
             is not None), default=None)
 
     through, round_ = nearest(others | door.squares), nearest(others)
@@ -189,3 +205,25 @@ def opens_up(world: Any, actor: int, sq: Square | None, foes: list[int],
         return 0
     walk = max(1, speed(world, actor))
     return walk if round_ is None else max(0, min(walk, round_ - through))
+
+
+def saved_by(world: Any, actor: int, gate: int, foes: list[int]) -> int | None:
+    """Steps nearer the nearest of `foes` with `gate` gone. None where only a gate stops it.
+
+    A shut door is a way round only for somebody who can open it. #2349.
+    """
+    mine, bars = world.get(actor, Position), world.get(gate, Barrier)
+    if mine is None or bars is None:
+        return None
+    store, side = _store(world), mine.size.squares
+    ways, gates = _ways(world, actor, locked=False), gates_against(world, actor)
+
+    def nearest(through: frozenset[Square], shut: frozenset[Square]) -> int | None:
+        return min((got for foe in foes if (got := _steps(
+            world, store, world.need(foe, Position).square, side, through, shut,
+        ).get(mine.square)) is not None), default=None)
+
+    round_ = nearest(ways, gates)
+    if round_ is None:
+        return None
+    return round_ - (nearest(ways | bars.squares, gates - bars.squares) or 0)

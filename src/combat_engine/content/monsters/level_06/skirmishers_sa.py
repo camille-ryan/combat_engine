@@ -1449,7 +1449,10 @@ def m3641a2(c: Cast) -> None:
             if ev.attacker == victim:
                 c.basic(on=victim)
 
-        c.watch(AttackDeclared, retaliate, until=When.EONT, on=c.me, once=True, label=c.ref)
+        c.watch(
+            AttackDeclared, retaliate, until=When.EONT, on=c.me, once=True, label=c.ref,
+            action=ActionType.IMMEDIATE_INTERRUPT,
+        )
 
 
 @power(
@@ -2175,11 +2178,13 @@ def m5299a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
     attack=Attack(vs=AC, printed=11),
     damage=Damage("2d10", 10, kind=LIMITED),
 )
 def m5299a2(c: Cast) -> None:
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.prone()

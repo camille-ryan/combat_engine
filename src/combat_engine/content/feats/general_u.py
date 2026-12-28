@@ -1191,7 +1191,8 @@ def f3454b(c: Cast) -> None:
         if ev.target != foe or ev.amount <= 0:
             return
         c.cure(Condition.BLINDED, on=foe)
-        c.slide(3, on=foe)
+        if c.able(ActionType.FREE):
+            c.slide(3, on=foe)
 
     c.watch(DamageApplied, ends, until=When.SONT, on=c.me, once=True,
             label=f"{c.ref} blindness ends")

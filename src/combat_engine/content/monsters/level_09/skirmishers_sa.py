@@ -1269,11 +1269,13 @@ def m3762a0(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=14),
+    attack=Attack(vs=AC, printed=14, charge_in=True),
     damage=Damage("2d6", 5),
-    charges=True,
+    is_charge=True,
 )
 def m3762a1(c: Cast) -> None:
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.push(1)
@@ -1770,13 +1772,15 @@ def m4414a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=15),
+    attack=Attack(vs=AC, printed=15, charge_in=True),
     damage=Damage("2d8", 8, kind=LIMITED),
-    charges=True,
+    is_charge=True,
 )
 def m4414a2(c: Cast) -> None:
     c.ignores_difficult(on=c.me, until=When.EOT)
     c.no_provoke(on=c.me, until=When.EOT)
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
 
@@ -2603,7 +2607,10 @@ def m5908a0(c: Cast) -> None:
                 if "mark" in eff.label:
                     c.world.effects.end(eff, "shaken off")
 
-    c.watch(TurnStart, check, until=When.ENCOUNTER, on=me, label=f"{c.ref} shrug")
+    c.watch(
+        TurnStart, check, until=When.ENCOUNTER, on=me, label=f"{c.ref} shrug",
+        action=ActionType.FREE,
+    )
 
 
 @power(

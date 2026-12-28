@@ -44,6 +44,7 @@ from combat_engine.story import (
     scrub,
     sight,
     titles,
+    townread,
     unscan,
 )
 from combat_engine.story import module as module_mod
@@ -209,6 +210,10 @@ def main() -> int:
     raw = hearing.put_right(raw, hear, lambda line: print("  " + line, flush=True))
     raw = unscan.scenes(raw, importer.MODULES)
     raw = titles.named(raw, lambda line: print("  " + line, flush=True))
+    raw = townread.towned(
+        raw, {n: intake.page_text(args.module, n, n) for n in wanted},
+        json.loads((importer.MODULES / args.module / "outline.json").read_text()),
+        lambda line: print("  " + line, flush=True))
     raw["_arm"] = ARM
     view = into / "module.view.json"
     module_mod.parse(raw, view)

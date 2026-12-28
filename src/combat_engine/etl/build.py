@@ -1315,9 +1315,12 @@ CREATE INDEX poison_level ON poison(level);
 -- nowhere else, which is what the story engine reads anyway, and the table
 -- holds only what a rule can act on. `background` is therefore **not** in
 -- `SPEC_TABLES`.
+--
+-- `prereq` is who may take it, the tree `feat.prereq` has, or NULL. The
+-- printed line is in `localization/`, since it names races and gods. #2421.
 CREATE TABLE background (
   ref TEXT PRIMARY KEY, id INTEGER, kind TEXT, general INTEGER,
-  skills TEXT
+  skills TEXT, prereq TEXT
 );
 CREATE INDEX background_kind ON background(kind);
 
@@ -1564,6 +1567,8 @@ class Report:
     theme_starts: int = 0
     theme_cards: int = 0
     background_skills: int = 0
+    #: How many print who may take them. #2421.
+    background_needs: int = 0
     skill_uses: int = 0
     skill_tasks: int = 0
     skill_powers: int = 0
@@ -1679,7 +1684,7 @@ class Report:
             f" and {self.theme_cards} cards beside one)",
             f"backgrounds   {self.backgrounds:6d}  "
             f"({self.background_skills} name at least one of the "
-            f"engine's seventeen skills)",
+            f"engine's seventeen skills, {self.background_needs} say who may take them)",
             f"skill uses    {self.skill_uses:6d}",
             f"skill tasks   {self.skill_tasks:6d}",
             f"skill powers  {self.skill_powers:6d}",
@@ -1907,6 +1912,7 @@ def build() -> Report:
     # After both, because it mints monster refs and needs the creature index.
     report.conjured = _conjured(source, out, report, names)
     feat.feats(source, out, report, names)
+    report.background_needs = feat.background_needs(source, out, names)
     # After both, because a feat's Special line names items and
     # a set's benefit names feats. Neither index exists earlier.
     #
@@ -5125,7 +5131,7 @@ def _backgrounds(source: sqlite3.Connection, out: sqlite3.Connection,
             if part.strip().lower() in SKILLS
         ]
         out.execute(
-            "INSERT OR REPLACE INTO background VALUES (?,?,?,?,?)",
+            "INSERT OR REPLACE INTO background VALUES (?,?,?,?,?,NULL)",
             (
                 ref,
                 bid,

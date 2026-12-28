@@ -756,6 +756,79 @@ def _prerequisite(document: str) -> str:
     return text(match.group(1)) if match else ""
 
 
+def background_needs(
+    source: sqlite3.Connection,
+    out: sqlite3.Connection,
+    names: dict[str, dict[str, str]],
+) -> int:
+    """`background.prereq`: who may take each one, as the tree a feat has. #2421.
+
+    The printed line goes to `localization/` as `prerequisite`, beside the
+    setting: both hold printed names, so neither can be in a column. Run after
+    the races, gods and feats, which the lines name.
+    """
+    index = _Index(source, out, names, list(source.execute("SELECT ID, Name FROM Feat")))
+    fey = {
+        f"r{rid}" for rid, text in source.execute("SELECT ID, PlainTxt FROM Race")
+        if _FEY.search(text or "")
+    }
+    written = 0
+    for bid, setting, plain in source.execute(
+        "SELECT ID, Campaign, PlainTxt FROM Background ORDER BY ID"
+    ):
+        entry = names.setdefault(f"x6_{bid}", {})
+        if (where := " ".join((setting or "").split())) and where != "General":
+            entry["setting"] = where
+        lines = (" ".join(line.split()) for line in (plain or "").splitlines())
+        line = next((m[1] for m in map(_BACKGROUND_NEEDS.match, lines) if m), "")
+        if not line:
+            continue
+        entry["prerequisite"] = line
+        tree = background_tree(line, index, fey)
+        if tree:
+            out.execute("UPDATE background SET prereq = ? WHERE ref = ?",
+                        (json.dumps(tree), f"x6_{bid}"))
+            written += 1
+    return written
+
+
+_BACKGROUND_NEEDS = re.compile(r"^Prerequisites? ?: ?(.+)$")
+_FEY = re.compile(r"(?m)^\s*Fey Origin\b")
+
+
+def background_tree(line: str, index: _Index, fey: set[str]) -> dict:
+    """One printed line as a tree, or `{}` for one that asks nothing.
+
+    Not `_tree`: here a comma says nothing by itself. Two races with a comma
+    between are either, and a race and a class are both. So **things of one
+    kind are alternatives and different kinds are all wanted**, which reads
+    every line printed.
+    """
+    kinds: dict[str, list[dict]] = {}
+    for part in re.split(r"\s*,\s*(?:or\s+)?|\s+or\s+", line.strip(" .")):
+        low = _flat(part.lower())
+        if low in ("", "any"):
+            continue
+        # Several races at once: the fey ones, or a family printed as "<kind> <family>".
+        some = {ref for name, ref in index.races.items() if name.endswith(f" {low}")}
+        if of_fey := re.fullmatch(r"race with fey origin|any fey race but (.+)", low):
+            some = fey - {index.races.get(of_fey[1] or "", "")}
+        if some and low not in index.races:
+            kinds.setdefault("race", []).extend(
+                {"race": ref} for ref in sorted(some, key=lambda r: int(r[1:])))
+            continue
+        god = re.fullmatch(r"follower of (.+)", low)
+        if god and god[1] in index.deities:
+            atom = {"deity": index.deities[god[1]]}
+        elif low in _vocabulary()[1]:
+            atom = {"source": low}
+        else:
+            atom = _atom(part, index)
+        kinds.setdefault(next(iter(atom)), []).append(atom)
+    wants = [some[0] if len(some) == 1 else {"any": some} for some in kinds.values()]
+    return {"all": wants} if wants else {}
+
+
 class _Index:
     """The name tables a prerequisite clause is resolved against."""
 

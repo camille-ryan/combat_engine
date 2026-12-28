@@ -7,6 +7,8 @@ Readers. None of these change anything, so a row whose whole body is one of them
 
 ## who and where
 
+- `c.able(self, action: 'ActionType') -> 'bool'`
+  - Is the caster in a state to take this kind of action, free ones included?
 - `c.adjacent(self, to: 'int | None' = None) -> 'bool'`
   - (no docstring)
 - `c.adjacent_to(self, thing: 'int', who: 'int') -> 'bool'`
@@ -25,8 +27,8 @@ Readers. None of these change anything, so a row whose whole body is one of them
   - Line of effect **and** actually visible.
 - `c.carrying(self, ref: 'str' = '', *, on: 'int | None' = None) -> 'list[int]'`
   - The items that creature is holding, by entity id.
-- `c.chargeable(self, who: 'int | None' = None) -> 'list[int]'`
-  - The foes that creature could run at now, for `c.charge_at`. #2340.
+- `c.chargeable(self, who: 'int | None' = None, *, ignoring: 'Condition | None' = None) -> 'list[int]'`
+  - The foes that creature could charge now, for `c.whom`. #2340, #2389.
 - `c.companion(self, *, of: 'int | None' = None, which: 'int | None' = None) -> 'int | None'`
   - The companion this creature owns, if it has one on the board.
 - `c.companions(self, *, of: 'int | None' = None) -> 'list[int]'`
@@ -55,6 +57,8 @@ Readers. None of these change anything, so a row whose whole body is one of them
   - (no docstring)
 - `c.in_my_aura(self, who: 'int | None' = None, *, label: 'str' = '') -> 'bool'`
   - Is that creature standing inside an aura of mine?
+- `c.in_reach_of(self, ref: 'str', who: 'int | None' = None) -> 'list[int]'`
+  - The foes `who` could use that row on from where it stands. #2341.
 - `c.in_squares(self, area: 'Iterable[Square]', *, side: 'str' = 'any') -> 'list[int]'`
   - Whoever stands in these squares. `side` reads as it does on
 - `c.in_telepathy(self, *, side: 'str' = 'ally', of: 'int | None' = None) -> 'list[int]'`

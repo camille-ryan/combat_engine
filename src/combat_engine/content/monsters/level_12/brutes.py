@@ -375,7 +375,8 @@ def m212a0(c: Cast) -> None:
         if get(ev.detail or "") is None:
             return
         pace = c.speed_of()
-        if _back_away(c, ev.source, pace) * 2 < pace:
+        gone = _back_away(c, ev.source, pace) if c.able(ActionType.FREE) else 0
+        if gone * 2 < pace:
             _exposed(c, When.EONT)
 
     c.watch(DamageApplied, bolt, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -405,7 +406,7 @@ def m212a1(c: Cast) -> None:
         if victim is not None:
             c.basic(on=victim)
 
-    c.watch(DamageApplied, answer, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(DamageApplied, answer, until=When.ENCOUNTER, on=me, label=c.ref, action=ActionType.FREE)
 
 
 @power(
@@ -1277,8 +1278,9 @@ def m4949a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=18),
+    attack=Attack(vs=AC, printed=18, charge_in=True),
     damage=Damage("2d10", 10),
+    is_charge=True,
 )
 def m4949a2(c: Cast) -> None:
     """The row *is* the charge, so the flag goes up by hand and the header

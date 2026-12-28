@@ -2052,9 +2052,12 @@ class Director:
         if self.scripted or len(here) <= 1:
             return here
         # Whom the player names answers, and no model is asked.
-        if one := whosays.named_in(" ".join(
-                f"{i.speech} {i.doing}" for i in intents if not i.played), here):
-            return [one]
+        typed = " ".join(f"{i.speech} {i.doing}" for i in intents if not i.played)
+        if one := whosays.named_in(typed, here):
+            # Asked about somebody, the one they were talking with answers. #2433.
+            last = playing.beats[-1].reaction if playing.beats else ""
+            others = sorted((n for n in here if n != one and n in last), key=last.index)
+            return [others[0] if others and whosays.talked_about(typed, one) else one]
         schema = {"type": "object",
                   "properties": {"who": {"enum": [*here, "everyone"]}},
                   "required": ["who"]}
@@ -2604,6 +2607,9 @@ class Director:
                      or self.own(npc.name, intent.speech)):
             # asked: was that attack your doing? It said "he" of himself. 0 now.
             says = _as_me(says) or TELLS.format(who=npc.name, note=says)
+        if whosays.as_another(npc.name, says, intent.speech):
+            # asked: where is he, then? Of the one who was asked. #2433.
+            says = "That is me you are asking about."
         if intent.note and not _NOT_SURE.search(bare) and all(
                 _NOT_SURE.search(x) or "could not tell you" in x
                 for x in re.findall(r"[^.!?]+[.!?]*", says) or [""]):
@@ -2649,6 +2655,13 @@ class Director:
         named = [n for n in npcs if re.search(
             rf"(?:^|,\s*){re.escape(n.name.split()[0])}(?=\s*[,.?!]|$)",
             intent.speech)]
+        last = next((i.answered_by for b in reversed(playing.beats)
+                     for i in b.intents if i.answered_by), "")
+        was = next((n for n in npcs if n.name == last or (
+                    not last and playing.beats
+                    and n.name in playing.beats[-1].reaction)), None)
+        if named and was and whosays.talked_about(intent.speech, named[0].name):
+            return was      # "And what of Tam, is he with you?" #2433
         if named:
             return named[0]
         for text in (intent.wondered.rpartition("(put to ")[2]
@@ -2656,8 +2669,6 @@ class Director:
             for n in npcs:
                 if text and text.startswith(n.name.split()[0]):
                     return n
-        last = next((i.answered_by for b in reversed(playing.beats)
-                     for i in b.intents if i.answered_by), "")
         return next((n for n in npcs if n.name == last), npcs[0])
 
     def _tells(self, says: str, hides: list[str], knows: list[str]) -> bool:
@@ -3403,7 +3414,7 @@ class Director:
         """One note of the page's as this person says it, or `""` if it won't come right."""
         who = f"YOU ARE {npc.name}. {npc.looks}." + (
             f" You speak like this: {npc.voice}." if npc.voice else "")
-        note = re.sub(r"\b(?:the|The) party\b", "you", note)
+        note = whosays.one_of_us(npc.name, re.sub(r"\b(?:the|The) party\b", "you", note))
         says = sentence(self._retell(who, Intent(slot=-1, name="", note=note)))
         if _HE_OR_SHE.search(says) and _HE_OR_SHE.match(note):
             # It is about the speaker, who said "he" of himself. "Him" is somebody else.
@@ -3412,7 +3423,7 @@ class Director:
         if re.search(r"\bme myself\b", says):
             return ""
         return says if whosays.told_it(note, says) and not (
-            _HE_OR_SHE.match(says)) else ""
+            _HE_OR_SHE.match(says) or whosays.as_another(npc.name, says)) else ""
 
 
 # -- the loop ---------------------------------------------------------------

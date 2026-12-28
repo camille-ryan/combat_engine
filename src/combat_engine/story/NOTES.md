@@ -3804,3 +3804,18 @@ within two scenes for 7. So a quest nobody could place is flagged and not placed
 **Ways to begin are only looked for before anybody has been met or fought.** A talk in
 the middle of a book, where several people each have an errand, reads just like a page
 of openings, and was thrown away as one.
+
+## A book that is a town (#1795)
+
+One of seven books says its places can be visited in any order. Played as a road it
+was ten fights in a row, and the map it hands the party was never seen.
+
+**It is the dungeon's question with other words.** `doors.py` already stops between two
+scenes and asks where to go, survives a save there, and gives a party nobody asks the
+book's own order. A second way of moving would have needed all of that again.
+
+**A place the party knows nothing of looks like one with nothing in it.** Told apart on
+the map, "you can't go there yet" says where the thing is hidden.
+
+**What is met on the way is over before they arrive** (`Campaign.bound`), and they aren't
+asked again. Run from, it lets them go on, and may find them later.

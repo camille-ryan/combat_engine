@@ -54,6 +54,7 @@ from combat_engine.engine.events import AdjacencyGained, Hit, ZoneEntered
 from combat_engine.engine.movement import walk
 from combat_engine.engine.query import hidden_from, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL_RANGED = [Keyword.MARTIAL, Keyword.WEAPON, Keyword.RANGED]
@@ -351,7 +352,10 @@ def p10704(c: Cast) -> None:
             if c.may("take the shot", who=me):
                 c.basic(on=ev.actor, ranged=True)
 
-        c.watch(ZoneEntered, loose, until=When.ENCOUNTER, on=me, label=c.ref)
+        c.watch(
+            ZoneEntered, loose, until=When.ENCOUNTER, on=me, label=c.ref,
+            action=ActionType.OPPORTUNITY,
+        )
     if c.strike():
         c.damage(c.w(1), c.dex_mod)
 

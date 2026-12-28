@@ -109,7 +109,9 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.charge import despite
 from combat_engine.engine.events import (
+    AttackDeclared,
     Bloodied,
     DamageApplied,
     DamageRolled,
@@ -122,7 +124,7 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import distance_between, team
-from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me
+from combat_engine.engine.triggers import Trigger, about_me, both, by_me, can_be_charged, targets_me
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -1638,7 +1640,7 @@ def m5319a2(c: Cast) -> None:
     requires=_ridden_by_fifth_level,
     requires_text="while mounted by a friendly rider of 5th level or higher",
     trigger="it charges an enemy while a friendly rider of 5th level or higher is up",
-    on=Trigger(Hit, _i_charged, "it charges"),
+    on=Trigger(AttackDeclared, _i_charged, "it charges"),
 )
 def m5319a3(c: Cast) -> None:
     """"Against the target of the charge", which is the creature the triggering
@@ -1732,18 +1734,21 @@ def m5322a3(c: Cast) -> None:
     action=REACTION,
     reach=PERSONAL,
     target=NO_TARGET,
-    charges=True,
     no_provoke=True,
     trigger="an enemy deals psychic damage to it",
-    on=Trigger(DamageApplied, _psychic_hurt_me, "psychic damage reaches it"),
+    on=Trigger(
+        DamageApplied,
+        both(_psychic_hurt_me, can_be_charged("source")),
+        "psychic damage reaches it",
+    ),
 )
 def m5322a4(c: Cast) -> None:
-    """`charges=True` because the printed Effect *is* a charge: without it the
-    engine measures a sword's reach before the run and refuses the row whenever
-    the victim is further off, which is every situation a charge is for."""
-    foe = _triggering_enemy(c)
+    foe = c.trigger.source
     if foe is not None:
+        safe = c.no_provoke(when=lambda ctx: ctx.get("move_kind") == "charge")
         c.charge_at(foe)
+        if safe is not None:
+            c.world.effects.end(safe, "the charge is over")
 
 
 # ==========================================================================
@@ -1899,7 +1904,7 @@ def m5662a0(c: Cast) -> None:
     action=STANDARD,
     reach=CloseBurst(2),
     target=NO_TARGET,
-    charges=True,
+    is_charge=True,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d10", 5, kind=LIMITED, half_on_miss=True),
@@ -1910,9 +1915,9 @@ def m5662a1(c: Cast) -> None:
     charge was aimed at would be out of the ring and the row would spend itself
     on nobody. `c.strike(on=)` still rolls the header's own attack and damage,
     so none of the card's data moves into the body."""
-    nearest = min(c.enemies(), key=c.distance, default=None)
-    if nearest is not None:
-        c.run_at(nearest)
+    victim = c.whom(c.chargeable(), "who to charge", to="swing")
+    if victim is None or not c.run_in(victim):
+        return
     for foe in _press(c, 2):
         if c.strike(on=foe):
             c.hit(on=foe)
@@ -1953,7 +1958,9 @@ def m5662a2(c: Cast) -> None:
     on=Trigger(Dropped, about_me, "it drops"),
 )
 def m5662a3(c: Cast) -> None:
-    _recharge_and_fire(c, "m5662a1")
+    # It is down as it charges.
+    with despite(c.world, c.me, Condition.UNCONSCIOUS):
+        _recharge_and_fire(c, "m5662a1")
 
 
 # ==========================================================================

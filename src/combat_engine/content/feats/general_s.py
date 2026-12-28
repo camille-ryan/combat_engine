@@ -498,11 +498,11 @@ f3690 = _grants("f3690", "f3690b")
        trigger="an ally within 3 squares of you drops a creature",
        on=Trigger(Dropped, _ally_dropped(3), "an ally drops a creature"))
 def f3690b(c: Cast) -> None:
-    """"Charge or make a basic attack" is one grant either way --
-    `c.grant_attack` hands the ally its own basic and the policy picks the
-    victim, and a charge differs only in how it gets there."""
+    """"Charge or make a basic attack" is the ally's pick: a
+    swing at whoever is in reach, or a charge when nobody is."""
     friend = c.trigger.source
-    c.grant_attack(friend)
+    if c.grant_basic(friend) is None:
+        c.charge_one(friend)
     _grants_ca(c, friend, When.EOTNT)
 
 
@@ -633,6 +633,7 @@ def f3695(c: Cast) -> None:
     c.watch(
         AttackDeclared, interrupt, until=When.ENCOUNTER, on=c.me,
         window=Window.BEFORE, label=c.ref,
+        action=ActionType.IMMEDIATE_INTERRUPT,
     )
 
 

@@ -237,7 +237,7 @@ def _charm_charge(c: Cast) -> None:
     c.hit()
     if victim is None:
         return
-    pool = [a for a in allies(c.world, victim) if a != victim]
+    pool = [a for a in allies(c.world, victim) if a != victim and c.can_charge(a, victim)]
     if not pool:
         return
     foe = c.choose(pool, f"{c.ref}: who does it charge") or pool[0]
@@ -1945,14 +1945,7 @@ def m3983a2(c: Cast) -> None:
         return
     # `c.basic(who=)` names the attacker; the victim still defaults to
     # `c.target`, which here is the ally itself. Named explicitly.
-    foe = next((f for f in c.enemies() if c.adjacent_to(ally, f)), None)
-    if foe is None:
-        ranked = sorted(c.enemies(), key=lambda f: c.distance(to=f))
-        foe = ranked[0] if ranked else None
-    if foe is None:
-        return
-    c.basic(who=ally, on=foe)
-    if c.landed:
+    if c.grant_basic(ally, melee=True):
         c.heal(10, on=ally)
 
 
@@ -2009,7 +2002,10 @@ def m3983a4(c: Cast) -> None:
         c.cure(Condition.PRONE, on=me)
         c.use_power("m3983a1", on=ev.actor)
 
-    c.watch(MoveStart, leaves, until=When.ENCOUNTER, on=me, once=True, label=c.ref)
+    c.watch(
+        MoveStart, leaves, until=When.ENCOUNTER, on=me, once=True, label=c.ref,
+        action=ActionType.IMMEDIATE_INTERRUPT,
+    )
 
 
 # ==========================================================================
@@ -2165,14 +2161,9 @@ def m4420a1(c: Cast) -> None:
     target=ONE_CREATURE,
 )
 def m4420a2(c: Cast) -> None:
-    pool = sorted(c.enemies(), key=lambda f: c.distance(to=f))
-    if not pool:
-        return
-    first = pool[0]
-    second = next((f for f in pool if f != first), None)
-    c.use_power("m4420a3", on=first)
-    if second is not None:
-        c.use_power("m4420a4", on=second)
+    if c.target is not None:
+        c.use_power("m4420a3", on=c.target)
+        c.use_on_a_foe("m4420a4", apart=(c.target,))
 
 
 @power(
@@ -2669,12 +2660,7 @@ def m5655a2(c: Cast) -> None:
     # `who=` is the attacker; the victim still defaults to `c.target`,
     # which is `None` on this `NO_TARGET` row and would make the attack
     # not happen at all. Named explicitly.
-    foe = next((f for f in c.enemies() if c.adjacent_to(ally, f)), None)
-    if foe is None:
-        ranked = sorted(c.enemies(), key=lambda f: c.distance(to=f))
-        foe = ranked[0] if ranked else None
-    if foe is not None:
-        c.basic(who=ally, on=foe)
+    c.grant_basic(ally, melee=True)
 
 
 @power(

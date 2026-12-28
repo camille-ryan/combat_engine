@@ -106,6 +106,7 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.movement import walk
+from combat_engine.engine.query import in_the_shape_of
 from combat_engine.engine.skills import SKILLS
 
 # -- the themes, by alias ref ------------------------------------------------
@@ -1765,11 +1766,8 @@ def p16530(c: Cast) -> None:
     same ref with no ref of its own, which is not a missing facility: the
     content rules document the `b` suffix for exactly that, and `p16070b`
     in `batch_e.py` is the worked example in this very directory. So the
-    block is minted as `p16530b` below and handed over with `c.grant_row`
-    -- "until the form ends, you can use the secondary power at will" is
-    the grant's own lifetime -- with `c.as_basic` for the printed Special.
-    Both are taken back when the form is stepped out of early, since
-    possession is what gates the block and the form is what grants it.
+    block is minted as `p16530b` below. A hero is dealt it with this card, so
+    its own Requirement is what holds it to the shape. #2428.
     """
     beast = c.form(until=When.ENCOUNTER, revert=None, label=c.ref,
                    name="beast")
@@ -1778,13 +1776,11 @@ def p16530(c: Cast) -> None:
         lacking=Keyword.BEAST_FORM, on=c.me, until=When.ENCOUNTER))
     eyes = c.low_light(until=When.ENCOUNTER)
     small = c.resize(Size.SMALL, until=When.ENCOUNTER)
-    claws = c.grant_row("p16530b", on=c.me, until=When.ENCOUNTER)
-    instead = c.as_basic("p16530b", until=When.ENCOUNTER)
 
     def back() -> None:
         if small is not None:
             c.end_effect(small, on=c.me, why="left the form")
-        for held in (claws, instead, eyes, barred):
+        for held in (eyes, barred):
             if held is not None:
                 c.end_effect(held, why="left the form")
         c.shift(1)
@@ -1796,6 +1792,9 @@ def p16530(c: Cast) -> None:
     "p16530b", level=0, cls=X7_993, usage=AT_WILL, action=STANDARD,
     reach=Melee(1), target=ONE_CREATURE, keywords=[Keyword.BEAST_FORM],
     attack=Attack(Pick.HIGHEST, plus=3, vs=AC),
+    instead_of_basic="*",
+    requires=in_the_shape_of("p16530"),
+    requires_text="needs the shape p16530 gives",
 )
 def p16530b(c: Cast) -> None:
     """The second block the page prints under p16530's entry.
@@ -1808,8 +1807,7 @@ def p16530b(c: Cast) -> None:
     The ongoing damage is gated on the settled roll rather than asking the
     board again: `c.strike` hands back the `AttackResult` and a one-shot
     grant of combat advantage is already spent by the time a body could
-    ask. No `requires=` -- possession is the gate, since p16530 is the only
-    thing that hands this over and takes it back when the form ends.
+    ask.
     """
     shot = c.strike()
     if not shot:

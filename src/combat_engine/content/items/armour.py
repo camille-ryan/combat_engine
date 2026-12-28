@@ -106,7 +106,6 @@ from combat_engine.engine import (
     Miss,
     MoveEnd,
     MoveStart,
-    OpportunityWindow,
     PowerResolved,
     Powers,
     PowerUsed,
@@ -659,20 +658,9 @@ def _erode(c: Cast, held: Effect | None, event: type, when) -> None:  # noqa: AN
 def _no_provoke_for_attacks(c: Cast) -> None:
     """"Your ranged and area attacks do not provoke opportunity attacks."
 
-    `c.no_provoke` shuts every window this creature opens, walking away
-    included, which is a wider rule than the card prints. The window a
-    ranged or area power opens is `dsl._survive_provoking`'s, and it says
-    so in `why` -- so the narrow sentence is that one window and no other.
+    `ctx["by"]` is empty for a window that walking away opens, and that still does.
     """
-
-    def veto(ev: OpportunityWindow) -> None:
-        if ev.provoker == c.me and str(ev.why).endswith("is a ranged power"):
-            ev.cancel("this armour's ranged attacks do not provoke")
-
-    c.watch(
-        OpportunityWindow, veto, until=When.ENCOUNTER, on=c.me,
-        window=Window.BEFORE,
-    )
+    c.no_provoke(until=When.ENCOUNTER, on=c.me, when=lambda ctx: bool(ctx["by"]))
 
 
 def _no_armour_penalty(c: Cast, *, check: bool = False, speed: bool = False) -> None:
@@ -1047,7 +1035,7 @@ def i2170p1(c: Cast) -> None:
             return
         c.push(1, on=who)
 
-    c.watch(MoveEnd, stepped, until=When.ENCOUNTER, on=c.me)
+    c.watch(MoveEnd, stepped, until=When.ENCOUNTER, on=c.me, action=ActionType.IMMEDIATE_REACTION)
 
 
 @power("i2281x1", level=2, cls=ITEM, action=ActionType.NONE,
@@ -2384,25 +2372,20 @@ def i2046p1(c: Cast) -> None:
 
 
 @power("i2088p1", level=4, cls=ITEM, usage=AT_WILL, action=STANDARD,
-       reach=Melee(1), target=ONE_CREATURE, charges=True)
+       reach=Melee(1), target=ONE_CREATURE, is_charge=True)
 def i2088p1(c: Cast) -> None:
     """The jump covers the ground and the swing still carries the charge.
 
-    No single verb replaces a charge's run, and none is needed: the jump
-    goes first, aimed at the target, and `c.run_at` then walks nothing at
-    all -- it looks for a path *to a square beside the victim* and finds
-    none to take once the jumper is already standing there. So
-    `c.charge_at` still stamps `charge=True` onto the attack, which is
-    what every charge rider reads.
+    `ran=True`: the jump is the run. One that falls short makes no attack.
 
-    `//10` is the running start, the same divisor `monk`'s own jump row
-    uses, and the distance is not capped by speed because `c.jump` pays
+    A running start divides the check by 5 and not 10
+    (`query.has_running_start`), and the distance is not capped by speed because `c.jump` pays
     for the move itself rather than drawing on the turn."""
     foe = c.target
     if foe is None:
         return
-    c.jump(c.check("athletics").total // 10, toward=foe)
-    c.charge_at(foe)
+    c.jump(c.check("athletics").total // 5, toward=foe)
+    c.charge_at(foe, ran=True)
 
 
 def _my_at_will_attacks(c: Cast) -> list[str]:

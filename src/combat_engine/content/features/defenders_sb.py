@@ -166,6 +166,9 @@ def warden_wrath(c: Cast) -> None:
         for enemy in adjacent:
             c.mark(on=enemy, until=When.EONT)
 
-    c.watch(TurnStart, at_start, until=When.ENCOUNTER, on=me, label="cf:warden-f2")
+    c.watch(
+        TurnStart, at_start, until=When.ENCOUNTER, on=me, label="cf:warden-f2",
+        action=ActionType.FREE,
+    )
 
 

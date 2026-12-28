@@ -787,7 +787,10 @@ def f2334(c: Cast) -> None:
 
     c.watch(PowerUsed, before_the_swing, on=me, until=When.ENCOUNTER,
             label=f"{c.ref} before")
-    c.watch(Moved, away, on=me, until=When.ENCOUNTER, label=f"{c.ref} away")
+    c.watch(
+        Moved, away, on=me, until=When.ENCOUNTER, label=f"{c.ref} away",
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power("f2325", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

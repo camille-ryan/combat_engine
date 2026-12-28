@@ -48,6 +48,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.events import ZoneExited
+from combat_engine.engine.types import ActionType
 
 from .forms import (
     burns_at_end,
@@ -405,7 +406,7 @@ def p9652(c: Cast) -> None:
             c.slide(3, on=victim)
 
     c.watch(PowerUsed, swung, until=When.EONT, on=me, label=f"{c.ref} ignored")
-    c.watch(TurnEnd, dusk, until=When.EONT, on=me, label=f"{c.ref} slide")
+    c.watch(TurnEnd, dusk, until=When.EONT, on=me, label=f"{c.ref} slide", action=ActionType.FREE)
 
 
 @power(
