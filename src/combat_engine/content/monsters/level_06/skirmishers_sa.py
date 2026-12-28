@@ -123,6 +123,7 @@ from combat_engine.engine.events import (
     Bloodied,
     ConditionApplied,
     DamageApplied,
+    Died,
     Dropped,
     ForcedMove,
     Hit,
@@ -984,8 +985,8 @@ def m1936a1(c: Cast) -> None:
     me = c.me
     pending: list[tuple[int, int]] = []
 
-    def killed(ev: Dropped) -> None:
-        if ev.source != me or not ev.dead:
+    def killed(ev: Died) -> None:
+        if ev.source != me:
             return
         kinds = c.kinds_of(on=ev.actor)
         if "humanoid" not in kinds or "undead" in kinds or "construct" in kinds:
@@ -1003,7 +1004,7 @@ def m1936a1(c: Cast) -> None:
             c.summon("m1936", at=sq)
         pending.clear()
 
-    c.watch(Dropped, killed, until=When.ENCOUNTER, on=me, label=f"{c.ref} kill")
+    c.watch(Died, killed, until=When.ENCOUNTER, on=me, label=f"{c.ref} kill")
     c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rise")
 
 

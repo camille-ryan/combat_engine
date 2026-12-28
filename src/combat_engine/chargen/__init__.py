@@ -5827,7 +5827,9 @@ BACKGROUND_BONUS = 2
 
 @cache
 def _background_pool() -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """Backgrounds a character with no setting may be dealt, with skills.
+    """Backgrounds a character with no setting may be **dealt**, with skills.
+
+    A player picks from `background_picks`, which has them all. #2419.
 
     Camille's ruling on `#456` is *"drawn at random from **valid options
     for the character**"*, and three filters are what "valid" can honestly
@@ -5868,7 +5870,59 @@ def _background_pool() -> tuple[tuple[str, tuple[str, ...]], ...]:
     return tuple(got)
 
 
-def deal_background(rng: Random) -> str:
+@cache
+def background_picks() -> dict[str, tuple[str, ...]]:
+    """Every background a player may look at, with the skills it lists. #2419.
+
+    All 817: the ones of a setting, the ones of a race, and the few that list
+    no skill the engine has. `background_lacks` says which a hero may have.
+    """
+    import json as _json
+
+    from combat_engine import db as _db
+
+    return {
+        row["ref"]: tuple(_json.loads(row["skills"] or "[]"))
+        for row in _db.game().execute("SELECT ref, skills FROM background ORDER BY id")
+    }
+
+
+@cache
+def _background_needs() -> dict[str, dict]:
+    """Who may take each, for those that say. #2421.
+
+    Empty on a table built before the column was.
+    """
+    import json as _json
+
+    from combat_engine import db as _db
+
+    table = _db.game()
+    if "prereq" not in {row[1] for row in table.execute("PRAGMA table_info(background)")}:
+        return {}
+    return {
+        row["ref"]: _json.loads(row["prereq"]) for row in table.execute(
+            "SELECT ref, prereq FROM background WHERE prereq IS NOT NULL")
+    }
+
+
+def background_lacks(ref: str, who: Character) -> tuple[str, ...]:
+    """What this hero is missing for a background; empty when it may be theirs.
+
+    Any of `race`, `class`, `source`, `deity` and `feat`. The words for it are the
+    page's own line, `prerequisite` in the localisation. For a pick or a deal:
+    a hero who already has one keeps it, whatever this says. #2421.
+    """
+    wants = _background_needs().get(ref, {}).get("all", ())
+    missing = []
+    for node in wants:
+        if not meets(node, who, list(who.feats)):
+            kind = next(iter(node.get("any", (node,))[0]))
+            missing.append("feat" if kind == "ref" else kind)
+    return tuple(missing)
+
+
+def deal_background(rng: Random, who: Character | None = None) -> str:
     """Pick a background for a character that has none. `#1078`.
 
     Uniform over `_background_pool`, which is the honest default for the
@@ -5878,14 +5932,22 @@ def deal_background(rng: Random) -> str:
 
     Ordered by ref inside the pool, so the same seed deals the same
     background twice.
+
+    `who` is the hero it is for. One they may not have is drawn again, so a
+    seed that dealt a fitting one deals it still. #2421.
     """
     pool = _background_pool()
-    return rng.choice(pool)[0] if pool else ""
+    if not pool:
+        return ""
+    ref = rng.choice(pool)[0]
+    while who is not None and background_lacks(ref, who):
+        ref = rng.choice(pool)[0]
+    return ref
 
 
 def background_skills(ref: str) -> tuple[str, ...]:
     """The skills a background's page lists, any one of which gets the +2."""
-    return dict(_background_pool()).get(ref, ())
+    return background_picks().get(ref, ())
 
 
 def background_skill(ref: str, pinned: Iterable[str] = ()) -> str:
@@ -12778,7 +12840,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         who = replace(
             who,
             background=deal_background(
-                Random(f"{world.rng.seed}:{who.cls}:{build.name}:background"),
+                Random(f"{world.rng.seed}:{who.cls}:{build.name}:background"), who,
             ),
         )
     race = RACES.get(who.race)

@@ -159,6 +159,7 @@ from combat_engine.engine.events import (
     ConditionApplied,
     DamageApplied,
     DamageRolled,
+    Died,
     Dropped,
     ForcedMove,
     Hit,
@@ -1135,7 +1136,7 @@ def m1938a3(c: Cast) -> None:
     """
     me = c.me
 
-    def slain(ev: Dropped) -> None:
+    def slain(ev: Died) -> None:
         who = ev.actor
         if getattr(ev, "source", None) != me or who == me:
             return
@@ -1153,7 +1154,7 @@ def m1938a3(c: Cast) -> None:
 
         c.watch(TurnStart, wake, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
-    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Died, slain, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 # ==========================================================================

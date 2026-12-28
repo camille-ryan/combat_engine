@@ -320,7 +320,8 @@ def p13827(c: Cast) -> None:
     if not saves or not c.may("bleed for a saving throw", who=who):
         return
     stats = c.world.get(who, Stats)
-    c.flat(max(1, (stats.level if stats is not None else 1) // 2), on=who)
+    c.flat(max(1, (stats.level if stats is not None else 1) // 2), on=who,
+           unpreventable=True)
     c.save(on=who, bonus=4)
 
 

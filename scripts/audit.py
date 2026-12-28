@@ -1849,6 +1849,10 @@ KNOWN_SILENT = {
     # A target state `_provoke` does not produce. It makes an attack; it does not
     # daze, immobilise, knock prone or bring anybody to dying.
     "m5825a4": "finishes a dying humanoid; nobody here is dying",
+    # The board drops its own hero by killing them outright. It counted only
+    # while a second blow on somebody already down was a second drop. #2414.
+    "p5119": "heals its user out of dropping, and the board only kills outright;"
+             " the driver rule drops_once plays it",
     # A sibling's grab. The harness fires each row once on a fresh board, so the
     # row that does the grabbing never ran -- `m467a2`'s family again.
     "m4645a2": "grabbed target only; nothing here is grabbed",
@@ -14652,13 +14656,17 @@ def _caster_prints() -> dict[str, dict]:
             leg = _cg.deal_build(Random(f"{seed}:build"), cls,
                                  chassis=chassis)
             hand = sorted(_cg.dealt_hand(seed, cls, lvl, leg, who_chassis=chassis))
+            race = _cg.deal_race(Random(f"{seed}:race"))
+            god = _cg.deal_deity(Random(f"{seed}:deity"), cls)
             out[f"{cls}:{lvl}"] = {
                 "chassis": chassis,
                 "leg": leg.name,
-                "race": _cg.deal_race(Random(f"{seed}:race")),
-                "worships": _cg.deal_deity(Random(f"{seed}:deity"), cls),
+                "race": race,
+                "worships": god,
                 "background": _cg.deal_background(
-                    Random(f"{seed}:background")),
+                    Random(f"{seed}:background"),
+                    _cg.Character(cls=cls, level=lvl, chassis=chassis, race=race,
+                                  worships=god)),
                 "skills": sorted(_cg.class_training(
                     cls, "", Random(f"{seed}:skills"), chassis=chassis)),
                 "hand": hand,
