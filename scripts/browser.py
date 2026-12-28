@@ -4078,7 +4078,33 @@ def _check_town_map(page, check: Checks) -> None:  # noqa: ANN001
     check.that(listed and not box.locator(".map-sheet, .map-pin").count()
                and "Low" not in look("The Yard") and "low ring" in look("The Well"),
                "with no picture and no spots the places are a list, and none is made up")
-    held["asks"], held["options"] = "near", ["Go in.", "Turn back."]
+    # Rooms and the ways not taken. Every such way has one and the same name. #1795.
+    town = held["map"]
+    door = {**plain, "name": "A way you haven't taken", "kind": "door"}
+    held["options"] = ["by the green door", "down the well"]
+    held["map"] = {**held["map"], "title": "The upper level", "ways": [["a", "x"]], "places": [
+        {**plain, "id": "a", "name": "The Yard", "at": [0.25, 0.75], "been": True,
+         "kind": "room"},
+        {**door, "id": "x", "looks": "By the green door.", "at": [0.6, 0.4], "option": 0},
+        {**door, "id": "y", "looks": "Down the well.", "at": None, "option": 1}]}
+    page.reload()
+    drawn = _became(page, lambda: box.locator(".map-pin").count() == 2, 20000)
+    rows = [r.split("\n")[0] for r in box.locator(".map-row").all_inner_texts()]
+    marks = box.locator(".map-pin.map-door")
+    check.that(drawn and rows == ["By the green door.", "Down the well.", "The Yard"]
+               and marks.all_inner_texts() == ["?"]
+               and "The upper level" in box.locator(".map-sheet").inner_text(),
+               "a way not taken is a mark on the map, and listed first in its own words",
+               f"{rows} {marks.all_inner_texts()}")
+    card = look("Down the well")
+    sent.clear()
+    if go.count():
+        go.click()
+    _became(page, lambda: bool(sent), 5000)
+    check.that(card.count("Down the well.") == 1 and "Not taken yet" in card
+               and "Go this way" in card and [s.get("pick") for s in sent] == [1],
+               "and it is taken from there, off the sheet too", f"{card!r} {sent}")
+    held["map"], held["asks"], held["options"] = town, "near", ["Go in.", "Turn back."]
     page.reload()
     page.locator("#choices button", has_text="Turn back").wait_for()
     near = page.locator("#choices button").all_inner_texts()
