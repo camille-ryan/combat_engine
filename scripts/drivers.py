@@ -143529,6 +143529,8 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
         out.that(got[0] == "Anka" and (got[1] == named if named else
                                        got[1].split()[0].lower() != "anka"),
                  f"a friend can't have a hero's name: {lines}", f"{got}")
+    out.that((tavern.clash("Ash", {"", "Oda", "ash Brown"}), tavern.clash("", {"", "Oda"}))
+             == ("ash Brown", ""), "a hero with no name is nobody's namesake")
     two, asked, _ = night(["friend", "yes", "set out"], lines=(f"my friend {waits}, a cleric",))
     left = [o.ref for o in asked[-1].options if o.ref.startswith("ask ")]
     out.that(two.personas[-1].name == waits and len(left) > 3 and f"ask {waits}" not in left
