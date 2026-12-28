@@ -174739,6 +174739,60 @@ def an_aspect_slows_what_starts_beside_it(out: Result) -> None:
     out.that(not beside and not away, "without the aspect, the same augment slows nobody")
 
 
+def every_choice_a_feat_offers_has_a_name(out: Result) -> None:
+    """What a feat asks its taker to choose from can be told apart on the page. #2448."""
+    from combat_engine import chargen
+    from combat_engine.api import hero
+    from combat_engine.api.wire import Wire, names_enabled
+    from combat_engine.chargen import picks
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.story import Party, maker
+
+    wire, asking = Wire(show_names=names_enabled()), sorted(
+        ref for ref, row in REGISTRY.items() if row.asks)
+    party = Party()
+    party.sheets.append(hero.made(6, 3, Party(), {"class:0": "wizard"}, "A")[0])
+    [sheet] = party.sheets
+    raw, same, seen = {}, {}, {}
+    for feat in asking:
+        who = chargen.Character(cls="fighter", level=6, race="r1", feats=[feat])
+        for key, offer in picks._asked(who, feat):
+            q = maker.Question(key="opens", kind=feat, prompt="?",
+                               options=[maker.Option(ref=r) for r in offer])
+            said = [hero._option(q, o, "wizard", wire, set(), sheet, None, []).label
+                    for o in q.options]
+            seen[key] = dict(zip(offer, said, strict=True))
+            if codes := [s for s in said if re.search(r"[a-z]:|\bf\d+[cs]\d|^[a-z]\d+$", s, re.I)]:
+                raw[key] = codes[:3]
+            if len(set(said)) < len(said):
+                same[key] = sorted({s for s in said if said.count(s) > 1})[:3]
+    out.that(len(seen) > 25 and "f668" in seen and "f2900" in seen,
+             f"the questions of {len(seen)} feats are looked at", str(sorted(seen)))
+    if wire.show_names:
+        out.that(not raw, "no choice is shown as a code", str(raw)[:400])
+    out.that(not same, "no two choices of one question read the same", str(same)[:400])
+    out.that(seen["f3214"] == {"fort": "Fortitude", "ref": "Reflex", "will": "Will"},
+             "a defence is written in full", str(seen["f3214"]))
+
+    # A kind of implement they can use already is shown grey, and says so.
+    at = {o.ref: s.id for x in hero.draft(6, 3, "", {"class:0": "wizard"}, Party()).steps
+          for g in x.groups for s in g.slots if s.id.startswith("feat:") for o in s.options
+          if not o.closed}
+    slot = at[picks.NEW_KIND]
+    draft = hero.draft(6, 3, "", {"class:0": "wizard", slot: picks.NEW_KIND}, Party())
+    [asked] = [s for x in draft.steps for g in x.groups for s in g.slots
+               if s.id.startswith(f"opens:{picks.NEW_KIND}:")]
+    shut = {o.why for o in asked.options if o.closed}
+    out.that(shut == {"You can use this kind already."}
+             and any(not o.closed for o in asked.options)
+             and not any(":" in o.label for o in asked.options),
+             "a kind of implement they can use already is grey, and says why",
+             str([(o.ref, o.label, o.why) for o in asked.options]))
+    told = [g.note for x in draft.steps for g in x.groups if asked in g.slots]
+    out.that(not wire.show_names or told == [f"For your feat: {wire.power(picks.NEW_KIND)}."],
+             "the question says which feat asks it", str(told))
+
+
 def the_page_shows_the_powers_that_come_along(out: Result) -> None:
     """The Powers step shows each power the hero has without picking it. #2442.
 
@@ -220905,6 +220959,10 @@ DRIVERS = {
     "aspect_slows": (
         an_aspect_slows_what_starts_beside_it,
         "an aspect's lent augment slows an enemy that starts its turn close by (#2316)",
+    ),
+    "feat_choices_named": (
+        every_choice_a_feat_offers_has_a_name,
+        "each choice a feat asks for can be read and told from the others (#2448)",
     ),
     "given_powers": (
         the_page_shows_the_powers_that_come_along,

@@ -73,6 +73,7 @@ JOBS = {
     "controller": "Hits many enemies, or gets in their way.",
 }
 
+GUARDS = {"fort": "Fortitude", "ref": "Reflex", "will": "Will"}
 ABILITIES = {
     "str": "Strength", "con": "Constitution", "dex": "Dexterity",
     "int": "Intelligence", "wis": "Wisdom", "cha": "Charisma",
@@ -643,10 +644,18 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     elif q.key == "opens" and get(ref) is not None:
         label, (facts, text) = wire.power(ref), _power(ref)
         more["usage"] = _usage(ref)
+        # Three classes have one feature of the same name.
+        if ref.startswith("cf:") and any(
+                o.ref != ref and wire.power(o.ref) == label for o in q.options):
+            label += f" ({ref[3:].partition('-')[0]})"
+    elif q.key == "opens" and (ref.startswith("cf:") or ref in chargen.RACES):
+        label, text = wire.power(ref), _printed(ref)
+    elif q.key == "opens" and ref in GUARDS:
+        label = GUARDS[ref]
     elif q.key == "opens" and ref.startswith(("i", "x10_")) and ref[1:2].isdigit():
         label, text = _fork(ref, wire)
     elif q.key == "opens" and ref not in chargen.PRINTED:
-        label = _title(ref)
+        label = _title(ref.removeprefix("w:"))
     elif q.key in ("arms", "opens"):
         arm = chargen.PRINTED[ref]
         label, facts, more["shelf"] = (
@@ -1046,6 +1055,9 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO], asked: dict[str, maker.Quest
                     "make sense only to somebody who speaks the language.")
         elif key == "skill" and not q.kind:
             title = "Skills you are trained in"
+        elif key == "opens" and wire.show_names and not note:
+            # Two feats may ask the same thing in the same words.
+            note = f"For your {_giver(q)}: {wire.power(q.kind)}."
         out.append(dto.HeroGroupDTO(
             title=title, note=note, slots=[slot], browse=q.key in BROWSED,
             ranked=q.key not in ("theme", "god"),
@@ -1085,7 +1097,8 @@ def _feat_arms(steps: dict[str, list[dto.HeroSlotDTO]], fixer: hero_gear.Fixer, 
     held = [w.ref for w in gear.held]
 
     def back(slot: str) -> dict[str, str]:
-        return {slot: "", f"opens:{standing[slot]}:0": ""}
+        mine = f"opens:{standing[slot]}:"
+        return {slot: "", f"{mine}0": "", **{s: "" for s in standing if s.startswith(mine)}}
 
     for slot_id, far in (("arms:main:0", False), ("arms:far:0", True)):
         slot = slots.get(slot_id)
@@ -1309,7 +1322,8 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
                      for o in q.options] + [
                 _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet,
                         fixer, locked).model_copy(update={
-                            "closed": True, "why": "You have no power to trade for this."})
+                            "closed": True, "why": q.refused_why
+                            or "You have no power to trade for this."})
                 for ref in q.refused] + [
                 _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet,
                         fixer, locked).model_copy(update={
@@ -1457,6 +1471,10 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str],
             _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet, fixer,
                     locked).model_copy(update={"closed": True, "why": _needs_beast(fit, wire)})
             for ref, fit in others.items() if q.key == "feat"]
+        options += [
+            _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet, fixer,
+                    locked).model_copy(update={"closed": True, "why": q.refused_why})
+            for ref in q.refused if q.refused_why]
         if q.key in ("out", "in"):
             for option in options:
                 option.fixes = []
