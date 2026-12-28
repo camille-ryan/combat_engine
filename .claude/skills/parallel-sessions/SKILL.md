@@ -16,10 +16,10 @@ Several sessions work here at once, each on one component. Camille,
 | `story` | `story` | `story/`, and `scripts/` for import: `gist`, `convert`, `intake`, `ingest`, `play` |
 | `ui` | `tabletop-board` | `web/`, `api/` |
 | `policy` | `policy` | `policy/`, and `scorecard`, `doctrine`, `winrate` |
+| `rules` | `rules` | `engine/`, `content/`, `chargen/`, `etl/` |
 
-`engine/`, `content/`, `etl/` and `chargen/` have no session. Ask
-`control` before changing one, and it says who does it: it widens everybody's gate, and an engine
-change to where a creature can go moves every number `policy` is tuning.
+Ask `rules` before changing `engine/`, `content/`, `etl/` or `chargen/`. It
+widens everybody's gate, and an engine change to where a creature can go moves every number `policy` is tuning.
 
 `ListAgents` shows the names. A session under some other name needs Camille
 to type `/rename story` (or `control`, `ui`, `policy`) in it.

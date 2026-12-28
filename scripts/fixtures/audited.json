@@ -475,7 +475,7 @@
     "x7_915f0b",
     "x7_999f0b"
   ],
-  "known_quiet": 224,
+  "known_quiet": 222,
   "known_quiet_refs": [
     "cf:assassin-executioner-f13",
     "cf:assassin-executioner-f3",
@@ -681,8 +681,6 @@
     "m953a2",
     "p10044",
     "p10278c0",
-    "p13585",
-    "p13586",
     "p13696",
     "p13970",
     "p13984",
