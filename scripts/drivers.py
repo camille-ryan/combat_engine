@@ -178112,6 +178112,125 @@ def a_foe_starts_on_its_mount(out: Result) -> None:
              f"{[refused(b)[:50] for b in bad]}")
 
 
+def a_foe_can_be_on_nobodys_side(out: Result) -> None:
+    """`apart`: it fights the party's other foes too, and the fight waits for it. #2393."""
+    import copy
+    from collections import Counter
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import DamageApplied, TurnEnd, TurnStart
+    from combat_engine.engine.query import alive
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+    from combat_engine.story.quits import Apart, Quitting
+
+    BEAST = {"count": 1, "name": "zz boar", "role": "brute", "level": 3, "words": ["beast"],
+             "apart": True}
+    BAND = {"count": 3, "name": "zz band", "role": "soldier", "level": 3, "words": ["humanoid"]}
+
+    def raw(*foes: dict) -> dict:
+        return {"id": "probeA", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 2000, "foes": list(foes) or [BAND, BEAST]}]}
+
+    def refused(said: dict) -> bool:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return "apart is for" in str(exc)
+        return False
+
+    def played(said: dict, seed: int, fell: str = "", stops: bool = False) -> dict:
+        """The blows by who dealt whom, whose foe the beast was as each turn began, and
+        what stood at the end. `fell`: whose hit points are 1, so they go first. `stops`:
+        the others are made to give up as the first turn starts."""
+        got: dict = {"blows": Counter(), "sides": [], "mid": [], "world": None}
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            w = self.world
+            if got["world"] is None:
+                got["world"] = w
+
+                def kind(e: int) -> str:
+                    if w.get(e, Apart) is not None:
+                        return "beast"
+                    side = w.get(e, Side)
+                    return str(side.team) if side else ""
+                got["start"] = Counter(kind(e) + ":" + str(s.team) for e, s in w.each(Side))
+                for e, health in w.each(Health):
+                    health.hp = 1 if fell and kind(e) == fell else health.hp
+                got["left"] = [e for e, _ in w.each(Apart)]
+                if stops:
+                    w.bus.on(TurnStart, lambda _ev: Quitting(
+                        w, lambda *_: None).all_stop("", ""))
+                # Before the side is looked at again: what it was through that turn.
+                w.bus.on(TurnEnd, lambda _ev: got["mid"].extend(
+                    s.team for b, s in w.each(Side) if kind(b) == "beast"))
+                w.bus.on(DamageApplied, lambda ev: got["blows"].update(
+                    [(kind(ev.source), kind(ev.target))]), late=True)
+                w.bus.on(TurnStart, lambda _ev: got["sides"].extend(
+                    (s.team, any(alive(w, e) for e, o in w.each(Side) if kind(e) == "enemy"))
+                    for b, s in w.each(Side)
+                    if kind(b) == "beast" and alive(w, b)), late=True)
+            return was(self, *a, **k)
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        with patch.object(Encounter, "start", begun):
+            got["step"] = run.step(run.begin(book, seed=seed), book, record=False)
+        w = got["world"]
+        got["up"] = [e for e, _ in w.each(Apart) if alive(w, e)]
+        return got
+
+    games = [played(raw(), seed) for seed in range(1, 4)]
+    out.that(all(g["start"] == {"pc:pc": 5, "enemy:enemy": 3, "beast:neutral": 1}
+                 for g in games), "it starts on a side of its own",
+             str([dict(g["start"]) for g in games]))
+    blows = sum((g["blows"] for g in games), Counter())
+    pairs = [("beast", "pc"), ("pc", "beast"), ("beast", "enemy"), ("enemy", "beast")]
+    out.that(all(blows[one] for one in pairs),
+             "over three fights it hurts both sides, and both hurt it", str(dict(blows)))
+    # The band falls at once, and the beast is still up.
+    alone = [played(raw(), seed, "enemy") for seed in range(1, 4)]
+    out.that(all((team is Team.ENEMY) != others for g in (*games, *alone)
+                 for team, others in g["sides"]),
+             "once the band is down it is the party's foe, and not before",
+             str([[(str(t), o) for t, o in g["sides"]] for g in (*games, *alone)])[:900])
+    out.that(all(any(not others for _, others in g["sides"]) for g in alone)
+             and all(g["step"].outcome != "won" or not g["up"] for g in (*games, *alone)),
+             "so the fight goes on until it is down too",
+             str([(g["step"].outcome, g["up"]) for g in alone]))
+    # A band that walks on later finds it on its own again.
+    later = [played(raw({**BAND, "count": 1}, {**BAND, "at": 2, "name": "zz more"},
+                        {**BEAST, "rank": "solo"}), seed, "enemy") for seed in range(1, 3)]
+    turned = [[team for team, _ in g["sides"]] for g in later]
+    out.that(any(Team.ENEMY in t and Team.NEUTRAL in t[t.index(Team.ENEMY):] for t in turned),
+             "and when more of the band walk on it is on its own again", str(turned)[:300])
+    walks = [played(raw(BAND, {**BEAST, "at": 2}), seed) for seed in range(1, 3)]
+    out.that(all((Team.NEUTRAL, True) in g["sides"] and g["mid"][0] is Team.NEUTRAL
+                 for g in walks),
+             "one that comes in later is on its own side as well",
+             str([g["sides"][:3] for g in walks]))
+    plain = played(raw(BAND, {**BEAST, "apart": False}), 1)
+    out.that(plain["start"] == {"pc:pc": 5, "enemy:enemy": 4}
+             and not plain["blows"][("enemy", "enemy")],
+             "CONTROL: without the word it is one of the band", str(dict(plain["blows"])))
+    # What stops the whole fight, as a challenge won in it can, stops this one too.
+    ended = played(raw(), 1, stops=True)
+    w = ended["world"]
+    out.that(len(ended["left"]) == 1 and ended["step"].rounds == 1 and all(
+        alive(w, e) and w.need(e, Side).team is Team.NEUTRAL for e in ended["left"]),
+        "whatever ends the fight for the others ends it for this one",
+        f"{ended['left']} in {ended['step'].rounds} rounds")
+    quits = {"when": [{"bloodied": True}]}
+    out.that(all(refused(raw(*foes)) for foes in (
+        [BEAST], [BAND, {**BEAST, "quits": quits}],
+        [BAND, {**BEAST, "rides": "zz band"}])) and not refused(raw()),
+        "refused with no other foe to fight, and for one who runs or rides")
+
+
 def an_undrawn_fight_gets_a_floor_that_fits_its_place(out: Result) -> None:
     """`floors.laid`: a cave, a street, a wood, and never the page's. #2297."""
     import json
@@ -217893,6 +218012,10 @@ DRIVERS = {
     "companion_magic": (
         a_companion_knows_their_own_magic,
         "a companion is told what magic they have outside a fight, and no more (#1787)",
+    ),
+    "foe_apart": (
+        a_foe_can_be_on_nobodys_side,
+        "a foe can be on nobody's side, and the fight waits for it (#2393)",
     ),
     "gate_that_falls": (
         a_gate_that_falls_on_the_pages_map,
