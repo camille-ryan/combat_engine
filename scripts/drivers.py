@@ -9274,91 +9274,6 @@ def leaving_a_square_beside_a_foe_provokes(out: Result) -> None:
              "a walk past a foe goes wide of it when that is no longer", f"{route}")
 
 
-def a_shift_is_priced_as_safe(out: Result) -> None:
-    """A shift provokes nothing, and the AI charged it for the swings a walk to the same
-    square would give. The cut to a few squares then dropped it unseen. #2390."""
-    from dataclasses import replace
-
-    from combat_engine.content import loader
-    from combat_engine.engine import World
-    from combat_engine.engine.actions import legal
-    from combat_engine.engine.cast import Cast
-    from combat_engine.engine.events import Bus
-    from combat_engine.engine.grid import Grid
-    from combat_engine.engine.rng import Rng
-    from combat_engine.engine.turns import Encounter
-    from combat_engine.engine.types import Team
-    from combat_engine.policy import features
-    from combat_engine.policy.doctrine import (
-        _STEPS,
-        KEEP,
-        doctrine_features,
-        provoked,
-        worth_standing,
-    )
-
-    w = World(Grid(16, 16), Rng(3), Bus())
-    me = loader.spawn(w, "m75", (6, 6), team=Team.PC)
-    for at in ((7, 6), (10, 6), (6, 10), (3, 3)):
-        loader.spawn(w, "m75", at, team=Team.ENEMY)
-    fight = Encounter(w)
-    fight.start()
-    while w.turn != me:
-        fight.advance()
-    steps = [a for a in legal(w, fight, me)
-             if a.kind in _STEPS and a.dest is not None and a.available]
-    price = {(a.kind, a.dest): doctrine_features(w, fight, me, a).get("threat_conceded", 0.0)
-             for a in steps}
-    both = [d for k, d in price if k == "shift" and ("move", d) in price]
-    out.that(len(both) >= 5 and all(price["shift", d] == 0 for d in both),
-             "no shift is charged for a swing", f"{len(both)} squares")
-    out.that(all(price["move", d] > 0 for d in both),
-             "and a walk to each of the same squares is",
-             f"{sorted({round(price['move', d], 2) for d in both})}")
-
-    kept = worth_standing(w, me, steps)
-    out.that(len(steps) > 5 * KEEP and len(kept) <= 2 * KEEP,
-             "most squares are still cut before anything is weighed",
-             f"{len(steps)} to {len(kept)}")
-    beside = {(x + dx, y + dy) for x, y in ((7, 6), (10, 6), (6, 10), (3, 3))
-              for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
-    want = {a.dest for a in steps if a.kind == "shift" and a.dest in beside}
-    got = {a.dest for a in kept if a.kind == "shift"}
-    out.that(len(want) >= 3 and want <= got,
-             "a shift to a square beside a foe outlives the cut", f"{sorted(want - got)}")
-    out.that(any(provoked(w, me, a) for a in kept), "and some of what is kept costs one")
-
-    # Lying down, a creature may only crawl, and a crawl is a walk.
-    Cast(world=w, me=me, ref="mba", target=me, targets=[me]).prone(on=me)
-    crawls = [a for a in legal(w, fight, me) if a.kind == "crawl" and a.available]
-    out.that(len(crawls) >= 5 and all(
-        doctrine_features(w, fight, me, a).get("threat_conceded", 0) > 0
-        and features(w, fight, me, a)["provokes_now"] for a in crawls),
-             "a crawl away from a foe costs what a walk does", f"{len(crawls)} squares")
-    out.that(bool(provoked(w, me, replace(crawls[0], kind="a new way of going"))),
-             "a way of going that nobody has sorted counts as dangerous")
-    out.that(not any(provoked(w, me, replace(crawls[0], kind=k))
-                     for k in ("door", "move_companion", "move_conjuration", "send")),
-             "opening a door or sending somebody else gives nobody a swing")
-
-    # From out in the open, squares beside a foe can be had for nothing or for a swing,
-    # and the nearest quiet ones are weighed as well.
-    w = World(Grid(16, 16), Rng(3), Bus())
-    me = loader.spawn(w, "m75", (1, 6), team=Team.PC)
-    loader.spawn(w, "m75", (5, 6), team=Team.ENEMY)
-    fight = Encounter(w)
-    fight.start()
-    while w.turn != me:
-        fight.advance()
-    steps = [a for a in legal(w, fight, me)
-             if a.kind in _STEPS and a.dest is not None and a.available]
-    ring = {(x, y) for x in (4, 5, 6) for y in (5, 6, 7)}
-    away = [a.dest for a in worth_standing(w, me, steps)
-            if a.dest not in ring and not provoked(w, me, a)]
-    out.that(bool(away), "a square that isn't beside the foe is weighed beside those that"
-             " are, when some of them cost a swing", f"{away}")
-
-
 def a_shot_that_spreads_sees_who_stands_there(out: Result) -> None:
     """A shot that hurts all beside its target was aimed by the target alone. #2430."""
     from combat_engine import chargen
@@ -9580,170 +9495,6 @@ def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
              "and is weighed as the best step within that", f"{step}")
     out.that((told, held) == (len(w.bus.log), len(w.effects.live)),
              "THE CONTROL: and the bonus isn't given by asking")
-
-
-def a_power_that_hurts_its_user_costs_it(out: Result) -> None:
-    """The hit points a power takes from its own user were free to the AI. #2406."""
-    from combat_engine import chargen
-    from combat_engine.content import loader
-    from combat_engine.engine import Bus, Encounter, Rng, World
-    from combat_engine.engine.actions import legal
-    from combat_engine.engine.components import Health, Powers, Stats
-    from combat_engine.engine.grid import Grid
-    from combat_engine.engine.types import Ability, Team
-    from combat_engine.policy import doctrine as D
-    from combat_engine.policy import threat as T
-
-    always, on_miss = "p3272", "p4070"
-    w = World(Grid(20, 12), Rng(3), Bus())
-    # Not a hero: their own damage bonuses are added to the price they pay. #2405.
-    me = loader.spawn(w, "m75", (5, 5), team=Team.PC)
-    w.need(me, Powers).known += [always, on_miss]
-    foe = loader.spawn(w, "m75", (6, 5), team=Team.ENEMY)
-    fight = Encounter(w)
-    fight.start()
-    while w.turn != me:
-        fight.advance()
-
-    out.that(T.own_price(w, me, "mba") == 0, "THE CONTROL: a plain swing costs its user nothing")
-    out.that(T.own_price(w, me, always) == 5, "5 damage to the user is a price of 5",
-             f"{T.own_price(w, me, always)}")
-    # This one costs 10 after a first miss, and not where a bonus made a hit of it.
-    def missing(world: World, who: int) -> tuple[float, float, int]:
-        """Its price, the chance that the first roll misses, and the ways it can go."""
-        price = T.own_price(world, who, on_miss)
-        ways = T.memo(world, T.ROWS)[T._key(who, on_miss, None, frozenset(), "paths")]
-        return price, 1 - sum(odds for odds, _, missed, _ in ways if not missed), len(ways)
-
-    price, chance, plain = missing(w, me)
-    out.that(0.05 < chance < 0.95 and abs(price - 10 * chance) < 0.02,
-             "10 that only a miss costs is weighed by the chance of missing",
-             f"{price} at {chance}")
-    # This hero can turn some misses into hits, and adds 1 to what the power costs. #2405.
-    theirs = World(Grid(20, 12), Rng(3), Bus())
-    hero = chargen.spawn(theirs, chargen.Character("warlock", 10, [], race="r7"), (5, 5))
-    theirs.need(hero, Powers).known.append(on_miss)
-    loader.spawn(theirs, "m75", (6, 5), team=Team.ENEMY)
-    price, chance, more = missing(theirs, hero)
-    out.that(more > plain and min(abs(price - n * chance) for n in (10, 11)) < 0.02,
-             "a miss that a bonus made into a hit costs nothing", f"{price} at {chance}")
-
-    # A bolt that spreads to all beside its target, and a shot that takes its user's blood.
-    # Both are shot from afar. The board they are tried on has the foe beside the shooter.
-    spreads, bleeds = "p11034", "p7168"
-    far = chargen.spawn(theirs, chargen.Character("wizard", 5, [], race="r7"), (5, 9))
-    theirs.need(far, Powers).known += [spreads, bleeds]
-    out.that(T.row_damage(theirs, far, spreads) > 0 and T.own_price(theirs, far, spreads) == 0,
-             "a bolt that spreads from its target costs a caster who stands far off nothing",
-             f"{T.own_price(theirs, far, spreads)}")
-    out.that(T.own_price(theirs, far, bleeds) > 0,
-             "THE CONTROL: what a row takes from its user is a price wherever they stand")
-
-    body, mind = w.need(me, Health), D.DoctrinePolicy()
-    real = T.own_price
-
-    def worth(left: int, charged: bool = True) -> float:
-        body.hp = left
-        D.forget()
-        T.clear()
-        row = next(a for a in legal(w, fight, me) if a.ref == always and foe in a.targets)
-        try:
-            if not charged:
-                vars(T).update(own_price=lambda *a, **k: 0.0)
-            return mind.weighed(w, fight, me, row).get("hp_swing", 0.0)
-        finally:
-            T.own_price = real
-
-    whole = body.max_hp
-    took = {left: worth(left, charged=False) - worth(left) for left in (whole, 10)}
-    body.hp = whole
-    D.forget()
-    T.clear()
-    out.that(took[whole] > 0 and abs(took[whole] - T.risked(w, me, 5.0)) < 0.02,
-             "**and it comes off what the power is worth, as 5 from a foe would**",
-             f"{took[whole]:.2f}")
-    out.that(took[10] > 2 * took[whole], "one with little left pays far more for the same 5",
-             f"{took[10]:.2f} on 10, {took[whole]:.2f} on {whole}")
-    scores = w.need(me, Stats)
-    scores.scores = {**scores.scores, Ability.INT: 1}
-    out.that(worth(whole) == worth(whole, charged=False),
-             "a mindless creature doesn't count the cost")
-
-
-def a_heal_is_worth_what_it_gives(out: Result) -> None:
-    """Every heal was priced as one whole surge, whatever the row gives. #2409."""
-    from combat_engine import chargen
-    from combat_engine.content import loader
-    from combat_engine.engine import Bus, Encounter, Rng, World
-    from combat_engine.engine.actions import Action
-    from combat_engine.engine.components import Health, Mod, Mods, Powers, Side
-    from combat_engine.engine.grid import Grid
-    from combat_engine.engine.query import surge_value
-    from combat_engine.engine.types import ActionType, Team
-    from combat_engine.policy import doctrine as D
-    from combat_engine.policy import threat as T
-
-    five, two_surges = "p913", "p652"
-    w = World(Grid(20, 12), Rng(3), Bus())
-    enc = Encounter(w)
-    me = chargen.spawn(w, chargen.Character("cleric", 8, [], race="r7"), (5, 5))
-    pal = chargen.spawn(w, chargen.Character("fighter", 8, [], race="r7"), (6, 6))
-    loader.spawn(w, "m75", (12, 5), team=Team.ENEMY)
-    w.need(me, Powers).known += [five, two_surges]
-    surge, body = surge_value(w, pal), w.need(pal, Health)
-
-    out.that(T.gives_back(w, me, five, pal)[0] == 5, "a power that gives 5 is worth 5",
-             f"{T.gives_back(w, me, five, pal)[0]}, a surge is {surge}")
-    out.that(T.gives_back(w, me, two_surges, pal)[0] == 2 * surge,
-             "one that gives as much as two surges is worth two",
-             f"{T.gives_back(w, me, two_surges, pal)[0]}")
-    out.that(T.gives_back(w, me, "mba", pal)[0] == surge,
-             "one that gave nothing when it was tried is taken to give a surge, as before")
-    bench = T.memo(w, T.BOARDS)[me]
-    foe = bench[0].need(bench[2], Health), bench[0].need(bench[2], Side)
-    out.that(foe[0].hp == foe[0].max_hp != body.max_hp and foe[1].team is not Team.PC,
-             "and the measuring board is as it was", f"{foe}")
-
-    def given(left: int) -> float:
-        body.hp = left
-        D.forget()
-        T.clear()
-        act = Action(kind="power", cost=ActionType.STANDARD, ref=two_surges, targets=(pal,))
-        return D.doctrine_features(w, enc, me, act).get("healing_given", 0.0)
-
-    out.that(abs(given(body.max_hp - 2 * surge) - T.risked(w, pal, 2.0 * surge)) < 0.02,
-             "**and that is what the AI counts**", f"{given(body.max_hp - 2 * surge):.2f}")
-    out.that(abs(given(body.max_hp - 3) - T.risked(w, pal, 3.0)) < 0.02,
-             "but no more than the ally is missing", f"{given(body.max_hp - 3):.2f}")
-    w.need(pal, Mods).items.append(Mod(what="surge_value", value=4, label="a better surge"))
-    body.hp = 10
-    T.clear()
-    out.that(surge_value(w, pal) == surge + 4
-             and T.gives_back(w, me, two_surges, pal)[0] == 2 * (surge + 4),
-             "an ally whose surges are worth more gets more",
-             f"{T.gives_back(w, me, two_surges, pal)[0]}")
-
-    # Temporary ones help somebody unhurt as well, over what is standing already. #2424.
-    twice = "p11618"
-    w.need(me, Powers).known.append(twice)
-    mine = surge_value(w, me)
-    out.that(T.gives_back(w, me, twice, pal) == (0, 2 * mine),
-             "a power that gives temporary hit points heals nobody",
-             f"{T.gives_back(w, me, twice, pal)}, its user's surge is {mine}")
-
-    def shielded(standing: int) -> dict[str, float]:
-        body.hp, body.temp = body.max_hp, standing
-        D.forget()
-        T.clear()
-        act = Action(kind="power", cost=ActionType.MINOR, ref=twice, targets=(pal,))
-        return D.doctrine_features(w, enc, me, act)
-
-    whole, part = shielded(0), shielded(2 * mine - 3)
-    out.that(whole.get("healing_given", 0) > 0 and "healing_wasted" not in whole,
-             "**and isn't wasted on an ally who is unhurt**", f"{whole.get('healing_given')}")
-    out.that(0 < part.get("healing_given", 0) < whole["healing_given"] / 3
-             and shielded(2 * mine).get("healing_wasted") == 1.0,
-             "but only what it adds to those standing counts", f"{part.get('healing_given')}")
 
 
 def a_mark_comes_before_the_blow(out: Result) -> None:
@@ -176112,69 +175863,6 @@ def a_party_keeps_what_ends_a_foe_that_gets_up(out: Result) -> None:
     out.that(first(1) == acid, "**it is used when the foe is about to drop**", first(1))
 
 
-def a_foe_that_can_shoot_does_not_run_in(out: Result) -> None:
-    """Two shooters 9 squares off ran 8 and clawed at -5. #327."""
-    from combat_engine import chargen
-    from combat_engine.content import loader
-    from combat_engine.engine import Bus, Rng, World
-    from combat_engine.engine.actions import Action, legal
-    from combat_engine.engine.components import Budget
-    from combat_engine.engine.grid import Grid
-    from combat_engine.engine.turns import Encounter
-    from combat_engine.engine.types import ActionType, Team
-    from combat_engine.policy import doctrine as D
-
-    def scene(who: str, at: tuple[int, int], solid: Any = ()) -> tuple[Any, ...]:
-        D.forget()
-        grid = Grid(30, 14)
-        grid.blocking |= set(solid)
-        world = World(grid, Rng(3), Bus())
-        chargen.spawn(world, chargen.Character("fighter", 3, [], race="r7"), (3, 6))
-        foe = loader.spawn(world, who, at, team=Team.ENEMY)
-        enc = Encounter(world)
-        enc.start()
-        while world.turn != foe:
-            enc.advance()
-        pol = D.DoctrinePolicy()
-        return pol, world, enc, foe
-
-    def first(*a: Any) -> Any:
-        pol, world, enc, foe = scene(*a)
-        return pol.act(world, enc, foe, legal(world, enc, foe))
-
-    # `m115816`: a claw and a shot of ranged 10, 5 damage each.
-    took = first("m115816", (12, 9))
-    out.that(took.ref == "m115816a2", "**nine squares off, it shoots from where it stands**",
-             f"{took}")
-    took = first("m115816", (17, 6))
-    out.that(took.kind == "move", "**out of range by four, it walks and doesn't run**", f"{took}")
-    took = first("m115816", (28, 6))
-    out.that(took.kind == "run", "THE CONTROL: too far to walk into range, it runs", f"{took}")
-    took = first("m115816", (9, 6), [(6, y) for y in range(2, 14)])
-    out.that(took.kind in ("move", "run"), "THE CONTROL: with a wall between, it goes round",
-             f"{took}")
-    # `m1000` throws for half of what its axe does.
-    pol, world, enc, foe = scene("m1000", (14, 9))
-    walk = Action(kind="move", cost=ActionType.MOVE, dest=(10, 9), path=((13, 9), (12, 9),
-                                                                      (11, 9), (10, 9)))
-    out.that(pol.weighed(world, enc, foe, walk).get("closes_distance", 0) > 0,
-             "THE CONTROL: one that does more with its blade is still paid to come on")
-    took = pol.act(world, enc, foe, legal(world, enc, foe))
-    out.that(took.kind in ("move", "run", "charge"), "and it does", f"{took}")
-
-    def gained(kind: str, left: int) -> float:
-        pol, world, enc, foe = scene("m115816", (17, 6))
-        world.need(foe, Budget).standard = left
-        go = Action(kind=kind, cost=ActionType.MOVE, dest=(12, 6),
-                    path=tuple((x, 6) for x in range(16, 11, -1)))
-        return pol.weighed(world, enc, foe, go).get("reach_gained", 0.0)
-
-    walked, run = gained("move", 1), gained("run", 1)
-    out.that(0 < run < walked, "**the attack after a run is worth less, at -5**", f"{run} {walked}")
-    out.that(gained("run", 0) == gained("move", 0) > 0,
-             "THE CONTROL: with the attack spent, next turn's is worth the same either way")
-
-
 def a_foe_leaves_a_beaten_party_alone(out: Result) -> None:
     """The foe that dropped the last hero went on hitting the fallen. #2394."""
     from combat_engine import chargen
@@ -219077,10 +218765,6 @@ DRIVERS = {
         a_party_keeps_what_ends_a_foe_that_gets_up,
         "the only attack that can end a foe that gets up isn't thrown away (#2292)",
     ),
-    "a_shooter_shoots_from_where_it_stands": (
-        a_foe_that_can_shoot_does_not_run_in,
-        "a foe that can shoot from where it stands doesn't run in to claw (#327)",
-    ),
     "a_beaten_party_is_left_alone": (
         a_foe_leaves_a_beaten_party_alone,
         "a foe stops when the last hero falls, and leaves the fallen alone (#2394)",
@@ -220449,15 +220133,6 @@ DRIVERS = {
         "leaving any square beside a foe provokes, wherever the step goes, and the"
         " page, the AI and f2417 go by the same test",
     ),
-    "a_shift_is_priced_as_safe": (
-        a_shift_is_priced_as_safe,
-        "the AI charges a shift for no free swing, and weighs it and the nearest safe"
-        " squares beside the rest",
-    ),
-    "a_power_that_hurts_its_user_costs_it": (
-        a_power_that_hurts_its_user_costs_it,
-        "the AI takes the hit points a power costs its user off that power's worth",
-    ),
     "a_shot_that_spreads_sees_who_stands_there": (
         a_shot_that_spreads_sees_who_stands_there,
         "the AI counts who stands beside the target of a shot that spreads",
@@ -220469,10 +220144,6 @@ DRIVERS = {
     "a_power_that_moves_its_user_is_a_step": (
         a_power_that_moves_its_user_is_a_step,
         "the AI weighs a power that only moves its user as the best step it gives",
-    ),
-    "a_heal_is_worth_what_it_gives": (
-        a_heal_is_worth_what_it_gives,
-        "the AI counts the hit points a heal gives when tried, not a surge every time",
     ),
     "a_mark_comes_before_the_blow": (
         a_mark_comes_before_the_blow,

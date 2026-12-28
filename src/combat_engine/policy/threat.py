@@ -1118,36 +1118,23 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
     _pose_the_sort(w, me, foe, sort)
     kinds: set[DamageType] = set()
     paths: list[tuple[float, int, int, float]] = []
-    paid: list[float] = []
     if arm is not None:
         kw["branch"] = arm[1]
     try:
         with _taking(w, me, arm):
-            out = _expect(w, me, ref, foe, burns=kinds, paths=paths, paid=paid, **kw)
+            out = _expect(w, me, ref, foe, burns=kinds, paths=paths, **kw)
         if not out and (p := get(ref)) is not None and p.charges:
             # Nobody charges the enemy beside them. #2039.
             _afresh(w, me, foe)
             _pose_the_sort(w, me, foe, sort)
             place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
-            paid.clear()
-            out = _expect(w, me, ref, foe, burns=kinds, paths=paths, paid=paid, **kw)
-        elif paid and (p := get(ref)) is not None and (
-                p.reach_of(arm[1] if arm is not None else 0).kind in ("ranged", "area_burst")):
-            # The board's foe is beside the shooter, who gets hurt by what spreads from it.
-            # From further off, only what the row takes from its user is left. #2406.
-            _afresh(w, me, foe)
-            _pose_the_feature(w, me, ref)
-            _pose_the_sort(w, me, foe, sort)
-            place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
-            paid.clear()
-            _expect(w, me, ref, foe, paid=paid, **kw)
+            out = _expect(w, me, ref, foe, burns=kinds, paths=paths, **kw)
     except Exception:
-        out, paths, paid = 0.0, [], []
+        out, paths = 0.0, []
     store[key] = out
     store[_key(eid, ref, arm, sort, "burns")] = frozenset(kinds)
     # One roll that does nothing on a miss is what most rows are, and needs no paths.
     store[*key, "paths"] = tuple(paths)
-    store[*key, "paid"] = sum(paid)
     store[*key, "plain"] = all((h, m) == (1, 0) for _, h, m, _ in paths)
     return out
 
@@ -1244,61 +1231,6 @@ def spreads(world: Any, eid: int, ref: str, side: Team, arm: Arm = None) -> floa
     `side` is as the measuring board has it, where the user is a hero."""
     return max(0.0, row_damage(world, eid, ref, arm, frozenset({BESIDE[side]}))
                - row_damage(world, eid, ref, arm))
-
-
-def own_price(world: Any, eid: int, ref: str, arm: Arm = None) -> float:
-    """The hit points `ref` is expected to cost the creature that uses it. #2406."""
-    row_damage(world, eid, ref, arm)
-    return memo(world, ROWS).get(_key(eid, ref, arm, frozenset(), "paid"), 0.0)
-
-
-def gives_back(world: Any, eid: int, ref: str, target: int,
-               arm: Arm = None) -> tuple[float, float]:
-    """The hit points `ref` is expected to give `target`, if it were nearly dead, and the
-    temporary ones. #2409, #2424.
-
-    Tried on the measuring board, on somebody with the target's hit points and surges. A
-    row that gives nothing there needs something the board hasn't got, and is taken to
-    give a surge, which is what most of them do.
-    """
-    from dataclasses import replace
-
-    from combat_engine.engine.query import surge_value
-
-    real = world.get(target, Health)
-    if real is None:
-        return 0.0, 0.0
-    surge = surge_value(world, target)
-    store = memo(world, ROWS)
-    key = _key(eid, ref, arm, frozenset(), "gives", target == eid, real.max_hp, surge)
-    got = store.get(key)
-    if got is not None:
-        return got
-    out: list[float] = []
-    soaks: list[float] = []
-    made = _bench(world, eid) if _runnable(ref) else None
-    if made is not None:
-        w, me, foe = made
-        _afresh(w, me, foe)
-        who = me if target == eid else foe
-        was, side = w.need(who, Health), w.need(foe, Side)
-        w.add(who, replace(real, hp=1, surges=9, temp=0, surges_from=0))
-        w.add(foe, replace(side, team=w.need(me, Side).team))
-        mods = w.get(foe, Mods)
-        if target != eid:  # its surges are worth what the target's are
-            theirs = world.get(target, Mods)
-            w.add(foe, Mods([*(mods.items if mods else ()), *(
-                m for m in (theirs.items if theirs else ()) if m.what == "surge_value")]))
-        try:
-            with _taking(w, me, arm), contextlib.suppress(Exception):
-                _expect(w, me, ref, foe, given=(who, out, soaks),
-                        **({"branch": arm[1]} if arm is not None else {}))
-        finally:
-            w.add(who, was)
-            w.add(foe, side)
-            w.add(foe, mods or Mods())
-    store[key] = (sum(out) or (0.0 if soaks else float(surge)), sum(soaks))
-    return store[key]
 
 
 def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:

@@ -239,7 +239,6 @@ from combat_engine.engine.dsl import (
 )
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
-from combat_engine.engine.movement import _SAFE
 from combat_engine.engine.query import (
     alive,
     can_answer,
@@ -252,6 +251,7 @@ from combat_engine.engine.query import (
     notices,
     speed,
     squares,
+    surge_value,
 )
 from combat_engine.engine.turns import Encounter
 from combat_engine.engine.types import ActionType, Condition, Keyword, Team, Usage
@@ -610,7 +610,7 @@ def splashed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
     for t in action.targets:
         for who in creatures(world):
             theirs = world.get(who, Side)
-            # What a blow does to the one who strikes it is `own_price`.
+            # What a blow does to the one who strikes it is not counted yet. #2406.
             if (who in action.targets or theirs is None or (who == actor and not shot)
                     or world.get(who, Position) is None or distance_between(world, who, t) > 1):
                 continue
@@ -767,13 +767,6 @@ BEST = "best"
 #: Cover from the nearest enemy, per (round, creature, square). 29,798 calls
 #: for 3.6 seconds, and `Grid.cover` traces corner to corner each time.
 COVER = "cover"
-#: The actions with a square that give no opening. **It lists the safe ones**, so a new way
-#: of going is dangerous until somebody adds it here. First `movement`'s own, then those
-#: where somebody or something else goes, and last those where nobody does. #2390.
-NO_OPENING = _SAFE | {
-    "move_companion", "move_conjuration", "send", "pull_grabbed", "slide_grabbed",
-    "slide_subject", "door", "force_door", "open_lock",
-}
 #: Who may swing at a creature as it moves, and from where, per (round, creature).
 OPENERS = "openers"
 T.PLACED |= {FOES, BEST, COVER, OPENERS}
@@ -1122,13 +1115,7 @@ def _square_of(world: Any, eid: int) -> Any:
 
 
 def provoked(world: Any, actor: int, action: Action) -> list[int]:
-    """Everybody who gets an opening from this move, by `movement.step`'s own test.
-
-    Nobody, for a shift or a teleport. It priced those as a walk, so stepping back with
-    care cost as much as turning one's back. #2390.
-    """
-    if action.kind in NO_OPENING:
-        return []
+    """Everybody who gets an opening from this move, by `movement.step`'s own test."""
     from combat_engine.engine.movement import provoked_along, threats_to
     from combat_engine.engine.query import can_answer
 
@@ -1434,50 +1421,6 @@ def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
     # one hits everything it covers, and that is the whole difference here.
     return caught if kind in ("close_burst", "close_blast", "area_burst", "wall") \
         else min(1, caught)
-
-
-def after_a_run(world: Any, actor: int) -> float:
-    """The share of its hits a creature keeps in the turn it runs, at -5. #327.
-
-    All of them, once its attack is spent: the next one comes after the penalty.
-    """
-    from combat_engine.engine.actions import RUN_PENALTY
-    from combat_engine.engine.resolve import _mods as read_mods
-
-    if world.need(actor, Budget).standard <= 0:
-        return 1.0
-    paid = max(0, RUN_PENALTY - read_mods(world, actor, "run_softened", {})) / 20
-    hits = [got for foe in foes(world, actor) if (got := T._best_hit(world, actor, foe))]
-    return max(0.05, max(hits) - paid) / max(hits) if hits else 1.0
-
-
-def in_its_range(world: Any, actor: int, walk: int = 0) -> bool:
-    """Can it make its best attack from where it stands, or `walk` squares nearer? #327.
-
-    Then going nearer to the foe is worth nothing by itself. The best, so that somebody
-    with a sword and a weaker throw still comes on.
-    """
-    from combat_engine.engine.components import Powers
-
-    known, here = world.get(actor, Powers), _square_of(world, actor)
-    if known is None or here is None:
-        return False
-    usable = [(T.row_damage(world, actor, ref), ref) for ref in T.swings(world, actor)
-              if known.available(ref) and not T.shut_out(world, actor, ref)]
-    best = max((worth for worth, _ in usable), default=0.0)
-    if best <= 0:
-        return False
-    for worth, ref in usable:
-        if worth < best:
-            continue
-        if _in_area(world, actor, here, ref):
-            return True
-        p = get(ref)
-        if walk and p is not None and p.reach is not None and p.reach.kind != "personal" and any(
-                distance_between(world, actor, foe) + extra(world, actor, here, foe)
-                <= walk + max(1, p.reach.size) for foe in foes(world, actor)):
-            return True
-    return False
 
 
 def charge_reach(world: Any, eid: int) -> int:
@@ -2187,9 +2130,6 @@ def doctrine_features(
             if alive(world, who) and not _is_down(world, who):
                 got = T.risked(world, who, hurt)
                 removed += got if who in foes(world, actor) else -got
-        # What it pays out of its own hit points, as if a foe had taken them. #2406.
-        if not blind and (own := T.own_price(world, actor, action.ref, arm)):
-            removed -= T.risked(world, actor, own)
     if removed:
         f["hp_swing"] = removed
     if worse_off:
@@ -2292,10 +2232,7 @@ def doctrine_features(
                 f["threat_conceded"] = conceded(world, actor, giving)
             # Only while the attack is still to come. A charge is the attack, and a
             # second move is paid for with it. #2084.
-            there = best_from(world, actor, dest)
-            if action.kind == "run":
-                there *= after_a_run(world, actor)
-            gained = there - best_from(world, actor, here)
+            gained = best_from(world, actor, dest) - best_from(world, actor, here)
             if gained and not _uses_the_attack(world, encounter, actor, action):
                 f["reach_gained"] = gained
 
@@ -2383,9 +2320,10 @@ def doctrine_features(
         # wanted, and for the right reason: it is the output behind the hit points
         # that differs, not the pool they belong to.
         #
-        # `h` is what the row gives when it is tried. Capped by the room available, so a
-        # top-up on a healthy creature is worth what it actually restores and not what
-        # the row could do.
+        # `h` is a surge's worth, which is what nearly every such row grants and the
+        # only figure available without running the row -- `heals()` is a body grep,
+        # not a damage line. Capped by the room available, so a top-up on a healthy
+        # creature is worth what it actually restores and not what the row could do.
         for t in action.targets:
             health = world.get(t, Health)
             if health is None:
@@ -2394,13 +2332,10 @@ def doctrine_features(
             if mine is not None and theirs is not None and theirs.team is not mine.team:
                 continue
             missing = max(0, health.max_hp - health.hp)
-            mends, soaks = T.gives_back(world, actor, action.ref, t, arm)
-            # Temporary ones need nobody hurt, and don't add up. #2424.
-            more = min(missing, mends) + max(0.0, soaks - health.temp)
-            if more <= 0:
+            if missing == 0:
                 wasted += 1.0
                 continue
-            given += T.risked(world, t, more)
+            given += T.risked(world, t, float(min(missing, surge_value(world, t))))
             if health.hp <= 0 or health.bloodied:
                 dying += 1.0
         if given:
@@ -2525,8 +2460,6 @@ HALVES = frozenset({"sheathe", "let_go", "shield_off", "shield_on"})
 #: How many destinations survive pruning. 16 against the ~210 `legal` offers, which
 #: is where the cost of a turn actually is.
 KEEP = 16
-#: And how many that give nobody a swing are weighed beside them. #2390.
-SAFE = 3
 
 #: More squares than any reach, for an enemy behind a wall.
 FAR = 1000
@@ -2728,9 +2661,6 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
             return min(steps(to, f) for f in near), str(a)
 
         return sorted(moves, key=straight)[:KEEP]
-    if in_its_range(world, actor, speed(world, actor)):
-        # A run gets nearest and would take every place, where a walk is enough. #327.
-        moves = [a for a in moves if a.kind != "run"] or moves
     melee = fights_in_melee(world, actor)
     reach = best_reach(world, actor)
 
@@ -2807,35 +2737,18 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     # one `legal` offers. Otherwise the same squares in reverse chose differently. #2127.
     # Which squares are best to keep is #2060.
     keep = sorted(first or second, key=lambda a: (_STEPS.index(a.kind), a.dest, str(a))) or third
-    # A shift gives nobody a swing, and it came last here, so the cut took it first.
-    shifts = [a for a in keep[KEEP:] if a.kind == "shift"]
     if not keep:
         # No tier matched, so close the distance instead. For a ranged creature with
         # nothing in range this is the same thing: get in range.
         ranked.sort(key=lambda t: (t[0], t[1]))
         keep = [a for _, _, a in ranked[:KEEP]]
-    # Where getting there gives somebody a swing, the nearest squares that cost nothing
-    # are weighed too: with the attack spent, standing beside a foe may not be worth one.
-    kept = set(map(id, keep[:KEEP]))
-    safe = []
-    if any(provoked(world, actor, a) for a in keep[:KEEP]):
-        ranked.sort(key=lambda t: (t[0], t[1]))
-        free = (a for _, _, a in ranked
-                if id(a) not in kept and not provoked(world, actor, a))
-        safe = [a for a, _ in zip(free, range(SAFE), strict=False)]
     health = world.get(actor, Health)
     if health is not None and health.hp < health.max_hp * 0.35:
         ranked.sort(key=lambda t: (-t[0], t[1]))
         for _, _, a in ranked[:3]:
             if a not in keep:
                 keep.append(a)
-    chosen = keep[:KEEP + 3]
-    had = set(map(id, chosen))
-    for a in (*shifts, *safe):
-        if id(a) not in had:
-            had.add(id(a))
-            chosen.append(a)
-    return chosen
+    return keep[:KEEP + 3]
 
 
 @dataclass
@@ -3079,11 +2992,6 @@ class DoctrinePolicy:
             if second and not mindless(world, actor) and not best_from(world, actor, action.dest) \
                     and not _can_charge_from(world, actor, action.dest):
                 f["closes_distance"] = 0.0
-        if f.get("closes_distance", 0.0) > 0 and action.kind in ("move", "run") and (
-                not mindless(world, actor)
-                and in_its_range(world, actor,
-                                 speed(world, actor) if action.kind == "run" else 0)):
-            f["closes_distance"] = 0.0
         if action.kind == "total_defence" and best_from(world, actor, _square_of(world, actor)):
             # **Camille's rule: total defence is what you do when you have closed as
             # far as you can and still cannot reach anybody.** So it is worth nothing
