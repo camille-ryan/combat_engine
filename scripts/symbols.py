@@ -1789,7 +1789,8 @@ READERS: dict[str, list[str]] = {
         # author would look, and somebody writing either of those looks
         # here. #1233.
         "block_categories",
-        "attack_penalty", "attack_rolls_twice", "can_flank", "deals_damage", "deals_half", "defence", "difficulty",
+        "attack_penalty", "attack_rolls_twice",
+        "can_flank", "deals_damage", "deals_half", "defence", "difficulty",
         "flanked_by", "flankers", "grants_ca", "grants_ca_beside",
         "has_combat_advantage",
         "shield_bonus", "takes_half",
