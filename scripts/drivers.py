@@ -21639,6 +21639,7 @@ def a_stated_wall_height_stops_only_the_grounded(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement, Position
     from combat_engine.engine.durations import When
+    from combat_engine.engine.query import creatures
 
     #: What `cheapest` answers when no budget in its range gets past.
     #: **A number and not `None`**, because every assertion below compares
@@ -21647,6 +21648,13 @@ def a_stated_wall_height_stops_only_the_grounded(out: Result) -> None:
     #: the search fails. Chosen above the search range so "never got past"
     #: loses every cheaper-than comparison on its own.
     UNREACHED = 99
+
+    def clear_lane(world: Any, me: int, x: int, y: int) -> None:
+        """Nothing before the gap or behind it: the board has a foe on one side and a
+        pillar on the other, and nobody cuts the wall's corner to get round. #2478."""
+        world.grid.blocking.discard((x + 3, y))
+        for i, other in enumerate(c for c in creatures(world) if c != me):
+            movement.place(world, other, (1 + 2 * (i % 9), 0))
 
     def cheapest(mode: str | None, tall: int) -> int:
         """The smallest budget that gets past a wall that is the only gap.
@@ -21668,6 +21676,7 @@ def a_stated_wall_height_stops_only_the_grounded(out: Result) -> None:
                 if m:
                     mv.modes[m] = mv.speed
             x, y = at
+            clear_lane(world, me, x, y)
             gap = (x + 2, y)
             # A sealed line with one hole in it, and the hole is the wall --
             # so "got past" cannot be satisfied by walking round.
@@ -21768,6 +21777,7 @@ def a_stated_wall_height_stops_only_the_grounded(out: Result) -> None:
             c = Cast(world=world, me=me, ref="drivers:step")
             c.steps_over(1, on=me, until=When.ENCOUNTER)
             x, y = at
+            clear_lane(world, me, x, y)
             gap = (x + 2, y)
             for dy in range(-6, 7):
                 sq = (x + 2, y + dy)
@@ -209532,18 +209542,18 @@ def standing_up_in_a_shared_square(out: Result) -> None:
              "and the board has each of them in one square")
 
     w, enc, me, _p, _watcher = pose(onto, ((6, 6), (6, 6), foe),
-                                   shut=ring - {(4, 4), (6, 6)})
+                                   shut=ring - {(5, 4), (6, 6)})
     seen: list = []
     w.bus.on(OpportunityWindow, seen.append)
     perform(w, enc, me, offers(w, enc, me)[0])
-    out.that(at(w, me) == (4, 4) and not seen,
+    out.that(at(w, me) == (5, 4) and not seen,
              "it takes the one free square, and a shift provokes nothing",
              f"{at(w, me)}, {len(seen)} windows")
 
     w, enc, me, _p = pose(onto, shut=ring)
     out.that(not offers(w, enc, me),
              "with no free square beside it, it cannot stand")
-    w, enc, me, _p, _q = pose(onto, ((6, 6), (6, 6), ally), shut=ring - {(6, 6)})
+    w, enc, me, _p, _q = pose(onto, ((6, 5), (6, 5), ally), shut=ring - {(6, 5)})
     out.that(not offers(w, enc, me),
              "a square with an ally in it is not an unoccupied one")
     w, enc, me = pose(shut=ring)
@@ -209588,8 +209598,8 @@ def standing_up_in_a_shared_square(out: Result) -> None:
              "but somebody else on top of a ridden one does")
 
     # -- who counts, and where it may step -------------------------------------
-    w, enc, me, _p = pose(onto, shut=ring - {(6, 6)})
-    low = dummy.spawn(w, square=(6, 6), team=ally, conditions=(Condition.PRONE,))
+    w, enc, me, _p = pose(onto, shut=ring - {(6, 5)})
+    low = dummy.spawn(w, square=(6, 5), team=ally, conditions=(Condition.PRONE,))
     out.that(not offers(w, enc, me),
              "a prone ally's square is not an unoccupied one either")
     w.damage(low, low, 10_000)
