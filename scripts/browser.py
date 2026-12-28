@@ -1026,7 +1026,7 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
             "#pbbbb...oo..#",
             "#bbbbbCCCoo..#",
             "#.f....z.P.S.#",
-            "#fff.....#####",
+            "#fffmtHq.#####",
             "##############"]
     under = ["g" * 14] * 5 + ["r" * 14] * 3
 
@@ -1045,6 +1045,10 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                     "P": {"is": "solid", "what": "pillar"},
                     "S": {"is": "solid", "what": "statue"},
                     "f": {"is": "fence", "what": "zz bars"},
+                    "m": {"is": "rough", "what": "mud"},
+                    "t": {"is": "open", "what": "table"},
+                    "H": {"is": "solid", "what": "house"},
+                    "q": {"is": "open", "what": "zz mark"},
                     "C": {"is": "open", "what": "curtain", "hides": True},
                     "w": {"is": "open", "what": "low wall", "cover": "past"},
                     "c": {"is": "open", "what": "crates", "cover": "past"},
@@ -1104,9 +1108,14 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                    and many == len(at("b")),
                    "rocks and brush stand on the table, and a word it doesn't know too",
                    now["land"])
-        check.that(now["unknown"] == "zz lump" and "low wall:2" in now["land"],
+        check.that(set(now["unknown"].split(", ")) == {"mud", "zz lump", "zz mark"}
+                   and "low wall:2" in now["land"],
                    "a pillar, a statue, a low wall and crates have a shape of their own",
                    f"{now['unknown']} | {now['land']}")
+        check.that(set(now["lying"].split(", ")) == {"mud", "zz mark"} and "table:1" in now["land"]
+                   and "house:1" in now["land"],
+                   "a word it doesn't know lies flat where one walks, and a table stands",
+                   f"{now['lying']} | {now['land']}")
         check.that(set(now["bricks"].split()) == at("#") and now["rough"] == "",
                    "a rock is no brick wall, and brush no loose stones",
                    f"{now['bricks'][:80]} | {now['rough'][:80]}")

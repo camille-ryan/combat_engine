@@ -178832,7 +178832,7 @@ def the_page_is_told_a_fights_own_map(out: Result) -> None:
             "#p.p..bb.oo..#",
             "#.....:..oo..#",
             "#..n......b..#",
-            "#........#####",
+            "#......mv#####",
             "##############"]
     under = ["g" * 14] * 4 + ["r" * 14] * 2 + ["g" * 14] * 2
 
@@ -178848,7 +178848,9 @@ def the_page_is_told_a_fights_own_map(out: Result) -> None:
                 **({"map": {"rows": rows, "key": {
                     "A": "zz first", "o": {"is": "solid", "what": "boulder"},
                     "b": {"is": "rough", "what": "underbrush", "cover": "both", "dim": True},
-                    "n": {"is": "open", "what": "grave", "cover": "in"}},
+                    "n": {"is": "open", "what": "grave", "cover": "in"},
+                    "m": {"is": "rough", "what": "debris"},
+                    "v": {"is": "open", "what": "curtain", "hides": True}},
                     "floor": {"rows": under, "key": {"g": "grass", "r": "road"}}}}
                    if drawn else {"room": {"width": 16, "height": 12}})}]}))
         old = set(SESSIONS)
@@ -178877,8 +178879,11 @@ def the_page_is_told_a_fights_own_map(out: Result) -> None:
                  "each patch is a thing by itself, on the squares it was drawn on",
                  str([(t.label, t.squares) for t in land]))
         ids = [t.id for t in land]
-        out.that(len(ids) == len(set(ids)) == 4, "and has a name of its own", str(ids))
+        out.that(len(ids) == len(set(ids)) == 6, "and has a name of its own", str(ids))
         says = {t.label: t.does for t in land}
+        out.that([t.label for t in land if t.flat] == ["debris"],
+                 "ground to walk on that covers and hides nobody is flat, and only that",
+                 str([(t.label, t.flat) for t in land]))
         inside = "Provides partial cover to anyone in it"
         out.that(says.get("boulder") == ["Blocks movement", "Blocks line of effect",
                                          "Provides partial cover"]

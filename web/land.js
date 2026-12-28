@@ -16,7 +16,19 @@ const FLOORS = [
   [/stone|flag|cobble/, { tone: [36, 6, 56], specks: "hsla(36, 6%, 40%, .4)" }],
 ];
 
+/** What lies flat and is no floor: its colour, for a word found in it. The last is any other. */
+const LIES = [
+  [/blood|\bred\b/, "#8e2a22"], [/green/, "#3f8a4a"], [/blue/, "#3b6fa8"], [/yellow|orange|treasure|coin|gold/, "#d0a03c"],
+  [/circle|rune|runic|portal|purple|magic|binding/, "#7a55b0"], [/bone|skull|straw/, "#cdbd92"],
+  [/rope|cart|scaffold|balcony|lift/, "#7d5c38"], [/roots|plant|growth/, "#4f6b34"], [/./, "#7a6038"],
+];
+const liesAs = (word) => LIES.find(([like]) => like.test(word));
+const tinted = (word) => liesAs(word) !== LIES.at(-1);
+
 const floorOf = (word) => FLOORS.find(([like]) => like.test(word))?.[1];
+
+/** Whether a patch of it is painted on the mat, as mud and water are. */
+export const isFloor = (word) => Boolean(floorOf(word.toLowerCase())) && !tinted(word.toLowerCase()) && !drawingOf(word.toLowerCase(), {}).known;
 
 /** For the flat board: a plain colour, or nothing for a word nobody knows. */
 export function floorColour(word) {
@@ -26,9 +38,10 @@ export function floorColour(word) {
 
 /**
  * Paint the floors of a map, `px` to a square. The first covers the most ground and lies
- * under the others, whose edges are soft: a road is no row of tiles.
+ * under the others, whose edges are soft: a road is no row of tiles. `over` floors already
+ * painted, all of them are.
  */
-export function paintFloors(c, floors, px, roll) {
+export function paintFloors(c, floors, px, roll, over = false) {
   const known = floors.map((f) => ({ ...f, look: floorOf(f.of.toLowerCase()) })).filter((f) => f.look)
     .sort((a, b) => b.squares.length - a.squares.length);
   known.forEach(({ look, squares }, n) => {
@@ -36,7 +49,7 @@ export function paintFloors(c, floors, px, roll) {
     for (const [x, y] of squares) {
       const at = [(x + 0.5) * px, (y + 0.5) * px];
       const shade = (a) => `hsla(${hue}, ${sat}%, ${light}%, ${a})`;
-      if (n === 0) {
+      if (n === 0 && !over) {
         c.fillStyle = shade(1);
         c.fillRect(x * px, y * px, px, px);
         continue;
@@ -81,8 +94,88 @@ export function paintFloors(c, floors, px, roll) {
 /** Any word at all. */
 const ANY = /./;
 
-/** What lies or grows there: how high it is, and how to build one square of it. */
+/** The middle and the size of one square's part of a thing that runs on into the next. */
+function part(beside, edge) {
+  const to = (a, b) => (beside.some(([x, y]) => x === a && y === b) ? 0.5 : edge);
+  const [e, w, s, n] = [to(1, 0), to(-1, 0), to(0, 1), to(0, -1)];
+  return { x: (e - w) / 2, z: (s - n) / 2, wide: e + w, deep: s + n };
+}
+
+/** Which way its back is: to a wall, or else away from the rest of it. */
+const backOf = (beside, walls) => walls[0] || (beside[0] ? [-beside[0][0], -beside[0][1]] : [0, -1]);
+
+/** What lies or grows there: how high it is, and how to build one square of it. `solid` ones only where nobody walks. */
 const GROWS = [
+  [/debris|rubble|wreckage|uneven|^stones?$/, { high: 0.12, build(k, roll) {
+    for (let i = 0; i < 9; i++) {
+      const r = 0.05 + roll() * 0.08;
+      k.rock(r, `hsl(34, 12%, ${38 + roll() * 20}%)`, [spread(roll, 0.8), r * 0.5, spread(roll, 0.8)]);
+    }
+  } }],
+  [/\bstairs?\b|staircase|\bsteps\b|ladder/, { high: 0.06, build(k, roll, beside, walls) {
+    // Treads across the way up, almost flat: whoever stands there stands on the floor.
+    const [a] = walls[0] || beside[0] || [0, 1];
+    for (let i = 0; i < 4; i++) {
+      const [off, tall] = [-0.375 + i * 0.25, 0.015 + i * 0.012];
+      k.box(a ? [0.23, tall, 0.96] : [0.96, tall, 0.23], `hsl(36, 9%, ${44 + i * 9}%)`, a ? [off, tall / 2, 0] : [0, tall / 2, off]);
+    }
+  } }],
+  [/\b(pit|hole|chasm|oubliette|drop|abyss)\b(?! (slope|bottom))/, { high: 0.03, build(k, roll, beside) {
+    k.box([1, 0.012, 1], "#16110f", [0, 0.006, 0]);
+    k.rim("#6f6455", beside);
+  } }],
+  [/\b(table|desk|counter)s?\b/, { high: 0.42, low: true, build(k, roll, beside) {
+    const { x, z, wide, deep } = part(beside, 0.4);
+    k.box([wide, 0.06, deep], "#8a6238", [x, 0.39, z]);
+    for (const a of [-1, 1]) for (const b of [-1, 1]) k.box([0.07, 0.36, 0.07], "#5d4228", [a * 0.32, 0.18, b * 0.32]);
+  } }],
+  [/\b(chair|stool|bench|throne)s?\b/, { high: 0.55, low: true, build(k, roll, beside, walls, word) {
+    const run = /bench/.test(word);
+    const { x, z, wide, deep } = run ? part(beside, 0.42) : { x: 0, z: 0, wide: 0.42, deep: 0.42 };
+    k.box([wide, 0.05, run && wide >= deep ? 0.34 : deep], "#8a6238", [x, 0.25, z]);
+    for (const a of [-1, 1]) for (const b of [-1, 1]) k.box([0.05, 0.24, 0.05], "#5d4228", [a * 0.16, 0.12, b * 0.14]);
+    if (!/chair|throne/.test(word)) return;
+    const [a, b] = backOf(beside, walls);
+    k.box([a ? 0.05 : 0.42, 0.32, b ? 0.05 : 0.42], "#6f4d2c", [a * 0.19, 0.42, b * 0.19]);
+  } }],
+  [/\b(bed|cot|bunk)s?\b/, { high: 0.3, low: true, build(k, roll, beside, walls) {
+    const { x, z, wide, deep } = part(beside, 0.42);
+    k.box([wide, 0.16, deep], "#6a4a2c", [x, 0.08, z]);
+    k.box([wide - 0.06, 0.08, deep - 0.06], "#8c4038", [x, 0.2, z]);
+    // One head to a bed, however many squares it is.
+    const [a, b] = beside.length ? (beside.some(([, j]) => j) ? [0, -1] : [-1, 0]) : backOf(beside, walls);
+    if (beside.some(([i, j]) => i === a && j === b)) return;
+    k.box([a ? 0.2 : 0.56, 0.07, b ? 0.2 : 0.56], "#e6dfcb", [a * 0.28, 0.26, b * 0.28]);
+  } }],
+  [/\baltars?\b/, { high: 0.55, low: true, build(k, roll, beside) {
+    const [base, top] = [part(beside, 0.36), part(beside, 0.44)];
+    k.box([base.wide, 0.44, base.deep], "#a39c8e", [base.x, 0.22, base.z]);
+    k.box([top.wide, 0.09, top.deep], "#c2bbab", [top.x, 0.48, top.z]);
+    k.box([0.3, 0.012, top.deep], "#7e2f35", [0, 0.53, top.z]);
+  } }],
+  [/\bchests?\b/, { high: 0.42, low: true, build(k) {
+    k.box([0.6, 0.26, 0.4], "#7d5430", [0, 0.13, 0]);
+    k.box([0.64, 0.12, 0.44], "#916338", [0, 0.32, 0]);
+    for (const x of [-0.2, 0.2]) k.box([0.06, 0.4, 0.46], "#4a4744", [x, 0.2, 0]);
+    k.box([0.1, 0.12, 0.04], "#d0a03c", [0, 0.25, 0.23]);
+  } }],
+  [/coffin|sarcophagus/, { high: 0.45, low: true, build(k, roll, beside) {
+    const { x, z, wide, deep } = part(beside, 0.4);
+    k.box([wide, 0.34, deep], "#938c7e", [x, 0.17, z]);
+    k.box([wide + 0.06, 0.08, deep + 0.06], "#b3ac9d", [x, 0.38, z]);
+  } }],
+  [/^(?!top of).*(shelf|shelves|bookcase|cabinet)/, { high: 1.05, low: true, build(k, roll, beside, walls) {
+    const { x, z, wide, deep } = part(beside, 0.44);
+    const along = wide >= deep;
+    k.box(along ? [wide, 1.05, 0.34] : [0.34, 1.05, deep], "#5d4228", [x, 0.525, z]);
+    for (const y of [0.22, 0.52, 0.82]) {
+      for (let i = 0; i < 6; i++) {
+        const [off, tall] = [-0.35 + i * 0.14, 0.17 + roll() * 0.06];
+        const dye = `hsl(${[8, 34, 110, 210][Math.floor(roll() * 4)]}, 34%, ${32 + roll() * 18}%)`;
+        k.box(along ? [0.11, tall, 0.4] : [0.4, tall, 0.11], dye, along ? [off, y, 0] : [0, y, off]);
+      }
+    }
+  } }],
   [/boulder|rock/, { high: 0.95, build(k, roll) {
     k.rock(0.44 + roll() * 0.12, stone(roll), [spread(roll, 0.12), 0.34, spread(roll, 0.12)]);
     for (let i = 0; i < 3; i++) {
@@ -101,7 +194,7 @@ const GROWS = [
       k.crag(0.16, 0.34, tall, tone(), [Math.cos(a) * 0.3, tall / 2, Math.sin(a) * 0.3]);
     }
   } }],
-  [/brush|bush|foliage|undergrowth|thicket|hedge/, { high: 0.5, low: true, build(k, roll) {
+  [/brush|bush|foliage|undergrowth|thicket|hedge|plants|branches/, { high: 0.5, low: true, build(k, roll) {
     for (let i = 0; i < 8; i++) {
       const r = 0.2 + roll() * 0.13;
       const [x, z] = [((i % 3) - 1) * 0.32, (Math.floor(i / 3) - 1) * 0.32];
@@ -183,9 +276,26 @@ const GROWS = [
       k.box([a ? 0.5 : 0.05, 0.05, b ? 0.5 : 0.05], "#5d4228", [a * 0.25, 1.17, b * 0.25]);
     }
   } }],
+  [/wall|house|building|tower|\bhut\b|battlement/, { high: 0.92, solid: true, build(k, roll, beside, walls, word) {
+    k.wall([0.98, 0.8, 0.98], [0, 0.4, 0]);
+    k.box([1.04, 0.12, 1.04], /house|building|\bhut$/.test(word) ? "#8a4a36" : "#9b9382", [0, 0.86, 0]);
+  } }],
   // Whatever word a map has that is none of these: a block, with its name on its card.
   [ANY, { high: 0.6, build: (k) => k.box([0.8, 0.6, 0.8], "#8a7a62", [0, 0.3, 0]) }],
 ];
+
+/** A patch nobody drew that one walks over: a wash of colour with a rim, and nothing standing. */
+const FLAT = { high: 0.02, build(k, roll, beside, walls, word) {
+  const colour = liesAs(word)[1];
+  k.wash(colour, isFloor(word) ? 0 : 0.5);
+  if (!isFloor(word)) k.rim(colour, beside);
+} };
+
+/** The drawing for a word, and whether it is one of its own. */
+function drawingOf(word, { flat = false, shut = false }) {
+  const [like, look] = GROWS.find(([like, { solid }]) => like.test(word) && (shut || !solid));
+  return { look: like === ANY && flat ? FLAT : look, known: like !== ANY };
+}
 
 const spread = (roll, wide) => (roll() - 0.5) * wide;
 const pale = (roll) => `hsl(${36 + roll() * 8}, 7%, ${54 + roll() * 10}%)`;
@@ -195,9 +305,12 @@ const stone = (roll) => `hsl(${210 + roll() * 20}, 5%, ${50 + roll() * 16}%)`;
  * One square of it. `low` in what comes back says it is pressed down where somebody
  * stands, for a mini in the brush has to be seen. `beside` are the ways, as [x, y] steps,
  * to the squares next to it with the same on them, and `walls` to those with a wall.
+ * `flat` is the server's word that one walks over it and gets no cover; `shut` that nobody does.
  */
-export function makeLand(THREE, word, roll, beside = [], walls = []) {
-  const [like, { high, low, build }] = GROWS.find(([known]) => known.test(word.toLowerCase()));
+export function makeLand(THREE, word, roll, { beside = [], walls = [], flat = false, shut = false, brick = null } = {}) {
+  const said = word.toLowerCase();
+  const { look, known } = drawingOf(said, { flat, shut });
+  const { high, low, build } = look;
   const model = new THREE.Group();
   const put = (shape, color, at, turn) => {
     const mesh = new THREE.Mesh(shape, new THREE.MeshStandardMaterial({ color, roughness: 0.92, flatShading: true }));
@@ -207,13 +320,27 @@ export function makeLand(THREE, word, roll, beside = [], walls = []) {
     model.add(mesh);
     return mesh;
   };
+  const wash = (colour, opacity) => {
+    const mesh = put(new THREE.BoxGeometry(1, 0.012, 1), colour, [0, 0.006, 0]);
+    Object.assign(mesh.material, { transparent: true, opacity, depthWrite: false });
+    mesh.castShadow = false;
+  };
+  const rim = (colour, same) => {
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (same.some(([x, y]) => x === a && y === b)) continue;
+      put(new THREE.BoxGeometry(a ? 0.05 : 1, 0.02, b ? 0.05 : 1), colour, [a * 0.475, 0.012, b * 0.475]).castShadow = false;
+    }
+  };
   build({
+    wash,
+    rim,
+    wall: (size, at) => { Object.assign(put(new THREE.BoxGeometry(...size), "#ffffff", at).material, { map: brick, flatShading: false }); },
     box: (size, color, at, turn) => put(new THREE.BoxGeometry(...size), color, at, turn),
     rod: (wide, tall, color, at, turn) => put(new THREE.CylinderGeometry(wide, wide, tall, 14), color, at, turn),
     crag: (above, below, tall, color, at) => put(new THREE.CylinderGeometry(above, below, tall, 6), color, at).rotation.set(spread(roll, 0.22), roll() * 3, spread(roll, 0.22)),
     rock: (wide, color, at) => put(new THREE.DodecahedronGeometry(wide, 0), color, at).rotation.set(roll() * 3, roll() * 3, 0),
     leaf: (wide, color, at) => put(new THREE.IcosahedronGeometry(wide, 1), color, at).rotation.set(roll() * 3, roll() * 3, 0),
     cone: (above, below, tall, color, at) => put(new THREE.CylinderGeometry(above, below, tall, 12), color, at),
-  }, roll, beside, walls);
-  return { model, high, low: Boolean(low), known: like !== ANY };
+  }, roll, beside, walls, said);
+  return { model, high, low: Boolean(low), known, lying: look === FLAT };
 }

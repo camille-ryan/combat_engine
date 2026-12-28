@@ -331,6 +331,8 @@ def _land(session: Session) -> list[dto.ThingDTO]:
             out.append(dto.ThingDTO(
                 id=f"land_{letter}{min(patch)[0]}_{min(patch)[1]}", kind="scenery", land=True,
                 squares=sorted(patch), label=ground.what,
+                flat=not ground.cover and not ground.hides
+                and not patch & session.world.grid.blocking,
                 does=terms.land(session.world, ground, patch)))
     return out
 

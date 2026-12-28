@@ -38,7 +38,7 @@ import { countersFor, paintCounter } from "./counters.js";
 import { hasDie, makeDie, paintDie } from "./dice.js";
 import { dressed } from "./looks.js";
 import { dice, MINI_ASPECT, MINI_HEIGHT, paintMini, seedOf } from "./minis.js";
-import { makeLand, paintFloors } from "./land.js";
+import { isFloor, makeLand, paintFloors } from "./land.js";
 import { makeProp } from "./props.js";
 
 const TILT = 0.66;
@@ -132,7 +132,7 @@ function planks() {
 }
 
 /** The printed battle map: flagstones, with an inked grid. */
-function battleMat(width, height, rough, floors, shaded) {
+function battleMat(width, height, rough, floors, shaded, lying) {
   const px = Math.min(112, Math.floor(4096 / Math.max(width, height)));
   const roll = dice(seedOf(`${width}x${height}`));
   return paint(width * px, height * px, (c, w, h) => {
@@ -153,6 +153,7 @@ function battleMat(width, height, rough, floors, shaded) {
       }
     }
     const land = paintFloors(c, floors, px, roll);
+    paintFloors(c, lying, px, roll, true);
     for (const [x, y] of rough) {
       c.fillStyle = "rgba(96,72,44,.5)";
       c.fillRect(x * px, y * px, px, px);
@@ -1029,7 +1030,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
 
     const edge = new THREE.MeshStandardMaterial({ color: "#3a2c22", roughness: 0.9 });
     const face = new THREE.MeshStandardMaterial({
-      map: battleMat(width, height, rough, board.floors || [], land.flatMap((t) => t.squares)),
+      map: battleMat(width, height, rough, board.floors || [], land.filter((t) => !t.flat).flatMap((t) => t.squares),
+        land.filter((t) => t.flat && isFloor(t.label)).map((t) => ({ of: t.label, squares: t.squares }))),
       roughness: 0.92,
     });
     const mat = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, height), [edge, edge, face, edge, edge, edge]);
@@ -1056,22 +1058,25 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const wooden = new Set((board.doors || []).flatMap((d) => d.squares.map(String)));
     const solid = new Set((board.blocking || []).map(String).filter((k) => !wooden.has(k)));
     grown = [];
-    const unknown = new Set();
+    const [unknown, lies] = [new Set(), new Set()];
     for (const thing of land) {
       const same = new Set(thing.squares.map(String));
       for (const sq of thing.squares) {
         const next = (all) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => all.has(`${sq[0] + a},${sq[1] + b}`));
         const { x, z } = squaresToWorld([sq]);
         const shut = solid.has(String(sq));
-        const { model, high, low, known } = makeLand(THREE, thing.label, dice(seedOf(`${thing.label}${sq}`)), next(same), next(solid));
+        const { model, high, low, known, lying } = makeLand(THREE, thing.label, dice(seedOf(`${thing.label}${sq}`)),
+          { beside: next(same), walls: next(solid), flat: thing.flat, shut, brick });
         model.position.set(x, 0, z);
         model.traverse((o) => Object.assign(o.userData, { thing, ...(shut && o.isMesh && { wall: String(sq) }) }));
         ground.add(model);
         if (!known) unknown.add(thing.label);
+        if (lying) lies.add(thing.label);
         grown.push({ model, at: String(sq), high, low, shut });
       }
     }
     host.dataset.unknown = [...unknown].join(", ");
+    host.dataset.lying = [...lies].join(", ");
     host.dataset.land = land.map((t) => `${t.label}:${t.squares.length}`).join(" ");
     const bricks = (board.blocking || []).filter((sq) => !drawn.has(String(sq)) && !wooden.has(String(sq)));
     host.dataset.bricks = bricks.map(String).sort().join(" ");
