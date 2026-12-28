@@ -2022,10 +2022,16 @@ def called_in(world: Any, actor: int, action: Action) -> float:
                 return 0.0
             break
     up = [f for f in foes(world, actor) if alive(world, f) and not _is_down(world, f)]
+    if not up:
+        return 0.0
     team = world.need(actor, Side).team
-    harm = sum(best * T.lasts(world, team, left)
-               for best, left in T.called(world, actor, action.ref)) if up else 0.0
-    return sum(T.risked(world, f, harm) for f in up) / len(up) if harm else 0.0
+    who, paid = T.called(world, actor, action.ref)
+    harm = sum(best * T.lasts(world, team, left) for best, left in who)
+    if not harm:
+        return 0.0
+    # Some pay for the call with their own hit points.
+    return max(0.0, sum(T.risked(world, f, harm) for f in up) / len(up)
+               - T.risked(world, actor, paid))
 
 
 def _aimed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:

@@ -1047,9 +1047,9 @@ def may_call(ref: str) -> bool:
         return False
 
 
-def called(world: Any, eid: int, ref: str) -> tuple[tuple[float, float], ...]:
+def called(world: Any, eid: int, ref: str) -> tuple[tuple[tuple[float, float], ...], float]:
     """Whoever this row brings in, each as its best round, in hit points of damage, and its
-    hit points. #2031.
+    hit points. And what calling them costs its user, in hit points. #2031.
 
     Tried on a board of its own and thrown away: who comes joins the order of turns.
     """
@@ -1058,29 +1058,32 @@ def called(world: Any, eid: int, ref: str) -> tuple[tuple[float, float], ...]:
     from combat_engine.engine.events import Summoned, TurnEnd
 
     if not may_call(ref):
-        return ()
+        return (), 0.0
     store, key = memo(world, ROWS), (eid, ref, "called")
     if key in store:
         return store[key]
-    store[key] = ()
+    store[key] = (), 0.0
     made = board(world, eid)
     if made is None:
-        return ()
+        return (), 0.0
     w, me, foe = made
     came: list[int] = []
     w.bus.on(Summoned, lambda ev: came.append(ev.summon) if ev.actor == me else None)
+    had = w.need(me, Health).hp
     row = get(ref)
     aim = foe if row.target.side == "enemy" else me
     try:
         row.body(Cast(world=w, me=me, ref=ref, target=aim, targets=[aim]))
     except Exception:
-        return ()       # like `raw`: a row that can't be tried is worth nothing
+        return (), 0.0  # like `raw`: a row that can't be tried is worth nothing
     # Some are gone again when the turn is over.
     w.bus.emit(TurnEnd(actor=me, round=1))
     ours = w.need(me, Side).team
-    store[key] = tuple((potential(w, e), float(effective_hp(w, e))) for e in came
-                       if (its := w.get(e, Side)) is not None and its.team is ours
-                       and w.get(e, Position) is not None)
+    own = w.need(me, Health)
+    store[key] = tuple(
+        (potential(w, e), float(effective_hp(w, e))) for e in came
+        if (its := w.get(e, Side)) is not None and its.team is ours
+        and w.get(e, Position) is not None), float(max(0, had - own.hp))
     return store[key]
 
 

@@ -9659,7 +9659,7 @@ def calling_help_is_worth_the_help(out: Result) -> None:
              "and pricing it brings nobody into the real fight")
 
     # Its own creature, asked the same way: what the helper would do is what it is paid.
-    best, left = T.called(w, me, calls)[0]
+    (best, left), = T.called(w, me, calls)[0]
     twin = loader.spawn(w, "m3054", (11, 9), team=Team.ENEMY)
     D.forget()
     out.that(abs(best - T.potential(w, twin)) < 0.35 * best and left == T.effective_hp(w, twin),
@@ -9688,8 +9688,18 @@ def calling_help_is_worth_the_help(out: Result) -> None:
         perform(w, enc, me, a)
     out.that(calls in took, "**and the boss calls one on its own turn**", f"{took}")
 
+    # One pays 5 of its own for each call.
+    w, enc, pol, me = scene("m3440")
+    who, paid = T.called(w, me, "m3440a2")
+    up = D.foes(w, me)
+    harm = sum(b * T.lasts(w, Team.ENEMY, left) for b, left in who)
+    free = sum(T.risked(w, f, harm) for f in up) / len(up)
+    got = read(w, enc, pol, me, "m3440a2").get("hp_swing", 0.0)
+    out.that(paid == 5 and abs(free - T.risked(w, me, 5) - got) < 0.01 and got < free,
+             "**what a call costs its user comes off its worth**", f"{free:.2f} {got:.2f} {paid}")
+
     w, _enc, _pol, me = scene("m1794")
-    out.that(T.may_call("m1794a1") and not T.called(w, me, "m1794a1"),
+    out.that(T.may_call("m1794a1") and not T.called(w, me, "m1794a1")[0],
              "THE CONTROL: copies that are gone when the turn ends count for nothing")
 
 
