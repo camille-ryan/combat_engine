@@ -12,11 +12,8 @@ earlier level is imported rather than copied.
 
 Four things this file had to settle.
 
-**Concealment is a number, not a state.** The engine keeps none: what
-concealment *is* is -2 to attack rolls against the concealed creature, which
-is how level 3 wrote it and how m4797a3 writes it here. Total concealment is
-the one half the engine does hold, because being unseen is the `HIDDEN_FROM`
-relation -- so the printed "if it is in an obscured square" is asked of the
+**Being unseen is a relation.** Concealment is `c.conceal`; being unseen is
+`HIDDEN_FROM` -- so the printed "if it is in an obscured square" is asked of the
 zones, which is the only place the board records a square you cannot see
 into.
 
@@ -116,21 +113,6 @@ def _in_the_dark(c: Cast, who: int) -> bool:
         if zone.blocks_sight and who in c.world.zones.occupants(zid):
             return True
     return False
-
-
-def _concealed(c: Cast, who: int, until: When) -> None:
-    """Concealment, which is -2 to attack rolls against that creature.
-
-    The engine keeps no state for it and does not need to: the whole of what
-    concealment does is subtract two from whoever swings, and a gated
-    modifier on each enemy asked about its *target* says exactly that. The
-    same trick from the other end that level 3 used for a fog zone.
-    """
-    for foe in sorted(c.enemies()):
-        c.penalty(
-            "attack", 2, until=until, on=foe,
-            when=lambda ctx: ctx.get("target") == who
-        )
 
 
 # ==========================================================================
@@ -402,15 +384,13 @@ def m4797a2(c: Cast) -> None:
 def m4797a3(c: Cast) -> None:
     """Concealment, and total concealment where sight cannot reach.
 
-    Concealment is the -2 and nothing else -- the engine keeps no state for
-    it -- while total concealment is being unseen, which it does keep. Which
-    one this is depends on where the creature is standing, and a zone that
+    Which one depends on where the creature is standing, and a zone that
     blocks sight is the only thing that makes a square obscured.
     """
     if _in_the_dark(c, c.me):
         c.invisible(until=When.SONT)
     else:
-        _concealed(c, c.me, When.SONT)
+        c.conceal(until=When.SONT)
 
 
 # ==========================================================================
@@ -511,10 +491,8 @@ def m4806a3(c: Cast) -> None:
 def _shadowbond(c: Cast, victim: int) -> None:
     """The hold the third ray leaves, and the cover it gives its own side.
 
-    The concealment is a gated penalty on each enemy, asked about the
-    creature being swung at and how far that creature is from the victim --
-    both of which are read at the moment of the roll, which is the only
-    moment either is knowable. It runs until the hold ends rather than on a
+    How far each of them is from the victim is asked at every attack. It runs
+    until the hold ends rather than on a
     clock, because "until the effect ends" is the printed duration and a
     saving throw is what ends it.
     """
@@ -522,21 +500,14 @@ def _shadowbond(c: Cast, victim: int) -> None:
     hold = c.immobilized(until=When.SAVE_ENDS, on=victim)
     if hold is None:
         return
-    shadowy = {me, *(mate for mate in c.allies() if c.is_kind("shadow", on=mate))}
-
-    def shrouded(ctx: dict[str, Any]) -> bool:
-        aimed = ctx.get("target")
-        return (
-            aimed in shadowy
-            and alive(c.world, victim)
-            and distance_between(c.world, aimed, victim) <= 5
-        )
-
     veils = [
-        c.penalty(
-            "attack", 2, until=When.ENCOUNTER, on=foe, when=shrouded
+        c.conceal(
+            on=who, until=When.ENCOUNTER,
+            when=lambda ctx, w=who: alive(c.world, victim)
+            and distance_between(c.world, w, victim) <= 5,
         )
-        for foe in sorted(c.enemies())
+        for who in (me, *sorted((*c.allies(), *c.enemies())))
+        if who == me or c.is_kind("shadow", on=who)
     ]
 
     def lift() -> None:

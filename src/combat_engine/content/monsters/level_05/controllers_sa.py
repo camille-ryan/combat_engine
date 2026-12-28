@@ -69,6 +69,7 @@ from combat_engine.content.monsters.level_05.brutes_sa import (
     _burn_and_backlash,
 )
 from combat_engine.content.monsters.level_05.lurkers_sa import _hides_if_it_can
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -223,31 +224,12 @@ def m1505a0(c: Cast) -> None:
     damage=Damage("2d6", 2, kind=LIMITED),
 )
 def m1505a1(c: Cast) -> None:
-    """"All creatures have concealment against it" makes the *target's* own
-    swings the hard ones -- the opposite direction from `c.conceal`, which
-    grants concealment to one creature and is read off whoever is being
-    attacked. The engine holds no concealment state and needs none: the whole
-    of what concealment does is take two off whoever is looking, so an
-    ungated attack penalty on the target says it exactly, which is the model
-    `level_12.lurkers_sa._total_concealment_from` states for the -5 version.
-
-    The one thing a penalty is not is concealment, so this adds to real cover
-    where the printed rule would take the larger of the two. No card in this
-    stat block's reach prints both.
-
-    "(Save ends)" covers both clauses, so there is one saving throw: the
-    penalty hangs on the encounter clock and the hold takes it off when it
-    goes, rather than being laid save-ends itself and giving the creature two
-    chances to shake off half of one sentence.
-    """
+    """Both clauses hang on the immobilised hold, since "(save ends)" covers the two."""
     if not c.strike():
         return
     c.hit()
-    victim = c.target
-    hold = c.immobilized(until=When.SAVE_ENDS)
-    blind = c.penalty("attack", 2, on=victim, until=When.ENCOUNTER)
-    if hold is not None and blind is not None:
-        hold.on_end.append(lambda: c.world.effects.end(blind, "saved"))
+    if c.target is not None:
+        sees_badly(c, c.target, c.immobilized(until=When.SAVE_ENDS), until=When.SAVE_ENDS)
 
 
 # ==========================================================================

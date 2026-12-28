@@ -1459,9 +1459,7 @@ def m2507a3(c: Cast) -> None:
     asks both halves per swing: is this creature standing in the aura, and
     is it this creature or a shadow one. It is laid on the concealed
     creature, under `kind="concealment"`, so two sources take the larger and
-    cover does not add to it -- which is the thing `level_07/controllers.py`'s
-    `m406a2` gets wrong by hand-rolling a -2 attack penalty on each enemy
-    instead.
+    cover does not add to it.
 
     **How far she has walked is countable.** `movement.step` emits one
     `Moved` per square, so "more than half her speed" is counted between her

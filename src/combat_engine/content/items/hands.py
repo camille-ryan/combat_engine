@@ -1759,7 +1759,7 @@ def i1560p1(c: Cast) -> None:
     over-paying.** The card ends "if the power doesn't normally deal damage,
     no extra damage is dealt", and nothing here asks. `_on_next_hit` watches
     `Hit` and fires on any blow the caster lands, so a damageless divine
-    power that hits -- `p3069`, `p5330`, `p5331`, `cf:avenger-oath` -- is
+    power that hits -- `p3069`, `p5330`, `p5331` -- is
     paid the 1d6 anyway. A row stronger than its card, which is the
     direction never to leave alone.
 

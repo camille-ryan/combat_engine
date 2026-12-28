@@ -12,7 +12,7 @@ between all of them. The combat engine is a thing this drives.
 | | |
 |---|---|
 | `__init__.py` | fields **one** encounter: `field_encounter`, `opposition`, the XP budget, `Party`/`Sheet`/`harvest`. Predates everything else here. |
-| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle costs an action, and the computer tries only one that gives something. **A letter, map or confession found once it is over goes in `finds`.** **Words in another language go in the `tongue` of either**, never in `says`: only a hero who has it is told. **What hurts whoever goes near it goes in `dangers`** (`danger.py`, `thrown.py`): the page's numbers, squares of our own. **An earthquake is a `quake`** (`quake.py`). **A gate or bars that shut one side out are `bars`** in a `gated` room (`bars.py`). **A page's "you have 8 hours" is a `deadlines`** (`deadline.py`), counted in nights. **A map's rooms list their `doors`** (`doors.py`), and `exits` stays the book's own order: a party nobody asks walks that. |
+| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle costs an action, and the computer tries only one that gives something. **A letter, map or confession found once it is over goes in `finds`.** **Words in another language go in the `tongue` of either**, never in `says`: only a hero who has it is told. **What hurts whoever goes near it goes in `dangers`** (`danger.py`, `thrown.py`): the page's numbers, squares of our own. **An earthquake is a `quake`** (`quake.py`). **A gate or bars that shut one side out are `bars`** in a `gated` room (`bars.py`). **A page's "you have 8 hours" is a `deadlines`** (`deadline.py`), counted in nights. **A map's rooms list their `doors`** (`doors.py`), and `exits` stays the book's own order: a party nobody asks walks that. **A printed battle map goes in `map`** (`battlemap.py`), doors and all. **A foe there who can't see the party is off the board until it sees or hears the fight** (`unaware.py`, one switch: `FOES_WAIT`), and only the page can say otherwise, in `joins`. |
 | `importer.py` | an adventure you own, out of a PDF and into a draft worth filling in. |
 | `cast_list.py` | *four of something goblin-ish* → refs. Name, then theme, then shape. |
 | `reflavour.py` | wearing a stat block as something else. |
@@ -25,10 +25,10 @@ between all of them. The combat engine is a thing this drives.
 | `formation.py` | where the party is standing when a fight starts. |
 | `tension.py`, `unquiet.py` | the party's recent record, read back into the next scene's numbers; what may break a rest, by the page's table. |
 | `dc.py` | what a check has to beat, by level and band. |
-| `beat.py`, `heard.py`, `whosays.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they know, what it changes; a typed line split into said and done; the form a reply is written on, and what is wrong with one. **A new fault in a reply gets a check in `whosays`**, not a sentence in the prompt. |
+| `beat.py`, `heard.py`, `whosays.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they know, what it changes; a typed line split into said and done, and **whoever it asks is who rolls** (`heard.asked_of`: a rule, never the model); the form a reply is written on, and what is wrong with one. **A new fault in a reply gets a check in `whosays`**, not a sentence in the prompt. |
 | `graph.py` | what a campaign knows: entities, facts, and where each fact came from. `docs/STORY_GRAPH.md` is the design. |
 | `shelf.py` | which pages of a book are an adventure and which only describe the world. By page, never by book. |
-| `gist.py` | who is on each page of an imported adventure, who starts a fight, and what the rest want. Turns pages into scenes. `scripts/gist.py` runs it after `scripts/convert.py`. |
+| `gist.py`, `meet.py`, `printed.py`, `unscan.py` | pages into scenes, run by `scripts/gist.py` after `scripts/convert.py`: who is there and who starts a fight; whom the party talks to, what they tell, ask and offer; what a page prints in a fixed shape (a foe's rank, a quest's XP, who may be surprised); words a scanner misread. **What a rule can read off the page is never asked of a model.** |
 | `sight.py` | what the players are told on arriving in an imported scene: the book's read-aloud text, else its own sentences sorted by rule, else the title. **Never let a model write it**, and never leave `sets` empty: `Scene.seen` falls back to the DM's page. |
 | `reached.py` | which pages a campaign has been to. **A scene it cannot place opens nothing**, never everything. `run._may_say` holds the rest back from the DM. |
 | `hearsay.py` | which facts any local would tell a stranger, marked at import by `ingest.py --common`. An unmarked fact is held back, unless the whole book is unsorted. |
@@ -190,7 +190,7 @@ Any edition, locally:
 ```
 uv run scripts/convert.py <module>          pages into scenes
 uv run scripts/gist.py <module> --url ...   people and fights into scenes
-uv run scripts/gist.py <module> --score     against a key, if there is one
+uv run scripts/openings.py <module> --arm v4   what the import lost; needs no model
 ```
 
 * **No number carries over from another edition** but a count of bodies.
@@ -199,8 +199,8 @@ uv run scripts/gist.py <module> --score     against a key, if there is one
   choice or behind what sets them off.
 * **One short question at a time.** Asked together, a 14B calls everything a
   fight, and an example in the prompt comes back as the answer.
-* **What the page does not say is left blank.** A trigger, a night's rest and
-  a harder fight each need words found on the page.
+* **What the page does not say is left blank, and `openings.py` flags it.** A
+  fault in one adventure is mended in the import, never in that adventure.
 
 ## The graph
 
@@ -261,10 +261,10 @@ design.
   so a prevented event is retired rather than pending for ever, a
   cancellation is **announced**, and `says` is told to the players — a
   deadline is useless as pacing if it is a secret.
-* **The party rests by itself after a fight, and sleeps when a player asks**
-  (`run.rest`). A page that forbids either tells the players why in `no_rest` or
-  `no_night` (`night_after`: the fights that end it; `night_costs`: they may, for
-  that many surges, **warned once first**). **Only the page refuses a night**; in a rest scene that leaves a short rest.
+* **The party rests by itself after a fight, and sleeps when a player asks, or worn out
+  if no hero is a player's** (`run.rest`; unset `control` is a player's). `no_rest` and `no_night` tell the
+  players why not (`night_after`: the fights that end it; `night_costs`: they may, for that many surges,
+  **warned once first**). **Only the page refuses a night**; a rest scene is then a short rest.
 * **Beats run BEFORE the rest, and the ordering is load-bearing.**
   `Table.strike` harvests the board's counts back over every sheet, so beats
   after the restoration write a board's resource state on top of it.

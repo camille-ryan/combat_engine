@@ -40,24 +40,15 @@ def _shifts_in_my_aura(world: World, me: int, ev: MoveStart) -> bool:
 def _guarded_by_a_defender(world: World, who: int | None) -> bool:
     """"...or an ally who has an active defender aura."
 
-    **`has_defender_aura` is named for exactly this question** and
-    `p15848` used to say nothing could ask it. That helper covers the
-    fighter's half; the barbarian's own aura wears a different label, so
-    both are asked and each is read from the constant that defines it
-    rather than re-spelt here -- one name, one claimant.
-
     Imported inside the function because `fighter.level_0` is a sibling
     module and a top-level import between two class files is how a cycle
     starts; the tree does this in several places for the same reason.
     """
     if who is None:
         return False
-    from combat_engine.content.powers.barbarian.aura import AURA as RAGE_AURA
     from combat_engine.content.powers.fighter.level_0 import has_defender_aura
 
-    if has_defender_aura(world, who):
-        return True
-    return any(e.label == RAGE_AURA for e in world.effects.of(who))
+    return has_defender_aura(world, who)
 
 
 def _swings_past_me(world: World, me: int, ev: AttackDeclared) -> bool:

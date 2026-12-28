@@ -188,7 +188,8 @@ def m4258a1(c: Cast) -> None:
         stats = c.world.get(rider, Stats)
         return stats is not None and stats.level >= 6
 
-    c.conceal(on=me, until=When.ENCOUNTER, when=lambda ctx: rider_ok() and _ranged_or_area(ctx))
+    c.conceal(on=me, until=When.ENCOUNTER, area=True,
+              when=lambda ctx: rider_ok() and _ranged_or_area(ctx))
 
     granted: dict[str, int | None] = {"rider": None}
 
@@ -197,7 +198,7 @@ def m4258a1(c: Cast) -> None:
         if rider is not None and rider != granted["rider"] and rider_ok():
             granted["rider"] = rider
             c.conceal(
-                on=rider, until=When.ENCOUNTER,
+                on=rider, until=When.ENCOUNTER, area=True,
                 when=lambda ctx: rider_ok() and _ranged_or_area(ctx),
             )
 

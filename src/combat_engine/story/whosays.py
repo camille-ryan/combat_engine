@@ -40,17 +40,19 @@ They do not speak or act for anybody in the party."""
 #: A verbatim literal too. Where nobody in the place answers: a challenge, an empty
 #: room. #2364.
 PLACE = """\
-You tell a party of heroes what happens around them. Write one or two short
+You tell a player what comes of what their hero has just done. Write two short
 sentences in "happens".
 
-The party is at the place under WHERE THEY ARE, and nowhere else. Everything
-you write about is there already. Write what they see or hear there now that
-WHAT WAS TRIED has gone the way it says: what moves, what changes, who looks
-up.
+The first sentence shows the deed under WHAT WAS TRIED while it is done, and
+whether it works or fails, as told there. Say it to the player, as "you", and in
+other words than theirs. The second sentence is what is different around them
+now because of it.
 
-Call the party "you". Do not name anybody in the party, and do not write what
-they do, say, think or feel. Do not say that they are through, or that it is
-over. Make up no names and no new places."""
+The party is at the place under WHERE THEY ARE, or where the deed has taken
+them from there. Everything you write about is there already: nobody finds a
+thing, a door or a way that you have not been told of. Do not name anybody in
+the party, and do not write what they say, think or feel. Do not say that they
+are through, or that it is over. Make up no names and no new places."""
 
 HAPPENS = {
     "type": "object", "properties": {"happens": {"type": "string"}},
@@ -118,9 +120,35 @@ def amiss(happens: str, *, place: str, party: Iterable[str], kinds: Iterable[str
         return "somebody spoke in it"
     if _runs(notes, happens, 5):
         return "it read out its instructions"
-    if any(_runs(x, happens, 5) for x in typed):
+    # A deed is shown in some of the same words. Those and nothing else is an echo.
+    if any(_runs(x, happens, 5) for x in typed) and len(
+            _roots(happens) - _roots(" ".join(typed))) < 4:
         return "it said the player's own words back"
     return ""
+
+
+def sound(happens: str, **known: Any) -> str:
+    """The sentences of a refused reply that have nothing wrong with them. #2377."""
+    return " ".join(x.strip() for x in re.findall(r"[^.!?]+[.!?]+", happens)
+                    if len(_words(x)) > 3 and not amiss(x, **known))
+
+
+def _sentences(text: str) -> list[str]:
+    return [x.strip() for x in re.findall(r"[^.!?]+[.!?]+", text)]
+
+
+def not_by(happens: str, name: str) -> str:
+    """Why this doesn't show `name` doing it, or `""`. The player had asked them. #2373."""
+    first = next(iter(_sentences(happens)), "")
+    if re.search(rf"\b{re.escape(name)}\b", first, re.I) and not re.match(r"you\b", first, re.I):
+        return ""
+    return f"{name} does this and not the player, and the first sentence has to say so"
+
+
+def given_to(happens: str, name: str) -> str:
+    """The reply without what it has the player do, and with the one who was asked."""
+    rest = [x for x in _sentences(happens) if not re.match(r"you\b", x, re.I)]
+    return " ".join((f"{name} does as you ask.", *rest))
 
 
 def schema(names: Sequence[str]) -> dict[str, Any]:

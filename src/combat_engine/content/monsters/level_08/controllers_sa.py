@@ -89,6 +89,7 @@ from combat_engine.content.monsters.level_08.controllers import (
     _hands_the_use_back,
     _rearms_when_bloodied,
 )
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -2422,7 +2423,7 @@ def m3469a4(c: Cast) -> None:
         if victim is not None:
             hold = c.effect(c.ref, until=When.SAVE_ENDS, on=victim)
             if hold is not None:
-                veil = c.conceal(on=victim, until=When.SAVE_ENDS)
+                sees_badly(c, victim, hold)
                 start = next(iter(squares_of(c.world, victim)), None)
 
                 def left(ev: MoveEnd) -> None:
@@ -2430,8 +2431,6 @@ def m3469a4(c: Cast) -> None:
                         return
                     c.flat(5 + c.roll("2d6"), dtype=DamageType.PSYCHIC, on=victim)
                     c.world.effects.end(hold, "it left its space")
-                    if veil is not None:
-                        c.world.effects.end(veil, "it left its space")
 
                 hold.subs.append(c.world.bus.on(MoveEnd, left, owner=c.me))
     if c.first and c.may("teleport into the burst area", who=c.me):
@@ -2731,7 +2730,7 @@ def m3476a4(c: Cast) -> None:
         if victim is not None:
             hold = c.effect(c.ref, until=When.SAVE_ENDS, on=victim)
             if hold is not None:
-                veil = c.conceal(on=victim, until=When.SAVE_ENDS)
+                sees_badly(c, victim, hold)
                 start = next(iter(squares_of(c.world, victim)), None)
 
                 def left(ev: MoveEnd) -> None:
@@ -2739,8 +2738,6 @@ def m3476a4(c: Cast) -> None:
                         return
                     c.flat(5 + c.roll("2d6"), dtype=DamageType.PSYCHIC, on=victim)
                     c.world.effects.end(hold, "it left its space")
-                    if veil is not None:
-                        c.world.effects.end(veil, "it left its space")
 
                 hold.subs.append(c.world.bus.on(MoveEnd, left, owner=c.me))
     if c.first and c.may("teleport into the burst area", who=c.me):

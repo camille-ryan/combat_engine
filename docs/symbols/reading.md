@@ -167,13 +167,13 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Whom `actor` is compelled to attack, or `None` if it is free. `#1390`.
 - `query.concealment_cap(world: 'World', attacker: 'int', target: 'int', ctx: 'dict[str, Any] | None' = None) -> 'int | None'`
   - The most concealment this attacker will grant that target, or None.
-- `query.concealment_of(world: 'World', target: 'int', ctx: 'dict[str, Any] | None' = None) -> 'Cover'`
+- `query.concealment_of(world: 'World', target: 'int', ctx: 'dict[str, Any] | None' = None, *, what: 'str' = 'concealment') -> 'Cover'`
   - How hard this creature is to see, as an attack penalty.
 - `query.concealment_waived(world: 'World', attacker: 'int', target: 'int', ctx: 'dict[str, Any] | None' = None) -> 'int'`
   - How much **concealment** this pairing does not count. #771.
 - `query.counts_as_nearest(eid: 'int') -> 'str'`
   - The effect label that makes `eid` count among somebody's nearest.
-- `query.cover_between(world: 'World', attacker: 'int', target: 'int', *, ranged: 'bool' = False, ctx: 'dict | None' = None, target_at: 'Square | None' = None) -> 'Cover'`
+- `query.cover_between(world: 'World', attacker: 'int', target: 'int', *, ranged: 'bool' = False, ctx: 'dict | None' = None, target_at: 'Square | None' = None, centre: 'frozenset[Square]' = frozenset(), melee: 'bool' = False) -> 'Cover'`
   - The worst cover the target has, measured from the attacker's best square.
 - `query.cover_capped(world: 'World', attacker: 'int', target: 'int', ctx: 'dict[str, Any] | None' = None) -> 'int'`
   - The most this pairing can be penalised for cover or concealment.
@@ -290,7 +290,7 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
 - `query.immune_to_power(world: 'World', eid: 'int', power: 'str', *, caster: 'int | None' = None) -> 'Keyword | None'`
   - A keyword of `power` this creature's printed immunity covers, or None.
 - `query.may_ride(world: 'World', rider: 'int', mount: 'int') -> 'bool'`
-  - Is this pairing a legal mount, by size and by exception?
+  - Is this pairing a legal mount: willing, and by size or by exception?
 - `query.needs_loading(weapon: 'Any') -> 'bool'`
   - Does firing this weapon leave it empty until somebody reloads it?
 - `query.ready_to_fire(world: 'World', eid: 'int', weapon: 'Any') -> 'bool'`
@@ -307,6 +307,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Is `ref` a row of the weapon in this creature's hand, while it punches?
 - `query.unused_by(world: 'World', eid: 'int', ref: 'str', ev: 'Any') -> 'bool'`
   - `unused`, asked of something this creature just did.
+- `query.willing_mount(world: 'World', rider: 'int', mount: 'int') -> 'bool'`
+  - Would this creature let that one ride it? The second printed rule:
 
 ## what has already happened
 

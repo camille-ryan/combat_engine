@@ -11,10 +11,14 @@ from __future__ import annotations
 
 from combat_engine.engine import (
     AC,
+    AT_WILL,
     DAILY,
     FORT,
     INT,
+    MOVE,
+    NO_TARGET,
     ONE_CREATURE,
+    PERSONAL,
     REF,
     STANDARD,
     WILL,
@@ -31,8 +35,11 @@ from combat_engine.engine import (
     UpTo,
     When,
     Window,
+    World,
     power,
 )
+from combat_engine.engine.grid import spread
+from combat_engine.engine.query import enemies, squares
 
 from . import beside
 
@@ -164,13 +171,40 @@ def p3343(c: Cast) -> None:
     attack=Attack(INT, vs=AC),
 )
 def p3922(c: Cast) -> None:
-    """"You can teleport 10 squares as a move action" is a movement mode.
-    The "must end adjacent to the target" leash has nothing behind it."""
     if c.strike():
         c.damage(c.w(2), c.int_mod)
     else:
         c.half_damage(c.w(2), c.int_mod)
-    c.mode("teleport", 10, until=When.ENCOUNTER, on=c.me)
+    c.grant_row("p3922:teleport", on=c.me)
+    c.effect(f"{c.ref} landing", until=When.ENCOUNTER)
+
+
+def _landing(world: World, me: int) -> list[int]:
+    """The creature `p3922` was used on, while it is still up."""
+    return [
+        foe for foe in enemies(world, me)
+        if any(e.label == "p3922 landing" and e.source == me for e in world.effects.of(foe))
+    ]
+
+
+@power(
+    "p3922:teleport",
+    level=5,
+    cls="",
+    usage=AT_WILL,
+    action=MOVE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.ARCANE, Keyword.TELEPORTATION],
+    requires=lambda world, eid: bool(_landing(world, eid)),
+    requires_text="the creature p3922 was used on is gone",
+)
+def p3922_teleport(c: Cast) -> None:
+    """"You can teleport 10 squares as a move action. You must end this
+    movement adjacent to the target.\""""
+    theirs = squares(c.world, _landing(c.world, c.me)[0])
+    ring = spread(theirs, 1) - theirs
+    c.teleport(10, into=lambda sq: sq in ring)
 
 
 @power(

@@ -4085,8 +4085,32 @@ def rideable_by(world: World, mount: int) -> frozenset[str]:
     return frozenset(out)
 
 
+def willing_mount(world: World, rider: int, mount: int) -> bool:
+    """Would this creature let that one ride it? The second printed rule:
+    *"Willing: The creature must be a willing mount."*
+
+    Never an enemy. On the rider's side, and one of: its type line prints "mount", it was
+    called up as one (an associate block's kind, which `Ident.role` holds),
+    or a card says who may ride it. Being a big friend is not enough.
+
+    A card that puts somebody on an enemy uses `c.ride` and never asks. #2391.
+    """
+    side = team(world, rider)
+    if side is None:
+        return False
+    if team(world, mount) is not side:
+        # A beast on nobody's side, once a card says who may ride it.
+        return team(world, mount) is Team.NEUTRAL and bool(rideable_by(world, mount))
+    ident = world.get(mount, Ident)
+    return (
+        "mount" in kinds_of(world, mount)
+        or (ident is not None and ident.role == "mount")
+        or bool(rideable_by(world, mount))
+    )
+
+
 def may_ride(world: World, rider: int, mount: int) -> bool:
-    """Is this pairing a legal mount, by size and by exception?
+    """Is this pairing a legal mount: willing, and by size or by exception?
 
     The one legality test, read from whichever side the card wrote its
     exception -- `rideable_by` is laid on the **mount** and a feat relaxing
@@ -4106,6 +4130,8 @@ def may_ride(world: World, rider: int, mount: int) -> bool:
         return False      # already carrying somebody
     if world.relations.sources(Relation.RIDDEN_BY, rider):
         return False      # already astride something
+    if not willing_mount(world, rider, mount):
+        return False
     here = world.get(rider, Position)
     there = world.get(mount, Position)
     if here is None or there is None:
@@ -4632,8 +4658,14 @@ def revealed(world: World, who: int) -> bool:
     return any(" revealed" in eff.label for eff in world.effects.of(who))
 
 
+#: What `c.conceal(area=True)` lays beside `"concealment"`: the concealment that counts
+#: against an area attack too. #2321.
+CONCEALED_FROM_AREA = "concealment:area"
+
+
 def concealment_of(
-    world: World, target: int, ctx: dict[str, Any] | None = None
+    world: World, target: int, ctx: dict[str, Any] | None = None, *,
+    what: str = "concealment",
 ) -> Cover:
     """How hard this creature is to see, as an attack penalty.
 
@@ -4654,7 +4686,7 @@ def concealment_of(
     # more than 3 squares away" -- which is how several creatures print it
     # -- could not be written as concealment at all, and was hand-rolled as
     # a bare bonus to defences that wrongly stacked with cover.
-    n = mods.total("concealment", ctx or {})
+    n = mods.total(what, ctx or {})
     if n >= int(Cover.SUPERIOR):
         return Cover.SUPERIOR
     return Cover.PARTIAL if n > 0 else Cover.NONE
@@ -5207,8 +5239,12 @@ def kind_waived(
 def cover_between(
     world: World, attacker: int, target: int, *, ranged: bool = False,
     ctx: dict | None = None, target_at: Square | None = None,
+    centre: frozenset[Square] = frozenset(), melee: bool = False,
 ) -> Cover:
     """The worst cover the target has, measured from the attacker's best square.
+
+    `centre` is where an area burst is centred: its cover counts from there, not from
+    whoever threw it. #2314.
 
     Worked out at the moment of the attack by tracing corner to corner --
     `Grid.cover` does the drawing -- rather than stored anywhere, because
@@ -5243,7 +5279,7 @@ def cover_between(
     # tracing, the blockers and the carried cover cannot drift between
     # them. `cover_gained_in_move` is the caller.
     theirs = [target_at] if target_at is not None else squares(world, target)
-    mine = squares(world, attacker)
+    mine = centre or squares(world, attacker)
     if not theirs or not mine:
         return Cover.NONE
 
@@ -5266,7 +5302,7 @@ def cover_between(
     best = Cover.SUPERIOR
     for src in mine:
         for dst in theirs:
-            best = min(best, world.grid.cover(src, dst, blockers=bodies))
+            best = min(best, world.grid.cover(src, dst, blockers=bodies, melee=melee))
     return max(best, _carried_cover(world, target, ctx))
 
 

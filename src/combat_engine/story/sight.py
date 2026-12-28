@@ -54,9 +54,22 @@ _NOTES = re.compile(
     r"|\bprobably\b|\bbelow\b|\bonly at night\b|\bchant is\b"
     r"|\b(?:chamber|area|room) [A-Z]\b|\b(?:in|of|among) (?:the )?(?:party|PCs)\b"
     r"|\bany time\b|\bTHAC0\b|\bHD\b|\bXP\b|\bDC\b|\w/\w+/|^\d+\.", re.I)
+#: The book telling the DM what to do, or how it might go.
+_ORDERS = re.compile(
+    r"^(?:Try|Have|Let|Make|Use|Give|Ask|Remind|Tell|Describe|Read|Place|Roll|Keep|Feel free|Allow"
+    r"|Assume|Adjust)\b"
+    r"|\bhave (?:an?|the|some|one|them) [\w ,-]*\b(?:appear|arrive|attack|approach|enter|show up)\b"
+    r"|\b(?:this|it|they) (?:could|might) be\b|\bgood place for\b|\btry to create\b"
+    r"|\bjust to make you\b|\bto make (?:the|them) (?:PCs|characters|players)\b"
+    r"|\ba \w+ character\b|\bthe players\b", re.I)
 #: A capital inside a sentence: somebody or something nobody has named yet.
 _NAMED = re.compile(
     r"(?<![.!?:\"\u201c\u201d\u2018\u2014] )(?<!^)\b(?!PCs?\b|I\b)[A-Z][a-z]+")
+
+
+def orders(text: str) -> list[str]:
+    """The sentences of `text` that talk to the DM and not to the players."""
+    return [s for s in re.split(r"(?<=[.!?])\s+", text) if _ORDERS.search(s)]
 
 
 def _shouted(text: str) -> bool:
@@ -113,7 +126,7 @@ def in_plain_view(claimed: list[str], page: str) -> str:
             continue
         text = " ".join(re.sub(r"[*_]|(?m:^> ?)", "", hit[0]).split())
         if (len(text) < 25 or text.endswith(("?", ",")) or _shouted(text)
-                or _NOTES.search(text) or _NAMED.search(text)):
+                or _NOTES.search(text) or _ORDERS.search(text) or _NAMED.search(text)):
             continue
         out.append(to_you(text if text[-1] in ".!\u201d\"" else text + "."))
     return " ".join(dict.fromkeys(out))

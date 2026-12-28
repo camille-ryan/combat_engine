@@ -102,6 +102,15 @@ def _name(taken: set[str], rng: Random, pool: Sequence[str] = GIVEN_NAMES) -> st
     return rng.choice(free or list(GIVEN_NAMES))
 
 
+def clash(name: str, taken: set[str]) -> str:
+    """Whoever has this name already, or `""`. #2423.
+
+    By the first name, which is how a typed line asks somebody.
+    """
+    first = (name.split() or [""])[0].casefold()
+    return next((n for n in sorted(taken) if first and n.split()[0].casefold() == first), "")
+
+
 def looking(sheets: list[Sheet], names: set[str], *, count: int, level: int,
              seed: str) -> list[Comer]:
     """The people at the inn looking for an adventure. They share alike: #1962."""
@@ -535,6 +544,10 @@ def gather(
                        level=level, seed=seed)
     while True:
         left = places - len(sheets)
+        for n, c in enumerate(waiting):
+            if c.how != "made" and clash(c.who.name, names()):
+                c.who.name = _name(names() | {w.who.name for w in waiting},
+                                   Random(f"{seed}:{len(sheets)}:{n}"))
         options = [maker.Option(ref=f"ask {c.who.name}", why=c.line(), sheet=c.sheet)
                    for c in waiting] + [
             maker.Option("friend", why="somebody you already travel with"),
@@ -616,6 +629,12 @@ def _described(sheets: list[Sheet], names: set[str], level: int, seed: str,
     said = describe(line, role) if line else None
     while said is not None:
         cls = said.cls or "hero"
+        # Who plays a hero and what is remembered of them go by the name.
+        if has := clash(said.name, names):
+            new = tell(f"{has} is with you already. What is this one called?")
+            said.name = " ".join(new.split())[:40]
+            if clash(said.name, names):
+                said.name = ""
         if said.people and not said.race:
             said.race = _pick(
                 answer, "people",

@@ -94,7 +94,7 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
 
 ## advantage, cover and concealment
 
-- `c.conceal(self, *, when: 'Callable[[dict[str, Any]], bool] | None' = None, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, total: 'bool' = False) -> 'Effect | None'`
+- `c.conceal(self, *, when: 'Callable[[dict[str, Any]], bool] | None' = None, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, total: 'bool' = False, area: 'bool' = False) -> 'Effect | None'`
   - "You gain concealment." -2 to attacks against you, -5 if total.
 - `c.conceal_in(self, zone: 'int', *, side: 'str' = 'team', total: 'bool' = False) -> 'None'`
   - "You and your allies have concealment while within the zone."

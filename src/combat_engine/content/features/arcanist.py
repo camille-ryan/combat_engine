@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features.builds import on_leg
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -48,7 +49,7 @@ from combat_engine.engine.events import (
     Summoned,
     TurnEnd,
 )
-from combat_engine.engine.query import concealment_of, distance_between, swung
+from combat_engine.engine.query import concealment_of, enemies, swung
 from combat_engine.engine.types import Cover
 from combat_engine.engine.zones import Zone
 
@@ -1018,38 +1019,15 @@ def mage_apprentice_s3(c: Cast) -> None:
     on=Trigger(Hit, _my_school_hit(Keyword.NETHERMANCY), _NETHERMANCY_HIT),
 )
 def mage_apprentice_s4(c: Cast) -> None:
-    """The creature struck sees distant enemies as half-hidden.
+    """The creature struck sees its own enemies badly, past 2 squares.
 
-    **Written as the penalty concealment confers, not as concealment**, and
-    the direction is why. `c.conceal(on=X)` grants it *to* X -- everything
-    attacking X is -2 -- and this card does the opposite: the creature hit
-    treats *other* creatures as concealed, so what moves is its own attack
-    roll and only against targets more than 2 squares from it.
-
-    Partial concealment is -2 to the attacker, which `c.conceal`'s own
-    docstring states, so the number is the card's and not a guess. What is
-    not modelled is concealment as a *state* -- a row asking "is that
-    creature concealed" will not see this -- and no row in the tree asks
-    that of a third party, which is why this is the faithful reading rather
-    than a lossy one.
-
-    The distance is measured at each attack rather than once: both
-    creatures move.
+    Its enemies only, which is the card's word. The distance is asked at each attack:
+    both creatures move.
     """
     victim = getattr(c.trigger, "target", None)
     if victim is None:
         return
-    world = c.world
-
-    def far_from_victim(ctx: dict[str, Any], who: int = victim) -> bool:
-        aim = ctx.get("target")
-        return (
-            isinstance(aim, int)
-            and aim != who
-            and distance_between(world, who, aim) > 2
-        )
-
-    c.penalty("attack", 2, on=victim, until=When.EONT, when=far_from_victim)
+    sees_badly(c, victim, beyond=2, whom=lambda who: who in enemies(c.world, victim))
 
 
 @power(

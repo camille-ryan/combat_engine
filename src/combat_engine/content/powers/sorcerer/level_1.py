@@ -38,6 +38,7 @@ both are written now, each on its own leg.
 
 from __future__ import annotations
 
+from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -71,7 +72,6 @@ from combat_engine.engine import (
     get,
     power,
 )
-from combat_engine.engine.query import creatures, distance_between
 
 from . import wild_even
 from .ground import beside
@@ -412,43 +412,17 @@ def p3009(c: Cast) -> None:
     attack=Attack(CHA, vs=REF),
 )
 def p3033(c: Cast) -> None:
-    """**Both branches are written now.** The old note dropped them on
-    "concealment is not modelled", and the whole clause turned out to be
-    three facilities this tree already had. #1341.
-
-    The sentence runs from the **target's** eyes -- it "treats each
-    creature more than 5 squares away as having concealment" -- so the
-    concealment is laid on everyone else and gated on the target being the
-    one looking. `c.conceal(when=)` is handed the attack context, which is
-    what makes that sayable; concealment against everybody would be the
-    much stronger thing the old note rightly refused.
-
-    **The distance is read live, not at cast time.** A creature that walks
-    within 5 squares stops being hard to see, which is what the printed
-    line means and what a snapshot of the board would get wrong.
-
-    The Hit branch is an *aftereffect*: the card says "when the blinded
-    condition ends, the target then treats...", so it hangs off the
-    blindness with `c.aftereffect` rather than running beside it. The Miss
-    branch has no blindness to wait for and lands at once.
+    """The Hit branch is an *aftereffect*: "when the blinded condition ends, the target
+    then treats...", so it hangs off the blindness. The Miss branch has none to wait for
+    and lands at once. The distance is asked at each attack, and it is the target that
+    saves. #2324.
     """
     victim = c.target
 
     def blinkered(until: When) -> None:
         """Everyone more than 5 squares from the target is concealed from it."""
-        if victim is None:
-            return
-        for other in creatures(c.world):
-            if other == victim:
-                continue
-            c.conceal(
-                on=other,
-                until=until,
-                when=lambda ctx, o=other: (
-                    ctx.get("attacker") == victim
-                    and distance_between(c.world, victim, o) > 5
-                ),
-            )
+        if victim is not None:
+            sees_badly(c, victim, until=until, beyond=5)
 
     if c.strike():
         c.damage("2d8", c.cha_mod, dtype=DamageType.RADIANT)

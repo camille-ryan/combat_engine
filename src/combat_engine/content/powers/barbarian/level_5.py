@@ -6,9 +6,8 @@ handed to `held_by`, so the rider dies with the rage rather than carrying a
 `When.STANCE` duration of its own -- the arrangement `rage.py` sets out and
 `p1436` settled for the fighter.
 
-**Where a rage rider cannot be said.** Two rows print a clause the engine
-has nothing to hang on: a repeatable granted action with no id of its own,
-and a rewrite of a class feature that is not modelled. The rest of each row
+**Where a rage rider cannot be said.** One row prints a clause the engine
+has nothing to hang on: a rewrite of a class feature. The rest of that row
 -- the attack and the rage itself, which is what "you must be raging" reads
 -- is real and is written; the clause is named in the report. A row whose
 *whole* Effect is such a clause is left out entirely instead, which is why
@@ -24,9 +23,13 @@ from __future__ import annotations
 from combat_engine.content.powers.fighter.grips import reach_weapon, two_handed
 from combat_engine.engine import (
     AC,
+    AT_WILL,
     DAILY,
     EACH_ENEMY,
+    MINOR,
+    NO_TARGET,
     ONE_CREATURE,
+    PERSONAL,
     REF,
     STANDARD,
     STR,
@@ -53,9 +56,11 @@ from combat_engine.engine import (
     hits_me,
     power,
 )
-from combat_engine.engine.query import distance_between
+from combat_engine.engine.grid import Square, spread
+from combat_engine.engine.movement import shift
+from combat_engine.engine.query import bloodied, distance_between, enemies, squares
 
-from .rage import enter, held_by
+from .rage import enter, held_by, lends
 
 PRIMAL_WEAPON = [Keyword.PRIMAL, Keyword.WEAPON]
 
@@ -84,18 +89,44 @@ def _two_handed_reach(world: World, eid: int) -> bool:
     attack=Attack(STR, vs=AC),
 )
 def p10059(c: Cast) -> None:
-    """The rage's rider is a *granted action* -- a shift of its own, taken as
-    a minor action, for as long as the rage runs -- and nothing declares an
-    action a creature may take repeatedly without a row to point
-    `c.grant_row` at. The rage itself is written, since that is what every
-    "while you are raging" line in the class reads; the shift is in the
-    report.
-    """
+    """The rage's rider is `p10059:shift`, which the barbarian has while it runs."""
     if c.strike():
         c.damage(c.w(3), c.str_mod)
     else:
         c.half_damage(c.w(3), c.str_mod)
-    enter(c)
+    lends(c, enter(c), "p10059:shift")
+
+
+def _by_the_bloodied(world: World, me: int) -> dict[Square, list[Square]]:
+    """Where a shift of 2 ends beside a bloodied enemy, and the way there."""
+    beside: set[Square] = set()
+    for foe in enemies(world, me):
+        if bloodied(world, foe):
+            theirs = squares(world, foe)
+            beside |= spread(theirs, 1) - theirs
+    routes = world.reachable_paths(me, 2, kind="shift")
+    return {sq: routes[sq] for sq in sorted(routes) if sq in beside}
+
+
+@power(
+    "p10059:shift",
+    level=5,
+    cls="",
+    usage=AT_WILL,
+    action=MINOR,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.PRIMAL],
+    requires=lambda world, eid: bool(_by_the_bloodied(world, eid)),
+    requires_text="no bloodied enemy to end the shift beside",
+)
+def p10059_shift(c: Cast) -> None:
+    """"You can shift 2 squares as a minor action as long as you end the shift
+    adjacent to a bloodied enemy." Printed with no limit in a round."""
+    routes = _by_the_bloodied(c.world, c.me)
+    if routes:
+        spot = c.world.decide(c.me, "shift", list(routes), f"{c.ref}: shift 2")
+        shift(c.world, c.me, spot, path=routes[spot])
 
 
 @power(

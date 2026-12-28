@@ -22,10 +22,12 @@ from typing import Any
 
 from combat_engine.engine import (
     AC,
+    AT_WILL,
     DAILY,
     EACH_ENEMY,
     FORT,
     MINOR,
+    NO_TARGET,
     ONE_CREATURE,
     PERSONAL,
     REF,
@@ -346,9 +348,7 @@ def p13527(c: Cast) -> None:
     requires_text=BEAST_FORM,
 )
 def p16122(c: Cast) -> None:
-    """Growing the aura is a minor action of its own, which no row in this
-    engine can offer from inside another row: there is no second door on a
-    power. The aura, its bite and its dismissal clock are all real."""
+    """Growing the aura is a minor action of its own, `p16122:grow`."""
     if c.strike():
         c.damage("2d8", c.wis_mod, dtype=DamageType.FIRE)
     else:
@@ -358,7 +358,26 @@ def p16122(c: Cast) -> None:
     ring = c.aura(1, label=c.ref, until=When.ENCOUNTER)
     foes = set(c.enemies())
     burns_at_end(c, ring, c.wis_mod, DamageType.FIRE, ok=lambda who: who in foes)
-    c.note(f"{c.ref}: a minor action each round would widen the aura, and there is no door for one")
+    c.grant_row("p16122:grow", on=c.me)
+
+
+@power(
+    "p16122:grow",
+    level=9,
+    cls="",
+    usage=AT_WILL,
+    action=MINOR,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.PRIMAL, Keyword.BEAST_FORM],
+    requires=in_beast_form,
+    requires_text=BEAST_FORM,
+    once_per_round=True,
+)
+def p16122_grow(c: Cast) -> None:
+    """"Once per round as a minor action while you are in beast form, you can
+    increase the aura's size by 1 (up to aura 5).\""""
+    c.resize_aura("p16122", plus=1, cap=5)
 
 
 @power(

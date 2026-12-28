@@ -26,7 +26,6 @@ from typing import Any
 
 from combat_engine.content.features import CHANNEL_DIVINITY
 from combat_engine.engine import (
-    AT_WILL,
     ENCOUNTER,
     INTERRUPT,
     MINOR,
@@ -42,7 +41,6 @@ from combat_engine.engine import (
     DamageType,
     Dropped,
     Keyword,
-    Ranged,
     Trigger,
     When,
     World,
@@ -70,6 +68,42 @@ def swear(c: Cast, victim: int | None = None) -> None:
             if effect.source == c.me and OATH in effect.label:
                 c.world.effects.end(effect, "sworn anew")
     c.effect(OATH, until=When.ENCOUNTER, on=who)
+    _pays(c, who)
+
+
+#: The ref the oath's two watches are laid under, whichever row swore it.
+#: `f`-rows that end or hand back the oath look for this at the label's head.
+SWORN_BY = "p3069"
+
+
+def _pays(c: Cast, victim: int) -> None:
+    """What the oath is worth: two rolls against that creature, and the
+    power back when it falls.
+
+    Laid by `swear` and not by `p3069` alone, because six rows move the oath
+    -- "the target becomes the target of your oath, replacing the current
+    target" -- and the two rolls have to go with it. #2400.
+    """
+    me = c.me
+    for effect in list(c.world.effects.of(me)):
+        if effect.source == me and effect.label in (SWORN_BY, f"{SWORN_BY} release"):
+            c.world.effects.end(effect, "sworn anew")
+
+    def twice(ev: AttackRolled) -> None:
+        if ev.attacker != me or ev.target != victim or not _melee(ev):
+            return
+        if any(foe != victim and c.adjacent(foe) for foe in enemies(c.world, me)):
+            return
+        better_of_two(c, ev)
+
+    held = c.watch(AttackRolled, twice, until=When.ENCOUNTER, on=me, label=SWORN_BY)
+
+    def released(ev: Dropped) -> None:
+        if ev.actor == victim:
+            c.world.effects.end(held, "the oath is discharged")
+            c.restore_use(SWORN_BY, on=me)
+
+    c.watch(Dropped, released, until=When.ENCOUNTER, on=me, label=f"{SWORN_BY} release")
 
 
 def sworn(world: World, me: int, who: int | None) -> bool:
@@ -123,48 +157,6 @@ def _melee(ev: Any) -> bool:
 
 
 @power(
-    "cf:avenger-oath",
-    level=0,
-    cls="avenger",
-    usage=AT_WILL,
-    action=MINOR,
-    reach=Ranged(10),
-    target=ONE_CREATURE,
-    keywords=[Keyword.DIVINE],
-)
-def avenger_oath(c: Cast) -> None:
-    """Swear against one enemy; swing at it alone and you roll twice.
-
-    The watcher asks who is sworn at the moment the die lands rather than
-    closing over the creature, because half a dozen rows re-swear mid-fight
-    and a closure would go on paying out against the old one. It is armed
-    once: this is an at-will minor action, and a second arming would be a
-    third roll.
-    """
-    victim = c.target
-    if victim is None:
-        return
-    swear(c, victim)
-
-    me, label = c.me, f"{c.ref} twice"
-    if any(label in effect.label for effect in c.world.effects.of(me)):
-        return
-
-    def twice(ev: AttackRolled) -> None:
-        if ev.attacker != me or not sworn(c.world, me, ev.target) or not _melee(ev):
-            return
-        others = [
-            foe
-            for foe in enemies(c.world, me)
-            if foe != ev.target and c.adjacent(foe)
-        ]
-        if not others:
-            better_of_two(c, ev)
-
-    c.watch(AttackRolled, twice, until=When.ENCOUNTER, on=me, label=label)
-
-
-@power(
     "p3069",
     level=0,
     cls="avenger",
@@ -175,41 +167,14 @@ def avenger_oath(c: Cast) -> None:
     keywords=[Keyword.DIVINE],
 )
 def p3069(c: Cast) -> None:
-    """The later printing of the oath: once an encounter, and back again when
-    the sworn enemy falls.
+    """The oath: once an encounter, and back again when the sworn enemy falls.
+    `swear` does all of it, so a row that moves the oath moves the lot.
 
-    Written against the same `swear`/`better_of_two` machinery as the at-will
-    printing, so an avenger holding both does not roll three dice. The
-    watcher closes over the creature rather than asking `sworn` each time --
-    this one names a target and keeps it, where the at-will re-swears.
-
-    "You regain the use of this power" was reported as unsayable when this
-    was written, on the grounds that `Powers.used` counts uses and nothing
-    refunds one. `c.restore_use` does, so the clause is written: the
-    `Dropped` watcher ends the reroll *and* hands the use back, which is
-    the whole printed sentence rather than half of it.
+    There was a second, hand-written oath, at-will and `Ranged(10)`. Every
+    avenger held both, and using it beside a foe drew a free attack. #2400.
     """
-    victim = c.target
-    if victim is None:
-        return
-    swear(c, victim)
-    me = c.me
-
-    def twice(ev: AttackRolled) -> None:
-        if ev.attacker != me or ev.target != victim or not _melee(ev):
-            return
-        if any(foe != victim and c.adjacent(foe) for foe in enemies(c.world, me)):
-            return
-        better_of_two(c, ev)
-
-    held = c.watch(AttackRolled, twice, until=When.ENCOUNTER, on=me, label=c.ref)
-
-    def released(ev: Dropped) -> None:
-        if ev.actor == victim:
-            c.world.effects.end(held, "the oath is discharged")
-            c.restore_use(c.ref, on=me)
-
-    c.watch(Dropped, released, until=When.ENCOUNTER, on=me, label=f"{c.ref} release")
+    if c.target is not None:
+        swear(c)
 
 
 @power(
