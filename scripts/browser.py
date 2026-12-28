@@ -1284,6 +1284,9 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: worn.inner_text().endswith("Nothing"))
                    and neck.count() == 1,
                    "taken off, it is back in the pack", worn.inner_text()[:200])
+        check.that(*_feedback_over_a_box(page, "gear"))
+        opens.first.click()
+        _became(page, lambda: neck.count() == 1)
         page.locator(".gear-close").click()
         opens.nth(1).click()
         _became(page, lambda: box.locator(".gear-note").count() == 1)
@@ -7193,6 +7196,27 @@ def _check_between(page, check: Checks) -> None:  # noqa: ANN001
                f"{got} against {whole}")
 
 
+def _feedback_over_a_box(page, which: str) -> tuple[bool, str, str]:  # noqa: ANN001
+    """With a box up over the whole page, the feedback button is clicked where a hand would
+    click it, and is the page's own again once the box is shut. #2494."""
+    tab, up = page.locator("#feedback"), page.locator("dialog:modal")
+    there = _became(page, lambda: up.count() == 1)
+    hit = tab.evaluate("""(b) => { const r = b.getBoundingClientRect();
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b; }""")
+    if hit:
+        tab.click()
+    asked = _became(page, page.locator("#feedback-box img").is_visible, 15000)
+    if asked:
+        page.locator("#feedback-box button", has_text="Cancel").click()
+    still = _became(page, lambda: up.count() == 1)
+    page.keyboard.press("Escape")
+    back = _became(page, lambda: up.count() == 0) and _became(
+        page, lambda: tab.evaluate("(b) => b.parentNode === document.body"))
+    return (there and hit and asked and still and back,
+            f"the feedback button can be clicked over the {which} box, which stays open",
+            f"{there} {hit} {asked} {still} {back}")
+
+
 def _check_feedback(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """The feedback button takes the screen as it was, with the table in it, keeps it with
     the words and the fight, and costs the player nothing they had picked. #2348."""
@@ -7253,6 +7277,9 @@ def _check_feedback(page, check: Checks, served: list[dict]) -> None:  # noqa: A
                "the words, the picture, the fight and its log are kept together",
                f"{ {k: said.get(k) for k in ('words', 'picture', 'copies', 'errors')} }")
     page.remove_listener("request", note)
+
+    page.locator("#looks").click()
+    check.that(*_feedback_over_a_box(page, "looks"))
 
     without, covered, blank = [], [], []
     pages = sorted(p.name for p in (ROOT / "web").glob("*.html"))
