@@ -1760,6 +1760,12 @@ body.tabletop:not(.replay-page) main {
 .over { font-weight: bold; margin: .5rem 0; }
 .rests { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: .5rem; margin: .5rem 0; }
 .rests[hidden] { display: none; }
+.readies { margin: .5rem 0; }
+.ready-name { font-weight: 700; margin-top: .4rem; }
+.ready-place { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .3rem 0; }
+.ready-says { font-size: .85rem; opacity: .7; }
+.ready-place button { font: inherit; padding: .3rem .7rem; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.ready-place button[aria-pressed="true"] { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }
 .rest-why, .rest-gives { font-size: .85rem; }
 .rest-gives { opacity: .7; }
 .rest-risk { font-size: .85rem; color: var(--warn); }

@@ -98585,6 +98585,114 @@ def the_page_names_the_one_a_question_is_about(out: Result) -> None:
     out.that(marks.startswith(f"Mark {name}?"), "a mark names whom the engine says", marks)
 
 
+def a_night_asks_what_is_ready(out: Result) -> None:
+    """After a night's sleep the player picks each of their heroes' spells and poisons for
+    the day, on the page. The next fight has what was picked. #2108, #2111."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from fastapi import HTTPException
+
+    from combat_engine.api import app, hero
+    from combat_engine.api import story as wire
+    from combat_engine.api.wire import names_enabled
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.story import Party, fielded
+
+    rooms: list[dict[str, Any]] = [
+        {"id": n, "kind": "roleplay", "name": n.upper(), "exits": to}
+        for n, to in (("a", ["b"]), ("b", ["c"]), ("c", []))]
+    kinds = (("wizard", "mage"), ("wizard", "bladesinger"), ("assassin", "executioner"),
+             ("wizard", "mage"))
+
+    def talk(story: Any) -> None:
+        for _ in range(20):
+            if wire.state(story)["asking"] is None:
+                return
+            wire.say(story, "I look around.", "")
+
+    def press(slot: int, place: str, ref: str) -> int:
+        try:
+            app.ready_story(story.id, app.Ready(slot=slot, place=place, ref=ref))
+        except HTTPException as exc:
+            return exc.status_code
+        return 200
+
+    def offers() -> dict[int, dict[str, dict[str, Any]]]:
+        return {h["slot"]: {p["id"]: p for p in h["places"]}
+                for h in wire.state(story)["readies"]}
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({"id": "p", "party_level": 5, "party_size": 4,
+                                    "start": "a", "scenes": rooms}))
+        story = wire.start(str(path), seed=5, god=True)
+        campaign = story.campaign
+        campaign.control = ["human", "human", "human", "ai"]
+        for at, (cls, kind) in enumerate(kinds):
+            sheet, _ = hero.made(5, 3, Party(), {"class:0": cls, "chassis:0": kind}, "Zz")
+            campaign.party.sheets[at] = sheet
+        sheets = campaign.party.sheets
+        wire.advance(story)
+        talk(story)
+        before = offers()
+        app.rest_story(story.id, app.Rest(night=True))
+        after = offers()
+        out.that(not before and sorted(after) == [0, 1, 2],
+                 "after a night, and not before, each of the player's own is asked",
+                 f"{before} {sorted(after)}")
+        out.that({p["kind"] for p in after[2].values()} == {"poison"}
+                 and {p["kind"] for at in (0, 1) for p in after[at].values()} == {"spell"}
+                 and all(p["now"] in [o["ref"] for o in p["options"]] and all(
+                     o["name"] and (o["does"] or not names_enabled()) for o in p["options"])
+                     for places in after.values() for p in places.values()),
+                 "each place says what fills it, and what each choice does", str(after)[:400])
+
+        # Press every other choice there is, reading the page again each time.
+        refused, unmoved = [], []
+        for at in after:
+            for place in after[at]:
+                for ref in [o["ref"] for o in offers()[at][place]["options"]]:
+                    if (said := press(at, place, ref)) != 200:
+                        refused.append((at, place, ref, said))
+                    elif offers()[at][place]["now"] != ref:
+                        unmoved.append((at, place, ref))
+        out.that(not refused and not unmoved, "whatever is offered can be picked, and stays",
+                 f"{refused} {unmoved}")
+        kept = json.loads((wire.KEPT / f"{story.id}.json").read_text())
+        out.that(all(f"ready:{p}:{v['now']}" in str(kept) for places in offers().values()
+                     for p, v in places.items()), "it is in the story's file")
+
+        def hand(at: int) -> set[str]:
+            world, who = fielded(sheets[at].character)
+            return {*world.need(who, Powers).known, *world.need(who, Gear).carried}
+
+        wrong = []
+        for at in offers():
+            for place, p in offers()[at].items():
+                for ref in [o["ref"] for o in p["options"]]:
+                    press(at, place, ref)
+                    others = {o["ref"] for o in p["options"]} - {
+                        ref, *(q["now"] for q in offers()[at].values())}
+                    if ref not in (has := hand(at)) or others & has:
+                        wrong.append((at, place, ref, sorted(others & has)))
+        out.that(not wrong, "the next fight has what was picked, and not the other", str(wrong))
+
+        place, p = next(iter(offers()[0].items()))
+        was = [list(s.choices) for s in sheets]
+        said = [press(3, place, p["options"][0]["ref"]), press(0, place, "p1"),
+                press(0, "nowhere", p["now"]), press(9, place, p["now"])]
+        out.that(said == [409] * 4 and [list(s.choices) for s in sheets] == was,
+                 "a companion's, or what the hero hasn't got, is refused and changes nothing",
+                 str(said))
+        wire.advance(story)
+        out.that(not offers() and press(0, place, p["options"][0]["ref"]) == 409,
+                 "and in the next scene it is too late", str(offers())[:200])
+
+
 def a_bladesinger_keeps_the_book_it_chose(out: Result) -> None:
     """*"You add two 1st-level wizard encounter attack powers of your choice to your
     spellbook"*, and two more at 5th and 9th. The player chooses, and the sheet keeps
@@ -225411,6 +225519,10 @@ DRIVERS = {
     "asks_about": (
         the_page_names_the_one_a_question_is_about,
         "a question in the middle of a power names whom it is about (#2264)",
+    ),
+    "night_asks": (
+        a_night_asks_what_is_ready,
+        "after a night's sleep the player picks spells and poisons for the day (#2108, #2111)",
     ),
     "choice_beside": (
         a_choice_stands_with_what_brings_it,

@@ -80,7 +80,7 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
-from . import beasts, crew, hero_names, naming, purse, warming, whose
+from . import beasts, crew, hero_names, naming, purse, readying, warming, whose
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
@@ -933,6 +933,12 @@ def rest(story: Story, *, night: bool) -> None:
     story.gate.run(body)
 
 
+def make_ready(story: Story, slot: int, place: str, ref: str) -> None:
+    """What a hero has ready for the day, after a night's sleep. #2108."""
+    readying.pick(story, slot, place, ref)
+    keep(story)
+
+
 def ill(story: Story) -> list[dict[str, Any]]:
     """Each disease a hero has, between scenes: who can cure it, for how much, how often
     in a hundred that kills, and why it can't be done. #1389."""
@@ -1585,6 +1591,7 @@ def state(story: Story) -> dict[str, Any]:
         "heroes": [{**h, "better": i in better, "plays": whose.plays(story, i)}
                    for i, h in enumerate(_heroes(story.campaign))],
         "rests": rests(story),
+        "readies": readying.offers(story, _told),
         "dressing": dressing(story),
         "raisable": raisable(story),
         "ill": ill(story),

@@ -1891,6 +1891,64 @@ def _check_doors(page, check: Checks) -> None:  # noqa: ANN001
                    str(sent))
         page.unroute_all(behavior="wait")
 
+        # What each of the player's heroes has ready, after a night's sleep. #2108, #2111.
+        sent.clear()
+        held = {"s1": "x1"}
+        spells = [{"ref": f"x{n}", "name": f"Zz {n}", "does": [f"Does {n}.", "And more."]}
+                  for n in (1, 2)]
+        vials = [{"ref": "x3", "name": "Zz 3", "does": []}, {**spells[0], "ref": "x4"}]
+
+        def woke(route) -> None:  # noqa: ANN001
+            if route.request.method == "POST":
+                sent.append(got := route.request.post_data_json)
+                if got["place"] == "s2":
+                    route.fulfill(status=409, json={"detail": "It can't be brewed."})
+                    return
+                held[got["place"]] = got["ref"]
+            answer = route.fetch(method="GET", url=f"{base}/api/story/{story}", post_data=None)
+            route.fulfill(response=answer, json=answer.json() | {
+                "asking": None, "rests": [{"night": False, "why": ""}],
+                "readies": [] if len(sent) > 3 else [
+                    {"slot": 0, "name": "Ada", "places": [
+                        {"id": "s1", "kind": "spell", "now": held["s1"], "options": spells}]},
+                    {"slot": 2, "name": "Bo", "places": [
+                        {"id": "s2", "kind": "poison", "now": "x3", "options": vials}]}]})
+
+        page.route(re.compile(rf"/api/story/{story}(/ready)?$"), woke)
+        page.goto(f"{base}/story.html?story={story}")
+        picks = page.locator("#readies button:visible")
+        _became(page, lambda: picks.count() == 4)
+        shown = page.locator("#readies").inner_text()
+        on = "(all) => all.map((b) => b.getAttribute('aria-pressed'))"
+        check.that(all(w in shown for w in ("Ada makes ready", "One of these:", "Bo makes",
+                                            "A vial of:"))
+                   and picks.evaluate_all(on) == ["true", "false", "true", "false"],
+                   "after a night each hero's choices are there, with today's marked", shown)
+        picks.nth(1).hover()
+        card = page.locator("#card")
+        check.that(_became(page, lambda: card.is_visible() and "And more." in card.inner_text()),
+                   "pointing at one says what it does",
+                   card.inner_text() if card.count() else "no card")
+        picks.first.click()
+        picks.nth(1).click()
+        check.that(_became(page, lambda: picks.evaluate_all(on)[:2] == ["false", "true"])
+                   and sent == [{"slot": 0, "place": "s1", "ref": "x2"}],
+                   "the one pressed is ready, and today's own asks for nothing", str(sent))
+        _became(page, lambda: picks.nth(3).is_enabled())
+        for _ in range(2):
+            picks.nth(3).click()
+            page.wait_for_timeout(300)
+        check.that(len(sent) == 3 and "It can't be brewed." in told.inner_text()
+                   and picks.evaluate_all(on)[2:] == ["true", "false"],
+                   "one refused says why, stays as it was and can be pressed again",
+                   f"{sent} {told.inner_text()}")
+        sent.append({})
+        page.reload()
+        check.that(_became(page, lambda: page.locator("#rests button:visible").count() > 0)
+                   and not page.locator("#readies").is_visible(),
+                   "and with nothing to choose it is gone")
+        page.unroute_all(behavior="wait")
+
         # Somebody who sells answers: what pays for one, and what is left to buy. #2029.
         sent.clear()
         sells = [{"who": "the imp", "gp": 100, "purse": 1240, "left": 3, "missing": "",

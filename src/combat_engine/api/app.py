@@ -985,6 +985,14 @@ class Read(BaseModel):
     language: str
 
 
+class Ready(BaseModel):
+    """Which hero, which of their places, and what fills it. All three as `readies` has them."""
+
+    slot: int
+    place: str
+    ref: str
+
+
 class Cure(BaseModel):
     """Which hero, and of what. Both as `ill` has them."""
 
@@ -1153,6 +1161,17 @@ def keep_crew(story_id: str, body: Crew) -> dict:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@app.post("/api/story/{story_id}/ready")
+def ready_story(story_id: str, body: Ready) -> dict:
+    """Choose what a hero has ready after a night's sleep. #2108."""
+    made = _story(story_id)
+    try:
+        story_mode.make_ready(made, body.slot, body.place, body.ref)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
 
 
 @app.post("/api/story/{story_id}/cure")

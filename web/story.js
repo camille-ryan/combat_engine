@@ -46,6 +46,7 @@ const state = {
   timer: null,
   choices: "",    // the question whose buttons are on the page
   rests: "",      // the rests whose buttons are on the page
+  readies: "",    // the same for what is made ready after a night
   groups: [],     // the player's saved groups, with who is in each
   party: "",      // the heroes drawn at the top of the page
   offered: false, // whether this ending's next adventures are already listed
@@ -655,6 +656,42 @@ function drawShop(says, slot, waits) {
   $("shop").replaceChildren(...(says ? [b, line] : []), ...(waits ? [look, has] : []));
 }
 
+/** After a night's sleep: what each of the player's heroes has ready for the day. #2108. */
+function drawReadies(readies) {
+  $("readies").hidden = !readies.length;
+  const now = JSON.stringify(readies);
+  if (now === state.readies) return;
+  state.readies = now;
+  $("readies").replaceChildren(...readies.map(({ slot, name, places }) => {
+    const one = div("ready-hero");
+    one.append(div("ready-name", `${name} makes ready for the day`), ...places.map((place) => {
+      const row = div("ready-place");
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", place.kind === "poison" ? "A vial of" : "One of these");
+      row.append(div("ready-says", place.kind === "poison" ? "A vial of:" : "One of these:"));
+      for (const option of place.options) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = option.name;
+        b.setAttribute("aria-pressed", String(option.ref === place.now));
+        b.addEventListener("click", async () => {
+          if (option.ref === place.now) return;
+          hideCard();
+          await go("ready", { slot, place: place.id, ref: option.ref });
+        });
+        const show = () => option.does.length && showCardAbove(nameCard(option.name, { says: option.does }), b);
+        b.addEventListener("mouseenter", show);
+        b.addEventListener("focus", show);
+        b.addEventListener("mouseleave", hideCard);
+        b.addEventListener("blur", hideCard);
+        row.append(b);
+      }
+      return row;
+    }));
+    return one;
+  }));
+}
+
 /** Which of the player's heroes a riddle is for: `{ slot, name, of }`, or null with only
  * one of them standing. In a talk each has a bar of their own. #2444. */
 function whoActs(st) {
@@ -711,6 +748,7 @@ function draw(st) {
   drawChoices(st.asking);
   drawFinds(st.finds || []);
   drawRests(st.rests, st.raisable || [], st.ill || [], st.unread || [], st.selling);
+  drawReadies(st.readies || []);
   drawShop(st.shop || "", st.shopper || 0, st.for_sale || 0);
   const held = st.held || [];
   $("held").hidden = !held.length;
