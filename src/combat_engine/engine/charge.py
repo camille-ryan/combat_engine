@@ -8,7 +8,7 @@ there is no charge.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -138,7 +138,7 @@ def can_charge_somebody(world: World, actor: int) -> bool:
 
 
 @contextmanager
-def despite(world: World, actor: int, condition: Condition | None) -> Iterator[None]:
+def despite(world: World, actor: int, condition: Condition | None) -> Generator[None]:
     """One condition does not stop it for this: "even if the target is stunned"."""
     move = world.get(actor, Movement)
     if move is None or condition is None:
@@ -152,7 +152,7 @@ def despite(world: World, actor: int, condition: Condition | None) -> Iterator[N
 
 
 @contextmanager
-def charging(world: World, actor: int, ref: str = "") -> Iterator[None]:
+def charging(world: World, actor: int, ref: str = "") -> Generator[None]:
     """It is charging for the whole of this: the run, what the run draws, and the blow.
 
     `query.charging` reads it. #732. Some blows make their user harder to hit on the
