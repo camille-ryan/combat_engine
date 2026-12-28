@@ -3886,7 +3886,8 @@ def _check_who_acts(page, check: Checks) -> None:  # noqa: ANN001
         box.nth(n).fill(line)
     _became(page, lambda: tries.nth(2).is_visible())
     told = [t.inner_text() if t.is_visible() else "" for t in tries.all()]
-    tries.nth(2).get_by_role("button").click()
+    if told[2]:
+        tries.nth(2).get_by_role("button").click()
     _became(page, lambda: "Birch will try this." in tries.nth(2).inner_text())
     after = tries.nth(2).inner_text()
     page.locator("#send").click()
