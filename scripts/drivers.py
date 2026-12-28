@@ -88053,7 +88053,7 @@ def a_party_that_is_not_the_module_s_size_gets_the_page_s_rule(
     # every assertion above green. So the pick is posed directly, on refs
     # chosen for their levels: 1, 3 and 6, with a minion among them.
     from combat_engine.story.cast_list import _for_party_size
-    from combat_engine.story.reflavour import Dressed, Reflavour
+    from combat_engine.story.reflavour import Dressed, Reflavour, Wave
 
     def posed(size: int) -> Dressed:
         # Real `Reflavour`s rather than `None` behind a suppression
@@ -88097,6 +88097,52 @@ def a_party_that_is_not_the_module_s_size_gets_the_page_s_rule(
         "refs and flavours stay the same length through both edits",
         f"{[(s, len(d.refs), len(d.flavours)) for s, d in at.items()]}",
     )
+
+    # **The leader stays**, whoever else has to go. #2528.
+    LEAD, GUARD, SMALL, ELITE = "m278", "m277", "m276", "m4182"
+    out.that(_facts(LEAD)[1] == _facts(GUARD)[1] and _facts(SMALL)[4] == "minion"
+             and _facts(ELITE)[4] == "elite" and _facts(ELITE)[1] < _facts("m320")[1],
+             "THE CONTROL: a captain and guards of one level, a minion, and an elite under "
+             "an ordinary foe's level")
+
+    def short(refs: list[str], waves: tuple[tuple[str, ...], ...] = (),
+              every: int = 0) -> Dressed:
+        made = Dressed(refs=list(refs), flavours=[Reflavour(name=r) for r in refs])
+        made.waves = [Wave(at=2, every=every, until=2 + every, refs=w, flavour=Reflavour())
+                      for w in waves]
+        _for_party_size(made, scene, 3, 4, 5)
+        return made
+
+    several = short([LEAD, GUARD, GUARD, GUARD])
+    out.that(several.refs == [LEAD, GUARD, GUARD]
+             and [f.name for f in several.flavours] == several.refs,
+             "**of several at one level a guard goes and not the captain**, and each of the "
+             "others keeps its own dress", f"{several.refs}")
+    under = short(["m320", LEAD, GUARD, GUARD])
+    out.that(under.refs == ["m320", LEAD, GUARD],
+             "nor does one of a kind go under another leader", f"{under.refs}")
+    later = short(["m320", LEAD, GUARD], ((GUARD,), (GUARD,)))
+    out.that(later.refs == ["m320", LEAD] and len(later.waves) == 2,
+             "one that more of are still to come counts as one of several", f"{later.refs}")
+    out.that(short(["m320", ELITE]).refs == [ELITE],
+             "an elite leads, though an ordinary foe is of a higher level")
+    alone = short([LEAD, SMALL, SMALL])
+    out.that(alone.refs == [LEAD, SMALL, SMALL] and any("leads the fight" in n and
+             "as printed" in n for n in alone.notes),
+             "**a leader with minions and nobody else stays, and so do they**, and the note "
+             "says so", f"{alone.notes}")
+    waits = short([LEAD, SMALL], ((SMALL,), (GUARD, SMALL), (GUARD,)))
+    out.that(waits.refs == [LEAD, SMALL] and [w.refs for w in waits.waves]
+             == [(SMALL,), (SMALL,), (GUARD,)] and any(GUARD in n for n in waits.notes),
+             "**or one stays away who would come later**, and only one",
+             f"{[w.refs for w in waits.waves]}")
+    lone = short([GUARD], ((GUARD, GUARD),))
+    out.that(lone.refs == [GUARD] and [w.refs for w in lone.waves] == [(GUARD,)],
+             "the only one there at the start stays, and one of those to come doesn't",
+             f"{lone.refs}, {[w.refs for w in lone.waves]}")
+    stream = short([LEAD, SMALL], ((GUARD,),), every=1)
+    out.that([w.refs for w in stream.waves] == [(GUARD,)],
+             "those who keep coming every round are no spare one", f"{stream.waves}")
 
     # An all-minion fight has nothing the rule may move, and says so.
     only_minions = build(
@@ -222763,6 +222809,44 @@ def a_books_checks_are_read_off_the_page_or_left_to_a_person(out: Result) -> Non
              "person has to decide", again[-300:])
 
 
+def an_import_leaves_out_whom_a_foe_calls_in(out: Result) -> None:
+    """A page lists a boss's helpers with the rest and says further down that they come when
+    he calls. Fielded as well, there were twice as many. #2031."""
+    from unittest.mock import patch
+
+    from combat_engine.story import cast_list, printed
+
+    known = {"boss": "m4611", "helper": "m3054", "helpers": "m3054", "guard": "m277",
+             "twin": "m963"}
+    out.that(cast_list.calls("m4611") == {"m3054"} and not cast_list.calls("m277"),
+             "THE CONTROL: one creature's own row calls another in, and an ordinary one's "
+             "doesn't", f"{cast_list.calls('m4611')}")
+    out.that(cast_list.calls("m858") and all(r.startswith("m") for r in cast_list.calls("m858")),
+             "one whose row names it by a word of its own is read too",
+             f"{cast_list.calls('m858')}")
+
+    def fight(*foes: tuple[str, int], kind: str = "combat") -> tuple[list[str], list[str]]:
+        said: list[str] = []
+        scene = {"id": "hall", "kind": kind, "name": "Hall", "_pages": "3-3",
+                 "foes": [{"name": n, "count": c} for n, c in foes]}
+        with patch.object(cast_list, "find_by_name", lambda n: known.get(n, "")):
+            printed.put_right({"scenes": [scene]}, lambda _n: "", said.append)
+        return [f["name"] for f in scene["foes"]], said
+
+    stay, said = fight(("boss", 1), ("guard", 5), ("helper", 1), ("helpers", 2))
+    out.that(stay == ["boss", "guard"], "**whom the boss calls is left out, every line of them, "
+             "and the rest stay**", f"{stay}")
+    out.that([x for x in said if "left out" in x] == [
+        "Hall: 1 helper left out: boss calls them in",
+        "Hall: 2 helpers left out: boss calls them in"], "and the import says so", f"{said}")
+    out.that(fight(("guard", 2), ("helper", 3))[0] == ["guard", "helper"],
+             "with nobody there to call them, they are in the fight")
+    out.that(fight(("twin", 1), ("guard", 1))[0] == ["twin", "guard"],
+             "one who calls more of its own kind isn't left out itself")
+    out.that(fight(("boss", 1), ("somebody", 2))[0] == ["boss", "somebody"],
+             "nor is one no book of ours has")
+
+
 DRIVERS = {
     "reach_refusal": (
         a_reach_refusal_says_what_is_true,
@@ -225423,6 +225507,10 @@ DRIVERS = {
     "challenge_progresses": (
         a_lost_skill_challenge_still_leads_somewhere,
         "a lost skill challenge never strands the plot (Camille, 2026-10-29)",
+    ),
+    "own_helpers": (
+        an_import_leaves_out_whom_a_foe_calls_in,
+        "an import leaves out of a fight whom another foe there calls in by itself (#2031)",
     ),
     "party_size_rule": (
         a_party_that_is_not_the_module_s_size_gets_the_page_s_rule,

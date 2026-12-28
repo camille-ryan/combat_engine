@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from . import cast_list
 from .gist import _pages
 
 _XP = r"(?P<xp>\d[\d, ]*) ?XP"
@@ -170,6 +171,17 @@ def mount_up(foes: list[dict[str, Any]], page: str) -> list[str]:
     return said
 
 
+def called(foes: list[dict[str, Any]]) -> list[str]:
+    """Takes out those another foe here calls in by itself, or they would come twice: a
+    page lists them with the rest and says elsewhere that they aren't there yet. #2031."""
+    refs = {id(f): cast_list.find_by_name(f["name"]) for f in foes}
+    by = {whom: f["name"] for f in foes for whom in cast_list.calls(refs[id(f)])}
+    out = [f for f in foes if refs[id(f)] in by]
+    foes[:] = [f for f in foes if refs[id(f)] not in by]
+    return [f"{f.get('count', 1)} {f['name']} left out: {by[refs[id(f)]]} calls them in"
+            for f in out]
+
+
 def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
               say: Callable[[str], None] = print) -> dict[str, Any]:
     """The same adventure with every foe the rank its own heading gives it, every fight
@@ -186,6 +198,8 @@ def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
             scene["terrain"] = [w for w in scene.get("terrain", ()) if w not in (DARK, DIM)] + (
                 [] if how == BRIGHT else [how])
         if scene["kind"] == "combat":
+            for line in called(scene.get("foes") or []):
+                say(f"{scene['name']}: {line}")
             # How they fight is often overleaf. Both must be foes here, so it can't mislead.
             over = page_text(_pages(scene)[-1] + 1) if _pages(scene) else ""
             for line in mount_up(scene.get("foes") or [], f"{text}\n{over}"):
