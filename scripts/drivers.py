@@ -180505,7 +180505,8 @@ def a_gate_holds_one_side_back(out: Result) -> None:
     stand(foe, (8, 5))
     far += (cover_between(w, foe, hero, ctx={"attacker": foe, "target": hero}),)
     for e in (hero, foe):       # whoever came after it was laid has none yet
-        w.need(e, Mods).items[:] = [m for m in w.need(e, Mods).items if m.label != "bars"]
+        items = w.need(e, Mods).items
+        items[:] = [m for m in items if not m.label.startswith("bars:")]
     w.bus.emit(TurnStart(actor=foe, round=1))
     far += (cover_between(w, foe, hero, ctx={"attacker": foe, "target": hero}),)
     w.need(foe, Mods).items.append(Mod("may_enter", 1, label="drivers:through"))
@@ -181092,6 +181093,123 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
            "a lever in the east": raw(obstacles=[{**LEVER, "position": "east"}])}
     out.that(all(refused(b) for b in bad.values()), "and what does not fit is refused",
              f"let through: {[k for k, b in bad.items() if not refused(b)]}")
+
+
+def a_cage_on_the_pages_map(out: Result) -> None:
+    """Squares nobody walks through and everybody shoots through. #2475.
+
+    Several on one map, each its own thing, and none of them the scene's `bars`.
+    """
+    import copy
+    from pathlib import Path
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from combat_engine.api.render import _things
+    from combat_engine.api.wire import Wire
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Barrier, Health, Position
+    from combat_engine.engine.events import AttackDeclared, Moved, TurnStart
+    from combat_engine.engine.movement import _clear
+    from combat_engine.engine.query import cover_between
+    from combat_engine.engine.types import Cover
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    ROWS = ["############",
+            "#pp..FFF..E#",
+            "#pp..F.F...#",
+            "#pp..FFF...#",
+            "#..........#",
+            "#p...RR....#",
+            "############"]
+    KEY = {"E": "zz foe", "F": {"is": "fence", "what": "cage bars"},
+           "R": {"is": "fence", "what": "a railing"}}
+
+    def raw(rows: Any = None, **key: Any) -> dict:
+        return {"id": "probeF", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 1000, "foes": [{"count": 1, "name": "zz foe", "role": "brute", "level": 4}],
+            "map": {"rows": rows or ROWS, "key": {**KEY, **key}}}]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    drawn = [frozenset((x, y) for y, r in enumerate(ROWS) for x, c in enumerate(r) if c == one)
+             for one in "FR"]
+    saw: dict[str, Any] = {"in": 0, "moves": 0, "at": 0}
+    was = Encounter.start
+
+    def begun(self: Any, *a: Any, **k: Any) -> Any:
+        w = self.world
+        stands = list(w.each(Barrier))
+        if "things" in saw or not stands:
+            return was(self, *a, **k)
+        saw["things"] = sorted((b.squares for _, b in stands), key=len, reverse=True)
+        saw["solid"] = any(sq in w.grid.blocking for one in drawn for sq in one)
+        saw["struck"] = [w.get(e, Health) for e, _ in stands]
+        saw["shown"] = sorted((t.label, t.squares, t.does) for t in _things(
+            SimpleNamespace(world=w, wire=Wire.of(w))) if t.kind == "scenery")
+        hero, foe = (min(e for e, s in w.each(Side) if s.team is t)
+                     for t in (Team.PC, Team.ENEMY))
+        home = {e: w.need(e, Position).square for e in (hero, foe)}
+        w.bus.emit(TurnStart(actor=hero, round=1))
+        for e in home:
+            w.grid.lift(e)
+
+        def seen(a: tuple[int, int], b: tuple[int, int]) -> tuple[bool, Any]:
+            w.need(hero, Position).square, w.need(foe, Position).square = a, b
+            return w.grid.line_of_effect(a, b), cover_between(
+                w, hero, foe, ctx={"attacker": hero, "target": foe})
+        saw["seen"] = [seen((3, 2), (9, 2)), seen((3, 5), (9, 5)), seen((3, 4), (9, 4))]
+        saw["through"] = [_clear(w, e, {sq}) for e in home for sq in ((5, 2), (6, 5), (6, 4))]
+        for e, sq in home.items():
+            w.need(e, Position).square = sq
+            w.grid.place(e, w.need(e, Position).squares)
+
+        def moved(ev: Moved) -> None:
+            saw["moves"] += 1
+            saw["in"] += any(ev.to in one for one in drawn)
+        things = {e for e, _ in stands}
+        w.bus.on(Moved, moved)
+        w.bus.on(AttackDeclared, lambda ev: saw.update(at=saw["at"] + (ev.target in things)))
+        return was(self, *a, **k)
+
+    book = mod.parse(raw(), Path("<driver>"))
+    campaign = run.begin(book, seed=2)
+    campaign.control = ["ai"] * 5
+    with patch.object(Encounter, "start", begun):
+        step = run.step(campaign, book, record=False)
+    out.that(saw["things"] == drawn and not saw["solid"],
+             "each letter's squares stand as one thing, and none of them is wall",
+             f"{saw['things']}")
+    cannot = "Nobody can walk through it."
+    out.that(saw["shown"] == [("a railing", sorted(drawn[1]), cannot),
+                              ("cage bars", sorted(drawn[0]), cannot)],
+             "the page is sent each, by the map's own word", f"{saw['shown']}")
+    out.that([(line, how is Cover.PARTIAL) for line, how in saw["seen"]]
+             == [(True, True), (True, True), (True, False)],
+             "whoever is shot at through either has cover, and past both nobody has",
+             f"{saw['seen']}")
+    out.that(saw["through"] == [False, False, True] * 2, "neither side can step into one",
+             f"{saw['through']}")
+    out.that(step.outcome == "won" and saw["moves"] > 0 and saw["in"] == saw["at"] == 0
+             and saw["struck"] == [None, None],
+             "the fight is played to its end: nobody walks into one or attacks it",
+             f"{step.outcome} {saw['moves']} {saw['in']} {saw['at']}")
+    plan = book.scene("f").map
+    out.that(plan is not None and not {sq for one in drawn for sq in one} & set(
+        plan.near("zz foe")), "and nobody who comes later is put down in one")
+    caged = [r.replace("E", ".") for r in ROWS]
+    caged[2] = "#pp..FEF...#"
+    out.that(not refused(raw()) and all(refused(b) for b in (
+        raw(F={"is": "fence"}), raw(F={"is": "fence", "what": " "}),
+        raw(F={"is": "fence", "what": "bars", "dim": True}), raw(rows=caged))),
+        "it has to say what it is and nothing more, and a foe shut in one is refused")
 
 
 def foes_notice_a_fight_by_the_books_numbers(out: Result) -> None:
@@ -213174,8 +213292,8 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
                             "none")},
         8: {"Lancers": (200, "standard", "attacks", "Lancers leap out",
                         "starts")},
-        9: {"reavers": (2, "standard", "if", "hold the bridge", ""),
-            "Mourners": (3, "standard", "attacks", "fall on the party",
+        9: {"reavers": (10, "standard", "if", "hold the bridge", ""),
+            "Mourners": (9, "standard", "attacks", "fall on the party",
                          "starts")},
     }
     odds = {6: ("badly outmatched", "hard"), 1: ("an evil fate", "hard")}
@@ -213329,6 +213447,10 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
              and foes["Vorlan"]["rank"] == "solo",
              "a group called elite is standard, a solo with a crew is an "
              "elite, and a solo alone stays one")
+    out.that([(foes[n]["count"], foes[n]["rank"]) for n in ("Lancers", "reavers", "Mourners")]
+             == [(200, "minion"), (10, "minion"), (9, "standard")],
+             "two or more for each hero are a crowd of minions, and one fewer is not",
+             f"{[foes[n] for n in ('Lancers', 'reavers', 'Mourners')]}")
     out.that(foes["pit crew"]["count"] == gist.HORDE
              and foes["shades"]["count"] == 5,
              "too many to count is a horde, and one for each hero is as many "
@@ -222524,6 +222646,10 @@ DRIVERS = {
         a_foe_is_as_big_as_its_page_and_an_ally_has_a_letter,
         "a foe is as big as its page says, and an ally may have a letter on the map "
         "(#2481, #2482)",
+    ),
+    "cage_on_a_map": (
+        a_cage_on_the_pages_map,
+        "a cage or railing drawn on a map stops everybody walking and nobody seeing (#2475)",
     ),
     "gate_on_a_map": (
         a_gate_and_a_lever_on_the_pages_map,
