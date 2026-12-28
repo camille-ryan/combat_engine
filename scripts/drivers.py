@@ -175897,6 +175897,103 @@ def a_party_keeps_what_ends_a_foe_that_gets_up(out: Result) -> None:
     out.that(first(1) == acid, "**it is used when the foe is about to drop**", first(1))
 
 
+def a_shove_into_a_fire_is_worth_the_fire(out: Result) -> None:
+    """The AI priced a shove as if the floor were bare. #2158."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import Action
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied, ForcedMove, SavingThrow
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, Forced, Team
+    from combat_engine.engine.zones import Harm, Zone
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+    from combat_engine.policy import threat as T
+
+    near, far, back, corner = (7, 5), (8, 5), (4, 5), (8, 7)
+    push = "p5187"
+
+    def scene(*fire: Any, when: tuple[str, ...] = ("enter",), seed: int = 1,
+              hidden: int = 0, told: str = "") -> tuple[Any, ...]:
+        """A hero beside a foe, a friend of the hero's behind, and a fire."""
+        D.forget()
+        pol = D.DoctrinePolicy()
+        world = World(Grid(16, 12), Rng(seed), Bus())
+        me = chargen.spawn(world, chargen.Character("invoker", 5, [push], race="r7"), (5, 5))
+        pal = chargen.spawn(world, chargen.Character("wizard", 5, [], race="r7"), (5, 8))
+        foe = loader.spawn(world, "m1000", (6, 5), team=Team.ENEMY)
+        if fire:
+            zone = world.need(world.zones.create(
+                0, "fire", frozenset(fire), When.ENCOUNTER, hindering="2d10"), Zone)
+            zone.harm, zone.perception_dc = Harm(when), hidden
+            zone.noticed = {{"hero": me, "foe": foe}.get(told, 0)}
+        enc = Encounter(world)
+        install(world, enc, {}, default=pol)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        return world, enc, pol, me, pal, foe
+
+    def worth(*fire: Any, **how: Any) -> float:
+        world, enc, pol, me, _pal, foe = scene(*fire, **how)
+        return pol.weighed(world, enc, me, Action(
+            kind="power", cost=ActionType.STANDARD, ref=push, targets=(foe,)))["hp_swing"]
+
+    world, _enc, _pol, me, pal, foe = scene(near)
+    lands = must(get(push), push).hit_chance(world, me, foe)
+    burn = T.risked(world, foe, 11.0) * (1 - T.SAVE_CHANCE) * must(lands, "chance")
+    bare = worth()
+    out.that(burn > 0 and abs(worth(near) - bare - burn) < 1e-6,
+             "**a push that can go into a fire is worth the fire too**: its damage, by the"
+             " chance to hit and the chance the foe fails its save",
+             f"{worth(near) - bare:.2f}, {burn:.2f}")
+    out.that(abs(worth(far) - bare - burn) < 1e-6, "and so is one that gets there in two squares")
+    out.that(worth(back) == bare and worth((10, 5)) == bare,
+             "THE CONTROL: one behind the pusher or out of the push's length adds nothing")
+    out.that(abs(worth(near, far, when=("enter", "start")) - bare - 2 * burn) < 1e-6,
+             "one that also burns whoever starts a turn in it is worth two")
+    out.that(worth(near, hidden=60) == worth(near, hidden=60, told="foe") == bare,
+             "**and one the pusher hasn't seen, nothing**, though the foe may know of it")
+    out.that(worth(near, hidden=60, told="hero") > bare, "THE CONTROL: the pusher alone is enough")
+
+    # -- what it does with it -------------------------------------------------
+    burnt = saved = shoved = 0
+    for seed in range(40):
+        world, _enc, _pol, me, _pal, foe = scene(corner, seed=seed)
+        world.need(foe, Health).hp = world.need(foe, Health).max_hp = 300
+        begun = len(world.bus.log)
+        use(world, me, push, targets=[foe], spend=False)
+        after = world.bus.log[begun:]
+        if not any(isinstance(ev, ForcedMove) for ev in after):
+            continue
+        shoved += 1
+        burnt += world.need(foe, Position).square == corner
+        saved += any(isinstance(ev, SavingThrow) and ev.saved for ev in after)
+        if world.need(foe, Position).square == corner:
+            out.that(sum(isinstance(ev, DamageApplied) for ev in after) >= 2,
+                     "the fire burns it", f"seed {seed}")
+    out.that(shoved > 5 and burnt > 0 and burnt + saved == shoved,
+             "**every shove goes for the fire two squares off, round the corner, and ends in"
+             " it or at a save**",
+             f"{burnt} burnt, {saved} saved, {shoved} shoved")
+
+    world, _enc, _pol, me, pal, foe = scene((6, 8), (5, 9))
+    world.need(foe, Position).square = (5, 7)
+    ways = D.shove_burns(world, me, pal, Forced.SLIDE, 1)
+    out.that(max(ways.values()) == 0 > min(ways.values()) and ways[(6, 8)] < 0,
+             "**a friend is not slid into it**, though it could be", f"{ways}")
+    world, _enc, _pol, me, pal, foe = scene((5, 8), when=("start",))
+    out.that(max(D.shove_burns(world, me, pal, Forced.SLIDE, 1).values()) > 0,
+             "and sliding a friend out of one is worth something")
+    out.that(max(D.shove_burns(world, foe, pal, Forced.SLIDE, 1).values()) < 0,
+             "THE CONTROL: a foe would only be doing it a favour")
+
+
 def a_foe_leaves_a_beaten_party_alone(out: Result) -> None:
     """The foe that dropped the last hero went on hitting the fallen. #2394."""
     from combat_engine import chargen
@@ -218807,6 +218904,10 @@ DRIVERS = {
     "keeps_what_can_finish_it": (
         a_party_keeps_what_ends_a_foe_that_gets_up,
         "the only attack that can end a foe that gets up isn't thrown away (#2292)",
+    ),
+    "shove_into_fire": (
+        a_shove_into_a_fire_is_worth_the_fire,
+        "the AI pushes a foe into a fire it knows of, and a friend clear of one (#2158)",
     ),
     "a_beaten_party_is_left_alone": (
         a_foe_leaves_a_beaten_party_alone,

@@ -1625,6 +1625,7 @@ def row_effects(world: Any, eid: int, ref: str, arm: Arm = None,
     caller knowing which conditions imply it.
     """
     from combat_engine.engine.conditions import RULES
+    from combat_engine.engine.events import ForcedMove
 
     # **Two stores, because this one function fills both.** `row_push` reads
     # `PUSH` and never computes it -- it calls back into here -- so the two
@@ -1660,6 +1661,11 @@ def row_effects(world: Any, eid: int, ref: str, arm: Arm = None,
     shoves[key] = (max(abs(landed.square[0] - HOME[1][0]),
                        abs(landed.square[1] - HOME[1][1]))
                    if landed is not None else 0)
+    # A slide goes anywhere, and a push only away. #2158.
+    if shoves[key]:
+        shoves[(*key, "how")] = next(
+            (ev.how for ev in reversed(w.bus.log)
+             if isinstance(ev, ForcedMove) and ev.target == foe), None)
     out: dict[tuple, Laid] = {}
     for eff in w.effects.of(foe):
         if eff.label.startswith(POSED):
@@ -1701,6 +1707,14 @@ def row_push(world: Any, eid: int, ref: str, arm: Arm = None,
     if key not in store:
         row_effects(world, eid, ref, arm, sort)
     return store.get(key, 0)
+
+
+def row_shoves(world: Any, eid: int, ref: str, arm: Arm = None,
+               sort: frozenset[str] = frozenset()) -> Any:
+    """Is it a push, a pull or a slide? None for a row that shoves nobody. #2158."""
+    if not row_push(world, eid, ref, arm, sort):
+        return None
+    return memo(world, PUSH).get((*_key(eid, ref, arm, sort), "how"))
 
 
 def _chance(world: Any, eid: int, target: int, p: Any, arm: Arm,

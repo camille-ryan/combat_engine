@@ -1772,11 +1772,12 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
 
 
 def _burning(
-    world: Any, actor: int
+    world: Any, actor: int, seen_by: int | None = None
 ) -> list[tuple[frozenset[Any], tuple[str, ...], float, tuple[float, ...]]]:
     """The room's own dangers this creature knows of and is not spared by: where each
     is, when it strikes, what one strike costs, and what ending a turn beside it costs
-    by how many of its squares are there. #2153, #1998.
+    by how many of its squares are there. #2153, #1998. `seen_by` is who knows of them,
+    when that is not the creature they would burn.
 
     In hit points of its own output, like a found trap: the printed damage by its
     chance to hit, and what it leaves: the turns lost, and being easier to hit.
@@ -1789,7 +1790,7 @@ def _burning(
 
     out = []
     for eid, zone in world.zones.all():
-        if not zone.hindering or not notices(world, actor, eid):
+        if not zone.hindering or not notices(world, actor if seen_by is None else seen_by, eid):
             continue
         # With nothing written on it, it burns as `Zones._burns` does.
         harm = zone.harm or Harm(("enter", "end"))
@@ -1820,6 +1821,79 @@ def _burning(
             for n in range(1, len(zone.squares) + 1)) if harm.near else ()
         out.append((frozenset(zone.squares), harm.when, cost, (0.0, *beside)))
     return out
+
+
+def shove_burns(world: Any, shover: int, target: int, how: Any, far: int) -> dict[Any, float]:
+    """What a shove of `far` squares can do with the room's dangers, by its first step.
+
+    In hit points of the target's output, for the best way the shover has. Going in
+    strikes once, and so does starting the next turn there. Below 0 where every way that
+    starts so is bad for the shover. Empty with no danger it knows of. #2158.
+
+    The target throws a save at the edge of a danger, and a good one stops it there.
+    """
+    from combat_engine.engine.grid import footprint, neighbours
+    from combat_engine.engine.movement import cuts_corner
+    from combat_engine.engine.types import Forced
+
+    at, me = world.get(target, Position), _square_of(world, shover)
+    if at is None or me is None or how is None or far <= 0:
+        return {}
+    dangers = _burning(world, target, shover)
+    if not dangers:
+        return {}
+    # A friend is steered clear of it.
+    sign = 1.0 if target in foes(world, shover) else -1.0
+    known: dict[Any, float | None] = {}
+
+    def inside(sq: Any) -> frozenset[int]:
+        body = footprint(sq, at.size)
+        return frozenset(i for i, d in enumerate(dangers) if not d[0].isdisjoint(body))
+
+    was = inside(at.square)
+
+    def ends(sq: Any, met: frozenset[int]) -> float:
+        now = inside(sq)
+        got = sum(dangers[i][2] for i in met if "enter" in dangers[i][1])
+        got += sum(dangers[i][2] for i in now - was if "start" in dangers[i][1])
+        got *= 1.0 - T.SAVE_CHANCE
+        got -= sum(dangers[i][2] for i in was - now if "start" in dangers[i][1])
+        return sign * got
+
+    def steps(sq: Any) -> list[Any]:
+        out = []
+        for to in neighbours(sq):
+            more = distance(to, me) - distance(sq, me)
+            if (how is Forced.PUSH and more <= 0) or (how is Forced.PULL and more >= 0):
+                continue
+            body = footprint(to, at.size)
+            if (all(world.grid.passable(s) and world.grid.occupant(s) in (None, target)
+                    for s in body)
+                    and not cuts_corner(world, target, footprint(sq, at.size), body)):
+                out.append(to)
+        return out
+
+    def best(sq: Any, left: int, met: frozenset[int]) -> float:
+        key = (sq, left, met)
+        if key not in known:
+            on = steps(sq) if left else []
+            known[key] = (max(best(to, left - 1, met | (inside(to) - was)) for to in on)
+                          if on else ends(sq, met))
+        return known[key]
+
+    return {to: best(to, far - 1, inside(to) - was) for to in steps(at.square)}
+
+
+def _being_shoved(world: Any, shover: int) -> tuple[int, Any, int] | None:
+    """Whom this creature is shoving now, how, and how many squares are left."""
+    from combat_engine.engine.events import ForcedMove, Moved
+
+    gone = 0
+    for ev in reversed(world.bus.log):
+        if isinstance(ev, ForcedMove) and ev.source == shover:
+            return ev.target, ev.how, max(1, ev.squares - gone)
+        gone += isinstance(ev, Moved)
+    return None
 
 
 def _walk_burns(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
@@ -2125,6 +2199,13 @@ def doctrine_features(
             shoved = T.row_push(world, actor, action.ref, arm, sort)
             if shoved and not fallen:
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
+                # Into a fire, or a friend out of one, if it hits. #2158.
+                burns = shove_burns(world, actor, t, T.row_shoves(
+                    world, actor, action.ref, arm, sort), shoved)
+                if burns:
+                    lands = T.chance(world, actor, t, get(action.ref), arm, how)
+                    got += (max(burns.values()) * (1.0 if lands is None else lands)
+                            * (-1.0 if ours else 1.0))
             got *= share
             removed += -got if ours else got
         for who, hurt in () if blind else splashed(world, actor, action):
@@ -3223,7 +3304,8 @@ class DoctrinePolicy:
         which is sorted, so it is stable rather than arbitrary.
         """
         if kind in ("push", "pull", "slide") and options and _is_square(options[0]):
-            # Where to shove somebody. Away from its friends, which is the
+            # Where to shove somebody. Into a danger, and a friend clear of one. #2158.
+            # Then away from its friends, which is the
             # point of a push -- it is worth more than the square of damage
             # it came with. Ties break in sorted order, so a seed replays.
             mates = [
@@ -3231,7 +3313,14 @@ class DoctrinePolicy:
                 for a in _allies_of(world, actor)
                 if alive(world, a)
             ]
-            if not mates or mindless(world, actor):
+            if mindless(world, actor):
+                return options[0]
+            shoved = _being_shoved(world, actor)
+            burns = shove_burns(world, actor, *shoved) if shoved is not None else {}
+            if burns:
+                most = max(burns.get(sq, 0.0) for sq in options)
+                options = [sq for sq in options if burns.get(sq, 0.0) >= most - 1e-9]
+            if not mates:
                 return options[0]
 
             def isolation(sq: Any) -> tuple[int, Any]:
