@@ -9404,7 +9404,7 @@ def a_power_that_hurts_its_user_costs_it(out: Result) -> None:
 
     # A bolt that spreads to all beside its target, and a shot that takes its user's blood.
     # Both are shot from afar. The board they are tried on has the foe beside the shooter.
-    spreads, bleeds = "p11034", "p11618"
+    spreads, bleeds = "p11034", "p7168"
     far = chargen.spawn(theirs, chargen.Character("wizard", 5, [], race="r7"), (5, 9))
     theirs.need(far, Powers).known += [spreads, bleeds]
     out.that(T.row_damage(theirs, far, spreads) > 0 and T.own_price(theirs, far, spreads) == 0,
