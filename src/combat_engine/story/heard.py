@@ -214,6 +214,30 @@ def asks_hint(line: str) -> bool:
     return bool(_HINT.search(line))
 
 
+#: Watching somebody, which is asked behind their back.
+_WATCHES = (r"(?:keep(?:ing)? (?:(?:a|an|one|both|your|their) )?(?:\w+ )?(?:eyes?|watch|tabs)"
+            r" (?:on|out for)|watch(?:ing)?(?: out for)?|eye|shadow|tail|follow(?:ing)?|"
+            r"(?:stay|stick|keep|stand) (?:close|near)(?: (?:to|by))?|"
+            r"(?:have|take) a (?:\w+ )?(?:look|peek) at|(?:look|peek|glance) (?:at|over)|"
+            r"listen (?:in )?(?:on|to)|see (?:what|if|whether|where|who)|find out (?:what|if|"
+            r"whether|where|who)|notice|read|size up|make sure)")
+
+
+def behind_their_back(line: str, here: Collection[str]) -> bool:
+    """Is what a companion is asked about somebody in the room, and not for them? #2433.
+
+    One sentence, and nothing in it but the asking: "Good day to you. Asel, watch him"
+    greets him as well, and is answered.
+    """
+    said = [x for x in re.findall(r"[^.!?]+", line) if re.search(r"\w", x)]
+    words = {w.lower() for n in here for w in re.findall(r"\w{3,}", n)} - {
+        "the", "and", "with", "his", "her", "for", "who", "has"}
+    them = "|".join(("him", "her", "them", "he", "she", "they", "his", "their",
+                     *map(re.escape, sorted(words))))
+    return len(said) == 1 and bool(
+        re.search(rf"\b{_WATCHES}\b.*\b(?:{them})\b", said[0], re.I))
+
+
 @dataclass(frozen=True)
 class Asked:
     """Companions a line is put to, by slot, and what they are asked to do. #2373."""
@@ -244,8 +268,9 @@ _NO_DEED = re.compile(
     r"thinks?|mean|wants?|(?:show|talk) (?:me|us)|say|agree|come|if you|"
     r"tell (?:me|us)(?! (?:what|how|if|whether|where|who|which|when))|.*\btoo much|"
     r"(?:hold|take|carry|watch|mind) my|follow(?: (?:me|us|on|along|close)|$)|wait|"
-    r"stay|stop|thanks?|sorry|look out|watch out|stand|rest|hold on|hurry|keep up|leave|"
-    r"calm down|knows?(?! (?:how|what|any|some|about|where|who|if|the|this|that)))\b", re.I)
+    r"stay(?! (?:close|near) (?:to|by) (?!me\b|us\b))|stop|thanks?|sorry|look out|watch out|"
+    r"stand|rest|hold on|hurry|keep up|leave|calm down|"
+    r"knows?(?! (?:how|what|any|some|about|where|who|if|the|this|that)))\b", re.I)
 #: Nothing to roll for, and still that one's part when the others are given theirs. #2380.
 _THEIR_PART = re.compile(r"(?:be ready|have (?!you|we|they|to\b)|stay|stand|wait|hold|follow|"
                          r"watch|leave|come|stop|rest)\b", re.I)
