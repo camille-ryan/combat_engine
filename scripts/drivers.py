@@ -73463,6 +73463,67 @@ def a_card_that_stands_in_for_a_basic_attack_says_so(out: Result) -> None:
                  "and is offered in its own windows alone")
 
 
+def the_fight_is_lost_once_all_are_down(out: Result) -> None:
+    """The last foe walked from one dying hero to the next and killed them all. #2394.
+
+    With every hero down the fight is over, and the dying are still dying.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Conditions, Health, Summon
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Condition, Team
+
+    def scene(*hps: int) -> tuple[World, Encounter, list[int], int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        ours = [loader.spawn(world, "m212", (2, 2 + 3 * i), team=Team.PC)
+                for i in range(len(hps))]
+        foe = loader.spawn(world, "m212", (12, 5), team=Team.ENEMY)
+        encounter = Encounter(world)
+        encounter.start()
+        while world.turn != foe:
+            encounter.advance()
+        for eid, hp in zip(ours, hps, strict=True):
+            health = world.need(eid, Health)
+            health.dies_at_zero, health.max_hp, health.hp = False, 40, hp
+        return world, encounter, ours, foe
+
+    world, encounter, ours, _foe = scene(-3, -7)
+    out.that(all(world.need(e, Health).hp > world.need(e, Health).dying_at for e in ours),
+             "THE CONTROL: both are dying, and neither is dead")
+    out.that(encounter.beaten and encounter.over and encounter.winner is Team.ENEMY,
+             "**with every hero down the fight is over, and the foes have won it**")
+    out.that(encounter.advance() is None and encounter.finished,
+             "**it closes at the end of that turn: no other foe gets one**")
+    out.that([world.need(e, Health).hp for e in ours] == [-3, -7],
+             "**and the dying are as they were**")
+
+    world, encounter, ours, _foe = scene(-3, 1)
+    out.that(not encounter.beaten and not encounter.over and encounter.winner is None,
+             "one hero up at 1 fights on")
+    for cond in (Condition.UNCONSCIOUS, Condition.STUNNED):
+        (world.get(ours[1], Conditions) or world.add(ours[1], Conditions())).counts = {cond: 1}
+        out.that(not encounter.over, f"**and so does one only {cond.value}: that ends by itself**")
+
+    world, encounter, ours, _foe = scene(-3, -7)
+    Cast(world=world, me=ours[0], ref="drivers:lost").regeneration(5, until=When.ENCOUNTER)
+    out.that(not encounter.over, "**one who regenerates will be up, so it goes on**")
+
+    world, encounter, ours, _foe = scene(-3, 12)
+    out.that(not encounter.over, "THE CONTROL: somebody beside the party keeps it going")
+    world.add(ours[1], Summon(ref="drivers:lost", by=ours[0]))
+    out.that(encounter.beaten, "**what a power summoned doesn't fight on alone**")
+
+    world, encounter, ours, _foe = scene(-40, -40)
+    out.that(encounter.over and encounter.winner is Team.ENEMY and not encounter.beaten,
+             "**all dead is the old ending, and not this one**")
+
+    world, encounter, ours, foe = scene(-3, -7)
+    world.need(foe, Health).hp = 0
+    out.that(encounter.over and encounter.winner is Team.PC and not encounter.beaten,
+             "**the last foe dead as the last hero falls is still a win**")
+
+
 def out_cold_it_takes_no_free_action(out: Result) -> None:
     """*"You can mark each adjacent enemy as a free action"*, at -7 hit points. #2395.
 
@@ -209383,6 +209444,10 @@ DRIVERS = {
     "swings_on_a_charge": (
         a_charge_offers_what_its_cards_allow,
         "every card usable in place of a basic attack on a charge is offered on one (#2382)",
+    ),
+    "all_down": (
+        the_fight_is_lost_once_all_are_down,
+        "every hero down ends the fight, the dying still dying (#2394)",
     ),
     "out_cold": (
         out_cold_it_takes_no_free_action,
