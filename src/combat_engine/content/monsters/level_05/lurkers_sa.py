@@ -492,9 +492,7 @@ def m115741a0(c: Cast) -> None:
 )
 def m115741a1(c: Cast) -> None:
     c.move(c.speed_of(), at="fly")
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.use_power("m115741a0", on=foe)
+    c.use_on_a_foe("m115741a0")
 
 
 @power(
@@ -1788,16 +1786,10 @@ def m5317a1(c: Cast) -> None:
 )
 def m5317a2(c: Cast) -> None:
     me = c.me
-    melee_foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    ranged_foe = min(
-        (f for f in c.enemies() if f != melee_foe), key=c.distance, default=None,
-    )
+    melee_foe = c.use_on_a_foe("m5317a0")
     if melee_foe is not None:
-        c.use_power("m5317a0", on=melee_foe)
-    if ranged_foe is not None:
-        if melee_foe is not None:
-            c.no_provoke(from_=melee_foe, on=me, until=When.EOT)
-        c.use_power("m5317a1", on=ranged_foe)
+        c.no_provoke(from_=melee_foe, on=me, until=When.EOT)
+    c.use_on_a_foe("m5317a1", apart=[melee_foe])
 
 
 @power(

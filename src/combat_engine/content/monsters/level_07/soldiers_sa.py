@@ -1148,9 +1148,7 @@ def m2050a3(c: Cast) -> None:
             return
         if not (named & keywords_of(ev.against)):
             return
-        foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-        if foe is not None:
-            c.use_power("m2050a0", on=foe)
+        c.use_on_a_foe("m2050a0", optional=True)
 
     c.watch(SavingThrow, answered, until=When.ENCOUNTER, on=me, label="m2050a3")
 
@@ -2155,9 +2153,7 @@ def m5600a3(c: Cast) -> None:
 )
 def m5600a4(c: Cast) -> None:
     c.shift(c.speed_of())
-    victim = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if victim is not None:
-        c.use_power("m5600a1", on=victim)
+    c.use_on_a_foe("m5600a1")
 
 
 @power(

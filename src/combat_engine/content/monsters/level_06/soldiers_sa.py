@@ -1157,9 +1157,7 @@ def m3539a3(c: Cast) -> None:
     on=Trigger(Dropped, about_me, "it drops to 0 hit points"),
 )
 def m3539a4(c: Cast) -> None:
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
 
 
 # ==========================================================================

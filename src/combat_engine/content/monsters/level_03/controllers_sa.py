@@ -1445,13 +1445,9 @@ def m4181a2(c: Cast) -> None:
     """Three printed clauses in order, with the step in the middle doing the
     work: "a different target" is only reachable because of it. `c.use_power`
     spends this row's action rather than two more."""
-    bitten = next(iter(_adjacent_foes(c)), None)
-    if bitten is not None:
-        c.use_power("m4181a0", on=bitten)
+    bitten = c.use_on_a_foe("m4181a0")
     c.shift(2)
-    other = next((foe for foe in _adjacent_foes(c) if foe != bitten), None)
-    if other is not None:
-        c.use_power("m4181a1", on=other)
+    c.use_on_a_foe("m4181a1", apart=[bitten])
 
 
 @power(

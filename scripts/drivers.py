@@ -170173,27 +170173,35 @@ def a_monster_swings_at_somebody_in_reach(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World, dsl
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Powers
+    from combat_engine.engine.components import Health, Powers
     from combat_engine.engine.events import AttackDeclared
     from combat_engine.engine.types import Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install
 
     def swings(ref: str, *heroes: tuple[int, int], mate: bool = False,
+               weak: int | None = None, kill: bool = False,
                ) -> tuple[list[tuple[int, str]], list[int]]:
         world = World(bus=Bus(), grid=Grid(30, 9), rng=Rng(3))
         pcs = [chargen.spawn(world, chargen.Character("fighter", 6, []), at) for at in heroes]
+        if weak is not None:
+            world.need(pcs[weak], Health).hp = 3
         m = re.match(r"m\d+", ref)
         assert m is not None
         me = loader.spawn(world, m.group(), (10, 4), team=Team.ENEMY)
         who = loader.spawn(world, "m1007", (6, 4), team=Team.ENEMY) if mate else me
-        install(world, Encounter(world), {}, default=D.DoctrinePolicy())
+        enc = Encounter(world)
+        install(world, enc, {}, default=D.DoctrinePolicy())
         got: list[tuple[int, str]] = []
 
         def seen(ev: AttackDeclared) -> None:
             if ev.attacker == who:
                 got.append((ev.target, ev.power))
         world.bus.on(AttackDeclared, seen)
+        if kill:
+            enc.start()
+            Cast(world=world, me=pcs[0], ref="mba", targets=[me]).flat(500, on=me)
+            return got, pcs
         row = dsl.get(ref)
         assert row is not None
         if ref not in world.need(me, Powers).all:
@@ -170224,6 +170232,25 @@ def a_monster_swings_at_somebody_in_reach(out: Result) -> None:
              " and not who is nearest the one who told it**", str(got))
     got, _ = swings("m3592a4", (11, 4), mate=True)
     out.that(not got, "and nobody, with nobody beside it", str(got))
+
+    # Two heroes beside it, and the second is nearly down.
+    beside = ((11, 5), (11, 3))
+    for ref in ("m5846a2", "m1134a2", "m6034a2", "m850a1", "m5925a3", "m1503a2", "m5501a1",
+                "m115741a1", "m2779a2", "m5979a1", "m1930a1", "m6409a4", "m5529a4"):
+        got, (_, two) = swings(ref, *beside, weak=1)
+        out.that([t for t, _ in got[:1]] == [two],
+                 f"{ref}: the monster picks who to hit, and not the first in the list",
+                 str(got))
+    got, _ = swings("m4623a2", *beside)
+    out.that(len(got) == 1, "m4623a2 prints one melee basic attack and makes one", str(got))
+    got, pcs = swings("m5501a1", *beside)
+    out.that(len(got) == 1, "m5501a1 makes its one attack once", str(got))
+    got, pcs = swings("m1826a3", *beside)
+    out.that(sorted(t for t, _ in got) == sorted(pcs),
+             "\"each creature adjacent to it\" is each of them, once", str(got))
+    for ref in ("m4623a3", "m144a3", "m3325a3"):
+        got, _ = swings(ref, *beside, kill=True)
+        out.that(len(got) == 1, f"**{ref}: the swing it makes as it drops is made**", str(got))
 
 
 def the_hunters_shots(out: Result) -> None:

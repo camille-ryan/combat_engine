@@ -488,7 +488,8 @@ def m5979a1(c: Cast) -> None:
     struck: set[int] = set()
     for _ in range(3):
         c.shift(1)
-        foe = next((f for f in c.enemies() if c.adjacent(f) and f not in struck), None)
+        foe = c.whom([f for f in c.enemies() if c.adjacent(f) and f not in struck],
+                     "who to attack", to="swing")
         if foe is None:
             continue
         struck.add(foe)
@@ -906,7 +907,8 @@ def m6544a2(c: Cast) -> None:
 def m6544a3(c: Cast) -> None:
     """Both of its own basic attacks, run at a shared -2; "if both hit" is
     read off each call's own `c.landed` rather than reimplemented here."""
-    victim = next((f for f in c.enemies() if c.adjacent(f)), None)
+    victim = c.whom(
+        [f for f in c.enemies() if c.adjacent(f)], "who to attack", to="swing")
     if victim is None:
         return
     c.penalty("attack", 2, on=c.me, until=When.EOT)

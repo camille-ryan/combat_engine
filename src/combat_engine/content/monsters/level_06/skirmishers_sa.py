@@ -2162,11 +2162,12 @@ def m5299a0(c: Cast) -> None:
 )
 def m5299a1(c: Cast) -> None:
     c.move(6, at="fly")
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is None:
-        return
-    c.basic(on=foe)
-    if has_combat_advantage(c.world, c.me, foe):
+    c.use_on_a_foe("m5299a0")
+    open_to_it = [f for f in c.in_reach_of("m5299a4")
+                  if has_combat_advantage(c.world, c.me, f)]
+    foe = c.whom(open_to_it, "who to bite", to="swing", optional=True,
+                 ways={f: ("m5299a4",) for f in open_to_it})
+    if foe is not None:
         c.use_power("m5299a4", on=foe)
 
 
@@ -2243,9 +2244,7 @@ def m5455a1(c: Cast) -> None:
 def m5455a2(c: Cast) -> None:
     for _ in range(2):
         c.shift(2)
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is not None:
-            c.basic(on=foe)
+        c.use_on_a_foe("m5455a1")
 
 
 @power(
@@ -2602,12 +2601,10 @@ def m5664a1(c: Cast) -> None:
 @power("m5664a2", level=6, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
 def m5664a2(c: Cast) -> None:
     c.shift(c.speed_of())
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is None:
-        return
-    before = c.bloodied(on=foe)
-    if c.basic(on=foe) and not before and c.bloodied(on=foe):
-        c.basic(on=foe)
+    before = [f for f in c.enemies() if c.bloodied(on=f)]
+    foe = c.use_on_a_foe("m5664a0")
+    if foe is not None and c.landed and foe not in before and c.bloodied(on=foe):
+        c.use_power("m5664a0", on=foe)
 
 
 @power(

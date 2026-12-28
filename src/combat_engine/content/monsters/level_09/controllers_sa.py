@@ -4250,9 +4250,7 @@ def m6409a3(c: Cast) -> None:
 )
 def m6409a4(c: Cast) -> None:
     c.teleport(5, who=c.me)
-    foe = next((f for f in c.enemies() if c.adjacent(to=f)), None)
-    if foe is not None:
-        c.use_power("m6409a1", on=foe)
+    c.use_on_a_foe("m6409a1")
 
 
 @power(

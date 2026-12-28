@@ -2165,7 +2165,8 @@ def m3774a2(c: Cast) -> None:
     for _ in range(3):
         victim = c.target if c.adjacent(c.target) else None
         if victim is None:
-            victim = next((f for f in c.enemies() if c.adjacent(f)), None)
+            victim = c.whom([f for f in c.enemies() if c.adjacent(f)],
+                            "who to attack", to="swing")
         if victim is None:
             return
         c.basic(on=victim)
@@ -2441,7 +2442,8 @@ def m3987a1(c: Cast) -> None:
     c.use_power("m3987a0", on=c.target)
     victim = c.target if c.adjacent(c.target) else None
     if victim is None:
-        victim = next((f for f in c.enemies() if c.adjacent(f)), None)
+        victim = c.whom([f for f in c.enemies() if c.adjacent(f)],
+                        "who to attack", to="swing")
     if victim is not None:
         c.use_power("m3987a0", on=victim)
 

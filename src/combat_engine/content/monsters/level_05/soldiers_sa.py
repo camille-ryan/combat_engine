@@ -1884,9 +1884,7 @@ def m3638a2(c: Cast) -> None:
 def m3638a3(c: Cast) -> None:
     """The printed Requirement naming its own broadsword is not a gate
     (#366)."""
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
 
 
 # ==========================================================================
