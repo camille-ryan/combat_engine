@@ -314,7 +314,8 @@ def _powers(world: World, encounter: Encounter, actor: int, include_blocked: boo
         if not any(
             encounter.can_spend(actor, p.action_of(b)) for b in p.branches
         ):
-            ok, why = False, "no action left"
+            ok, why = False, ("You get one action in a surprise round"
+                              if encounter.surprise_round else "no action left")
         if not ok:
             if include_blocked:
                 out.append(Action(kind="power", cost=p.action, ref=ref, blocked=why))
@@ -1329,7 +1330,7 @@ def _action_points(world: World, encounter: Encounter, actor: int) -> list[Actio
     from .components import ActionPoints
 
     pool = world.get(actor, ActionPoints)
-    if pool is None or pool.available <= 0:
+    if pool is None or pool.available <= 0 or encounter.surprise_round:
         return []
     # **One a round, whoever you are**, a creature with two points included.
     if pool.spent_round == world.round:

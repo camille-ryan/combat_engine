@@ -13880,7 +13880,7 @@ class Cast:
         The action limit **without** the two riders that came with it. #1208.
 
         `conditions.Rules.one_action` is *"one action per turn instead of the
-        full budget"* and `turns._one_action` is its only reader -- off
+        full budget"* and `Encounter.one_action` is its only reader -- off
         **conditions**, so the flag was reachable through `DAZED` and
         `DOMINATED` and nowhere else. Both of those also set `grants_ca=True`
         and `no_reactions=True`, and a card printing only the action limit
@@ -27948,6 +27948,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         from .events import ActionPointSpent
 
         spender = self.me if who is None else who
+        if self.world.encounter is not None and self.world.encounter.surprise_round:
+            return False
         pool = self._points(spender)
         free = pool.free > 0
         if not free and (pool.points <= 0 or pool.spent >= pool.limit):
