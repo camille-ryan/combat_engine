@@ -834,7 +834,7 @@ def _check_full_bars(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     want: dict = {}
     page.route("**/api/encounter", lambda r: r.continue_(post_data=json.dumps(want))
                if r.request.method == "POST" else r.continue_())
-    got, many, size = {}, {}, {}
+    got, many, size, bigger = {}, {}, {}, {}
     for cls in ("wizard", "avenger", "fighter"):
         want.update(seed=3, level=10, pcs=[cls] * 3)
         page.goto(base)
@@ -850,13 +850,26 @@ def _check_full_bars(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         for wide in (1280, 1900):
             _bar_room(page, wide)
             size[cls][wide] = round((icons.first.bounding_box() or {"width": 0})["width"])
+            # One step up from the size it took: does that still make one row?
+            bigger[cls, wide] = page.evaluate("""() => {
+                const bar = document.getElementById("bar"), took = Number(bar.dataset.fit);
+                if (!took) return 0;
+                bar.dataset.fit = took - 1;
+                const feet = [...bar.querySelector(".bar-strip").children]
+                    .filter((e) => e.offsetHeight).map((e) => e.offsetTop + e.offsetHeight);
+                bar.dataset.fit = took;
+                return Math.max(...feet) - Math.min(...feet);
+            }""")
     check.that(many["wizard"] >= 12 and many["avenger"] >= 9 and all(
                    rows == 1 and over <= 0 for one in got.values() for rows, over in one.values()),
                "the fullest bars take one row, at any width", f"{many} {got}")
     small = [size[cls][1280] for cls in ("wizard", "avenger", "fighter")]
-    check.that(30 <= small[0] < small[1] < small[2] and len(
-                   {one[1900] for one in size.values()}) == 1 and size["wizard"][1900] == small[2],
-               "and the icons are no smaller than that takes", str(size))
+    tight = [v for (_, wide), v in bigger.items() if wide == 1280]
+    check.that(30 <= small[0] < small[2] and len(
+                   {one[1900] for one in size.values()}) == 1 and size["wizard"][1900] == small[2]
+               and sum(v > 0 for v in tight) == 2
+               and all(v == 0 or v > 20 for v in bigger.values()),
+               "and the icons are no smaller than that takes", f"{size} {bigger}")
     page.close()
 
 
