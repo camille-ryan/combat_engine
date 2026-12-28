@@ -7041,10 +7041,11 @@ def a_row_can_be_asked_whether_its_attack_grabs(out: Result) -> None:
              "every row the walk calls a grabber also mentions the verb,"
              " so the derivation invents nothing",
              f"{len(walked)} walked, {len(substring)} mention it")
-    out.that(only_prose == {"m6113a3"},
-             "and the ONE row a substring search would have added is"
+    out.that(only_prose == {"m4788a2", "m6113a3"},
+             "and the rows a substring search would have added are"
              " `m6113a3`, which mentions `c.grab(dc=)` in a docstring"
-             " saying it does NOT grab -- so prose cannot decide this"
+             " saying it does NOT grab, and `m4788a2`, which names it in a marker"
+             " -- so prose cannot decide this"
              " reader's answer, which is the fault"
              " `chargen._does_more_than_damage` records about itself",
              f"{sorted(only_prose)}")
@@ -33396,7 +33397,9 @@ def a_grab_may_widen_another_rows_trigger(out: Result) -> None:
                 known.known.append(ref)
         c = Cast(world=world, me=me, ref="p13806")
         c.target = victim
+        world.rng.loaded = 15       # it has to land
         dsl.REGISTRY["p13806"].body(c)
+        world.rng.loaded = None
         return world, me, victim, known
 
     world, _, victim, known = grabbed()
@@ -46636,7 +46639,9 @@ def a_printed_choice_between_a_slide_and_a_longer_shove(out: Result) -> None:
     def swing(shove: int) -> list[int]:
         """One later hit on the marked target; returns the shove distances."""
         seen: list[int] = []
-        world.bus.on(ForcedMove, lambda ev: seen.append(ev.squares))
+        # This hero's other answers to a hit may move somebody too.
+        world.bus.on(ForcedMove, lambda ev: seen.append(ev.squares)
+                     if ev.target == foe and ev.power in ("p11221", "drivers") else None)
         world.bus.emit(
             Hit(attacker=me, target=foe, power="drivers", critical=False)
         )
@@ -56306,6 +56311,10 @@ UNCREDITED_GATE: dict[str, tuple[str, ...]] = {
     # Crediting unconditionally would take every berserker's own fury off
     # it. Same reasoning as `f2856` above.
     "cf:barbarian-berserker-f0": ("f3645",),
+    # Each decides that something is **not** done, so there is nothing to credit: the
+    # shrouds stay on after a critical hit, and the bonus at-will isn't handed over.
+    "cf:assassin-f0": ("f3636",),
+    "rt:r7-t4": ("f2580",),
     # `treated = ("f2023b",) if c.feat("f2034") else ()` -- the feat
     # widens which effects **qualify** for the orb's extension, and the
     # effect being extended was laid by another row entirely. So there is
@@ -92436,7 +92445,8 @@ def a_zone_bonus_may_run_its_own_clock(out: Result) -> None:
                        if str(m.what) == "ac" and m.kind == "power")
 
         inside = ac()
-        out = [sq for sq in world.reachable_squares(me, 3, kind="walk")
+        # A step at a time is what a walk is made of, so the first has to be next door.
+        out = [sq for sq in world.reachable_squares(me, 1, kind="walk")
                if sq != here]
         if out:
             walk(world, me, [out[0]])
@@ -102464,8 +102474,10 @@ def a_grab_may_reach_two_and_need_no_hand(out: Result) -> None:
     world2.need(foes2[0], Position).square = (here2[0] + 2, here2[1])
     for other in foes2[1:]:
         world2.need(other, Position).square = (here2[0] + 9, here2[1] + 9)
+    # One with somewhere to run to is a charge that ends in a bull rush. #2371.
     kinds = {a.kind for a in actions.legal(world2, world2.encounter, me2)
-             if a.targets and a.targets[0] == foes2[0]}
+             if a.targets and a.targets[0] == foes2[0]
+             and not (a.kind == "bull_rush" and a.dest is not None)}
     out.that("grab" in kinds and "bull_rush" not in kinds,
              "a bull rush is NOT offered at two squares, so the stretch is"
              " read for the grab alone -- the printed clause says \"for"
@@ -170429,7 +170441,8 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
     c = Cast(world=w, me=foe, ref="drv")
     c.condition(Condition.WEAKENED, on=me, until=When.ENCOUNTER)
     weak, fresh = ask()
-    out.that(weak == fresh != sound, "weakened, its swing is worth less",
+    out.that(weak == fresh and sound / 2 - 0.5 <= weak <= sound / 2,
+             "**weakened, its swing is worth half**",
              f"{sound}, kept {weak}, fresh {fresh}")
     gear.stowed.discard("w3594")
     gear.stowed.add("w3610")
