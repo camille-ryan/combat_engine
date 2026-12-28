@@ -1773,12 +1773,10 @@ def _chassis_map() -> dict[str, str]:
     A blank means class-wide -- every character of the class has it,
     whatever chassis it took.
 
-    **A ref absent from the table belongs to no chassis**, and that is not a
-    gap. Four declared level-0 rows are hand-coined for features described
-    only in the class's own page -- `cf:avenger-oath`, `cf:barbarian-aura`,
-    `cf:rogue-tactic-club`, `cf:rogue-tactic-stealth` -- as
-    `content/features/__init__.py` says of `cf:rogue-extra-damage` and its
-    like. They are class-wide by the same rule as a blank.
+    **A ref absent from the table is nobody's**, and `made_up` is how a
+    dealer asks. Four hand-coined rows used to be read as class-wide, like a
+    blank: all four were copies of a printed feature, so every barbarian had
+    the berserker's aura and every avenger two oaths. #2385, #2400.
 
     Cached on the database, which does not change inside a process. A
     rebuild is a new process.
@@ -1787,6 +1785,51 @@ def _chassis_map() -> dict[str, str]:
 
     return {row["ref"]: _slug_chassis(row["build"])
             for row in game().execute("SELECT ref, build FROM class_feature")}
+
+
+def made_up(ref: str) -> bool:
+    """A class feature that no printed table lists. Never dealt to anybody.
+
+    A row that needs one says who gets it with `c.grant_row`, or is declared
+    with `cls=""`.
+    """
+    return ref.startswith("cf:") and ref not in _chassis_map()
+
+
+#: What each removed copy stood for, by class: `(copy, build, printed row)`.
+#: A blank build is any build. Nothing listed means nothing is owed.
+_COPIES: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "avenger": (("cf:avenger-oath", "", "p3069"),),
+    "barbarian": (("cf:barbarian-aura", "berserker", "cf:barbarian-berserker-f1"),),
+    "rogue": (
+        ("cf:rogue-tactic-stealth", "shadowy", "cf:rogue-scoundrel-f1s2"),
+        ("cf:rogue-tactic-club", "cutthroat", "cf:rogue-scoundrel-f1s3"),
+    ),
+}
+
+
+def mended(cls: str, build: str, powers: list[str]) -> list[str]:
+    """A saved hero's hand, without features that were never printed.
+
+    A save keeps the hand it was dealt, so a hero made before #2400 and #2385
+    still holds a hand-written copy. It comes off, and the printed row goes on
+    once if this build is owed it. A rogue holding another build's tactic
+    loses that too: the page says to choose one.
+
+    The same hand back when there is nothing to do, and an empty hand stays
+    empty, since that means "deal me one".
+    """
+    hand = list(powers)
+    for copy, leg, printed in _COPIES.get(class_word(cls), ()):
+        if copy not in hand:
+            continue
+        owed = leg in ("", build)
+        if owed and printed not in hand:
+            hand[hand.index(copy)] = printed
+        if not owed and class_word(cls) == "rogue":
+            hand = [p for p in hand if p != printed]
+        hand = [p for p in hand if p != copy]
+    return hand
 
 
 @cache
@@ -3411,12 +3454,9 @@ def declared_chassis(cls: str) -> tuple[str, ...]:
 
     **And `ORIGINAL` is among them when the class has one**, which is
     `#1191`'s ruling. The test for that is *not* "has a blank level-0 row",
-    and the rogue is why: `cf:rogue-tactic-club` and `cf:rogue-tactic-stealth`
-    are hand-coined rows for features the class page describes and the
-    `class_feature` table does not list, so they are blank for
-    `_chassis_map`'s *absent* reason rather than because they are a chassis.
-    Offering the rogue an `original` would have dealt a character **two**
-    class features where the scoundrel gets nine.
+    the rogue was why: it had two hand-coined rows no table lists, and an
+    `original` built on them would have been a character with **two** class
+    features where the scoundrel gets nine. `made_up` drops such rows now.
 
     The test is **`superseded_for`'s printed coverage**: a blank ladder is a
     chassis exactly when some named chassis of the class covers the `ord`s
@@ -3424,7 +3464,6 @@ def declared_chassis(cls: str) -> tuple[str, ...]:
     alternatives. Measured:
 
         sorcerer   3 blank rows, elementalist covers all 3   -> ORIGINAL
-        rogue      2 blank rows, scoundrel covers 0          -> no
         warlock   12 blank rows, no named chassis declared   -> ORIGINAL
 
     The warlock is the third case and the one `#1191` was filed for: with no
@@ -3449,7 +3488,7 @@ def declared_chassis(cls: str) -> tuple[str, ...]:
     mine = [(ref, belongs.get(ref, ""))
             for ref, power in REGISTRY.items()
             if ref.startswith("cf:") and power.cls == class_word(cls)
-            and ladder_row(power, 1)]
+            and not made_up(ref) and ladder_row(power, 1)]
     named = tuple(sorted({c for _, c in mine if c}))
     blank = [ref for ref, c in mine if not c]
     if blank and (not named
@@ -3680,21 +3719,10 @@ def _legs_for(cls: str, chassis: str = "") -> tuple[Build, ...]:
             continue
         mine_chassis = belongs.get(ref, "")
         # **A chassis-less row falls back to `ORIGINAL` only where
-        # `ORIGINAL` is on offer**, and the rogue is why. `cf:rogue-tactic-
-        # club` names the `cutthroat` leg and carries no chassis segment,
-        # so the old `or ORIGINAL` handed that leg to a chassis the rogue
-        # is **not** offered -- `declared_chassis("rogue")` is
-        # `('scoundrel', 'thief')`, because its blank rows are hand-coined
-        # extras rather than a ladder (`drivers.deal_legs` asserts exactly
-        # that). The leg then belonged to nobody and `cutthroat` became
-        # unreachable: 5 legs, 4 in each pool.
-        #
-        # Skipping instead leaves it **open**, which is the same answer the
-        # druid's two shared circles get and for the same reason -- a leg
-        # no declared chassis claims is a leg every chassis may draw. Found
-        # by `deal_legs` the moment the thief landed, which is the rule
-        # working: before the thief the rogue had one chassis and this loop
-        # never ran.
+        # `ORIGINAL` is on offer.** Handing the leg to a chassis the class is
+        # not offered would leave it belonging to nobody. Skipping leaves it
+        # **open**, as the druid's two shared circles are: a leg no declared
+        # chassis claims is a leg every chassis may draw.
         if not mine_chassis and ORIGINAL not in declared_chassis(cls):
             continue
         owner.setdefault(leg, mine_chassis or ORIGINAL)
@@ -4609,7 +4637,7 @@ def loadout(
     # 12 pairings, 2 kept.
     replaced = superseded_for(cls, chassis)
     out = sorted(p.ref for p in mine
-                 if ladder_row(p, level)
+                 if ladder_row(p, level) and not made_up(p.ref)
                  and _Kw.BLADESPELL not in (p.keywords or ())
                  and leg_named_by(p) in ("", build.name)
                  and belongs.get(p.ref, "") in ("", chassis)

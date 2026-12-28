@@ -101,6 +101,7 @@ from combat_engine.engine.events import (
     AttackRolled,
     Bloodied,
     DamageApplied,
+    Died,
     Dropped,
     Hit,
     InitiativeRolled,
@@ -2694,8 +2695,8 @@ def m6114a1(c: Cast) -> None:
     me = c.me
     pending: dict[str, Any] = {"at": None}
 
-    def slain(ev: Dropped) -> None:
-        if getattr(ev, "source", None) != me or not ev.dead:
+    def slain(ev: Died) -> None:
+        if getattr(ev, "source", None) != me:
             return
         if c.is_kind("humanoid", on=ev.actor) and not c.is_kind("undead", on=ev.actor):
             pos = c.world.get(ev.actor, Position)
@@ -2706,7 +2707,7 @@ def m6114a1(c: Cast) -> None:
             c.summon("m115915", at=pending["at"])
             pending["at"] = None
 
-    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} rise")
+    c.watch(Died, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} rise")
     c.watch(TurnStart, dawn, until=When.ENCOUNTER, on=me, label=f"{c.ref} rise2")
 
 

@@ -311,10 +311,8 @@ def p356(c: Cast) -> None:
     effect the watcher lives on -- the same door `c.form` uses to let a
     shape be stepped out of.
 
-    "No power or effect can reduce the damage you take from this power" has
-    no spelling: the paladin's half goes through `deal_damage` like anything
-    else, so resistance still reads it. The line is left unwritten rather
-    than approximated with an immunity the row does not grant.
+    "No power or effect can reduce the damage you take from this power" is
+    `unpreventable=True`.
     """
     friend = c.target
     if friend is None:
@@ -327,7 +325,7 @@ def p356(c: Cast) -> None:
         half = ev.amount // 2
         ev.amount -= half
         if half:
-            c.flat(half, dtype=ev.dtype, on=me)
+            c.flat(half, dtype=ev.dtype, on=me, unpreventable=True)
 
     bond = c.watch(
         DamageRolled,

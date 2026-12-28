@@ -346,7 +346,7 @@ def _light_blade_or_bow(world: World, eid: int) -> bool:
     if gear.main.is_light_blade or gear.main.group in _SNEAK_GROUPS:
         return True
     # The fourth tactic lets its two groups stand in for the light blade.
-    # It is asked here rather than in `cf:rogue-tactic-club` because this
+    # It is asked here rather than in `cf:rogue-scoundrel-f1s3` because this
     # gate is the one place the requirement is written down.
     return _TOOK_THE_TACTIC(world, eid) and gear.main.group in RUFFIAN_GROUPS
 
@@ -483,8 +483,8 @@ def rogue_tactic(c: Cast) -> None:
     same one -- and two of the four land here: the Strength leg raises the
     extra damage above, and the Charisma one is cover against being caught
     leaving. The remaining two are rows of their own on the legs that name
-    them, `cf:rogue-tactic-stealth` and `cf:rogue-tactic-club`, because
-    neither is a modifier this shape.
+    them, `cf:rogue-scoundrel-f1s2` and `-f1s3`, because neither is a
+    modifier this shape.
 
     The damage leg is a modifier rather than a second once-a-turn watcher.
     Two latches with the same condition would pay at the same moment right
@@ -668,6 +668,8 @@ def ranger_style(c: Cast) -> None:
     reach=Ranged(10),
     target=NEAREST_ENEMY,
     keywords=[Keyword.MARTIAL],
+    # Its card prints no range line, so using it draws no attack. #2400.
+    no_provoke=True,
     once_per_turn=True,
 )
 def ranger_quarry(c: Cast) -> None:
@@ -803,6 +805,8 @@ def ranger_running(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     keywords=[Keyword.ARCANE],
+    # Its card prints no range line, so using it draws no attack. #2400.
+    no_provoke=True,
     once_per_turn=True,
 )
 def warlock_curse(c: Cast) -> None:
