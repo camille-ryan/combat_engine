@@ -138,7 +138,7 @@ def _square(c: Cast, who: int) -> tuple[int, int] | None:
 
 def _free_beside(c: Cast) -> tuple[int, int] | None:
     for sq in grid.neighbours(c.here):
-        if not c.in_squares([sq]):
+        if c.world.grid.passable(sq) and not c.in_squares([sq]):
             return sq
     return None
 

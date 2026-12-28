@@ -39899,6 +39899,147 @@ def damage_forgone_for_a_rider(out: Result) -> None:
                  "and f993 no longer waits on the symbol", f"{waiting}")
 
 
+def a_teleport_to_a_named_square_arrives(out: Result) -> None:
+    """`c.teleport(0, to=square)` goes to that square, however far. #2479.
+
+    It measured the square against a distance of 0, so nobody moved unless they
+    stood there already, and nine rows printed a teleport that never happened.
+    The rows are played here, not only the verb.
+    """
+    from combat_engine.engine import AC, use
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.events import AttackDeclared, Bloodied, Hit, MoveEnd
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place, step
+    from combat_engine.engine.query import allies, enemies
+
+    def at(world: World, who: int) -> tuple[int, int]:
+        return world.need(who, Position).square
+
+    def free(world: World, near: tuple[int, int], low: int, high: int) -> list[tuple[int, int]]:
+        return [sq for x in range(world.grid.width) for y in range(world.grid.height)
+                if world.grid.passable(sq := (x, y)) and world.grid.occupant(sq) is None
+                and low <= distance(sq, near) <= high]
+
+    # -- the verb -----------------------------------------------------------
+    world, me, _ = _board("m1814a2", 1)
+    c = Cast(world=world, me=me, ref="drivers:2479")
+    foe = sorted(enemies(world, me))[0]
+    far = free(world, at(world, me), 5, 5)[0]
+    out.that(not c.teleport(2, to=far) and at(world, me) != far,
+             "a square farther than the teleport is still refused", f"{far} {at(world, me)}")
+    out.that(not c.teleport(0, to=at(world, foe)), "and so is one somebody stands in", "")
+    out.that(c.teleport(0, to=far) and at(world, me) == far,
+             "0 and a square is that very square", f"{far} {at(world, me)}")
+
+    # -- monsters -----------------------------------------------------------
+    world, me, _ = _board("m1814a2", 1)
+    foe = sorted(enemies(world, me))[0]
+    use(world, me, "m1814a0", targets=[foe], spend=False)
+    world.bus.emit(Bloodied(actor=me, source=foe))
+    Cast(world=world, me=me, ref="drivers:away").teleport(
+        0, to=free(world, at(world, foe), 4, 5)[0])
+    was = distance(at(world, me), at(world, foe))
+    use(world, me, "m1814a2", spend=False)
+    out.that(was > 1 and distance(at(world, me), at(world, foe)) == 1,
+             "m1814a2: it goes back beside whoever bloodied it", f"{was} {at(world, me)}")
+
+    world, me, _ = _board("m1832a2", 1)
+    foe = sorted(enemies(world, me))[-1]
+    for _, health in world.each(Health):
+        health.hp = health.max_hp
+    place(world, foe, free(world, at(world, me), 4, 8)[0])
+    stood = at(world, me)
+    use(world, me, "m1832a2", spend=False)
+    out.that(at(world, me) == stood, "m1832a2: with nobody bloodied it goes nowhere", "")
+    world.need(foe, Health).hp = 1
+    use(world, me, "m1832a2", spend=False)
+    out.that(distance(at(world, me), at(world, foe)) == 1,
+             "m1832a2: and otherwise it lands beside who is", f"{at(world, me)} {at(world, foe)}")
+
+    world, me, _ = _board("m6073a6", 1)
+    world.rng.loaded = 20
+    mark = len(world.bus.log)
+    use(world, me, "m6073a6", spend=False)
+    moved = [e for e in world.bus.log[mark:] if isinstance(e, MoveEnd) and e.kind_ == "teleport"]
+    out.that(bool(moved) and all(e.actor != me for e in moved),
+             "m6073a6: whoever it hits is teleported", f"{moved}")
+
+    world, me, _ = _board("m4471a4", 1)
+    stood, mark = at(world, me), len(world.bus.log)
+    use(world, me, "m4471a4", spend=False)
+    kinds = {e.kind_ for e in world.bus.log[mark:] if isinstance(e, MoveEnd) and e.actor == me}
+    out.that(at(world, me) != stood and kinds == {"shift"},
+             "m4471a4: it shifts into the blast, and doesn't teleport", f"{kinds}")
+
+    # -- heroes -------------------------------------------------------------
+    world, me, _ = _board("p13627", 1)
+    mate = sorted(allies(world, me))[0]
+    gates: list[tuple[int, int]] = []
+
+    def says(_who: int, _kind: str, options: list[Any], prompt: str) -> Any:
+        if "gate" in prompt:
+            gates.append(options[0] if not gates else options[-1])
+            return gates[-1]
+        return options[0]
+
+    world.decider = says
+    use(world, me, "p13627", spend=False)
+    for enter, leave in (gates, gates[::-1]):
+        place(world, mate, free(world, enter, 1, 3)[0])
+        world.zones.refresh()
+        mark = len(world.bus.log)
+        step(world, mate, enter)
+        hops = [e for e in world.bus.log[mark:]
+                if isinstance(e, MoveEnd) and e.kind_ == "teleport"]
+        out.that(at(world, mate) == leave and len(hops) == 1,
+                 "p13627: a friend who steps in one gate comes out of the other, and stays",
+                 f"{gates} {at(world, mate)} {hops}")
+
+    world, me, _ = _board("f3460b", 1)
+    foe = sorted(enemies(world, me))[0]
+    place(world, foe, free(world, at(world, me), 3, 3)[0])
+    use(world, me, "f3460b", spend=False,
+        trigger=Hit(attacker=foe, target=me, power="mba", critical=False))
+    out.that(distance(at(world, me), at(world, foe)) == 1,
+             "f3460b: it lands beside whoever hit", f"{at(world, me)} {at(world, foe)}")
+
+    world, me, _ = _board("i1350p2", 1)
+    near, foe = sorted(enemies(world, me))[:2]
+    place(world, near, free(world, at(world, me), 1, 1)[0])
+    for other in enemies(world, me):
+        if other not in (near, foe):
+            place(world, other, free(world, at(world, near), 6, 20)[-1])
+    place(world, foe, free(world, at(world, near), 4, 5)[0])
+    mark = len(world.bus.log)
+    use(world, me, "i1350p2", spend=False, trigger=AttackDeclared(
+        attacker=me, target=near, power="mba", vs=AC))
+    swung = [e.target for e in world.bus.log[mark:]
+             if isinstance(e, AttackDeclared) and e.attacker == me]
+    out.that(distance(at(world, me), at(world, foe)) == 1 and swung == [foe],
+             "i1350p2: it lands beside a second enemy, and swings at that one",
+             f"{at(world, me)} {at(world, foe)} {swung}")
+
+    # -- the square beside somebody, by a wall ------------------------------
+    from combat_engine.content.feats import general_u
+    from combat_engine.content.items import implement_d, weapon_b
+    from combat_engine.content.monsters.level_12 import soldiers_sa
+    from combat_engine.content.powers.themes import batch_f, batch_h
+
+    world, me, _ = _board("i1350p2", 1)
+    place(world, me, (0, 0))
+    world.grid.blocking.add((0, 1))
+    c = Cast(world=world, me=me, ref="drivers:2479")
+    offered = {
+        "general_u": [general_u._beside(c, me)], "implement_d": [implement_d._beside(c, me)],
+        "batch_h": [batch_h._free_beside(c, me)], "batch_f": [batch_f._free_beside(c)],
+        "weapon_b": weapon_b._free_beside(c, me), "soldiers_sa": soldiers_sa._free_beside(c, me)}
+    bad = {n: got for n, got in offered.items()
+           if not got or any(sq is None or not world.grid.passable(sq) for sq in got)}
+    out.that(not bad, "a free square beside somebody is on the board, and no wall", f"{bad}")
+
+
 def a_row_remembers_one_fight_only(out: Result) -> None:
     """What a content row remembers ends with the fight it is about. #2474.
 
@@ -139881,9 +140022,10 @@ def a_pool_set_and_four_dice_maximised(out: Result) -> None:
     """
     from combat_engine.content.feats.artificer_b import _familiar_active
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Health
+    from combat_engine.engine.components import Health, Position
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.durations import When
+    from combat_engine.engine.events import MoveEnd
 
     # **`Rng.loaded` forces a d20 and NOTHING else**, which its own
     # docstring says: it exists for the audit's critical and fumble
@@ -140010,9 +140152,18 @@ def a_pool_set_and_four_dice_maximised(out: Result) -> None:
     # -- and gets its own back ----------------------------------------------
     vital.hp = max(1, surge // 2)
     hurt = vital.hp
+    home = w5.need(me5, Position).square
+    # One called on this board has nowhere it stands, so it is stood four squares off.
+    w5.add(fam, Position((home[0] + 4, home[1])))
+    mark = len(w5.bus.log)
     for eff in list(w5.effects.of(fam)):
         if eff.by == "f1707b":
             w5.effects.end(eff)
+    # Passive, it is in the character's own space and has none of its own.
+    back = [e.at for e in w5.bus.log[mark:]
+            if isinstance(e, MoveEnd) and e.actor == fam and e.kind_ == "teleport"]
+    out.that(back == [home], "when the effect ends it teleports to the character's space. #2479",
+             f"{back} {home}")
     out.that(vital.max_hp == before[0],
              "when the effect ends the familiar has its OWN maximum back",
              f"{vital.max_hp} vs {before[0]}")
@@ -220389,6 +220540,9 @@ DRIVERS = {
     "decline_counter": (two_feats_decline_the_counter_p653_arms,
                         "two feats replace the counter-attack p653 arms,"
                         " offered from inside the closure that takes it"),
+    "named_square": (a_teleport_to_a_named_square_arrives,
+                     "a teleport to a square the row names arrives there, and the"
+                     " rows written that way move somebody"),
     "one_fight_only": (a_row_remembers_one_fight_only,
                        "what a content row remembers ends with its fight, and the next"
                        " fight in the program starts clean"),
