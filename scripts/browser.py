@@ -2922,10 +2922,32 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
 
     # A background, which skill it helps, and a theme or none.
     step("Background")
-    check.that("302" in page.locator(".sum").inner_text()
+    check.that("817" in page.locator(".sum").inner_text()
                and page.locator(".pick[aria-pressed=true]").count() == 0,
                "every background is there, with none picked", page.locator(".sum").inner_text())
-    page.locator(".hero-group input[type=search]").first.fill("enforcer")
+    find = page.locator(".hero-group input[type=search]").first
+    shut = "These ask for something this hero is not:"
+    if page.locator(".pick.small.grey").count() or page.locator(".more").count():
+        page.locator(".more", has_text="Show all").click()
+    grey = page.locator(".pick.small.grey")
+    if grey.count():
+        names = page.locator(".pick.small").evaluate_all(
+            "(all) => all.map((e) => e.classList.contains('grey'))")
+        ref = grey.first.get_attribute("data-ref")
+        grey.first.click(force=True)
+        page.wait_for_timeout(300)
+        check.that(names == sorted(names) and shut in page.locator(".picks").first.inner_text()
+                   and page.locator(f".pick[data-ref={ref}][aria-pressed=true]").count() == 0
+                   and "nly for" in page.locator("#detail").inner_text(),
+                   "one this hero can't have is grey, after the rest, says why and isn't taken",
+                   f"{names == sorted(names)} {page.locator('.picks-rest').all_inner_texts()} "
+                   f"{page.locator('#detail').inner_text()[:200]}")
+    else:
+        check.skip("a background this hero can't have is grey", "game.db is older than #2421")
+    find.fill("occupation")
+    many = page.locator(".pick.small").count()
+    check.that(many > 20, "a word finds the shelf they stand on as well", str(many))
+    find.fill("enforcer")
     pick(page.locator(".pick.small").first.get_attribute("data-ref") or "")
     knack = page.locator(".hero-group", has_text="Which skill")
     check.that(page.locator(".pick.small").count() == 1 and knack.locator(".pick").count() == 2,

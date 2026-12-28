@@ -418,7 +418,7 @@ function choices(group) {
     const found = all.filter(
       (o) =>
         (!shelf || o.shelf === shelf || o.shelves.includes(shelf)) &&
-        (!word || `${o.label} ${o.facts} ${o.why} ${o.wants} ${o.leads.join(" ")} ${o.text} ${o.powers.map((p) => `${p.name} ${p.text}`).join(" ")}`.toLowerCase().includes(word)),
+        (!word || `${o.label} ${o.shelf} ${o.facts} ${o.why} ${o.wants} ${o.leads.join(" ")} ${o.text} ${o.powers.map((p) => `${p.name} ${p.text}`).join(" ")}`.toLowerCase().includes(word)),
     );
     const shown = whole || state.open.has(id) ? found
       : found.filter((o, i) => i < FIRST || group.slots.some((s) => s.picked === o.ref));
@@ -432,7 +432,7 @@ function choices(group) {
       }
       if (!abc && shelfOf(o) > part && !group.suggested.includes(o.ref)) {
         part = shelfOf(o);
-        list.append(div("picks-rest", o.asks ? NO_FEAT : id.startsWith("feat:") && part > 1 ? "You can't take these yet:" : group.ranked ? PARTS[part] : "These ask for something this hero is not:"));
+        list.append(div("picks-rest", o.asks ? NO_FEAT : id.startsWith("feat:") && part > 1 ? "You can't take these yet:" : group.ranked && !id.startsWith("background:") ? PARTS[part] : "These ask for something this hero is not:"));
       }
       list.append(card(group, o));
     }

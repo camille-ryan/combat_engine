@@ -109174,6 +109174,72 @@ def a_hero_is_measured_beside_the_party(out: Result) -> None:
              "and the inn marks what the party still lacks")
 
 
+def every_background_is_there_and_some_are_shut(out: Result) -> None:
+    """A player sees all the backgrounds. One that asks for a class, an ancestry or a god the
+    hero hasn't got is shut and says so, and one already picked goes when it no longer fits.
+    #2419, #2421."""
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.story import Party
+
+    general = [ref for ref, _ in chargen._background_pool()]
+    odd, godly, both, mine = general[:4]
+    bare = next(ref for ref, skills in chargen.background_picks().items() if not skills)
+    god, other = sorted(chargen._all_deities())[:2]
+    needs = {odd: {"all": [{"class": "sorcerer"}]}, godly: {"all": [{"deity": god}]},
+             both: {"all": [{"deity": god}, {"any": [{"race": "r1"}, {"race": "r2"}]}]},
+             mine: {"all": [{"class": "warlord"}]}}
+    real = page.localisation
+    words = {**real(), odd: {**real().get(odd, {}), "setting": "Zz Land"}}
+
+    def draft(**answers: str) -> tuple[Any, dict[str, Any], str, list[Any]]:
+        got = page.draft(1, 3, "", {"class:0": "warlord", "race:0": "r3", **{
+            k.replace("_", ":"): v for k, v in answers.items()}}, Party())
+        slots = [s for x in got.steps for g in x.groups for s in g.slots]
+        slot = next(s for s in slots if s.id == "background:0")
+        return got, {o.ref: o for o in slot.options}, slot.picked, slot.options
+
+    with (patch.object(chargen, "_background_needs", lambda: needs),
+          patch.object(page, "localisation", lambda: words)):
+        _, seen, first, whole = draft(god_0=other)
+        shut = {ref: (o.why, [f.answers for f in o.fixes]) for ref, o in seen.items() if o.closed}
+        race = shut.get(both, ("",))[0]
+        out.that(len(whole) == len(seen) == len(chargen.background_picks()) > 800,
+                 "all of them are there, each once", f"{len(whole)} {len(seen)}")
+        out.that(shut.keys() == {odd, godly, both} and shut[odd] == ("Only for a sorcerer.", [])
+                 and shut[godly][1] == [{"god:0": god}] and not shut[both][1]
+                 and "Only for" in race and "follow" in race,
+                 "one that asks for what this hero is not is shut, and says what it asks",
+                 str(shut))
+        _, faithful, _, _ = draft(god_0=god)
+        still = faithful[both].why if both in faithful else ""
+        out.that(not faithful[godly].closed and "follow" not in still and "Only for" in still,
+                 "following the god opens it, and only what is still missing is said", still)
+        fits, _, took, _ = draft(class_0="sorcerer", background_0=odd)
+        gone, _, instead, _ = draft(background_0=odd)
+        out.that(took == odd and "background:0" in fits.answers and not fits.undone
+                 and instead != odd and "background:0" not in gone.answers
+                 and len(gone.undone) == 1,
+                 "a pick that no longer fits after a new class is undone, and named",
+                 f"{took} {fits.undone} {instead} {gone.undone}")
+        kept = page.made(1, 3, Party(), {"class:0": "warlord", "background:0": odd}, "A")[0]
+        out.that(kept.background not in ("", odd) and first in general and first not in shut,
+                 "nobody is made or suggested with one they can't have",
+                 f"{kept.background} {first}")
+        none, plain, _, _ = draft(background_0=bare)
+        asks = [s.id for x in none.steps for g in x.groups for s in g.slots]
+        out.that(plain[bare].facts == "What it gives is not in the game yet."
+                 and "knack:0" not in asks and "+2 to" in plain[mine].facts,
+                 "one with no skill says it does nothing yet, and asks for none",
+                 plain[bare].facts)
+        out.that(not page.names_enabled() or (
+                 odd in seen and seen[odd].shelf == "Zz Land"
+                 and "Zz Land" not in plain[mine].shelf),
+                 "one of a published setting is on that setting's shelf", str(seen.get(odd)))
+
+
 def no_two_of_a_party_share_a_name(out: Result) -> None:
     """Who plays a hero, what is remembered of them and whom a typed line asks all go by
     the name. So one the player types twice is refused, and one of ours is changed. #2422."""
@@ -209986,6 +210052,10 @@ DRIVERS = {
     "own_doing": (
         a_turn_can_make_a_power_ready,
         "a power this turn can make ready stays on the bar (#2378)",
+    ),
+    "all_backgrounds": (
+        every_background_is_there_and_some_are_shut,
+        "a player sees every background, and why some are shut (#2419, #2421)",
     ),
     "names_apart": (
         no_two_of_a_party_share_a_name,

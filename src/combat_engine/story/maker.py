@@ -104,6 +104,8 @@ class Question:
     refused: tuple[str, ...] = ()
     #: Feats that only the hero's god closes, and the gods who would open each. #2345.
     godless: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: Backgrounds this hero may not have, and what each is missing. #2421.
+    barred: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: Set by an answerer that means its answer, even where it is the default. A
     #: later draw may move a default and never one of these.
     meant: bool = False
@@ -308,18 +310,25 @@ def ask_languages(answer: Answerer, key: str, race: str, feats: list[str],
 
 
 def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
-                   show: int | None, chassis: str = "") -> str:
-    """Where a hero comes from, and which of its skills gets the +2. #1762."""
-    pool = dict(chargen._background_pool())
+                   show: int | None, chassis: str = "",
+                   who: chargen.Character | None = None) -> str:
+    """Where a hero comes from, and which of its skills gets the +2. #1762.
+
+    `who` is the hero so far: what they may not have is told apart, never offered. #2421.
+    """
+    pool = chargen.background_picks()
     if not pool:
         return dealt
+    barred = {ref: lacks for ref in pool
+              if who is not None and (lacks := chargen.background_lacks(ref, who))}
+    pool = {ref: skills for ref, skills in pool.items() if ref not in barred}
     # First those with a skill the class trains in: the +2 adds to the training.
     mine = {s.lower() for s in chargen.skill_pool(cls, chassis)[0]}
     refs = sorted(pool, key=lambda r: (not mine & set(pool[r]), r))[:show]
     options = [Option(ref=r) for r in ([] if dealt in refs else [dealt]) + refs]
     ref = options[answer(Question(
         key="background", prompt="Where do you come from?", options=options,
-        default=_index_of(options, dealt)))].ref
+        default=_index_of(options, dealt), barred=barred))].ref
     if len(pool[ref]) > 1:
         options = [Option(ref=s) for s in pool[ref]]
         question = Question(key="knack", prompt="Which skill did it leave you good at?",
@@ -660,11 +669,14 @@ def interview(
 
     race_up, records, leg = ask_people(answer, cls, build, race, f"{seed}:{cls}")
     # Dealt on its own key, so asking moves no other draw. #1156, #1762.
-    history = ask_background(
-        answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background")),
-        records, show, chassis)
+    # The god first: some backgrounds ask for one. #2421.
     god = ask_god(answer, cls, chassis, chargen.deal_deity(
         Random(f"{seed}:{cls}:deity"), cls) if chargen.DEAL_DEITY else "")
+    so_far = chargen.Character(cls=cls, level=level, build=build.name, race=race,
+                               chassis=chassis, worships=god)
+    history = ask_background(
+        answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background"), so_far),
+        records, show, chassis, so_far)
     race2, race2_power = chargen.deal_second_race(
         Random(f"{seed}:{cls}:second-race"), race, cls, build)
 

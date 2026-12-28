@@ -125,6 +125,8 @@ def ordinary_kind(cls: str) -> str:
 
 #: How many gods to offer beside a feat that needs one of them.
 FEW_GODS = 4
+#: As many ancestries as a line can name.
+FEW_NAMES = 5
 
 
 def _kindest(gods: tuple[str, ...]) -> list[str]:
@@ -223,8 +225,10 @@ class _Asked:
             q.options.sort(key=lambda o: raises(chargen.RACES[o.ref], leg))
             return 0
         if q.key == "background":
-            q.options.sort(key=lambda o: -max(
-                map(self._skilled, chargen.background_skills(o.ref)), default=0))
+            # One of no published setting, where the +2 is all there is to it.
+            plain = {ref for ref, _ in chargen._background_pool()}
+            q.options.sort(key=lambda o: (o.ref not in plain, -max(
+                map(self._skilled, chargen.background_skills(o.ref)), default=0)))
             return 0
         if q.key == "language":
             q.options.sort(key=lambda o: -SPOKEN.get(o.ref, 0))
@@ -641,9 +645,9 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         label = _title(ref)
     elif q.key == "background":
         label = wire.power(ref).rpartition(" - ")[2]
-        text = _HEADING.sub("", _printed(ref)).partition(" Associated Skills:")[0]
-        facts = f"+2 to {_either([_title(s) for s in chargen.background_skills(ref)])}"
-        more["brief"], more["shelf"] = facts, _background_kinds().get(ref) or "Other"
+        text, facts = _past(ref)
+        more["brief"], more["wants"] = facts, _wants(ref)
+        more["shelf"], *more["shelves"] = _past_shelves(ref)
     elif q.key == "fork":
         label, text = _fork(ref, wire)
         facts = FORK_WORDS.get(ref, "")
@@ -719,13 +723,68 @@ def _fork(ref: str, wire: Wire) -> tuple[str, str]:
     return wire.power(ref), _printed(ref)
 
 
-#: What the compendium prints before a background's own words.
-_HEADING = re.compile(r"^Type: .*?Campaign Setting: \w+\s*")
+#: What the compendium prints among a background's own words, up to its setting.
+_HEADING = re.compile(r"(?:^|\s)(?:Type: .*?)?Campaign Setting: ")
+
+
+def _setting(ref: str) -> str:
+    """The published setting a background is of, or `""`: for none, or with names off."""
+    row = localisation().get(ref) if names_enabled() else None
+    return str((row or {}).get("setting") or "")
+
+
+def _past(ref: str) -> tuple[str, str]:
+    """A background's own words, and what it gives in ours. #2419."""
+    before, _, after = _HEADING.sub("\0", _printed(ref), count=1).rpartition("\0")
+    after = after.removeprefix(_setting(ref) or "General").lstrip()
+    if wants := _wants(ref):
+        after = re.sub(rf"^Prerequisites? ?: ?{re.escape(wants)}\s*", "", after)
+    words, _, rest = after.partition("Associated Skills:")
+    own = "Benefit" + rest.partition("Benefit")[2] if "Benefit" in rest else ""
+    text = "\n".join(filter(None, (part.strip() for part in (before, words, own))))
+    skills = [_title(s) for s in chargen.background_skills(ref)]
+    if not skills:
+        return text, "What it gives is not in the game yet."
+    more = ". The benefit on its page is not in the game yet." if "Benefit:" in text else ""
+    return text, f"+2 to {_either(skills)}{more}"
 
 
 @cache
 def _background_kinds() -> dict[str, str]:
     return {r["ref"]: r["kind"] or "" for r in game().execute("SELECT ref, kind FROM background")}
+
+
+def _past_shelves(ref: str) -> list[str]:
+    """Its published setting, where it has one, and the kind of thing it is."""
+    kind, setting = _background_kinds().get(ref, ""), _setting(ref)
+    kind = {"Racial": "Ancestry", "Campaign": "" if setting else kind}.get(kind, kind)
+    return [w for w in (setting, kind) if w] or ["Other"]
+
+
+def _barred(ref: str, lacks: tuple[str, ...], wire: Wire) -> dict[str, Any]:
+    """Why a hero may not have a background, and the gods who would open it. #2421."""
+    words, gods, wants = [], [], ""
+    for node in chargen._background_needs()[ref]["all"]:
+        some = node.get("any", [node])
+        kind = next(iter(some[0]))
+        if (kind if kind != "ref" else "feat") not in lacks:
+            continue
+        names = [one[kind] for one in some]
+        if kind in ("race", "deity", "ref"):
+            names = [wire.power(r) for r in names]
+        few = _either(names)
+        if len(names) > FEW_NAMES:
+            # More than a line holds. The page's own words are shorter.
+            few, wants = "certain ancestries", _wants(ref)
+        words.append({"race": f"Only for {few}.", "class": f"Only for {tavern._a(few)}.",
+                      "source": f"Only for {tavern._a(few)} hero.",
+                      "deity": f"Needs to follow {few}.",
+                      "ref": f"Needs the feat {few}, and feats come later."}[kind])
+        if lacks == ("deity",):
+            gods = [one[kind] for one in some]
+    return {"closed": True, "why": " ".join(words), "wants": wants, "fixes": [
+        dto.HeroFixDTO(label=f"Follow {wire.power(god)}", answers={"god:0": god})
+        for god in _kindest(tuple(gods))]}
 
 
 def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
@@ -1044,7 +1103,7 @@ def _note(key: str, party: Party, sheet: Sheet, hero: dto.HeroSheetDTO, empty: b
     if key == "class":
         return suggested_class(party)[1]
     if key == "background":
-        return "What your hero did before. It adds 2 to one skill."
+        return "What your hero did before. Most add 2 to one skill."
     if key == "god":
         return "Some feats ask for a certain god, or for one of a certain domain."
     if key == "theme":
@@ -1155,7 +1214,10 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
                             "fixes": [dto.HeroFixDTO(
                                 label=f"Follow {wire.power(god)}",
                                 answers={"god:0": god}) for god in _kindest(gods)]})
-                for ref, gods in q.godless.items()],
+                for ref, gods in q.godless.items()] + [
+                _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet,
+                        fixer, locked).model_copy(update=_barred(ref, lacks, wire))
+                for ref, lacks in q.barred.items()],
         ))
     _feat_arms(made, fixer, sheet, gear, wire, questions, settled)
     own = _of_theme(made, questions)
