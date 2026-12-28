@@ -233,7 +233,7 @@ _ONE_OF_OURS = re.compile(
     r"(?:one|any|some|either)(?:one|body)? of (?:us|(?P<you>you)|my (?:friends|companions))\b",
     re.I)
 _PLEASE = (r"(?:(?:please|maybe|perhaps|try|tries|trying|attempt|go|goes|and|to|quickly|quietly|"
-           r"just|also|ahead and|a go at|be so kind as to|be able to)\s+)*")
+           r"just|also|\w+ly,?|ahead and|a go at|be so kind as to|be able to)\s+)*")
 _MODAL = r"(?:can|could|would|will|might|may|should)"
 _PUT_TO = (r"(?:ask|asks|tell|tells|have|has|get|gets|let|lets|send|want|need|order|urge|beg|"
            r"signals?|nudges?|pokes?|'d like|would like|(?:nod|turn|gesture|motion|signal|whisper|"
@@ -246,6 +246,16 @@ _NO_DEED = re.compile(
     r"(?:hold|take|carry|watch|mind) my|follow(?: (?:me|us|on|along|close)|$)|wait|"
     r"stay|stop|thanks?|sorry|look out|watch out|stand|rest|hold on|hurry|keep up|leave|"
     r"calm down|knows?(?! (?:how|what|any|some|about|where|who|if|the|this|that)))\b", re.I)
+#: Nothing to roll for, and still that one's part when the others are given theirs. #2380.
+_THEIR_PART = re.compile(r"(?:be ready|have (?!you|we|they|to\b)|stay|stand|wait|hold|follow|"
+                         r"watch|leave|come|stop|rest)\b", re.I)
+#: "Asel, haggle with him": after a name and a comma any word is an order but these. #2380.
+_NO_ORDER = re.compile(
+    r"(?:\w+ed|\w+ing|\w+ly|says?|said|the|an?|this|that|these|those|it|its|it's|he|she|they|we|"
+    r"I|I'\w+|you|your|my|our|his|her|their|not?|yes|yeah|ok|okay|and|or|but|if|so|for|with|in|on|"
+    r"at|to|of|from|by|then|too|as|whatever|when|while|is|are|was|were|has|had|did|does|told|"
+    r"went|came|got|saw|thought|knew|gave|took|made|great|good|nice|well|thanks?|sorry|\w+[^s]s"
+    r")\b(?!')", re.I)
 #: The player's own try, with somebody lending a hand.
 _FOR_ME = re.compile(
     r"^(?:help|give) (?:me|us)\b"
@@ -257,11 +267,13 @@ _FOR_ME = re.compile(
     re.I)
 #: "watch the door while we talk": what the player is at then is no try of their own.
 _AS_WE_TALK = re.compile(
-    r"[,\s]+(?:while|as|when) (?:I|we)(?:'m|'re| am| are)? (?:talk|speak|chat|listen|wait|eat|"
-    r"rest|sleep)(?:ing)?\b", re.I)
+    r"[,\s]+(?:while|as|when) (?:I|we)(?:'m|'re| am| are)? (?:(?:talk|speak|chat|listen|wait|"
+    r"eat|rest|sleep)(?:ing)?|keep(?:ing)?|stand(?:ing)? guard|say|signal|nod|shout|yell|"
+    r"give the)\b", re.I)
 #: "while I'm talking to him, see if you can ...": theirs is what comes after.
 _MEANWHILE = re.compile(
-    r"^(?:while|when|as) (?:I'?m|I|we)\b.*?(?:,\s*|\s(?=(?:see if )?you\b|see if\b))", re.I)
+    r"^(?:(?:while|when|as) (?:I'?m|I|we)\b.*?(?:,\s*|\s(?=(?:see if )?you\b|see if\b))|"
+    r"(?:while|when|as|once|after|before) [^,]+,\s*)", re.I)
 _KNOWS = re.compile(r"(?:knows?|remembers?|recogni[sz]es?) (?:\w+thing|about|how|what|if)\b", re.I)
 #: "the wizard in the tower" is some other wizard.
 _WHICH_ONE = re.compile(r"(?:in|on|at|from|of|by|near|under|who|that|we|you met)\b", re.I)
@@ -280,8 +292,56 @@ _ORDERS = _DEEDS | frozenset((  # noqa: SIM905
     "see talk speak ask tell find figure work convince persuade calm handle deal translate "
     "decipher identify pick sneak spy sweep patrol bluff charm threaten scare jump break "
     "bash free rescue mend fix repair disarm trip decode recall analyse analyze "
-    "eavesdrop have sweet loot recite perform patch stitch recognize recognise").split())
+    "eavesdrop have sweet loot recite perform patch stitch recognize recognise "
+    "aim barricade blast blow brew build burn call chat chop conjure cook dispel dry fetch "
+    "fill fire float forge freeze grapple grease hammer haul help hunt keep kill load mind "
+    "muffle navigate negotiate pack peek pin plant poke question rig save scrape search secure "
+    "saddle ready refill seal send signal sing slow smuggle sort spot stab stack string "
+    "stuff swap swipe tackle test throw "
+    "track trail trick uncover ward warm watch weigh wedge").split())
+#: Shorthand a reader takes for the word.
+_SHORT = {"u": "you", "ur": "your", "pls": "please", "plz": "please", "n": "and"}
 _LIKE_THEM = {"elf": "elven", "dwarf": "dwarven"}
+
+
+def _each(line: str, one: str, lead: str) -> list[str]:
+    """A sentence cut where another companion is spoken to. #2380.
+
+    "Asel, watch the door and Brin, pick the lock" is two requests, and read as one the
+    second spoils the first. `one` and `lead` are `requests`' own patterns.
+    """
+    telling = re.match(rf"{lead}(?:I |we )", line, re.I) or re.match(
+        rf"{lead}{_PUT_TO} {one}", line, re.I)
+    # "climb up and tell Asel what you see" is all Brin's; "I tell Brin ... and tell Asel
+    # to ..." is not.
+    put = rf"(?:(?:I |we ){_PUT_TO} (?={one})" + (
+        rf"|{_PUT_TO} (?={one}))" if telling else ")")
+    cut = re.compile(
+        r"(?:\s*[,;:\u2013\u2014]\s*|\s+-+\s+|\s+(?=(?:and|while|then|also)\b))"
+        r"(?:(?:and|while|then|also|but|so|now|hey|next|meanwhile)\b[,\s]*)*"
+        rf"(?=(?P<put>{put})?(?P<can>{_MODAL} )?{one}(?P<on>[\s,:]+|\s+-+\s+)(?:\w+ly,? )?"
+        r"(?P<next>I (?:need|want) you|be ready|[\w']+))", re.I)
+    pair = re.compile(
+        rf"{lead}(?:(?:I |we )?(?:{_PUT_TO}|{_MODAL}) )?{one}(?:\s*(?:,|and|&)\s*{one})*"
+        r"(?:,? you)?", re.I)
+    out, at = [], 0
+    for m in cut.finditer(line):
+        after = m["next"].lower()
+        if not m.start() or not (
+                m["put"] or m["can"] or after in ("you", "please", "can", "could", "should",
+                                                  "would", "will", "go", "just", "be ready",
+                                                  "stay", "i need you", "i want you")
+                or {after, after.removesuffix("s"), after.removesuffix("es")}
+                & (_ORDERS | {"get", "make", "bring"})
+                or (after.endswith("ies") and after[:-3] + "y" in _ORDERS)
+                or (m["on"].strip() and not _NO_ORDER.match(after))):
+            continue
+        # "Can Asel and Brin set the snares?" is one thing for the two of them.
+        if pair.fullmatch(line[at:m.start()]):
+            continue
+        out.append(line[at:m.start()])
+        at = m.end()
+    return [*out, line[at:]]
 
 
 def asked_of(line: str, party: Mapping[int, Collection[str]], *,
@@ -301,7 +361,8 @@ def requests(line: str, party: Mapping[int, Collection[str]], *,
     not the party can hear it too, so a question put to anybody is a question to them.
     """
     line = re.sub(r"[)\]]\s*(?=\S)", ". ", line.replace("\u2019", "'"))
-    line = " ".join(re.sub(r"[()\[\]*\"\u201c\u201d]", " ", line).split())
+    line = " ".join(_SHORT.get(w.lower(), w) for w in
+                    re.sub(r"[()\[\]*\"\u201c\u201d]", " ", line).split())
     party = {s: {w for x in words for w in (x, _LIKE_THEM.get(x.lower(), x))}
              for s, words in party.items()}
     called = {w.lower(): {s for s, words in party.items()
@@ -311,11 +372,12 @@ def requests(line: str, party: Mapping[int, Collection[str]], *,
         return []
     names = "|".join(re.escape(w) for w in sorted(called, key=len, reverse=True))
     one = rf"(?:(?:the|our|my) )?(?:{names})\b(?: friend| lad| lass)?(?!')"
-    group = rf"(?P<who>{one}(?:\s*(?:,|and|or|&|, and|, or)\s*{one})*|{_ANYBODY}\b)"
+    group = rf"(?P<who>{one}(?:\s*(?:,|and|or|&|, and|, or|,? you and)\s*{one})*|{_ANYBODY}\b)"
     lead = (r"^(?:(?:ok|okay|so|and|now|well|first|then|hey|maybe|perhaps|alright|please|"
-            r"psst|oi|hmm|guys|folks|team|party)\b[,\s]*)*")
+            r"psst|oi|hmm|guys|folks|team|party|also|next|meanwhile|right|then|while)\b[,\s]*)*")
     asks = (
         rf"{lead}{group}[\s,.:!?-]+(?:{_MODAL} (?:you|{_ANYBODY})|you {_MODAL}|please|"
+        rf"I(?:'d| would)? (?:need|want|like) you to|"
         rf"try(?: to)?|why don't you)\s+{_PLEASE}(?P<deed>.+)",
         rf"{lead}{_MODAL} (?:you|{_ANYBODY})\s+{_PLEASE}(?P<deed>.+?)(?:,\s*|\s+(?!the ))"
         rf"{group}[.!?]*$",
@@ -339,10 +401,11 @@ def requests(line: str, party: Mapping[int, Collection[str]], *,
         rf"{lead}(?P<who>who)(?:'s| is|s) (?:the )?(?:best|good|better)(?: at| with)? "
         r"(?P<deed>.+)",
     )
-    parts = re.findall(r"[^.!?\n]+[.!?]*", line)
-    #: "..., and Asel, pick the lock", in the same sentence.
-    also = re.compile(rf"(?:\s*[,;]\s*|\s+)(?:(?:and|while|then)\s+)*(?={one}[\s,:]+([\w']+))",
-                      re.I)
+    parts = [p for whole in re.findall(r"[^.!?\n]+[.!?]*", line)
+             for p in _each(whole, one, lead)]
+    #: Two of them, each spoken to at the start of a part: then each has one.
+    several = len({m[1].lower() for p in parts
+                   if (m := re.match(rf"\s*{lead}({one})[\s,:]+\w", p, re.I))}) > 1
     turned = ""
     out: list[Asked] = []
     n = -1
@@ -389,22 +452,19 @@ def requests(line: str, party: Mapping[int, Collection[str]], *,
             # "I ask Asel to stay close to him": nothing to try, and still for them to do.
             sent = crowd and kind in (9, 11) and re.search(
                 r"\bto\s+$", said[:found.start("deed")], re.I)
+            order = bool(named) and called_on and not (
+                _NO_ORDER.match(raw) or said.endswith("?") or _NO_DEED.match(deed))
+            part = several and bool(named) and bool(order or _THEIR_PART.match(deed))
             if (not first or (kind != 9 and _WHICH_ONE.match(deed))
-                    or (_NO_DEED.match(deed) and not about and not sent)
-                    or _FOR_ME.search(_AS_WE_TALK.sub("", deed))
-                    or (loose and not to_them and not bare & _ORDERS
+                    or (_NO_DEED.match(deed) and not about and not sent and not part)
+                    or (_FOR_ME.search(_AS_WE_TALK.sub("", deed)) and not part)
+                    or (loose and not part and not order and not to_them and not bare & _ORDERS
                         and not skill_named(deed) and not re.search(
                         r"\btr(?:y|ies|ying)(?: to)?\s+$", said[:found.start("deed")], re.I))
                     or (not named and crowd and _FOR_THE_ROOM.match(deed))):
                 continue
             slots = {s for w in named for s in called[w]} if named else set(party)
             ours = _ONE_OF_OURS.match(who)
-            if named:
-                cut = next((m for m in also.finditer(deed) if m.start() and {
-                    m[1].lower(), m[1].lower().removesuffix("s")} & _ORDERS), None)
-                if cut is not None:
-                    parts.insert(n + 1, deed[cut.end():])
-                    deed, turned = deed[:cut.start()], ""
             if slots.isdisjoint(s for a in out for s in a.who):
                 out.append(Asked(tuple(sorted(slots)), deed,
                                  ours is not None and not (crowd and ours["you"])))
