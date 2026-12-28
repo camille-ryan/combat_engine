@@ -22127,7 +22127,7 @@ def a_rider_keyed_on_an_opportunity_attack(out: Result) -> None:
     Then the row arm, because the reader working is not the clause working.
     """
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Health
+    from combat_engine.engine.components import Health, Position
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import (
         AttackDeclared,
@@ -22190,9 +22190,14 @@ def a_rider_keyed_on_an_opportunity_attack(out: Result) -> None:
         if len(foes) < 2:
             return -1, -1
         c = Cast(world=world, me=me, ref="p10156")
-        pet = c.companion()
-        if pet is None:
-            return -1, -1
+        # A real beast: the board's own is a spirit, with no blow to charge with.
+        pet = c.call_companion("comp:1")
+        # The card has the ranger charge the target, so both need room to run, and
+        # nobody else stands where they would swing at either on the way. #2389.
+        (x, y), (px, py) = (world.need(e, Position).square for e in (me, pet))
+        spots = [(x + 5, y), (px, py + 4)] + [(20, 1 + i) for i in range(len(foes))]
+        for foe, spot in zip(foes, spots, strict=False):
+            world.need(foe, Position).square = spot
         world.bus.emit(TurnStart(actor=me, round=world.round))
         # The beast is aimed at an enemy that is NOT the primary target --
         # the card charges it at somebody else, and the row's pool says so.
