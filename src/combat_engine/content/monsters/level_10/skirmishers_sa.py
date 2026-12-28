@@ -3652,7 +3652,7 @@ def m5813a2(c: Cast) -> None:
     if c.strike(on=victim):
         c.hit(on=victim)
         c.pull(3, on=victim)
-        grabbed = c.grab(on=victim)
+        grabbed = c.grab(on=victim, dc=18)
         hold = c.ongoing(5, on=victim, until=When.ENCOUNTER)
         if grabbed is not None and hold is not None:
             grabbed.on_end.append(lambda: c.world.effects.end(hold, "the grab ended"))
@@ -4006,7 +4006,7 @@ def m6110a1(c: Cast) -> None:
         foe = met[0]
         if c.strike(on=foe):
             c.hit(on=foe)
-            c.grab(on=foe)
+            c.grab(on=foe, dc=18)
 
     label = f"{c.ref} drags"
     if any(e.label == label for e in c.world.effects.of(me)):

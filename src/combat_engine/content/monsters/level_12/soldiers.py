@@ -329,13 +329,10 @@ def m460a1(c: Cast) -> None:
     -- the only reading under which "if both attacks hit the same target"
     can ever be true. `_volley` counts the hits off the bus, because `use`
     reports whether a row could be used and not whether it landed.
-
-    The printed escape DC has nowhere to go: a grab is a relation and the
-    engine has no contest to put a number in.
     """
     victim = c.target
     if victim is not None and _volley(c, "m460a0", victim):
-        c.grab(on=victim)
+        c.grab(on=victim, dc=20)
 
 
 @power(

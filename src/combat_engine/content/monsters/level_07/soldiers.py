@@ -588,12 +588,9 @@ def m249a1(c: Cast) -> None:
     requires_text="the m249 must not be grabbing a creature",
 )
 def m249a2(c: Cast) -> None:
-    """The escape DC is not written: the engine has no contest to put it in,
-    and a grab is ended by the escape rules rather than by a number on the
-    row that made it."""
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=16)
 
 
 @power(
@@ -1225,7 +1222,7 @@ def m364a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.pull(2)
-        c.grab()
+        c.grab(dc=16)
 
 
 @power(
@@ -1474,7 +1471,7 @@ def m494a2(c: Cast) -> None:
     if victim is None:
         return
     me = c.me
-    c.grab(on=victim)
+    c.grab(on=victim, dc=19)
     burn = c.ongoing(
         10 if c.bloodied(me) else 5,
         DamageType.FIRE,
@@ -1517,7 +1514,7 @@ def m494a3(c: Cast) -> None:
             continue
         c.hit()
         if len(_holding(c)) < 2:
-            c.grab()
+            c.grab(dc=16)
 
 
 @power(

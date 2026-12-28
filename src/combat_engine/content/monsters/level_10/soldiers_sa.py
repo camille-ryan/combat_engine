@@ -809,7 +809,7 @@ def m115863a1(c: Cast) -> None:
         c.hit()
         c.ongoing(5, DamageType.NECROTIC)
         c.pull(2)
-        c.grab()
+        c.grab(dc=18)
 
 
 @power(
@@ -956,7 +956,7 @@ def _enemy_moves_within(radius: int):  # noqa: ANN202
 def m115893a4(c: Cast) -> None:
     foe = getattr(c.trigger, "actor", None)
     if foe is not None and c.strike(on=foe):
-        c.grab(on=foe)
+        c.grab(on=foe, dc=18)
 
 
 # ==========================================================================
@@ -5023,7 +5023,7 @@ def m6642a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.damage("1d10", 0, dtype=DamageType.POISON)
-        c.grab()
+        c.grab(dc=18)
 
 
 @power(

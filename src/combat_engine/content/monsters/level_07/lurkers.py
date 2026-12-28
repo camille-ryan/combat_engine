@@ -674,8 +674,7 @@ def m718a1(c: Cast) -> None:
     already -- re-grabbing a creature it is holding would stack a second
     burn under the same sentence. "Until the grab ends" is a duration the
     enum has no word for, so the hold runs to the end of the fight and is
-    ended by hand when the relation goes. The escape DC is a skill check the
-    engine does not have.
+    ended by hand when the relation goes.
     """
     held = c.world.relations.targets(Relation.GRABBED_BY, c.me)
     victim = held[0] if held else c.target
@@ -687,5 +686,5 @@ def m718a1(c: Cast) -> None:
     if not c.strike(on=victim):
         return
     c.hit(on=victim)
-    c.grab(on=victim)
+    c.grab(on=victim, dc=16)
     _until_the_grab_ends(c, victim, c.ongoing(10, on=victim, until=When.ENCOUNTER))

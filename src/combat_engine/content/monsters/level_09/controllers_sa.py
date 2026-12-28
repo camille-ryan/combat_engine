@@ -2241,7 +2241,7 @@ def m5098a1(c: Cast) -> None:
         return
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=17)
 
 
 @power(
@@ -3758,7 +3758,7 @@ def m6092a0(c: Cast) -> None:
 def m6092a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=17)
 
 
 @power(

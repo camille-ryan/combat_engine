@@ -2368,7 +2368,7 @@ def m2351a3(c: Cast) -> None:
 
 
 def _grab_that_binds(
-    c: Cast, victim: int, burn: int, *bars: str
+    c: Cast, victim: int, burn: int, *bars: str, dc: int = 0
 ) -> None:
     """A grab, the burn it costs and the rows it takes away, on one clock.
 
@@ -2377,7 +2377,7 @@ def _grab_that_binds(
     `on_end` -- which is the moment the victim gets out, whatever ends it.
     Three separate durations would drift apart from each other instead.
     """
-    hold = c.grab(on=victim)
+    hold = c.grab(on=victim, dc=dc)
     if hold is None:
         return
     rot = c.ongoing(burn, on=victim, until=When.ENCOUNTER)
@@ -4924,15 +4924,14 @@ def m6523a0(c: Cast) -> None:
     damage=Damage("2d8", 11),
 )
 def m6523a1(c: Cast) -> None:
-    """The grab and its burn play. The printed escape DC has nowhere to go: a
-    grab is a relation and the engine has no contest to put a number in.
+    """The grab and its burn play.
     "Until the grab ends" is not a duration, so the burn runs to the end of
     the encounter and is lifted from the grab's own `on_end`."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    _grab_that_binds(c, victim, 10)
+    _grab_that_binds(c, victim, 10, dc=20)
 
 
 @power(

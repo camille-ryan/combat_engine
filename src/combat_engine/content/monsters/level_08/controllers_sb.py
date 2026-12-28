@@ -973,7 +973,7 @@ def m5575a0(c: Cast) -> None:
 def m5575a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=16)
 
 
 _M5575A2_DOWN = (Condition.IMMOBILIZED, Condition.STUNNED, Condition.UNCONSCIOUS)
@@ -1647,7 +1647,7 @@ def m5960a0(c: Cast) -> None:
         )
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=16)
 
 
 @power(

@@ -3764,7 +3764,7 @@ def m5814a2(c: Cast) -> None:
         return
     c.hit(on=victim)
     c.pull(3, on=victim)
-    hold = c.grab(on=victim)
+    hold = c.grab(on=victim, dc=18)
     if hold is not None:
         bleed = c.world.effects.apply(
             victim, c.me, When.ENCOUNTER, label=f"{c.ref} bleed", ongoing=(5, DamageType.UNTYPED)
@@ -4508,7 +4508,7 @@ def m6109a2(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
-    hold = c.grab(on=victim)
+    hold = c.grab(on=victim, dc=18)
     bleed = c.world.effects.apply(
         victim, c.me, When.ENCOUNTER, label=f"{c.ref} bleed", ongoing=(5, DamageType.UNTYPED)
     )
@@ -4604,7 +4604,7 @@ def m6109a4(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
-    c.grab(on=victim)
+    c.grab(on=victim, dc=18)
     c.pull(3, on=victim)
 
 

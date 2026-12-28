@@ -74884,6 +74884,49 @@ def a_card_keeps_its_own_limits(out: Result) -> None:
     world.bus.emit(TurnStart(actor=me, round=2))
 
 
+def a_grab_is_as_strong_as_its_card(out: Result) -> None:
+    """Every monster card that prints an escape number holds its victim by that number. #2486."""
+    import sqlite3
+
+    from combat_engine.db import GAME
+    from combat_engine.engine import dsl
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Relation
+
+    book = sqlite3.connect(f"file:{GAME}?mode=ro", uri=True)
+    printed = {ref: {int(n) for n in re.findall(r"escape DC (\d+)", spec, re.I)}
+               for ref, spec in book.execute(
+                   "SELECT ref, spec FROM monster_power WHERE spec LIKE '%scape DC %'")}
+    wrong: list[str] = []
+    held, never = 0, []
+    for ref, numbers in sorted(printed.items()):
+        row = dsl.get(ref)
+        if row is None or not numbers or row.todo or row.defect:
+            continue
+        got: set[int] = set()
+        for seed in (1, 2, 3):
+            world, me, _ = _board(ref, seed)
+            foes = sorted(enemies(world, me))
+            for foe in foes:
+                world.need(foe, Health).hp = 500
+            near = dsl.candidates(world, me, row) or foes
+            world.rng.loaded = 20
+            dsl.use(world, me, ref, targets=near[:1], spend=False)
+            got = {e.escape_dc for e in world.effects.live.values()
+                   if e.source == me and (e.escape_dc or any(
+                       kind is Relation.GRABBED_BY for kind, _s, _t in e.relations))}
+            if got:
+                break
+        held += bool(got)
+        if not got:
+            never.append(ref)
+        if got and not got <= numbers:
+            wrong.append(f"{ref} {sorted(numbers)} holds {sorted(got)}")
+    out.that(held >= 90 and not wrong, "**each grab holds by the number on its card**",
+             f"{held} of {len(printed)} held somebody; {wrong[:6]}; never: {never}")
+
+
 def out_cold_it_takes_no_free_action(out: Result) -> None:
     """*"You can mark each adjacent enemy as a free action"*, at -7 hit points. #2395.
 
@@ -220771,6 +220814,8 @@ DRIVERS = {
                            "powers whose rows said the engine couldn't do a clause do it"),
     "own_limits": (a_card_keeps_its_own_limits,
                    "uses per day, superior cover and the nearest enemy, as the card says"),
+    "grab_numbers": (a_grab_is_as_strong_as_its_card,
+                     "a monster's grab holds by the escape number its card prints"),
     "missing_clauses": (
         a_clause_said_missing_is_there,
         "a clause its row said nobody had written is there",

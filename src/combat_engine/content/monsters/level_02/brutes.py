@@ -1051,10 +1051,8 @@ def m497a1(c: Cast) -> None:
     attack=Attack(vs=REF, printed=4),
 )
 def m497a2(c: Cast) -> None:
-    """A grab and nothing else; the printed escape DC has nowhere to go, and
-    `c.grab` uses the standard one."""
     if c.strike():
-        c.grab()
+        c.grab(dc=18)
 
 
 # -- m5025 ------------------------------------------------------------------

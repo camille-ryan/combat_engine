@@ -1471,7 +1471,7 @@ def m115876a2(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.grab(on=victim)
+    c.grab(on=victim, dc=20)
     _until_the_grab_ends(c, victim, c.weakened(until=When.ENCOUNTER, on=victim))
 
 
@@ -6269,10 +6269,8 @@ def m5815a2(c: Cast) -> None:
     header; "not grabbed by it" is not, so that half is enforced here.
 
     The burn runs on the grab's clock rather than on a saving throw, which is
-    what `_until_the_grab_ends` hangs it on. Releasing as a free action and
-    the escape DC are both outside what the engine holds: a grab is escaped
-    with a check it sets itself, and letting go is not an action anybody
-    spends.
+    what `_until_the_grab_ends` hangs it on. Releasing as a
+    free action is not offered.
     """
     held = set(_holding(c.world, c.me))
     victim = _restricted_to(c, 6, lambda who: who not in held)
@@ -6282,7 +6280,7 @@ def m5815a2(c: Cast) -> None:
         return
     c.hit(on=victim)
     c.pull(5, on=victim)
-    c.grab(on=victim)
+    c.grab(on=victim, dc=20)
     _until_the_grab_ends(c, victim, c.ongoing(10, on=victim, until=When.ENCOUNTER))
 
 

@@ -514,7 +514,7 @@ def m115865a1(c: Cast) -> None:
         if c.landed:
             hits += 1
     if hits == 2 and len(c.grabbing()) < 2:
-        c.grab(on=victim)
+        c.grab(on=victim, dc=16)
 
 
 @power(

@@ -1023,7 +1023,7 @@ def m1936a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.flat(5, dtype=DamageType.NECROTIC)
-        c.grab()
+        c.grab(dc=15)
         c.spend_surge(on=c.target)
         c.heal(5, on=c.me)
 

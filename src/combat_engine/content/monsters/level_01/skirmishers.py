@@ -454,7 +454,7 @@ def m433a1(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    grab = c.grab()
+    grab = c.grab(dc=12)
     bleed = c.ongoing(5, until=When.ENCOUNTER)
     if grab is not None and bleed is not None:
         grab.on_end.append(lambda: c.world.effects.end(bleed, "the grab ended"))
@@ -551,7 +551,7 @@ def m4859a2(c: Cast) -> None:
     c.hit()
     if c.world.relations.targets(Relation.GRABBED_BY, c.me):
         return
-    grab = c.grab()
+    grab = c.grab(dc=12)
     bleed = c.ongoing(5, until=When.ENCOUNTER)
 
     def shared(ev: DamageApplied) -> None:

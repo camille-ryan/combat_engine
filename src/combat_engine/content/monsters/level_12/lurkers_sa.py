@@ -3379,10 +3379,7 @@ def m5932a2(c: Cast) -> None:
     requires_text="the m5932 must be invisible",
 )
 def m5932a3(c: Cast) -> None:
-    """The escape DC has nowhere to go: a grab is a relation and the engine
-    has no contest to put a number in.
-
-    The Sustain line pays out per sustain, which only `c.on_sustain` does,
+    """The Sustain line pays out per sustain, which only `c.on_sustain` does,
     and the grab it keeps is asked of the relation each time rather than
     remembered.
     """
@@ -3397,7 +3394,7 @@ def m5932a3(c: Cast) -> None:
         return
     c.hit(on=victim)
     c.pull(5, on=victim)
-    c.grab(on=victim)
+    c.grab(on=victim, dc=20)
     grip = c.effect(f"{c.ref} grip", until=When.SUSTAIN, sustain=STANDARD, on=me)
 
     def each_sustain() -> None:

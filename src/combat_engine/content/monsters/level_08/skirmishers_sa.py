@@ -2773,7 +2773,7 @@ def m5963a2(c: Cast) -> None:
 )
 def m5963a3(c: Cast) -> None:
     if c.strike():
-        hold = c.grab()
+        hold = c.grab(dc=16)
         if hold is not None:
             c.grants_advantage(
                 on=c.target, until=When.ENCOUNTER,
@@ -3115,7 +3115,7 @@ def m6436a1(c: Cast) -> None:
         return
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=24)
         victim = c.target
 
         def burn(_ev: Any = None) -> None:

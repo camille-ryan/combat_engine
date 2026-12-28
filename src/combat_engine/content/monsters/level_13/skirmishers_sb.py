@@ -3815,12 +3815,9 @@ def m6018a1(c: Cast) -> None:
     damage=Damage("3d10", 5),
 )
 def m6018a2(c: Cast) -> None:
-    """The printed escape DC has no column: `escape.attempt` measures the
-    check against this creature's own Reflex or Fortitude by design, which is
-    the printed action and not an approximation of it."""
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=20)
 
 
 @power(

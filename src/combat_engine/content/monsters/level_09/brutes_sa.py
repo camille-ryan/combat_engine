@@ -2948,7 +2948,7 @@ def m6013a2(c: Cast) -> None:
         return
     c.hit()
     if _secondary(c, 12, FORT, victim):
-        c.grab(on=victim)
+        c.grab(on=victim, dc=17)
         burn = c.ongoing(10, DamageType.NECROTIC, on=victim, until=When.ENCOUNTER)
         me = c.me
 
@@ -3013,7 +3013,7 @@ def m6174a0(c: Cast) -> None:
         c.damage("3d10", 10, on=victim)
     else:
         c.hit(on=victim)
-    c.grab(on=victim)
+    c.grab(on=victim, dc=17)
 
 
 @power(
@@ -3508,7 +3508,7 @@ def m6663a0(c: Cast) -> None:
 def m6663a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=17)
 
 
 @power(

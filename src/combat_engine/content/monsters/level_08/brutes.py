@@ -814,15 +814,10 @@ def m3052a1(c: Cast) -> None:
     damage=Damage("4d6", 6, dtype=DamageType.ACID),
 )
 def m3052a2(c: Cast) -> None:
-    """The printed target is "creatures in the blast", which is both sides.
-
-    The printed escape DC is not written: a grab is held as a relation and
-    the engine sets the difficulty of breaking it from the grabber, so there
-    is no number on this end to put it in.
-    """
+    """The printed target is "creatures in the blast", which is both sides."""
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=16)
 
 
 @power(
@@ -1176,7 +1171,7 @@ def m365a1(c: Cast) -> None:
     finally:
         c.world.effects.end(counter, "the bites are done")
     if landed.count(who) >= 2 and len(_holding(c.world, me)) < 2:
-        c.grab(on=who)
+        c.grab(on=who, dc=16)
 
 
 @power(

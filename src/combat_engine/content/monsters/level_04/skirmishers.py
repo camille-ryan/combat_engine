@@ -1013,15 +1013,13 @@ def m111a0(c: Cast) -> None:
     requires_text="must not already have hold of a creature",
 )
 def m111a1(c: Cast) -> None:
-    """The escape DC is not written: nothing in the engine lets a grabbed
-    creature try to get free
-    to set a number for. The burn is hung on the grab rather than on a
+    """The burn is hung on the grab rather than on a
     saving throw, which is what the printed duration says."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
+    c.grab(dc=21)
     _until_the_grab_ends(c, victim, c.ongoing(5, until=When.ENCOUNTER))
 
 
@@ -1400,7 +1398,7 @@ def m3055a2(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
+    c.grab(dc=18)
     me = c.me
 
     def split(ev: DamageRolled) -> None:

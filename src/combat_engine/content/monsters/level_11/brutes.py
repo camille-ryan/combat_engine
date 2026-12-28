@@ -188,14 +188,13 @@ def m143a1(c: Cast) -> None:
 
     "If it has fewer than two creatures grabbed" is counted off the hold
     relation rather than remembered, because a grab can end between one use
-    of this row and the next. The printed escape DC has nowhere to go: a
-    grab is a relation and the engine has no contest to put a number in.
+    of this row and the next.
     """
     victim = c.target
     if victim is None:
         return
     if _volley(c, "m143a0", victim) and len(_holding(c.world, c.me)) < 2:
-        c.grab(on=victim)
+        c.grab(on=victim, dc=19)
 
 
 @power(

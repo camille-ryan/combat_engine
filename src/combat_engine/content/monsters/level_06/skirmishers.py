@@ -1752,6 +1752,7 @@ def m102a1(c: Cast) -> None:
         label="m102a1 grab",
         sustain_cost=STANDARD,
         relations=[(Relation.GRABBED_BY, c.me, victim)],
+        escape_dc=19,
     )
     c.on_sustain(held, lambda: c.damage("2d8", 5, on=victim, detail="m102a1"))
 

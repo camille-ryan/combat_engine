@@ -187,15 +187,12 @@ def m202a1(c: Cast) -> None:
     what the printed duration says: "until the grab ends" is a clock the
     enum has no word for, and `When.SAVE_ENDS` would let a creature shake
     the damage off while still held.
-
-    The printed escape DC has nowhere to go: a grab is a relation and the
-    engine has no contest to put a number in.
     """
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
+    c.grab(dc=28)
     _until_the_grab_ends(c, victim, c.ongoing(10, until=When.ENCOUNTER, on=victim))
 
 

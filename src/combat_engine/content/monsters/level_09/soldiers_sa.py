@@ -3126,7 +3126,7 @@ def m6375a0(c: Cast) -> None:
 
     def snare(who: int) -> Effect | None:
         c.grants_advantage(on=who, until=When.ENCOUNTER)
-        return c.grab(on=who)
+        return c.grab(on=who, dc=17)
 
     _aura(c, 1, lambda who: who != me and who in c.enemies(), snare)
 

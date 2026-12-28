@@ -2987,7 +2987,7 @@ def m6432a2(c: Cast) -> None:
 
 
 def _grabs_and_burns(c: Cast, victim: int) -> None:
-    c.grab(on=victim)
+    c.grab(on=victim, dc=16)
     hold = c.ongoing(8, on=victim, until=When.ENCOUNTER)
     if hold is None:
         return
@@ -3012,9 +3012,6 @@ def _grabs_and_burns(c: Cast, victim: int) -> None:
     requires_text="the m6482 must have no creature grabbed",
 )
 def m6482a0(c: Cast) -> None:
-    """The grab and the burn both play; the escape DC the card prints (16)
-    does not -- `c.grab` has no DC of its own and reads the grabber's live
-    defence instead, which this minion's own low numbers would understate."""
     if not c.strike():
         return
     c.hit()

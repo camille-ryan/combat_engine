@@ -1741,7 +1741,7 @@ def m5825a3(c: Cast) -> None:
     )
     if victim is not None and victim == q and small_enough and c.strike(on=victim):
         c.hit(on=victim)
-        c.grab(on=victim)
+        c.grab(on=victim, dc=15)
     c.move(max(0, c.speed_of() - half), at="fly")
 
 
@@ -1899,7 +1899,7 @@ def m5857a2(c: Cast) -> None:
         c.hit()
         if c.charge:
             c.damage("1d8", 0)
-        c.grab()
+        c.grab(dc=15)
 
 
 @power(
@@ -1963,7 +1963,7 @@ def m5953a2(c: Cast) -> None:
         if victim is None:
             return
         if not c.grabbing():
-            c.grab(on=victim)
+            c.grab(on=victim, dc=15)
         _resist_forced_grab_burn(c, victim, 5, DamageType.FIRE)
 
 

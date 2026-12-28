@@ -2576,7 +2576,7 @@ def m6621a3(c: Cast) -> None:
     """
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=12)
     c.move(c.speed_of())
     if not c.first:
         return

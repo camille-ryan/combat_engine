@@ -495,7 +495,7 @@ def m5573a1(c: Cast) -> None:
         c.is_(Condition.GRABBED, on=victim) or c.is_(Condition.UNCONSCIOUS, on=victim)
     ):
         c.flat(2)
-    c.grab()
+    c.grab(dc=16)
 
 
 # ==========================================================================
@@ -735,10 +735,8 @@ def m6444a0(c: Cast) -> None:
     attack=Attack(vs=REF, printed=10),
 )
 def m6444a1(c: Cast) -> None:
-    """"Escape DC 16" has nowhere to go -- the engine ends this on a save,
-    not a skill contest."""
     if c.strike():
-        c.immobilized(until=When.SAVE_ENDS)
+        c.condition(Condition.IMMOBILIZED, until=When.ENCOUNTER, escape_dc=16)
 
 
 # ==========================================================================

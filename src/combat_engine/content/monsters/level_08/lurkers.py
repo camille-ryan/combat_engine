@@ -388,10 +388,6 @@ def m2844a2(c: Cast) -> None:
     option in front of whoever is playing it. `c.on_sustain` carries the
     other half of the printed line, which the clock refreshing on its own
     would have dropped.
-
-    The escape DC is not written: a grab is ended by the escape rules rather
-    than by a number on the row that made it, and the engine has no contest
-    to put one in.
     """
     _recharge_on(c, RelationCleared, lambda _ev: not _grabbing(c.world, c.me))
     if not c.strike():
@@ -407,6 +403,7 @@ def m2844a2(c: Cast) -> None:
         label=f"{c.ref} grab",
         sustain_cost=MINOR,
         relations=[(Relation.GRABBED_BY, c.me, victim)],
+        escape_dc=16,
     )
     c.on_sustain(held, lambda: c.flat(5, on=victim))
     _until_the_grab_ends(

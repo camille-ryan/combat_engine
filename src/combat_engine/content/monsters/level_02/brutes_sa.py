@@ -1245,7 +1245,7 @@ def m6107a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if not c.grabbing():
-            c.grab()
+            c.grab(dc=12)
 
 
 @power(
@@ -1317,7 +1317,7 @@ def m6569a0(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
+    c.grab(dc=13)
     burn = c.ongoing(5, on=victim, until=When.ENCOUNTER)
     if burn is None:
         return

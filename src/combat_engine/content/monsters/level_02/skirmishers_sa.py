@@ -3095,7 +3095,7 @@ def m6511a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if not c.grabbing():
-            c.grab()
+            c.grab(dc=13)
 
 
 @power(

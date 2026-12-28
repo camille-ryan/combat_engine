@@ -587,7 +587,7 @@ def m217a3(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.shift(who=victim, to=c.here, share=True)
-    hold = c.grab(on=victim)
+    hold = c.grab(on=victim, dc=15)
     bite = c.condition(
         Condition.DAZED,
         until=When.ENCOUNTER,

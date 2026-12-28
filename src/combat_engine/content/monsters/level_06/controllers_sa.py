@@ -3777,7 +3777,7 @@ def m6019a4(c: Cast) -> None:
     foe = getattr(c.trigger, "attacker", None)
     if foe is None or not c.strike(on=foe):
         return
-    c.grab(on=foe)
+    c.grab(on=foe, dc=15)
     c.cannot_attack(on=foe, until=When.ENCOUNTER)
     me = c.me
     c.bonus(

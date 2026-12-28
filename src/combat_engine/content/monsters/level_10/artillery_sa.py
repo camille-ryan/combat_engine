@@ -1680,7 +1680,7 @@ def m5193a5(c: Cast) -> None:
 def m5330a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=18)
 
 
 @power(

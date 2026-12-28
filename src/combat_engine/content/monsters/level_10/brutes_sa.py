@@ -458,7 +458,7 @@ def m115842a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if not c.grabbing():
-            c.grab()
+            c.grab(dc=18)
 
 
 _M115842_DOWN = "a non-fire attack reduces it to 0 hit points"
@@ -2360,7 +2360,7 @@ def _m5578_grapple(c: Cast, victim: int) -> None:
 def m5578a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=18)
 
 
 @power(
@@ -3002,7 +3002,7 @@ def m5997a4(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
+    c.grab(dc=18)
     c.ongoing(5, DamageType.NECROTIC, until=When.ENCOUNTER)
     me = c.me
 
@@ -3201,7 +3201,7 @@ def m6117a3(c: Cast) -> None:
     element = _M6117_ELEMENT(c.world).get(c.me, DamageType.FIRE)
     if c.strike():
         c.damage("2d12", 6, dtype=element)
-        c.grab()
+        c.grab(dc=18)
         amount = 10 if victim is not None and c.bloodied(on=victim) else 5
         c.ongoing(amount, element, until=When.ENCOUNTER)
 

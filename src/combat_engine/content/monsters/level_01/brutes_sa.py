@@ -983,7 +983,7 @@ def m5448a2(c: Cast) -> None:
         return
     c.hit()
     if not c.grabbing():
-        c.grab()
+        c.grab(dc=12)
 
 
 @power(
@@ -1132,7 +1132,7 @@ def m5449a2(c: Cast) -> None:
     if foe is not None and c.strike(on=foe):
         c.hit(on=foe)
         if not c.grabbing():
-            c.grab(on=foe)
+            c.grab(on=foe, dc=12)
     c.world.effects.end(hold, c.ref)
 
 
