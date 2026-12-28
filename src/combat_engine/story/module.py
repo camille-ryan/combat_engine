@@ -341,6 +341,8 @@ class ModuleError(Exception):
 #: printed word, and `reflavour.apply` is what refuses one that resolves to
 #: nothing. #985.
 _REF_SHAPED = re.compile(r"^(?:[a-z]{1,3}:)?[a-z]\d[\w:-]*$|^[a-z]{2,3}:[\w-]+$")
+#: "Area 7: ", "Encounter C2: ", "B12: " before what a scene is called.
+_NUMBERED = re.compile(r"^(?:[A-Za-z]+ )?[A-Za-z]?\d+[A-Za-z]?(?:-\d+)?: *(?=\S)")
 
 
 @dataclass(frozen=True)
@@ -2106,6 +2108,11 @@ class Scene:
     def affordance(self, wanted: str) -> Affordance | None:
         """One by id, or `None`. `"none"` is a legal answer and means nothing."""
         return next((a for a in self.affordances if a.id == wanted), None)
+
+    @property
+    def title(self) -> str:
+        """Its name for a player, less the book's number: that tells how many there are."""
+        return _NUMBERED.sub("", self.name)
 
     @property
     def seen(self) -> str:

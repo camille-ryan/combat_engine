@@ -93,7 +93,7 @@ def shown(floors: Sequence[Floor], scenes: Mapping[str, Scene], been: Sequence[s
         if id(room) not in ids:
             continue
         me, mine = ids[id(room)], [s for s in room.scenes if s in seen]
-        out.append({"id": me, "name": scenes[mine[0]].name, "at": at.get(id(room)),
+        out.append({"id": me, "name": scenes[mine[0]].title, "at": at.get(id(room)),
                     "known": True, "been": True, "looks": "", "option": None, "why": "",
                     "notes": [n for s in mine for n in notes.get(s, ())], "kind": "room"})
         for n, door in enumerate(d for s in mine for d in scenes[s].doors):

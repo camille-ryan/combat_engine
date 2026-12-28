@@ -114663,6 +114663,7 @@ def a_party_draws_the_rooms_it_has_been_in(out: Result) -> None:
     A room nobody has been in is nowhere on it: not its name, its id or its place.
     """
     import json as js
+    from dataclasses import replace
 
     from combat_engine.story import PARTY, Party
     from combat_engine.story import module as mod
@@ -114681,7 +114682,8 @@ def a_party_draws_the_rooms_it_has_been_in(out: Result) -> None:
     def book(plan: Any = PLAN, joins: Any = JOINS, secret: str = "") -> Any:
         return mod.parse({"id": "p", "party_level": 3, "party_size": 4, "start": "road",
                           "plan": plan, "scenes": [{
-            "id": sid, "kind": "roleplay", "name": f"Name of {sid}", "exits": ORDER[i + 1:i + 2],
+            "id": sid, "kind": "roleplay", "name": f"Area {i + 3}: Name of {sid}",
+            "exits": ORDER[i + 1:i + 2],
             **({"kind": "combat", "foes": [{"count": 1, "words": ["humanoid"], "role": "brute",
                                             "rank": "minion"}],
                 "finds": [{"says": "Old ash.", "about": "the ash", "skill": "perception",
@@ -114712,6 +114714,15 @@ def a_party_draws_the_rooms_it_has_been_in(out: Result) -> None:
              and by["hall"]["notes"] == ["Old ash."],
              "the room they are in is where the book has it, with what they found there",
              f"{by['hall']}")
+    out.that(by["hall"]["name"] == "Name of hall",
+             "by its name, without the book's number, which tells how many there are",
+             by["hall"]["name"])
+    said = {"Encounter A1-1: In": "In", "B12: The Mill": "The Mill", "C2b: X": "X",
+            "Interlude: Rest": "Interlude: Rest", "The 3 Kings: A Tale": "The 3 Kings: A Tale",
+            "Room 7": "Room 7", "Area 7: ": "Area 7: "}
+    first = book().scenes["hall"]
+    told = {name: replace(first, name=name).title for name in said}
+    out.that(told == said, "and a name that only has a number in it is left alone", f"{told}")
     doors = {p["looks"]: p for p in hall["places"] if p["kind"] == "door"}
     out.that([doors[says]["option"] for says in asked] == list(range(len(asked))) == [0, 1]
              and doors["a barred door"]["option"] is None and doors["a barred door"]["why"],
