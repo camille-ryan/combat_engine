@@ -116784,6 +116784,127 @@ def the_party_chooses_the_next_room(out: Result) -> None:
              "that something leads to it", lone)
 
 
+def a_party_draws_the_rooms_it_has_been_in(out: Result) -> None:
+    """`Module.plan` and `run.town_map` where there are doors and no town. #1795.
+
+    A room nobody has been in is nowhere on it: not its name, its id or its place.
+    """
+    import json as js
+
+    from combat_engine.story import PARTY, Party
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Campaign
+
+    ORDER = ["road", "hall", "store", "crypt", "vault", "end"]
+    JOINS = {"hall": {"store": "a low arch", "crypt": "a stair down", "vault": "a barred door"},
+             "store": {"hall": "back to the hall", "vault": "a crack in the wall"},
+             "crypt": {"hall": "back up"}, "vault": {"hall": "out"}}
+    PLAN = [{"name": "The cellars", "rooms": [
+                {"scenes": ["hall"], "at": [0.5, 0.5]}, {"scenes": ["store"], "at": [0.1, 0.5]},
+                {"scenes": ["vault"], "at": [0.5, 0.9]}]},
+            {"name": "The deep", "rooms": [{"scenes": ["crypt"], "at": [0.3, 0.3]}]}]
+
+    def book(plan: Any = PLAN, joins: Any = JOINS, secret: str = "") -> Any:
+        return mod.parse({"id": "p", "party_level": 3, "party_size": 4, "start": "road",
+                          "plan": plan, "scenes": [{
+            "id": sid, "kind": "roleplay", "name": f"Name of {sid}", "exits": ORDER[i + 1:i + 2],
+            **({"kind": "combat", "foes": [{"count": 1, "words": ["humanoid"], "role": "brute",
+                                            "rank": "minion"}],
+                "finds": [{"says": "Old ash.", "about": "the ash", "skill": "perception",
+                           "dc": 1}] + ([{"says": "It turns.", "about": "the arch",
+                                          "skill": "perception", "dc": 60, "opens": secret}]
+                                        if secret else [])} if sid == "hall" else {}),
+            "doors": [{"to": to, "says": says, "needs": ["crypt"] if says == "a barred door"
+                       else []} for to, says in joins.get(sid, {}).items()]}
+            for i, sid in enumerate(ORDER)]}, "p")
+
+    def walk(module: Any, *picks: str) -> list[Any]:
+        camp = Campaign(module="p", seed=5, scene="road", party=Party.of(PARTY[:4], 3, seed=5))
+        seen = [run_mod.town_map(camp, module)]
+        for pick in ("", *picks):
+            run_mod.step(camp, module, record=False, god=True, later=True)
+            ways = run_mod.ways_on(camp, module)
+            seen.append((run_mod.town_map(camp, module), [d.says for d in ways]))
+            if ways:
+                run_mod.take(camp, module, pick)
+        return seen
+
+    outside, _road, (hall, asked), (store, asked2) = walk(book(), "store", "crypt")
+    crypt, asked3 = walk(book(), "crypt", "store")[3]
+    out.that(outside is None, "outside, before any room with a door, there is no map")
+    by = {p["id"]: p for p in hall["places"]}
+    out.that(hall["title"] == "The cellars" and hall["here"] == "hall"
+             and by["hall"]["at"] == (0.5, 0.5) and by["hall"]["been"]
+             and by["hall"]["notes"] == ["Old ash."],
+             "the room they are in is where the book has it, with what they found there",
+             f"{by['hall']}")
+    doors = {p["looks"]: p for p in hall["places"] if p["kind"] == "door"}
+    out.that([doors[says]["option"] for says in asked] == list(range(len(asked))) == [0, 1]
+             and doors["a barred door"]["option"] is None and doors["a barred door"]["why"],
+             "each way on that is offered is a door with its own number, and one that won't "
+             "open yet is there and says so", f"{asked} {doors}")
+    hidden = [w for w in ("store", "crypt", "vault", "end")
+              if w in js.dumps(hall).replace("The cellars", "")]
+    out.that(not hidden and doors["a low arch"]["at"] == (0.3, 0.5)
+             and doors["a stair down"]["at"] is None,
+             "nothing says what is behind a door: no name, no id, and it is drawn halfway, or "
+             "only in the list if it leads off this floor", f"{hidden} {doors}")
+    pins = {p["id"]: p for p in store["places"]}
+    both = [w for w in store["ways"] if set(w) == {"hall", "store"}]
+    out.that(len(both) == 1 and pins["hall"]["been"] and store["here"] == "store"
+             and all(p["looks"] not in ("a low arch", "back to the hall")
+                     for p in store["places"]),
+             "between two rooms they have been in there is one road, and no door left to try",
+             f"{store['ways']}")
+    tried = {p["looks"]: p["option"] for p in store["places"] if not p["been"]}
+    out.that(tried == {"a stair down": asked2.index("a stair down"), "a barred door": None,
+                       "a crack in the wall": asked2.index("a crack in the wall")},
+             "every way asked about can be pressed, and a door that is still barred can't, "
+             "though the room behind it has another way in", f"{asked2} {tried}")
+    out.that(crypt["title"] == "The deep" and [p["id"] for p in crypt["places"] if p["at"]
+                                               ] == ["crypt"]
+             and "hall" in {p["id"] for p in crypt["places"]}
+             and {p["looks"]: p["option"] for p in crypt["places"]}["a barred door"]
+             == asked3.index("a barred door"),
+             "on another floor that floor is drawn, the rest stays in the list, and what it "
+             "took to open the barred door is done", f"{crypt['places']} {asked3}")
+    bare = walk(book([]), "store")[2]
+    out.that(bare[0]["here"] == "hall" and not any(p["at"] for p in bare[0]["places"])
+             and {p["looks"] for p in bare[0]["places"] if p["option"] is not None}
+             == set(bare[1]), "a book with doors and no plan still has the list", f"{bare}")
+    for plan in ([], PLAN):
+        plain = walk(book(plan, {}))
+        out.that(plain[0] is None and all(m is None for m, _ in plain[1:]),
+                 "and a book with no doors has no map")
+    kept, _asked = walk(book(secret="store"), "")[2]
+    out.that("a low arch" not in js.dumps(kept) and "a barred door" in js.dumps(kept),
+             "a secret door nobody found is not on it", f"{kept['places']}")
+    # The book goes on to the store, and no door says so.
+    on, ways = walk(book(joins={**JOINS, "hall": {"crypt": "a stair down"}}), "")[2]
+    got = {p["option"]: p["looks"] for p in on["places"] if p["option"] is not None}
+    out.that(got == dict(enumerate(ways)) and len(ways) == 2,
+             "a way on that no door describes can be pressed as well", f"{got} {ways}")
+
+    def refused(plan: Any) -> str:
+        try:
+            book(plan)
+        except mod.ModuleError as why:
+            return str(why)
+        return ""
+    room = {"scenes": ["hall"], "at": [0.5, 0.5]}
+    bad = [refused(p) for p in (
+        {"name": "x"}, [{"name": "x", "rooms": []}], [{"rooms": [room]}],
+        [{"name": "x", "rooms": [{**room, "at": [2, 0]}]}],
+        [{"name": "x", "rooms": [{**room, "scenes": ["nowhere"]}]}],
+        [{"name": "x", "rooms": [room, room]}],
+        [{"name": "x", "rooms": [{**room, "scenes": []}]}],
+        [{"name": "x", "rooms": [room], "odd": 1}],
+        [{"name": "x", "rooms": [{**room, "odd": 1}]}])]
+    out.that(all("plan" in b for b in bad), "a plan that does not fit is refused",
+             f"let through: {[i for i, b in enumerate(bad) if not b]}")
+
+
 def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
     """`run.step(seat=)`: a fight with somebody at the table. #2161.
 
@@ -179858,6 +179979,29 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
                                                  for ln in step.lines),
              "a danger lies where its letter is, under a foe as well, and nobody is told "
              "that is a guess", f"{laid}")
+    hole = [r.replace("G", ".") for r in ROWS]
+    hole[4:6] = ["#...ww.....#", "#...ww...pL#"]
+    hole[4] = "#...Ew.....#"
+    hole[1] = "#pp........#"
+    pit = {**WATER, "name": "the pit", "size": 2, "when": ["enter"], "slow": ""}
+    for count, says in ((1, "where the page has it"), (2, "room for 1 of 2")):
+        dug = raw(rows=hole, key={"E": {"foe": "zz foe", "on": "w"}, "w": {"is": "danger"},
+                                  "L": KEY["L"]}, bars=None, obstacles=[],
+                  dangers=[{**pit, "count": count}])
+        there: list[Any] = []
+
+        def seen(self: Any, *a: Any, there: Any = there, **k: Any) -> Any:
+            there += [sorted(z.squares) for _, z in self.world.each(Zone)
+                      if z.label == "the pit"]
+            return was(self, *a, **k)
+        with patch.object(Encounter, "start", seen):
+            step = run.step(run.begin(mod.parse(dug, Path("<driver>")), seed=2),
+                            mod.parse(dug, Path("<driver>")), record=False)
+        told = [str(n) for n in (*step.notes, *step.lines) if "the pit" in str(n)]
+        out.that(there[:1] == [[(4, 4), (4, 5), (5, 4), (5, 5)]]
+                 and any(says in x for x in told),
+                 f"a pit two by two is there with a foe in it, and of {count} the notes say how "
+                 "many there are", f"{there} {told[:2]}")
     out.that(all(refused(b) for b in (
         {**pool, "scenes": [{**pool["scenes"][0], "dangers": []}]},
         {**pool, "scenes": [{**pool["scenes"][0], "dangers": [{**WATER, "position": "north"}]}]},
@@ -216560,6 +216704,11 @@ DRIVERS = {
         the_party_chooses_the_next_room,
         "a party is offered every room it has found a way to, and left alone"
         " it plays the book's own order (#1795)",
+    ),
+    "rooms_on_a_map": (
+        a_party_draws_the_rooms_it_has_been_in,
+        "where there are doors to choose from, the party has a map of the rooms it has been "
+        "in and the doors it saw, and nothing of what is behind them",
     ),
     "seat_in_a_fight": (
         a_person_plays_their_hero_in_a_storys_fight,
