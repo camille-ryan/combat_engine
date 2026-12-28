@@ -196,15 +196,11 @@ def _my_at_will_weapon_attack(world: World, me: int, ev: Event) -> bool:
     ],
 )
 def p13447(c: Cast) -> None:
-    """"Psychic and radiant damage" is one packet of two types, which the
-    engine's `DamageType` cannot hold; it is dealt as the first of the two
-    printed rather than twice. See the report.
-    """
     ev = c.trigger
     victim = getattr(ev, "target", None)
     if victim is None:
         return
-    c.flat(c.cha_mod, dtype=DamageType.PSYCHIC, on=victim)
+    c.flat(c.cha_mod, dtypes=(DamageType.PSYCHIC, DamageType.RADIANT), on=victim)
     if isinstance(ev, Hit):
         c.invisible(to=victim, until=When.EONT)
 

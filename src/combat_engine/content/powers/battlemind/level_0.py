@@ -8,6 +8,8 @@ watch a move watch `MoveStart`: the printed line asks where the enemy is
 
 from __future__ import annotations
 
+from typing import Any
+
 from combat_engine.content.powers.augment import lent
 from combat_engine.engine import (
     AC,
@@ -43,6 +45,7 @@ from combat_engine.engine import (
     power,
     targets_me,
 )
+from combat_engine.engine.dsl import SIGHT
 from combat_engine.engine.query import adjacent, team
 
 from . import PSIONIC, teleport_beside
@@ -246,27 +249,34 @@ def p12418(c: Cast) -> None:
     c.mark(until=When.EONT)
 
 
+def _first_swing_at_me(world: World, me: int, ev: Any) -> bool:
+    """"For the first time during an encounter": no enemy has hit or missed you yet."""
+    if ev.target != me or team(world, ev.attacker) is team(world, me):
+        return False
+    return not any(
+        isinstance(e, (Hit, Miss)) and e is not ev and e.target == me
+        and team(world, e.attacker) is not team(world, me)
+        for e in world.bus.log)
+
+
 @power(
     "p13024",
     level=0,
     cls="battlemind",
     usage=ENCOUNTER,
     action=REACTION,
-    reach=Melee(1),
+    reach=Melee(SIGHT.size),
     target=ONE_CREATURE,
     keywords=[Keyword.PSIONIC, Keyword.WEAPON, Keyword.TELEPORTATION],
     attack=Attack(CON, vs=AC),
     trigger="an enemy hits or misses you for the first time this encounter",
     on=[
-        Trigger(Hit, targets_me, "an enemy hits you"),
-        Trigger(Miss, targets_me, "an enemy misses you"),
+        Trigger(Hit, _first_swing_at_me, "an enemy hits you"),
+        Trigger(Miss, _first_swing_at_me, "an enemy misses you"),
     ],
 )
 def p13024(c: Cast) -> None:
-    """The printed Special -- swinging at an enemy outside your reach -- is
-    not written: the only header field that waives reach is `charges`, and
-    this is not a charge. So the row is offered when the attacker is in
-    reach, which a melee attacker always is."""
+    """The Special is the header's reach: the blow lands however far off it is."""
     foe = getattr(c.trigger, "attacker", None) or c.target
     if foe is None:
         return

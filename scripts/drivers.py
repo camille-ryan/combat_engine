@@ -74342,8 +74342,351 @@ def a_clause_said_missing_is_there(out: Result) -> None:
         paid_out.append([e.target for e in world.bus.log[since:] if isinstance(e, DamageRolled)
                          and e.detail == "cf:rogue-scoundrel-f4" and e.target == second])
     out.that(len(paid_out[0]) == 1 and not paid_out[1] and not paid_out[2],
-             "**p2515: your sneak attack lands too, if they're open and you haven't this round**",
+             "**p2515: sneak attack lands too, if that foe is open and you haven't this round**",
              str(paid_out))
+
+
+def a_clause_said_impossible_is_there(out: Result) -> None:
+    """More clauses whose rows said the engine couldn't do them. #2388.
+
+    Concealment, a cloud that is moved, damage of two types, a familiar in the way: each
+    had a verb by now. Each claim is the card's own sentence.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.content.powers.cleric.level_2_b import _prayers_since_last_turn
+    from combat_engine.engine import (
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Rng,
+        World,
+        dsl,
+        falling,
+        skills,
+    )
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import (
+        Companion,
+        Conjuration,
+        Health,
+        Movement,
+        Position,
+        Powers,
+    )
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        DamageApplied,
+        Hit,
+        PowerUsed,
+        SurgeSpent,
+        TurnEnd,
+        TurnStart,
+    )
+    from combat_engine.engine.movement import may_enter, place, reachable, walk
+    from combat_engine.engine.query import (
+        concealment_of,
+        concealment_waived,
+        flanked_by,
+        has_combat_advantage,
+        light_level,
+    )
+    from combat_engine.engine.types import (
+        ActionType,
+        Cover,
+        DamageType,
+        Light,
+        Size,
+        Team,
+    )
+    from combat_engine.engine.zones import Zone
+
+    def scene(cls: str, *refs: str, foes: int = 1) -> tuple[World, int, list[int], Encounter]:
+        world = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(cls=cls, level=10, powers=list(refs)), (6, 6))
+        spots = [(7, 6), (6, 7), (5, 6)]
+        them = [loader.spawn(world, "m212", spots[n], team=Team.ENEMY) for n in range(foes)]
+        for n, eid in enumerate(them):
+            world.need(eid, Position).size = Size.MEDIUM
+            place(world, eid, spots[n])
+        for eid in (me, *them):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 500
+        enc = Encounter(world)
+        enc.start()
+        world.turn = me
+        world.rng.loaded = 19
+        c = Cast(world=world, me=me, ref="drivers:g")
+        for ref in set(refs) - set(world.need(me, Powers).known):
+            c.grant_row(ref, on=me)
+        return world, me, them, enc
+
+    def swing(world: World, me: int, ref: str, foe: int | None = None, **how: Any) -> bool:
+        return bool(dsl.use(world, me, ref, targets=None if foe is None else [foe],
+                            spend=False, **how))
+
+    def seen(world: World, who: int, by: int) -> Cover:
+        ctx = {"attacker": by, "target": who, "vs": "ac"}
+        got = concealment_of(world, who, ctx)
+        return Cover.NONE if concealment_waived(world, by, who, ctx) >= int(got) else got
+
+    def zone_of(world: World, me: int) -> tuple[int, Zone]:
+        return next((z, held) for z, held in world.zones.all() if held.owner == me)
+
+    def types(world: World, foe: int) -> set[tuple[str, ...]]:
+        return {tuple(sorted(str(d) for d in (e.dtypes or (e.dtype,))))
+                for e in world.bus.log if isinstance(e, DamageApplied) and e.target == foe}
+
+    def moves_it(world: World, me: int, enc: Encounter) -> bool:
+        return any(a.kind == "move_zone" and a.cost is ActionType.MOVE
+                   for a in legal(world, enc, me))
+
+    # -- "While you are within the zone, you gain concealment ..."
+    world, me, (foe,), _ = scene("avenger", "p3601")
+    swing(world, me, "p3601", foe)
+    inside = seen(world, me, foe)
+    place(world, me, (12, 12))
+    world.zones.refresh()
+    fresh = seen(world, me, foe)
+    world.bus.emit(TurnEnd(actor=me, round=1))
+    out.that(inside is fresh is Cover.PARTIAL and seen(world, me, foe) is Cover.NONE,
+             "**p3601: concealed in the shadows, and to the end of the turn once out**",
+             f"{inside} {fresh} {seen(world, me, foe)}")
+
+    # -- "even if the target is outside your melee reach", "for the first time"
+    world, me, (foe,), _ = scene("battlemind", "p13024")
+    place(world, foe, (14, 6))
+    row = must(dsl.get("p13024"), "p13024")
+    first = Hit(attacker=foe, target=me, power="m212a0", critical=False)
+    world.bus.emit(first)
+    could = (foe in dsl.candidates(world, me, row), row.on[0].when(world, me, first))
+    out.that(could == (True, True), "**p13024 reaches whoever hit you**", f"{could}")
+    out.that(not row.on[0].when(world, me, Hit(
+        attacker=foe, target=me, power="m212a0", critical=False)), "but only the first time")
+
+    # -- "the target cannot benefit from any concealment", "fire and radiant damage"
+    world, me, (foe,), _ = scene("cleric", "p14236")
+    Cast(world=world, me=foe, ref="drivers:c").conceal(on=foe, total=True, until=When.ENCOUNTER)
+    before = seen(world, foe, me)
+    swing(world, me, "p14236", foe)
+    out.that(before is not Cover.NONE and seen(world, foe, me) is Cover.NONE,
+             "**p14236 takes its target's concealment away**", f"{before}")
+
+    # -- two types in one blow
+    for cls, ref, both in (("cleric", "p14236", {"fire", "radiant"}),
+                           ("invoker", "p7188", {"lightning", "thunder"}),
+                           ("paladin", "p10100", {"necrotic", "psychic"})):
+        world, me, (foe,), _ = scene(cls, ref)
+        swing(world, me, ref, foe)
+        out.that(any(both == set(t) for t in types(world, foe)),
+                 f"**{ref} deals both its types at once**", f"{types(world, foe)}")
+
+    # -- "allies can move through it"
+    world, me, (foe,), _ = scene("cleric", "p3432")
+    ally = loader.spawn(world, "m212", (12, 12), team=Team.PC)
+    swing(world, me, "p3432", foe)
+    pillar = next(iter(world.having(Conjuration)))
+    out.that(may_enter(world, ally, pillar) and not may_enter(world, foe, pillar),
+             "**p3432: allies walk through the pillar, enemies don't**")
+
+    # -- "for each time you used ... you conjure an additional angel"
+    world, me, _, _ = scene("cleric", "p9982")
+    ally = loader.spawn(world, "m212", (9, 9), team=Team.PC)
+    world.bus.emit(PowerUsed(actor=me, power="p1455", targets=[]))
+    world.bus.emit(TurnStart(actor=me, round=1))
+    world.bus.emit(PowerUsed(actor=me, power="p1455", targets=[]))
+    said = _prayers_since_last_turn(Cast(world=world, me=me, ref="p9982"))
+    swing(world, me, "p9982")
+    angels = sorted(world.having(Conjuration))
+    out.that(said == 2 and len(angels) == 3, "**p9982: one angel more for each prayer**",
+             f"{said} {angels}")
+    place(world, ally, next(sq for sq in ((x, y) for x in range(20) for y in range(16))
+                            if world.grid.occupant(sq) is None and max(
+                                abs(sq[0] - world.need(angels[-1], Position).square[0]),
+                                abs(sq[1] - world.need(angels[-1], Position).square[1])) == 1))
+    world.need(ally, Health).hp = 1
+    world.bus.emit(SurgeSpent(actor=ally, left=1))
+    out.that(world.need(ally, Health).hp == 5, "and each of them heals who is beside it",
+             f"{world.need(ally, Health).hp}")
+
+    # -- "+5 power bonus to Insight checks and Perception checks", "bright light"
+    world, me, _, _ = scene("cleric", "p12612")
+    was = skills.modifier(world, me, "perception")
+    world.grid.light[(6, 6)] = Light.DARK
+    swing(world, me, "p12612")
+    out.that(skills.modifier(world, me, "perception") == was + 5
+             and light_level(world, (6, 6)) is Light.BRIGHT,
+             "**p12612: +5 to Perception, and the zone is lit**", f"{was}")
+    world, me, _, _ = scene("druid", "p13515")
+    was = skills.modifier(world, me, "endurance")
+    swing(world, me, "p13515", me)
+    out.that(skills.modifier(world, me, "endurance") == was + 2, "**p13515: +2 to Endurance**")
+
+    # -- "increase its size by 1 to a maximum of blast 5"
+    world, me, _, _ = scene("invoker", "p7180")
+    swing(world, me, "p7180")
+    _, fog = zone_of(world, me)
+    old, sizes = fog.squares, []
+    for _ in range(3):
+        for again in must(fog.effect, "the fog lasts").on_sustain:
+            again()
+        sizes.append(len(fog.squares))
+    out.that(sizes == [16, 25, 25] and old <= fog.squares, "**p7180 grows to blast 5 and stops**",
+             f"{len(old)} {sizes}")
+
+    # -- "As a move action, you can move the zone"
+    for cls, ref in (("invoker", "p7188"), ("wizard", "p67")):
+        world, me, (foe,), enc = scene(cls, ref)
+        before = moves_it(world, me, enc)
+        swing(world, me, ref, foe)
+        out.that(not before and moves_it(world, me, enc),
+                 f"**{ref}: the zone can be moved as a move action**")
+    out.that(zone_of(world, me)[1].obscured == Light.DARK
+             and must(zone_of(world, me)[1].effect, "held").sustain_cost is ActionType.MINOR,
+             "and p67's cloud is dark, and can be sustained")
+
+    # -- "cannot benefit from any concealment until the start of its next turn"
+    world, me, (foe,), _ = scene("paladin", "p16479")
+    swing(world, me, "p16479", foe)
+    Cast(world=world, me=foe, ref="drivers:c").conceal(on=foe, until=When.ENCOUNTER)
+    before = seen(world, foe, me)
+    world.bus.emit(TurnStart(actor=foe, round=2))
+    out.that(before is Cover.PARTIAL and seen(world, foe, me) is Cover.NONE,
+             "**p16479: whoever starts its turn in the light is plain to see**")
+
+    # -- "altitude limit 2"
+    for cls, ref, top in (("psion", "p11324", 2), ("sorcerer", "p16243", 4)):
+        world, me, (foe,), _ = scene(cls, ref)
+        swing(world, me, ref, me)
+        Cast(world=world, me=me, ref="drivers:up").rise(9)
+        high = falling.height(world, me)
+        out.that(high == top, f"**{ref} flies no higher than {top}**", f"{high}")
+    out.that(has_combat_advantage(world, foe, me), "p16243: aloft, you grant combat advantage")
+    falling.drop(world, me, safe=True)
+    world.need(me, Movement).using = ""
+    out.that(not has_combat_advantage(world, foe, me), "and on the ground you don't")
+
+    # -- a ranger's beast has its half
+    for ref, kind, far in (("p4411", "comp:8", 1), ("p4411", "comp:1", 0)):
+        world, me, (foe,), _ = scene("ranger", ref)
+        place(world, foe, (20, 16))
+        c = Cast(world=world, me=me, ref="drivers:b")
+        beast = must(c.call_companion(kind="beast"), "a beast")
+        world.need(beast, Companion).ref = kind
+        for who in (me, beast):
+            world.need(who, Movement).speed = 3
+        start = {who: world.need(who, Position).square for who in (me, beast)}
+        world.decider = lambda _w, _k, opts, _p="", s=start: max(
+            opts, key=lambda o: (max(abs(o[0] - 6), abs(o[1] - 6)), o)
+            if isinstance(o, tuple) else (0, (0, 0)))
+        swing(world, me, ref, me)
+        went = [max(abs(a - b) for a, b in zip(start[w], world.need(w, Position).square,
+                                               strict=True)) for w in (me, beast)]
+        out.that(went[0] >= 3 + far and went[1] > 0 and (far or went[0] == 3),
+                 f"**p4411: both move, {far} farther with {kind}**", f"{went}")
+    world, me, (foe,), _ = scene("ranger", "p10616")
+    place(world, foe, (12, 6))
+    beast = must(Cast(world=world, me=me, ref="drivers:b").call_companion(
+        "comp:8", kind="beast"), "a beast")
+    swing(world, me, "p10616", foe)
+    out.that(any(isinstance(e, Hit) and e.attacker == beast and e.target == foe
+                 for e in world.bus.log), "**p10616: the beast charges as well**")
+
+    # -- "move through squares occupied by enemies you hit with this attack"
+    world, me, them, _ = scene("rogue", "p10735", foes=3)
+    passed: list[bool] = []
+
+    def watch_shift(_who: int, kind: str, options: list[Any], prompt: str = "") -> Any:
+        if kind == "shift":
+            passed.extend(may_enter(world, me, foe) for foe in them)
+        return True if True in options else options[0]
+
+    world.decider = watch_shift
+    dsl.use(world, me, "p10735", targets=them, spend=False)
+    out.that(passed == [True] * 3 and not may_enter(world, me, them[0]),
+             "**p10735's shift goes through whoever it hit, and only that shift**", f"{passed}")
+
+    # -- "your spirit companion can flank", "+5 to Perception while adjacent to it"
+    for ref in ("p5510", "p3778"):
+        world, me, (foe,), _ = scene("shaman", ref)
+        spirit = must(Cast(world=world, me=me, ref="drivers:s").call_companion(), "a spirit")
+        place(world, spirit, (8, 6))
+        before = (bool(flanked_by(world, foe, me)), skills.modifier(world, me, "perception"))
+        swing(world, me, ref, foe)
+        if ref == "p5510":
+            out.that(not before[0] and bool(flanked_by(world, foe, me)),
+                     "**p5510: the spirit flanks with you**")
+        else:
+            far_off = skills.modifier(world, me, "perception")
+            place(world, spirit, (6, 5))
+            out.that(far_off == before[1]
+                     and skills.modifier(world, me, "perception") == before[1] + 5,
+                     "**p3778: +5 to Perception beside the spirit**")
+
+    # -- "1 extra square for each square of movement toward you"
+    world, me, (foe,), _ = scene("sorcerer", "p16239")
+    place(world, foe, (7, 7))
+    swing(world, me, "p16239")
+    price = world.crossing(foe, "walk")
+    near, off = price((7, 7), (7, 6)), price((7, 7), (8, 8))
+    nearer = price((8, 8), (7, 7))
+    out.that(light_level(world, (7, 7)) is Light.DIM and nearer == 2 and off == 1 and near == 1,
+             "**p16239 costs extra only towards you, and hides who is in it**",
+             f"{near} {off} {nearer}")
+    walk(world, foe, [(8, 8), (9, 9)], kind="walk")
+    out.that(world.crossing(foe, "walk")((9, 9), (8, 8)) == 1, "and nothing once out of it")
+
+    # -- "you can shift up to 2 additional squares in the zone"
+    world, me, (foe,), enc = scene("warlock", "p16266")
+    place(world, foe, (15, 6))
+    swing(world, me, "p16266")
+    _, mist = zone_of(world, me)
+    ends = {a.dest for a in legal(world, enc, me) if a.kind == "shift" and a.dest is not None}
+    out.that((9, 6) in ends, "**p16266: a shift of 3 in the zone**", f"{sorted(ends)[-3:]}")
+    place(world, me, (8, 6))
+    ends = {a.dest for a in legal(world, enc, me) if a.kind == "shift" and a.dest is not None}
+    out.that((5, 6) in ends and ends <= mist.squares, "and near the edge it stays in the zone",
+             f"{sorted(ends)[-3:]}")
+    place(world, me, (12, 6))
+    world.zones.refresh()
+    ends = {a.dest for a in legal(world, enc, me) if a.kind == "shift" and a.dest is not None}
+    out.that(bool(ends) and all(max(abs(x - 12), abs(y - 6)) == 1 for x, y in ends),
+             "and 1 square again outside it", f"{sorted(ends)[-3:]}")
+
+    # -- "or until you end it as a minor action"
+    for ref in ("p1164", "p1424"):
+        world, me, (foe,), enc = scene("wizard", ref)
+        swing(world, me, ref, foe)
+        out.that(any(a.kind == "drop" and a.cost is ActionType.MINOR
+                     for a in legal(world, enc, me)), f"**{ref}'s zone can be ended early**")
+
+    # -- "ignores 5 points of necrotic resistance"
+    def hurt(resist: int) -> int:
+        world, me, (foe,), _ = scene("wizard", "p14542")
+        if resist:
+            Cast(world=world, me=foe, ref="drivers:r").resist(
+                resist, DamageType.NECROTIC, on=foe, until=When.ENCOUNTER)
+        swing(world, me, "p14542", foe)
+        return sum(e.amount for e in world.bus.log
+                   if isinstance(e, DamageApplied) and e.target == foe)
+    out.that(hurt(0) == hurt(5) > hurt(6), "**p14542 ignores 5 points of resistance**",
+             f"{hurt(0)} {hurt(5)} {hurt(6)}")
+
+    # -- "use your space or the double's space as the origin"
+    world, me, (foe,), enc = scene("wizard", "p16284", "p1164")
+    place(world, foe, (20, 6))
+
+    def reaches() -> bool:
+        return any(a.ref == "p1164" and foe in a.targets for a in legal(world, enc, me))
+
+    world.decider = lambda _w, _k, opts, _p="": max(opts) if isinstance(
+        opts[0], tuple) else opts[0]
+    before = reaches()
+    swing(world, me, "p16284")
+    out.that(not before and reaches(),
+             "**p16284: a spell reaches from where the double stands**")
+    out.that(len(reachable(world, me, 1)) > 0, "and you can still walk")
 
 
 def out_cold_it_takes_no_free_action(out: Result) -> None:
@@ -220229,6 +220572,8 @@ DRIVERS = {
         the_fight_is_lost_once_all_are_down,
         "every hero down ends the fight, the dying still dying (#2394)",
     ),
+    "impossible_clauses": (a_clause_said_impossible_is_there,
+                           "powers whose rows said the engine couldn't do a clause do it"),
     "missing_clauses": (
         a_clause_said_missing_is_there,
         "a clause its row said nobody had written is there",

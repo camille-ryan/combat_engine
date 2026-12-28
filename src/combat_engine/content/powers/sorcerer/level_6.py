@@ -54,6 +54,7 @@ from combat_engine.engine import (
     power,
     targets_my_side,
 )
+from combat_engine.engine.query import on_the_ground
 
 from . import has_familiar
 from .dice import face_of
@@ -181,11 +182,16 @@ def p16242(c: Cast) -> None:
     keywords=[*ARCANE, Keyword.ELEMENTAL],
 )
 def p16243(c: Cast) -> None:
-    """The altitude limit is not modelled and neither is the Sustain line --
-    `c.mode` takes no sustain cost, and sustaining only re-ups the same
-    duration -- so what is written is the flight and its price."""
-    c.mode("fly", c.speed_of(), on=c.me, until=When.EONT)
-    _open_to_everyone(c, until=When.EONT)
+    """One thing is sustained and the rest hangs on it: the flight, its ceiling and
+    what being up there costs."""
+    aloft = c.effect(c.ref, until=When.SUSTAIN, sustain=STANDARD, on=c.me)
+    parts = [
+        c.mode("fly", c.speed_of(), on=c.me, until=When.ENCOUNTER),
+        c.altitude_limit(4, on=c.me, until=When.ENCOUNTER),
+        c.grants_advantage(on=c.me, to="all", until=When.ENCOUNTER,
+                           when=lambda _ctx: not on_the_ground(c.world, c.me)),
+    ]
+    c.aftereffect(aloft, lambda: [c.world.effects.end(e) for e in parts if e is not None])
 
 
 @power(

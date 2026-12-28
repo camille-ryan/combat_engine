@@ -55,6 +55,7 @@ from combat_engine.engine import (
     power,
     would_hit_me,
 )
+from combat_engine.engine.components import Companion
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackRolled,
@@ -484,10 +485,15 @@ def p13627(c: Cast) -> None:
     keywords=[*MARTIAL, Keyword.BEAST],
 )
 def p4411(c: Cast) -> None:
-    """Printed as a close burst 20 aimed at the ranger and the beast
-    companion. With the companion unmodelled the burst reaches nobody else,
-    so the header says what is left: a minor action to move your speed."""
-    c.move(c.speed_of(c.me))
+    """The Beast line names two kinds, held here by ref."""
+    beast = c.beast()
+    if beast is not None and distance_between(c.world, c.me, beast) > 20:
+        beast = None
+    swift = int(beast is not None
+                and c.world.need(beast, Companion).ref in ("comp:5", "comp:8"))
+    c.move(c.speed_of(c.me) + swift)
+    if beast is not None:
+        c.shift(c.speed_of(beast) + swift, who=beast)
 
 
 @power(

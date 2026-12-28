@@ -46,6 +46,7 @@ from combat_engine.engine import (
     INT,
     INTERRUPT,
     MINOR,
+    MOVE,
     NO_TARGET,
     ONE_CREATURE,
     REF,
@@ -88,7 +89,7 @@ from combat_engine.engine.events import (
     ZoneEntered,
 )
 from combat_engine.engine.query import alive, has_combat_advantage, nearest_creature
-from combat_engine.engine.types import Size
+from combat_engine.engine.types import Light, Size
 from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -342,9 +343,6 @@ def p259(c: Cast) -> None:
 def p67(c: Cast) -> None:
     """"Heavily obscured" is line of sight, which is a zone's business and
     not a hazard's, so the cloud and its teeth are built in two steps.
-
-    Walking the zone six squares with a move action has no expression -- a
-    zone's squares are fixed where they were laid -- so the cloud stands.
     """
     if c.strike():
         c.damage("1d10", c.int_mod, dtype=DamageType.POISON)
@@ -353,7 +351,8 @@ def p67(c: Cast) -> None:
     area = c.area()
     if not area:
         return
-    cloud = c.zone(area, label="p67", until=When.EONT, blocks_sight=True)
+    cloud = c.zone(area, label="p67", until=When.SUSTAIN, sustain=MINOR, obscured=Light.DARK)
+    c.grant_action("move_zone", MOVE, squares_=6, on=c.me, until=When.ENCOUNTER)
     c.burns(cloud, 5 + c.int_mod, DamageType.POISON)
 
 

@@ -20,6 +20,7 @@ from combat_engine.engine import (
     ENCOUNTER,
     FORT,
     INT,
+    MINOR,
     ONE_CREATURE,
     REF,
     STANDARD,
@@ -37,6 +38,7 @@ from combat_engine.engine import (
     When,
     power,
 )
+from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
 
@@ -92,6 +94,12 @@ def p463(c: Cast) -> None:
     c.flat(2 + c.int_mod, dtype=DamageType.FORCE)
 
 
+def _yours_to_end(c: Cast, zone: int) -> None:
+    """The card says "or until you end it as a minor action"."""
+    held = c.world.get(zone, Zone)
+    c.endable(held.effect if held is not None else None, MINOR)
+
+
 @power(
     "p1164",
     level=1,
@@ -107,13 +115,13 @@ def p463(c: Cast) -> None:
 def p1164(c: Cast) -> None:
     """The zone is the one square the power covers, which is the square the
     targets are standing in -- so it is built from there rather than from
-    `c.area()`. "Or until you end it as a minor action" has no expression;
-    the duration alone stands."""
+    `c.area()`."""
     square = c.there
     if c.strike():
         c.damage("1d6", c.int_mod, dtype=DamageType.FORCE)
     if c.first:
-        c.hazard({square}, max(1, c.wis_mod), DamageType.FORCE, until=When.EONT)
+        _yours_to_end(c, c.hazard({square}, max(1, c.wis_mod), DamageType.FORCE,
+                                  until=When.EONT, sustain=None))
 
 
 @power(
@@ -165,12 +173,12 @@ def p1171(c: Cast) -> None:
 )
 def p1424(c: Cast) -> None:
     """Difficult ground and nothing else, so a plain zone rather than a
-    hazard. "Or until you end it as a minor action" is not expressible."""
+    hazard."""
     if c.strike():
         c.damage("1d6", c.int_mod, dtype=DamageType.COLD)
         c.prone()
     if c.first:
-        c.zone(c.area(), until=When.EONT, difficult=True)
+        _yours_to_end(c, c.zone(c.area(), until=When.EONT, difficult=True))
 
 
 @power(

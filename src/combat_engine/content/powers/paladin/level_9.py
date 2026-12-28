@@ -92,17 +92,13 @@ def _beside(c: Cast, who: int) -> list[tuple[int, int]]:
     attack=Attack(STR, vs=AC),
 )
 def p10100(c: Cast) -> None:
-    """"Necrotic and psychic damage" is one packet of two types, which
-    `DamageType` cannot hold; it is dealt as the first of the two printed
-    rather than as two packets, which would double it. See the report.
-    """
     victim = c.target
     bonus, mod = _str_or_cha(c)
     if c.attack(bonus, AC):
-        c.damage(c.w(3), mod, dtype=DamageType.NECROTIC)
+        c.damage(c.w(3), mod, dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC))
         burning_mark(c)
     else:
-        c.half_damage(c.w(3), mod, dtype=DamageType.NECROTIC)
+        c.half_damage(c.w(3), mod, dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC))
     health = c.world.get(victim, Health) if victim is not None else None
     if health is None or health.hp > 0:
         return
@@ -359,11 +355,6 @@ def p13825(c: Cast) -> None:
     attack=Attack(CON, vs=AC),
 )
 def p16479(c: Cast) -> None:
-    """The aura is lit and nothing more: concealment is not a thing the
-    engine has, so the clause that takes it away has nothing to take. The
-    aura itself is real -- it is on the board and it follows the paladin.
-    See the report.
-    """
     if c.cha_ > c.con_:
         bonus, mod = c.cha_, c.cha_mod
     else:
@@ -373,7 +364,14 @@ def p16479(c: Cast) -> None:
     else:
         c.half_damage(c.w(3), mod, dtype=DamageType.RADIANT)
     if c.first:
-        c.aura(3, until=When.ENCOUNTER, label=f"{c.ref} daylight")
+        ring = c.aura(3, until=When.ENCOUNTER, label=f"{c.ref} daylight")
+        c.light(3, on=c.me, until=When.ENCOUNTER)
+
+        def shown(ev: TurnStart) -> None:
+            if not ev.ghost and ev.actor in c.world.zones.occupants(ring):
+                c.no_conceal(total=True, on=ev.actor, until=When.SOTNT)
+
+        c.watch(TurnStart, shown, until=When.ENCOUNTER)
 
 
 @power(

@@ -230,10 +230,10 @@ def p14541(c: Cast) -> None:
 def p14542(c: Cast) -> None:
     """"Ends its turn in the zone" is one beat of a turn, so the bite is a
     `TurnEnd` and not `c.burns`, which is entering and starting.
-
-    Ignoring five points of necrotic resistance has no expression: resistance
-    is subtracted inside `deal_damage` and nothing can step past it.
     """
+    if c.first:
+        c.ignore_resistance(5, DamageType.NECROTIC, until=When.EONT,
+                            when=lambda ctx: ctx.get("power") == c.ref)
     if c.strike():
         c.damage("1d10", c.int_mod, dtype=DamageType.NECROTIC)
         c.slowed()
@@ -251,7 +251,6 @@ def p14542(c: Cast) -> None:
         ending=True,
         side="enemy",
     )
-    c.note(f"{c.ref}: its damage should ignore 5 points of necrotic resistance")
 
 
 @power(

@@ -50,6 +50,7 @@ from combat_engine.engine import (
     Condition,
     Event,
     Gear,
+    Hit,
     Keyword,
     Melee,
     MeleeOrRanged,
@@ -228,6 +229,15 @@ def _hits_this_use(c: Cast) -> int:
     )
 
 
+def _struck_this_use(c: Cast) -> set[int]:
+    """Who those hits landed on."""
+    log = c.world.bus.log
+    start = max((i for i, e in enumerate(log)
+                 if e.kind == "PowerUsed" and getattr(e, "power", "") == c.ref), default=0)
+    return {e.target for e in log[start:]
+            if isinstance(e, Hit) and e.attacker == c.me and e.power == c.ref}
+
+
 def _i_bloodied_it(world: World, me: int, ev: Event) -> bool:
     """"You bloody an enemy with a melee attack."
 
@@ -401,8 +411,6 @@ def p10734(c: Cast) -> None:
     requires_text="needs a light blade",
 )
 def p10735(c: Cast) -> None:
-    """Moving through the squares of the enemies hit is not expressible --
-    a shift is a shift -- so what is written is its distance."""
     if c.target is None or not c.can_see(c.target):
         return
     if c.strike():
@@ -410,7 +418,11 @@ def p10735(c: Cast) -> None:
     if c.last:
         hit = _hits_this_use(c)
         if hit and c.may("shift away", who=c.me):
+            struck = _struck_this_use(c)
+            way = c.may_enter(when=lambda ctx: ctx.get("occupant") in struck, until=When.EOT)
             c.shift(hit)
+            if way is not None:
+                c.world.effects.end(way)
 
 
 @power(

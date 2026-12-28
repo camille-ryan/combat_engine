@@ -155,8 +155,7 @@ def _hits_an_ally(world: World, me: int, ev: Event) -> bool:
 )
 def p12205(c: Cast) -> None:
     """The penalty rides on the target, because the mods read for a damage
-    roll are the dealer's. The Special line -- this row used as a melee basic
-    attack -- has no header field; see the report.
+    roll are the dealer's. The Special line is `basic="melee"`.
     """
     if c.strike():
         c.damage(c.w(1), c.wis_mod)

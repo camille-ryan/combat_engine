@@ -267,12 +267,14 @@ def p10615(c: Cast) -> None:
 )
 def p10616(c: Cast) -> None:
     """Naming the quarry is an Effect line, so it happens before the run and
-    whether or not the swing lands. The companion's half of the charge is
-    dropped -- the beast is not modelled."""
+    whether or not the swing lands. The beast runs first, as somebody has to."""
     victim = c.target
     if victim is None:
         return
     c.quarry(on=victim)
+    beast = c.beast()
+    if beast is not None:
+        c.charge_at(victim, who=beast)
     if not c.run_in(victim):
         return
     if c.strike():

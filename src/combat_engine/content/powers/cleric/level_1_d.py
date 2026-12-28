@@ -414,13 +414,7 @@ def p16510(c: Cast) -> None:
     attack=Attack(WIS, vs=REF),
 )
 def p3432(c: Cast) -> None:
-    """A real conjuration: it occupies its square, which is the printed line.
-
-    "Allies can move through it as if it were an ally" is the half that has
-    nowhere to go -- a conjuration blocks everyone equally -- and it costs
-    the allies a little rather than gaining them anything, so the row is
-    written without it.
-    """
+    """A real conjuration: it occupies its square, and your side may pass through."""
     if not c.strike():
         return
     c.damage("2d8", c.wis_mod, dtype=DamageType.RADIANT)
@@ -437,6 +431,8 @@ def p3432(c: Cast) -> None:
         return
     ring = c.aura(1, label=c.ref, until=When.EONT, on=pillar)
     friends = set(c.allies())
+    for mate in friends:
+        c.may_enter(on=mate, when=lambda ctx: ctx.get("occupant") == pillar, until=When.EONT)
     _hold_while_inside(
         c,
         ring,

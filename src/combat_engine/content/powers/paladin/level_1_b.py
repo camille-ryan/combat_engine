@@ -411,8 +411,7 @@ def p3272(c: Cast) -> None:
     basic="melee",
 )
 def p3687(c: Cast) -> None:
-    """The Special line -- this row may be used as a melee basic attack --
-    has no header field; see the report."""
+    """The Special line is `basic="melee"`."""
     if c.strike():
         c.damage(c.w(1), c.cha_mod, dtype=DamageType.RADIANT)
         c.bonus("save", 2, on=c.me, until=When.SONT)
