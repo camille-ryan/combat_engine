@@ -105,7 +105,6 @@ from combat_engine.engine import (
     use,
 )
 from combat_engine.engine.events import (
-    AttackDeclared,
     Bloodied,
     DamageRolled,
     Dropped,
@@ -1218,7 +1217,7 @@ def m4796a4(c: Cast) -> None:
     c.reroll_attack()
 
 
-_M4796_AIMED_AT = "a melee or a ranged attack is aimed at the m4796"
+_M4796_AIMED_AT = "a melee or a ranged attack hits the m4796"
 
 
 @power(
@@ -1231,7 +1230,7 @@ _M4796_AIMED_AT = "a melee or a ranged attack is aimed at the m4796"
     target=NO_TARGET,
     trigger=_M4796_AIMED_AT,
     on=Trigger(
-        AttackDeclared,
+        Hit,
         when=both(targets_me, either(by_melee, by_ranged)),
         text=_M4796_AIMED_AT,
     ),
@@ -1239,11 +1238,8 @@ _M4796_AIMED_AT = "a melee or a ranged attack is aimed at the m4796"
         "when first bloodied"),
 )
 def m4796a5(c: Cast) -> None:
-    """The printed trigger reads "hits", and `c.redirect` only works on the
-    declaration: after the die is down there is a result that would have to
-    be thrown out and rolled again against another creature's defences. So
-    the declaration is the window, which is the one the printed effect
-    actually needs.
+    """"Instead hits", so the roll stands and isn't judged again against the
+    ally that takes it.
 
     The spec line prints a recharge die and the printed sentence says it
     comes back when the m4796 is first bloodied; both are honoured.

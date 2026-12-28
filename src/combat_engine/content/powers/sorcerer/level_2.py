@@ -51,7 +51,15 @@ from combat_engine.engine import (
     hits_me,
     power,
 )
-from combat_engine.engine.events import DamageApplied, Miss, PowerUsed, ZoneEntered, ZoneExited
+from combat_engine.engine.events import (
+    AttackRolled,
+    DamageApplied,
+    Miss,
+    PowerUsed,
+    ZoneEntered,
+    ZoneExited,
+)
+from combat_engine.engine.triggers import would_hit_me
 from combat_engine.engine.types import Light
 
 from . import has_familiar
@@ -394,7 +402,7 @@ def p3207(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.ARCANE, Keyword.FIRE],
     trigger=_HIT_BY_ANYTHING,
-    on=Trigger(AttackDeclared, when=both(hits_me), text=_HIT_BY_ANYTHING),
+    on=Trigger(AttackRolled, when=both(hits_me, would_hit_me), text=_HIT_BY_ANYTHING),
 )
 def p3741(c: Cast) -> None:
     """Declared on the announcement rather than on the landing: an interrupt

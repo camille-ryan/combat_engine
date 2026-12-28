@@ -59,7 +59,7 @@ from combat_engine.engine import (
     World,
     power,
 )
-from combat_engine.engine.events import AttackDeclared, Dropped, Miss, TurnStart
+from combat_engine.engine.events import AttackDeclared, Dropped, Hit, Miss, TurnStart
 from combat_engine.engine.monster_math import MINION
 from combat_engine.engine.query import creatures, distance_between, has_combat_advantage, is_, team
 from combat_engine.engine.triggers import Trigger, about_me, targets_me
@@ -621,13 +621,13 @@ def m5827a2(c: Cast) -> None:
     target=NO_TARGET,
     trigger="an enemy hits an ally adjacent to it with a melee attack",
     on=Trigger(
-        AttackDeclared,
+        Hit,
         lambda w, m, ev: _redirect_gate(w, m, ev, "melee"),
         "an enemy hits an ally adjacent to it with a melee attack",
     ),
 )
 def m5827a3(c: Cast) -> None:
-    c.redirect(to=c.me)
+    c.redirect(to=c.me, recheck=True)
 
 
 # ==========================================================================

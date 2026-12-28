@@ -54,7 +54,9 @@ from combat_engine.engine import (
     power,
     targets_my_side,
 )
+from combat_engine.engine.events import AttackRolled
 from combat_engine.engine.query import on_the_ground
+from combat_engine.engine.triggers import would_hit_me
 
 from . import has_familiar
 from .dice import face_of
@@ -326,12 +328,11 @@ def p5276(c: Cast) -> None:
     target=SELF,
     keywords=ARCANE,
     trigger=_HIT_BY_ANYTHING,
-    on=Trigger(AttackDeclared, when=hits_me, text=_HIT_BY_ANYTHING),
+    on=Trigger(AttackRolled, when=both(hits_me, would_hit_me), text=_HIT_BY_ANYTHING),
 )
 def p5277(c: Cast) -> None:
-    """`once=True` spends the bonus on the first roll made against the
-    sorcerer, and an interrupt resolves before that roll -- so the one it
-    lands on is the attack that provoked it.
+    """Asked once the die is down and it hits, which is when the bonus can still
+    turn that attack into a miss. `once=True` ties it to that attack.
 
     **The `cf:sorcerer-f0s1` clause is written now** and "goes with the fork"
     was the premise `#1303` refuted for `wild`: a missing class-feature
@@ -358,7 +359,7 @@ def p5277(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.ARCANE, Keyword.TELEPORTATION],
     trigger=_HIT_BY_A_SPLASH,
-    on=Trigger(AttackDeclared, when=_splashed_me, text=_HIT_BY_A_SPLASH),
+    on=Trigger(Hit, when=_splashed_me, text=_HIT_BY_A_SPLASH),
 )
 def p5511(c: Cast) -> None:
     """The `cf:sorcerer-f0s3` clause -- a distance off Dexterity -- goes with the

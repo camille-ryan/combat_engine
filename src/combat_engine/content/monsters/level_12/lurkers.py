@@ -70,7 +70,6 @@ from combat_engine.engine import (
     ActionType,
     AreaBurst,
     Attack,
-    AttackDeclared,
     Cast,
     Condition,
     Damage,
@@ -227,7 +226,7 @@ _M202_STRUCK = "the m202 is attacked by an enemy other than the one it holds"
     requires_text="the m202 must have a creature grabbed",
     trigger=_M202_STRUCK,
     on=Trigger(
-        AttackDeclared,
+        Hit,
         when=both(_not_the_prisoner, either(by_melee, by_ranged)),
         text=_M202_STRUCK,
     ),
@@ -235,11 +234,7 @@ _M202_STRUCK = "the m202 is attacked by an enemy other than the one it holds"
 def m202a3(c: Cast) -> None:
     """It holds the prisoner in the way.
 
-    The printed trigger reads "is hit by", and `c.redirect` only works
-    before the die is down -- after it there is a result that would have to
-    be thrown out and rolled again against a different defence. So the
-    declaration is what is answered, which is the window the printed effect
-    actually needs, and `_not_the_prisoner` is that sentence written out.
+    It answers the `Hit`, and the same roll is judged against the prisoner.
 
     The card spells the recharge as another stat block's id; the row every
     sentence plainly means is this creature's own grab. It is put on top of
@@ -250,7 +245,7 @@ def m202a3(c: Cast) -> None:
     _recharge_on(c, Hit, lambda ev: ev.attacker == me and ev.power == "m202a1")
     held = _holding(c.world, me)
     if held:
-        c.redirect(to=held[0])
+        c.redirect(to=held[0], recheck=True)
 
 
 # ==========================================================================

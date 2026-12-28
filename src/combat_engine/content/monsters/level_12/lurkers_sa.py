@@ -70,7 +70,6 @@ from combat_engine.content.monsters.level_06.controllers import _living
 from combat_engine.content.monsters.level_07.controllers import _vanish
 from combat_engine.content.monsters.level_07.soldiers import (
     _recharge_on,
-    _until_that_blow_lands,
 )
 from combat_engine.content.monsters.level_08.brutes import _aura, _is_bloodied
 from combat_engine.content.monsters.level_09.skirmishers import _underground
@@ -153,7 +152,7 @@ from combat_engine.engine.query import (
     is_,
     unseen_by,
 )
-from combat_engine.engine.triggers import Trigger, both, targets_me
+from combat_engine.engine.triggers import Trigger, both, targets_me, would_hit_me
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -3273,26 +3272,15 @@ _M5761_STRUCK = "an enemy hits the m5761 with a melee attack"
     reach=PERSONAL,
     target=SELF,
     trigger=_M5761_STRUCK,
-    on=Trigger(AttackDeclared, when=both(targets_me, by_melee), text=_M5761_STRUCK),
+    on=Trigger(AttackRolled, when=both(would_hit_me, by_melee), text=_M5761_STRUCK),
 )
 def m5761a4(c: Cast) -> None:
     """The printed trigger reads "hits" and the printed effect is a bonus to
-    the defence that decides whether it hit, so the declaration is what is
-    answered: by `Hit` the comparison has already been made.
-
-    "Against the triggering attack" is not a duration either, so each guard
-    comes down as that creature's blow lands or misses -- which is the first
-    moment there is nothing left for it to do.
-    """
-    attacker = getattr(c.trigger, "attacker", None)
-    if attacker is None:
-        return
+    the defence that decides whether it hit, so the roll is what is answered:
+    by `Hit` the comparison has already been made. `once=True` ties each
+    bonus to that attack."""
     for defended in EVERY_DEFENCE:
-        guard = c.bonus(
-            defended, 4, on=c.me, until=When.EOT, kind="power",
-            when=lambda ctx: ctx.get("attacker") == attacker,
-        )
-        _until_that_blow_lands(c, attacker, guard)
+        c.bonus(defended, 4, on=c.me, until=When.EOT, kind="power", once=True)
 
 
 # ==========================================================================

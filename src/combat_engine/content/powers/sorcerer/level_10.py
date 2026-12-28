@@ -34,7 +34,6 @@ from combat_engine.engine import (
     REF,
     SELF,
     WILL,
-    AttackDeclared,
     Cast,
     CloseBurst,
     DamageType,
@@ -52,7 +51,8 @@ from combat_engine.engine import (
     hits_me,
     power,
 )
-from combat_engine.engine.events import DamageRolled, ZoneExited
+from combat_engine.engine.events import AttackRolled, DamageRolled, Hit, ZoneExited
+from combat_engine.engine.triggers import both, would_hit_me
 
 ARCANE = [Keyword.ARCANE]
 
@@ -247,7 +247,7 @@ def p16248(c: Cast) -> None:
     target=SELF,
     keywords=ARCANE,
     trigger=_HIT_BY_ANYTHING,
-    on=Trigger(AttackDeclared, when=hits_me, text=_HIT_BY_ANYTHING),
+    on=Trigger(Hit, when=hits_me, text=_HIT_BY_ANYTHING),
 )
 def p3059(c: Cast) -> None:
     """Declared on the announcement so the halving is in place before the
@@ -337,7 +337,7 @@ def p5858(c: Cast) -> None:
     target=SELF,
     keywords=ARCANE,
     trigger=_HIT_ON_WILL,
-    on=Trigger(AttackDeclared, when=_aimed_at_my_will, text=_HIT_ON_WILL),
+    on=Trigger(AttackRolled, when=both(_aimed_at_my_will, would_hit_me), text=_HIT_ON_WILL),
 )
 def p5859(c: Cast) -> None:
     c.bonus(WILL, 5, on=c.me, until=When.EONT, kind="untyped")

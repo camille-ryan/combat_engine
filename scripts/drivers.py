@@ -214918,6 +214918,91 @@ def a_hero_says_what_is_ready_for_the_day(out: Result) -> None:
              "THE CONTROL: a fighter has nothing to choose")
 
 
+def an_answer_to_a_hit_waits_for_the_hit(out: Result) -> None:
+    """*"You are hit by an attack"*, *"when an attack hits an ally adjacent to you"*. These
+    answered an attack before any die was rolled, so they were used up on one that would
+    have missed. Three asked whether it hit so early that they never went off. #2523."""
+    from combat_engine.content import dummy
+    from combat_engine.engine import turns
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, Hit, Miss, PowerUsed
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Relation, Team
+
+    shot, blade, gas = "m1020a1", "mba", "m1081a1"
+    bolt, scare, burst = "m1011a1", "m4930a3", "m1046a2"
+
+    def swing(ref: str, attack: str, die: int, on: str, *,
+              marked: bool = False) -> tuple[bool, list[tuple[str, bool]]]:
+        """Was `ref` used against this attack, and who did it hit or miss?"""
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        side = Team.ENEMY if ref.startswith("m") else Team.PC
+        other = Team.PC if side is Team.ENEMY else Team.ENEMY
+        me = dummy.spawn(w, 5, (6, 6), team=side)
+        pal = dummy.spawn(w, 5, (6, 7), team=side)
+        foe = dummy.spawn(w, 5, (7, 6), team=other)
+        held = dummy.spawn(w, 5, (5, 5), team=other)
+        w.need(foe, Powers).known.append(attack)
+        w.need(me, Powers).known.append(ref)
+        turns.arm_traits(w, me)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = foe
+        w.relations.set(Relation.GRABBED_BY, me, held)
+        if marked:
+            w.relations.set(Relation.MARKED_BY, me, foe)
+        names, used, got = {me: "me", pal: "pal", held: "held"}, [], []
+        w.bus.on(PowerUsed, lambda ev: used.append(ev.power))
+        for kind, hit in ((Hit, True), (Miss, False)):
+            w.bus.on(kind, lambda ev, hit=hit: got.append((names[ev.target], hit))
+                     if ev.attacker == foe else None)
+        w.rng.loaded = die
+        use(w, foe, attack, targets=[me if on == "me" else pal], spend=False)
+        w.rng.loaded = None
+        return ref in used, got
+
+    # What each does with a hit that only just lands.
+    turned, still, moved, dragged = "a miss", "a hit", "on me", "on the held one"
+    rows = {
+        "p3741": (blade, "me", turned), "p5277": (blade, "me", turned),
+        "p5859": (scare, "me", turned), "p3059": (blade, "me", still),
+        "p5511": (burst, "me", still), "i2049p1": (blade, "me", turned),
+        "i822p1": (shot, "me", still), "i1094p1": (gas, "pal", turned),
+        "i2492p1": (bolt, "pal", turned), "i935p1": (scare, "pal", turned),
+        "i1334p1": (blade, "pal", still), "i1487p1": (shot, "pal", moved),
+        "p10777": (blade, "pal", moved), "m853a4": (blade, "me", turned),
+        "m1817a3": (blade, "me", turned), "m6472a5": (blade, "me", still),
+        "m5761a4": (blade, "me", turned), "m5827a3": (blade, "pal", moved),
+        "m6193a3": (blade, "pal", moved), "m4796a5": (shot, "me", "on the pal"),
+        "m111a2": (shot, "me", dragged), "m202a3": (shot, "me", dragged),
+    }
+    for ref, (attack, on, want) in rows.items():
+        if ref not in REGISTRY or attack not in REGISTRY:
+            out.skip(f"{ref} or {attack} is not declared")
+            continue
+        least = next(n for n in range(2, 20) if swing("mba", attack, n, on)[1][-1][1])
+        out.that(swing(ref, attack, least - 1, on) == (False, [(on, False)]),
+                 f"**{ref} isn't used on an attack that misses**",
+                 f"{swing(ref, attack, least - 1, on)}")
+        used, got = swing(ref, attack, least, on)
+        last = {turned: (on, False), still: (on, True), moved: ("me", True),
+                dragged: ("held", True), "on the pal": ("pal", True)}[want]
+        out.that(used and got[-1] == last, f"{ref} is used on one that hits, and it is {want}",
+                 f"used {used}, {got}")
+
+    # A marked attacker takes 2 off the roll already made, instead of a mark.
+    die = next(n for n in range(2, 20) if swing("mba", blade, n, "pal", marked=True)[1][-1][1])
+    for n, want in ((die, False), (20, True)):
+        got = swing("i1334p1", blade, n, "pal", marked=True)
+        out.that(got == (True, [("pal", want)]),
+                 f"i1334p1 takes 2 off a marked attacker's roll: a {n} "
+                 f"{'still hits' if want else 'now misses'}", f"{got}")
+
+
 def a_guard_is_against_one_attack(out: Result) -> None:
     """*"+2 power bonus to all defenses against the attack."* An attack in between used the
     bonus up, so the one it answered still hit. And two cards laid theirs once the attack
@@ -223696,6 +223781,10 @@ DRIVERS = {
     "ready_today": (
         a_hero_says_what_is_ready_for_the_day,
         "a mage's spells and an executioner's vials are chosen each day (#2108, #2111)",
+    ),
+    "waits_for_the_hit": (
+        an_answer_to_a_hit_waits_for_the_hit,
+        "a power that answers a hit isn't used on a miss, 22 rows (#2523)",
     ),
     "one_guard_one_blow": (
         a_guard_is_against_one_attack,

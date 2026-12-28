@@ -270,16 +270,14 @@ def p10776(c: Cast) -> None:
     keywords=MARTIAL,
     trigger="an ally adjacent to you is hit by an enemy's melee attack",
     on=Trigger(
-        AttackDeclared,
+        Hit,
         _enemy_swings_at_my_neighbour,
         "an ally adjacent to you is hit by an enemy's melee attack",
     ),
 )
 def p10777(c: Cast) -> None:
-    """Taking a blow over is moving it before it is rolled -- `c.redirect`
-    only works on `AttackDeclared`, and by the roll there is a result. So
-    the printed "is hit by" is declared one beat earlier, which is the only
-    beat at which the swap can mean anything.
+    """"The attack hits you instead", so the roll stands as it is and isn't
+    judged again against the rogue.
 
     The last clause adds Intelligence to the rogue's Sneak Attack, and the
     model has no sneak attack, so there is nothing to add it to.

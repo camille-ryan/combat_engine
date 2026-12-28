@@ -894,8 +894,8 @@ def i822x1(c: Cast) -> None:
 @power("i822p1", level=3, cls=ITEM, usage=DAILY, action=INTERRUPT,
        reach=PERSONAL, target=SELF,
        trigger="you are hit by an area, close or ranged attack",
-       on=Trigger(AttackDeclared, both(targets_me, _not_melee),
-                  "an area, close or ranged attack reaches you"))
+       on=Trigger(Hit, both(targets_me, _not_melee),
+                  "an area, close or ranged attack hits you"))
 def i822p1(c: Cast) -> None:
     """"Equal to the brooch's resist force value" is the property above,
     which is a printed 10 and not the enhancement."""

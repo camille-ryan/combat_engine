@@ -2854,8 +2854,8 @@ def _adjacent_foe_melees_my_ally(world: World, me: int, ev: AttackDeclared) -> b
 @power(
     "m6193a3", level=7, usage=AT_WILL, action=ActionType.IMMEDIATE_INTERRUPT,
     reach=PERSONAL, target=NO_TARGET,
-    trigger="an adjacent enemy makes a melee attack against its ally",
-    on=Trigger(AttackDeclared, _adjacent_foe_melees_my_ally, "an adjacent enemy melees its ally"),
+    trigger="an adjacent enemy hits its ally with a melee attack",
+    on=Trigger(Hit, _adjacent_foe_melees_my_ally, "an adjacent enemy hits its ally in melee"),
 )
 def m6193a3(c: Cast) -> None:
     foe = getattr(c.trigger, "attacker", None)

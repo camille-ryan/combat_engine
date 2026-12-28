@@ -99,7 +99,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import (
     AdjacencyGained,
-    AttackDeclared,
+    AttackRolled,
     Dropped,
     EffectApplied,
     Hit,
@@ -1597,7 +1597,7 @@ def m853a3(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="an attack would hit it",
-    on=Trigger(AttackDeclared, would_hit_me, "an attack would hit it"),
+    on=Trigger(AttackRolled, would_hit_me, "an attack would hit it"),
 )
 def m853a4(c: Cast) -> None:
     """An interrupt, so the bonus is laid before the roll is compared and can

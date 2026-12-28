@@ -1031,11 +1031,8 @@ _M111_STRUCK = "the m111 is attacked by an enemy other than the one it holds"
 def _not_the_prisoner(world: World, me: int, ev: AttackDeclared) -> bool:
     """Aimed at me, by somebody I am not already holding.
 
-    The printed trigger reads "is hit by", and `c.redirect` only works
-    before the die is down -- after it there is a result that would have to
-    be thrown out and rolled again against a different defence. So the
-    declaration is what is answered, which is the window the printed effect
-    actually needs.
+    The rows that ask this wait for the `Hit`, and judge the same roll
+    against the creature it is sent to.
     """
     if ev.target != me or ev.attacker == me:
         return False
@@ -1056,7 +1053,7 @@ def _not_the_prisoner(world: World, me: int, ev: AttackDeclared) -> bool:
     requires_text="must have hold of a creature",
     trigger=_M111_STRUCK,
     on=Trigger(
-        AttackDeclared,
+        Hit,
         when=both(_not_the_prisoner, either(by_melee, by_ranged)),
         text=_M111_STRUCK,
     ),
@@ -1068,7 +1065,7 @@ def m111a2(c: Cast) -> None:
     _recharge_on(c, Hit, lambda ev: ev.attacker == c.me and ev.power == "m111a1")
     held = c.world.relations.targets(Relation.GRABBED_BY, c.me)
     if held:
-        c.redirect(to=held[0])
+        c.redirect(to=held[0], recheck=True)
 
 
 # --------------------------------------------------------------------------

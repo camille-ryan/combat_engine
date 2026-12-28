@@ -141,6 +141,7 @@ from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.events import Bloodied, Event, ForcedMove
 from combat_engine.engine.grid import spread
 from combat_engine.engine.movement import stand as get_up
+from combat_engine.engine.triggers import would_hit_me
 from combat_engine.engine.zones import Zone
 
 ITEM = "item"
@@ -2962,7 +2963,8 @@ def i2013p1(c: Cast) -> None:
 
 @power("i2049p1", level=5, cls=ITEM, usage=ENCOUNTER, action=INTERRUPT,
        reach=PERSONAL, target=SELF, trigger="an enemy hits you",
-       on=Trigger(AttackDeclared, _hit_my_ac, "an enemy attacks your AC"))
+       on=Trigger(AttackRolled, both(_hit_my_ac, would_hit_me),
+                  "an enemy hits your AC"))
 def i2049p1(c: Cast) -> None:
     """An interrupt has to arrive before the roll, so this answers the
     declaration; `once=True` spends it on that one attack."""

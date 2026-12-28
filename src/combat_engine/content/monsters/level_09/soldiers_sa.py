@@ -550,7 +550,7 @@ def m1817a2(c: Cast) -> None:
 @power(
     "m1817a3", level=9, usage=ENCOUNTER, action=INTERRUPT, reach=PERSONAL, target=SELF,
     trigger="it would be hit by an attack",
-    on=Trigger(AttackDeclared, would_hit_me, "it would be hit by an attack"),
+    on=Trigger(AttackRolled, would_hit_me, "it would be hit by an attack"),
 )
 def m1817a3(c: Cast) -> None:
     for which in ALL_DEFENCES:
