@@ -1299,8 +1299,13 @@ def join_story(story_id: str, body: NewHero | None = None) -> dict:
     made, level = _awaited(story_id)
     came = None
     if body is not None:
-        came = tavern.Comer(*hero_mode.made(
-            level, body.seed, made.campaign.party, body.answers, body.name, body.looks))
+        campaign = made.campaign
+        names = [campaign.persona(i).name for i in range(len(campaign.party.sheets))]
+        try:
+            came = tavern.Comer(*hero_mode.made(
+                level, body.seed, campaign.party, body.answers, body.name, body.looks, names))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
     made.gate.answer_free(came)
     return story_mode.state(made)
 
@@ -1326,8 +1331,11 @@ def draft_hero(body: HeroDraft) -> dto.HeroDraftDTO:
 def save_hero(body: NewHero) -> dict[str, object]:
     if not body.group.strip():
         raise HTTPException(400, "say which group to save the hero in")
-    return hero_mode.save(body.level, body.seed, body.group, body.answers, body.name,
-                          body.looks)
+    try:
+        return hero_mode.save(body.level, body.seed, body.group, body.answers, body.name,
+                              body.looks)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 class Pages(StaticFiles):

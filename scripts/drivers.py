@@ -108732,6 +108732,53 @@ def a_hero_is_measured_beside_the_party(out: Result) -> None:
              "and the inn marks what the party still lacks")
 
 
+def no_two_of_a_party_share_a_name(out: Result) -> None:
+    """Who plays a hero, what is remembered of them and whom a typed line asks all go by
+    the name. So one the player types twice is refused, and one of ours is changed. #2422."""
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from fastapi.testclient import TestClient
+
+    from combat_engine.api import app as wire_app
+    from combat_engine.story import save
+
+    page = TestClient(wire_app.app)
+    hero = {"level": 1, "seed": 3, "group": "two", "answers": {"class:0": "fighter"}}
+
+    def told(got: Any) -> bool:
+        return got.status_code == 400 and "called ash already" in got.json()["detail"].lower()
+
+    with tempfile.TemporaryDirectory() as tmp, patch.object(save, "SAVES", Path(tmp)):
+        def saved(name: str) -> Any:
+            return page.post("/api/hero", json=hero | {"name": name})
+
+        saved("Ash")
+        twice = [saved(name) for name in ("Ash", " ash ", "Ash Brown")]
+        out.that(all(map(told, twice)) and len(save.load_party("two").sheets) == 1,
+                 "a second hero of that name is refused, with the reason, and not saved",
+                 str([got.json() for got in twice]))
+        saved("Fighter 3")      # what the next one would be called
+        got = [saved(name) for name in ("", "", "Birch")]
+        names = [p.name for p in save.load_personas("two")]
+        out.that([g.status_code for g in got] == [200] * 3
+                 and names == ["Ash", "Fighter 3", "Fighter 2", "Fighter 4", "Birch"],
+                 "one left unnamed gets a name nobody has", str(names))
+        party, folk = save.load_party("two"), save.load_personas("two")
+
+    ident = wire_app.create_story(wire_app.NewStory(scripted=True, god=True, seed=4))["id"]
+    story = wire_app._story(ident)
+    story.campaign.party.sheets[:], story.campaign.personas[:] = party.sheets[:1], folk[:1]
+    came: list[Any] = []
+    with (patch.object(wire_app.story_mode, "hero_wanted", lambda _: 1),
+          patch.object(story.gate, "answer_free", came.append)):
+        got = [page.post(f"/api/story/{ident}/hero", json=hero | {"name": name})
+               for name in ("Ash", "Birch")]
+    out.that(told(got[0]) and [c.who.name for c in came] == ["Birch"],
+             "at the inn too, and the inn goes on waiting", str([g.status_code for g in got]))
+
+
 def a_given_action_says_whose_it_is(out: Result) -> None:
     """An action a power gives while it lasts has that power's name on it, and its card says
     what the power's card says of it. With names off it says neither. #2387."""
@@ -209497,6 +209544,10 @@ DRIVERS = {
     "own_doing": (
         a_turn_can_make_a_power_ready,
         "a power this turn can make ready stays on the bar (#2378)",
+    ),
+    "names_apart": (
+        no_two_of_a_party_share_a_name,
+        "no two heroes of a party share a name (#2422)",
     ),
     "skills_beside": (
         a_hero_is_measured_beside_the_party,

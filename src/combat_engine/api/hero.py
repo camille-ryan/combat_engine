@@ -27,7 +27,7 @@ from combat_engine.engine.query import defence, speed
 from combat_engine.engine.skills import SKILLS
 from combat_engine.engine.types import Ability, ActionType, Defense
 from combat_engine.ratings import UNRATED, rating
-from combat_engine.story import Party, Sheet, fielded, maker
+from combat_engine.story import Party, Sheet, fielded, maker, tavern
 from combat_engine.story import save as saves
 
 from . import dto, hero_gear, hero_names, starting
@@ -1356,12 +1356,30 @@ def _who(cls: str, before: list[Sheet], name: str = "") -> saves.Persona:
     return who
 
 
+def _alone(who: saves.Persona, typed: str, taken: Iterable[str]) -> None:
+    """No two of a party share a name: what is remembered of a hero, who plays them and who
+    a typed line asks all go by it. One the player typed is refused, ours is changed. #2422."""
+    held = {name for name in taken if name.strip()}
+    if typed.strip():
+        if had := tavern.clash(who.name, held):
+            raise ValueError(f"somebody in the party is called {had} already. "
+                             "Give this hero another name.")
+        return
+    word, nth = who.name.rstrip(" 0123456789"), 1
+    while who.name in held:
+        nth += 1
+        who.name = f"{word} {nth}"
+
+
 def made(level: int, seed: int, party: Party, answers: dict[str, str],
-         name: str, looks: looks_mode.Looks | None = None) -> tuple[Sheet, saves.Persona]:
-    """The finished hero, and who they are."""
+         name: str, looks: looks_mode.Looks | None = None,
+         taken: Iterable[str] = ()) -> tuple[Sheet, saves.Persona]:
+    """The finished hero, and who they are. `taken` is what the others are called."""
     sheet, _ = _run(level, seed, party, answers)
     sheet.looks = looks_mode.clean(looks or {})
-    return sheet, _who(sheet.cls, party.sheets, name)
+    who = _who(sheet.cls, party.sheets, name)
+    _alone(who, name, taken)
+    return sheet, who
 
 
 def save(level: int, seed: int, group: str, answers: dict[str, str],
@@ -1371,7 +1389,8 @@ def save(level: int, seed: int, group: str, answers: dict[str, str],
         party, personas = _group(group)
         for at in range(len(personas), len(party.sheets)):
             personas.append(_who(party.sheets[at].cls, party.sheets[:at]))
-        sheet, who = made(level, seed, party, answers, name, looks)
+        sheet, who = made(level, seed, party, answers, name, looks,
+                          [p.name for p in personas])
         party.sheets.append(sheet)
         personas.append(who)
         saves.save_party(party, group, personas)
