@@ -202735,6 +202735,57 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
              f"{raw['start']} {[(k, s['exits']) for k, s in left.items()]}")
 
 
+def who_starts_on_a_mount_is_read_off_the_page(out: Result) -> None:
+    """`printed.mount_up`: "she begins the fight mounted on the elk". #2392."""
+    import copy
+
+    from combat_engine.story import printed
+
+    foes = [{"name": "Hel-Vara, reaver", "count": 1}, {"name": "Marsh Elk", "count": 1},
+            {"name": "Marsh Archer", "count": 3}]
+    ways = [
+        ("TACTICS\nHel -Vara begins the fight mounted on the\nold elk and turns.",
+         ("Hel-Vara, reaver", "Marsh Elk"), "one mounted on another is on its back"),
+        ("Marsh archers stand about. Vara charges astride her elk.",
+         ("Hel-Vara, reaver", "Marsh Elk"), "astride is mounted"),
+        ("Languages Common, archer TACTICS Vara rides the elk.",
+         ("Hel-Vara, reaver", "Marsh Elk"), "the one named last before it is the rider"),
+        ("Vara and her elk wait, and then she rides the elk.",
+         ("Hel-Vara, reaver", "Marsh Elk"), "the mount is not its own rider"),
+        ("One archer rides the elk.", ("Marsh Archer", "Marsh Elk"), "so is one of several"),
+        ("If Vara is mounted on the elk she gains a bonus.", None, "CONTROL: what could be is not"),
+        ("Vara is no longer mounted on the elk.", None, "nor what is over"),
+        ("Trophies are mounted on the wall. An archer rides a cloud.", None,
+         "nor what is no foe here"),
+        ("Someone rides the elk.", None, "nor a rider the page doesn't name")]
+    for text, want, claim in ways:
+        mine = copy.deepcopy(foes)
+        printed.mount_up(mine, text)
+        got = [(f["name"], f["rides"]) for f in mine if f.get("rides")]
+        out.that(got == ([want] if want else []), claim, str(got))
+
+    one = copy.deepcopy(foes)
+    printed.mount_up(one, ways[4][0])
+    out.that([(f["name"], f["count"], f.get("rides", "")) for f in one if "Arch" in f["name"]]
+             == [("Marsh Archer", 1, "Marsh Elk"), ("Marsh Archer", 2, "")],
+             "with a mount for one, the others stay on foot", str(one))
+    two = [*copy.deepcopy(foes), {"name": "Marsh Seer", "count": 1}]
+    out.that(not printed.mount_up(two, "One of the marsh folk rides the elk."),
+             "of two it could be, neither is")
+    late = [{**foes[0], "arrives": 3}, *copy.deepcopy(foes[1:])]
+    out.that(not printed.mount_up(late, ways[0][0]), "nobody who comes later starts on it")
+    told = copy.deepcopy([{**foes[0]}, foes[1], {**foes[2], "count": 1, "rides": "Marsh Elk"}])
+    out.that(not printed.mount_up(told, ways[0][0]), "what is there already stands")
+
+    raw = {"scenes": [{"_pages": "3-3", "id": s, "name": s, "kind": k, "foes": copy.deepcopy(foes)}
+                      for s, k in (("fight", "combat"), ("talk", "roleplay"))]}
+    pages = {4: ways[0][0]}
+    printed.put_right(raw, lambda n: pages.get(n, ""), lambda _s: None)
+    got = [[f.get("rides", "") for f in s["foes"]] for s in raw["scenes"]]
+    out.that(got == [["Marsh Elk", "", ""], ["", "", ""]],
+             "an import does it for a fight, off the page overleaf too", str(got))
+
+
 def an_adventure_opens_where_its_book_says(out: Result) -> None:
     """`meet.fill`: the first scene, one talk a page, and what is read out first. #2353."""
     import itertools
@@ -208086,6 +208137,10 @@ DRIVERS = {
     "quote_in_pieces": (
         a_quote_is_looked_for_piece_by_piece,
         "a quote with gaps is looked for piece by piece, and never for ever (#2353)",
+    ),
+    "rider_read": (
+        who_starts_on_a_mount_is_read_off_the_page,
+        "who starts a fight on a mount is read off the book's page (#2392)",
     ),
     "opens_where_told": (
         an_adventure_opens_where_its_book_says,
