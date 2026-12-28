@@ -154,6 +154,11 @@ already in the store, and the verdict moved on every call in one process.
 | once on this board, ever | `c.once_per_board(c.me)` |
 | once this round, or this turn | `c.latch` / `c.latched` |
 | once per *use*, across its targets | `c.first` |
+| anything else a row remembers | `PerFight(dict)`, asked as `_X(c.world)` |
+
+**Never a plain dict, list or set at the top of a module that a body writes.**
+Creature numbers start over, so the next fight reads it. `one_fight_only`
+refuses a new one. #2474.
 
 A **balanced** re-entrancy guard — added and `discard`ed in a `finally` — is
 sound on `id(world)` and is deliberately left alone: its entry exists only

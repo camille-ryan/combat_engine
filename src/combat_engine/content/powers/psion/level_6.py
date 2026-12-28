@@ -56,7 +56,7 @@ def _unaugmented_at_will(world: World, me: int, ev: Any) -> bool:
     `augmented` total says the row was augmented *at some point this
     encounter*, which is a different sentence and true far too often."""
     p = get(getattr(ev, "power", ""))
-    return p is not None and p.usage is AT_WILL and not spent_on(me, ev.power)
+    return p is not None and p.usage is AT_WILL and not spent_on(world, me, ev.power)
 
 
 def _my_will(world: World, me: int, ev: Any) -> bool:

@@ -132,6 +132,7 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.components import Stats
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     alive,
@@ -4422,7 +4423,7 @@ def m5528a4(c: Cast) -> None:
 #: pull this time, so the row is told. A module-level set rather than an
 #: effect: the two uses are nested inside one call stack and nothing has to
 #: survive it.
-_M5640_NO_PULL: set[int] = set()
+_M5640_NO_PULL: PerFight[set[int]] = PerFight(set)
 
 
 @power(
@@ -4443,7 +4444,7 @@ def m5640a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    if c.me not in _M5640_NO_PULL and c.may("pull the target 1 square"):
+    if c.me not in _M5640_NO_PULL(c.world) and c.may("pull the target 1 square"):
         c.pull(1)
 
 
@@ -4556,11 +4557,11 @@ def m5640a4(c: Cast) -> None:
     if foe is None:
         return
     me = c.me
-    _M5640_NO_PULL.add(me)
+    _M5640_NO_PULL(c.world).add(me)
     try:
         c.use_power("m5640a0", on=foe, spend=False)
     finally:
-        _M5640_NO_PULL.discard(me)
+        _M5640_NO_PULL(c.world).discard(me)
     if c.landed:
         c.penalty("attack", 5, on=foe, until=When.EOT, once=True)
 

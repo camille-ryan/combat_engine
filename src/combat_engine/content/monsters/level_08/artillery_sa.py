@@ -87,6 +87,7 @@ from combat_engine.engine import (
     get,
     power,
 )
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackRolled,
@@ -470,16 +471,16 @@ def m1079a2(c: Cast) -> None:
     read."""
     if not c.first:
         if c.strike(plus=_bloodied_bonus(c)):
-            c.damage("1d6", 4, dtype=_M1079A2_PICK.get(c.me, DamageType.COLD))
+            c.damage("1d6", 4, dtype=_M1079A2_PICK(c.world).get(c.me, DamageType.COLD))
         return
     options = [DamageType.COLD, DamageType.FIRE]
     element = c.choose(options, f"{c.ref}: cold or fire") or DamageType.COLD
-    _M1079A2_PICK[c.me] = element
+    _M1079A2_PICK(c.world)[c.me] = element
     if c.strike(plus=_bloodied_bonus(c)):
         c.damage("1d6", 4, dtype=element)
 
 
-_M1079A2_PICK: dict[int, DamageType] = {}
+_M1079A2_PICK: PerFight[dict[int, DamageType]] = PerFight(dict)
 
 
 @power(

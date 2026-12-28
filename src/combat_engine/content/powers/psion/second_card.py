@@ -154,7 +154,7 @@ def p13303b(c: Cast) -> None:
     nothing here, and Augment 2 does not carry Augment 1's clause.
     """
     shard = _conjuration(c, "p13303")
-    spent = spent_on(c.me, "p13303")
+    spent = spent_on(c.world, c.me, "p13303")
     if c.strike(from_=shard):
         c.damage("2d8" if spent == 2 else "1d8", c.int_mod, dtype=DamageType.FORCE)
     if shard is not None:
@@ -261,7 +261,7 @@ def p13331b(c: Cast) -> None:
     2's own Hit line restates it; Augment 1 is the parent's aura and is
     written there, which is why the test is `== 2` and not truthiness.
     """
-    spent = spent_on(c.me, "p13331")
+    spent = spent_on(c.world, c.me, "p13331")
     if c.strike():
         c.damage("2d6" if spent == 2 else "1d6", c.int_mod, dtype=DamageType.ACID)
         c.slowed(until=When.EONT)
@@ -365,7 +365,7 @@ def p13462b(c: Cast) -> None:
     pos = c.world.get(mote, Position) if mote else None
     if pos is None:
         return
-    spent = spent_on(c.me, "p13462")
+    spent = spent_on(c.world, c.me, "p13462")
     dragged = False
     for who in sorted(c.in_squares(spread({pos.square}, 3), side="any")):
         if not c.strike(on=who, from_=mote):
@@ -414,7 +414,7 @@ def p13320b(c: Cast) -> None:
     who = getattr(c.trigger, "actor", None)
     if pos is None or who is None:
         return
-    spent = spent_on(c.me, "p13320")
+    spent = spent_on(c.world, c.me, "p13320")
     if not c.strike(on=who, from_=anomaly):
         return
     if spent == 2:

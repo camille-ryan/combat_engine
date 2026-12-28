@@ -14100,10 +14100,8 @@ def a_feat_lends_an_augment(out: Result) -> None:
       spawns is undead and the lent clause deals necrotic, so the first run
       showed 40 before and 40 after and looked exactly like a clause that
       never fires. It was immunity working.
-    * **The control runs first.** `spent_on` reads a module-level record of
-      the last augment paid for, and two boards in one process reuse entity
-      ids -- so asking after the lend pose answered 1 for a creature that had
-      spent nothing.
+    * **The control runs first.** It had to: `spent_on` was one record for the
+      whole program, and answered 1 for a creature of another board. #2474.
     """
     import inspect
 
@@ -14156,10 +14154,10 @@ def a_feat_lends_an_augment(out: Result) -> None:
     was = world.need(neighbour, Health).hp
     stood = world.need(victim, Health).hp
     REGISTRY["p10440"].body(use)
-    out.that(spent_on(me, "p10440") == 0,
+    out.that(spent_on(world, me, "p10440") == 0,
              "without the feat nothing is lent and nothing is spent -- the"
              " control, and why this is not p10440 having grown a clause",
-             f"spent {spent_on(me, 'p10440')}")
+             f"spent {spent_on(world, me, 'p10440')}")
     out.that(world.need(neighbour, Health).hp == was,
              "and the neighbour of the target is untouched",
              f"{was} -> {world.need(neighbour, Health).hp}")
@@ -14179,11 +14177,11 @@ def a_feat_lends_an_augment(out: Result) -> None:
     before = world.need(neighbour, Health).hp
     stood = world.need(victim, Health).hp
     REGISTRY["p10440"].body(use)
-    out.that(spent_on(me, "p10440") == 1,
+    out.that(spent_on(world, me, "p10440") == 1,
              "the lent augment is offered and paid for at its printed cost,"
              " routed through `augment` so `spent_on` sees it while the use"
              " is still resolving",
-             f"spent {spent_on(me, 'p10440')}")
+             f"spent {spent_on(world, me, 'p10440')}")
     out.that(world.need(neighbour, Health).hp == before - use.con_mod,
              "the neighbour of the target takes Constitution modifier"
              " necrotic damage",
@@ -39494,6 +39492,153 @@ def damage_forgone_for_a_rider(out: Result) -> None:
                  "and f993 no longer waits on the symbol", f"{waiting}")
 
 
+def a_row_remembers_one_fight_only(out: Result) -> None:
+    """What a content row remembers ends with the fight it is about. #2474.
+
+    Creature numbers start over in every fight. Rows that kept a plain dict or set at
+    the top of their module, keyed by that number, read in the next fight what the
+    last one left there: a foe who had "already acted" before the first turn.
+
+    Each is played in one fight and then looked at in a second, in this same
+    program. The last claims read the source, so that a new one is refused.
+    """
+    import ast
+    from pathlib import Path
+
+    from combat_engine.content.powers.augment import spent_on
+    from combat_engine.engine import use
+    from combat_engine.engine.components import PowerPoints, Powers, Side
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.ecs import PerFight
+    from combat_engine.engine.events import AttackRolled, Bloodied, TurnStart
+    from combat_engine.engine.query import allies, enemies, has_combat_advantage
+
+    kept: PerFight[list[int]] = PerFight(list)
+    one, me, _ = _board("m3821a8", 1)
+    two, _, _ = _board("m3821a8", 1)
+    kept(one).append(7)
+    out.that(kept(one) == [7] and kept(two) == [],
+             "what is kept of one fight is there when asked again, and not in another",
+             f"{kept(one)} {kept(two)}")
+
+    # -- wrong in every later fight ----------------------------------------
+    for ref in ("m3821a8", "m1172a5"):
+        world, me, _ = _board(ref, 1)
+        # The last: the board gives the first ones reasons of their own to grant it.
+        foe = sorted(enemies(world, me))[-1]
+        before = has_combat_advantage(world, me, foe)
+        world.bus.emit(TurnStart(actor=foe, round=1))
+        after = has_combat_advantage(world, me, foe)
+        later, also, _ = _board(ref, 1)
+        out.that(before and not after and also == me and foe in enemies(later, me),
+                 f"{ref}: it has the edge on a foe until that foe has acted",
+                 f"{before} {after}")
+        out.that(has_combat_advantage(later, me, foe),
+                 f"{ref}: and in the next fight that foe has not acted yet", "")
+
+    def swings(bloody: bool) -> tuple[int, int]:
+        world, me, _ = _board("m1814a0", 1)
+        foe = sorted(enemies(world, me))[0]
+        for turn in range(2):
+            world.rng.loaded = 10
+            use(world, me, "m1814a0", targets=[foe], spend=False)
+            if bloody and not turn:
+                world.bus.emit(Bloodied(actor=me, source=foe))
+        return me, [e.total for e in world.bus.log if isinstance(e, AttackRolled)
+                    and e.attacker == me and e.power == "m1814a0"][-1]
+
+    (who, hurt), (same, whole) = swings(True), swings(False)
+    out.that(who == same and hurt == whole + 1,
+             "m1814a0: +1 to hit once bloodied, and none of it in the next fight",
+             f"{hurt} {whole}")
+
+    def shape(world: World, me: int) -> list[bool]:
+        return [must(must(get(r), r).requires, r)(world, me) for r in ("m4325a0", "m4325a1")]
+
+    world, me, _ = _board("m4325a5", 1)
+    was = shape(world, me)
+    use(world, me, "m4325a5", spend=False)
+    now = shape(world, me)
+    later, also, _ = _board("m4325a5", 1)
+    out.that(was == [False, True] and now == [True, False],
+             "m4325a5: it changes shape, and its attacks with it", f"{was} {now}")
+    out.that(also == me and shape(later, me) == was,
+             "m4325a5: and starts the next fight in its first shape", f"{shape(later, me)}")
+
+    # -- what a power was bought with ---------------------------------------
+    world, me, _ = _board("p13025", 1)
+    later, also, _ = _board("p13025", 1)
+    must(world.get(me, PowerPoints), "PowerPoints").points = 4
+    world.decider = lambda _who, kind, options, _p: (
+        max(options) if kind == "amount" else options[0])
+    use(world, me, "p13025", targets=[sorted(enemies(world, me))[0]], spend=False)
+    out.that(spent_on(world, me, "p13025") > 0 and also == me
+             and spent_on(later, me, "p13025") == 0,
+             "points spent on a power in one fight are not spent on it in another",
+             f"{spent_on(world, me, 'p13025')} {spent_on(later, me, 'p13025')}")
+
+    # -- two of a kind in one fight -----------------------------------------
+    world, me, _ = _board("m4620a4", 1)
+    mate, other = allies(world, me)[0], enemies(world, me)[-1]
+    world.need(other, Side).team = world.need(me, Side).team
+    world.need(other, Powers).known.append("m4620a4")
+
+    def ordered() -> set[int]:
+        return {e.source for e in world.effects.of(mate) if e.by == "m4620a4"}
+
+    use(world, me, "m4620a4", targets=[mate], spend=False)
+    use(world, other, "m4620a4", targets=[mate], spend=False)
+    laid = ordered()
+    out.that(laid == {me, other}, "m4620a4: one captain's order does not take down another's",
+             f"{laid}")
+    use(world, me, "m4620a4", targets=[other], spend=False)
+    out.that(ordered() == {other}, "m4620a4: and its own next order takes down its last",
+             f"{ordered()}")
+
+    # -- and no new one -----------------------------------------------------
+    # Facts about cards, the same in every fight. `_ECHOING` is keyed by the world
+    # and taken out in a `finally`.
+    fine = {("loader.py", "_UNFINISHED"), ("waist.py", "_MINION"), ("marks.py", "SANCTIONS"),
+            ("misc_sa.py", "_ECHOING")}
+    changes = {"add", "append", "extend", "update", "setdefault", "pop", "popitem", "clear",
+               "discard", "remove", "insert"}
+
+    def written(tree: ast.Module) -> set[str]:
+        """Names bound at the top of a module that one of its functions changes."""
+        top = {t.id for n in tree.body if isinstance(n, ast.Assign | ast.AnnAssign)
+               for t in (n.targets if isinstance(n, ast.Assign) else [n.target])
+               if isinstance(t, ast.Name)}
+        hit: set[str] = set()
+        for fn in ast.walk(tree):
+            if not isinstance(fn, ast.FunctionDef | ast.Lambda):
+                continue
+            own = {a.arg for a in fn.args.args} | {
+                n.id for n in ast.walk(fn)
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+            for n in ast.walk(fn):
+                if isinstance(n, ast.Global):
+                    hit.update(n.names)
+                    continue
+                to = None
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+                    to = n.func.value if n.func.attr in changes else None
+                elif isinstance(n, ast.Subscript) and not isinstance(n.ctx, ast.Load):
+                    to = n.value
+                if isinstance(to, ast.Name) and to.id not in own:
+                    hit.add(to.id)
+        return hit & top
+
+    planted = ast.parse("_A = {}\n_B = {}\n_C = []\n_D = {}\ndef f(c):\n    _A[c.me] = 1\n"
+                        "    _C.append(_B[c.me])\n    _D = {}\n    _D[1] = 2\n")
+    out.that(written(planted) == {"_A", "_C"},
+             "the reader: it finds a store a function writes, and not one it only reads",
+             f"{written(planted)}")
+    home = Path("src/combat_engine/content")
+    seen = {(p.name, n) for p in home.rglob("*.py") for n in written(ast.parse(p.read_text()))}
+    out.that(seen == fine, "no content row keeps its memory for the whole program:"
+             " use `PerFight`", f"new {sorted(seen - fine)}, gone {sorted(fine - seen)}")
+
+
 def one_waiting_fight_leaves_the_others_alone(out: Result) -> None:
     """A fight stopped half way to ask a player changes no other fight. #2470.
 
@@ -48304,7 +48449,7 @@ def an_aspect_lends_its_augment_to_a_whole_class(out: Result) -> None:
         ]
         return {
             "world": world, "me": me, "targets": targets,
-            "spent": _augment.spent_on(me, row),
+            "spent": _augment.spent_on(world, me, row),
             "temp_gained": must(world.get(me, Health), "Health").temp - temp,
             "dealt": {f: before[f] - must(world.get(f, Health), "Health").hp for f in targets},
             "blows": blows,
@@ -214863,6 +215008,9 @@ DRIVERS = {
     "decline_counter": (two_feats_decline_the_counter_p653_arms,
                         "two feats replace the counter-attack p653 arms,"
                         " offered from inside the closure that takes it"),
+    "one_fight_only": (a_row_remembers_one_fight_only,
+                       "what a content row remembers ends with its fight, and the next"
+                       " fight in the program starts clean"),
     "two_fights": (one_waiting_fight_leaves_the_others_alone,
                    "a fight stopped at a question changes no other fight, though"
                    " their creatures have the same numbers"),

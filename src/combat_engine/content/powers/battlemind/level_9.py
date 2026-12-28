@@ -25,13 +25,14 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.query import attacked_during_own_turn
 
 from . import PSIONIC_WEAPON
 
 #: "If either attack hits" spans two calls of the body, which is once per
 #: target, so the flag has to live outside it.
-_LANDED: set[int] = set()
+_LANDED: PerFight[set[int]] = PerFight(set)
 
 
 @power(
@@ -282,17 +283,17 @@ def p13056(c: Cast) -> None:
     if victim is None:
         return
     if c.first:
-        _LANDED.discard(c.me)
+        _LANDED(c.world).discard(c.me)
         c.run_at(victim)
         c.charge = True
     if c.strike():
-        _LANDED.add(c.me)
+        _LANDED(c.world).add(c.me)
         c.damage(c.w(), c.con_mod + c.roll("1d6"))
     else:
         c.half_damage(c.w(), c.con_mod + c.roll("1d6"))
     if not c.last:
         return
-    if c.me in _LANDED:
+    if c.me in _LANDED(c.world):
         spare = [e for e in c.enemies() if e not in c.targets and c.distance(e) <= 1]
         third = c.choose(spare, "the third") if spare else None
         if third is not None:
@@ -300,7 +301,7 @@ def p13056(c: Cast) -> None:
                 c.damage(c.w(), c.con_mod + c.roll("1d6"), on=third)
             else:
                 c.half_damage(c.w(), c.con_mod + c.roll("1d6"), on=third)
-    _LANDED.discard(c.me)
+    _LANDED(c.world).discard(c.me)
 
 
 @power(

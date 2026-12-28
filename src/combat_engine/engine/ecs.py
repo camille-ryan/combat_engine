@@ -38,6 +38,27 @@ class Picking:
     ways: Mapping[int, Sequence[str]] = field(default_factory=dict)
 
 
+class PerFight[T]:
+    """Something a row remembers for as long as one fight lasts. #2474.
+
+    Declared once at the top of a module, and asked with the world every time:
+
+        _RUNES: PerFight[dict[int, int]] = PerFight(dict)
+        _RUNES(c.world)[c.me] = 1
+
+    A plain dict there is one for the whole program. Creature numbers start over in
+    every fight, so the next fight reads what the last one left.
+    """
+
+    def __init__(self, make: Callable[[], T]) -> None:
+        self.make = make
+
+    def __call__(self, world: World) -> T:
+        if self not in world.kept:
+            world.kept[self] = self.make()
+        return world.kept[self]
+
+
 class World:
     def __init__(self, grid: Grid, rng: Rng, bus: Bus) -> None:
         from .durations import Effects
@@ -241,6 +262,8 @@ class World:
         self.weighing_advantage: set[tuple[int, int]] = set()
         #: Who is in the middle of a fall. See `falling.fall`.
         self.falling: set[int] = set()
+        #: What each `PerFight` remembers of this board. Read only through one.
+        self.kept: dict[Any, Any] = {}
         self._stores: dict[type, dict[int, Any]] = {}
         self._alive: list[int] = []
         self._next = 0
