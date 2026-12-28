@@ -356,6 +356,7 @@ sizes where a win rate is still noise.
 | `both.py` | every check once, shared between this Mac and the desktop: `desktop`, `here`, then `read`. Use it before a push instead of `check.py --all` twice. Not a gate: it runs them |
 | `heavy.py` | one heavy job at a time on this Mac, on the desktop and on its card. Bare: who has what. `run cpu\|gpu -- <command>` holds a lock for a job that does not take its own. Not a gate |
 | `scorecard.py` | how well the AI is playing, per side against a committed baseline. **AI policy only** |
+| `strikers.py` | how often each striker class gets the extra damage its card gives it, and why not. Takes the heavy lock. **AI policy only** |
 | `selfplay.py` | what a fight or a day costs the party in surges, one AI against another. **AI policy only** |
 | `runpage.py` | a live page on this Mac that shows how a learning run is going. **It only reads** |
 | `train.py` | learns the AI's weights by playing, one side at a time; `--resume`, `--show`. Book it with the controller. **AI policy only** |
