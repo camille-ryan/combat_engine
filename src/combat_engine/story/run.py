@@ -6301,7 +6301,8 @@ def _on_the_way(campaign: Campaign, module: Module, made: Step) -> None:
     """In a town, one of its `roaming` fights may find the party as it goes. #1795."""
     town = module.town
     place = town.of(campaign.scene) if town and town.open(campaign.visited) else None
-    if town is None or place is None or not campaign.party.sheets:
+    if (town is None or place is None or not campaign.party.sheets
+            or campaign.scene in town.follow):
         return
     dice = _stream(campaign, module.scenes[campaign.scene], f"way:{len(campaign.visited)}")
     about = [s for s in town.roaming if s not in campaign.visited]
@@ -6681,7 +6682,8 @@ def step(
         # And the party goes on as it was. #2029.
         made.next_id, campaign.put_off = campaign.put_off, ""
         free = False
-    elif campaign.bound:
+    elif campaign.bound and not (module.town and module.town.goes_on(
+            scene, campaign.visited)):
         # What found the party on its way through town is over.
         made.next_id, campaign.bound = campaign.bound, ""
         free = False

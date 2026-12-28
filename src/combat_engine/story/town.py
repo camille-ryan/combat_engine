@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from .doors import Door
+from .doors import ONWARD, Door
 
 if TYPE_CHECKING:
     from .module import Scene
@@ -25,6 +25,9 @@ MEETS = 1 / 3
 
 #: What the party may do where a fight waits: go in, creep past it, or turn back.
 IN, PAST, BACK = "in", "past", "back"
+#: As a player reads them.
+SAYS = {IN: "Go in.", PAST: "Try to get past without being heard.",
+        BACK: "Turn back, and leave this for later."}
 #: Asked with those that are open, before a fight at a place. Answers with one.
 Near = Callable[[tuple[str, ...]], str]
 
@@ -63,12 +66,21 @@ class Town:
     size: tuple[int, int] = field(default=(0, 0))
     #: The scene in which they are given the map. None: they know the town once in it.
     given_in: str = ""
+    #: What comes straight after a place's scene, or is a turn of it, by that scene: the
+    #: talk is at the place, and so is the fight it ends in.
+    follow: Mapping[str, str] = field(default_factory=dict)
 
     def open(self, been: Sequence[str]) -> bool:
         return self.opens in been and self.out not in been
 
     def of(self, scene: str) -> Place | None:
+        scene = self.follow.get(scene, scene)
         return next((p for p in self.places if scene in p.scenes), None)
+
+    def goes_on(self, scene: Scene, been: Sequence[str]) -> str:
+        """What follows here, before the party goes anywhere else."""
+        on = scene.exits[0] if scene.exits else ""
+        return on if on in self.follow and on not in been else ""
 
     def known(self, place: Place, been: Sequence[str]) -> bool:
         return not place.told_by or any(s in been for s in place.told_by)
@@ -77,6 +89,8 @@ class Town:
              been: Sequence[str]) -> tuple[Door, ...]:
         """Every place with something left to do that the party knows of, and the way
         out once it has what it needs. The one the book comes to next is first."""
+        if on := self.goes_on(scene, been):
+            return (Door(on, ONWARD),)
         seen = {*been, scene.id}
         found = {}
         for place in self.places:
@@ -94,6 +108,20 @@ class Town:
             walked.add(on)
         first = on if on in found else next(iter(found), "")
         return tuple(found[s] for s in (first, *(s for s in found if s != first)) if s)
+
+
+def _follow(scenes: Mapping[str, Scene], heads: Sequence[str],
+            named: set[str]) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for head in heads:
+        stack = [head]
+        while stack:
+            scene = scenes.get(stack.pop())
+            for on in (*scene.exits[:1], *(a.leads_to for a in scene.affordances)) if scene else ():
+                if on in scenes and on not in named and on not in found:
+                    found[on] = head
+                    stack.append(on)
+    return found
 
 
 def read(raw: Any, scenes: Mapping[str, Scene], problems: list[str]) -> Town | None:
@@ -144,12 +172,14 @@ def read(raw: Any, scenes: Mapping[str, Scene], problems: list[str]) -> Town | N
     alone = [*used, *roaming, words["opens"], words["out"]]
     if twice := sorted({s for s in alone if alone.count(s) > 1}):
         problems.append(f"{where}: {', '.join(twice)} can only be in one place")
+    follow = _follow(scenes, [*used, *roaming], {*alone, *needs, given_in})
     problems += [f"{where}: {s!r} roams, and is not a fight" for s in roaming
-                 if s in scenes and scenes[s].kind != "combat"]
+                 if s in scenes and not any(scenes[x].kind == "combat" for x in (
+                     s, *(x for x, head in follow.items() if head == s)))]
     if len(problems) > before:
         return None
     town = Town(words["name"], words["opens"], words["out"], words["out_says"], needs,
-                tuple(places), roaming, picture, (size[0], size[1]), given_in)
+                tuple(places), roaming, picture, (size[0], size[1]), given_in, follow)
     # Can everything be reached, and can the party leave?
     been = {town.opens}
     while more := {s for p in places if town.known(p, [*been]) for s in p.scenes} - been:

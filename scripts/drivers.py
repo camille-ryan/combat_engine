@@ -173020,8 +173020,8 @@ def a_town_is_explored_in_any_order(out: Result) -> None:
                *places[:2], {**places[2], "told_by": ["bell"]}]),
            "a scene in two places": raw(places=[*places, {**places[1], "id": "9"}]),
            "no such scene": raw(needs=["nowhere"]),
-           "somebody to talk with roams": raw(roaming=["hut"], places=[
-               {**places[0], "scenes": ["yard"]}, *places[1:]]),
+           "somebody to talk with roams": raw(roaming=["well"], places=[
+               places[0], {**places[1], "scenes": []}, places[2]]),
            "two of one id": raw(places=[*places, places[3]]),
            "a picture somewhere else": raw(picture="../x.jpg"),
            "a picture and no size": raw(size=None),
@@ -173030,6 +173030,139 @@ def a_town_is_explored_in_any_order(out: Result) -> None:
            "a word it does not know": raw(colour="red")}
     out.that(all(refused(b) for b in bad.values()), "and what makes no sense is refused",
              f"let through: {[k for k, b in bad.items() if not refused(b)]}")
+
+
+def a_road_becomes_a_town_where_the_book_says_so(out: Result) -> None:
+    """`townread.towned`: places, what is at each, and what has none. #1795."""
+    import copy
+    import itertools
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, townread
+    from combat_engine.story import town as town_mod
+
+    KEY = """1. MUD GATE
+(ROSE GATE)
+Two old posts lean over the ro\u00ad ad.
+2. THE KENNELS
+Low sheds stand in a row. Dogs bark at Tamsin all night. The
+characters meet the pack in Encounter 3: Dogs.
+3. BELL TOWER
+A tower without a roof. A crack in it points to the well and Encounter 5: The Deep.
+Encounter 4: Bats is played here.
+4. OLD WELL
+A dry well with a stair in it.
+Encounter 5: The Deep takes place under it.
+5. THE MARKET
+Empty stalls. Encounter 6: Stalls is here.
+ENCOUNTERS WITH TAMSIN
+\u2022 Encounter 7: Tamsin
+\u2022 Encounter 9: The Last Word
+FLOATING ENCOUNTERS
+Some encounters can
+occur anywhere. Use them when you like.
+\u2022 Encounter 8: Rats"""
+    FREE = "The characters can visit the parts of the town in the\norder they want."
+    foes = [{"count": 1, "name": "zz", "role": "brute", "level": 1, "rank": "minion"}]
+    plan = [("start", 1, "roleplay"), ("e1", 4, "combat"), ("nap", 4, "rest"),
+            ("e2", 5, "roleplay"), ("e3", 6, "roleplay"), ("e3-fight", 6, "combat"),
+            ("doze", 7, "rest"), ("e8", 7, "combat"), ("rat", 7, "roleplay"), ("e4", 8, "combat"),
+            ("e7", 9, "roleplay"), ("notes", 10, "roleplay"), ("e5", 11, "roleplay"),
+            ("e6", 12, "combat"), ("e9", 13, "combat"), ("end", 14, "roleplay")]
+    outline = [{"title": f"Encounter {s[1]}: X", "page": n} for s, n, _ in plan
+               if s[0] == "e" and len(s) == 2] + [{"title": "Notes", "page": 10},
+                                                  {"title": "The End", "page": 14}]
+
+    def raw() -> dict:
+        scenes = [{"id": s, "kind": k, "name": s, "_pages": f"{n}-{n}", "sets": f"Here is {s}.",
+                   "exits": [], **({"foes": foes} if k == "combat" else {})} for s, n, k in plan]
+        for one, two in itertools.pairwise(scenes):
+            one["exits"] = [two["id"]]
+        at = {s["id"]: s for s in scenes}
+        at["e5"]["affordances"] = [
+            {"id": "a", "what": "fight it", "leads_to": "e5-if"},
+            {"id": "b", "what": "leave", "leads_to": "e6"}]
+        at["e7"]["affordances"] = [
+            {"id": "a", "what": "fight her", "leads_to": "e7-if"},
+            {"id": "b", "what": "leave", "leads_to": "notes"}]
+        scenes.append({"id": "e7-if", "kind": "combat", "name": "e7", "_pages": "9-9",
+                       "sets": "She fights.", "exits": ["notes"], "foes": foes})
+        at["e3"]["npcs"] = [{"name": "Tamsin", "wants": "her dogs back"}]
+        scenes.append({"id": "e5-if", "kind": "combat", "name": "e5", "_pages": "11-11",
+                       "sets": "It fights.", "exits": ["e6"], "foes": foes})
+        return {"id": "probeQ", "party_level": 1, "party_size": 4, "start": "start",
+                "scenes": scenes}
+
+    def read(key: str = KEY, free: str = FREE, at: int = 1, heads: Any = None,
+             **cut: str) -> dict:
+        book = raw()
+        for s in book["scenes"]:
+            if s["id"] in cut:
+                s["exits"] = []
+        pages = {at: free, 3: key}
+        return townread.towned(book, pages, outline if heads is None else heads, lambda _s: None)
+    made = read()
+    town = made.get("town", {})
+    out.that([p["scenes"] for p in town.get("places", ())] == [[], ["e3"], ["e4"], ["e5"], ["e6"]],
+             "each place has the encounter its own words put there", str(town))
+    if not town:
+        return
+    out.that(town["places"][3]["told_by"] == ["e4"] and not any(
+        p["told_by"] for p in town["places"][:3]),
+        "one that another place speaks of is heard of there", str(town["places"]))
+    out.that(town["roaming"] == ["e8", "e7"],
+             "what can happen anywhere, or is given no place, finds the party on its way",
+             str(town["roaming"]))
+    out.that((town["opens"], town["out"]) == ("e2", "e9"),
+             "what comes before the first place is the way in, and after the last the way out",
+             f"{town['opens']} {town['out']}")
+    ids = [s["id"] for s in made["scenes"]]
+    out.that("nap" in ids and not {"doze", "notes"} & {*ids},
+             "a rest on the way there stays; in the town the party rests when it likes", str(ids))
+    out.that([p["name"] for p in town["places"][:2]] == ["Mud Gate (Rose Gate)", "The Kennels"],
+             "both names of a place are kept", str([p["name"] for p in town["places"]]))
+    looks = [p["looks"] for p in town["places"]]
+    out.that(looks[:4] == ["Two old posts lean over the road.", "Low sheds stand in a row.",
+                           "A tower without a roof.", "A dry well with a stair in it."],
+             "and how it looks, with nobody who is there and nothing that happens", str(looks))
+    book = mod.parse(copy.deepcopy(made), Path("<driver>"))
+    assert book.town is not None
+    out.that(book.town.follow == {
+            "e3-fight": "e3", "e5-if": "e5", "rat": "e8", "e7-if": "e7"}
+             and [getattr(book.town.of(s), "id", "") for s in ("e3-fight", "rat")] == ["2", ""],
+             "it loads, and the fight a talk ends in is part of the place", str(book.town.follow))
+    out.that([d.to for d in book.ways(book.scene("e3"), ["start", "e1", "nap", "e2"])]
+             == ["e3-fight"], "which comes next, before they go anywhere else")
+    after = [d.to for d in book.ways(book.scene("e5-if"), [
+        "start", "e1", "nap", "e2", "e4", "e5"])]
+    out.that({*after} == {"e3", "e6"}, "and then they may go where they like", str(after))
+
+    walks = []
+    for seed in range(8):
+        campaign = run.begin(book, seed=seed)
+        with patch.object(town_mod, "MEETS", 1):
+            while not campaign.finished and len(walks) < 99:
+                run.step(campaign, book, record=False, god=True, whither=lambda w: next(
+                    (d.to for d in w if d.to == "e3"), w[-1].to))
+        walks.append([campaign.visited[campaign.visited.index(s) + 1] for s in ("e3", "e8")])
+    out.that(all(w == ["e3-fight", "rat"] for w in walks),
+             "nothing comes between a talk and its fight, on the way or at a place", str(walks))
+
+    no = {"an order the book sets": read(free="The party goes from one to the next."),
+          "words about a fighter's turn": read(free="You can take your moves in any order you "
+                                                    "want."),
+          "words about somebody else": read(free="Goblins burn huts in any order they like."),
+          "the words far off": read(at=9),
+          "places with nothing to do": read(heads=outline[:2]),
+          "nothing after it": read(e6=""),
+          "no list": read(key="1. MUD GATE\nTwo posts.")}
+    same = raw()
+    out.that(all("town" not in b for b in no.values()), "CONTROL: any other book stays a road",
+             str([k for k, b in no.items() if "town" in b]))
+    out.that(all(b["scenes"] == same["scenes"] for k, b in no.items() if k != "nothing after it"),
+             "with nothing changed in it")
 
 
 def a_fight_in_town_can_be_gone_round(out: Result) -> None:
@@ -212623,6 +212756,10 @@ DRIVERS = {
     "town_explored": (
         a_town_is_explored_in_any_order,
         "a town's places are picked by the party, and a fight may find it on the way (#1795)",
+    ),
+    "town_import": (
+        a_road_becomes_a_town_where_the_book_says_so,
+        "an imported book that leaves the order to the players becomes a town (#1795)",
     ),
     "town_near": (
         a_fight_in_town_can_be_gone_round,
