@@ -119754,6 +119754,91 @@ def a_note_told_again_is_no_worse(out: Result) -> None:
              "not knowing is said once", f"{unsure}")
 
 
+def what_was_settled_in_play_is_found_by_what_it_says(out: Result) -> None:
+    """A question finds what this story made up, without the name it is under. #1934."""
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import graph as gr
+    from combat_engine.story import llm
+    from combat_engine.story import module as mod
+
+    module = mod.parse({
+        "id": "probeR", "party_level": 1, "party_size": 2, "start": "t",
+        "scenes": [{"id": "t", "kind": "roleplay", "name": "T", "sets": "Dinner.",
+                    "exits": [], "npcs": [{
+                        "name": "Halvard", "wants": "peace", "looks": "a cook",
+                        "hides": ["he smokes the hives by night"]}]}]}, "p")
+    book, ours = gr.Graph(), gr.Graph()
+    book.remember("Mill", "The mill was built for the lord.", where="t", source="page")
+    ours.remember("Odrick", "He keeps bees, and gives the honey to the sick.", where="t")
+    ours.remember("Wenna", "Her brother went up into the hills.", where="t")
+    ours.remember("The well", "The rope broke in spring.", where="t")
+    ours.remember("Halvard", "He was a soldier once.", where="t")
+    ours.remember("The lake", "The lake is haunted.", where="t", source="page")
+    seen: list[list[str]] = []
+
+    def ask(asks: str, fits: bool = True, told: Any = ours) -> bt.Intent:
+        """Picks the first line that shares a long word with the question."""
+        def which(_self: Any, notes: list[str], words: str) -> int:
+            seen.append(list(notes))
+            want = {w for w in re.findall(r"[a-z]{4,}", words.lower())}
+            return next((n for n, x in enumerate(notes, 1)
+                         if want & set(re.findall(r"[a-z]{4,}", x.lower()))), 0)
+        seen.clear()
+        playing = bt.Playing(scene=module.scene("t"), canon=book, told=told)
+        with patch.object(bt.Director, "_which", which), \
+                patch.object(bt.Director, "_fits", lambda *_a: fits):
+            return bt.Director(roles=llm.ROLES).settle(
+                playing, bt.Intent(slot=0, name="Sten", speech=asks, asks=asks), [])
+
+    honey = "Who gives honey to people?"
+    got = ask(honey)
+    out.that(got.note == "Odrick keeps bees, and gives the honey to the sick.",
+             "found by what it says, and the line names who it is about", f"{got.note!r}")
+    kin = ask("Whose brother went away?")
+    out.that(kin.note == "Wenna's brother went up into the hills.",
+             "\"her brother\" says whose too", f"{kin.note!r}")
+    rope = ask("What of that rope?")
+    out.that(rope.note == "The well: The rope broke in spring.",
+             "any other line stays under its name", f"{rope.note!r}")
+    not_it = ask(honey, fits=False)
+    out.that(not_it.note == "" and not any("honey" in n for n in seen[-1]),
+             "one that only shares a word is left out of the notes",
+             f"{not_it.note!r}, {seen[-1]}")
+    mill = ask("Who had the mill built?")
+    out.that(mill.note.startswith("Mill:"), "and the book's own line is still found",
+             f"{mill.note!r}")
+    own = ask("Were you a soldier?")
+    out.that(own.note == "Halvard has said: He was a soldier once."
+             and not any(n.startswith("Halvard was") for notes in seen for n in notes),
+             "what they said of themself is listed once, as theirs", f"{own.note!r}")
+    ours.remember("Garth", "He smokes the hives by night.", where="t")
+    hid = ask("Who smokes the hives?")
+    out.that(hid.unsaid == "later" and not hid.note,
+             "a line that gives away what they hide is put off", f"{hid.note!r} {hid.unsaid!r}")
+    against: list[str] = []
+
+    def compare(_self: Any, _line: str, record: list[str]) -> str:
+        against.extend(record)
+        return bt._COMPARED[1]
+    with patch.object(bt.Director, "_which", lambda *_a: 0), \
+            patch.object(bt.Director, "_fits", lambda *_a: False), \
+            patch.object(bt.Director, "own", lambda *_a: False), \
+            patch.object(bt.Director, "_compare", compare), \
+            patch.object(llm, "chat", lambda *_a, **_k: "Nobody here gives honey away."):
+        said = bt.Director(roles=llm.ROLES).answer(
+            bt.Playing(scene=module.scene("t"), canon=book, told=ours),
+            bt.Intent(slot=0, name="Sten", speech=honey, wondered=honey), [], ()).says
+    out.that(got.note in against and said == "I do not know.",
+             "an answer made up is held against it, and one that clashes is not said",
+             f"{said!r}, {against}")
+    lake = ask("Is the lake haunted?")
+    out.that(lake.note == "", "a page's line is left to the rules for pages", f"{lake.note!r}")
+    out.that(ask(honey, told=None).note == "", "with nothing settled yet there is nothing to find",
+             "")
+
+
 def a_question_gets_the_note_that_answers_it(out: Result) -> None:
     """Asked something, the person asked answers it from a note, or puts it off.
 
@@ -213948,6 +214033,10 @@ DRIVERS = {
     "told_again": (
         a_note_told_again_is_no_worse,
         "a note told a second time does not drag the players into it (#2199)",
+    ),
+    "settled_by_meaning": (
+        what_was_settled_in_play_is_found_by_what_it_says,
+        "what this table made up is found by what it says, not only by its name (#1934)",
     ),
     "question_answered": (
         a_question_gets_the_note_that_answers_it,

@@ -1058,6 +1058,25 @@ def printed(playing: Playing) -> tuple[list[str], list[str]]:
     return open_, shut
 
 
+def settled(playing: Playing) -> list[str]:
+    """What this party's own story has established, a line each. #1934.
+
+    A line is kept as it was said, "He keeps bees", under the name it is about. Read
+    back by itself it has to say who.
+    """
+    here = {n.name for n in playing.scene.npcs}
+    out = []
+    for e in playing.told.entities.values() if playing.told else ():
+        for f in e.facts if e.name not in here else ():
+            if f.source == "page":
+                continue
+            text = re.sub(r"^(?:He|She|It)\b(?!')", e.name, f.text)
+            text = " ".join(re.sub(r"^(?:His|Her|Its)\b", f"{e.name}'s", text).split())
+            line = _on_record(replace(f, text=text))
+            out.append(line if text.startswith(e.name) else f"{e.name}: {line}")
+    return out
+
+
 def _bare(text: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", text.lower())
 
@@ -2378,6 +2397,16 @@ class Director:
         near = nearest(intent.asks, [*open_, *shut])
         notes += [n for n in near if n in open_]
         held = (*held, *(n for n in near if n not in open_))
+        # What was established in play, by the same search and on a list of its
+        # own: "that key we found" does not say the name it is filed under. #1934.
+        # **Looked at before the rest are picked from.** Among them one was picked for
+        # sharing a word: "do wolves come here?" got who pays for wolf skins.
+        ours = nearest(intent.asks, settled(playing))
+        if (got := self._which(ours, intent.asks)) and self._fits(ours[got - 1], intent.asks):
+            if _gives_away(ours[got - 1], hides):
+                held = (*held, ours[got - 1])
+            else:
+                notes.append(ours[got - 1])
         notes = [" ".join(n.split()) for n in dict.fromkeys(notes)]
         about = standing[0].about if standing else ""
         # **What was said to an earlier question answers it again.** A note
@@ -2499,7 +2528,8 @@ class Director:
         # good answers in 16 were thrown out.
         open_, shut = printed(playing)
         record = [" ".join(x.split()) for x in (
-            notes if intent.note else (*notes, *held, *open_, *shut))]
+            notes if intent.note else (
+                *notes, *held, *open_, *shut, *settled(playing)))]
         mine = not intent.note and intent.unsaid != "later" and self.own(
             npc.name, intent.wondered)
         near = nearest(intent.speech.replace(npc.name.split()[0], ""),
