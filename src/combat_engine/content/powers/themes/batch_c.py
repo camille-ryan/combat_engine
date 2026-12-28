@@ -1092,12 +1092,12 @@ def p16112(c: Cast) -> None:
     `c.grants_advantage` writes the same `grants_ca_to` bucket
     `_has_combat_advantage` reads, so a gate asking "does this enemy
     already grant it to a member" reads the copy it is deciding whether to
-    lay. `query._IN_FLIGHT` made it worse: it answers False for a pair
+    lay. `world.weighing_advantage` made it worse: it answers False for a pair
     already being asked, so the result depended on **which member asked
     first**.
 
     The note's conclusion was that the question cannot be asked *excluding
-    one effect*, and **that turned out not to be needed**. `_IN_FLIGHT`
+    one effect*, and **that turned out not to be needed**. `world.weighing_advantage`
     already prevents the loop: a member asking about its own grant answers
     on the relation branch before any gate runs, a member asking about
     another's finds that other's real reason because the pair is different

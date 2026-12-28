@@ -5890,7 +5890,7 @@ def _hit_twice(world: World, ev: Any) -> int | None:
 
     How the walk works: back to the `PowerUsed` that opened the use, which
     is announced before the body. A row cannot nest inside itself
-    (`dsl._IN_FLIGHT`), so the first one found walking back is this use's.
+    (`world.in_flight`), so the first one found walking back is this use's.
 
     The property beside this tallies hits by hand across `Hit`s and a
     turn, which is the same conclusion reached from the other end -- but

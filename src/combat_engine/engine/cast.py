@@ -20569,7 +20569,7 @@ class Cast:
         was never the publishing, it was asking the question without
         reading the answer.
 
-        **`query._IN_FLIGHT` is what makes it askable, and it was already
+        **`world.weighing_advantage` is what makes it askable, and it was already
         there.** The marker's note said the question cannot be asked
         without reading the answer -- the gate consults the same
         `grants_ca_to` bucket `c.grants_advantage(when=)` writes. Measured,

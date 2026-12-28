@@ -655,7 +655,7 @@ def f3319(c: Cast) -> None:
     **The old symbol named a window that this spelling does not need**, and
     its diagnosis was accurate: `c.add_target` and `c.drop_target` both
     reach the power running *below* the caller through `dsl.running_below`,
-    and `dsl.use` pushes the cast onto `_RUNNING` after it announces
+    and `dsl.use` pushes the cast onto `world.running` after it announces
     `PowerUsed` -- so a handler on that event, the one moment between the
     targets being chosen and the list being walked, cannot reach the cast
     whose list it must edit. True, probed, and not load-bearing once the
