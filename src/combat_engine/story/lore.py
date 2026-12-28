@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from random import Random
 from typing import TYPE_CHECKING, Any
@@ -47,20 +47,20 @@ MOST = 3
 
 @dataclass(frozen=True)
 class Roll:
-    """The best of the party's, who made it, and what it had to beat."""
+    """The best of the party's, who made it, what it had to beat, and what it told."""
 
     who: str
     skill: str
     total: int
     dc: int
-
-    @property
-    def won(self) -> bool:
-        return self.total >= self.dc
+    says: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Known:
+    """`says` took no roll. A roll that was lost is not here: that one was made says that
+    the name is some kind of creature."""
+
     says: tuple[str, ...] = ()
     rolls: tuple[Roll, ...] = ()
 
@@ -141,26 +141,26 @@ def _roll(campaign: Campaign, name: str, skills: set[str], need: int) -> Roll:
     return Roll(campaign.persona(-best[1]).name, best[2], best[0], need)
 
 
-def _of_creature(module: Module, campaign: Campaign, name: str) -> Known:
+def _of_creature(module: Module, campaign: Campaign, name: str) -> tuple[Roll, ...]:
     kinds = _kinds(module, name)
     if not kinds:
-        return Known()
+        return ()
     words = [w for w in kinds[0]["words"] if all(w in k["words"] for k in kinds)]
     # Of two sorts that share only a word nobody can say what it is.
     skills = {SKILLS[w] for w in words if w in SKILLS}
     if not skills:
-        return Known()
+        return ()
     level = min(k["level"] for k in kinds)
     roll = _roll(campaign, " ".join(sorted(_words(name))), skills, dc(level, "moderate"))
-    says = []
-    if roll.won:
-        says.append(f"A kind of {' '.join(words)}.")
+    if roll.total < roll.dc:
+        return ()
+    says = [f"A kind of {' '.join(words)}."]
     if roll.total >= dc(level, "hard"):
         says += [f"{word}: {_amounts(got)}." for word, key in (
             ("Resists", "resist"), ("Vulnerable", "vulnerable")) if (got := _shared(kinds, key))]
         if immune := [w for w in kinds[0]["immune"] if all(w in k["immune"] for k in kinds)]:
             says.append(f"Immune: {plain.listed(immune)}.")
-    return Known(tuple(says), (roll,))
+    return (replace(roll, says=tuple(says)),)
 
 
 def _tidy(text: str) -> str:
@@ -181,5 +181,4 @@ def card(module: Module, campaign: Campaign, name: str, canon: Graph | None = No
         if fact.source == "earned":
             who = f" ({plain.listed([*fact.told_by])})" if fact.told_by else ""
             says.append(f"{_tidy(fact.text)}{who}")
-    made = _of_creature(module, campaign, name)
-    return Known((*dict.fromkeys(says), *made.says), made.rolls)
+    return Known((*dict.fromkeys(says),), _of_creature(module, campaign, name))
