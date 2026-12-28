@@ -14,14 +14,26 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
-from combat_engine.engine.components import Skills
+from combat_engine import chargen
+from combat_engine.engine.components import Gear, Powers, Skills
+from combat_engine.engine.dsl import get
 from combat_engine.engine.skills import SKILLS
+from combat_engine.engine.types import Usage
 from combat_engine.story import Party, Sheet
 from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import table as table_mod
 
 #: Why this hero, by slot, can do nothing more with a skill. `""` while they can.
 Shut = Callable[[int, str], str]
+
+#: The jobs in a fight, as a party that has nobody for one is told of it.
+JOBS = {
+    "defender": "nobody to stand in front (a defender)",
+    "leader": "nobody to heal the others (a leader)",
+    "striker": "nobody who hits one foe very hard (a striker)",
+    "controller": "nobody who hits many foes at once (a controller)",
+}
+AFAR = "nobody who can keep attacking from afar"
 
 TRIED = "Tried it once already."
 
@@ -71,6 +83,26 @@ class Skilled:
         table = self._laid()
         has = [table.world.get(table.eids[i], Skills) for i in self._standing()]
         return not any(one and skill in one.trained for one in has)
+
+    def _afar(self, slot: int) -> bool:
+        """Can this one attack from a distance every turn, by a weapon or a power?"""
+        table = self._laid()
+        gear = table.world.get(table.eids[slot], Gear)
+        if gear and any(w.ranged or w.thrown for w in gear.weapons):
+            return True
+        rows = [get(ref) for ref in table.world.need(table.eids[slot], Powers).known
+                if not ref.startswith("basic:")]
+        return any(row and row.attack and row.usage is Usage.AT_WILL and row.reach
+                   and row.reach.kind in ("ranged", "area_burst", "area_wall") for row in rows)
+
+    def lacks(self) -> list[str]:
+        """What a fight will miss in this party. Nothing says a party must have it. #2403."""
+        if not (standing := self._standing()):
+            return []
+        jobs = {chargen.CLASSES[self._party.sheets[i].cls].role for i in standing
+                if self._party.sheets[i].cls in chargen.CLASSES}
+        return [words for job, words in JOBS.items() if job not in jobs] + (
+            [] if any(self._afar(i) for i in standing) else [AFAR])
 
     def told(self, shut: Shut = _at_ease) -> list[dict[str, Any]]:
         """Every skill, everybody's score in it, and who is best of those who still may."""

@@ -160,6 +160,8 @@ class Story:
     challenge: dict[str, int] | None = None
     #: Its skills, and which of them are still open to the party. #2376.
     skills: list[dict[str, Any]] = field(default_factory=list)
+    #: At the inn, what the party has nobody for. #2403.
+    lacks: list[str] = field(default_factory=list)
     #: Who the player plays in a fight, and each hero for whom it is otherwise, by name.
     #: `whose.py` reads and changes them. #2161, #2399.
     fights: whose.Who = ""
@@ -361,7 +363,8 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
         # A list of peoples with their names off would be fifty of the same line.
         bare = question.key == "people" and not names_enabled()
         names = [campaign.persona(i).name for i in range(len(sheets))]
-        story.skills = Skilled(campaign.party, names).gaps()
+        now = Skilled(campaign.party, names)
+        story.skills, story.lacks = now.gaps(), now.lacks()
         shown = [{"ref": o.ref, "text": o.ref if bare else _unnamed(o.why),
                   "key": question.key,
                   "skills": [] if o.sheet is None else
@@ -401,7 +404,7 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
         role=roles["match"] if roles else None,
         names_for=lambda race, taken: hero_names.names_for(race, taken, campaign.seed))
     # Nobody at all is a player who backed out of making the first hero.
-    story.gathering, story.told, story.skills = not sheets, 0, []
+    story.gathering, story.told, story.skills, story.lacks = not sheets, 0, [], []
     keep(story)
 
 
@@ -788,13 +791,14 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
 
     going_on: list[Any] = []
 
-    def ask(actor: beat_mod.Actor, situation: str) -> tuple[str, str]:
+    def ask(actor: beat_mod.Actor, situation: str) -> tuple[str, str, bool]:
         at = story.module.scenes.get(scene)
         said = going_on.pop() if going_on else story.gate.ask_free(
             actor.slot, "puzzle" if at and at.kind == "puzzle" else "say", situation)
         if isinstance(said, dict):
-            return str(said.get("speech", "")), str(said.get("doing", ""))
-        return str(said), ""
+            return (str(said.get("speech", "")), str(said.get("doing", "")),
+                    bool(said.get("mine")))
+        return str(said), "", False
 
     def may_end(playing: beat_mod.Playing) -> bool:
         """A talk that would stop here stops only if the player says so. A line
@@ -1450,7 +1454,17 @@ def heard_as(line: str, how: str) -> tuple[str, str]:
     return got.speech, got.doing
 
 
-def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:
+def who_tries(story: Story, line: str) -> list[str]:
+    """The companions who would try what a typed line asks. Empty when it is the player's
+    own, and where nobody can be asked: a riddle, or the inn. #2381."""
+    question, scene = story.gate.question, story.module.scenes.get(story.campaign.scene or "")
+    if question is None or question.kind != "say" or scene is None:
+        return []
+    return run_mod.who_is_asked(story.campaign, scene, line)
+
+
+def say(story: Story, speech: str, doing: str, pick: int | None = None, *,
+        mine: bool = False) -> None:
     """Hand the worker the line the person typed, or which choice they made."""
     question = story.gate.question
     if question is not None and question.kind == "fight":
@@ -1465,7 +1479,7 @@ def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:
     if pick is not None:
         story.gate.answer_free(pick)
         return
-    story.gate.answer_free({"speech": speech, "doing": doing})
+    story.gate.answer_free({"speech": speech, "doing": doing, "mine": mine})
 
 
 def _fight_now(question: Any) -> dict[str, Any] | None:
@@ -1564,6 +1578,7 @@ def state(story: Story) -> dict[str, Any]:
         "finds": finds(story),
         "challenge": story.challenge,
         "skills": story.skills,
+        "lacks": story.lacks,
         "moment": story.moment,
         "map": _map(story),
         "fight": _fight_now(question),

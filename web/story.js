@@ -32,7 +32,7 @@ import { paintMini } from "./minis.js";
 import { onFeedback } from "./feedback.js";
 import { onRestart } from "./restart.js";
 import { drawMap } from "./map.js";
-import { drawSkillList, signed } from "./skills.js";
+import { drawLacks, drawSkillList, signed } from "./skills.js";
 
 const POLL_MS = 700;
 
@@ -677,6 +677,7 @@ function draw(st) {
   state.asked = st.asking?.kind;
   state.fight = st.fight;
   state.heroes = st.heroes;
+  drawLacks($("lacks"), st.lacks || []);
   drawSkills(st.skills || [], Boolean(st.asking) && st.asking.kind === "say");
   state.few = st.heroes.filter((h) => h.plays && !h.dead).length === 1;
   drawWho(st);
@@ -933,23 +934,37 @@ function sends() {
 /** What the player says their line is, `say` or `do`. Empty is for the server to read. #2352. */
 let how = "";
 let reading = 0;
+/** The player tries this line themselves, and not the companion it asks. #2381. */
+let mine = false;
 
 /** How the line in the box would be taken: both halves, where it is some of each. */
-function showHeard({ speech, doing }) {
+function showHeard({ speech, doing, who = [] }) {
+  showWho(who);
   $("how-say").setAttribute("aria-pressed", String(Boolean(speech)));
   $("how-do").setAttribute("aria-pressed", String(Boolean(doing)));
   $("heard").hidden = !speech && !doing;
   $("heard").textContent = [speech && `You say: \u201c${speech}\u201d`, doing && `You do: ${doing}`].filter(Boolean).join("   ");
 }
 
+/** Which companion would try what the line asks, if it asks one. */
+function showWho(who) {
+  $("who-tries").hidden = !who.length;
+  if (!who.length) return;
+  const all = who.map(capital);
+  const some = all.length > 2 ? `${all.slice(0, -1).join(", ")} or ${all.at(-1)}` : all.join(" or ");
+  $("who-tries-says").textContent = mine ? "You will try this yourself."
+    : all.length > 1 ? `${some} will try this, whoever is best at it.` : `${some} will try this.`;
+  $("try-myself").setAttribute("aria-pressed", String(mine));
+}
+
 async function hear() {
   const line = $("speech").value;
-  const mine = ++reading;
-  if (!line.trim()) how = "";
+  const turn = ++reading;
+  if (!line.trim()) [how, mine] = ["", false];
   if (!line.trim() || $("how").hidden) return showHeard({ speech: "", doing: "" });
-  const got = await call("/api/heard", { line, how }).catch(() => null);
+  const got = await call("/api/heard", { line, how, story: state.id }).catch(() => null);
   // Typed on since, or sent. If the game did not answer, it reads the line when it is sent.
-  if (got && mine === reading) showHeard(got);
+  if (got && turn === reading) showHeard(got);
 }
 
 /** Have the storyteller's model loaded by the time it is needed. The server asks for it once. */
@@ -978,14 +993,14 @@ function take(as) {
 }
 
 async function send() {
-  const [line, as] = [$("speech").value.trim(), how];
+  const [line, as, own] = [$("speech").value.trim(), how, mine];
   if (!line || !state.id) return;
   $("speech").value = "";
   $("asking").hidden = true;
   typed();
-  if (!await answer({ line, how: as }) && !$("speech").value) {
+  if (!await answer({ line, how: as, mine: own }) && !$("speech").value) {
     $("speech").value = line;
-    how = as;
+    [how, mine] = [as, own];
     typed();
   }
 }
@@ -1016,6 +1031,11 @@ $("advance").addEventListener("click", () => { advance(); });
 $("play-on").addEventListener("click", () => { playOn(); });
 $("how-say").addEventListener("click", () => take("say"));
 $("how-do").addEventListener("click", () => take("do"));
+$("try-myself").addEventListener("click", () => {
+  mine = !mine;
+  $("speech").focus();
+  hear();
+});
 $("speech").addEventListener("input", typed);
 $("speech").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter") send();

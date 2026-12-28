@@ -10,7 +10,7 @@
 import { bookName, clear, div } from "./dom.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { dressed, openLooks, wholeLook } from "./looks.js";
-import { drawSkillList } from "./skills.js";
+import { drawLacks, drawSkillList } from "./skills.js";
 import { onFeedback } from "./feedback.js";
 import { kept, onRestart } from "./restart.js";
 
@@ -709,6 +709,7 @@ function drawHero() {
   $("hero-speaks").textContent = certain("Speaks", hero.speaks, hero.unspoken);
   $("skills").hidden = !state.draft.skills.length;
   drawSkillList($("skills-list"), state.draft.skills);
+  drawLacks($("lacks"), state.draft.lacks);
 }
 
 /** What a hero has for certain, and how much more of it there is to pick. */

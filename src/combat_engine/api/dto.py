@@ -889,6 +889,8 @@ class HeroDraftDTO(BaseModel):
     #: Every skill, this hero's number beside the best of the party they join, as
     #: `skilled.beside` tells it. Empty with no party. #2403.
     skills: list[dict[str, Any]] = Field(default_factory=list)
+    #: What the party still has nobody for, with this hero in it once the class is picked.
+    lacks: list[str] = Field(default_factory=list)
     #: What the player should know before saving: a picked power that will not work.
     warnings: list[str] = Field(default_factory=list)
     #: Names that would suit, for a player who wants one.

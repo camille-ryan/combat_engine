@@ -2557,6 +2557,7 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     better = re.findall(r"([A-Z]\w+) (\+\d+) \((\d+) better\)", offer)
     before_them = {s.lower(): skill(s.lower()) for s, _, _ in better}
     short = page.locator("#skills-list .skill:has(.skill-gap)").count()
+    lacks = page.locator("#lacks").inner_text()
     press(f"Ask {asked}")
     page.wait_for_function("document.querySelectorAll('.hero').length === 3")
     buttons()
@@ -2568,6 +2569,9 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "each companion says what they raise and by how much, and it comes true", str(grew))
     check.that(0 < page.locator("#skills-list .skill:has(.skill-gap)").count() < short,
                "what nobody is trained in stands out, and gets less as they join", str(short))
+    fuller = page.locator("#lacks").inner_text()
+    check.that(lacks.startswith("Your party has nobody ") and len(fuller) < len(lacks),
+               "and so does what the party has nobody for", f"{lacks} | {fuller}")
     press("Set out")
     page.wait_for_selector("#advance:visible")
     check.that("You set out" in told() and page.locator(".choice-button:visible").count() == 0,
@@ -2583,6 +2587,40 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     _check_heard(page, check, told)
     check.that(not wrong, "the inn raised no error", str(wrong[:2]))
     page.close()
+
+
+def _check_who_tries(page, check: Checks, sent: list[dict]) -> None:  # noqa: ANN001
+    """Which companion will try what a line asks, before it is sent. #2381."""
+    row, says = page.locator("#who-tries"), page.locator("#who-tries-says")
+    others = [b.split(",")[0] for b in page.locator(".hero b").all_inner_texts()
+              if "(you)" not in b]
+    asks = f"{others[0]}, look for tracks"
+
+    def reads(line: str, want: str) -> bool:
+        page.fill("#speech", line)
+        return _became(page, lambda: (says.inner_text() if row.is_visible() else "") == want
+                       and page.locator("#heard").is_visible())
+
+    both = f"{' or '.join(others)} will try this, whoever is best at it."
+    check.that(reads("I look for tracks", "") and reads(asks, f"{others[0]} will try this.")
+               and reads("can somebody look for tracks?", both)
+               and reads("I look for tracks", ""),
+               "a line that asks a companion says who will try it", says.inner_text())
+    reads(asks, f"{others[0]} will try this.")
+    page.click("#try-myself")
+    own = _became(page, lambda: says.inner_text() == "You will try this yourself.")
+    page.click("#try-myself")
+    back = _became(page, lambda: says.inner_text() == f"{others[0]} will try this.")
+    page.click("#try-myself")
+    page.click("#send")
+    page.wait_for_selector("#speech:visible", timeout=30000)
+    next_one = reads(asks, f"{others[0]} will try this.")
+    page.click("#send")
+    page.wait_for_selector("#speech:visible", timeout=30000)
+    check.that(own and back and next_one
+               and [one.get("mine") for one in sent[-2:]] == [True, False],
+               "one press makes it the player's own try, for that line only",
+               f"{own} {back} {next_one} {sent[-2:]}")
 
 
 def _check_heard(page, check: Checks, told) -> None:  # noqa: ANN001
@@ -2622,13 +2660,14 @@ def _check_heard(page, check: Checks, told) -> None:  # noqa: ANN001
     check.that(came and f"\u201c{follow}" not in told() and f'"{follow}' not in told(),
                "what is done is not put in the hero's mouth", told()[len(before):][:300])
     page.wait_for_selector("#speech:visible", timeout=30000)
+    _check_who_tries(page, check, sent)
     # Sent before the page has heard how it reads, it is still read.
     before = told()
     page.evaluate("""() => { const box = document.getElementById('speech');
         box.value = 'I sit down by the fire'; document.getElementById('send').click(); }""")
     came = _became(page, lambda: "(I sit down by the fire)" in told()[len(before):]
                    or "(sit down by the fire)" in told()[len(before):], 20000)
-    check.that(came and len(sent) == 2, "a line sent in a hurry is read as well",
+    check.that(came and len(sent) == 4, "a line sent in a hurry is read as well",
                told()[len(before):][:300])
     page.remove_listener("request", note)
     page.wait_for_selector("#speech:visible", timeout=30000)
@@ -5247,7 +5286,7 @@ BLAST_SEED = 5
 #: burst with nothing to point at. Pinned for the same
 #: reason every other seed here is: whether such a row is in the kit is
 #: otherwise a coin toss, and a check that skips itself is not a check.
-AIMLESS_SEED = 7
+AIMLESS_SEED = 12
 
 #: A fight whose board carries a trap the party's passive Perception is good
 #: enough to spot, and which has not gone off. Pinned because whether a trap
@@ -6637,7 +6676,11 @@ def _check_counters(page, check: Checks, served: list[dict]) -> None:  # noqa: A
 
 def _check_hands(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """A mini drops its weapon when that is told, not when the whole run of turns is over;
-    and in a real fight a hero who puts one away stands with an empty hand. #2330."""
+    and in a real fight a hero who puts one away stands with an empty hand. #2330.
+
+    Not at the instant speed, which plays no steps and shows only where things end."""
+    speed = page.eval_on_selector("#speed", "el => el.value")
+    _set_speed(page, "fast")
     _restart(page, START_SEED, served)
     seen = page.evaluate("""async (snapshot) => {
       const { createTable } = await import('./table.js');
@@ -6661,6 +6704,7 @@ def _check_hands(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
     }""", served[-1])
     check.that(seen == [True, False, True],
                "a mini's hand is empty as soon as the weapon has left it", str(seen))
+    _set_speed(page, speed)
 
     mine = next(a for a in served[-1]["actors"] if a["is_current"])
     held = lambda: next((w for w in _table(page).get("held", "").split()  # noqa: E731
