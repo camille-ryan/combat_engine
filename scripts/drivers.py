@@ -175640,6 +175640,29 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
                                                  for ln in step.lines),
              "a danger lies where its letter is, under a foe as well, and nobody is told "
              "that is a guess", f"{laid}")
+    hole = [r.replace("G", ".") for r in ROWS]
+    hole[4:6] = ["#...ww.....#", "#...ww...pL#"]
+    hole[4] = "#...Ew.....#"
+    hole[1] = "#pp........#"
+    pit = {**WATER, "name": "the pit", "size": 2, "when": ["enter"], "slow": ""}
+    for count, says in ((1, "where the page has it"), (2, "room for 1 of 2")):
+        dug = raw(rows=hole, key={"E": {"foe": "zz foe", "on": "w"}, "w": {"is": "danger"},
+                                  "L": KEY["L"]}, bars=None, obstacles=[],
+                  dangers=[{**pit, "count": count}])
+        there: list[Any] = []
+
+        def seen(self: Any, *a: Any, there: Any = there, **k: Any) -> Any:
+            there += [sorted(z.squares) for _, z in self.world.each(Zone)
+                      if z.label == "the pit"]
+            return was(self, *a, **k)
+        with patch.object(Encounter, "start", seen):
+            step = run.step(run.begin(mod.parse(dug, Path("<driver>")), seed=2),
+                            mod.parse(dug, Path("<driver>")), record=False)
+        told = [str(n) for n in (*step.notes, *step.lines) if "the pit" in str(n)]
+        out.that(there[:1] == [[(4, 4), (4, 5), (5, 4), (5, 5)]]
+                 and any(says in x for x in told),
+                 f"a pit two by two is there with a foe in it, and of {count} the notes say how "
+                 "many there are", f"{there} {told[:2]}")
     out.that(all(refused(b) for b in (
         {**pool, "scenes": [{**pool["scenes"][0], "dangers": []}]},
         {**pool, "scenes": [{**pool["scenes"][0], "dangers": [{**WATER, "position": "north"}]}]},
