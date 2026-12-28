@@ -263,6 +263,7 @@ def p10159(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_light_blade,
     requires_text="needs a light blade",
+    moves_first=("shift", lambda c: c.cha_mod + (2 if c.build("trickster") else 0)),
 )
 def p10170(c: Cast) -> None:
     """The whole shift is taken before the swing, though the card allows the swing
@@ -358,6 +359,7 @@ def p10751(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_rogue_weapon,
     requires_text="needs a crossbow, a light blade or a sling",
+    moves_first=("shift", 3),
 )
 def p10752(c: Cast) -> None:
     if c.first:
@@ -432,6 +434,7 @@ def p10754(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_rogue_weapon,
     requires_text="needs a crossbow, a light blade or a sling",
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def p10755(c: Cast) -> None:
     if c.first:
@@ -483,6 +486,7 @@ def p16505(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_light_blade,
     requires_text="needs a light blade",
+    moves_first=("shift", 2),
 )
 def p2251(c: Cast) -> None:
     """"For every square you shifted" is counted from where the shift began
@@ -490,7 +494,7 @@ def p2251(c: Cast) -> None:
     The Athletics half of the Effect line is a skill the model has none of.
     """
     start = c.here
-    if c.first and c.may("shift before the strike", who=c.me):
+    if c.first and (c.must_close() or c.may("shift before the strike", who=c.me)):
         c.shift(2)
     crossed = distance(start, c.here)
     if c.strike():

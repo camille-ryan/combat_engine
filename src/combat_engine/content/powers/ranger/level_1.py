@@ -744,6 +744,7 @@ def p87(c: Cast) -> None:
     keywords=MARTIAL_RANGED,
     attack=Attack(STR, vs=AC),
     attack_alt=Attack(DEX, vs=AC),
+    moves_first=("shift", lambda c: 1 + c.wis_mod),
 )
 def p1386(c: Cast) -> None:
     far = 1 + c.wis_mod

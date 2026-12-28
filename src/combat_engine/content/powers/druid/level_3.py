@@ -315,6 +315,7 @@ def p5048(c: Cast) -> None:
     attack=Attack(WIS, vs=REF),
     requires=in_beast_form,
     requires_text=BEAST_FORM,
+    moves_first=("shift", 3),
 )
 def p9649(c: Cast) -> None:
     """The shift is printed as an Effect *before* the attack, so it happens

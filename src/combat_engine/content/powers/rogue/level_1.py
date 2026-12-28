@@ -493,6 +493,7 @@ def p653(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_rogue_weapon,
     requires_text="needs a crossbow, a light blade or a sling",
+    moves_first=("move", lambda c: c.squares_for("p971", 2)),
 )
 def p971(c: Cast) -> None:
     """The walk is an Effect line, so it happens once and before the roll.
@@ -586,7 +587,7 @@ def p971(c: Cast) -> None:
         # that have none would spend the dose on a bite that does nothing.
         pack = [d for d in c.doses() if _get(d) is not None] if (
             c.feat("f1307")) else []
-        if pack and c.may("smear a poison instead of moving (f1307)"):
+        if pack and not c.must_close() and c.may("smear a poison instead of moving (f1307)"):
             pick = pack[0] if len(pack) == 1 else c.choose(
                 pack, f"{c.ref}: which poison goes on the weapon")
             row = _get(pick) if pick else None

@@ -1050,6 +1050,7 @@ def m5865a0(c: Cast) -> None:
     keywords=[Keyword.POISON],
     attack=Attack(vs=AC, printed=6),
     damage=Damage("", 3, dtype=DamageType.POISON, kind=MINION),
+    moves_first=("shift", 2),
 )
 def m5865a1(c: Cast) -> None:
     """This one's step is printed *before* the attack, so it is taken there

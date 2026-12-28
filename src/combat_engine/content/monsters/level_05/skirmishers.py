@@ -851,6 +851,7 @@ def m2995a2(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d10", 5),
+    moves_first=("shift", 1),
 )
 def m2995a3(c: Cast) -> None:
     """The one row here whose movement is printed *before* the swing as well

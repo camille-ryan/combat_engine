@@ -94,6 +94,7 @@ _RUNS = frozenset({
     "adjacent", "adjacent_to", "distance", "within", "allies", "enemies", "can_see", "marked",
     "cursed", "is_", "is_kind", "bloodied", "wielding", "held", "beast", "in_squares", "points",
     "mod", "note", "watch", "latched", "able", "turn_of", "speed_of", "suffering", "height",
+    "must_close",
 })
 #: Verbs that change something, but never this roll or the defence it was made against.
 _BESIDE = frozenset({

@@ -172,6 +172,7 @@ def p12296(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(WIS, vs=AC),
+    moves_first=("shift", lambda c: 2 + c.dex_mod if c.build("pursuit") else 3),
 )
 def p2943(c: Cast) -> None:
     if c.first:

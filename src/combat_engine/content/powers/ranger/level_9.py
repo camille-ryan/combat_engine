@@ -139,6 +139,7 @@ def p160(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
     attack_alt=Attack(DEX, vs=AC),
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p384(c: Cast) -> None:
     """Two swings over one or two creatures, both 3[W]: one target takes
@@ -390,6 +391,7 @@ def p11575(c: Cast) -> None:
     target=UpTo(3),
     keywords=[*MARTIAL_WEAPON, Keyword.BEAST],
     attack=Attack(STR, vs=AC),
+    moves_first=("shift", 4),
 )
 def p12504(c: Cast) -> None:
     """"Adjacent to you at any point during the shift" cannot be said -- the
@@ -528,6 +530,7 @@ def p4409(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
     attack_alt=Attack(DEX, vs=AC),
+    moves_first=("shift", lambda c: max(1, c.speed_of() // 2)),
 )
 def p4410(c: Cast) -> None:
     """**The refund is written now.** The old note said "`Powers` counts

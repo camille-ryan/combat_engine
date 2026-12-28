@@ -2182,6 +2182,7 @@ def m4683a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),
     damage=Damage("1d12", 3),
+    moves_first=("shift", 1),
 )
 def m4683a1(c: Cast) -> None:
     c.shift(1)
@@ -3086,6 +3087,7 @@ def m6396a3(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=7),
     damage=Damage("2d4", 5),
+    moves_first=("shift", 1),
 )
 def m6511a0(c: Cast) -> None:
     """The step is an Effect line and is taken whether or not the bite lands.
@@ -3519,6 +3521,7 @@ def m6629a3(c: Cast) -> None:
     keywords=[Keyword.POISON],
     attack=Attack(vs=AC, printed=7),
     damage=Damage("1d8", 4),
+    moves_first=("shift", 1),
 )
 def m6659a0(c: Cast) -> None:
     """Both steps are Effect lines and are taken whether or not the bite

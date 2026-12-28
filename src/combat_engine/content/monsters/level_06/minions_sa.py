@@ -466,11 +466,12 @@ def m5092a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=REF, printed=9),
     damage=Damage("", 7, kind=MINION),
+    moves_first=("shift", 1),
 )
 def m5092a1(c: Cast) -> None:
-    c.shift(1)
-    if c.strike():
-        c.hit()
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.hit()
 
 
 @power(

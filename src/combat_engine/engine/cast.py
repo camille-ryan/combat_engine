@@ -509,6 +509,11 @@ def _opening_ctx(ev: OpportunityWindow) -> dict[str, Any]:
             "charge": ev.kind_ == "charge", "first": first, "left": left, "to": to}
 
 
+class OutOfReach(Exception):
+    """The printed first move ended too far from the target, so the attack is not made.
+    `dsl.use` catches it and goes on to the next one. #2280."""
+
+
 @dataclass
 class Cast:
     """One use of one power, aimed at one target."""
@@ -538,6 +543,8 @@ class Cast:
     staged: AttackResult | None = None
     #: Whether this use's printed step came before its attack: `either_side`. #2281.
     _stepped: bool = False
+    #: Whom this use has already swung at, for a row that moves first. #2280.
+    _met: set[int] = field(default_factory=set, repr=False)
     #: This use's attack id, assigned lazily by `_this_attack` and shared
     #: by every target. `0` until the first swing.
     _attack_id: int = 0
@@ -6847,6 +6854,10 @@ class Cast:
         who = self._who(on)
         if who is None:
             return AttackResult()
+        if self.staged is None and from_ is None and who not in self._met:
+            if self.must_close(who):
+                raise OutOfReach
+            self._met.add(who)
         # `from_` moves only where the swing comes from -- reach, cover and
         # **Which arm swung, remembered for the damage that follows.** The
         # attack context carries `hand` and the damage context did not, so
@@ -8204,6 +8215,37 @@ class Cast:
             avoid=avoid,
         )
 
+    def must_close(self, on: int | None = None) -> bool:
+        """Is whoever this row is aimed at still too far to strike, before its printed
+        first move? For "you can shift 2 squares before the attack": there is nothing to
+        ask when only the shift makes the attack possible. #2280.
+        """
+        from .dsl import _within_reach
+
+        row, who = self._declared(), self._who(on)
+        if (row is None or row.moves_first_of(self.augment) is None
+                or who not in self.targets or (self.me, self.ref) not in self.world.in_flight):
+            return False
+        return not _within_reach(self.world, self.me, row, who, self.branch, self.augment,
+                                 trigger=self.trigger, charge=self.charge)
+
+    def _still_reaching(self, mover: int, spots: Iterable[Square]) -> set[Square]:
+        """Where a printed first move may end: in reach of everybody it was aimed at, or
+        of the first of them if no square does that. All of `spots` for any other move.
+        """
+        from .dsl import reached_from
+
+        spots, row = set(spots), self._declared()
+        first = row.moves_first_of(self.augment) if row is not None else None
+        if (row is None or mover != self.me or not self.targets or self._met
+                or first is None or first[0] == "charge"
+                or (self.me, self.ref) not in self.world.in_flight
+                or row.reach_of(self.branch, self.augment).kind not in ("melee", "ranged")):
+            return spots
+        near = [set(reached_from(self.world, self.me, row, spots, t, self.branch,
+                                 self.augment)) for t in self.targets]
+        return set.intersection(*near) or near[0]
+
     def _nearest_first(
         self,
         options: list[Square],
@@ -8326,6 +8368,8 @@ class Cast:
         routes = self.world.reachable_paths(mover, squares_, kind="shift",
                                             share=share, by=self.ref,
                                             granted_by=self.me)
+        kept = self._still_reaching(mover, routes)
+        routes = {sq: way for sq, way in routes.items() if sq in kept}
         if not routes:
             return False
         # **The printed trade, offered before the destination is.**
@@ -9423,6 +9467,8 @@ class Cast:
                 )
         try:
             paths = self.world.reachable_paths(mover, squares_)
+            kept = self._still_reaching(mover, paths)
+            paths = {sq: way for sq, way in paths.items() if sq in kept}
             if not paths:
                 return 0
             dest = self.world.decide(
@@ -10365,6 +10411,8 @@ class Cast:
                          stretched=self._stretch(mover, printed, to))
                 if to in options else False
             )
+        kept = self._still_reaching(mover, options)
+        options = [sq for sq in options if sq in kept]
         if not options:
             return False
         dest = self.world.decide(
@@ -24199,10 +24247,11 @@ class Cast:
         `with c.either_side("shift 1 square", lambda: c.shift(1)):` round the attack.
         Whoever plays `me` is asked once a use which side it is, and `step` runs on
         that side: before the first target's roll, or once the last one is done.
-        `early` is the answer when nobody chooses.
+        `early` is the answer when nobody chooses. Nobody is asked when only the step
+        brings the target into reach.
         """
         if self.first:
-            self._stepped = self.may(
+            self._stepped = self.must_close() or self.may(
                 f"{what} before the attack, not after it", who=self.me, default=early)
             if self._stepped:
                 step()

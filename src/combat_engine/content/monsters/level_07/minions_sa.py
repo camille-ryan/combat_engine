@@ -548,11 +548,12 @@ def m5783a0(c: Cast) -> None:
     damage=Damage("", 7, kind=MINION),
     requires=_shapes("beast"),
     requires_text="it must be in beast form",
+    moves_first=("shift", 1),
 )
 def m5783a1(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-    c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -639,11 +640,12 @@ def m5873a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("", 7, kind=MINION),
+    moves_first=("shift", 2),
 )
 def m6420a0(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(

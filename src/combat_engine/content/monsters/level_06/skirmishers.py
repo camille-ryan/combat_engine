@@ -421,6 +421,7 @@ def m2850a3(c: Cast) -> None:
     keywords=[Keyword.ACID],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d10", 4),
+    moves_first=("shift", 2),
 )
 def m2895a0(c: Cast) -> None:
     """One of the two rows in the tree whose movement is printed *before* the

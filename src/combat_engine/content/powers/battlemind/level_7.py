@@ -438,6 +438,7 @@ def p13054(c: Cast) -> None:
         both(enemy_within(5), targets_my_side, leaves_me_out),
         "an enemy within 5 squares of you targets an ally with an attack",
     ),
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p2634(c: Cast) -> None:
     """`c.run_at` is the printed "move your speed to a square adjacent to the

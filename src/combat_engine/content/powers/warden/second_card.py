@@ -133,6 +133,7 @@ def p11072b(c: Cast) -> None:
     attack=Attack(STR, vs=FORT),
     requires=in_form("p5103"),
     requires_text="the p5103 power must be active",
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def p5103b(c: Cast) -> None:
     """"You then shift into a space that must be adjacent to the target"
@@ -166,6 +167,7 @@ def p5103b(c: Cast) -> None:
     attack=Attack(STR, vs=REF),
     requires=in_form("p5104"),
     requires_text="the p5104 power must be active",
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def p5104b(c: Cast) -> None:
     c.shift(c.speed_of())
@@ -557,6 +559,7 @@ def p5128b(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=in_form("p5129"),
     requires_text="the p5129 power must be active",
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p5129b(c: Cast) -> None:
     c.move(c.speed_of())

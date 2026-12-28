@@ -772,6 +772,7 @@ def p4546(c: Cast) -> None:
     attack=Attack(STR, vs=AC, plus=1),
     trigger=_ENEMY_FELLED_AN_ALLY,
     on=Trigger(Dropped, when=_enemy_felled_an_ally(5), text=_ENEMY_FELLED_AN_ALLY),
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p4547(c: Cast) -> None:
     """The 1d6 per opening is counted rather than guessed: the openings are
@@ -794,7 +795,7 @@ def p4547(c: Cast) -> None:
 
     sub = c.world.bus.on(OpportunityWindow, tally, owner=c.me)
     try:
-        if c.may("close on it first", on=foe, who=c.me):
+        if c.must_close(foe) or c.may("close on it first", on=foe, who=c.me):
             c.run_at(foe)
     finally:
         c.world.bus.off(sub)
@@ -814,10 +815,11 @@ def p4547(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    moves_first=("shift", 1),
 )
 def p4548(c: Cast) -> None:
     """The miss line is the better half: two allies each step and swing."""
-    if c.may("step before the blow", who=c.me):
+    if c.must_close() or c.may("step before the blow", who=c.me):
         c.shift(1)
     if c.strike():
         c.damage(c.w(2), c.str_mod)

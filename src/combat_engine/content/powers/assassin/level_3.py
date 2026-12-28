@@ -19,10 +19,10 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Melee,
+    Target,
     TurnEnd,
     When,
     power,
-    spread,
 )
 
 
@@ -85,22 +85,17 @@ def p9420(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        label="your p9400 target",
+        fits=lambda world, eid, foe: Cast(world=world, me=eid, ref="p9421").shrouds(foe) > 0,
+    ),
     keywords=[Keyword.SHADOW, Keyword.TELEPORTATION, Keyword.WEAPON],
     attack=Attack(DEX, vs=AC),
-    charges=True,
+    moves_first=("teleport", 5),
 )
 def p9421(c: Cast) -> None:
-    """Printed against "your assassin's shroud target"; shrouds are not
-    modelled, so it takes any one creature. `charges=True` because the
-    teleport is the row's Effect line -- without it the engine measures the
-    weapon's reach first and refuses every use the row exists for."""
-    victim = c.target
-    if victim is None:
-        return
-    free = [s for s in spread({c.there}, 1) if not c.in_squares([s])]
-    if free:
-        c.teleport(5, to=sorted(free)[0])
+    """"Your p9400 target" is whoever carries this assassin's shrouds."""
+    c.teleport(5)
     if c.strike():
         c.damage(c.w(2), c.dex_mod)
 

@@ -608,6 +608,7 @@ def m2973a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d10", 10),
+    moves_first=("shift", 2),
 )
 def m2973a2(c: Cast) -> None:
     """A step in, a blow, and a friend let off the leash.
@@ -1227,6 +1228,7 @@ def m401a2(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     attack=Attack(vs=REF, printed=10),
+    moves_first=("shift", 1),
 )
 def m401a3(c: Cast) -> None:
     """No damage at all: an opening is the whole of the hit line.
@@ -1240,13 +1242,9 @@ def m401a3(c: Cast) -> None:
     me = c.me
     basic = _basic_ref(c)
     _recharge_on(c, Hit, lambda ev: ev.attacker == me and ev.power == basic)
-    early = c.may("step before the attack")
-    if early:
-        c.shift(1)
-    if c.strike():
-        c.grants_advantage(until=When.EOT)
-    if not early:
-        c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.grants_advantage(until=When.EOT)
 
 
 # --------------------------------------------------------------------------

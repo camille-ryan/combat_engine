@@ -336,6 +336,7 @@ def p10167(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_light_blade,
     requires_text="needs a light blade",
+    moves_first=("shift", 1),
 )
 def p10732(c: Cast) -> None:
     with c.either_side("shift 1 square", lambda: c.shift(1)):
@@ -580,6 +581,7 @@ def p10741(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_light_blade,
     requires_text="needs a light blade",
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def p10742(c: Cast) -> None:
     c.shift(c.speed_of())

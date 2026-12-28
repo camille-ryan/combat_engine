@@ -405,7 +405,8 @@ def p11796(c: Cast) -> None:
 @power("p12360", level=0, cls="x7_673", usage=ENCOUNTER, action=STANDARD,
        reach=MeleeOrRanged(1, by_weapon=True), target=ONE_CREATURE,
        keywords=[Keyword.PRIMAL, Keyword.WEAPON],
-       attack=Attack(Pick.PRIMARY, vs=AC))
+       attack=Attack(Pick.PRIMARY, vs=AC),
+       moves_first=("shift", lambda c: 1 if _lonely(c) else 0))
 def p12360(c: Cast) -> None:
     """The extra damage reads the roll's own `advantage`; asking
     the board again would be too late."""

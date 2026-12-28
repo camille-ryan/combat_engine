@@ -1112,6 +1112,7 @@ def m1805a1(c: Cast) -> None:
 
     requires=armed_with("w3627"),
     requires_text="needs the weapon its stat block carries",
+    moves_first=("shift", 2),
 )
 def m1805a2(c: Cast) -> None:
     bonus = 2 if c.bloodied(on=c.me) else 0
@@ -1712,12 +1713,13 @@ def m3464a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d4", 3),
+    moves_first=("shift", 1),
 )
 def m3464a1(c: Cast) -> None:
     """"Before or after" -- before, picked once rather than offered twice."""
-    c.shift(1)
-    if c.strike():
-        c.hit()
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -1770,12 +1772,13 @@ def m3464a3(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d8", 5),
+    moves_first=("shift", 2),
 )
 def m3467a0(c: Cast) -> None:
-    c.shift(2)
-    if c.strike():
-        c.hit()
-        c.ongoing(5, DamageType.NECROTIC)
+    with c.either_side("shift 2 squares", lambda: c.shift(2)):
+        if c.strike():
+            c.hit()
+            c.ongoing(5, DamageType.NECROTIC)
 
 
 @power(
@@ -2607,6 +2610,7 @@ def m5730a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d8", 1),
+    moves_first=("shift", 1),
 )
 def m5730a2(c: Cast) -> None:
     c.shift(1)
@@ -2816,6 +2820,7 @@ def m5829a4(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d8", 6, dtype=DamageType.PSYCHIC),
+    moves_first=("shift", 4),
 )
 def m5829a5(c: Cast) -> None:
     c.cure(Condition.MARKED, on=c.me)
@@ -3009,12 +3014,13 @@ def m5925a3(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d6", 8),
+    moves_first=("shift", 3),
 )
 def m5954a0(c: Cast) -> None:
     """"Before or after" -- before, picked once rather than offered twice."""
-    c.shift(3)
-    if c.strike():
-        c.hit()
+    with c.either_side("shift 3 squares", lambda: c.shift(3)):
+        if c.strike():
+            c.hit()
 
 
 @power("m5954a1", level=7, usage=ENCOUNTER, action=STANDARD, reach=PERSONAL, target=NO_TARGET)

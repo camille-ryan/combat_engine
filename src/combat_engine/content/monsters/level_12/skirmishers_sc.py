@@ -1076,15 +1076,16 @@ def m1908a5(c: Cast) -> None:
     keywords=[Keyword.NECROTIC, Keyword.WEAPON],
     attack=Attack(vs=REF, printed=15),
     damage=Damage("3d4", 6),
+    moves_first=("shift", 2),
 )
 def m2007a0(c: Cast) -> None:
     """"Before or after the attack" is settled towards after: the step picks
     its own destination and one taken first can carry the creature out of
     reach of the target the row was handed."""
-    if c.strike():
-        c.hit()
-        c.ongoing(5, DamageType.NECROTIC)
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
+            c.ongoing(5, DamageType.NECROTIC)
 
 
 @power(
@@ -1098,15 +1099,16 @@ def m2007a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=15),
     damage=Damage("5d4", 8, kind=LIMITED),
+    moves_first=("shift", 2),
 )
 def m2007a1(c: Cast) -> None:
     """"Knocked prone and slowed (save ends)" is two clocks, not one: prone
     lasts until the creature stands and the save is the slow's."""
-    if c.strike():
-        c.hit()
-        c.prone()
-        c.slowed(until=When.SAVE_ENDS)
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
+            c.prone()
+            c.slowed(until=When.SAVE_ENDS)
 
 
 # ==========================================================================
@@ -1448,13 +1450,14 @@ def m2257a0(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16),
     damage=Damage("3d8", 4, kind=LIMITED),
+    moves_first=("shift", 3),
 )
 def m2257a1(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-        c.damage("1d6", dtype=DamageType.PSYCHIC)
-        c.dazed(until=When.EONT)
-    c.shift(3)
+    with c.either_side("shift 3 squares", lambda: c.shift(3), early=False):
+        if c.strike():
+            c.hit()
+            c.damage("1d6", dtype=DamageType.PSYCHIC)
+            c.dazed(until=When.EONT)
 
 
 @power(
@@ -4447,11 +4450,12 @@ def m6000a1(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC],
     attack=Attack(vs=WILL, printed=15),
     damage=Damage("3d6", 10, dtype=DamageType.PSYCHIC),
+    moves_first=("shift", 2),
 )
 def m6000a2(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(

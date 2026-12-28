@@ -2501,15 +2501,16 @@ def m6157a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16),
     damage=Damage("4d6", 15, kind=LIMITED),
+    moves_first=("shift", 2),
 )
 def m6157a1(c: Cast) -> None:
     """"Before or after" -- the step is taken after, so the swing is rolled
     while the target is still the one the chooser handed over. Taken first it
     would pick its own destination and could leave the target out of
     reach."""
-    if c.strike():
-        c.hit()
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
 
 
 _M6157_STRUCK = "the m6157 is hit by an attack"

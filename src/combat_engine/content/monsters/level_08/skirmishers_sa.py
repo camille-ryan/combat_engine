@@ -451,6 +451,7 @@ def m1167a0(c: Cast) -> None:
     attack=Attack(vs=AC, printed=15),
     damage=Damage("1d12", 5),
     no_provoke=True,
+    moves_first=("move", 7),
 )
 def m1167a1(c: Cast) -> None:
     c.move(7)
@@ -526,6 +527,7 @@ def m1184a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("3d8", 5, kind=LIMITED),
+    moves_first=("shift", 2),
 )
 def m1184a1(c: Cast) -> None:
     _steps_either_side(c, 2)
@@ -1021,16 +1023,13 @@ def m1826a5(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("1d8", 5),
+    moves_first=("shift", 2),
 )
 def m1930a0(c: Cast) -> None:
-    early = c.may("shift before the attack")
-    if early:
-        c.shift(2)
-    if c.strike():
-        c.hit()
-        c.ongoing(5, DamageType.NECROTIC)
-    if not early:
-        c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2)):
+        if c.strike():
+            c.hit()
+            c.ongoing(5, DamageType.NECROTIC)
 
 
 @power(
@@ -2548,17 +2547,18 @@ def m5614a1(c: Cast) -> None:
     keywords=[Keyword.NECROTIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("1d6", 9),
+    moves_first=("shift", 2),
 )
 def m5614a2(c: Cast) -> None:
-    early = c.may("step before the attack")
-    if early:
+    """"Before **and** after the attack, m5614 can shift up to 2 squares."""
+    if c.must_close() or c.may("step before the attack"):
         c.shift(2)
     ca = has_combat_advantage(c.world, c.me, c.target)
     if c.strike():
         c.hit()
         if ca:
             c.flat(c.roll("2d6"), dtype=DamageType.NECROTIC)
-    if not early:
+    if c.may("step after the attack"):
         c.shift(2)
 
 

@@ -2171,6 +2171,7 @@ def m4009a2(c: Cast) -> None:
     keywords=[Keyword.ACID],
     attack=Attack(vs=AC, printed=9),
     damage=Damage("1d6", 4),
+    moves_first=("shift", 2),
 )
 def m4182a0(c: Cast) -> None:
     """The acid is a second expression and not a second type on the same roll,
@@ -3184,6 +3185,7 @@ def m5938a1(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=7),
     damage=Damage("1d6", 4, kind=LIMITED),
     recharge_while=_not_grabbing,
+    moves_first=("shift", 1),
 )
 def m5938a2(c: Cast) -> None:
     """"Until the grab ends" is measured by nothing in `When`: a grab ends
@@ -3257,6 +3259,7 @@ def m5991a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
     damage=Damage("1d10", 7),
+    moves_first=("shift", 1),
 )
 def m5991a1(c: Cast) -> None:
     """Both steps are printed, one either side of the swing; the first is

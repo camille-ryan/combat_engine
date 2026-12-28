@@ -332,6 +332,7 @@ def p10628(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p10629(c: Cast) -> None:
     """The walk is aimed at the swing that follows it. `c.move` hands the

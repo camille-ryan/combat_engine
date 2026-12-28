@@ -2179,12 +2179,10 @@ def m4304a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d6", 7, kind=LIMITED),
-    charges=True,
+    moves_first=("shift", 2),
 )
 def m4304a1(c: Cast) -> None:
-    """"Shifts 2 squares and attacks" -- the step is taken before the swing,
-    and `charges=True` so the reach is measured after it rather than before,
-    which is what makes the row offered against a creature two squares off."""
+    """"Shifts 2 squares and attacks" -- the step is taken before the swing."""
     victim = c.target
     if victim is not None:
         _shift_up_to(c, 2, toward=victim)

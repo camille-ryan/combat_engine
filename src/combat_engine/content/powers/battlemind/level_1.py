@@ -442,6 +442,7 @@ def p13028(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PSIONIC_WEAPON,
     attack=Attack(CON, vs=AC),
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def p13029(c: Cast) -> None:
     """**Both clauses the old note dropped are written now, and both verbs

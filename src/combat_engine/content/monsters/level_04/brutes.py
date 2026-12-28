@@ -244,6 +244,7 @@ def m2812a1(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=7),
     damage=Damage("3d8", 5, kind=LIMITED),
+    moves_first=("shift", 3),
 )
 def m2812a2(c: Cast) -> None:
     """Both steps are printed, so both are taken in the printed order. The

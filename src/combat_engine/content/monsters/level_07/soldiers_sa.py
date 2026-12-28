@@ -911,12 +911,13 @@ def m1981a3(c: Cast) -> None:
     "m2014a0", level=7, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=ONE_CREATURE, keywords=[Keyword.NECROTIC],
     attack=Attack(vs=FORT, printed=12), damage=Damage("2d4", 6, dtype=DamageType.NECROTIC),
+    moves_first=("shift", 2),
 )
 def m2014a0(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-        c.weakened(until=When.EONT)
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
+            c.weakened(until=When.EONT)
 
 
 @power(

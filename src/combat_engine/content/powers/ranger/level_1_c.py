@@ -252,6 +252,7 @@ def p4368(c: Cast) -> None:
     target=_QUARRY,
     keywords=[*MARTIAL_WEAPON, Keyword.BEAST],
     attack=Attack(STR, vs=AC),
+    moves_first=("shift", 2),
 )
 def p4370(c: Cast) -> None:
     """Half of the opening shift, and none of the Beast rider: the

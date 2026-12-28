@@ -280,13 +280,12 @@ def p10506(c: Cast) -> None:
     attack=Attack(STR, vs=FORT, plus=4),
     requires=has_shield,
     requires_text="needs a shield",
-    charges=True,
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p12196(c: Cast) -> None:
     """"You move your speed; at one point during this movement you can make
     the attack." The move is aimed rather than wandering, which is what
-    `c.run_at` is -- and `charges=True` so the row is offered while the
-    target is still a run away.
+    `c.run_at` is.
     """
     victim = c.target
     if victim is None:

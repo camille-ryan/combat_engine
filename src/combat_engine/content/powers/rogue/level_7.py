@@ -474,6 +474,7 @@ def p4488(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_rogue_weapon,
     requires_text="needs a crossbow, a light blade or a sling",
+    moves_first=("shift", lambda c: 1 + c.cha_mod if c.build("trickster") else 2),
 )
 def p4489(c: Cast) -> None:
     """"If the target could not see you before the shift" is being hidden
@@ -482,7 +483,7 @@ def p4489(c: Cast) -> None:
     victim = c.target
     step = 1 + c.cha_mod if c.build("trickster") else 2
     unseen = victim is not None and c.is_hidden(from_=victim)
-    if c.first and c.may("shift before the strike", who=c.me):
+    if c.first and (c.must_close() or c.may("shift before the strike", who=c.me)):
         c.shift(step)
     if not c.strike(advantage=True if unseen else None):
         return

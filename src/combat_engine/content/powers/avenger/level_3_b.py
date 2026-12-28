@@ -231,6 +231,7 @@ def p5339(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(WIS, vs=AC),
+    moves_first=("shift", lambda c: max(1, c.speed_of() // 2)),
 )
 def p6996(c: Cast) -> None:
     """The step comes before the roll and the phasing lasts only for it, so

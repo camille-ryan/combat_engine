@@ -336,6 +336,7 @@ def p12849(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=light_blade,
     requires_text="needs a light blade",
+    moves_first=("shift", 1),
 )
 def p2470(c: Cast) -> None:
     """"Save ends both" is one effect with the burn hung on it, or the

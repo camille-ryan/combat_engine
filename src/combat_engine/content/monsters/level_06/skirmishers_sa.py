@@ -568,11 +568,12 @@ def m1520a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=11),
     damage=Damage("2d6", 7),
+    moves_first=("shift", 1),
 )
 def m1520a1(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-    c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -639,11 +640,12 @@ def m1737a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d8", 6),
+    moves_first=("shift", 1),
 )
 def m1737a2(c: Cast) -> None:
-    c.shift(1)
-    if c.strike():
-        c.hit()
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -1697,6 +1699,7 @@ def m3994a2(c: Cast) -> None:
     keywords=[Keyword.ACID],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d10", 4),
+    moves_first=("shift", 2),
 )
 def m4119a0(c: Cast) -> None:
     c.shift(2)
@@ -2657,13 +2660,14 @@ def m5756a1(c: Cast) -> None:
     keywords=[Keyword.COLD],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("3d6", 4, dtype=DamageType.COLD),
+    moves_first=("shift", 2),
 )
 def m5756a2(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-        if c.crit:
-            c.immobilized(until=When.SAVE_ENDS)
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
+            if c.crit:
+                c.immobilized(until=When.SAVE_ENDS)
 
 
 # --------------------------------------------------------------------------
@@ -2880,10 +2884,11 @@ def m5891a5(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("2d6", 8),
+    moves_first=("shift", 3),
 )
 def m6274a0(c: Cast) -> None:
-    c.shift(3)
-    _melee_ca_damage(c, "2d6", "3d6")
+    with c.either_side("shift 3 squares", lambda: c.shift(3)):
+        _melee_ca_damage(c, "2d6", "3d6")
 
 
 @power(

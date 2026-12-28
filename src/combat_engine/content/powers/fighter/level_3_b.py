@@ -394,15 +394,15 @@ def p2106(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    moves_first=("shift", lambda c: 2 if c.wielding("light blade") or c.wielding("spear") else 1),
 )
 def p2109(c: Cast) -> None:
     """A light blade or a spear buys a second step, and the printed choice
     is where to spend it -- both before, or one at each end."""
     nimble = c.wielding("light blade") or c.wielding("spear")
     after = nimble and c.may("keep a step back for afterwards", who=c.me)
-    c.shift(1)
-    if nimble and not after:
-        c.shift(1)
+    # Two before, taken together: only both may reach the target. #2280.
+    c.shift(1 if after or not nimble else 2)
     result = c.strike()
     if result:
         c.damage(c.w(2), c.str_mod + (c.dex_mod if result.advantage else 0))

@@ -54,6 +54,7 @@ from combat_engine.engine import (
     Melee,
     Miss,
     Ranged,
+    Target,
     Trigger,
     UpTo,
     Usage,
@@ -64,7 +65,7 @@ from combat_engine.engine import (
     get,
     power,
 )
-from combat_engine.engine.query import adjacent, creatures, distance_between
+from combat_engine.engine.query import adjacent, creatures, distance_between, hidden_from
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 
@@ -405,11 +406,15 @@ def p14399(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        label="one creature you are hidden from",
+        fits=lambda world, eid, foe: foe in hidden_from(world, eid),
+    ),
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=REF),
     requires=_wielding("w3663"),
-    requires_text="must use a garrote, against a creature you are hidden from",
+    requires_text="must use a garrote",
+    moves_first=("shift", 2),
 )
 def p13793(c: Cast) -> None:
     """The grab is held on a named effect rather than on `c.grab`, because
@@ -488,6 +493,7 @@ def p13794(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=AC),
+    moves_first=("shift", 1),
 )
 def p13795(c: Cast) -> None:
     """"Shift back to your starting position" names the square outright, so

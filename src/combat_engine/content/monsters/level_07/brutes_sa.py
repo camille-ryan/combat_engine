@@ -1775,6 +1775,7 @@ def m5288a0(c: Cast) -> None:
     keywords=[Keyword.THUNDER],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("4d8", 7, kind=LIMITED),
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def m5288a1(c: Cast) -> None:
     me = c.me

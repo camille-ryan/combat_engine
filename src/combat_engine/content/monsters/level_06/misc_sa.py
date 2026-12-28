@@ -608,6 +608,7 @@ def m6279a3(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=12),
     damage=Damage("3d6", 7, kind=LIMITED),
+    moves_first=("shift", 2),
 )
 def m6279a4(c: Cast) -> None:
     c.shift(2)
@@ -800,15 +801,16 @@ def m6371a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d8", 5),
+    moves_first=("shift", 1),
 )
 def m6371a1(c: Cast) -> None:
     from combat_engine.engine.query import has_combat_advantage
 
-    c.shift(1)
-    if c.strike():
-        c.hit()
-        if has_combat_advantage(c.world, c.me, c.target):
-            c.flat(3)
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.hit()
+            if has_combat_advantage(c.world, c.me, c.target):
+                c.flat(3)
 
 
 @power(

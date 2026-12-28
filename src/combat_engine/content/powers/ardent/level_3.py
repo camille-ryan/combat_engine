@@ -166,6 +166,7 @@ def p10282(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*PSIONIC_WEAPON, Keyword.AUGMENTABLE],
     attack=Attack(CHA, vs=AC),
+    moves_first=("shift", 1),
 )
 def p11069(c: Cast) -> None:
     """Augment 1 stands your neighbours up, which is curing the condition

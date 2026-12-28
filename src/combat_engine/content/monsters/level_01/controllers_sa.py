@@ -432,6 +432,7 @@ def m4760a7(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=6),
     damage=Damage("1d6", 5),
+    moves_first=("shift", 1),
 )
 def m5423a0(c: Cast) -> None:
     """The Effect is before the attack and it is the creature's own step, so it

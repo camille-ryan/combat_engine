@@ -374,6 +374,7 @@ def p16515(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     trigger=_CAME_WITHIN_TWO,
     on=Trigger(MoveEnd, _came_within_two, _CAME_WITHIN_TWO),
+    moves_first=("shift", 2),
 )
 def p2110(c: Cast) -> None:
     """The step comes before the swing, which is what brings a creature two

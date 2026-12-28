@@ -290,6 +290,7 @@ def p4838(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     trigger=_CHARGED_US,
     on=Trigger(AttackDeclared, both(by_charge, targets_my_side), _CHARGED_US),
+    moves_first=("shift", 6),
 )
 def p4875(c: Cast) -> None:
     """The printed shift is six squares and does not say where; the charger

@@ -415,6 +415,7 @@ def p5848(c: Cast) -> None:
     keywords=[*ARCANE_IMPLEMENT, Keyword.PSYCHIC, Keyword.TELEPORTATION],
     attack=Attack(CHA, vs=WILL),
     trigger=_HIT_FROM_CLOSE,
+    moves_first=("teleport", lambda c: c.speed_of()),
     on=Trigger(
         AttackRolled, when=both(would_hit_me, enemy_within(5)), text=_HIT_FROM_CLOSE
     ),

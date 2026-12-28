@@ -817,6 +817,7 @@ def m2822a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON, Keyword.RELIABLE],
     attack=Attack(vs=AC, printed=7),
     damage=Damage("2d6", 3, kind=LIMITED),
+    moves_first=("shift", 4),
 )
 def m2822a2(c: Cast) -> None:
     """Slips whatever was holding it, crosses four squares and cuts.

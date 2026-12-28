@@ -363,6 +363,7 @@ def m115791a4(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d4", 6),
+    moves_first=("move", 2),
 )
 def m1165a0(c: Cast) -> None:
     c.no_provoke(on=c.me, until=When.EOT)
@@ -398,11 +399,12 @@ def m1165a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d4", 6, kind=LIMITED),
+    moves_first=("shift", 3),
 )
 def m1165a2(c: Cast) -> None:
-    c.shift(3)
-    if c.strike():
-        c.hit()
+    with c.either_side("shift 3 squares", lambda: c.shift(3)):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -2255,6 +2257,7 @@ def m5747a3(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=8),
     damage=Damage("2d8", 4),
+    moves_first=("shift", 2),
 )
 def m5747a4(c: Cast) -> None:
     c.shift(2)
@@ -2472,11 +2475,12 @@ def m5892a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d8", 9),
+    moves_first=("shift", 1),
 )
 def m5892a2(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-        c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -2662,15 +2666,16 @@ def m5923a5(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d6", 3),
+    moves_first=("shift", 1),
 )
 def m5943a0(c: Cast) -> None:
-    c.shift(1)
-    if c.strike():
-        victim = c.target
-        if victim is not None and has_combat_advantage(c.world, c.me, victim):
-            c.damage("3d6", 3)
-        else:
-            c.hit()
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            victim = c.target
+            if victim is not None and has_combat_advantage(c.world, c.me, victim):
+                c.damage("3d6", 3)
+            else:
+                c.hit()
 
 
 @power(
@@ -2755,6 +2760,7 @@ def m6012a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d8", 4),
+    moves_first=("shift", 2),
 )
 def m6012a1(c: Cast) -> None:
     c.shift(2)
@@ -3019,6 +3025,7 @@ def m6476a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d6", 6),
+    moves_first=("shift", 1),
 )
 def m6476a1(c: Cast) -> None:
     c.shift(1)
@@ -3268,6 +3275,7 @@ def m842a0(c: Cast) -> None:
     keywords=[Keyword.MARTIAL, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d4", 6, kind=LIMITED),
+    moves_first=("move", 2),
 )
 def m842a1(c: Cast) -> None:
     c.move(2)

@@ -941,16 +941,10 @@ def p14130(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.MARTIAL, Keyword.WEAPON],
-    charges=True,
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p14167(c: Cast) -> None:
-    """`charges=True` because the Effect *is* a move-then-hit: without it
-    the reach is measured before the walk and the row is refused against
-    anything further off than a sword.
-
-    "At any point during your move" is resolved as move-then-attack, which
-    is the only ordering the engine can run.
-    """
+    """"At any point during your move" is resolved as move-then-attack."""
     c.no_provoke(from_=c.target, on=c.me, until=When.EOT)
     c.move(c.speed_of())
     if c.attack(_best(c), REF):
@@ -1517,11 +1511,10 @@ def p16060(c: Cast) -> None:
     reach=MeleeOrRanged(1, 10),
     target=ONE_CREATURE,
     keywords=[Keyword.ELEMENTAL, Keyword.WEAPON],
-    charges=True,
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p16113(c: Cast) -> None:
-    """Same shape as any move-and-hit row, so `charges=True`; the flight is
-    a mode granted for the turn and then spent."""
+    """The flight is a mode granted for the turn and then spent."""
     pace = c.speed_of()
     c.mode("fly", pace, until=When.EOT, on=c.me)
     c.move(pace)

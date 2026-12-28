@@ -591,6 +591,7 @@ def m4633a0(c: Cast) -> None:
     damage=Damage(bonus=5, kind=MINION),
     requires=_above_an_enemy,
     requires_text="must be on a surface above the target",
+    moves_first=("shift", 3),
 )
 def m4633a1(c: Cast) -> None:
     """The drop comes before the swing, as printed. "It does not take falling

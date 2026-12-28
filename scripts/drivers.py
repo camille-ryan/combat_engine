@@ -75951,8 +75951,8 @@ def a_charge_can_end_in_a_bull_rush(out: Result) -> None:
     """
     from combat_engine import chargen
     from combat_engine.chargen import Character
-    from combat_engine.content import loader  # noqa: F401
-    from combat_engine.engine import Bus, Grid, Rng, World, actions, dummy
+    from combat_engine.content import dummy, loader  # noqa: F401
+    from combat_engine.engine import Bus, Grid, Rng, World, actions
     from combat_engine.engine.actions import Action
     from combat_engine.engine.components import Budget, Position, Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -76034,6 +76034,171 @@ def a_charge_can_end_in_a_bull_rush(out: Result) -> None:
 
     out.that((open_to(ActionType.OPPORTUNITY), open_to(ActionType.STANDARD)) == (True, False),
              "**f2607's opening is for the bull rush made as an opportunity attack**")
+
+
+def a_row_that_moves_first_is_aimed_after_its_move(out: Result) -> None:
+    """*"Before the attack, you shift 2 squares."* So somebody two squares further off can
+    be picked, and the shift then goes where they are in reach. #2280, #2431.
+
+    The menu measured from where the hero stood, so the step reached nobody new.
+    """
+    import re
+    import sqlite3
+
+    from combat_engine import chargen
+    from combat_engine.chargen import Character
+    from combat_engine.content import dummy, loader  # noqa: F401
+    from combat_engine.engine import Bus, Grid, Rng, World, actions, dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Health, Position, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled, DamageApplied, MoveEnd
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import creatures, enemies
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Team
+
+    def scene(ref: str, away: int, cls: str = "rogue") -> tuple[World, int, int, Encounter]:
+        world = World(Grid(22, 9), Rng(3), Bus())
+        me = chargen.spawn(world, Character(cls, 5, [ref]), (3, 4))
+        foe = dummy.spawn(world, 1, (3 + away, 4), team=Team.ENEMY)
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        world.turn = me
+        world.need(me, Budget).refresh()
+        world.rng.loaded = 19
+        return world, me, foe, enc
+
+    def picks(world: World, me: int, enc: Encounter, ref: str, foe: int) -> list[Any]:
+        return [a for a in actions.legal(world, enc, me)
+                if a.kind == "power" and a.ref == ref and foe in a.targets]
+
+    def rolled(world: World, me: int) -> list[int]:
+        return [e.target for e in world.bus.log if isinstance(e, AttackRolled) and e.attacker == me]
+
+    # -- one square, on either side of the blow
+    got = [bool(picks(w, me, enc, "p10732", foe))
+           for w, me, foe, enc in (scene("p10732", n) for n in (1, 2, 3))]
+    out.that(got == [True, True, False], "**p10732 is offered at 1 and 2 squares, not at 3**",
+             f"{got}")
+    asked: dict[int, list[str]] = {}
+    for away in (1, 2):
+        world, me, foe, enc = scene("p10732", away)
+        said = asked.setdefault(away, [])
+        spots: list[Any] = []
+
+        def person(_who: int, kind: str, options: list[Any], prompt: str = "",
+                   said: list[str] = said, spots: list[Any] = spots) -> Any:
+            said.append(prompt)
+            if kind == "shift":
+                spots.extend(options)
+            return options[-1]
+
+        world.decider = person
+        pick = picks(world, me, enc, "p10732", foe)
+        if pick:
+            actions.perform(world, enc, me, pick[0])
+        if away == 2:
+            theirs = world.need(foe, Position).square
+            out.that(rolled(world, me) == [foe], "**the foe two squares off is attacked**",
+                     f"{rolled(world, me)}")
+            out.that(bool(spots) and all(distance(sq, theirs) <= 1 for sq in spots),
+                     "**and only squares beside it are offered**", f"{spots}")
+    out.that(any("before the attack" in p for p in asked[1])
+             and not any("before the attack" in p for p in asked[2]),
+             "which side is asked only where both can be done", f"{asked}")
+
+    # -- held fast, or stopped on the way
+    world, me, foe, enc = scene("p10732", 2)
+    Cast(world=world, me=foe, ref="drivers:first").condition(
+        Condition.IMMOBILIZED, on=me, until=When.ENCOUNTER)
+    out.that(not picks(world, me, enc, "p10732", foe), "nobody held fast steps up to a foe")
+    world, me, foe, enc = scene("p10742", 5)
+    pick = picks(world, me, enc, "p10742", foe)
+    sent = [0]
+
+    def back(ev: MoveEnd) -> None:
+        if ev.actor == me and not sent[0]:
+            sent[0] = 1
+            place(world, me, (3, 4))
+
+    world.bus.on(MoveEnd, back)
+    if pick:
+        actions.perform(world, enc, me, pick[0])
+    hurt = [e for e in world.bus.log if isinstance(e, DamageApplied) and e.target == foe]
+    out.that(bool(pick) and sent[0] == 1 and not rolled(world, me) and not hurt,
+             "**one stopped short makes no attack, and does no half damage**",
+             f"{len(pick)} {sent} {rolled(world, me)} {hurt}")
+
+    # -- the other ways of going
+    got = [bool(picks(w, me, enc, "p5117", foe))
+           for w, me, foe, enc in (scene("p5117", n, "warden") for n in (6, 8))]
+    out.that(got == [True, False], "p5117 teleports 5 and reaches a foe 6 away", f"{got}")
+    world, me, foe, enc = scene("p9421", 5, "assassin")
+    bare = bool(picks(world, me, enc, "p9421", foe))
+    Cast(world=world, me=me, ref="p9400").shroud(on=foe)
+    out.that(not bare and bool(picks(world, me, enc, "p9421", foe)),
+             "**p9421 goes only for the one its card names**", f"without: {bare}")
+
+    # -- each of them, played from as far as it can come
+    def stood(ref: str, far: int) -> tuple[World, int, int]:
+        world, me, _ = _board(ref, 5, pose=True)
+        foe = sorted(enemies(world, me))[0]
+        body = world.need(me, Position)
+        wide = max(x for x, _ in body.squares) - min(x for x, _ in body.squares)
+        y = world.grid.height // 2
+        for i, other in enumerate(f for f in creatures(world) if f not in (me, foe)):
+            place(world, other, (1 + 2 * (i % 9), 0 if i < 9 else world.grid.height - 1))
+        place(world, me, (2, y))
+        place(world, foe, (2 + wide + far, y))
+        world.turn = me
+        world.need(me, Budget).refresh()
+        for eid in (me, foe):
+            world.need(eid, Health).max_hp = world.need(eid, Health).hp = 500
+        world.need(me, Powers).used.clear()
+        return world, me, foe
+
+    never, idle, played = [], [], 0
+    for ref, row in sorted(dsl.REGISTRY.items()):
+        if (row.moves_first is None or row.on is not None or row.unfinished
+                or row.reach.kind != "melee" or row.target.fits is not None):
+            continue
+        world, me, foe = stood(ref, 1)
+        if not picks(world, me, must(world.encounter, "a fight"), ref, foe):
+            continue        # it asks for something the board has not got
+        played += 1
+        reach = dsl.reach_of(world, me, row).size
+        world, me, foe = stood(ref, reach + 1)
+        found = picks(world, me, must(world.encounter, "a fight"), ref, foe)
+        if not found:
+            never.append(ref)
+            continue
+        mark = len(world.bus.log)
+        actions.perform(world, must(world.encounter, "a fight"), me, found[0])
+        if not any(isinstance(e, AttackRolled) and e.target == foe and e.attacker == me
+                   for e in world.bus.log[mark:]):
+            idle.append(ref)
+    out.that(played >= 60, "THE CONTROL: most of them can be played on this board", str(played))
+    out.that(not never, "**each is offered one square further than it reaches**", str(never))
+    out.that(not idle, "**and gets there and attacks**", str(idle))
+
+    # -- the cards
+    from combat_engine.db import GAME
+
+    says = re.compile(r"Before (?:or after |and after )?the attack, you (?:can )?"
+                      r"(?:shift|move|teleport)|You (?:can )?shift (?:up to )?\d squares? "
+                      r"before the attack", re.I)
+    book = sqlite3.connect(GAME)
+    #: Aimed by its body, a burst, only for one who is hidden, or it is not the user
+    #: who moves.
+    apart = {"p10403", "p12236", "p12340", "p12343", "p10760", "p10635", "p9739",
+             "p5192", "p5192b", "p13057"}
+    left = sorted(ref for ref, spec in book.execute("SELECT ref, spec FROM power")
+                  if spec and says.search(" ".join(spec.split())) and ref not in apart
+                  and (row := dsl.get(ref)) is not None and row.reach.kind != "personal"
+                  and row.moves_first is None)
+    out.that(not left, "**every hero's card that says so is declared so**", str(left))
 
 
 def a_charge_offers_what_its_cards_allow(out: Result) -> None:
@@ -222104,6 +222269,10 @@ DRIVERS = {
     "magic_goes_on": (
         a_magic_arm_goes_on_the_arm_its_page_names,
         "a magic item goes only on the kind of arm its page names (#2218)",
+    ),
+    "moves_first": (
+        a_row_that_moves_first_is_aimed_after_its_move,
+        "a power that moves you first is offered against foes it reaches after (#2280, #2431)",
     ),
     "charge_shoves": (
         a_charge_can_end_in_a_bull_rush,

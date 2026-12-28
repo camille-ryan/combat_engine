@@ -181,6 +181,7 @@ def p3602(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(WIS, vs=AC),
+    moves_first=("shift", 5),
 )
 def p3636(c: Cast) -> None:
     if c.first:

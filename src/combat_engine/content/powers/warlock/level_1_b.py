@@ -145,6 +145,7 @@ def p10379(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=ARCANE_IMPLEMENT,
     attack=Attack(CON, vs=REF),
+    moves_first=("shift", lambda c: c.int_mod),
 )
 def p11303(c: Cast) -> None:
     """**This row's pact boon is written now.** It was dropped as having "no
@@ -160,7 +161,7 @@ def p11303(c: Cast) -> None:
     the same way -- and `p6855` is the same card as `cf:warlock-f1c11`
     under a second compendium id. #1348.
     """
-    if c.int_mod > 0 and c.may("step", who=c.me):
+    if c.int_mod > 0 and (c.must_close() or c.may("step", who=c.me)):
         c.shift(c.int_mod)  # "before or after"; before is what a body can take
     if c.strike():
         c.damage("3d6", c.con_mod)

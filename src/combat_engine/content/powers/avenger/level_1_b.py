@@ -175,6 +175,7 @@ def p6983(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*DIVINE_WEAPON, Keyword.RADIANT],
     attack=Attack(WIS, vs=AC),
+    moves_first=("shift", lambda c: c.dex_mod if c.build("pursuit") else 1),
 )
 def p6984(c: Cast) -> None:
     """"On its turn" is the clause that keeps a push from feeding the

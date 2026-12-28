@@ -791,15 +791,16 @@ def m3052a0(c: Cast) -> None:
     keywords=[Keyword.ACID],
     attack=Attack(vs=FORT, printed=11),
     damage=Damage("4d6", 6, dtype=DamageType.ACID),
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def m3052a1(c: Cast) -> None:
     """"Before or after the attack" is a choice with no board state to decide
     it on, and the step is the same either way once it is taken -- so it is
     taken after, where it can carry the ooze away from whatever it just ate.
     An Effect line happens on a miss too."""
-    if c.strike():
-        c.hit()
-    c.shift(c.speed_of())
+    with c.either_side("shift its speed", lambda: c.shift(c.speed_of()), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(

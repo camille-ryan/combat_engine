@@ -232,6 +232,7 @@ def p5738(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=ARCANE_WEAPON,
     attack=Attack(INT, vs=AC),
+    moves_first=("shift", 1),
 )
 def p6834(c: Cast) -> None:
     """Two separate steps: the free one the Effect line gives, and the one

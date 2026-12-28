@@ -1911,15 +1911,16 @@ def m1573a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=16),
     damage=Damage("1d6", 5),
+    moves_first=("shift", 2),
 )
 def m1573a1(c: Cast) -> None:
     """"Before or after making this attack" is one shift either way, so it is
     taken before: a shift afterwards cannot bring the target into reach, and
     a row that shifts first can swing at somebody it could not have reached."""
-    c.shift(2)
-    if c.strike():
-        c.hit()
-        c.blinded(until=When.EONT)
+    with c.either_side("shift 2 squares", lambda: c.shift(2)):
+        if c.strike():
+            c.hit()
+            c.blinded(until=When.EONT)
 
 
 @power(

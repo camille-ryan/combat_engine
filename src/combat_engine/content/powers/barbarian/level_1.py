@@ -245,6 +245,7 @@ def p14410(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    moves_first=("shift", 2),
 )
 def p14411(c: Cast) -> None:
     """The step is an Effect line and comes before the roll, so the target is
@@ -296,6 +297,7 @@ def p4818(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    moves_first=("shift", 2),
 )
 def p4819(c: Cast) -> None:
     """The shift may pass through an enemy's space and not end there."""

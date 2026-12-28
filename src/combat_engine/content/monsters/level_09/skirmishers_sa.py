@@ -432,17 +432,14 @@ def m1082a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14),
     damage=Damage("1d8", 6, kind=LIMITED),
+    moves_first=("shift", 2),
 )
 def m1082a2(c: Cast) -> None:
     """"It can shift 2 squares before or after the attack (but not both)."""
-    early = c.may(f"{c.ref}: step before the attack")
-    if early:
-        c.shift(2)
-    if c.strike():
-        c.hit()
-        c.flat(2, dtype=DamageType.POISON)
-    if not early:
-        c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2)):
+        if c.strike():
+            c.hit()
+            c.flat(2, dtype=DamageType.POISON)
 
 
 @power(

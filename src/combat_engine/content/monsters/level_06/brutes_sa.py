@@ -2278,11 +2278,12 @@ def m5215a2(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=11),
     damage=Damage("4d8", 7, kind=LIMITED),
+    moves_first=("shift", 3),
 )
 def m5215a3(c: Cast) -> None:
-    c.shift(3)
-    if c.strike():
-        c.hit()
+    with c.either_side("shift 3 squares", lambda: c.shift(3)):
+        if c.strike():
+            c.hit()
 
 
 @power(

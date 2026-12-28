@@ -228,6 +228,7 @@ def p1426(c: Cast) -> None:
     attack=Attack(DEX, vs=REF),
     requires=_light_blade,
     requires_text="needs a light blade",
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p10771(c: Cast) -> None:
     """The Effect line is a move and a jump. A jump is not a thing the model

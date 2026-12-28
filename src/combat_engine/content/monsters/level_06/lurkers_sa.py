@@ -565,11 +565,12 @@ def _has_an_opening(world: World, eid: int) -> bool:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d4", 5),
+    moves_first=("shift", 1),
 )
 def m3312a0(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-        c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(

@@ -211,6 +211,7 @@ def p5260(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.THUNDER],
     attack=Attack(CHA, vs=FORT),
+    moves_first=("shift", 1),
 )
 def p5261(c: Cast) -> None:
     with c.either_side("shift 1 square", lambda: c.shift(1), early=False):
