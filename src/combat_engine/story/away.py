@@ -88,6 +88,47 @@ def read(raw: Any, where: str, problems: list[str]) -> Leaving | None:
     return told
 
 
+@dataclass(frozen=True)
+class Beaten:
+    """What the page says becomes of a party that falls to the last of them. #2394.
+
+    > *"If the whole party loses, story ends. If taken prisoners, maybe 1d6 long rests to
+    > add some variability?"* -- Camille, 2026-12-26
+
+    So with nothing on the page the story ends, and `END` says how, by who the foes are.
+    """
+
+    #: The scene they come to in.
+    to: str
+    #: Read as they do.
+    says: str
+    #: How many long rests are gone by then. 0: a roll, as for any prisoner.
+    nights: int = 0
+
+
+def read_beaten(raw: Any, where: str, problems: list[str]) -> Beaten | None:
+    raw = raw if isinstance(raw, dict) else {}
+    told = Beaten(str(raw.get("to", "")).strip(), str(raw.get("says", "")).strip(),
+                  nights if type(nights := raw.get("nights", 0)) is int else -1)
+    if not (told.to and told.says) or told.nights < 0 or set(raw) - {"to", "says", "nights"}:
+        problems.append(f"{where}: 'beaten' takes 'to' (the scene they come to in), 'says' "
+                        f"and maybe 'nights' (a number); got {raw!r}")
+        return None
+    return told
+
+
+#: How the story ends for a party that has fallen, by what these foes do with it.
+END = {
+    "prisoner": "The last of you falls. They bind those who still breathe and take them "
+                "away, and nobody comes for them.",
+    "eaten": "The last of you falls. What did this is hungry, and there is nobody left to "
+             "drive it off.",
+    "raised": "The last of you falls. After a while all of you get up again, but it is not "
+              "you any more.",
+    "dead": "The last of you falls. Nobody comes to help.",
+}
+
+
 @dataclass
 class Caught:
     """A hero the foes have: alive, or only what is left of them."""
@@ -119,7 +160,7 @@ class Plan:
 # -- on the board --------------------------------------------------------------
 
 
-def _foes(world: World) -> list[int]:
+def foes(world: World) -> list[int]:
     return [e for e, side in world.each(Side)
             if side.team is Team.ENEMY and world.get(e, Trap) is None
             and world.get(e, Ident) is not None and alive(world, e)
@@ -173,16 +214,16 @@ def plan(world: World, scene: Scene, party: list[int], sheets: list[Sheet],
     carries = dict(zip(hands, fallen, strict=False)) if how == CARRY else {}
     pace |= {i: min(pace[i], LADEN) for i in carries}
 
-    foes, page = _foes(world), scene.leaving or Leaving()
+    them, page = foes(world), scene.leaving or Leaving()
     last = min(up, key=lambda i: (pace[i], sheets[i].hp or 0, i))
     chased = not page.stays and max(
-        (speed_of(world, e) for e in foes), default=0) >= pace[last]
-    fate = page.taken or kind_of_end(world, foes)
+        (speed_of(world, e) for e in them), default=0) >= pace[last]
+    fate = page.taken or kind_of_end(world, them)
     return Plan(
         behind=[sheets[i] for i in fallen if i not in carries.values()],
         slowest=[sheets[i] for i in (last, carries.get(last)) if i is not None]
         if chased else [],
-        carried=len(carries), fate=fate, rises=_risen_as(world, foes) if fate == "raised" else "")
+        carried=len(carries), fate=fate, rises=_risen_as(world, them) if fate == "raised" else "")
 
 
 # -- after it ------------------------------------------------------------------
@@ -277,6 +318,17 @@ def rescue(campaign: Campaign, scene: Scene, dice: Random, made: Step) -> None:
     campaign.scene, campaign.fork, campaign.ended = "", "", "taken"
     made.say(f"Not rescued: {name}, {got} against {RESCUED}.", "scene",
              f"The others try to get {name} out, and can't. The story ends here.")
+
+
+def got_out(dice: Random, made: Step) -> bool:
+    """All of them are prisoners, as the page has it, and it names no place. Do they get
+    away? As likely as for one hero whom the others go back for."""
+    got = dice.randint(1, 100)
+    made.say(f"Prisoners, all of them: {got} against {RESCUED}.", "scene",
+             "They take you alive. " + (
+                 "They get careless, and one night you slip away." if got <= RESCUED else
+                 "There is no way out, and nobody comes for you."))
+    return got <= RESCUED
 
 
 def trail_lost(campaign: Campaign, scene: Scene, dice: Random, made: Step) -> None:

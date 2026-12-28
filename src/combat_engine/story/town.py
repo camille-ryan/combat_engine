@@ -23,10 +23,12 @@ if TYPE_CHECKING:
 #: value until Camille says otherwise.
 MEETS = 1 / 3
 
-#: What the party may do where a fight waits: go in, creep past it, or turn back.
-IN, PAST, BACK = "in", "past", "back"
+#: What the party may do where a fight waits: go in, creep up on them, have them come out
+#: to where it lies in wait (#2404), creep past, or turn back.
+IN, UP, LURE, PAST, BACK = "in", "up", "lure", "past", "back"
 #: As a player reads them.
-SAYS = {IN: "Go in.", PAST: "Try to get past without being heard.",
+SAYS = {IN: "Go in.", UP: "Creep up on them, to strike first.",
+        LURE: "Draw them out, and lie in wait.", PAST: "Try to get past without being heard.",
         BACK: "Turn back, and leave this for later."}
 #: Asked with those that are open, before a fight at a place. Answers with one.
 Near = Callable[[tuple[str, ...]], str]
