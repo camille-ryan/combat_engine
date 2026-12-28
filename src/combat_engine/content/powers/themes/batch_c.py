@@ -825,7 +825,7 @@ def p14220(c: Cast) -> None:
         if ev.actor != c.me:
             return
         if not swung:
-            c.flat(c.level, on=c.me, from_attack=False)
+            c.flat(c.level, on=c.me, unpreventable=True)
         swung.clear()
 
     c.watch(AttackDeclared, saw, until=When.SUSTAIN, on=c.me)

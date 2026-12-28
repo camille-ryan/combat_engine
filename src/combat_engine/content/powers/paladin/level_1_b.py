@@ -391,14 +391,10 @@ def p3271(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p3272(c: Cast) -> None:
-    """"Which can't be reduced in any way" has no spelling: the five goes
-    through `deal_damage` like anything else, so a resistance would still
-    read it. Left as it is rather than approximated.
-    """
     if c.strike():
         c.damage(c.w(4), c.str_mod)
     if c.first:
-        c.flat(5, on=c.me)
+        c.flat(5, on=c.me, unpreventable=True)
 
 
 @power(

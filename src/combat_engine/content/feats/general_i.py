@@ -1101,10 +1101,10 @@ _granted("f1448", "f1448b")
        on=Trigger(DamageRolled, _ally_takes_damage, "an ally takes damage"))
 def f1448b(c: Cast) -> None:
     """`DamageRolled` is the interrupt window: the number exists and has
-    not landed. Your own 5 is `c.flat`, which goes on raw -- "can't be
-    reduced in any way" is what a flat application already is."""
+    not landed. "Can't be reduced in any way" is `unpreventable=True`: a
+    plain `c.flat` still meets resistance."""
     c.reduce(5, c.trigger)
-    c.flat(5, on=c.me)
+    c.flat(5, on=c.me, unpreventable=True)
 
 
 

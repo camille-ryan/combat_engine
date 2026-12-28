@@ -96071,6 +96071,120 @@ def a_zone_offers_one_attack_a_round(out: Result) -> None:
              f"{twice} -> {later}")
 
 
+def nothing_reduces_what_the_card_says_it_cannot(out: Result) -> None:
+    """"This damage can't be reduced in any way", on fifteen rows. #2420.
+
+    Everybody on the hero's side resists 100 of everything, and each row is
+    played. What it costs must still be the printed number.
+    """
+    from combat_engine.engine import dsl, turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        AttackRolled,
+        DamageApplied,
+        DamageRolled,
+        Miss,
+        TurnEnd,
+        TurnStart,
+    )
+    from combat_engine.engine.grid import footprint, spread
+    from combat_engine.engine.query import allies, enemies
+    from combat_engine.engine.types import DamageType, Usage
+
+    def costs(ref: str) -> tuple[list[int], int, int]:
+        """What `ref` took off its own side, its user's surge value and level."""
+        world, me, _ = _board(ref)
+        enc = world.encounter
+        assert isinstance(enc, turns.Encounter)
+        world.turn = me
+        world.decider = lambda _w, _k, pool, _t="": pool[0]
+        friends = sorted(a for a in allies(world, me) if a != me)
+        foe = sorted(enemies(world, me))[0]
+        # A friend and the foe right beside the user.
+        here = world.need(me, Position)
+        rim = [q for q in sorted(spread(footprint(here.square, here.size), 1))
+               if q not in world.grid.occupants]
+        for eid, q in zip((friends[0], foe), rim, strict=False):
+            world.grid.lift(eid)
+            world.need(eid, Position).square = q
+            world.grid.place(eid, footprint(q, world.need(eid, Position).size))
+        took: list[int] = []
+
+        def heard(ev: DamageApplied) -> None:
+            if ref in (ev.detail or "") and ev.target in (me, *friends):
+                took.append(ev.amount + (getattr(ev, "temp", 0) or 0))
+
+        c = Cast(world=world, me=me, ref=ref, target=foe)
+        level = c.level
+        for eid in (me, *friends, foe):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 4000
+            hp.temp = 0
+        surge = c.surge_value()
+        # Nobody holds another row that could answer the damage.
+        for eid in (me, *friends, foe):
+            world.need(eid, Powers).known[:] = [ref] if eid == me else []
+        for eid in (me, *friends):
+            Cast(world=world, me=eid, ref="harness").resist(
+                100, on=eid, until=When.ENCOUNTER)
+        world.bus.on(DamageApplied, heard)
+        row = dsl.get(ref)
+        assert row is not None
+        blow = DamageRolled(source=foe, target=friends[0], amount=30,
+                            dtype=DamageType.UNTYPED, detail="harness")
+
+        def body(**kw: Any) -> None:
+            assert row is not None
+            row.body(Cast(world=world, me=me, ref=ref, **kw))
+
+        if ref in ("p10378", "p10379", "p10384"):
+            # The cost is on a miss.
+            world.bus.on(AttackRolled, lambda ev: setattr(ev.result, "total", -50))
+            for _ in range(6):
+                dsl.use(world, me, ref, targets=[foe], spend=False)
+        elif ref in ("f1448b", "m5709a3"):
+            body(trigger=blow)
+        elif ref == "m6361a4":
+            body(trigger=blow, target=foe)
+        elif ref == "p13827":
+            Cast(world=world, me=foe, ref="harness").dazed(on=me, until=When.SAVE_ENDS)
+            body(target=me, targets=[me])
+        elif ref in ("p356", "p10335"):
+            body(target=friends[0] if ref == "p356" else me)
+            world.damage(foe, friends[0], 30, DamageType.UNTYPED, detail="harness")
+            world.bus.emit(blow)
+        elif ref == "p12457":
+            body(target=me)
+            enc_row = next(r for r in sorted(dsl.REGISTRY) if dsl.REGISTRY[r].cls == "avenger"
+                           and dsl.REGISTRY[r].usage is Usage.ENCOUNTER
+                           and dsl.REGISTRY[r].attack is not None)
+            world.bus.emit(Miss(attacker=me, target=foe, power=enc_row))
+        elif ref in ("p7092", "p14220"):
+            body(target=me)
+            world.bus.emit(TurnStart(actor=me, round=1))
+            world.bus.emit(TurnEnd(actor=me, round=1))
+        else:
+            body(target=foe if ref == "p3272" else friends[0])
+        return took, surge, level
+
+    for ref, want in (
+        ("f1448b", lambda _s, _l: 5), ("p3272", lambda _s, _l: 5),
+        ("p10335", lambda _s, _l: 5), ("p12457", lambda _s, _l: 10),
+        ("p7092", lambda _s, _l: 5), ("p7082", lambda s, _l: s),
+        ("p11618", lambda s, _l: s), ("p14220", lambda _s, lv: lv),
+        ("p13827", lambda _s, lv: max(1, lv // 2)), ("p356", lambda _s, _l: 15),
+        ("p10378", lambda _s, lv: 5 + lv // 2), ("p10379", lambda _s, lv: 5 + lv // 2),
+        ("p10384", lambda _s, lv: 5 + lv // 2), ("m5709a3", lambda _s, _l: 10),
+        ("m6361a4", lambda _s, _l: 15),
+    ):
+        took, surge, level = costs(ref)
+        out.that(bool(took) and set(took) == {want(surge, level)},
+                 f"{ref}: its price is paid in full through resistance",
+                 f"took {took}, wanted {want(surge, level)}")
+
+
 def a_price_a_hero_pays_is_not_an_attack(out: Result) -> None:
     """"You take 5 damage" is five, whatever the hero's blows are worth. #2405.
 
@@ -205229,6 +205343,10 @@ DRIVERS = {
     "no_copied_feature": (
         a_hand_written_feature_does_not_double_a_printed_one,
         "no hero holds a hand-written copy of a printed feature (#2400, #2385)",
+    ),
+    "price_in_full": (
+        nothing_reduces_what_the_card_says_it_cannot,
+        "damage a card says nothing can reduce goes through resistance (#2420)",
     ),
     "own_price": (
         a_price_a_hero_pays_is_not_an_attack,
