@@ -2590,12 +2590,12 @@ class RaceLine:
     #: pair (a bare `r1` -- "replaces the normal racial ability score
     #: bonuses for r1"), and a granted power (`p1448`).
     #:
-    #: **Carried, not applied.** Nothing drops the named piece yet, which is
-    #: why a variant is kept out of the *deal* below: with its own 21 traits
-    #: undeclared, a dealt variant would wear its parent's traits under
-    #: another name. `#813` is the issue that writes them, and this field is
-    #: what it reads. #896.
+    #: `traits` drops a named trait; the second pass of `_races_from_the_book`
+    #: has already swapped the scores, the skills and the power. #896, #1979.
     replaces: tuple[str, ...] = ()
+    #: The race whose printed skill training this one has: its parent's, or
+    #: `""` where that is one of the things replaced. #1979.
+    trains_as: str = ""
 
     @property
     def traits(self) -> list[str]:
@@ -2605,13 +2605,17 @@ class RaceLine:
         from the registry: a list beside the rows goes stale the moment one
         lands. A racial trait is `rt:<race>-<what it does>`, and the dash is
         part of the prefix so that `r1` does not collect `r10`'s.
+
+        A variant has its parent's too, less the ones its own replace. #1979.
         """
         # Imported for the side effect: this is what registers the rows.
         import combat_engine.content
         from combat_engine.engine.dsl import REGISTRY
 
-        return sorted(r for r in _trait_refs(len(REGISTRY))
-                      if r.startswith(f"rt:{self.ref}-"))
+        rows = _trait_refs(len(REGISTRY))
+        kin = [r for r in rows if self.parent and r.startswith(f"rt:{self.parent}-")
+               and r not in self.replaces]
+        return sorted([*kin, *(r for r in rows if r.startswith(f"rt:{self.ref}-"))])
 
     @property
     def manifestations(self) -> list[str]:
@@ -2945,13 +2949,56 @@ def _racial_powers(spec: str, carded: list[str]) -> tuple[str, ...]:
 
 def _variant_powers(row: Mapping[str, Any], cards: Mapping[str, list[str]],
                     stock: RaceLine) -> tuple[str, ...]:
-    """A variant's own racial powers, falling back to the race it varies.
+    """A variant's own racial powers, else its parent's less any it replaces.
 
-    The same expression the `powers=` field uses, named so that the fork
-    derivation beside it cannot read a different answer. See #914 for why
-    two readings of this question is the shape that goes wrong.
+    Two variants replace the parent's power with a trait, so they have none. #1979.
     """
-    return tuple(cards.get(row["ref"], ())) or stock.powers
+    _kin, swapped = _variant_of(row["ref"])
+    return tuple(cards.get(row["ref"], ())) or tuple(
+        p for p in stock.powers if p not in swapped)
+
+
+#: "a +2 bonus to Insight checks and Streetwise checks", on a variant's page.
+_SWAP_SKILLS = re.compile(r"You gain a \+(\d+) bonus to ([A-Z][a-z]+) checks"
+                          r"(?: and ([A-Z][a-z]+) checks)?")
+#: "replaces the normal r3 skill bonuses to Arcana and History".
+_LOST_SKILLS = re.compile(r"replaces the normal r\d+ skill bonus(?:es)? to "
+                          r"([A-Z][a-z]+)(?: and ([A-Z][a-z]+))?")
+#: "a +2 bonus to your Dexterity and Charisma ability scores".
+_SWAP_SCORES = re.compile(r"\+2 bonus to your ([A-Z][a-z]+) and ([A-Z][a-z]+) ability scores")
+
+
+def _swapped_sheet(spec: str, stock: RaceLine) -> dict[str, Any]:
+    """The skill bonuses and ability scores a variant prints in place of its parent's. #1979."""
+    out: dict[str, Any] = {}
+    gained = _SWAP_SKILLS.search(spec)
+    lost = _LOST_SKILLS.search(spec)
+    if gained and lost:
+        gone = {s.lower() for s in lost.groups() if s}
+        out["skills"] = (
+            *(pair for pair in stock.skills if pair[0] not in gone),
+            *((s.lower(), int(gained.group(1))) for s in gained.groups()[1:] if s))
+    if scores := _SWAP_SCORES.search(spec):
+        out["fixed"] = tuple(Ability(a[:3].lower()) for a in scores.groups())
+        out["choices"] = ()
+    return out
+
+
+def _training_from(kin: str, swapped: tuple[str, ...]) -> str:
+    """`kin`, unless the trait of its that trains a skill is one of those replaced."""
+    from combat_engine.db import game
+
+    gone = any(
+        "gain training" in (row["spec"] or "")
+        for ref in swapped
+        for row in game().execute("SELECT spec FROM racial_trait WHERE ref = ?", (ref,)))
+    return "" if gone else kin
+
+
+def _training_ref(race: str) -> str:
+    """The race whose `trains` columns to read for this one. #1979."""
+    line = RACES.get(race)
+    return line.trains_as if line is not None and line.parent else race
 
 
 def _fork_members(spec: str, powers: tuple[str, ...]) -> tuple[str, ...]:
@@ -3117,6 +3164,8 @@ def _races_from_the_book() -> dict[str, RaceLine]:
             continue
         out[row["ref"]] = replace(
             stock, ref=row["ref"], parent=kin, replaces=swapped,
+            trains_as=_training_from(kin, swapped),
+            **_swapped_sheet(row["spec"] or "", stock),
             # **Its own movement modes on top of the parent's**, which is
             # the only place two of them appear: `r67` and `r68` print *"a
             # flight speed of 6 squares (altitude limit 1)"* on their own
@@ -3139,35 +3188,16 @@ def _races_from_the_book() -> dict[str, RaceLine]:
                 if (alt := _ALTITUDE.search(row["spec"] or ""))
                 else stock.altitude
             ),
-            # **Its own racial powers, not the parent's.** The power table
-            # keys on the race, so a variant that prints one has it; one
-            # that prints none inherits nothing here on purpose -- the
-            # clause that would hand it the parent's is a `replaces` entry
-            # and belongs to the reader #813 writes.
-            powers=tuple(cards.get(row["ref"], ())) or stock.powers,
+            powers=_variant_powers(row, cards, stock),
             # **Its own fork, and the parent's only where the parent's
             # heading is what offers it.** `replace()` used to carry
             # `one_of` straight down as a flag, which made `r67` claim a
             # choice it does not print.
             #
-            # The two variants of `r1` are the whole argument for not just
-            # re-deriving, either. Neither prints a choice phrase -- the
-            # heading is on the parent's block -- so a plain re-derivation
-            # takes the fork off **both**, and `r68` really does have one:
-            # it prints *two* racial powers, and two alternatives under an
-            # inherited heading is a choice. `r67` prints one, which is a
-            # replacement and not a fork.
-            #
-            # So: its own block first, then the parent's fork-ness over its
-            # own powers, and only when there is more than one to choose
-            # between. #914.
-            one_of=_fork_members(row["spec"] or "", _variant_powers(
-                row, cards, stock,
-            )) or (
-                _variant_powers(row, cards, stock)
-                if stock.one_of and len(_variant_powers(row, cards, stock)) > 1
-                else ()
-            ),
+            # `r68` prints two powers and no choice: *"You gain the p16655
+            # **and** p16656 powers."* It was read as a fork until #1979.
+            one_of=_fork_members(
+                row["spec"] or "", _variant_powers(row, cards, stock)),
         )
     return out
 
@@ -3380,19 +3410,9 @@ def deal_race(rng: Random, cls: str = "", build: Build | None = None,
     `rt:r47-t1`'s printed *"Select a race other than r47"*. See the note
     at the sample below for why it is not a filter applied afterwards.
     """
-    # **Variants are selectable and not dealt**, which is what keeps this
-    # change from moving every sheet in the game. A variant's own 21 traits
-    # are undeclared (`#813`), so a dealt one would wear its **parent's**
-    # traits under another name -- wrong in a way no instrument would
-    # report, because the row that should have replaced them does not
-    # exist to be missing.
-    #
-    # Right on the merits rather than convenient: a race whose every trait
-    # is unwritten is not a race a dealer should hand out. When `#813`
-    # writes them and something reads `RaceLine.replaces`, dropping this
-    # filter is a one-line change -- and it belongs in a commit with
-    # nothing else in it, for the reason `DEAL_RACES` records below: it
-    # moves every number on every sheet and all seven fixtures with them.
+    # **Variants are selectable and not dealt.** Their traits are written now
+    # (#1979), so dropping this filter is one line -- and a commit of its own,
+    # since it moves every sheet and all the fixtures with them.
     pool = sorted(r for r, line in RACES.items()
                   if not line.parent and r != other_than)
     if not pool:
@@ -4149,7 +4169,12 @@ class Character:
         if leg.companion:
             out.add(f"beast:{leg.companion}")
         if self.race:
-            out.add(f"race:{self.race}")
+            # A variant counts as its parent wherever a card asks; its own ref
+            # rides beside it. #1979.
+            kin = RACES[self.race].parent if self.race in RACES else ""
+            out.add(f"race:{kin or self.race}")
+            if kin:
+                out.add(f"variant:{self.race}")
         # **The second race, under its own key.** #1029. `race2:<ref>`
         # rather than a second `race:<ref>`, because a reader asking "is
         # this character an r3" and a reader asking "which race did the
@@ -5416,7 +5441,8 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
         # `race2` is `""` for every character but a revenant, and `""`
         # never equals a prerequisite's named ref, so this costs nothing
         # for the other 45 races.
-        return node["race"] in (who.race, who.race2)
+        kin = RACES[who.race].parent if who.race in RACES else ""
+        return node["race"] in (who.race, who.race2, kin or who.race)
     if "background" in node:
         # **Eleven printed prerequisites name a region**, and the
         # background table holds all 817 of them keyed `x6_`. `#1537`.
@@ -12989,7 +13015,7 @@ def _race_skills(race: str) -> frozenset[str]:
     if not race:
         return frozenset()
     got = game().execute(
-        "SELECT trains FROM race WHERE ref = ?", (race,)).fetchone()
+        "SELECT trains FROM race WHERE ref = ?", (_training_ref(race),)).fetchone()
     if got is None or not got["trains"]:
         return frozenset()
     return frozenset(s for s in got["trains"].split(",") if s)
@@ -13029,7 +13055,7 @@ def _plus_race(db: sqlite3.Connection, cls: str, race: str,
         return already
     got = db.execute(
         "SELECT trains, trains_choice, trains_from FROM race WHERE ref = ?",
-        (race,),
+        (_training_ref(race),),
     ).fetchone()
     if got is None:
         return already
@@ -13064,7 +13090,8 @@ def race_skill_pool(cls: str, race: str, chassis: str = "", learned: Iterable[st
     from combat_engine.db import game
 
     got = game().execute(
-        "SELECT trains_choice, trains_from FROM race WHERE ref = ?", (race,)).fetchone()
+        "SELECT trains_choice, trains_from FROM race WHERE ref = ?",
+        (_training_ref(race),)).fetchone()
     if got is None:
         return ()
     if got["trains_from"]:
@@ -13602,7 +13629,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # a build option rewrites the class's own grant and a feat then widens
     # from there, so a later feat granting the proficiency back wins.
     line = narrowed_line(line, took_options)
-    opened_armour, opened_shield = armour_opened([*feats, *waived])
+    opened_armour, opened_shield = armour_opened([*feats, *waived, *racial])
     carried_shield = _shield_for(
         _with_shield(line, who.arms, opened_shield), carried,
         build.free_hand, opened_shield > 0 or LIGHT_SHIELD in who.arms,

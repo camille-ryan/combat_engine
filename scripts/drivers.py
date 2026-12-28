@@ -35752,8 +35752,8 @@ def a_variant_race_inherits_and_is_not_dealt(out: Result) -> None:
              f"and inherits that parent's sheet ({thin or 'speed and size match'})")
 
     held = Character(cls="fighter", level=1, race="r67")
-    out.that("race:r67" in held.choices,
-             "a character may still **name** one, and carries `race:r67` so"
+    out.that({"race:r1", "variant:r67"} <= held.choices,
+             "a character may still **name** one, and carries its parent and itself so"
              f" a row can gate on it ({sorted(held.choices)[:3]})")
 
     drawn = {deal_race(Random(s), "fighter") for s in range(200)}
@@ -36132,9 +36132,9 @@ def a_choose_one_race_actually_chooses(out: Result) -> None:
         if {tuple(line.granted(Random(f"s{s}:{ref}"))) for s in range(40)}
         != {tuple(line.granted())}
     ]
-    out.that(movable == ["r1", "r16", "r33", "r44", "r6", "r68", "r7"],
-             f"exactly seven races can have their hand moved by this"
-             f" ({movable}) -- the other 48 cannot, whatever the seed")
+    out.that(movable == ["r1", "r16", "r33", "r44", "r6", "r7"],
+             f"exactly six races can have their hand moved by this"
+             f" ({movable}) -- the other 49 cannot, whatever the seed")
 
     sizes = {
         ref: (len(RACES[ref].granted()), len(RACES[ref].granted(Random("x"))))
@@ -172441,6 +172441,91 @@ def a_weapon_pays_for_its_own_hits_and_not_the_other_hands(out: Result) -> None:
                  f"and a swing is {arms[0]}", f"{used and used.ref}")
 
 
+def a_variant_has_its_own_traits_in_place_of_its_parents(out: Result) -> None:
+    """Each trait a variant race prints ends *"This benefit replaces ..."*, naming one
+    of its parent's: so it has its own, has the parent's that are not named, and
+    not the ones that are. #1979.
+
+    It had none of the parent's traits and most of its own were not written; two
+    kept a power their page takes away, and one that gains two had to pick.
+    """
+    from combat_engine import chargen
+    from combat_engine.chargen import RACES, Character, meets, race_skill_pool
+    from combat_engine.content import loader  # noqa: F401
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Initiative
+    from combat_engine.engine.query import race_of
+    from combat_engine.engine.skills import modifier
+    from combat_engine.engine.turns import Encounter
+
+    # what is lost, one the parent keeps, one of its own
+    swaps = {
+        "r54": ("rt:r2-t0", "rt:r2-t4", "rt:r54-t0"),
+        "r55": ("rt:r2-t2", "rt:r2-t0", "rt:r55-t1"),
+        "r56": ("rt:r3-t0", "rt:r3-t2", "rt:r56-t1"),
+        "r57": ("rt:r3-t1", "rt:r3-t2", "rt:r57-t2"),
+        "r58": ("p1450", "rt:r4-t4", "rt:r58-t0"),
+        "r59": ("rt:r4-t3", "rt:r4-t1", "rt:r59-t0"),
+        "r64": ("rt:r3-t1", "p1449", "rt:r64-t1"),
+        "r67": ("rt:r1-t1", "p16654", "rt:r67-t0"),
+        "r68": ("rt:r1-t0", "p16655", "p16656"),
+    }
+    for ref, (lost, kept, own) in swaps.items():
+        has = RACES[ref].granted()
+        out.that(lost not in has and kept in has and own in has,
+                 f"{ref} has {own} and {kept}, and not {lost}", f"{has}")
+    out.that("rt:r2-t0" in RACES["r2"].granted() and "p1450" in RACES["r4"].granted(),
+             "the parents themselves lose nothing")
+
+    skills = {r: dict(RACES[r].skills) for r in ("r3", "r56", "r57", "r64")}
+    out.that(skills == {
+        "r3": {"arcana": 2, "history": 2}, "r56": {"insight": 2, "streetwise": 2},
+        "r57": {"bluff": 2, "insight": 2}, "r64": {"history": 2, "insight": 2}},
+        "the skill bonuses are swapped as printed", f"{skills}")
+    up = sorted(a.value for a in RACES["r68"].fixed)
+    out.that(up == ["cha", "dex"] and not RACES["r68"].choices,
+             "r68 raises its own two scores and offers no choice", f"{up}")
+    pools = {r: len(race_skill_pool("fighter", r)) for r in ("r3", "r56", "r57", "r64")}
+    out.that(pools["r3"] == pools["r64"] > 0 and pools["r56"] == pools["r57"] == 0,
+             "the free trained skill goes only where its trait is replaced", f"{pools}")
+    out.that(chargen.armour_opened(["rt:r55-t1"])[1] == 1,
+             "r55 may carry a light shield")
+
+    gold = Character(cls="fighter", level=1, race="r54")
+    out.that(meets({"race": "r2"}, gold, []) and meets({"race": "r54"}, gold, [])
+             and not meets({"race": "r3"}, gold, [])
+             and not meets({"race": "r54"}, Character(cls="fighter", level=1, race="r2"), []),
+             "a variant meets what asks for its parent, and not the other way round")
+
+    def rolled(race: str) -> tuple[World, int, int]:
+        world = World(Grid(30, 12), Rng(3), Bus())
+        me = chargen.spawn(world, Character("ranger", 5, [], race=race), (5, 5))
+        near = chargen.spawn(world, Character("cleric", 5, [], race="r7"), (6, 5))
+        far = chargen.spawn(world, Character("cleric", 5, [], race="r7"), (28, 5))
+        for ally in (near, far):
+            world.need(ally, Initiative).bonus = -5
+        world.rng.loaded = 10
+        # So the check is the better of the two, whatever was dealt.
+        world.need(me, Initiative).bonus = -5
+        world.encounter = Encounter(world)
+        world.encounter.start()
+        return world, me, near
+
+    world, me, near = rolled("r59")
+    out.that(race_of(world, me) == "r4", "on the board it counts as its parent",
+             race_of(world, me))
+    got, want = world.need(me, Initiative).rolled, 10 + modifier(world, me, "perception")
+    out.that(got == want, "r59 acts on its Perception result", f"{got}, wanted {want}")
+    far = max(world.encounter.order)
+    lead = world.need(near, Initiative).rolled - world.need(far, Initiative).rolled
+    out.that(lead == 2 and world.need(far, Initiative).rolled < got,
+             "an ally within 10 squares and behind it gains 2, one farther off nothing",
+             f"{lead}")
+    plain, elf, _near = rolled("r4")
+    out.that(plain.need(elf, Initiative).rolled < 10 + modifier(plain, elf, "perception"),
+             "its parent acts on the roll")
+
+
 def a_feat_asks_which_weapon_made_the_attack(out: Result) -> None:
     """"When you attack with a light blade", "attack rolls using axes and hammers",
     "weapon attacks that you make with a weapon from that group": the weapon that
@@ -221813,6 +221898,10 @@ DRIVERS = {
     "hit_with_it": (
         a_weapon_pays_for_its_own_hits_and_not_the_other_hands,
         "\"when you hit with your X\" is not \"while you hold an X\" (#1984, #1985)",
+    ),
+    "variant_swaps": (
+        a_variant_has_its_own_traits_in_place_of_its_parents,
+        "a variant race swaps the traits its page names, and keeps the rest (#1979)",
     ),
     "struck_with_it": (
         a_feat_asks_which_weapon_made_the_attack,
