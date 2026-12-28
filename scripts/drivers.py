@@ -108049,6 +108049,12 @@ def every_feat_that_chooses_asks(out: Result) -> None:
         ["f334"], Random(n), has=("athletics", "endurance")) - {"athletics", "endurance"}) != 1]
     out.that(not wasted, "a dealt hero's feat never trains what they have already")
 
+    # What a feat gives everybody is no choice. #2469.
+    from combat_engine.content.feats.general_c import _COMPANION_SPIRIT
+
+    out.that(len(_COMPANION_SPIRIT) == 10 and "p6515" not in _COMPANION_SPIRIT.values(),
+             "f668 offers the ten spirit powers, and not the spirit it gives anyway")
+
 
 def a_page_fixes_an_at_will(out: Result) -> None:
     """Three classes whose page sets how many at-wills are picked. #2442.
