@@ -1921,10 +1921,36 @@ def granted_to(ref: str, cls: str, chassis: str) -> bool:
     So a warpriest still gets its own rows and nobody else does. The
     behaviour was right and the explanation was not.
     """
+    if ref in gone_with_the_old_line(cls, chassis):
+        return False
     pairs = _granted_map().get(ref)
     if not pairs:
         return True
     return f"{cls.lower()}:{chassis.lower()}" in pairs
+
+
+@cache
+def gone_with_the_old_line(cls: str, chassis: str) -> frozenset[str]:
+    """Powers named by the features this line replaces and by none it has. #2505.
+
+    The feature that hands one over is gone, on `superseded_for`'s ruling, so the power
+    is too. Read off the class page. One with a level of its own may still be picked.
+    """
+    old = superseded_for(cls, chassis)
+    if not old:
+        return frozenset()
+    from combat_engine.db import game
+
+    out, kept = set(), set()
+    for row in game().execute(
+            "SELECT ref, build, spec FROM class_feature WHERE lower(class) = ?", (cls.lower(),)):
+        named = re.findall(r"\bp\d+\b", row["spec"] or "")
+        if row["ref"] in old:
+            out.update(named)
+        elif not (row["build"] or "").strip() or _slug_chassis(row["build"]) == chassis:
+            kept.update(named)
+    free = {r["ref"] for r in game().execute("SELECT ref FROM power WHERE level = 0")}
+    return frozenset((out - kept) & free)
 
 
 @cache
@@ -4723,7 +4749,8 @@ def loadout(
     # Not already dealt: a class whose heal is itself a level-0 row was
     # handed it twice, so `Powers.known` carried the ref twice over. The
     # bard and the ardent are the two.
-    out += sorted(p.ref for p in mine if _is_class_heal(p) and p.ref not in out)
+    out += sorted(p.ref for p in mine if _is_class_heal(p) and p.ref not in out
+                  and granted_to(p.ref, cls, chassis))
     if cls == "druid" and WILD_SHAPE not in out:
         # Two later kinds have no such feature, so no shape and nothing that needs one.
         out = [ref for ref in out if ref != "p5032"]

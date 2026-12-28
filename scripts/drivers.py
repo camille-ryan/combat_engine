@@ -131107,6 +131107,68 @@ def a_lent_property_lasts_exactly_one_attack(out: Result) -> None:
              f"{own} -> {left}")
 
 
+def a_newer_line_brings_no_powers_of_the_old_one(out: Result) -> None:
+    """#2505. A power goes with the feature that hands it over; one of a level stays."""
+    from random import Random as Rand
+
+    from combat_engine import chargen
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+
+    def hand(cls: str, line: str, seed: int) -> set[str]:
+        leg = chargen.deal_build(Rand(str(seed)), cls, line)
+        w = World(Grid(16, 12), Rng(seed), Bus())
+        who = chargen.Character(cls, 1, [], build=leg.name, chassis=line)
+        return set(must(w.get(chargen.spawn(w, who, (4, 4)), Powers), "a hand").known)
+
+    for cls, line, old, own in (
+            ("assassin", "executioner", {"p9400", "p9401", "p9402"}, "p13799"),
+            ("bard", "skald", {"p2339"}, "p15849"),
+            ("paladin", "blackguard", {"p805", "p1566"}, "p13815"),
+            ("paladin", "cavalier", {"p805", "p1566"}, "p13553")):
+        new = [hand(cls, line, s) for s in range(4)]
+        first = [hand(cls, chargen.ORIGINAL, s) for s in range(4)]
+        out.that(not any(h & old for h in new) and all(own in h for h in new),
+                 f"**{line}: none of the first book's, and its own** `{own}`",
+                 f"{[sorted(h & old) for h in new]}")
+        out.that(all(h & old for h in first), f"the first book's {cls} still has them",
+                 f"{[sorted(h & old) for h in first]}")
+    kept = chargen.gone_with_the_old_line("warlock", "hexblade")
+    out.that(not kept, "a power with a level of its own may still be picked", f"{sorted(kept)}")
+
+
+def a_hero_dabbles_in_one_other_class_and_never_their_own(out: Result) -> None:
+    """#2537. The two limits on a class-specific multiclass feat, and who is free of one."""
+    from combat_engine import chargen
+    from combat_engine.chargen.choices import legal_feats
+    from combat_engine.engine.types import Ability
+
+    def open_to(cls: str, *had: str, line: str = "") -> set[str]:
+        high = {str(a): 16 for a in Ability}
+        who = chargen.Character(cls, 10, [], chassis=line, scores=high)
+        return set(legal_feats(cls, 10, taken=had, like=who))
+
+    fighter, paladin, more = "f334", "f335", "f911"
+    got = open_to("cleric")
+    out.that({fighter, paladin, more} <= got and "f333" not in got,
+             "**a cleric may dabble in another class, never in their own**",
+             f"{sorted(got & {fighter, paladin, more, 'f333'})}")
+    out.that(paladin not in open_to("paladin") and "f333" in open_to("paladin"),
+             "and a paladin the other way round")
+    got = open_to("cleric", fighter)
+    out.that(more in got and paladin not in got,
+             "**once in one class, more of that class and none of a third**",
+             f"{sorted(got & {paladin, more})}")
+    out.that("f959" in got, "a weapon's feat is not a class's, so it stays open")
+    out.that(paladin in open_to("bard", fighter, line=chargen.ORIGINAL),
+             "the first book's bard may dabble in several (cf:bard-f3)")
+    out.that(paladin not in open_to("bard", fighter, line="skald"),
+             "the newer line has no such feature, so one class")
+
+
 def a_character_has_one_feature_chassis_and_not_two(out: Result) -> None:
     """A class's second feature ladder belongs to whoever took it, nobody else.
 
@@ -223920,6 +223982,14 @@ DRIVERS = {
     "hopeless_attacks_are_skipped": (
         a_round_is_priced_the_same_with_hopeless_attacks_skipped,
         "an attack that could not be the best is skipped, and the price is the same (#2047)",
+    ),
+    "old_line_powers_go": (
+        a_newer_line_brings_no_powers_of_the_old_one,
+        "a hero on a newer class line has none of the powers the old line's features give (#2505)",
+    ),
+    "one_other_class": (
+        a_hero_dabbles_in_one_other_class_and_never_their_own,
+        "no multiclass feat for one's own class, and only one other class (#2537)",
     ),
     "summons_by_the_card": (
         a_summon_brings_whom_its_card_names,

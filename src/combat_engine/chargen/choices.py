@@ -1040,7 +1040,8 @@ def shut_by_god(who: Character, taken: Sequence[str]) -> dict[str, tuple[str, ..
     held, out = list(taken), {}
     for ref, node in feat_gates().items():
         asked = tuple(_asks_a_god(node))
-        if not asked or ref in held or not _written(ref) or meets(node, who, held):
+        if not asked or ref in held or not _written(ref) or meets(node, who, held) \
+                or not may_dabble(ref, who, held):
             continue
         fit = tuple(g for g in _gods_that_fit(asked)
                     if meets(node, replace(who, worships=g), held))
@@ -1091,7 +1092,48 @@ def _legal_feats(
         if ref not in held
         and _written(ref)
         and meets(gates[ref], who, held)
+        and may_dabble(ref, who, held)
     )
+
+
+@lru_cache(maxsize=1)
+def _dabbles() -> dict[str, frozenset[str]]:
+    """Each class-specific multiclass feat, and the class it is for (one names three)."""
+    import re
+
+    from combat_engine.db import game
+
+    from . import CLASSES
+
+    out = {}
+    for row in game().execute(
+            "SELECT ref, category FROM feat WHERE category LIKE 'Multiclass %'"):
+        words = re.split(r",\s*(?:or\s+)?|\s+or\s+", row["category"][len("Multiclass "):].lower())
+        if set(words) <= set(CLASSES):
+            out[row["ref"]] = frozenset(words)
+    return out
+
+
+def may_dabble(ref: str, who: Character, taken: Sequence[str]) -> bool:
+    """Whether the two limits on a class-specific multiclass feat allow this one. #2537.
+
+    Never one for the hero's own class, and only one other class. `cf:bard-f3` lifts the
+    second. Asked of a new pick only: a hero who already has one keeps it.
+    """
+    from . import ORIGINAL, chassis_of, superseded_for
+
+    book = _dabbles()
+    into = book.get(ref)
+    if into is None:
+        return True
+    if who.cls in into:
+        return False
+    if all(into & book[had] for had in taken if had in book):
+        return True
+    kind = chassis_of(who.cls, who.chassis)
+    return "cf:bard-f3" in taken or (
+        who.cls == "bard"
+        and "cf:bard-f3" not in superseded_for("bard", "" if kind == ORIGINAL else kind))
 
 
 def _written(ref: str) -> bool:
