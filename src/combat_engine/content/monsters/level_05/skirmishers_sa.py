@@ -793,7 +793,8 @@ def m3245a3(c: Cast) -> None:
     mate = c.target
     if mate is None:
         return
-    foe = next((f for f in c.enemies() if distance_between(c.world, mate, f) <= 1), None)
+    foe = c.whom([f for f in c.enemies() if distance_between(c.world, mate, f) <= 1],
+                 "who is drawn into swinging", to="swing")
     if foe is None:
         return
     me = c.me
@@ -988,9 +989,9 @@ def m3532a1(c: Cast) -> None:
     for chosen in planned:
         victim = chosen if chosen is not None and c.adjacent(chosen) else None
         if victim is None:
-            victim = next(
-                (f for f in c.enemies() if f not in swung and c.adjacent(f)), None
-            )
+            victim = c.whom(
+                [f for f in c.enemies() if f not in swung and c.adjacent(f)],
+                "who to attack", to="swing")
         if victim is None:
             continue
         swung.append(victim)

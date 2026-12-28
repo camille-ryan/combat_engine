@@ -1606,20 +1606,9 @@ def m2637a2(c: Cast) -> None:
                 return
             busy.append(1)
             try:
-                struck: list[int] = []
+                struck: list[int | None] = []
                 for ref in ("m2637a1", "m2637a1", "m2637a0"):
-                    victim = next(
-                        (
-                            foe
-                            for foe in sorted(c.enemies())
-                            if foe not in struck and c.distance(foe) <= 2
-                        ),
-                        None,
-                    )
-                    if victim is None:
-                        return
-                    struck.append(victim)
-                    c.use_power(ref, on=victim, spend=False)
+                    struck.append(c.use_on_a_foe(ref, apart=struck, spend=False))
             finally:
                 busy.clear()
 
@@ -2004,16 +1993,15 @@ def m3841a3(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    near = sorted(c.allies())
-    mate = c.choose(near, f"{c.ref}: which ally") if near else None
+    pool = c.allies()
+    # One with an enemy it could get to, if there is one.
+    ready = [a for a in pool if any(
+        distance_between(c.world, a, f) <= 2 for f in c.enemies())]
+    mate = c.whom(ready or pool, "which ally swings", to="aid")
     if mate is None:
         return
     c.shift(1, who=mate)
-    mark = next(
-        (foe for foe in sorted(c.enemies()) if adjacent(c.world, mate, foe)), None
-    )
-    if mark is not None:
-        c.basic(who=mate, on=mark)
+    c.grant_basic(mate, melee=True)
 
 
 # ==========================================================================
@@ -3700,14 +3688,8 @@ def m5916a3(c: Cast) -> None:
     left = c.speed_of()
     struck: list[int] = []
     while len(struck) < 3:
-        victim = next(
-            (
-                foe
-                for foe in sorted(c.enemies())
-                if foe not in struck and alive(c.world, foe) and c.adjacent(foe)
-            ),
-            None,
-        )
+        victim = c.whom([f for f in c.enemies() if f not in struck and c.adjacent(f)],
+                        "who to attack", to="swing")
         if victim is not None:
             struck.append(victim)
             if c.strike(on=victim):

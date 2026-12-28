@@ -6097,7 +6097,9 @@ class Cast:
 
         self._lent = AttackResult()
         target = self._who(on)
-        if target is None or not alive(self.world, who):
+        # A last swing is made by somebody who is down: `use` looks at that. #2341.
+        last = self.trigger is not None and getattr(self.trigger, "actor", None) == who
+        if target is None or not (last or alive(self.world, who)):
             return False
         known = self.world.get(who, Powers)
         from .basic import MELEE
@@ -24077,7 +24079,7 @@ class Cast:
             for foe in candidates(self.world, who, row) if row is not None else ():
                 if foe in foes:
                     ways.setdefault(foe, []).append(ref)
-        if not ways:
+        if not ways and foes:
             self.note(f"{self.ref}: nobody in reach to attack")
         foe = self.whom(ways, "who to attack", to="swing", by=who, ways=ways, who=who,
                         optional=True)
@@ -24122,13 +24124,15 @@ class Cast:
         in reach; `c.landed` says if it hit. `c.grant_basic` is the one for a basic
         attack. #2341.
         """
+        from .query import enemies
+
         actor = self.me if who is None else who
         ways: dict[int, list[str]] = {}
         for ref in refs:
             for foe in self.in_reach_of(ref, actor):
                 if foe not in apart:
                     ways.setdefault(foe, []).append(ref)
-        if not ways:
+        if not ways and enemies(self.world, actor):
             self.note(f"{self.ref}: nobody in reach to attack")
         foe = self.whom(ways, "who to attack", to="swing", by=actor, ways=ways,
                         who=actor, optional=optional)

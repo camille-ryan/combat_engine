@@ -110,7 +110,7 @@ from combat_engine.engine import (
     use,
 )
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import alive, team
+from combat_engine.engine.query import team
 from combat_engine.engine.triggers import Trigger, about_me
 
 #: The conditions m4895a0's free saving throw is allowed to answer. The
@@ -725,12 +725,7 @@ def m4895a4(c: Cast) -> None:
     nobody left in reach, and the walk decides who there is.
     """
     c.move(max(1, c.speed_of() // 2))
-    near = sorted(
-        (foe for foe in c.enemies() if c.distance(foe) <= 2 and alive(c.world, foe)),
-        key=lambda foe: (c.distance(foe), foe),
-    )
-    if near:
-        use(c.world, c.me, "m4895a1", targets=[near[0]], spend=False)
+    c.use_on_a_foe("m4895a1", spend=False)
 
 
 # ==========================================================================

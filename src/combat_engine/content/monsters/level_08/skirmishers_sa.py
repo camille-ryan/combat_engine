@@ -936,15 +936,16 @@ def m1826a2(c: Cast) -> None:
 def m1826a3(c: Cast) -> None:
     struck: set[int] = set()
     remaining = c.speed_of()
-    while remaining > 0:
+    while True:
+        for foe in c.enemies():
+            if c.adjacent(foe) and foe not in struck:
+                struck.add(foe)
+                if c.strike(on=foe):
+                    c.hit(on=foe)
+        if remaining <= 0:
+            break
         c.shift(1)
         remaining -= 1
-        foe = next((f for f in c.enemies() if c.adjacent(f) and f not in struck), None)
-        if foe is None:
-            continue
-        struck.add(foe)
-        if c.strike(on=foe):
-            c.hit(on=foe)
 
 
 @power(
@@ -1051,7 +1052,8 @@ def m1930a1(c: Cast) -> None:
     while remaining > 0 and attacks_left > 0:
         c.shift(1)
         remaining -= 1
-        foe = next((f for f in c.enemies() if c.adjacent(f) and f not in struck), None)
+        foe = c.whom([f for f in c.enemies() if c.adjacent(f) and f not in struck],
+                     "who to attack", to="swing")
         if foe is None:
             continue
         struck.add(foe)

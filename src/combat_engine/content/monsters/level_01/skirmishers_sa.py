@@ -2121,10 +2121,9 @@ def m5846a2(c: Cast) -> None:
     `c.use_power` leaves the borrowed row's last roll in `c.result`, which is
     what answers "if the attack hits" without the body having to roll twice.
     """
-    foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.use_on_a_foe("m5846a1")
     if foe is None:
         return
-    c.use_power("m5846a1", on=foe)
     if c.landed:
         c.damage("2d6", on=foe)
     else:
@@ -2392,9 +2391,7 @@ def m6553a1(c: Cast) -> None:
         half = max(1, c.speed_of() // 2)
         step = max(1, half // 2)
         c.shift(step)
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is not None:
-            c.use_power("m6553a0", on=foe)
+        c.use_on_a_foe("m6553a0")
         if half - step > 0:
             c.shift(half - step)
     finally:
@@ -2846,9 +2843,8 @@ def m6661a2(c: Cast) -> None:
     """The burn is hung on the borrowed row's own result: `c.use_power` leaves
     its last roll in `c.result`, which is what "if the attack hits" reads."""
     c.shift(max(1, c.speed_of() // 2))
-    foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.use_on_a_foe("m6661a1")
     if foe is None:
         return
-    c.use_power("m6661a1", on=foe)
     if c.landed:
         c.ongoing(5, on=foe)

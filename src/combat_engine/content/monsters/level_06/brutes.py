@@ -464,9 +464,7 @@ def m144a3(c: Cast) -> None:
     answering, and a nested call that dropped the event would be refused for
     the very reason this row exists.
     """
-    who = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if who is not None:
-        use(c.world, c.me, "m144a1", targets=[who], spend=False, trigger=c.trigger)
+    c.use_on_a_foe("m144a1", spend=False)
 
 
 # -- m194 -------------------------------------------------------------------
@@ -711,14 +709,8 @@ def m3032a2(c: Cast) -> None:
     past the "can it act?" gate only because `use` can see the event it is
     answering.
     """
-    who = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if who is None:
-        return
     first = c.choose(["m3032a1", "m3032a0"], "m3032a2") or "m3032a1"
-    order = [first, "m3032a0" if first == "m3032a1" else "m3032a1"]
-    for ref in order:
-        if use(c.world, c.me, ref, targets=[who], spend=False, trigger=c.trigger):
-            return
+    c.use_on_a_foe(first, "m3032a0" if first == "m3032a1" else "m3032a1", spend=False)
 
 
 @power(

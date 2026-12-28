@@ -4274,8 +4274,9 @@ def m3796a2(c: Cast) -> None:
         nearby = [
             a for a in c.allies() if distance_between(c.world, a, eff.owner) <= 5
         ]
-        if nearby:
-            c.heal(10, on=nearby[0])
+        mate = c.whom(nearby, "who is healed", to="heal")
+        if mate is not None:
+            c.heal(10, on=mate)
 
     c.condition(
         Condition.DAZED,
@@ -4610,13 +4611,12 @@ def m4153a2(c: Cast) -> None:
         return
     use(c.world, c.me, "m4153a0", targets=[bitten], spend=False)
     c.shift(2)
-    others = [
-        f for f in c.enemies() if f != bitten and c.distance(f) <= 2 and alive(c.world, f)
-    ]
-    if not others:
+    other = c.whom([f for f in c.in_reach_of("m4153a1") if f != bitten],
+                   "who to claw", to="swing")
+    if other is None:
         return
     for _ in range(2):
-        use(c.world, c.me, "m4153a1", targets=[others[0]], spend=False)
+        use(c.world, c.me, "m4153a1", targets=[other], spend=False)
 
 
 _M4153_MISSED = "an enemy misses the m4153 with a melee or close attack"

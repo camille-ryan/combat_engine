@@ -2286,7 +2286,8 @@ def m4389a1(c: Cast) -> None:
         c.vulnerable(5, DamageType.PSYCHIC, on=victim)
     elif roll == 3:
         c.slide(2, on=victim)
-        mate = next((a for a in c.allies() if c.adjacent_to(a, victim)), None)
+        mate = c.whom([a for a in c.allies() if c.adjacent_to(a, victim)],
+                      "who it is made to swing at", to="swing", by=victim)
         if mate is not None:
             c.grant_attack(victim, on=mate)
     else:

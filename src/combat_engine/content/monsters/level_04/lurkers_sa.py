@@ -938,7 +938,8 @@ def m4737a2(c: Cast) -> None:
     who = c.rider()
     if who is None:
         return
-    foe = next((f for f in c.enemies() if c.adjacent_to(f, who)), None)
+    foe = c.whom([f for f in c.enemies() if c.adjacent_to(f, who)],
+                 "who the rider attacks", to="swing", by=who, who=who)
     if foe is None:
         return
     c.no_provoke(from_=foe, on=who, until=When.EOT)

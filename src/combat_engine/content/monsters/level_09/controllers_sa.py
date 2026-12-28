@@ -97,7 +97,6 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
-from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
 from combat_engine.content.monsters.level_03.controllers_sa import _ally_used
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
 from combat_engine.content.monsters.level_08.brutes_sa import _two_turns
@@ -1968,8 +1967,8 @@ def m3983a3(c: Cast) -> None:
     if victim is None:
         return
     nearby = [a for a in c.allies() if c.adjacent_to(victim, a)]
-    if nearby:
-        attacker = c.choose(nearby, f"{c.ref}: who gets the free attack") or nearby[0]
+    attacker = c.whom(nearby, "who gets the free attack", to="aid")
+    if attacker is not None:
         c.basic(who=attacker, on=victim)
 
 
@@ -4245,9 +4244,7 @@ def m6409a3(c: Cast) -> None:
 )
 def m6409a4(c: Cast) -> None:
     c.teleport(5, who=c.me)
-    foe = next((f for f in c.enemies() if c.adjacent(to=f)), None)
-    if foe is not None:
-        c.use_power("m6409a1", on=foe)
+    c.use_on_a_foe("m6409a1")
 
 
 @power(
@@ -4378,23 +4375,13 @@ def m6477a3(c: Cast) -> None:
     ally = c.target
     if ally is None or not c.may("shift up to 5 squares and make a basic attack", who=ally):
         return
-    span = _swing_reach(c, ally)
     aim = min(
         c.enemies(),
         key=lambda f: (distance_between(c.world, ally, f), f),
         default=None,
     )
     c.shift(5, who=ally, toward=aim)
-    # `who=` is the attacker; the victim still defaults to `c.target`,
-    # which is the ally itself here. Named explicitly, off where the
-    # shift actually landed.
-    foe = min(
-        (f for f in c.enemies() if distance_between(c.world, ally, f) <= span),
-        key=lambda f: (distance_between(c.world, ally, f), f),
-        default=None,
-    )
-    if foe is not None:
-        c.basic(who=ally, on=foe)
+    c.grant_basic(ally)
 
 
 @power(

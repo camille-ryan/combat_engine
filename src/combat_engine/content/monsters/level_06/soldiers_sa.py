@@ -1157,9 +1157,7 @@ def m3539a3(c: Cast) -> None:
     on=Trigger(Dropped, about_me, "it drops to 0 hit points"),
 )
 def m3539a4(c: Cast) -> None:
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
 
 
 # ==========================================================================
@@ -1397,9 +1395,7 @@ def m5159a3(c: Cast) -> None:
     if not c.bloodied(on=c.me):
         return
     already = _attacked_by_me_this_turn(c)
-    foe = next((f for f in c.enemies() if f not in already), None)
-    if foe is not None:
-        c.use_power("m5159a0", on=foe)
+    c.use_on_a_foe("m5159a0", apart=already)
 
 
 @power(
@@ -2142,13 +2138,10 @@ def m6348a3(c: Cast) -> None:
     if c.strike():
         c.push(2, on=victim)
         c.shift(max(1, c.speed_of() // 2))
-        mate = next(
-            (
-                a for a in c.allies()
-                if a != c.me and victim is not None and c.adjacent_to(a, victim)
-            ),
-            None,
-        )
+        mate = c.whom(
+            [a for a in c.allies()
+             if a != c.me and victim is not None and c.adjacent_to(a, victim)],
+            "who swings at it", to="aid")
         if mate is not None and victim is not None:
             c.basic(who=mate, on=victim)
     else:

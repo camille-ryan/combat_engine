@@ -2329,9 +2329,7 @@ def m5529a4(c: Cast) -> None:
         for eff in list(c.world.effects.of(who)):
             if eff.owner == me and "grab" in eff.label:
                 c.world.effects.end(eff, "the grab ends")
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.use_power("m5529a1", on=foe)
+    c.use_on_a_foe("m5529a1")
 
 
 # ==========================================================================
@@ -3029,9 +3027,7 @@ def m5997a5(c: Cast) -> None:
     c.use_power("m5997a3", on=victim)
     if choice == "twice":
         c.use_power("m5997a3", on=victim)
-    other = next((f for f in c.enemies() if f != victim), None)
-    if other is not None:
-        c.use_power("m5997a4", on=other)
+    c.use_on_a_foe("m5997a4", apart=[victim])
 
 
 @power(

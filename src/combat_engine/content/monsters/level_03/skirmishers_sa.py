@@ -2170,13 +2170,11 @@ def m4623a2(c: Cast) -> None:
     """"In either order" is one decision, so the swing is taken first when
     somebody is already in reach and the step comes first when nobody is."""
     if _adjacent_foes(c):
-        _two_basics(c, separate=False)
+        c.grant_basic(c.me, melee=True)
         c.shift(c.speed_of(c.me))
     else:
         c.shift(c.speed_of(c.me))
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is not None:
-            c.basic(on=foe)
+        c.grant_basic(c.me, melee=True)
 
 
 @power(
@@ -2193,9 +2191,7 @@ def m4623a3(c: Cast) -> None:
     """A death throe, and an interrupt because the swing happens before the
     creature is gone -- answered as a reaction it would be made by something
     already off the board."""
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
 
 
 # --------------------------------------------------------------------------
@@ -2957,9 +2953,7 @@ def m6034a2(c: Cast) -> None:
     the way, which is the difference between this and walking."""
     c.no_provoke(on=c.me, until=When.EOT)
     c.jump(4)
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
     c.jump(4)
 
 
@@ -3550,7 +3544,8 @@ def m850a1(c: Cast) -> None:
     struck: set[int] = set()
     for _ in range(2):
         c.shift(1)
-        foe = next((f for f in _adjacent_foes(c) if f not in struck), None)
+        foe = c.whom([f for f in _adjacent_foes(c) if f not in struck],
+                     "who to attack", to="swing")
         if foe is None:
             continue
         struck.add(foe)
@@ -3646,7 +3641,7 @@ def m851a1(c: Cast) -> None:
     No damage at all -- the whole Hit line is the drop it gains.
     """
     _shift_up_to(c, 3, toward=_nearest(c))
-    foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.whom(_adjacent_foes(c), "who to attack", to="swing")
     if foe is not None and c.strike(on=foe):
         c.grants_advantage(on=foe, until=When.EONT, to=c.me)
 

@@ -2493,14 +2493,8 @@ def m2541a2(c: Cast) -> None:
     c.push(2)
     if not c.marked(victim) and not any(c.marked(who) for who in c.targets):
         c.mark(until=When.EONT, on=victim)
-    mate = next(
-        (
-            who
-            for who in sorted(c.within(1, of=victim, side="ally"))
-            if who != c.me
-        ),
-        None,
-    )
+    mate = c.whom([who for who in c.within(1, of=victim, side="ally") if who != c.me],
+                  "who swings at it", to="aid")
     if mate is None:
         return
     if c.grant_attack(mate, on=victim, damage_bonus=3) and c.landed:

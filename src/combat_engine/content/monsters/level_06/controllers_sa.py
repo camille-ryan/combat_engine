@@ -1652,7 +1652,8 @@ def m1680a1(c: Cast) -> None:
     "m1680-m1680's m1680" throughout, both garbled copies of "it"."""
     half = max(1, c.speed_of() // 2)
     c.move(half, at="fly")
-    foe = next((f for f in c.within(1, side="enemy") if c.can_see(f)), None)
+    foe = c.whom([f for f in c.within(1, side="enemy") if c.can_see(f)],
+                 "who to attack", to="swing")
     if foe is not None:
         c.no_provoke(from_=foe, on=c.me, until=When.EOT)
         c.basic(on=foe)
@@ -2200,7 +2201,8 @@ def m3255a1(c: Cast) -> None:
 def m3255a2(c: Cast) -> None:
     for mate in c.within(5, of=c.me, side="ally")[:2]:
         c.shift(5, who=mate)
-        foe = next((f for f in c.enemies() if c.adjacent_to(f, mate)), None)
+        foe = c.whom([f for f in c.enemies() if c.adjacent_to(f, mate)],
+                     "who to attack", to="swing", by=mate, who=mate)
         if foe is None:
             continue
         c.basic(who=mate, on=foe)

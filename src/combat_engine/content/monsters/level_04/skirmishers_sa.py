@@ -428,9 +428,7 @@ def m115821a1(c: Cast) -> None:
     """The step comes first and the swing is the other row, used at this row's
     action cost -- which is what `c.use_power` is for."""
     c.shift(1)
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is not None:
-        c.use_power("m115821a0", on=foe)
+    c.use_on_a_foe("m115821a0")
 
 
 @power(
@@ -595,10 +593,7 @@ def m1434a2(c: Cast) -> None:
     """Two swings of the other row, which may land on the same creature --
     the card names no second target."""
     for _ in range(2):
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is None:
-            break
-        c.use_power("m1434a1", on=foe)
+        c.use_on_a_foe("m1434a1")
 
 
 @power(
@@ -2138,9 +2133,7 @@ def m4009a0(c: Cast) -> None:
     target=SELF,
 )
 def m4009a1(c: Cast) -> None:
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is not None:
-        c.use_power("m4009a0", on=foe)
+    c.use_on_a_foe("m4009a0")
     c.shift(c.speed_of())
 
 
@@ -2208,10 +2201,7 @@ def m4182a1(c: Cast) -> None:
 )
 def m4182a2(c: Cast) -> None:
     for _ in range(2):
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is None:
-            break
-        c.use_power("m4182a1", on=foe)
+        c.use_on_a_foe("m4182a1")
     c.shift(2)
 
 
@@ -2554,13 +2544,9 @@ def m5367a4(c: Cast) -> None:
     total = c.speed_of() + 2
     half = max(1, total // 2)
     c.move(half)
-    struck: set[int] = set()
+    struck: list[int | None] = []
     for ref in ("m5367a2", "m5367a3"):
-        foe = next((f for f in _adjacent_foes(c) if f not in struck), None)
-        if foe is None:
-            continue
-        struck.add(foe)
-        c.use_power(ref, on=foe)
+        struck.append(c.use_on_a_foe(ref, apart=struck))
     rest = total - half
     if rest > 0:
         c.move(rest)

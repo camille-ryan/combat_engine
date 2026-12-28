@@ -1269,9 +1269,7 @@ def m2785a0(c: Cast) -> None:
     requires_text="it must be bloodied",
 )
 def m2785a1(c: Cast) -> None:
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
     c.heal(19, on=c.me)
 
 
@@ -1975,7 +1973,7 @@ def m4364a1(c: Cast) -> None:
     """
     for _ in range(2):
         c.shift(1)
-        foe = next(iter(sorted(c.within(1, side="enemy"))), None)
+        foe = c.whom(c.within(1, side="enemy"), "who to attack", to="swing")
         if foe is None:
             continue
         if c.attack(12, AC, on=foe):
@@ -2977,7 +2975,7 @@ def m5925a1(c: Cast) -> None:
 def m5925a2(c: Cast) -> None:
     """Recharges on a miss, which is the printed condition, not the die."""
     c.shift(c.speed_of())
-    foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.whom(_adjacent_foes(c), "who to attack", to="swing")
     if foe is None:
         return
     if c.attack(10, REF, on=foe):
@@ -2994,7 +2992,7 @@ def m5925a2(c: Cast) -> None:
 def m5925a3(c: Cast) -> None:
     half = max(1, c.speed_of() // 2)
     c.shift(half)
-    foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.whom(_adjacent_foes(c), "who to attack", to="swing")
     if foe is not None and c.attack(10, REF, on=foe):
         c.damage("2d6", 8, on=foe)
     c.shift(c.speed_of() - half)

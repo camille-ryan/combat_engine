@@ -1122,12 +1122,10 @@ def m5583a3(c: Cast) -> None:
     # measures its reach, so the first enemy by entity id was swinging a
     # melee-1 basic at nine squares. Nearest inside the victim's own reach.
     span = _swing_reach(c, victim)
-    foe = min(
-        (f for f in c.enemies()
-         if f != victim and distance_between(c.world, victim, f) <= span),
-        key=lambda f: (distance_between(c.world, victim, f), f),
-        default=None,
-    )
+    foe = c.whom(
+        [f for f in c.enemies()
+         if f != victim and distance_between(c.world, victim, f) <= span],
+        "who it is made to attack", to="swing", by=victim)
     if foe is None:
         return
     if c.basic(on=foe, who=victim) and c.landed:
@@ -1800,9 +1798,9 @@ def m5972a3(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
-    mate = next(
-        (a for a in allies(c.world, victim) if a != victim and c.adjacent_to(a, victim)), None
-    )
+    mate = c.whom(
+        [a for a in allies(c.world, victim) if a != victim and c.adjacent_to(a, victim)],
+        "who it is made to attack", to="swing", by=victim)
     if mate is not None:
         c.basic(who=victim, on=mate)
 

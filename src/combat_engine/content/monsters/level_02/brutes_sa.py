@@ -1023,9 +1023,7 @@ def m5536a5(c: Cast) -> None:
     False when the recharge row is spent, which is "if the power is
     available"."""
     if not c.use_power("m5536a4"):
-        near = c.within(2, side="enemy")
-        if near:
-            c.use_power("m5536a2", on=near[0])
+        c.use_on_a_foe("m5536a2")
 
 
 # --------------------------------------------------------------------------

@@ -737,9 +737,7 @@ def m2997a1(c: Cast) -> None:
     standing next to it is the one that gets the answer -- the creature that
     drew the blood need not be in reach, or even alive.
     """
-    who = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if who is not None:
-        use(c.world, c.me, "m2997a0", targets=[who], spend=False)
+    c.use_on_a_foe("m2997a0", spend=False)
 
 
 @power(
@@ -954,7 +952,8 @@ def m3104a0(c: Cast) -> None:
     if not c.strike():
         return
     _crit_line(c, "1d8", 14)
-    other = next((f for f in sorted(c.within(1, side="enemy")) if f != c.target), None)
+    other = c.whom([f for f in c.within(1, side="enemy") if f != c.target],
+                   "who else is hurt", to="harm", hp=4)
     if other is not None:
         c.flat(4, on=other)
 

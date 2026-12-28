@@ -2993,9 +2993,9 @@ def m6501a4(c: Cast) -> None:
         return
     c.effect(label, until=When.EOT, on=me)
     triggering = getattr(c.trigger, "actor", None)
-    foe = next((f for f in c.enemies() if f != triggering), None)
-    if foe is not None:
-        c.basic(on=foe)
+    known = c.world.get(me, Powers)
+    if known is not None and known.basic:
+        c.use_on_a_foe(known.basic, apart=[triggering])
 
 
 _M6501_HAZARD = "the m6501 takes acid, cold, fire, lightning, or thunder damage"

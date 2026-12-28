@@ -596,9 +596,7 @@ def m1134a2(c: Cast) -> None:
     """A swing and nine points back. The Requirement is a gate rather than a
     body check: a row that looks and returns is an action the policy spent on
     nothing."""
-    foe = next(iter(_adjacent_foes(c, 1)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
     c.heal(9, on=c.me)
 
 
@@ -1672,7 +1670,7 @@ _M3325_DOWN = "it drops to 0 hit points"
 def m3325a3(c: Cast) -> None:
     """One last swing. `about_me` is right here because `Dropped` names its
     subject `actor`, which is the only field that predicate reads."""
-    foe = next(iter(_adjacent_foes(c, 1)), None)
+    foe = c.whom(_adjacent_foes(c, 1), "who to attack", to="swing")
     if foe is not None:
         c.basic(on=foe)
 
@@ -1894,9 +1892,7 @@ _M3538_DOWN = "it drops to 0 hit points"
     on=Trigger(Dropped, about_me, _M3538_DOWN),
 )
 def m3538a4(c: Cast) -> None:
-    foe = next(iter(_adjacent_foes(c, 1)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me)
 
 
 # --------------------------------------------------------------------------

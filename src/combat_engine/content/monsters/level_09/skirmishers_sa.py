@@ -1524,9 +1524,9 @@ def m3821a2(c: Cast) -> None:
         ranged = bool(c.choose([False, True], f"{c.ref}: melee or ranged"))
         victim: int | None = chosen
         if not ranged and not c.adjacent(chosen):
-            victim = next(
-                (f for f in c.enemies() if f not in swung and c.adjacent(f)), None
-            )
+            victim = c.whom(
+                [f for f in c.enemies() if f not in swung and c.adjacent(f)],
+                "who to attack", to="swing")
         if victim is None:
             continue
         swung.append(victim)

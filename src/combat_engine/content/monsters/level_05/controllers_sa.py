@@ -112,7 +112,6 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.components import Health
-from combat_engine.engine.dsl import candidates
 from combat_engine.engine.events import (
     AdjacencyLost,
     AttackDeclared,
@@ -257,10 +256,7 @@ def m3134a0(c: Cast) -> None:
             c.flat(c.roll("1d6") + 14)
         else:
             c.hit()
-        victim = c.target
-        near = [f for f in c.enemies() if f != victim and c.adjacent_to(f, c.me)]
-        if near:
-            c.use_power("m3134a1", on=near[0])
+        c.use_on_a_foe("m3134a1")
 
 
 @power(
@@ -613,8 +609,9 @@ def m3272a3(c: Cast) -> None:
         if victim is None:
             return
         near = [w for w in c.within(1, of=victim, side="any") if w != victim]
-        if near:
-            c.basic(who=victim, on=near[0])
+        chosen = c.whom(near, "who it is made to swing at", to="swing", by=victim)
+        if chosen is not None:
+            c.basic(who=victim, on=chosen)
 
 
 @power(
@@ -2633,9 +2630,7 @@ def m6152a1(c: Cast) -> None:
         return
     c.shift(1, who=mate)
     if c.adjacent_to(mate, c.me):
-        foe = next((f for f in c.enemies() if c.adjacent_to(f, mate)), None)
-        if foe is not None:
-            c.basic(who=mate, on=foe)
+        c.grant_basic(mate)
 
 
 # ==========================================================================
@@ -3132,19 +3127,7 @@ def m821a3(c: Cast) -> None:
     creature that prints no ranged attack has none to make, where a bare
     `c.basic(ranged=True)` would hand it a bow.
     """
-    known = c.world.get(c.me, Powers)
-    if known is None:
-        return
-    for ref, ranged in ((known.basic, False), (known.ranged, True)):
-        row = get(ref) if ref else None
-        near = [
-            foe
-            for foe in (candidates(c.world, c.me, row) if row is not None else ())
-            if foe in c.enemies()
-        ]
-        if near:
-            c.basic(on=near[0], ranged=ranged)
-            return
+    c.grant_basic(c.me)
 
 
 @power(

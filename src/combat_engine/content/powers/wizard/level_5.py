@@ -477,9 +477,9 @@ def p12744(c: Cast) -> None:
     attack=Attack(INT, vs=FORT),
 )
 def p14551(c: Cast) -> None:
-    """A shape is `Condition.SHAPED` -- no standard action, so the only things
-    left are moving and shifting -- alongside the daze the row prints. The
-    equipment coming with it is fiction the board has no use for.
+    """A daze, and moving and shifting are the only actions left, which is
+    `c.only_action`. It goes when the shape does. The equipment coming with
+    it is fiction the board has no use for.
     Any damage at all ends it, which is a watch hung on the same hold.
     """
     victim = c.target
@@ -490,6 +490,9 @@ def p14551(c: Cast) -> None:
                   revert=None, size=Size.TINY)
     if held is None:
         return
+    only = c.only_action("move", "shift", on=victim)
+    if only is not None:
+        held.on_end.append(lambda: c.world.effects.end(only, "the shape ended"))
 
     def hurt(ev: DamageApplied) -> None:
         if ev.target == victim and ev.amount > 0 and not held.ended:

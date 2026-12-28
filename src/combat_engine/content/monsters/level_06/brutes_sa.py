@@ -112,7 +112,6 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.dsl import use
 from combat_engine.engine.events import (
     Bloodied,
     ConditionApplied,
@@ -614,10 +613,8 @@ def m115825a3(c: Cast) -> None:
 def m115825a4(c: Cast) -> None:
     """"Uses claw and bite" against whatever this creature is menacing;
     with no target line of its own, both named rows are aimed by hand."""
-    victim = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if victim is not None:
-        c.use_power("m115825a1", on=victim)
-        c.use_power("m115825a2", on=victim)
+    c.use_on_a_foe("m115825a1")
+    c.use_on_a_foe("m115825a2")
     c.flat(5, on=c.me)
 
 
@@ -756,9 +753,7 @@ _M1503_DOWN = "the m1503 drops to 0 hit points"
     on=Trigger(Dropped, about_me, _M1503_DOWN),
 )
 def m1503a2(c: Cast) -> None:
-    who = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if who is not None:
-        use(c.world, c.me, "m1503a0", targets=[who], spend=False, trigger=c.trigger)
+    c.use_on_a_foe("m1503a0", spend=False)
 
 
 @power(
@@ -1235,9 +1230,7 @@ _M3226_RIDER = (
     on=Trigger(Miss, _rider_missed_opportunity, _M3226_RIDER),
 )
 def m3226a2(c: Cast) -> None:
-    foe = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if foe is not None:
-        c.use_power("m3226a1", on=foe)
+    c.use_on_a_foe("m3226a1")
 
 
 # ==========================================================================
@@ -1408,9 +1401,9 @@ def m3302a2(c: Cast) -> None:
     c.hit()
     c.push(3)
     c.prone()
-    spare = next(
-        (f for f in c.enemies() if f != victim and c.adjacent_to(f, victim)), None
-    )
+    spare = c.whom(
+        [f for f in c.enemies() if f != victim and c.adjacent_to(f, victim)],
+        "who it is thrown at", to="harm", hp=14)
     if spare is not None and _secondary(c, 7, REF, spare):
         c.damage("2d8", 5, on=spare)
 
@@ -1430,10 +1423,8 @@ _M3302_BLED = "the m3302 is first bloodied"
 )
 def m3302a3(c: Cast) -> None:
     c.temp_hp(5, on=c.me)
-    victim = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if victim is not None:
-        c.use_power("m3302a0", on=victim)
-        c.use_power("m3302a1", on=victim)
+    c.use_on_a_foe("m3302a0")
+    c.use_on_a_foe("m3302a1")
 
 
 # ==========================================================================
@@ -2488,14 +2479,8 @@ _M5405_DOWN = "the m5405 drops to 0 hit points"
     on=Trigger(Dropped, about_me, _M5405_DOWN),
 )
 def m5405a6(c: Cast) -> None:
-    who = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if who is None:
-        return
     first = c.choose(["m5405a2", "m5405a3"], "m5405a6") or "m5405a2"
-    order = [first, "m5405a3" if first == "m5405a2" else "m5405a2"]
-    for ref in order:
-        if use(c.world, c.me, ref, targets=[who], spend=False, trigger=c.trigger):
-            return
+    c.use_on_a_foe(first, "m5405a3" if first == "m5405a2" else "m5405a2", spend=False)
 
 
 @power(
@@ -2572,11 +2557,8 @@ _M5501_DOWN = "the m5501 drops to 0 hit points"
     on=Trigger(Dropped, about_me, _M5501_DOWN),
 )
 def m5501a1(c: Cast) -> None:
-    who = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if who is None:
-        return
-    use(c.world, c.me, "m5501a1", targets=[who], spend=False, trigger=c.trigger)
-    if c.strike(on=who):
+    who = c.whom(c.within(1, side="enemy"), "who to attack", to="swing")
+    if who is not None and c.strike(on=who):
         c.hit(on=who)
         c.slowed(until=When.SAVE_ENDS, on=who)
 
@@ -2695,14 +2677,8 @@ _M5591_DOWN = "the m5591 drops to 0 hit points"
     on=Trigger(Dropped, about_me, _M5591_DOWN),
 )
 def m5591a5(c: Cast) -> None:
-    who = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if who is None:
-        return
     first = c.choose(["m5591a2", "m5591a3"], "m5591a5") or "m5591a2"
-    order = [first, "m5591a3" if first == "m5591a2" else "m5591a2"]
-    for ref in order:
-        if use(c.world, c.me, ref, targets=[who], spend=False, trigger=c.trigger):
-            return
+    c.use_on_a_foe(first, "m5591a3" if first == "m5591a2" else "m5591a2", spend=False)
 
 
 # ==========================================================================
@@ -3964,14 +3940,8 @@ _M6550_DOWN = "the m6550 drops to 0 hit points"
     on=Trigger(Dropped, about_me, _M6550_DOWN),
 )
 def m6550a5(c: Cast) -> None:
-    who = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if who is None:
-        return
     first = c.choose(["m6550a2", "m6550a3"], "m6550a5") or "m6550a2"
-    order = [first, "m6550a3" if first == "m6550a2" else "m6550a2"]
-    for ref in order:
-        if use(c.world, c.me, ref, targets=[who], spend=False, trigger=c.trigger):
-            return
+    c.use_on_a_foe(first, "m6550a3" if first == "m6550a2" else "m6550a2", spend=False)
 
 
 # ==========================================================================

@@ -613,9 +613,7 @@ def m2058a1(c: Cast) -> None:
     requires_text="the m2058 must be bloodied",
 )
 def m2058a2(c: Cast) -> None:
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
     c.heal(42, on=c.me)
 
 
@@ -686,7 +684,8 @@ def m3457a0(c: Cast) -> None:
     if c.crit:
         c.prone()
     victim = c.target
-    other = next((e for e in c.within(1, side="enemy") if e != victim), None)
+    other = c.whom([e for e in c.within(1, side="enemy") if e != victim],
+                   "who else is hurt", to="harm", hp=4)
     if other is not None:
         c.flat(4, on=other)
 

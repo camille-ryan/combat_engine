@@ -362,7 +362,7 @@ def m1179c0a1(c: Cast) -> None:
     foes = [f for f in c.enemies() if alive(c.world, f)]
     if foes:
         c.shift(1, toward=min(foes, key=lambda f: (c.distance(f), f)))
-    c.use_power("m1179c0a0")
+    c.use_on_a_foe("m1179c0a0")
     c.shift(1)
 
 

@@ -473,9 +473,7 @@ def m2779a1(c: Cast) -> None:
     requires_text="it must be bloodied",
 )
 def m2779a2(c: Cast) -> None:
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
     c.heal(14, on=c.me)
 
 

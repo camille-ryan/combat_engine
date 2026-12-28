@@ -90208,6 +90208,41 @@ def one_save_ends_both(out: Result) -> None:
                  f"{got}")
 
 
+def a_rogues_missile_power_asks_for_a_missile_weapon(out: Result) -> None:
+    """`p163` prints "Requirement: You must be wielding a crossbow, a light thrown
+    weapon, or a sling". It asked for a light blade, so a rogue with a sling was
+    refused and one with a short sword was not. #2164.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.engine.types import Team
+
+    def offered(arm: Any, ref: str = "p163") -> bool:
+        world = World(Grid(30, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("rogue", 5, [], race="r7"), (5, 5))
+        loader.spawn(world, "m1000", (6, 5), team=Team.ENEMY)
+        world.add(me, Gear(weapons=[arm]))
+        known = world.need(me, Powers).known
+        if ref not in known:
+            known.append(ref)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.end_turn()
+            enc.advance()
+        return any(a.ref == ref and a.available for a in legal(world, enc, me))
+
+    for arm in (chargen.CROSSBOW, chargen.HAND_CROSSBOW, chargen.SLING, chargen.DAGGER):
+        out.that(offered(arm), f"**p163 may be used with {arm.ref}**")
+    for arm in (chargen.SHORTSWORD, chargen.MACE):
+        out.that(not offered(arm), f"**and not with {arm.ref}**")
+    out.that(offered(chargen.SHORTSWORD, "p971"),
+             "THE CONTROL: on that board a power for a light blade is offered")
+
+
 def a_worse_burn_supersedes_only_the_burn(out: Result) -> None:
     """#1326. Ongoing damage of one type does not stack -- the highest
     applies -- and the hold **carrying** it is not what gets superseded.
@@ -90336,6 +90371,35 @@ def a_worse_burn_supersedes_only_the_burn(out: Result) -> None:
     out.that(cold == [9],
              "and exactly the worse cold burn is left",
              f"{cold}")
+
+    # ---- an equal burn leaves nothing to save against. #2275 ----------
+    from combat_engine.engine.events import SavingThrow, TurnEnd
+
+    def second(extra: bool) -> tuple[int, int]:
+        """`(saves rolled at the turn's end, the penalty that stands)`."""
+        world, me, _ = _board()
+        foe = sorted(enemies(world, me))[0]
+        hand = Cast(world=world, me=me, ref="probe-equal", target=foe, targets=[foe])
+        was = world.get(foe, Mods)
+        before = was.total("attack") if was else 0
+        hand.ongoing(5, DamageType.COLD)
+        late = hand.ongoing(5, DamageType.COLD)
+        if extra:
+            hand.penalty("attack", 2, on=foe, onto=late)
+        now = world.get(foe, Mods)
+        stands = (now.total("attack") if now else 0) - before
+        rolled: list[str] = []
+        world.bus.on(SavingThrow, lambda ev: rolled.append(ev.against))
+        world.bus.emit(TurnEnd(actor=foe, round=1))
+        return len(rolled), stands
+
+    out.that(second(extra=False) == (1, 0),
+             "**set on fire twice by the same burn, it rolls one save and not two**",
+             str(second(extra=False)))
+    out.that(second(extra=True) == (2, -2),
+             "THE CONTROL: a beaten burn that also laid a penalty keeps its hold,"
+             " and that one is saved against",
+             str(second(extra=True)))
 
 
 def a_green_row_ran_its_own_body(out: Result) -> None:
@@ -171392,27 +171456,35 @@ def a_monster_swings_at_somebody_in_reach(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World, dsl
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Powers
+    from combat_engine.engine.components import Health, Powers
     from combat_engine.engine.events import AttackDeclared
     from combat_engine.engine.types import Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install
 
     def swings(ref: str, *heroes: tuple[int, int], mate: bool = False,
+               weak: int | None = None, kill: bool = False,
                ) -> tuple[list[tuple[int, str]], list[int]]:
         world = World(bus=Bus(), grid=Grid(30, 9), rng=Rng(3))
         pcs = [chargen.spawn(world, chargen.Character("fighter", 6, []), at) for at in heroes]
+        if weak is not None:
+            world.need(pcs[weak], Health).hp = 3
         m = re.match(r"m\d+", ref)
         assert m is not None
         me = loader.spawn(world, m.group(), (10, 4), team=Team.ENEMY)
         who = loader.spawn(world, "m1007", (6, 4), team=Team.ENEMY) if mate else me
-        install(world, Encounter(world), {}, default=D.DoctrinePolicy())
+        enc = Encounter(world)
+        install(world, enc, {}, default=D.DoctrinePolicy())
         got: list[tuple[int, str]] = []
 
         def seen(ev: AttackDeclared) -> None:
             if ev.attacker == who:
                 got.append((ev.target, ev.power))
         world.bus.on(AttackDeclared, seen)
+        if kill:
+            enc.start()
+            Cast(world=world, me=pcs[0], ref="mba", targets=[me]).flat(500, on=me)
+            return got, pcs
         row = dsl.get(ref)
         assert row is not None
         if ref not in world.need(me, Powers).all:
@@ -171443,6 +171515,28 @@ def a_monster_swings_at_somebody_in_reach(out: Result) -> None:
              " and not who is nearest the one who told it**", str(got))
     got, _ = swings("m3592a4", (11, 4), mate=True)
     out.that(not got, "and nobody, with nobody beside it", str(got))
+
+    # Two heroes beside it, and the second is nearly down.
+    beside = ((11, 5), (11, 3))
+    for ref in ("m5846a2", "m1134a2", "m6034a2", "m850a1", "m5925a3", "m1503a2", "m5501a1",
+                "m115741a1", "m2779a2", "m5979a1", "m1930a1", "m6409a4", "m5529a4",
+                "m3242a1", "m3242a2", "m3243a1", "m3268a4", "m351a2", "m3934a2", "m4310a1",
+                "m4313a3", "m5003a2", "m5003a3", "m5649a2", "m5732a4", "m5916a3", "m6269a4",
+                "m6501a4", "m6603a3", "m821a3", "m997a4"):
+        got, (_, two) = swings(ref, *beside, weak=1)
+        out.that([t for t, _ in got[:1]] == [two],
+                 f"{ref}: the monster picks who to hit, and not the first in the list",
+                 str(got))
+    got, _ = swings("m4623a2", *beside)
+    out.that(len(got) == 1, "m4623a2 prints one melee basic attack and makes one", str(got))
+    got, pcs = swings("m5501a1", *beside)
+    out.that(len(got) == 1, "m5501a1 makes its one attack once", str(got))
+    got, pcs = swings("m1826a3", *beside)
+    out.that(sorted(t for t, _ in got) == sorted(pcs),
+             "\"each creature adjacent to it\" is each of them, once", str(got))
+    for ref in ("m4623a3", "m144a3", "m3325a3"):
+        got, _ = swings(ref, *beside, kill=True)
+        out.that(len(got) == 1, f"**{ref}: the swing it makes as it drops is made**", str(got))
 
 
 def the_hunters_shots(out: Result) -> None:
@@ -172445,7 +172539,7 @@ def a_shape_lands_on_its_target(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Position, Powers
     from combat_engine.engine.resolve import AttackResult
-    from combat_engine.engine.types import Size, Team
+    from combat_engine.engine.types import ActionType, Size, Team
 
     def hit(self: Any, **_kw: Any) -> AttackResult:
         self.result = AttackResult(hit=True, target=self.target)
@@ -172533,12 +172627,24 @@ def a_shape_lands_on_its_target(out: Result) -> None:
                  and saves == (1 if cls else 0),
                  f"**{ref} makes its target Tiny, on one hold and at most one save**",
                  f"{len(held)} shapes, {world.need(on, Position).size}, {saves} saves")
+        if cls:
+            # "The only actions it can take are to move its speed or shift". #2372.
+            while world.turn != on:
+                enc.end_turn()
+                enc.advance()
+            world.need(on, Budget).minor = 1
+            paid = {a.kind for a in legal(world, enc, on)
+                    if a.available and a.cost not in (ActionType.FREE, ActionType.NONE)}
+            out.that(paid == {"move", "shift"},
+                     f"**in the shape of {ref} it may move or shift, and nothing else**",
+                     str(sorted(paid)))
         barred = world.need(on, Powers).forbidden
         out.that(bool(cls) or "mba" in barred, f"and {ref} bars what it prints")
         Cast(world=world, me=me, ref=ref, target=on, targets=[on]).flat(1)
         out.that(not any(e.label == ref for e in world.effects.of(on))
                  and world.need(on, Position).size is not Size.TINY
-                 and not world.need(on, Powers).forbidden,
+                 and not world.need(on, Powers).forbidden
+                 and not world.need(on, Powers).only_actions,
                  f"**any damage ends {ref}, and its size and its bars with it**")
 
     for how in ("dropped", "lapsed", "sustained"):
@@ -220217,6 +220323,10 @@ DRIVERS = {
         one_save_ends_both,
         "a printed (save ends both) is ONE hold and one saving throw; the"
         " exceptions are named with the printed reason (#1326)",
+    ),
+    "rogue_missile_weapon": (
+        a_rogues_missile_power_asks_for_a_missile_weapon,
+        "p163 wants a crossbow, a light thrown weapon or a sling in hand (#2164)",
     ),
     "burn_supersedes_burn": (
         a_worse_burn_supersedes_only_the_burn,

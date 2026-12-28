@@ -545,6 +545,8 @@ class Effects:
     def __init__(self, world: World) -> None:
         self.world = world
         self.live: dict[int, Effect] = {}
+        #: Holds whose burn was beaten by one standing already. See `_hollow`.
+        self._outburnt: set[int] = set()
         #: True only while `end_encounter` is tearing the board down. Read by
         #: `Cast.aftereffect`, which must not fire then.
         self.closing = False
@@ -649,6 +651,7 @@ class Effects:
         # copy of the comparison would let the two orders disagree about
         # one pair of effects -- which is the measured bug in that method's
         # own note.
+        beaten = False
         if ongoing is not None and not self._burn_wins(
                 owner, *ongoing, ongoing_types):
             # Nothing to add. The caller still gets an effect back, so a
@@ -656,6 +659,7 @@ class Effects:
             # silently dropped -- only the burn is.
             ongoing = None
             ongoing_types = ()
+            beaten = True
 
         # "You cannot be slowed until the end of your next turn" is refused
         # here rather than by the callers, because every route to a
@@ -812,6 +816,8 @@ class Effects:
         eff.weapon = weapon
         eff.during, eff.stood_in = self._laid_where(owner, source)
         self.live[eff.id] = eff
+        if beaten:
+            self._outburnt.add(eff.id)
 
         # Everything the effect installs goes on **before** anything is
         # announced. It used to emit `ConditionApplied` first, so a listener
@@ -1262,6 +1268,15 @@ class Effects:
             e.ongoing_types = ()
         return True
 
+    def _hollow(self, eff: Effect) -> bool:
+        """Was its burn beaten as it was laid, and has nothing else joined it since? #2275.
+
+        Not known as it is laid: a row may still hang a penalty or a watcher on it.
+        """
+        return (eff.id in self._outburnt and eff.when is When.SAVE_ENDS and not (
+            eff.ongoing or eff.conditions or eff.mods or eff.relations
+            or eff.subs or eff.on_end or eff.escalate or eff.refuses or eff.bars))
+
     def unpin(self, eff: Effect, mod: Mod) -> bool:
         """Take one modifier back off a standing hold. The inverse of `pin`.
 
@@ -1399,6 +1414,7 @@ class Effects:
             return
         eff.ended = True
         self.live.pop(eff.id, None)
+        self._outburnt.discard(eff.id)
 
         # **A suspended effect has already been lifted.** Lifting twice emits
         # a second `ConditionEnded` for a condition nobody holds, and
@@ -1733,6 +1749,9 @@ class Effects:
         # end and not to any one effect. #819.
         paid: set[tuple[int, str]] = set()
         self._gone_by = ev.actor
+        # A save against nothing would be rolled, and could cost a bonus. #2275.
+        for eff in [e for e in self.live.values() if self._hollow(e)]:
+            self.end(eff, "already burning as much")
         for eff in list(self.live.values()):
             if eff.clock != ev.actor:
                 continue
