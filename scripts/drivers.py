@@ -109666,6 +109666,68 @@ def the_map_answers_where_to_go(out: Result) -> None:
                  f"{story.campaign.visited} {been} {after['here']}")
 
 
+def a_player_may_leave_a_fight_in_town_for_later(out: Result) -> None:
+    """Before a fight at a place in a town the player is asked: in, past it or back. A
+    party with no player goes in. #1795."""
+    import json
+    import tempfile
+    from unittest.mock import patch
+
+    from combat_engine.api import story as wire
+    from combat_engine.story import town as town_mod
+
+    on = {"inn": ["den"], "den": ["well"], "well": ["road"], "road": []}
+    foe = {"count": 1, "name": "zz", "role": "brute", "level": 1, "rank": "minion"}
+    book = {"id": "probeN", "party_level": 1, "party_size": 4, "start": "inn", "scenes": [
+        {"id": s, "kind": "combat" if s == "den" else "roleplay", "name": s,
+         "sets": f"Here is {s}.", "exits": e, **({"foes": [foe]} if s == "den" else {})}
+        for s, e in on.items()], "town": {
+            "name": "Ford", "opens": "inn", "out": "road", "out_says": "Leave.",
+            "needs": ["well"], "places": [
+                {"id": "1", "name": "the row", "looks": "Low roofs.", "scenes": ["den"]},
+                {"id": "2", "name": "the well", "looks": "A well.", "scenes": ["well"]}]}}
+
+    def until(story: Any, kind: str) -> dict[str, Any]:
+        for _ in range(20):
+            if (asked := wire.state(story)["asking"]) and asked["kind"] == kind:
+                return asked
+            if asked:
+                return {"options": [], "kind": asked["kind"]}
+            wire.advance(story)
+        return {"options": [], "kind": ""}
+
+    with (tempfile.TemporaryDirectory() as tmp, patch.object(wire, "KEPT", Path(tmp)),
+          patch.object(town_mod, "MEETS", 0)):
+        (Path(tmp) / "book.json").write_text(json.dumps(book))
+        story = wire.start(f"{tmp}/book.json", seed=2, god=True, scripted=True)
+        until(story, "door")
+        wire.say(story, "", "", 0)
+        asked = until(story, "near")
+        refs = [o["ref"] for o in asked["options"]]
+        out.that(refs == ["in", "past", "back"]
+                 and [o["says"] for o in asked["options"]] == [town_mod.SAYS[r] for r in refs],
+                 "at a fight in town the player is asked, in words with no odds", str(asked))
+        if refs:
+            wire.say(story, "", "", 2)
+        again = until(story, "door")
+        out.that("den" not in story.campaign.visited and len(again["options"]) == 2,
+                 "turned back from, it is still there to go to",
+                 f"{story.campaign.visited} {again}")
+        wire.say(story, "", "", 0)
+        until(story, "near")
+        wire.say(story, "", "", 0)
+        until(story, "door")
+        out.that("den" in story.campaign.visited, "and going in is the fight",
+                 str(story.campaign.visited))
+        alone = wire.start(f"{tmp}/book.json", seed=2, god=True, scripted=True)
+        alone.campaign.control = ["ai"] * len(alone.campaign.party.sheets)
+        for _ in range(8):
+            wire.advance(alone)
+        out.that("den" in alone.campaign.visited and not wire.state(alone)["asking"],
+                 "a party with no player goes in, and nobody is asked",
+                 str(alone.campaign.visited))
+
+
 def a_given_action_says_whose_it_is(out: Result) -> None:
     """An action a power gives while it lasts has that power's name on it, and its card says
     what the power's card says of it. With names off it says neither. #2387."""
@@ -211172,6 +211234,10 @@ DRIVERS = {
     "party_map": (
         only_the_map_the_party_holds_is_served,
         "only the map the party holds is served (#1795)",
+    ),
+    "near_asked": (
+        a_player_may_leave_a_fight_in_town_for_later,
+        "a player may go in, creep past or turn back from a fight in town (#1795)",
     ),
     "map_answers": (
         the_map_answers_where_to_go,

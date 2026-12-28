@@ -74,6 +74,7 @@ from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import cure as cure_mod
 from combat_engine.story import run as run_mod
 from combat_engine.story import save as saves
+from combat_engine.story import town as town_mod
 from combat_engine.story.module import Module, ModuleError, load
 from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
@@ -652,6 +653,22 @@ def _levels(story: Story) -> None:
         keep(story)
 
 
+def _nearing(story: Story) -> town_mod.Near | None:
+    """Ask the player at a place in a town whether they go in, creep past or turn back.
+    #1795. `None` with nobody to ask: then the party goes in."""
+    campaign = story.campaign
+    mine = next((i for i, who in enumerate(campaign.control)
+                 if who == "human" and not campaign.party.sheets[i].down), None)
+    if mine is None:
+        return None
+
+    def near(open_: tuple[str, ...]) -> str:
+        at = story.gate.ask_free(mine, "near", "Somebody is here. What do you do?",
+                                 [{"ref": r, "says": town_mod.SAYS[r]} for r in open_])
+        return open_[at] if isinstance(at, int) and 0 <= at < len(open_) else town_mod.IN
+    return near
+
+
 def _chooser(story: Story) -> challenge_mod.Chooser | None:
     """Ask the player what their hero does in a skill challenge. #1957.
 
@@ -842,6 +859,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             director=director,
             ask_human=ask,
             choose=_chooser(story),
+            near=_nearing(story),
             later=True,
             picks=True,
             may_end=may_end,
@@ -1556,7 +1574,8 @@ def state(story: Story) -> dict[str, Any]:
              # `heir` for whom to play now that their hero is dead, `raise` for whether
              # to bring back one who is, `puzzle` for a
              # typed answer to `prompt`,
-             # `door` for the way out of a room, `back` when it is in another one.
+             # `door` for the way out of a room, `back` when it is in another one,
+             # `near` for going in, past or back before a fight in a town.
              "kind": question.kind, "options": question.options}
             if question else None
         ),

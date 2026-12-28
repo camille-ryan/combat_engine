@@ -3639,13 +3639,14 @@ def _check_town_map(page, check: Checks) -> None:  # noqa: ANN001
          "notes": ["Nobody has ground here for years."]},
         {**plain, "id": "c", "name": "The Vault", "at": [0.5, 0.25], "why": "The way is barred."},
         {**plain, "id": "d", "name": "The Well", "looks": "A low ring of stones.", "option": 0}]
-    held: dict = {"map": None, "asks": "door"}
+    held: dict = {"map": None, "asks": "door",
+                  "options": ["to the well", "to the mill", "down the old road"]}
     sent: list = []
 
     def answer(route) -> None:  # noqa: ANN001
         asking = {"kind": held["asks"], "prompt": "Where do you go?", "options": [
             {"says": n, "back": False}
-            for n in ("to the well", "to the mill", "down the old road")]}
+            for n in held["options"]]}
         route.fulfill(json={**route.fetch().json(), "over": False, "working": False,
                             "scene_name": "The Cellar", "dressing": False,
                             "map": held["map"], "asking": asking})
@@ -3702,6 +3703,22 @@ def _check_town_map(page, check: Checks) -> None:  # noqa: ANN001
     _became(page, lambda: bool(sent), 5000)
     check.that([s.get("pick") for s in sent] == [1], "Go here answers the question", str(sent))
     ahead = page.locator("#scene-line").inner_text()
+    held["map"] = {**held["map"], "picture": "", "size": [0, 0],
+                   "places": [{**p, "at": None} for p in places]}
+    page.reload()
+    listed = _became(page, lambda: box.locator(".map-row").count() == 4, 20000)
+    check.that(listed and not box.locator(".map-sheet, .map-pin").count()
+               and "Low" not in look("The Yard") and "low ring" in look("The Well"),
+               "with no picture and no spots the places are a list, and none is made up")
+    held["asks"], held["options"] = "near", ["Go in.", "Turn back."]
+    page.reload()
+    page.locator("#choices button", has_text="Turn back").wait_for()
+    near = page.locator("#choices button").all_inner_texts()
+    sent.clear()
+    page.locator("#choices button", has_text="Turn back").click()
+    _became(page, lambda: bool(sent), 5000)
+    check.that(near == ["Go in.", "Turn back."] and [s.get("pick") for s in sent] == [1],
+               "at a fight in town they may go in or turn back", f"{near} {sent}")
     held["asks"] = "say"
     page.reload()
     page.locator("#asking").wait_for()

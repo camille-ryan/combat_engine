@@ -241,7 +241,8 @@ function drawChoices(asked) {
   const door = asked && asked.kind === "door";
   const heir = asked && asked.kind === "heir";
   const raise = asked && asked.kind === "raise";
-  const on = Boolean(asked) && (hero || level || check || fight || door || heir || raise || asked.kind === "choose");
+  const near = asked && asked.kind === "near";
+  const on = Boolean(asked) && (hero || level || check || fight || door || heir || raise || near || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
   const now = on ? JSON.stringify([asked, state.fight, state.few, [...(state.mapped || [])]]) : "";
@@ -295,6 +296,10 @@ function drawChoices(asked) {
     hint.className = "choices-hint";
     hint.textContent = `${state.mapped.size ? "Pick a place on the map" : "Pick"} first. You can still rest, or stop for the night, before you go in.`;
     $("choices").replaceChildren(...ways(false), ...behind, hint);
+    return;
+  }
+  if (near) {
+    $("choices").replaceChildren(...asked.options.map((o, i) => button(o.says, "", () => answer({ pick: i }))));
     return;
   }
   if (raise) {

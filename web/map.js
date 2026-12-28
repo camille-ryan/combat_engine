@@ -5,16 +5,6 @@ import { div } from "./dom.js";
 
 const been = (place) => (place.been ? "You've been here" : "Not visited yet");
 
-/** Spots for the places nobody has put on a map: a ring, in the order they were heard of. */
-function spots(places) {
-  const loose = places.filter((p) => !p.at);
-  return new Map(places.map((p) => {
-    if (p.at) return [p.id, p.at];
-    const turn = (2 * Math.PI * loose.indexOf(p)) / loose.length - Math.PI / 2;
-    return [p.id, loose.length === 1 ? [0.5, 0.5] : [0.5 + 0.36 * Math.cos(turn), 0.5 + 0.36 * Math.sin(turn)]];
-  }));
-}
-
 /** The roads the party knows, for a sheet with no picture on it. */
 function roads(ways, at) {
   const NS = "http://www.w3.org/2000/svg";
@@ -63,7 +53,8 @@ export function drawMap(box, map, src, go = null) {
   const now = JSON.stringify([map, src, Boolean(go)]);
   if (box.dataset.now === now) return;
   box.dataset.now = now;
-  const at = spots(map.places);
+  // Nobody makes up where a place is: with none of them placed the list has to do.
+  const at = new Map(map.places.filter((p) => p.at).map((p) => [p.id, p.at]));
   const sheet = div(`map-sheet${map.picture ? "" : " map-plain"}`);
   if (map.picture) {
     const img = document.createElement("img");
@@ -95,9 +86,8 @@ export function drawMap(box, map, src, go = null) {
     return b;
   };
   for (const place of map.places) {
-    const [x, y] = at.get(place.id);
-    // One nobody has put on the picture is in the list alone.
-    if (place.at || !map.picture) {
+    if (at.has(place.id)) {
+      const [x, y] = at.get(place.id);
       const pin = button("map-pin", place);
       pin.style.left = `${100 * x}%`;
       pin.style.top = `${100 * y}%`;
@@ -112,6 +102,6 @@ export function drawMap(box, map, src, go = null) {
     row.append(name, div("", place.id === map.here ? "You are here" : been(place)));
     list.append(row);
   }
-  box.replaceChildren(sheet, card, list);
+  box.replaceChildren(...(map.picture || at.size ? [sheet] : []), card, list);
   look(map.places.some((p) => p.id === box.dataset.place) ? box.dataset.place : "");
 }
