@@ -515,6 +515,20 @@ def _roll_here(w: Any, me: int) -> None:
             m.roll = None
 
 
+def _new_day(w: Any, me: int) -> None:
+    """Forget what it has done this round and this turn: here it is always round 1.
+
+    A hero measured just after their extra dice paid in round 1 looked to have paid here
+    too, so every row was priced without them, and kept that price. #2527."""
+    known, budget = w.get(me, Powers), w.get(me, Budget)
+    if known is not None:
+        for spent in (known.latched, known.last_round, known.last_turn):
+            spent.clear()
+    if budget is not None:
+        budget.refresh()
+        budget.immediate_round = budget.opportunity_turn = -1
+
+
 def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
     """A fresh board holding a copy of `eid` and the baseline opponent.
 
@@ -573,6 +587,7 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         if mine is not None:
             mine.team = Team.PC
         _roll_here(w, me)
+        _new_day(w, me)
         ours, theirs = w.get(me, Mods), world.get(eid, Mods)
         if ours is not None and theirs is not None:
             passing = _passing(world, eid)
