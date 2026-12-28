@@ -294,7 +294,7 @@ def laid(module: Module) -> Module:
     return replace(module, scenes=scenes)
 
 
-def lay(plan: battlemap.Plan, seed: int, level: int, traps: int,
+def lay(plan: battlemap.Plan, seed: int, level: int, traps: int | None,
         ) -> Callable[[World], None]:
     """That floor, with the traps an undrawn one always had: none to two, and no more than
     the fight has left to pay for."""
@@ -303,7 +303,8 @@ def lay(plan: battlemap.Plan, seed: int, level: int, traps: int,
         world.grid.ground = "earth" if plan.floors[0][0] in ("grass", "packed earth") else "stone"
         pick = Random(f"{seed}:traps")
         clear = {sq for sq in plan.at(battlemap.FLOOR) if 4 <= sq[0] < plan.width - 4}
-        chosen = pick.sample(sorted(clear), min(traps, pick.choice((0, 1, 1, 2))))
+        chosen = pick.sample(sorted(clear), min(
+            2 if traps is None else traps, pick.choice((0, 1, 1, 2))))
 
         def later(_: RoundStart) -> None:
             for sq in chosen:

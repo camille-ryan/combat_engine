@@ -167756,7 +167756,7 @@ def the_page_is_told_a_fights_own_map(out: Result) -> None:
                     "b": {"is": "rough", "what": "underbrush", "cover": "both", "dim": True},
                     "n": {"is": "open", "what": "grave", "cover": "in"}},
                     "floor": {"rows": under, "key": {"g": "grass", "r": "road"}}}}
-                   if drawn else {})}]}))
+                   if drawn else {"room": {"width": 16, "height": 12}})}]}))
         old = set(SESSIONS)
         story = wire.start(str(path), seed=5, scripted=True)
         story.by_hand_fights = True
@@ -167811,7 +167811,7 @@ def the_page_is_told_a_fights_own_map(out: Result) -> None:
         out.that(lines.get("underbrush") == "" and "covers" in lines["mud"],
                  "the log does not count its squares", str(lines))
         out.that(bare.floors == [] and not [t for t in bare.things if t.land],
-                 "a fight with no map of its own has none of it", str(bare.floors))
+                 "a room the page only measures has none of it", str(bare.floors))
         for each in (plain, fight):
             each.play_for_me()
 
