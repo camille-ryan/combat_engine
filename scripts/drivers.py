@@ -111311,7 +111311,7 @@ def the_player_plays_whom_they_like(out: Result) -> None:
         {"id": "b", "kind": "roleplay", "exits": []}]}
 
     def begin(fights: Any = "") -> Any:
-        return wire.start(str(path), seed=7, scripted=True, fights=fights)
+        return wire.start(str(path), seed=5, scripted=True, fights=fights)
 
     def fight_of(story: Any) -> Any:
         asked = story.gate.question
@@ -111341,7 +111341,12 @@ def the_player_plays_whom_they_like(out: Result) -> None:
                 # Some choices leave a turn as it was: no more than a few of them.
                 if whom[-6:].count(whom[-1]) > 5:
                     choice = next(o for o in options if o.kind == "end")
-                fight.act(options.index(choice))
+                # The computer aims "up to N" at whom it likes. The page can too, and the
+                # menu lists such a power once.
+                if choice in options:
+                    fight.act(options.index(choice))
+                else:
+                    fight._hand(choice)
             elif question.kind == "way":
                 fight.answer(len(question.options) - 1)
             else:
@@ -111423,7 +111428,7 @@ def the_player_plays_whom_they_like(out: Result) -> None:
         tell(who="all")
         alls = {h.id: h.plays for h in shown_hands(fight).each}
         tell(actor_id=ally.id, plays=True)
-        whom = on(fight, until=80, to=lambda who: who == eid)
+        whom = on(fight, until=80, to=lambda who: who == eid and fight.gate.question is None)
         out.that(alls.pop(ally.id) is False and all(alls.values()) and len(alls) == 4
                  and asked_for(fight) == eid and len(fight.options()) > 1
                  and story.handed == {},
@@ -111715,7 +111720,12 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
                 # `take_turn` gives the computer a dozen.
                 choice = (policy.act(world, fight.encounter, fight.current, options)
                           if tries <= 12 else next(o for o in options if o.kind == "end"))
-                fight.act(options.index(choice))
+                # The computer aims "up to N" at whom it likes. The page can too, and the
+                # menu lists such a power once.
+                if choice in options:
+                    fight.act(options.index(choice))
+                else:
+                    fight._hand(choice)
                 continue
             if question.kind == "run":
                 fight.answer(0)  # the computer's heroes never run
