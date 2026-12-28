@@ -170872,6 +170872,51 @@ def the_ai_halves_what_the_target_halves(out: Result) -> None:
              f"{said}, {took}")
 
 
+def a_coated_blade_is_known_to_hurt_more(out: Result) -> None:
+    """With poison on the blade, the AI expected the same harm as before. #2290."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    for coat in ("i1919p1", "f2901b"):
+        D.forget()
+        world = World(Grid(20, 14), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("rogue", 5, [], race="r7"), (4, 6))
+        mate = chargen.spawn(world, chargen.Character("rogue", 5, [], race="r7"), (4, 8))
+        foe = loader.spawn(world, "m212", (5, 6), team=Team.ENEMY)
+        for who in (me, mate):
+            world.need(who, Powers).known.append(coat)
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+
+        def worth(who: int, ref: str, world: World = world, foe: int = foe) -> float:
+            D.forget()
+            return T.expected_vs(world, who, ref, foe)
+
+        blade, bow, other = worth(me, "mba"), worth(me, "rba"), worth(mate, "mba")
+        use(world, me, coat)
+        after = worth(me, "mba")
+        out.that(after > blade + 0.5, f"**{coat}: the coated blade is worth more**",
+                 f"{blade:.2f} {after:.2f}")
+        out.that(worth(me, "rba") == bow, f"THE CONTROL: {coat}: and the bow is not")
+        out.that(worth(mate, "mba") == other, f"THE CONTROL: {coat}: nor a friend's blade")
+        Cast(world=world, me=me, ref=coat, target=foe, targets=[foe]).condition(
+            on=foe, ongoing=(2, DamageType.POISON), until=When.SAVE_ENDS)
+        out.that(abs(worth(me, "mba") - blade) < 0.01,
+                 f"**{coat}: on somebody it burns already it adds nothing**",
+                 f"{worth(me, 'mba'):.2f}")
+
+
 def a_party_keeps_what_ends_a_foe_that_gets_up(out: Result) -> None:
     """The fire was spent on a healthy foe, and then nothing could end it. #2292."""
     from combat_engine import chargen
@@ -211112,6 +211157,10 @@ DRIVERS = {
     "best_two": (
         an_attack_on_up_to_two_takes_the_best_two,
         "an attack on up to two goes for the two it is worth most on (#2226)",
+    ),
+    "a_coated_blade_hurts_more": (
+        a_coated_blade_is_known_to_hurt_more,
+        "the AI knows that a poisoned blade will hurt more (#2290)",
     ),
     "keeps_what_can_finish_it": (
         a_party_keeps_what_ends_a_foe_that_gets_up,

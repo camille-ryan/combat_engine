@@ -919,6 +919,19 @@ def _marks(world: Any, eid: int, target: int) -> frozenset[str]:
     return on | {CROWDED} if on and crowded(world, eid, target) else on
 
 
+def _coats(world: Any, eid: int, target: int) -> frozenset[str]:
+    """What this creature has coated a weapon with, for a blow at this target. #2290.
+
+    `Cast.apply_poison` waits for a hit, so nothing on the creature shows it. It is posed
+    as a mark is, by coating the weapon again on the measuring board, where a blow with
+    another one gains nothing. Nor does a target that this already burns.
+    """
+    on = [e.by for e in world.effects.of(eid)
+          if e.source == eid and e.by and e.label.startswith(f"{e.by} coated ")]
+    return frozenset(MARKED + by for by in on if not any(
+        e.by == by and e.source == eid and e.ongoing for e in world.effects.of(target)))
+
+
 def crowded(world: Any, eid: int, target: int) -> bool:
     """Is an enemy other than `target` beside this creature?"""
     from combat_engine.engine.query import adjacent, enemies
@@ -937,7 +950,8 @@ def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
     creature does more for it than land more often. #2033."""
     from combat_engine.engine.dsl import get
 
-    sort = sort_of(world, ref, target) | _marks(world, eid, target)
+    sort = sort_of(world, ref, target) | _marks(world, eid, target) | _coats(
+        world, eid, target)
     if not _minds_the_edge(world, eid, ref):
         return sort
     store = memo(world, CHANCE)
