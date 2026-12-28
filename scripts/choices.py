@@ -136,6 +136,7 @@ class Day:
         self.level, self.seed, self.stop = level, seed, stop
         self.plays, self.part = plays, part
         self.fight = self.turn = 0
+        self.world: Any = None
         self.found: list[dict] = []
         self.got: dict[str, list[dict]] = {}
         self.child: dict[str, Any] | None = None

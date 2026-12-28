@@ -8728,6 +8728,8 @@ def _second_look(world, caster: int, ref: str, cursor: int) -> bool:  # noqa: AN
     said = " ".join([(getattr(declared, "trigger", "") or ""),
                      *(t.text or "" for t in getattr(declared, "triggers", ()))])
     source = _WAITS_ON_A_SOURCE.search(said)
+    if declared is None:
+        return False
     if not _WAITS_ON_AN_ALLY.search(said) and not source:
         return False
     awaited = {t.event.__name__ for t in declared.triggers}

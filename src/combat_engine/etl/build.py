@@ -5407,7 +5407,7 @@ def _trap_wakes(spec: str, reach: int | None) -> tuple[int | None, str | None]:
     found = _TRAP_TRIGGER.search(spec)
     said = found.group(1).strip()[:300] if found else ""
     # In the newer layout a Trigger below the standard actions is another attack's.
-    if not said or "Standard Actions" in spec[:found.start()]:
+    if found is None or not said or "Standard Actions" in spec[:found.start()]:
         return None, None
     first = said.split(". ")[0]
     by = "heroes" if _TRAP_HEROES.search(first) else None

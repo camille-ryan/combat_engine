@@ -164,7 +164,7 @@ def faults(module: module_mod.Module, met: dict[int, meet.Meeting]) -> Found:
             who & _stems(p.name) for p in s.npcs)), None)
         named = _stems(f"{m.after} {m.after_line}")
         fight = next((n for n, s in enumerate(way) if any(
-            named & _stems(f.name or f.ref) for f in s.foes)), None)
+            named & _stems(f.name) for f in s.foes)), None)
         if talk is not None and fight is not None and talk < fight:
             out.append(("before its fight", f"p{page}: {way[talk].id}"))
     return out

@@ -101,8 +101,8 @@ def parked() -> list[dict]:
     return json.loads(out.stdout)
 
 
-def last_word(number: int) -> tuple[str, bool]:
-    """The last thing Camille reads on this issue, and whether it is a comment.
+def last_word(number: int) -> tuple[str, bool, bool]:
+    """The last thing Camille reads on this issue, and whether it is a comment, by the owner.
 
     **The body counts when there are no comments**, which this got wrong on
     its first day. A freshly filed question carries its plain-language
