@@ -9494,6 +9494,34 @@ def a_mark_comes_before_the_blow(out: Result) -> None:
     out.that(first.ref == curse and first.targets == (foe,),
              "and still it goes on the one about to be hit", f"{first}")
 
+    # -- a blow at two, and another minor action with only a flat to its name (#2502)
+    twin, idle, heal = "p13902", "p10438", "p1455"
+    w, enc, me, *both = fight("warlock", [curse, twin], (9, 5), (9, 7))
+    then = next(a for a in A.legal(w, enc, me) if a.ref == twin and len(a.targets) == 2)
+    first = pick(w, enc, me)
+    out.that(first.ref == curse and first.targets[0] in both and first.targets[0] in then.targets,
+             "**the curse comes before a blow at two foes, on one of them**", f"{first}")
+
+    w, enc, me, foe = fight("ranger", [quarry, swing, idle], (6, 5))
+    rival = max(D.DoctrinePolicy().score(w, enc, me, a) for a in A.legal(w, enc, me)
+                if a.ref == idle and a.available)
+    first = pick(w, enc, me)
+    out.that(rival > T.mark_gain(w, me, quarry, swing, foe) and first.ref == quarry,
+             "**another minor action doesn't push it out by being a power**",
+             f"{rival:.2f}, {first}")
+
+    w, enc, me, foe = fight("ranger", [quarry, swing, heal], (6, 5))
+    pal = chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), (5, 6))
+    w.need(pal, Health).hp = -3
+    turns = []
+    for spare in (0, 1):
+        w.need(me, Budget).move = spare
+        D.forget()
+        turns.append(pick(w, enc, me).ref)
+    out.that(turns == [swing, quarry],
+             "**the last minor action is kept for a friend who lies dying**, and with one to"
+             " spare the quarry is named", f"{turns}")
+
     # The hunter holds the quarry, and it only points at the foe.
     w, enc, me, foe = fight("ranger", [quarry, swing], (6, 5))
     before = T.expected_vs(w, me, swing, foe)
@@ -219021,7 +219049,7 @@ DRIVERS = {
         a_party_keeps_what_ends_a_foe_that_gets_up,
         "the only attack that can end a foe that gets up isn't thrown away (#2292)",
     ),
-    "lent_blows": (
+    "lent_blows_priced": (
         an_attack_handed_to_an_ally_is_worth_what_the_ally_does,
         "a power that lets an ally attack is worth what that ally does (#2020)",
     ),

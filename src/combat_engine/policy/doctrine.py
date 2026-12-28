@@ -3186,13 +3186,14 @@ class DoctrinePolicy:
             if (p is None or a.kind != "power" or p.usage is Usage.DAILY or p.attack is not None
                     or a.cost not in (ActionType.MINOR, ActionType.FREE)
                     or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL)
-                    or not ((T.is_mark(a.ref) and tuple(a.targets) == tuple(blow.targets))
+                    or not ((T.is_mark(a.ref) and set(a.targets) <= set(blow.targets))
                             or tuple(a.targets) in ((), (actor,)))
                     or is_stance(world, actor, a.ref)
                     or not self.leaves_the_blow(world, encounter, actor, a)):
                 continue
             if T.is_mark(a.ref):
-                gain = T.mark_gain(world, actor, a.ref, blow.ref, blow.targets[0])
+                gain = max((T.mark_gain(world, actor, a.ref, blow.ref, t)
+                            for t in a.targets), default=0.0)
             elif is_shape(world, actor, a.ref):
                 gain = shape_gain(world, actor, a.ref, blow)
             elif running(world, actor, a.ref):
@@ -3204,11 +3205,18 @@ class DoctrinePolicy:
         if not found:
             return blow
         gain, _, boost = max(found, key=lambda one: one[:2])
-        # There is one minor action, and somebody may need it more.
-        if boost.cost is ActionType.MINOR and any(
-                self.score(world, encounter, actor, a) > gain for a in usable
-                if a.cost is ActionType.MINOR and a.ref != boost.ref):
-            return blow
+        # There is one minor action, and somebody may need it more. The flat for being a
+        # power is no need: a gain is counted in hit points and has none.
+        flat, left = self.weights.get("is_power", 0.0), world.need(actor, Budget)
+        for a in usable if boost.cost is ActionType.MINOR else ():
+            if a.cost is not ActionType.MINOR or a.ref == boost.ref:
+                continue
+            seen = self.weighed(world, encounter, actor, a)
+            if seen.get("heals_the_dying") and left.minor + left.move < 2:
+                return blow
+            if (self.score(world, encounter, actor, a)
+                    - flat * seen.get("is_power", 0.0)) > gain:
+                return blow
         return boost
 
     def leaves_the_blow(self, world: Any, encounter: Encounter, actor: int,
