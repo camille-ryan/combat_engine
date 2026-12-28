@@ -110544,6 +110544,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
     from combat_engine.engine.components import Health
+    from combat_engine.policy import doctrine
     from combat_engine.story import module as mod
     from combat_engine.story import run, table
     from combat_engine.story import save as saves
@@ -110636,6 +110637,8 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
 
     with (patch.dict(wire.STORIES), patch.dict(SESSIONS),
           patch.object(wire, "keep", lambda _story: None),
+          # The computer aims "up to two" as it likes. A player takes what the menu says.
+          patch.object(doctrine, "aimed_at_the_best", lambda *a: a[-1]),
           patch.object(saves, "save", lambda *_a, **_k: None)):
         seen_as: dict[str, list[str]] = {}
         for scene, humans in (("cellar", (0,)), ("loft", (1, 2)), ("cellar_alarmed", (3,))):
@@ -114650,6 +114653,7 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
     from pathlib import Path
 
     from combat_engine.engine import skills
+    from combat_engine.engine.components import Health
     from combat_engine.engine.types import ActionType
     from combat_engine.story import PARTY, Party
     from combat_engine.story import module as mod
@@ -114722,7 +114726,9 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
         def far(self, actor: int, way: Any, squares: Any) -> None: ...
 
         def rise(self) -> None:
+            # The dead leave the party after this, so what is compared is the board.
             self.rose = [s.hp for s in campaign.party.sheets]
+            self.board = [self.world.need(e, Health).hp for e in self.heroes]
 
     campaign: Any = None
 
@@ -114747,7 +114753,7 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
              "everybody; holding nobody, the fight is the same line for line",
              f"{len(told(seen))} lines, {len(set(watching.chose))} creatures")
     out.that(watching.rose is not None and any(watching.rose)
-             and watching.rose == [s.hp for s in campaign.party.sheets][:4],
+             and watching.rose == watching.board,
              "and is told when it is over, with the wounds on the sheets",
              f"{watching.rose}")
 
@@ -148542,13 +148548,13 @@ def an_ally_is_asked_to_change_sides(out: Result) -> None:
                      for m, c, _t, s in stayed),
              "one who went over is no friend for the next fight, and no foe of "
              "this place either; one who stayed counts if he lived")
-    away = [r for n in range(1, 9) for r in [play(SWAY | {"bonus": 60}, n, level=8)]
+    away = [r for n in range(1, 17) for r in [play(SWAY | {"bonus": 60}, n, level=8)]
             if set(r[0].allies) & set(r[0].quit)]
     out.that(len(away) > 1 and all(
                  not c.fled.get("f") and not set(m.allies) & set(c.cleared.get("f", {}))
                  and "The Captain" in m.lost_allies for m, c, _t, _s in away),
              "with the villain dead he makes a run for it, and is no foe who might "
-             "turn up again", f"{len(away)} of 8 got away")
+             "turn up again", f"{len(away)} of 16 got away")
 
     # -- on a board, with no fight round it ---------------------------------
     m = book(xp=9000, foes=[PRIEST | {"rank": "standard"},
@@ -148797,7 +148803,7 @@ def a_friend_who_helps_and_does_not_fight(out: Result) -> None:
         made = run_mod.step(camp, book(aid) if aid else book(aid=None), record=False, seat=seat)
         return made, [ln.shown.strip() for ln in made.lines], seat
 
-    runs = [play(n) for n in range(1, 5)]
+    runs = [play(n) for n in range(1, 9)]
     free = [[w for w in s.winds if w[2] == "free"] for _m, _t, s in runs]
     out.that(sum(map(len, free)) > 4
              and all(hurt for f in free for *_x, hurt in f)
@@ -153090,10 +153096,10 @@ def a_dead_party_is_not_a_finished_adventure(out: Result) -> None:
             run_mod.step(campaign, module, record=False)
         back = save_mod.from_dict(js.loads(js.dumps(
             save_mod.to_dict(campaign))))
-        out.that(campaign.ended == want
-                 and bool(campaign.party.sheets) == (want == "module"),
-                 f"this campaign ended `{want}`",
-                 f"{campaign.ended!r}, {len(campaign.party.sheets)} alive")
+        # A party can be beaten with one of them still dying. #2394.
+        up = [s for s in campaign.party.sheets if s.hp is None or s.hp > 0]
+        out.that(campaign.ended == want and bool(up) == (want == "module"),
+                 f"this campaign ended `{want}`", f"{campaign.ended!r}, {len(up)} on their feet")
         out.that(back.ended == want, "and a save still says so",
                  f"{back.ended!r}")
         with tempfile.TemporaryDirectory() as tmp:
