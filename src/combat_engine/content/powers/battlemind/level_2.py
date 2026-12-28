@@ -96,7 +96,7 @@ def p12421(c: Cast) -> None:
         p = get(ev.power)
         if ev.attacker != c.me or p is None or Keyword.PSIONIC not in p.keywords:
             return
-        if spent_on(c.me, ev.power):
+        if spent_on(c.world, c.me, ev.power):
             return
         c.flat(c.roll("1d6"), dtype=DamageType.FORCE, on=ev.target)
 

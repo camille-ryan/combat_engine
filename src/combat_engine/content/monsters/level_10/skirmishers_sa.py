@@ -126,6 +126,7 @@ from combat_engine.engine import (
     spread,
     use,
 )
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackDeclared,
@@ -674,7 +675,7 @@ def m1172a4(c: Cast) -> None:
     c.cure(Condition.IMMOBILIZED, on=c.me)
 
 
-_M1172_ACTED: set[int] = set()
+_M1172_ACTED: PerFight[set[int]] = PerFight(set)
 
 
 def _m1172_track(c: Cast) -> None:
@@ -684,7 +685,7 @@ def _m1172_track(c: Cast) -> None:
 
     def mark(ev: TurnStart) -> None:
         if not ev.ghost:
-            _M1172_ACTED.add(ev.actor)
+            _M1172_ACTED(c.world).add(ev.actor)
 
     c.watch(TurnStart, mark, until=When.ENCOUNTER, on=c.me, label=label)
 
@@ -700,7 +701,8 @@ def _m1172_track(c: Cast) -> None:
 def m1172a5(c: Cast) -> None:
     _m1172_track(c)
     c.gains_advantage(
-        lambda ctx: ctx.get("target") is not None and ctx.get("target") not in _M1172_ACTED,
+        lambda ctx: ctx.get("target") is not None
+        and ctx.get("target") not in _M1172_ACTED(c.world),
         on=c.me, until=When.ENCOUNTER,
     )
 
@@ -1266,15 +1268,15 @@ def m1996a0(c: Cast) -> None:
     answers the `Hit` inside `c.strike`, so its answer is here to be read."""
     if not c.strike():
         return
-    if c.target in _M1996_GRABBED:
-        _M1996_GRABBED.discard(c.target)
+    if c.target in _M1996_GRABBED(c.world):
+        _M1996_GRABBED(c.world).discard(c.target)
         return
     c.hit()
     c.push(1)
     c.prone()
 
 
-_M1996_GRABBED: set[int] = set()
+_M1996_GRABBED: PerFight[set[int]] = PerFight(set)
 
 
 def _shift_through(c: Cast, far: int) -> Square | None:
@@ -1371,7 +1373,7 @@ def m1996a2(c: Cast) -> None:
     if foe is None or not c.may(f"{c.ref}: grab instead of damage"):
         return
     c.grab(on=foe)
-    _M1996_GRABBED.add(foe)
+    _M1996_GRABBED(c.world).add(foe)
     me = c.me
     label = f"{c.ref} drag {foe}"
     if any(e.label == label for e in c.world.effects.of(me)):
@@ -2651,15 +2653,15 @@ def m4264a5(c: Cast) -> None:
 # m4325
 # ==========================================================================
 
-_M4325_BEAST: set[int] = set()
+_M4325_BEAST: PerFight[set[int]] = PerFight(set)
 
 
 def _m4325_in_beast_form(world: World, eid: int) -> bool:
-    return eid in _M4325_BEAST
+    return eid in _M4325_BEAST(world)
 
 
 def _m4325_in_humanoid_form(world: World, eid: int) -> bool:
-    return eid not in _M4325_BEAST
+    return eid not in _M4325_BEAST(world)
 
 
 @power(
@@ -2739,7 +2741,7 @@ def m4325a3(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    basic_ref = "m4325a0" if c.me in _M4325_BEAST else "m4325a1"
+    basic_ref = "m4325a0" if c.me in _M4325_BEAST(c.world) else "m4325a1"
     c.use_power(basic_ref, on=victim, spend=False, again=True)
     c.use_power(basic_ref, on=victim, spend=False, again=True)
 
@@ -2779,10 +2781,10 @@ def m4325a5(c: Cast) -> None:
     different refs for this creature's other shape in two different
     places; neither is written down here, only the toggle itself."""
     me = c.me
-    if me in _M4325_BEAST:
-        _M4325_BEAST.discard(me)
+    if me in _M4325_BEAST(c.world):
+        _M4325_BEAST(c.world).discard(me)
     else:
-        _M4325_BEAST.add(me)
+        _M4325_BEAST(c.world).add(me)
 
 
 @power(

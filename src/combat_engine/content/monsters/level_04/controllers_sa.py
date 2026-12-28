@@ -119,6 +119,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
     AttackDeclared,
     Bloodied,
@@ -1928,7 +1929,7 @@ def m4620a2(c: Cast) -> None:
 
 
 #: Who the burst caught, for the Effect line that swings at one of them.
-_M4620_STRUCK: list[int] = []
+_M4620_STRUCK: PerFight[list[int]] = PerFight(list)
 
 
 @power(
@@ -1949,21 +1950,21 @@ def m4620a3(c: Cast) -> None:
     and the list is cleared on the first of them, which is safe because one
     use resolves completely before another begins."""
     if c.first:
-        _M4620_STRUCK.clear()
+        _M4620_STRUCK(c.world).clear()
     if c.strike():
         c.hit()
         c.slowed(until=When.EONT)
         if c.target is not None:
-            _M4620_STRUCK.append(c.target)
-    if c.last and _M4620_STRUCK:
-        reachable = [f for f in _M4620_STRUCK if distance_between(c.world, c.me, f) <= 1]
+            _M4620_STRUCK(c.world).append(c.target)
+    if c.last and _M4620_STRUCK(c.world):
+        reachable = [f for f in _M4620_STRUCK(c.world) if distance_between(c.world, c.me, f) <= 1]
         foe = c.choose(sorted(reachable), "which one it swings at") if reachable else None
         if foe is not None:
             c.basic(on=foe)
 
 
-#: The pair of holds the order lays, kept so the next order can take them off.
-_M4620_ORDER: list[Effect] = []
+#: The pair of holds each one's order lays, kept so its next order can take them off.
+_M4620_ORDER: PerFight[dict[int, list[Effect]]] = PerFight(dict)
 
 
 @power(
@@ -1983,20 +1984,18 @@ def m4620a4(c: Cast) -> None:
     if mate is None:
         return
     me = c.me
-    for eff in _M4620_ORDER:
+    for eff in _M4620_ORDER(c.world).pop(me, []):
         c.world.effects.end(eff, "it gave a new order")
-    _M4620_ORDER.clear()
     for key in ("attack", "save"):
         held = c.bonus(key, 2, on=mate, until=When.ENCOUNTER)
         if held is not None:
-            _M4620_ORDER.append(held)
+            _M4620_ORDER(c.world).setdefault(me, []).append(held)
 
     def felled(ev: Dropped) -> None:
         if ev.actor != me:
             return
-        for eff in _M4620_ORDER:
+        for eff in _M4620_ORDER(c.world).pop(me, []):
             c.world.effects.end(eff, "its captain fell")
-        _M4620_ORDER.clear()
 
     c.watch(Dropped, felled, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} end")
 
