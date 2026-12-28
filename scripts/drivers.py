@@ -9368,7 +9368,7 @@ def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
     from combat_engine.engine.grid import Grid, distance
     from combat_engine.engine.movement import place
     from combat_engine.engine.query import speed
-    from combat_engine.engine.types import Team
+    from combat_engine.engine.types import Team, Usage
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat as T
 
@@ -9418,6 +9418,19 @@ def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
         out.that(w.need(me, Position).square == step.dest,
                  "and lands on the square it was weighed at",
                  f"{w.need(me, Position).square} for {step.dest}")
+
+    # A use a day is not free. The same jump, as a power for once a day.
+    free = mind.score(w, fight, me, jump)
+    lent = get(ref)
+    assert lent is not None
+    was, lent.usage = lent.usage, Usage.DAILY
+    cheap, D.reserved = D.reserved, lambda *_: 4.0
+    try:
+        dear = mind.score(w, fight, me, jump)
+    finally:
+        lent.usage, D.reserved = was, cheap
+    out.that(abs(free - dear - 4) < 0.01, "a daily that moves its user costs its day's use",
+             f"{free} against {dear}")
 
     # A shift beside a bloodied foe. The board it is tried on has a whole foe first.
     w, fight, me, foe = posed("barbarian", 5, "p10059", (5, 5))

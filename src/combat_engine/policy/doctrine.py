@@ -2796,7 +2796,12 @@ class DoctrinePolicy:
         T.keep_up(world)
         step = self.landing(world, encounter, actor, action)
         if step is not None:
-            return self.weighed(world, encounter, actor, step)
+            f = self.weighed(world, encounter, actor, step)
+            spent = get(action.ref)
+            if spent is not None and spent.usage is Usage.DAILY and (
+                    held := reserved(world, actor, f.get("reach_gained", 0.0))):
+                f["reserve_cost"] = held
+            return f
         f = features(world, encounter, actor, action)
         if action.ref and benefits(action.ref):
             # **Help is not friendly fire.** A heal or a buff names allies on
