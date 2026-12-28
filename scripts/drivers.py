@@ -165205,7 +165205,7 @@ def the_party_travels_as_far_as_its_slowest_member(out: Result) -> None:
         j.miles(5, hours=16) == 40 and j.miles(5, hours=10) == 25,
         "a day past the printed ten covers the extra ground rather than "
         "being clamped -- the printed cost is an Endurance check, not a "
-        "shorter journey, and THAT is the part not implemented",
+        "shorter journey",
         f"16 hours -> {j.miles(5, hours=16):g} miles, "
         f"10 -> {j.miles(5, hours=10):g}",
     )
@@ -165306,6 +165306,51 @@ def the_party_travels_as_far_as_its_slowest_member(out: Result) -> None:
         "zero-mile journey",
         f"{walk(going='little')}",
     )
+
+    # -- the hours past ten are paid for. #1854 ----------------------------
+    def march(hours: int, surges: int | None = None, seed: int = 3) -> tuple:
+        """What it said, and what each hero paid: surges, then hit points."""
+        built = mod.parse(
+            {"id": "p", "party_level": 2, "party_size": 4, "start": "s",
+             "scenes": [{"id": "s", "kind": "roleplay", "name": "S", "exits": [],
+                         "going": "little", "hours": hours}]}, Path("<driver>"))
+        campaign = run_mod.begin(built, seed=seed)
+        # Laid and struck once, so every sheet has its real numbers.
+        table_mod.lay(campaign.party, seed=1).strike()
+        for sheet in campaign.party.sheets:
+            if surges is not None:
+                sheet.surges = surges
+        had = [(s.surges or 0, s.hp or 0) for s in campaign.party.sheets]
+        made = run_mod.Step("s")
+        run_mod.travel(campaign, built, built.scene("s"), made)
+        now = [(s.surges or 0, s.hp or 0) for s in campaign.party.sheets]
+        return ([str(x) for x in made.lines],
+                [a[0] - b[0] for a, b in zip(had, now, strict=True)],
+                [a[1] - b[1] for a, b in zip(had, now, strict=True)])
+
+    out.that(j.overlong(10) == [] and j.overlong(11) == [20]
+             and j.overlong(14) == [20, 25, 30, 35],
+             "each hour past ten owes a check, DC 20 and 5 more every hour",
+             f"{j.overlong(14)}")
+    out.that(j.overlong(24) != [] and j.overlong(25) == j.overlong(72) == [],
+             "a journey of days has nights in it, and is not one long march")
+    fresh = [march(10, seed=n) for n in range(3)]
+    out.that(all(not any(s) and not any(h) and len(said) == 1 for said, s, h in fresh),
+             "ten hours cost nobody anything", f"{fresh[0]}")
+    long = [march(15, seed=n) for n in range(4)]
+    out.that(all(sum(s) == sum("spends a healing surge" in x for x in said) > 0
+                 and not any(h) for said, s, h in long),
+             "fifteen cost a surge for each check that fails",
+             f"{[s for _, s, _ in long]}")
+    out.that(all(n >= 2 for _, s, _ in long for n in s),
+             "and the last two are past anybody of this level",
+             f"{[s for _, s, _ in long]}")
+    out.that(all("5 Endurance check(s) each, DC 20 to 40" in said[1] for said, _, _ in long),
+             "and the note says how many and how hard", f"{long[0][0][1]}")
+    spent = [march(15, surges=0, seed=n) for n in range(4)]
+    out.that(all(not any(s) and sum(h) == 2 * sum("takes 2 damage" in x for x in said) > 0
+                 for said, s, h in spent),
+             "with none left it is their level in damage", f"{[h for _, _, h in spent]}")
 
     # -- and an unknown landscape word is refused at load ------------------
     try:
@@ -166354,6 +166399,51 @@ def an_extended_rest_is_once_per_day_and_a_refusal_is_printed(
         "lockout gates on something happening rather than on a scene count",
         f"rests={kept.rests}",
     )
+
+    # -- the morning after, when a hero may change what is ready -----------
+    def woken(*rests: tuple[bool, bool]) -> list[bool]:
+        """After a fight, is it morning after each rest: `(a night, denied)`?"""
+        built = mod.parse({"id": "probe", "party_level": 2, "party_size": 4, "start": "f1",
+                           "scenes": [fight("f1", "f2"), fight("f2", "f3"),
+                                      fight("f3", "")]}, Path("<driver>"))
+        campaign = run_mod.begin(built, seed=3)
+        run_mod.step(campaign, built, record=False, god=True)
+        got = [run_mod.morning(campaign, built)]
+        for night, denied in rests:
+            campaign.denied = denied
+            run_mod.rest(campaign, built, night=night)
+            campaign = save_mod.from_dict(save_mod.to_dict(campaign))
+            got.append(run_mod.morning(campaign, built))
+        run_mod.step(campaign, built, record=False, god=True)
+        got.append(run_mod.morning(campaign, built))
+        run_mod.rest(campaign, built, night=True)
+        return [*got, run_mod.morning(campaign, built)]
+
+    nights = [woken((True, False)), woken((True, True)), woken((False, False)),
+              woken((True, False), (False, True)), woken((True, True), (False, False))]
+    out.that(nights == [
+        [False, True, False, True], [False, False, False, True],
+        [False, False, False, True], [False, True, True, False, True],
+        [False, False, False, False, True]],
+             "it is morning from a night's sleep to the next scene, not after five"
+             " minutes nor after a night that gave nothing", f"{nights}")
+
+    def scenes(first_denied: bool) -> list[bool]:
+        """The same of a night that is a scene, then a fight, then a night that pays."""
+        built = mod.parse({"id": "probe", "party_level": 2, "party_size": 4, "start": "r1",
+                           "scenes": [rest(1, "f1"), fight("f1", "r2"), rest(2, "f2"),
+                                      fight("f2", "")]}, Path("<driver>"))
+        campaign = run_mod.begin(built, seed=3)
+        campaign.denied = first_denied
+        got = []
+        for _ in range(3):
+            run_mod.step(campaign, built, record=False, god=True)
+            got.append(run_mod.morning(campaign, built))
+        return got
+
+    out.that((scenes(False), scenes(True)) == ([True, False, True], [False, False, True]),
+             "and the same of a night that is a scene of its own",
+             f"{scenes(False)}, {scenes(True)}")
 
     # -- a short rest does not launder an extended one ---------------------
     launder = [rest(1, "r2"), rest(2, "r3", extended=False), rest(3, "")]
@@ -211935,6 +212025,67 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
                 gr.Fact(text=f"A sentence about {name}.", source="page",
                         where="p1", quote=f"A sentence about {name}.")]))
         return g
+
+    # -- one name printed two ways is one entry to whoever reads it. #1822
+    import tempfile
+    from pathlib import Path as _Path
+    from types import SimpleNamespace
+
+    from combat_engine import db
+    from combat_engine.story import run as run_mod
+    two = gr.Graph()
+    for eid, name, kind, *said in (
+            ("reeve-r", "Orsa Quill (Q)", "creature", "Orsa Quill (Q) has a cudgel."),
+            ("reeve", "Orsa Quill", "person", "Orsa Quill keeps the tolls.",
+             "Orsa Quill fears the mill."),
+            ("two-wardens", "2 Marsh Wardens (W)", "creature", "A marsh warden never sleeps.",
+             "Two marsh wardens watch Orsa Quill (Q)."),
+            ("warden", "marsh warden", "group", "A marsh warden never sleeps."),
+            ("dell", "Dell Harrow", "person", "Dell Harrow hired a marsh warden."),
+            ("lamp-a", "Lamp Keeper (A)", "person", "Lamp Keeper (A) limps."),
+            ("lamp-b", "Lamp Keeper (B)", "person", "Lamp Keeper (B) sings."),
+            ("chain", "chain", "thing", "The chain is rusted."),
+            ("sworn-chain", "Sworn Chain", "group", "The Sworn Chain pays well."),
+            ("gate-1", "gate 1", "place", "At gate 1 a bell hangs."),
+            ("gate-2", "gate 2", "place", "At gate 2 no bell hangs.")):
+        two.add(gr.Entity(id=eid, name=name, kind=kind, facts=[
+            gr.Fact(text=s, source="page", where="p1", quote=s) for s in said]))
+    root = db.ROOT
+    with tempfile.TemporaryDirectory() as tmp:
+        where = _Path(tmp) / "modules" / "driver-names" / "graph.json"
+        gr.save(two, where)
+        try:
+            db.ROOT = _Path(tmp)
+            run_mod.forget_canon("driver-names")
+            read = run_mod._canon(SimpleNamespace(id="driver-names"))
+        finally:
+            db.ROOT = root
+            run_mod.forget_canon("driver-names")
+        filed = len(gr.load(where).entities)
+    if not isinstance(read, gr.Graph):
+        out.that(False, "the game reads the graph", f"{read!r}")
+        return
+    reeve, warden = read.find("Orsa Quill"), read.find("marsh warden")
+    if reeve is None or warden is None:
+        out.that(False, "both are found", f"{reeve}, {warden}")
+        return
+    out.that(reeve is read.find("Orsa Quill (Q)") and len(reeve.facts) == 3
+             and reeve.kind == "person",
+             "somebody with a letter on the map is who the text calls them, whatever kind"
+             " each was filed as", f"{reeve.name}, {reeve.kind}, {len(reeve.facts)}")
+    out.that(warden is read.find("2 Marsh Wardens (W)") and warden.name == "marsh warden"
+             and len(warden.facts) == 2 and "2 Marsh Wardens (W)" in warden.aliases,
+             "one of a kind and two of them on the map are one entry, by the plain name,"
+             " and what both say is said once", f"{warden.name}, {len(warden.facts)}")
+    dell = read.find("Dell Harrow")
+    out.that([e.name for e in read.around(reeve)] == ["marsh warden"]
+             and {e.name for e in read.around(warden)} == {"Orsa Quill", "Dell Harrow"}
+             and dell is not None and read.around(dell) == [warden],
+             "who is joined to whom comes along, from either name",
+             f"{reeve.links}, {warden.links}, {dell.links if dell else None}")
+    out.that(len(read.entities) == 9 and filed == 11,
+             "two letters keep two people apart, a number two gates, a thing isn't what is"
+             " named after it, and the file is as it was", f"{sorted(read.entities)}, {filed}")
 
     graph = built()
     pairs = {(p.left, p.right) for p in rs.block(graph)}

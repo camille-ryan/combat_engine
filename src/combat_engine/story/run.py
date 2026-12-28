@@ -2115,6 +2115,7 @@ def _canon(module: Module, past: tuple[str, ...] = ()) -> object | None:
             for which in read:
                 graph_mod.join(got, graph_mod.load(book(which), ended=True),
                                which)
+            graph_mod.one_name(got)
         _CANON[key] = got
     return _CANON[key]
 
@@ -5318,6 +5319,34 @@ def travel(campaign: Campaign, module: Module, scene: Scene,
         "note",
         f"The party travels {far:g} miles in {plain.some(hours, 'hour')}.",
     )
+    owed = journey.overlong(hours)
+    if not owed:
+        return
+    # A board of their own, struck before anybody pays: see `weather`.
+    marching = table_mod.lay(campaign.party, seed=seed_for(campaign, scene, "march"))
+    try:
+        tired = [(slot, target) for target in owed
+                 for slot in range(len(campaign.party.sheets))
+                 if not marching.check(slot, "endurance", target, purpose="march")]
+    finally:
+        marching.strike()
+    made.say(f"Beyond {journey.DAY_HOURS}h: {len(owed)} Endurance check(s) each, "
+             f"DC {owed[0]} to {owed[-1]}.", "note",
+             "That is more than a day's march, and it wears everybody down.")
+    for slot, target in tired:
+        sheet = campaign.party.sheets[slot]
+        if (sheet.surges or 0) > 0:
+            sheet.surges = (sheet.surges or 0) - 1
+            made.say(f"{sheet.cls} fails Endurance {target} on the march and spends a "
+                     "healing surge.", "note",
+                     f"{_who(campaign, slot)} is worn out by the march, and loses a "
+                     "healing surge.")
+            continue
+        sheet.hp = (sheet.max_hp if sheet.hp is None else sheet.hp) - sheet.level
+        made.say(f"{sheet.cls} fails Endurance {target} on the march with no surges left "
+                 f"and takes {sheet.level} damage.", "note",
+                 f"{_who(campaign, slot)} has no healing surges left, and the march does "
+                 f"{sheet.level} damage.")
 
 
 def _out_of_the_cold(campaign: Campaign, scene: Scene, made: Step) -> None:
@@ -5790,6 +5819,15 @@ def _already_rested(campaign: Campaign, module: Module) -> bool:
     return False
 
 
+def morning(campaign: Campaign, module: Module) -> bool:
+    """Is it the morning after a night's sleep that did them good?
+
+    From the night until the next scene, which is when a hero may change what is ready.
+    **A night a lost scene cost them is not one**: they slept, and got nothing from it.
+    """
+    return campaign.woke_fresh and _already_rested(campaign, module)
+
+
 def _back(campaign: Campaign, module: Module) -> Iterator[tuple[str, bool]]:
     """Each scene's kind and each rest, newest first, and was it a night."""
     # 2 is a fight the party ran from, which `visited` does not have. #2245.
@@ -5991,6 +6029,7 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
     campaign.camps.append([len(campaign.visited), int(night)])
     if campaign.denied:
         campaign.denied = False
+        campaign.woke_fresh = campaign.woke_fresh and not night
         made.say("Refused: the scene the party lost cost them this rest, "
                  "so nothing comes back.", "note",
                  "The party gets nothing from this rest, because of what it "
@@ -6014,6 +6053,7 @@ def _sleep(campaign: Campaign, module: Module, here: Scene, made: Step, *,
     campaign.party.rest(extended=night)
     friends.rest(campaign, night=night)
     if night:
+        campaign.woke_fresh = True
         they_sleep_too(campaign)
         campaign.encounters = 0
         campaign.rests += 1
@@ -6636,6 +6676,8 @@ def step(
         # A flag nothing clears is a party that never rests again. #975.
         denied = campaign.denied
         campaign.denied = False
+        if scene.extended and not refused:
+            campaign.woke_fresh = not denied
         if denied:
             made.say(
                 "Refused: the scene the party lost cost them this rest, "
@@ -6967,6 +7009,7 @@ def _beaten(campaign: Campaign, module: Module, scene: Scene, made: Step, *,
     nights = (page.nights if page else 0) or dice.randint(1, away_mod.PRISONER_NIGHTS)
     campaign.party.rest(extended=True)
     campaign.rests += nights
+    campaign.woke_fresh = True
     campaign.camps.append([len(campaign.visited), 1])
     if scene.id not in campaign.left:
         campaign.left.append(scene.id)

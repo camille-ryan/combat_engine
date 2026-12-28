@@ -369,6 +369,8 @@ class Campaign:
     #: Rests taken between scenes: `[scenes played by then, a night's sleep?]`.
     #: A rest scene is in `visited` and is not repeated here. #1981.
     camps: list[list[int]] = field(default_factory=list)
+    #: The last night gave the party something. Read through `run.morning`.
+    woke_fresh: bool = True
     #: `"short"` or `"night"`, asked for during a scene and taken after it.
     wants_rest: str = ""
     #: The players have been told somebody needs a night. A night clears it.
@@ -708,6 +710,7 @@ def to_dict(campaign: Campaign) -> dict:
         "encounters": campaign.encounters,
         "rests": campaign.rests,
         "camps": [list(c) for c in campaign.camps],
+        "woke_fresh": campaign.woke_fresh,
         "wants_rest": campaign.wants_rest,
         "told_worn": campaign.told_worn,
         "changed": list(campaign.changed),
@@ -855,6 +858,7 @@ def from_dict(raw: dict) -> Campaign:
         },
         denied=bool(raw.get("denied", False)),
         camps=[[int(n) for n in c] for c in raw.get("camps") or []],
+        woke_fresh=bool(raw.get("woke_fresh", True)),
         wants_rest=str(raw.get("wants_rest", "")),
         told_worn=bool(raw.get("told_worn", False)),
         changed=[*raw.get("changed", ()), *_changed(raw)],
