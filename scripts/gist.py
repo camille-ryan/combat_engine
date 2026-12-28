@@ -38,6 +38,7 @@ from combat_engine.story import (
     llm,
     meet,
     printed,
+    printed_challenge,
     propose,
     scrub,
     sight,
@@ -186,6 +187,9 @@ def main() -> int:
     raw = printed.put_right(raw, lambda n: intake.page_text(args.module, n, n)
                               if n in wanted else "",
                               say=lambda line: print("  " + line, flush=True))
+    raw = printed_challenge.put_in(
+        raw, lambda n: intake.page_text(args.module, n, n) if n in wanted else "",
+        say=lambda line: print("  " + line, flush=True))
     raw = scrub.scrub(raw, lambda line: print("  " + line, flush=True))
     raw = unscan.scenes(raw, importer.MODULES)
     raw = titles.named(raw, lambda line: print("  " + line, flush=True))

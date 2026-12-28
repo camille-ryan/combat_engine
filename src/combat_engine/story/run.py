@@ -6585,8 +6585,13 @@ def step(
     # several paragraphs and `importer.read_aloud` keeps the breaks, so
     # saying it as a single line puts a bare newline in the middle of an
     # indented block and loses the indent for everything after it.
+    # A challenge cut out of the talk before it opens on the same words, which the DM still
+    # needs and the player has just read. #2500.
+    last = campaign.visited[-1] if campaign.visited else ""
+    shown = module.scenes[last].seen.split("\n\n") if (
+        scene.kind == "skill_challenge" and last in module.scenes) else []
     for paragraph in scene.seen.split("\n\n"):
-        if paragraph.strip():
+        if paragraph.strip() and paragraph not in shown:
             made.say(paragraph.strip(), "scene")
 
     stake(scene, made)

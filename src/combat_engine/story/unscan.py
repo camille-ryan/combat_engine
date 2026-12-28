@@ -117,7 +117,9 @@ def scenes(raw: dict[str, Any], root: Path) -> dict[str, Any]:
         return {k: right(v) if k in keys else v for k, v in what.items()}
     return {**raw, "scenes": [
         {**told(s, ("sets",)), **({"npcs": [told(n, ("knows", "hides", "wants"))
-                                            for n in s["npcs"]]} if s.get("npcs") else {})}
+                                            for n in s["npcs"]]} if s.get("npcs") else {}),
+         **{part: [told(row, ("what", "win")) for row in s[part]]
+            for part in ("primary", "secondary") if s.get(part)}}
         for s in raw["scenes"]]}
 
 
