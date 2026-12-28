@@ -13,7 +13,8 @@ from dataclasses import dataclass, replace
 
 from combat_engine.engine import World, get
 from combat_engine.engine.actions import Action
-from combat_engine.engine.dsl import Target, candidates, pick_targets, target_of
+from combat_engine.engine.dsl import Target, aim_points, candidates, pick_targets, target_of
+from combat_engine.engine.grid import Square
 
 
 @dataclass(frozen=True)
@@ -57,3 +58,18 @@ def aimed(world: World, actor: int, action: Action, whom: Sequence[int]) -> Acti
     if found is None or not found.fits(world, whom):
         raise LookupError("That power cannot be used on those.")
     return replace(action, targets=tuple(whom))
+
+
+def laid(world: World, actor: int, ways: Sequence[Action], square: Square) -> Action | None:
+    """The first of these ways of using an area power that may be centred on this square,
+    centred there. The menu lists few of the empty ones. #2315."""
+    for way in ways:
+        p = get(way.ref)
+        if p is None or square not in aim_points(world, actor, p, way.augment):
+            continue
+        caught = candidates(world, actor, p, square, way.branch, way.augment)
+        line = target_of(world, actor, p, way.augment)
+        if not line.everyone and len(caught) > line.count:
+            raise LookupError("It can't hit everybody there. Click one of them.")
+        return replace(way, origin=square, targets=tuple(caught))
+    return None

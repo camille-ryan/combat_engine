@@ -174946,6 +174946,75 @@ def the_player_picks_whom_it_hits(out: Result) -> None:
 
 
 
+def a_lit_square_takes_the_click(out: Result) -> None:
+    """The page lights every square an area may be centred on, and the menu lists few of the
+    empty ones. A click on any lit square lays the area there and nowhere else. #2315."""
+    from fastapi import HTTPException
+
+    from combat_engine.api import app, render
+    from combat_engine.api import session as held
+    from combat_engine.engine.components import Position, Powers, Side, Team
+    from combat_engine.engine.events import AttackRolled, PowerUsed
+
+    def pose(ref: str) -> tuple[Any, list[int], Any, set[Square]]:
+        """A wizard with this power, two foes two apart, and everybody else far off. Comes
+        with its line in the roster, and the squares its menu lists."""
+        fight = held.Session.create(seed=35, level=1, pcs=["wizard"] * 4, scale=2)
+        held.SESSIONS[fight.id] = fight
+        while fight.gate.busy:
+            fight.answer(0)
+        world, me = fight.world, must(fight.current, "a hero")
+        foes = [e for e, side in world.each(Side) if side.team is Team.ENEMY]
+        rest = [e for e, side in world.each(Side) if side.team is not Team.ENEMY and e != me]
+        far = [(n, 11) for n in range(20)]
+        for eid, at in (*zip(foes, ((7, 4), (7, 6), *far), strict=False),
+                        *zip(rest, reversed(far), strict=False), (me, (4, 4))):
+            world.grid.lift(eid)
+            world.need(eid, Position).square = at
+            world.grid.place(eid, frozenset({at}))
+        world.need(me, Powers).known.append(ref)
+        row = dict(zip(fight.roster_refs(), render.state(fight).roster, strict=True))[ref]
+        return fight, foes, row, {must(a.origin, "a place") for a in fight.options()
+                                  if a.ref == ref}
+
+    def click(ref: str, at: Square) -> tuple[Any, list[int], Any]:
+        """How often it was used, who was rolled against, and whether it covered what the
+        page showed for that square. Or the server's refusal."""
+        fight, _, row, _ = pose(ref)
+        me, before = fight.current, len(fight.world.bus.log)
+        try:
+            app.aim(fight.id, app.AimRequest(
+                square=at, power_index=fight.roster_refs().index(ref)))
+            while fight.gate.busy:
+                fight.answer(0)
+        except HTTPException as no:
+            return str(no.detail), [], None
+        seen = fight.world.bus.log[before:]
+        used = [e for e in seen if isinstance(e, PowerUsed) and e.actor == me and e.power == ref]
+        return (len(used), sorted(e.target for e in seen if isinstance(e, AttackRolled)
+                                  and e.attacker == me),
+                [set(e.area) for e in used] == [{(x, y) for x, y in
+                                                 row.footprints[f"{at[0]},{at[1]}"]}])
+
+    _, foes, row, listed = pose("p1166")
+    lit = {(x, y) for x, y in row.squares}
+    out.that((7, 5) in lit and (4, 8) in lit - listed and (6, 4) in lit - listed,
+             "the page lights squares the menu leaves out", f"{sorted(listed)}")
+    out.that(click("p1166", (6, 4)) == (1, [foes[0]], True),
+             "one of those lays it there, on whoever it covers", f"{click('p1166', (6, 4))}")
+    out.that(click("p1166", (7, 5)) == (1, sorted(foes[:2]), True),
+             "one between two foes gets both", f"{click('p1166', (7, 5))}")
+    out.that(click("p1424", (4, 8)) == (1, [], True),
+             "one with nobody near is used on nobody", f"{click('p1424', (4, 8))}")
+    out.that(isinstance(click("p1166", (40, 40))[0], str),
+             "a square that isn't lit is still refused", f"{click('p1166', (40, 40))}")
+
+    _, foes, row, listed = pose("p1169")
+    bare = sorted({(x, y) for x, y in row.squares} - listed)
+    out.that(bool(bare) and click("p1169", bare[0]) == (1, [], True),
+             "a blast can be pointed where nobody stands", f"{bare}")
+
+
 def a_stab_and_a_throw_read_apart(out: Result) -> None:
     """ "Melee or Ranged weapon": the half used from afar draws an opportunity attack and the
     one up close does not. Every button says which it is, and which one costs. #2338."""
@@ -222516,6 +222585,10 @@ DRIVERS = {
     "pick_whom": (
         the_player_picks_whom_it_hits,
         "a power on up to N creatures is used on the ones the player picks (#2461)",
+    ),
+    "lit_square": (
+        a_lit_square_takes_the_click,
+        "an area attack goes off at any square the page lights, empty or not (#2315)",
     ),
     "stab_or_throw": (
         a_stab_and_a_throw_read_apart,
