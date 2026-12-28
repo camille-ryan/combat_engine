@@ -1622,15 +1622,15 @@ def m999a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
 )
 def m999a3(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.charge_at(victim)
-    for _ in range(2):
-        c.use_power("m999a1", on=victim)
+    if not c.charge_at(victim, "m999a1"):
+        return
+    c.use_power("m999a1", on=victim)
     c.shift(1)
 
 

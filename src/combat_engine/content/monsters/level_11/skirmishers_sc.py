@@ -1036,7 +1036,7 @@ def m2096a0(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.POISON, Keyword.WEAPON],
-    charges=True,
+    is_charge=True,
     requires=_can_charge_somebody,
     requires_text="the m2096 must be wielding a longsword, with somebody to charge",
 )
@@ -1579,11 +1579,7 @@ def m3934a2(c: Cast) -> None:
     )
     if shot is not None:
         use(c.world, me, "m3934a1", targets=[shot], spend=False)
-    victim = min(
-        (foe for foe in c.enemies() if alive(c.world, foe)), key=c.distance, default=None
-    )
-    if victim is not None:
-        c.charge_at(victim)
+    c.charge_one()
 
 
 @power(

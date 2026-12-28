@@ -3006,7 +3006,8 @@ def can_act(world: World, eid: int, *, ignoring: Condition | None = None) -> boo
     # they exist to make.
     if is_trap(world, eid) or is_conjuration(world, eid):
         return True
-    if not conscious(world, eid):
+    # "When it drops to 0 hit points, it charges": a card may look past that too.
+    if ignoring is not Condition.UNCONSCIOUS and not conscious(world, eid):
         return False
     held = [c for c in active(world, eid) if c is not ignoring]
     if not any(rules(c).cannot_act for c in held):
@@ -3337,7 +3338,12 @@ def can_shift(world: World, eid: int) -> bool:
 
 
 def can_move(world: World, eid: int) -> bool:
-    return can_act(world, eid) and not any(rules(c).cannot_move for c in active(world, eid))
+    from .components import Movement
+
+    move = world.get(eid, Movement)
+    despite = move.despite if move is not None else None
+    return can_act(world, eid, ignoring=despite) and not any(
+        rules(c).cannot_move for c in active(world, eid) if c is not despite)
 
 
 def may_attack(world: World, eid: int, target: int) -> bool:

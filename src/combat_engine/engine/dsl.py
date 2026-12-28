@@ -1414,6 +1414,9 @@ class Attack:
     plus: int = 0
     #: A monster's finished attack bonus, level included, as printed.
     printed: int | None = None
+    #: The printed total already has a charge's +1 in it, so charging with this line
+    #: adds no more. A stat block shows it by printing one over its basic attack. #2389.
+    charge_in: bool = False
     #: **The level of whoever uses it, plus this.** `#1105`. The printed
     #: line is `Attack: Level + 3 vs. Reflex`, which is neither of the two
     #: above:
@@ -1953,6 +1956,10 @@ class Power:
     #: be caught -- measuring the melee reach before the run refused every
     #: such row in exactly the situation it exists for.
     charges: bool = False
+    #: The printed effect is a charge and nothing comes before it: "you charge an enemy".
+    #: So it may be aimed only at somebody who can be charged now, and with nobody it is
+    #: not offered. `charges` alone is "moves first, then swings". #2389.
+    is_charge: bool = False
     #: This row reaches at range but is not *fired*: it hurls something off
     #: the weapon in hand. The ranged gate below asks for a bow, which is
     #: right for an arrow and wrong for a paladin throwing radiance five
@@ -2012,6 +2019,9 @@ class Power:
     #: before the row's body runs, which is why they are here. #2382.
     charge_run: Callable[[World, int], int] | None = None
     charge_ac: Callable[[World, int], int] | None = None
+    #: *"Movement during a charge doesn't provoke"*, for a charge that ends in this row,
+    #: while this is true of its user. #2412.
+    charge_safe: Callable[[World, int], bool] | None = None
     #: **Which augment spends the two declarations above hold for.** `()` is
     #: every form, which is the great majority.
     #:
@@ -3148,12 +3158,14 @@ def power(
     requires: Callable[[World, int], bool] | None = None,
     requires_text: str = "",
     charges: bool = False,
+    is_charge: bool = False,
     thrown_by_hand: bool = False,
     basic: str = "",
     instead_of_basic: str | tuple[str, ...] = "",
     instead_on_leg: Mapping[str, str] | None = None,
     charge_run: Callable[[World, int], int] | None = None,
     charge_ac: Callable[[World, int], int] | None = None,
+    charge_safe: Callable[[World, int], bool] | None = None,
     #: Which augment spends the two above hold for. See `Power.basic_at`:
     #: all nine rows printing either line are augmentable, so leaving this
     #: off is a declaration about every form. #1298.
@@ -3464,13 +3476,15 @@ def power(
             damage_alt=damage_alt,
             requires=requires,
             requires_text=requires_text,
-        charges=charges,
+        charges=charges or is_charge,
+        is_charge=is_charge,
         thrown_by_hand=thrown_by_hand,
         basic=basic,
             instead_of_basic=instead_of_basic,
             instead_on_leg=dict(instead_on_leg or {}),
             charge_run=charge_run,
             charge_ac=charge_ac,
+            charge_safe=charge_safe,
             basic_at=tuple(basic_at),
             reads_parity=reads_parity,
             requires_alt=requires_alt,
@@ -5314,6 +5328,11 @@ def candidates(
     # so the print says "area burst" while this creature is holding a
     # close burst, and `aimed` came out True for a row that needs no
     # origin at all. #894.
+    if p.is_charge:
+        from .charge import chargeable
+
+        return [c for c in chargeable(world, actor, pool) if targetable(world, c)]
+
     reach = reach_of(world, actor, p, branch, augment)
     aimed = origin is not None and reach.kind in ("area_burst", "close_blast")
     if aimed and origin not in aim_points(world, actor, p, augment, source):
@@ -6123,6 +6142,14 @@ def usable(
     # which `use`'s explicit-target arm has enforced per target since #381. The
     # callers that do the offering -- `actions.legal`, the trigger dispatcher --
     # name no targets and so keep the scan and its greyed-card reason. #429.
+    if p.is_charge and not aimed:
+        from .charge import can_charge_somebody
+
+        whom = (can_charge_somebody(world, actor) if p.target_of(augment).side == "self"
+                else candidates(world, actor, p, None, 0, augment))
+        aimed = p.target_of(augment).side == "self"
+        if not whom:
+            return False, _no_targets(world, actor, p)
     if p.is_attack_at(augment) and not aimed and not any(
         _can_land(world, actor, p, b, augment) for b in open_branches
     ):
@@ -6147,6 +6174,8 @@ def _can_land(world: World, actor: int, p: Power, branch: int = 0, augment: int 
             candidates(world, actor, p, aim, branch, augment)
             for aim in aim_points(world, actor, p, augment)
         )
+    if p.is_charge:
+        return bool(candidates(world, actor, p, None, branch, augment))
     if p.charges_of(augment):
         # A charge covers ground first, so the question is whether anybody
         # is within reach *after* the run. Asking about the printed melee
@@ -6630,6 +6659,10 @@ def _within_reach(
         for field in ("mover", "actor", "who", "target"):
             if getattr(trigger, field, None) == target:
                 return True
+    if p.is_charge:
+        from .charge import chargeable
+
+        return target in chargeable(world, actor, [target])
     from .query import distance_between
 
     far = _reach_of(world, actor, r, p.ref)
@@ -6674,6 +6707,8 @@ def _no_targets(world: World, actor: int, p: Power) -> str:
     """
     from .query import distance_between, is_, line_of_effect, speed
 
+    if p.is_charge:
+        return "nobody it can charge"
     aim = p.target
     pool = list(_pool_for(world, actor, aim.side, aim))
     if aim.objects and aim.side != "object":

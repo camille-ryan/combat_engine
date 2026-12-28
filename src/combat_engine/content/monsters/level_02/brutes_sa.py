@@ -35,11 +35,6 @@ from combat_engine.content.monsters.level_02.artillery_sa import (
     _trap_shield,
 )
 from combat_engine.content.monsters.level_02.brutes import _crowd, _same_row
-from combat_engine.content.monsters.level_02.skirmishers_sa import (
-    _may_charge,
-    _run_down,
-    _swing_at,
-)
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -155,7 +150,7 @@ def m1008a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
 )
 def m1008a1(c: Cast) -> None:
     """The printed sentence is about the *ally's* reaction, but it only ever
@@ -173,7 +168,7 @@ def m1008a1(c: Cast) -> None:
         (
             other
             for other in c.within(5, side="ally")
-            if _same_row(c, other, "m1008") and alive(c.world, other)
+            if _same_row(c, other, "m1008") and c.can_charge(victim, other)
         ),
         None,
     )
@@ -627,21 +622,19 @@ def m4719a0(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=PERSONAL,
-    target=NO_TARGET,
-    charges=True,
-    requires=_may_charge,
-    requires_text="it needs somebody to charge",
+    reach=Melee(1),
+    target=ONE_CREATURE,
+    is_charge=True,
+    attack=Attack(vs=AC, printed=6, charge_in=True),
     damage=Damage("", 6, kind=MINION),
 )
 def m4719a1(c: Cast) -> None:
-    """The swing is made here: `c.charge_at` with this row's own ref asks a
-    row that is already running, and is refused. It goes off whether the swing
-    lands or not, so the last line is outside the hit branch."""
-    victim = _run_down(c)
-    if victim is None:
+    """It drops whether the swing lands or not, so the last line is outside the
+    hit branch."""
+    victim = c.target
+    if victim is None or not c.run_in(victim):
         return
-    if _swing_at(c, victim, 6, AC):
+    if c.strike(on=victim):
         c.hit(on=victim)
         c.immobilized(until=When.EOTNT, on=victim)
         c.grants_advantage(to="team", until=When.EOTNT, on=victim)

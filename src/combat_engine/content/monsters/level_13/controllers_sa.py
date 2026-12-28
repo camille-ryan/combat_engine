@@ -2279,14 +2279,16 @@ def m1970a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
-    attack=Attack(vs=AC, printed=16),
+    is_charge=True,
+    attack=Attack(vs=AC, printed=16, charge_in=True),
     damage=Damage("2d6", 6),
 )
 def m1970a1(c: Cast) -> None:
     """`charges=True` or the engine measures the weapon's reach before the
     run and refuses the row whenever the target is further off than a sword,
     which is every situation a charge is for."""
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.prone()
@@ -4966,17 +4968,15 @@ def m6088a1(c: Cast) -> None:
         return
     c.hit()
     span = _reach_of(c, victim)
-    prey = sorted(
-        who
-        for who in (c.me, *c.allies())
-        if who != victim and distance_between(c.world, victim, who) <= max(span, 1)
-    )
+    team_of = [who for who in (c.me, *c.allies()) if who != victim]
+    near = [w for w in team_of if distance_between(c.world, victim, w) <= max(span, 1)]
+    prey = sorted({*near, *(w for w in team_of if c.can_charge(w, victim))})
     if not prey:
         return
     aimed = c.choose(prey, f"{c.ref}: who it is sent at")
     if aimed is None:
         return
-    if c.may("charge rather than swing where it stands", who=victim):
+    if c.can_charge(aimed, victim):
         c.charge_at(aimed, who=victim)
     else:
         c.grant_attack(victim, on=aimed)

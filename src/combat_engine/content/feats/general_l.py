@@ -2768,7 +2768,7 @@ def f2590(c: Cast) -> None:
 
 
 @power("f2621", level=1, cls="", usage=AT_WILL, action=FREE,
-       reach=PERSONAL, target=NO_TARGET, charges=True, once_per_round=True,
+       reach=PERSONAL, target=NO_TARGET, is_charge=True, once_per_round=True,
        trigger="you score a critical hit with a charge attack",
        on=Trigger(
            Hit,
@@ -2785,9 +2785,7 @@ def f2621(c: Cast) -> None:
     because the row's whole effect is a charge and the engine measures
     reach before the body otherwise."""
     victim = c.trigger.target
-    other = next((f for f in c.enemies() if f != victim), None)
-    if other is not None:
-        c.charge_at(other)
+    c.charge_one(among=[f for f in c.enemies() if f != victim], optional=True)
 
 
 @power("f2623", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

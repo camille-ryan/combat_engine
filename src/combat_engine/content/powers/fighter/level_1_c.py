@@ -577,7 +577,7 @@ def p4313(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=two_handed,
     requires_text="needs a two-handed weapon and a charge",
-    charges=True,
+    is_charge=True,
 )
 def p9991(c: Cast) -> None:
     """A row whose printed Requirement *is* the charge.
@@ -598,14 +598,10 @@ def p9991(c: Cast) -> None:
             c.flat(c.con_mod, on=ev.attacker, from_attack=False)
 
     guard = c.watch(AttackDeclared, answer, until=When.EOT, on=me, label=f"{c.ref} spines")
-    c.charge = True
-    try:
-        c.run_at(victim)
-        c.world.effects.end(guard, "the run is over")
-        if c.strike(on=victim):
-            c.damage(c.w(1), c.str_mod + c.con_mod, on=victim)
-    finally:
-        c.charge = False
+    ran = c.run_in(victim)
+    c.world.effects.end(guard, "the run is over")
+    if ran and c.strike(on=victim):
+        c.damage(c.w(1), c.str_mod + c.con_mod, on=victim)
 
 
 # -- daily ------------------------------------------------------------------

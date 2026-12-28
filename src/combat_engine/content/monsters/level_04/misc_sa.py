@@ -661,9 +661,7 @@ def m6490a2(c: Cast) -> None:
     if reachable:
         c.basic(who=mate, on=reachable[0])
     else:
-        far = c.enemies()
-        if far:
-            c.charge_at(far[0], who=mate)
+        c.charge_one(mate)
 
 
 @power(

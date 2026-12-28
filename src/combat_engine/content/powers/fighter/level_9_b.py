@@ -653,7 +653,4 @@ def p9999(c: Cast) -> None:
     result = c.strike()
     if result:
         c.damage(c.w(2), c.str_mod + (c.str_mod if result.advantage else 0))
-    others = sorted(e for e in c.enemies() if e != victim)
-    another = c.choose(others, "who to run down next") if others else None
-    if another is not None:
-        c.charge_at(another)
+    c.charge_one(among=[e for e in c.enemies() if e != victim], optional=True)

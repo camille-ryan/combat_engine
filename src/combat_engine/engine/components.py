@@ -415,6 +415,8 @@ class Movement:
     #: cleared in a `finally` so a raise cannot leave a creature permanently
     #: charging. Read by `query.charging`. #732.
     charging: bool = False
+    #: A condition that does not stop this one move: "can charge, even if stunned".
+    despite: Condition | None = None
     #: Extra modes and their speeds, e.g. {"fly": 8, "climb": 3}.
     modes: dict[str, int] = field(default_factory=dict)
     #: The round this creature last made an Athletics check to swim, and what

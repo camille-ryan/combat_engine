@@ -1674,29 +1674,15 @@ def m4950a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=19),
+    attack=Attack(vs=AC, printed=19, charge_in=True),
     damage=Damage("2d10", 10),
+    is_charge=True,
 )
 def m4950a2(c: Cast) -> None:
-    """A charge whose blow is this row's own line.
-
-    `c.charge_at` cannot be used: it reaches the swing through `use` and the
-    row it would reach for is this one, already in flight -- so the flag goes
-    up by hand, `c.run_at` walks, and the header rolls. The flag is what puts
-    `charge` on the attack events and in both modifier contexts, which is
-    what every charge rider reads.
-    """
     victim = c.target
-    if victim is None:
-        return
-    c.charge = True
-    try:
-        c.run_at(victim)
-        if c.strike(on=victim):
-            c.hit(on=victim)
-            c.prone(on=victim)
-    finally:
-        c.charge = False
+    if victim is not None and c.run_in(victim) and c.strike(on=victim):
+        c.hit(on=victim)
+        c.prone(on=victim)
 
 
 @power(

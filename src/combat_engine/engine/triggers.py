@@ -1160,6 +1160,34 @@ def by_charge(world: World, me: int, ev: Event) -> bool:
     return bool(getattr(ev, "charge", False))
 
 
+def can_be_charged(field: str = "attacker") -> Callable[[World, int, Any], bool]:
+    """Could I charge that one now? "You charge the triggering enemy." #2389.
+
+    Without it the row is spent and nothing happens. `field` is where the event has them.
+    """
+
+    def check(world: World, me: int, ev: Any) -> bool:
+        from .charge import chargeable
+
+        who = getattr(ev, field, None)
+        return who is not None and bool(chargeable(world, me, [who]))
+
+    return check
+
+
+def beside_or_charged(field: str = "attacker") -> Callable[[World, int, Any], bool]:
+    """Beside me, or somebody I could charge: "a melee basic attack or a charge". #2389."""
+    charge = can_be_charged(field)
+
+    def check(world: World, me: int, ev: Any) -> bool:
+        from .query import adjacent
+
+        who = getattr(ev, field, None)
+        return who is not None and (adjacent(world, me, who) or charge(world, me, ev))
+
+    return check
+
+
 def by_bull_rush(world: World, me: int, ev: Event) -> bool:
     """Was this a bull rush? "An enemy hits or misses you with a bull rush."
 

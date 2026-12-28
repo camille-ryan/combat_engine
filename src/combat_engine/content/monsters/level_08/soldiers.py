@@ -16,10 +16,7 @@ rather than copied.
 Four things this file had to settle.
 
 **A charge whose bonus is already printed.** m2815a2 prints +16 where the
-creature's ordinary swing is +15, which is the charge bonus already counted
-in. So it runs at its victim with `c.run_at` and swings with its own
-header, rather than `c.charge_at` -- which would mark the swing as a charge
-and have `resolve.attack` add the same point a second time.
+creature's ordinary swing is +15, so its line says `charge_in=True`.
 
 **Three turns at printed initiative counts.** `c.extra_turn` splices a
 slot, and nothing takes one away, so m2815a5 removes its natural slot and
@@ -239,26 +236,15 @@ def m2815a1(c: Cast) -> None:
     action=MINOR,
     reach=Melee(2),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=16),
+    attack=Attack(vs=AC, printed=16, charge_in=True),
     damage=Damage("1d12", 6, kind=LIMITED),
+    is_charge=True,
 )
 def m2815a2(c: Cast) -> None:
-    """It runs at its victim and swings with the line printed here.
-
-    `c.run_at` rather than `c.charge_at`: the printed +16 is the +15 of its
-    ordinary swing with the charge bonus already counted into it, and
-    `charge_at` marks the swing as a charge, which is what makes
-    `resolve.attack` add that point -- so the bonus would be paid twice.
-    `charge_at` also needs a row to swing with, and the row it would swing
-    with is this one.
-    """
     victim = c.target
-    if victim is None:
-        return
-    c.run_at(victim)
-    if c.strike():
-        c.hit()
-        c.prone()
+    if victim is not None and c.run_in(victim) and c.strike(on=victim):
+        c.hit(on=victim)
+        c.prone(on=victim)
 
 
 _M2815_STRUCK = "the m2815 is hit by a melee attack"

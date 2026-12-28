@@ -182,10 +182,10 @@ CATEGORIES: dict[str, dict] = {
             # `c.hide`/`c.unhide` went to `modifiers` for a duller reason:
             # both docstrings are about being seen, not about moving.
             ("voluntary -- the creature spends its own movement", [
-                "charge", "charge_at", "charge_through", "dismount",
+                "can_charge", "charge", "charge_at", "charge_one", "charge_through", "dismount",
                 "altitude_limit", "flee", "hover", "jump", "move",
                 "moving_as", "overrun",
-                "ride", "rise", "run_at", "running_start", "shift",
+                "ride", "rise", "run_at", "run_in", "running_start", "shift",
                 # **Beside `shift` because it is a shift's own trade**,
                 # not a second way to move: `f370` lets a granted shift
                 # be taken as a walk of the same distance +2, buying

@@ -49,7 +49,7 @@ from combat_engine.engine.events import (
     ZoneEntered,
 )
 from combat_engine.engine.query import cover_between, team
-from combat_engine.engine.triggers import Trigger
+from combat_engine.engine.triggers import Trigger, both, can_be_charged
 
 #: The printed Target line of a quarry-only row, spelled the same way
 #: `level_1_b`, `level_1_c`, `level_5_b` and `level_9` spell it.
@@ -252,25 +252,14 @@ def p978(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
-    charges=True,
+    is_charge=True,
     trigger=_ALLY_ATTACKED,
-    on=Trigger(AttackDeclared, when=_ally_attacked, text=_ALLY_ATTACKED),
+    on=Trigger(AttackDeclared, when=both(_ally_attacked, can_be_charged()), text=_ALLY_ATTACKED),
 )
 def p10609(c: Cast) -> None:
-    """The run and the swing, rather than `c.charge_at`: the printed line
-    replaces the charge's melee basic with *this* attack, and `c.charge_at`
-    would use the row it is already inside -- which `_IN_FLIGHT` refuses.
-
-    So the swing carries the charge's +1 by hand and not the `charge` flag,
-    which means a rider elsewhere reading "when it charges" will not see
-    this one. `charges=True` in the header is the other half: without it the
-    reach test measures a sword's length before the run.
-    """
-    victim = c.target
-    if victim is not None and not c.adjacent():
-        c.run_at(victim)
-    if c.strike(plus=1):
-        c.damage(c.w(2), c.str_mod)
+    victim = c.trigger.attacker
+    if c.run_in(victim) and c.strike(on=victim):
+        c.damage(c.w(2), c.str_mod, on=victim)
 
 
 @power(

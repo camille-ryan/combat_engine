@@ -817,7 +817,7 @@ def p16035(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
 )
 def p2476(c: Cast) -> None:
     """The extra damage is gated on charging rather than added by hand, so
@@ -946,18 +946,16 @@ def p16466(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
     attack=Attack(STR, vs=AC, plus=4),
 )
 def p2480(c: Cast) -> None:
-    """`c.run_at` covers the ground without swinging, because this row's own
+    """`c.run_in` covers the ground without swinging, because this row's own
     attack is what lands at the end of the run in place of the basic one.
     The card offers Strength, Constitution or Dexterity; the header holds
     one and the damage line follows whichever it is."""
     foe = c.target
-    if foe is not None:
-        c.run_at(foe)
-    if c.strike():
+    if foe is not None and c.run_in(foe) and c.strike():
         # Asked for rather than written in: f1061 raises this die, and a
         # literal here is a sentence that row cannot reach.
         c.damage(c.dice_for(c.ref, "1d6"), c.str_mod)

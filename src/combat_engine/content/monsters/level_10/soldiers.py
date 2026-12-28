@@ -1163,30 +1163,15 @@ def m351a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=17),
+    attack=Attack(vs=AC, printed=17, charge_in=True),
     damage=Damage("1d6", 6),
+    is_charge=True,
 )
 def m351a1(c: Cast) -> None:
-    """A charge whose blow is this row's own line.
-
-    `c.charge_at` reaches the swing through `use`, and `use` refuses to
-    re-enter a row already in flight -- which a row that *is* the charge
-    always is. So the flag goes up by hand, `c.run_at` walks, and the header
-    rolls. The flag is not decoration: it is what puts `charge` on the
-    attack events and in the modifier contexts every charge rider reads, and
-    it comes back down afterwards so nothing else this turn is paid twice.
-    """
     victim = c.target
-    if victim is None:
-        return
-    c.charge = True
-    try:
-        c.run_at(victim)
-        if c.strike(on=victim):
-            c.hit(on=victim)
-            c.prone(on=victim)
-    finally:
-        c.charge = False
+    if victim is not None and c.run_in(victim) and c.strike(on=victim):
+        c.hit(on=victim)
+        c.prone(on=victim)
 
 
 @power(

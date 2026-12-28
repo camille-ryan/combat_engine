@@ -782,7 +782,7 @@ def m2071a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    instead_of_basic="charge",
     attack=Attack(vs=AC, printed=13),
     damage=Damage("3d6", 5),
 )
@@ -2259,13 +2259,13 @@ def m5529a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
-    attack=Attack(vs=AC, printed=14),
+    is_charge=True,
+    attack=Attack(vs=AC, printed=14, charge_in=True),
     damage=Damage("2d8", 7),
 )
 def m5529a2(c: Cast) -> None:
     victim = c.target
-    if victim is None or not c.strike():
+    if victim is None or not c.run_in(victim) or not c.strike():
         return
     c.hit()
     c.grab()
@@ -2414,7 +2414,6 @@ def m5578a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
     attack=Attack(vs=FORT, printed=11),
     damage=Damage("3d8", 5),
     instead_of_basic="charge",
