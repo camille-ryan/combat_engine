@@ -1729,8 +1729,6 @@ def check_inn(server: Server, check: Checks, *, names: bool) -> None:
                "and joins by name", str(st["heroes"]))
     check.that(server.post_status(f"{where}/say", {"speech": "hello"}) == 400,
                "a line does not answer a choice")
-    check.that(server.post_status(f"{where}/hero", {"level": 1}) == 409,
-               "nor does a hero nobody asked for")
     said = " ".join(o["text"] for o in st["asking"]["options"])
     st = server.post(f"{where}/say", {"pick": 0})
     said += " ".join(line["text"] for line in st["lines"])
@@ -1777,6 +1775,9 @@ def check_heard(server: Server, check: Checks) -> None:
                                        "answers": {"class:0": "fighter"}})
     refs = [o["ref"] for o in st["asking"]["options"]]
     server.post(f"{where}/say", {"pick": refs.index("friend")})
+    # The inn takes a hero nobody asked for while it lists who may come. #2427.
+    check.that(server.post_status(f"{where}/hero", {"level": 1}) == 409,
+               "but no hero comes in while the inn asks about a friend")
     st = server.post(f"{where}/say", {"line": "take my friend Bezabel, an old wizard"})
     check.that(st["asking"]["kind"] == "choose" and "Bezabel" in st["asking"]["prompt"],
                "a friend described in the box is heard, whatever the line starts with",

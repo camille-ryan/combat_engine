@@ -74,17 +74,18 @@ from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import cure as cure_mod
 from combat_engine.story import run as run_mod
 from combat_engine.story import save as saves
+from combat_engine.story import town as town_mod
 from combat_engine.story.module import Module, ModuleError, load
 from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
-from . import hero_names, naming, warming, whose
+from . import beasts, hero_names, naming, warming, whose
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
 from .skilled import Skilled, beside, spent
-from .wire import names_enabled, printed_name, printed_rules
+from .wire import Wire, names_enabled, printed_name, printed_rules
 
 
 @dataclass
@@ -413,6 +414,62 @@ def hero_wanted(story: Story) -> int:
     return question.options[0]["level"] if question and question.kind == "hero" else 0
 
 
+def inn_level(story: Story) -> int:
+    """The level of a hero who could join at the inn now, asked for or not, or 0. #2427."""
+    question = story.gate.question
+    if _make_at(question) is None:
+        return hero_wanted(story)
+    return max(s.level for s in story.campaign.party.sheets)
+
+
+def _make_at(question: Any) -> int | None:
+    """Which answer at the inn is one more hero of the player's own."""
+    if question is None or question.kind != "choose":
+        return None
+    return next((i for i, o in enumerate(question.options) if o["ref"] == "make"), None)
+
+
+def come_in(story: Story, comer: tavern.Comer | None) -> None:
+    """A hero for the inn, which may not have asked for one yet. `None` is nobody."""
+    at = _make_at(story.gate.question)
+    if at is not None:
+        if comer is None:
+            return
+        story.gate.answer_free(at)
+    if hero_wanted(story):
+        story.gate.answer_free(comer)
+
+
+def inns() -> list[dict[str, Any]]:
+    """The parties at an inn with a place left, the last one played first. #2427."""
+    found = []
+    for path in _files():
+        try:
+            raw = json.loads(path.read_text())
+            if not raw["gathering"] or raw["over"]:
+                continue
+            module, campaign = _shelved(raw["path"]), saves.from_dict(raw["campaign"])
+        except (OSError, ValueError, KeyError, TypeError, ModuleError, saves.SaveError):
+            continue
+        sheets = campaign.party.sheets
+        if len(sheets) < module.party_size:
+            found.append({
+                "story": path.stem, "adventure": module.id,
+                "heroes": [campaign.persona(i).name for i in range(len(sheets))],
+                "left": module.party_size - len(sheets),
+                "level": max((s.level for s in sheets), default=module.party_level)})
+    return found
+
+
+def what(sheet: tavern.Sheet) -> str:
+    """Such as "an elf ranger", or the class alone with names off."""
+    folk = tavern.race_word(sheet.race) if names_enabled() else ""
+    said = f"{folk} {sheet.cls}".strip()
+    beast = beasts.of(sheet, Wire(show_names=names_enabled()))
+    return (f"{'an' if said[0] in 'aeiou' else 'a'} {said}"
+            + (f" with {beast}" if beast else ""))
+
+
 def rising(story: Story) -> int | None:
     """Which hero the story waits on to gain a level, or `None`. #1951."""
     question = story.gate.question
@@ -599,6 +656,22 @@ def _levels(story: Story) -> None:
             [{"level": level}])
         run_mod.settle(campaign, slot, came if isinstance(came, chargen.Character) else None)
         keep(story)
+
+
+def _nearing(story: Story) -> town_mod.Near | None:
+    """Ask the player at a place in a town whether they go in, creep past or turn back.
+    #1795. `None` with nobody to ask: then the party goes in."""
+    campaign = story.campaign
+    mine = next((i for i, who in enumerate(campaign.control)
+                 if who == "human" and not campaign.party.sheets[i].down), None)
+    if mine is None:
+        return None
+
+    def near(open_: tuple[str, ...]) -> str:
+        at = story.gate.ask_free(mine, "near", "Somebody is here. What do you do?",
+                                 [{"ref": r, "says": town_mod.SAYS[r]} for r in open_])
+        return open_[at] if isinstance(at, int) and 0 <= at < len(open_) else town_mod.IN
+    return near
 
 
 def _chooser(story: Story) -> challenge_mod.Chooser | None:
@@ -792,6 +865,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             director=director,
             ask_human=ask,
             choose=_chooser(story),
+            near=_nearing(story),
             later=True,
             picks=True,
             may_end=may_end,
@@ -1309,6 +1383,7 @@ def _heroes(campaign: Campaign) -> list[dict[str, Any]]:
                    and sheet.surges >= sheet.max_surges > 0 else sheet.surges),
         "surges_max": sheet.max_surges,
         "items": sum(sheet.carried.values()),
+        "beast": beasts.of(sheet, Wire(show_names=names_enabled())),
         "dead": sheet.down,
         # Raised from the dead, and not over it. #2201.
         "weak": bool(sheet.weak),
@@ -1443,6 +1518,12 @@ def wake(story: Story, roles: dict[str, llm.Role]) -> None:
     warming.wake(story.voices)
 
 
+def _map(story: Story) -> dict[str, Any] | None:
+    """The party's map of a town. Its picture is a printed page: none with names off. #1795."""
+    held = run_mod.town_map(story.campaign, story.module)
+    return held if held is None or names_enabled() else held | {"picture": "", "size": [0, 0]}
+
+
 def state(story: Story) -> dict[str, Any]:
     """What the page needs to draw. The hand-maintained wire contract."""
     # **`.scenes.get` rather than `.scene()`**, which is a bare dict index
@@ -1470,7 +1551,7 @@ def state(story: Story) -> dict[str, Any]:
         "over": story.over,
         # `module` when it was played to its end, `wiped` when the party died, `hero`
         # when the player's own hero did, `late` when time ran out. Only the first can
-        # play on. `taken`: a prisoner, and nobody got them out.
+        # play on. `taken`: a hero or the whole party, and nobody got them out.
         "ended": story.campaign.ended,
         "held": _held(story),
         "level": _level(story),
@@ -1499,6 +1580,7 @@ def state(story: Story) -> dict[str, Any]:
         "skills": story.skills,
         "lacks": story.lacks,
         "moment": story.moment,
+        "map": _map(story),
         "fight": _fight_now(question),
         # Set when the worker is parked waiting for the person to speak.
         "asking": (
@@ -1510,7 +1592,8 @@ def state(story: Story) -> dict[str, Any]:
              # `heir` for whom to play now that their hero is dead, `raise` for whether
              # to bring back one who is, `puzzle` for a
              # typed answer to `prompt`,
-             # `door` for the way out of a room, `back` when it is in another one.
+             # `door` for the way out of a room, `back` when it is in another one,
+             # `near` for going in, past or back before a fight in a town.
              "kind": question.kind, "options": question.options}
             if question else None
         ),

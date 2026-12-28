@@ -533,7 +533,9 @@ def m1098a3(c: Cast) -> None:
     if second == "m1098a2":
         use(c.world, c.me, "m1098a2", spend=False)
         return
-    victim = _in_reach(c, 2, c.ref)
+    # A charge needs room to run, so it is aimed at somebody it can charge.
+    victim = (c.whom(c.chargeable(), "who to charge", to="swing") if second == "m1098a1"
+              else _in_reach(c, 2, c.ref))
     if victim is not None:
         use(c.world, c.me, second, targets=[victim], spend=False)
 

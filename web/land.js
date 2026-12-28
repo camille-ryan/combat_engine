@@ -78,6 +78,9 @@ export function paintFloors(c, floors, px, roll) {
   return known.length > 0;
 }
 
+/** Any word at all. */
+const ANY = /./;
+
 /** What lies or grows there: how high it is, and how to build one square of it. */
 const GROWS = [
   [/boulder|rock/, { high: 0.95, build(k, roll) {
@@ -116,19 +119,67 @@ const GROWS = [
       k.leaf(r, `hsl(${100 + roll() * 20}, 36%, ${26 + roll() * 9}%)`, [x, y, z]);
     }
   } }],
+  [/pillar|column/, { high: 1.35, build(k, roll) {
+    const tone = pale(roll);
+    k.box([0.74, 0.12, 0.74], tone, [0, 0.06, 0]);
+    k.rod(0.27, 1.12, tone, [0, 0.66, 0]);
+    for (const y of [0.17, 1.17]) k.rod(0.32, 0.09, tone, [0, y, 0]);
+    k.box([0.7, 0.12, 0.7], tone, [0, 1.28, 0]);
+  } }],
+  [/statue/, { high: 1.3, build(k, roll) {
+    // Somebody in a long cloak, with both hands on a sword that stands before them.
+    const [tone, turn] = [pale(roll), Math.floor(roll() * 4) * (Math.PI / 2)];
+    const at = (x, y, z) => [x * Math.cos(turn) + z * Math.sin(turn), y, z * Math.cos(turn) - x * Math.sin(turn)];
+    const part = (size, x, y, z) => k.box(size, tone, at(x, y, z), [0, turn, 0]);
+    k.box([0.74, 0.22, 0.74], tone, [0, 0.11, 0]);
+    k.cone(0.15, 0.25, 0.68, tone, at(0, 0.56, -0.02));
+    part([0.44, 0.15, 0.2], 0, 0.9, -0.02);
+    for (const side of [-1, 1]) part([0.09, 0.28, 0.12], side * 0.2, 0.76, 0.08);
+    k.leaf(0.12, tone, at(0, 1.1, -0.02));
+    part([0.05, 0.52, 0.03], 0, 0.5, 0.25);
+    part([0.22, 0.04, 0.05], 0, 0.7, 0.25);
+  } }],
+  [/low wall|parapet|fence/, { high: 0.45, low: true, build(k, roll, beside) {
+    // From the middle to each side it goes on at, so that a row of them is one wall.
+    const runs = beside.length ? beside : [[1, 0], [-1, 0]];
+    const row = (y, tall, wide) => {
+      for (const [a, b] of runs) {
+        for (const from of [0, 0.25]) {
+          const size = [a ? 0.25 : wide, tall, b ? 0.25 : wide];
+          k.box(size, pale(roll), [a * (from + 0.125), y, b * (from + 0.125)], [0, spread(roll, 0.08), 0]);
+        }
+      }
+    };
+    row(0.1, 0.2, 0.36);
+    row(0.28, 0.17, 0.32);
+    k.box([0.36, 0.42, 0.36], pale(roll), [0, 0.21, 0]);
+  } }],
+  [/crate|box|barrel/, { high: 0.62, low: true, build(k, roll) {
+    const crate = (r, x, y, z) => {
+      const [turn, plank] = [[0, spread(roll, 0.7), 0], `hsl(${30 + roll() * 6}, 36%, ${40 + roll() * 9}%)`];
+      k.box([r, r, r], plank, [x, y + r / 2, z], turn);
+      for (const up of [0.07, 0.93]) k.box([r * 1.06, r * 0.13, r * 1.06], "#5d4228", [x, y + r * up, z], turn);
+    };
+    crate(0.38, -0.2, 0, -0.16);
+    crate(0.34, 0.22, 0, -0.12);
+    crate(0.3, -0.04, 0, 0.26);
+    crate(0.26, -0.14, 0.4, -0.12);
+  } }],
   // Whatever word a map has that is none of these: a block, with its name on its card.
-  [/./, { high: 0.6, build: (k) => k.box([0.8, 0.6, 0.8], "#8a7a62", [0, 0.3, 0]) }],
+  [ANY, { high: 0.6, build: (k) => k.box([0.8, 0.6, 0.8], "#8a7a62", [0, 0.3, 0]) }],
 ];
 
 const spread = (roll, wide) => (roll() - 0.5) * wide;
+const pale = (roll) => `hsl(${36 + roll() * 8}, 7%, ${54 + roll() * 10}%)`;
 const stone = (roll) => `hsl(${210 + roll() * 20}, 5%, ${50 + roll() * 16}%)`;
 
 /**
  * One square of it. `low` in what comes back says it is pressed down where somebody
- * stands, for a mini in the brush has to be seen.
+ * stands, for a mini in the brush has to be seen. `beside` are the ways, as [x, y] steps,
+ * to the squares next to it with the same on them.
  */
-export function makeLand(THREE, word, roll) {
-  const [, { high, low, build }] = GROWS.find(([like]) => like.test(word.toLowerCase()));
+export function makeLand(THREE, word, roll, beside = []) {
+  const [like, { high, low, build }] = GROWS.find(([known]) => known.test(word.toLowerCase()));
   const model = new THREE.Group();
   const put = (shape, color, at, turn) => {
     const mesh = new THREE.Mesh(shape, new THREE.MeshStandardMaterial({ color, roughness: 0.92, flatShading: true }));
@@ -144,6 +195,7 @@ export function makeLand(THREE, word, roll) {
     crag: (above, below, tall, color, at) => put(new THREE.CylinderGeometry(above, below, tall, 6), color, at).rotation.set(spread(roll, 0.22), roll() * 3, spread(roll, 0.22)),
     rock: (wide, color, at) => put(new THREE.DodecahedronGeometry(wide, 0), color, at).rotation.set(roll() * 3, roll() * 3, 0),
     leaf: (wide, color, at) => put(new THREE.IcosahedronGeometry(wide, 1), color, at).rotation.set(roll() * 3, roll() * 3, 0),
-  }, roll);
-  return { model, high, low: Boolean(low) };
+    cone: (above, below, tall, color, at) => put(new THREE.CylinderGeometry(above, below, tall, 12), color, at),
+  }, roll, beside);
+  return { model, high, low: Boolean(low), known: like !== ANY };
 }

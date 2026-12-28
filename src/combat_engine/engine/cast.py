@@ -16657,8 +16657,12 @@ class Cast:
         nobody moves, when there is no charge to make.
         """
         from .charge import charging, go, runs
+        from .dsl import get, standing_in
 
-        if self.charge:   # a charge brought it here with this row as its blow
+        row = get(self.ref)
+        # A charge brought it here with this row as its blow, or it stands in for an
+        # opportunity attack, which is made where you are.
+        if self.charge or (row is not None and standing_in(self.world, self.me, row)):
             return True
         found = runs(self.world, self.me, [victim], [ref or self.ref])
         if not found:

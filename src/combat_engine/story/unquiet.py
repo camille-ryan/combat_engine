@@ -92,6 +92,8 @@ def throw(
     done, add = kept.setdefault("done", []), kept.get("add", 0)
     rng = Random(f"{seed}:{kept['throws']}")
     lines = sorted(table.events, key=lambda e: e.least, reverse=True)
+    # Met already some other way: on a road through town, say.
+    done += [e.least for e in lines if e.scene and e.scene in been and e.least not in done]
     # One that has happened is thrown again, and never for ever: with enough
     # added, only the last line can come up.
     for _ in range(DIE):

@@ -23,3 +23,9 @@ export async function refusal(res, url) {
   const { detail } = await res.json().catch(() => ({}));
   return typeof detail === "string" ? detail : `${res.status} ${res.statusText} — ${url}`;
 }
+
+/** "sunken-mill" is a file. "Sunken mill" is an adventure. */
+export function bookName(id) {
+  const words = id.replaceAll("-", " ");
+  return words[0].toUpperCase() + words.slice(1);
+}

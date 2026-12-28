@@ -282,6 +282,9 @@ EXTRAS = (
                        "says": "Nobody comes after you. Somebody laughs."}}),
     Extra("combat", "Nobody can leave this fight, and why. It is read to the players.",
           {"leaving": {"shut": "The door has fallen shut behind you."}}),
+    Extra("combat", "The page says where heroes are taken who all fall here. `nights` long "
+          "rests are gone by then, and without it 1d6. Without `beaten` the story ends.",
+          {"beaten": {"to": "guard-room", "nights": 1, "says": "You wake on cold stone."}}),
     Extra("combat", "The page's own ending, if nobody lives through this.",
           {"if_wiped": "By spring the village has a new lord."}),
     Extra("foe", "It runs or gives up. The first of `when` that is so: `bloodied`, `hp`, "
@@ -304,6 +307,9 @@ EXTRAS = (
           "`bloodied_heroes`, `roll` (a d20, this or higher), or `acted`: these others have "
           "all had a turn, and it goes right after them from then on.",
           {"when": {"bloodied_heroes": 2}}),
+    Extra("foe", "On a drawn map: it comes in once a hero has come onto a square of this "
+          "letter. Any ground will do. For plain floor, give it a letter that `is` open.",
+          {"when": {"reached": "c"}, "spot": "c"}),
     Extra("foe", "It only comes if somebody else is up to let it in.",
           {"at": 3, "needs": {"the miller": 1}}),
     Extra("foe", "The page's own hit points. `hurt` is what it has left as it comes in, and "

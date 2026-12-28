@@ -391,13 +391,14 @@ def _anthropic(role: Role, messages: list[dict], schema: dict | None) -> str:
         # Takes out what the service won't have, like `maxItems`, and shuts each object.
         output["format"] = {"type": "json_schema",
                             "schema": anthropic.transform_schema(schema)}
+    said: dict[str, Any] = {"output_config": output, "messages": rest}
+    if system:
+        said["system"] = system
     try:
         got = anthropic.Anthropic().messages.create(
             model=role.model,
             max_tokens=role.max_tokens + THINKING,
-            system=system or anthropic.NOT_GIVEN,
-            output_config=output,
-            messages=rest,
+            **said,
         )
     except Exception as exc:  # several SDK error shapes
         raise NoModel(f"the API refused: {type(exc).__name__}: {exc}") from exc

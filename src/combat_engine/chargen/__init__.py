@@ -5242,26 +5242,34 @@ def _companion_options() -> tuple[str, ...]:
     )
 
 
-def _companion_of(who: Character) -> str:
+def beast_said(who: Character | None) -> tuple[str, ...]:
+    """The record of the beast this character has, or nothing where nobody said."""
+    if who is None:
+        return ()
+    want = f"option:{BEAST_CHOICE}:"
+    return tuple(c for c in (*who.line_options, *who.choices_pinned) if c.startswith(want))[:1]
+
+
+def beast_of(who: Character) -> str:
     """This character's beast category, by `comp:` ref, or `""`.
 
-    **The dealt option first and the build leg second.** `#1541`: the leg
-    carries `companion="comp:1"` as a hard-code, so every dealt ranger had
-    the same animal and the other ten were never dealt to anybody. The
-    draw is `BUILD_OPTIONS[BEAST_CHOICE]` and lands in `line_options` as
-    `option:<BEAST_CHOICE>:<comp ref>`.
-
-    Reading the leg **first** would make the draw inert, and pairing a
-    term to the leg at all is what the issue's own "did NOT do" section
-    forbids: *"the day the choice becomes dealable, those aliases would
-    hand a feat printed for one animal to a ranger that chose another. A
-    wrongly dealt feat fires its clauses."*
+    What was picked or dealt first, and the build leg second. `#1541`: a prerequisite
+    asks this, so reading the leg first would hand a feat printed for one animal to a
+    ranger that has another. The leg is also what a sheet from before #2440 goes by, on
+    the board as well: its feats were dealt for that one.
     """
-    want = f"option:{BEAST_CHOICE}:"
-    for opt in who.line_options:
-        if opt.startswith(want):
-            return opt[len(want):]
+    if said := beast_said(who):
+        return option_value(said[0])
     return who.chosen.companion or ""
+
+
+def beast_fork(build: Build, seed: int | str, cls: str) -> Fork | None:
+    """Which beast, for the one build that has one. Asked once, when the hero is made:
+    the book lets you send a beast away and gives no way to come by another. #2440."""
+    if not build.companion:
+        return None
+    dealt = _build_options([], None, build.name, key=f"{seed}:{cls}:build-option")
+    return Fork(BEAST_CHOICE, options_for(BEAST_CHOICE), tuple(map(option_value, dealt)))
 
 
 def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
@@ -5590,7 +5598,7 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
     # character with no companion at all, and False is then the answer
     # rather than a guess.
     if "companion" in node:
-        return str(node["companion"]) == _companion_of(who)
+        return str(node["companion"]) == beast_of(who)
     if "size" in node:
         line = RACES.get(who.race)
         return line is not None and str(line.size.value).strip().lower() == \
@@ -6985,7 +6993,7 @@ BUILD_OPTIONS: dict[
     # it, `Build("companion", ..., companion="comp:1")` hard-coded one and
     # every dealt ranger had the same beast -- 116 hit points and 2d12 at
     # level 10 where the wolf has 94 and 2d8, so the choice is not
-    # cosmetic. `_companion_of` reads the draw and the leg is the
+    # cosmetic. `beast_of` reads the draw and the leg is the
     # fallback.
     BEAST_CHOICE: _companion_options,
     # **The 21 class features whose sub-options nothing offered**, added for
@@ -8585,6 +8593,10 @@ def _build_options(taken: list[str], rng: Random | None = None,
     """
     if "cf:cleric-templar-f0" in taken:
         taken = [*taken, SECOND_PRAYER]
+    # The beast hangs on the leg and on no row, so whoever deals the choices deals it
+    # here. The two that make a sheet left it out, and every fight drew another. #2440.
+    if any(b.companion for legs in BUILDS.values() for b in legs if b.name == leg):
+        taken = [*taken, BEAST_CHOICE]
     held = set(taken)
     #: The pinned answer per fork, off `option:<fork>:<value>`. Cut at the
     #: **first** colon after `option:` and not with `rsplit`, because both
@@ -10572,7 +10584,7 @@ def advance(who: Character, *, seed: int | str = 0,
     key = f"{seed}:{who.cls}:{build.name}:feats"
     # The feats a dealt character has at a level hold every lower level's, so
     # the difference is the dealer's pick for the new slots.
-    kind = Character(who.cls, chassis=who.chassis)
+    kind = Character(who.cls, chassis=who.chassis, choices_pinned=beast_said(who))
     had = feats_for(who.cls, who.level, build, Random(key),
                     list(who.powers), who.race, skills=who.skills, like=kind)
     now = feats_for(who.cls, at, build, Random(key),
@@ -12977,15 +12989,12 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     #
     # **The same stream as the full pass**, so a fork drawn here and drawn
     # again there is the same fork rather than two rolls of one choice.
-    # **The beast category is asked of the LEG, not of a row in the hand.**
-    # `#1541`: no ranger class feature names a `comp:` ref, so there is no
-    # ref to key the draw on -- `BEAST_CHOICE` is the invented word and the
-    # leg's own `companion` field is what says this character has the
-    # choice at all. Added to BOTH calls, for the reason the `pinned=`
-    # notes below give: the two draws must see the same question.
-    asks = [*powers, *([BEAST_CHOICE] if build.companion else [])]
+    pins = who.choices_pinned
+    if who.powers and pins and build.companion and not beast_said(who):
+        # A sheet from before the beast was kept: one beast from now on. #2440.
+        pins = (*pins, f"option:{BEAST_CHOICE}:{build.companion}")
     from_hand = _build_options(
-        list(asks),
+        list(powers),
         Random(f"{world.rng.seed}:{who.cls}:build-option"),
         build.name,
         key=f"{world.rng.seed}:{who.cls}:build-option",
@@ -13000,7 +13009,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # again there is the same fork rather than two rolls of one
         # choice"* -- pinning only one of them would reintroduce exactly
         # the split that comment prevents.
-        pinned=who.choices_pinned,
+        pinned=pins,
     )
     # A sheet saved before `settle` holds every option's powers. A hand somebody
     # wrote out by hand has no pinned choices, and is left alone. #1923.
@@ -13102,7 +13111,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                         # back in the hand and trades it away again. Empty
                         # for a character built from scratch, which is the
                         # old behaviour exactly.
-                        pinned=who.choices_pinned,
+                        pinned=pins,
                         keep=keep,
                         makes=lambda ref: gear_cost(
                             ref, carried, (),
@@ -13126,7 +13135,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # this character actually has rather than drawn uniformly across all
     # of them. `OPTION_PACT`. #1264.
     took_options = _build_options(
-        [*feats, *asks],
+        [*feats, *powers],
         Random(f"{world.rng.seed}:{who.cls}:build-option"),
         build.name,
         key=f"{world.rng.seed}:{who.cls}:build-option",
@@ -13141,7 +13150,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # again there is the same fork rather than two rolls of one
         # choice"* -- pinning only one of them would reintroduce exactly
         # the split that comment prevents.
-        pinned=who.choices_pinned,
+        pinned=pins,
         usable=superiors_for(who.cls, build, who.race, who.arms, feats),
     )
     # **Which beast category the draw settled on.** `#1541`, and it is

@@ -213,9 +213,46 @@ def _calls(text: str, name: str) -> list[str]:
     return re.findall(rf"\b{re.escape(name)},?\s+(?:the|an?|our)\s+([^,.!?;\"]+)", text)
 
 
+#: Somebody giving their own name, which is no talk of somebody else.
+_GIVES_NAME = (r"(?:\bam|'m|\u2019m|\bnames?(?:'s|\u2019s| is)|\bme|\bas|"
+               r"\b(?:this|here|it) is)\s+")
+_SOMEBODY = re.compile(r"\b(?:he|she|him|her|his|hers)\b", re.I)
+
+
+def as_another(who: str, says: str, asked: str = "") -> bool:
+    """Does `who` speak of themselves as of somebody else? #2433.
+
+    "Keeping an eye on Tam is no work for me," said Tam. With `asked`, the line it answers,
+    also "No, he's not with me", from the one who was asked about.
+    """
+    first = re.escape(who.split()[0])
+    # A place can be named after a person, or the other way about.
+    own = rf"(?:{re.escape(who)}|{first})\b(?!(?:'s|\u2019s)?\s+[A-Z])"
+    if first[0].isupper() and first not in ("The", "A", "An", "Old", "One") and re.search(
+            rf"\b{own}", re.sub(_GIVES_NAME + own, " ", says)):
+        return True
+    return bool(named_in(asked, [who]) and re.match(
+        r"\s*(?:(?:no|yes|aye|oh|well)\b\W*)?(?:he|she)\b", says, re.I))
+
+
+def one_of_us(who: str, note: str) -> str:
+    """A note that has the speaker in a list, with "I" in that place."""
+    name = rf"(?:{re.escape(who)}|{re.escape(who.split()[0])})"
+    return re.sub(rf"(?:(?<=, )|(?<=\band )|^){name}(?=,? and\b|,? (?:were|have|had|are)\b)",
+                  "I", note)
+
+
+def talked_about(text: str, name: str) -> bool:
+    """Is this person spoken of, to somebody else? "And Tam, is he with you?"."""
+    first = re.escape(name.split()[0])
+    return bool(named_in(text, [name]) and (_SOMEBODY.search(text) or re.search(
+        rf"\b(?:about|where is|where's|who is|who's|know|seen|met|trust)\s+(?:\w+ )?{first}\b",
+        text, re.I)))
+
+
 def wrong(who: str, does: str, says: str, *, knows: str, here: Iterable[str],
           party: dict[str, str], sorts: Iterable[str], voice: str = "",
-          before: Iterable[str] = (), typed: Iterable[str] = ()) -> str:
+          before: Iterable[str] = (), typed: Sequence[str] = ()) -> str:
     """What is wrong with one person's line, for the writer to read, or `""`.
 
     `knows` is the scene and all this person may say. `party` is every hero's name and
@@ -238,6 +275,8 @@ def wrong(who: str, does: str, says: str, *, knows: str, here: Iterable[str],
         return "it said what somebody else does"
     if re.match(rf"\s*(?:{re.escape(who.split()[0])}|he|she){_VERB}", says):
         return f"{who} spoke of themselves as somebody else"
+    if as_another(who, says, " ".join(typed)):
+        return f"{who} is the one who speaks, and says \"I\""
     kinds = {s.lower() for s in sorts if s}
     for name, what in party.items():
         for called in _calls(line, name.split()[0]):
