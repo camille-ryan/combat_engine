@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from .cast import Cast
 from .components import Mod, Mods
-from .query import defence
+from .query import defence, team
 from .types import DEFENCES, Defense, Team
 
 if TYPE_CHECKING:
@@ -158,6 +158,8 @@ def turns(world: World, me: int, ref: str, ev: Event, *, branch: int = 0,
     row, was = get(ref), getattr(ev, "result", None)
     if row is None or not isinstance(ev, AttackRolled | Hit) or was is None or not was.hit:
         return None
+    if team(world, ev.attacker) == team(world, me):
+        return None
     blow, got = copy(ev), copy(was)
     blow.result = got
     look: Any = _Look(world)
@@ -173,10 +175,11 @@ def turns(world: World, me: int, ref: str, ev: Event, *, branch: int = 0,
             if who == ev.target and m.what in {d.value for d in DEFENCES}]
     numbers = (got.total, got.target_defence, got.turned) != (
         was.total, was.target_defence, was.turned)
-    if not mine and not numbers:
+    # A `Hit` is past the defence, so what is laid then is for later attacks only.
+    if not numbers and (not mine or isinstance(ev, Hit)):
         return None
     if isinstance(ev, AttackRolled):
-        # Read again once the answers are in, as `resolve.attack` does. A `Hit` is past it.
+        # Read again once the answers are in, as `resolve.attack` does.
         held = world.get(ev.target, Mods)
         if held is None:
             return None
@@ -255,9 +258,9 @@ def _bare_board() -> tuple[Any, int, int, int]:
 
     world = World(grid=Grid(5, 5), rng=Rng(0), bus=Bus())
     made = []
-    for x, team in ((1, Team.PC), (2, Team.PC), (3, Team.ENEMY)):
+    for x, side in ((1, Team.PC), (2, Team.PC), (3, Team.ENEMY)):
         eid = world.spawn(
-            Ident(ref="dummy"), Position(square=(x, 2)), Side(team=team),
+            Ident(ref="dummy"), Position(square=(x, 2)), Side(team=side),
             Stats(level=1, scores=dict.fromkeys(Ability, 18)), Health(max_hp=30),
             Defenses(), Defences(), Conditions(), Movement(speed=6), Mods(), Budget(),
             Powers(), Gear())

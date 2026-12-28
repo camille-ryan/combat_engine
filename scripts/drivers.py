@@ -62738,6 +62738,9 @@ def a_prerequisite_term_resolves(out: Result) -> None:
             # character.
             return Character(cls="cleric", level=10, race="r2",
                               worships=str(leaf["deity"])), []
+        if "trait" in leaf:
+            # A leg of the race's "choose one", which nobody here has chosen.
+            return Character(cls="fighter", level=10, race="r2"), []
         if "shield_prof" in leaf:
             cls = next((c for c in sorted(chargen.CLASSES)
                         if int(getattr(chargen.CLASSES[c], "shield", 0) or 0)
@@ -95632,8 +95635,10 @@ def the_scouts_off_hand_forks_read_the_hand_and_not_each_other(
     # -- the four out_of_combat rows, and why not `narrative=` ------------
     inert = sorted(r for r in rows if REGISTRY[r].out_of_combat)
     out.that(inert == ["cf:ranger-scout-f17s1", "cf:ranger-scout-f17s2",
-                       "cf:ranger-scout-f17s3", "cf:ranger-scout-f17s4"],
-             "four rows are `out_of_combat=True` and NOT `narrative=` -- "
+                       "cf:ranger-scout-f17s3", "cf:ranger-scout-f17s4",
+                       # The level table deals these three, so the row has no more to give. #2445.
+                       "cf:ranger-scout-f18", "cf:ranger-scout-f19", "cf:ranger-scout-f20"],
+             "four rows and three dealt picks are `out_of_combat=True` and NOT `narrative=` -- "
              "the second marks one clause of a row that otherwise plays, "
              "and these have no second clause. Written as `narrative=` "
              "first, and the sweep reported all four newly silent instead "
@@ -101435,12 +101440,13 @@ def an_egg_variety_grants_its_own_minor_action(out: Result) -> None:
     # **Placed on the grid, not just assigned.** `Position.square` alone
     # leaves the grid index holding the old squares, so anything measuring
     # from the index disagrees with anything measuring from the component.
-    for who, off in ((near, 1), (far, 4)):
+    # The far one stands up the board: the shared board has a pillar along the row.
+    for who, off in ((near, (1, 0)), (far, (0, -4))):
         # **`lift` first.** `Grid.place` only ADDS -- its docstring says it
         # never overwrites somebody else -- so placing without lifting
         # leaves the creature indexed in its old square AND its new one.
         world.grid.lift(who)
-        world.get(who, Position).square = (centre[0] + off, centre[1])
+        world.get(who, Position).square = (centre[0] + off[0], centre[1] + off[1])
         world.grid.place(who, frozenset(squares_of(world, who)))
     out.that(c.distance(near) >= 0 and world.get(near, Position).square
              == (centre[0] + 1, centre[1]),
@@ -101468,7 +101474,7 @@ def an_egg_variety_grants_its_own_minor_action(out: Result) -> None:
              f" ForcedMove asked={asked.get(near)},"
              f" at {world.get(near, Position).square}")
     pulled = world.get(far, Position).square
-    was_far = max(abs(centre[0] + 4 - centre[0]), 0) or 4
+    was_far = 4
     now_far = max(abs(pulled[0] - centre[0]), abs(pulled[1] - centre[1]))
     out.that(asked.get(far) == 2,
              "the row ASKS for two squares, which is the printed number --"
@@ -110378,6 +110384,11 @@ def a_question_says_whether_yes_turns_the_hit(out: Result) -> None:
     out.that(not any(map(may_turn, others)),
              "one that rolls again, rolls its bonus, steps away or strikes back has no answer",
              str([r for r in others if may_turn(r)]))
+
+    later = ("p4380", "p16376", "i1122p1", "f368", "p9648", "p12701", "p749", "p2475", "f1765b")
+    out.that(not any(map(may_turn, later)),
+             "nor one that answers your own hit, or guards against the attacks after this one",
+             str([r for r in later if may_turn(r)]))
 
     waits = [ref for ref, row in REGISTRY.items() if not ref.startswith("m") and any(
         set(t.event if isinstance(t.event, tuple) else (t.event,)) & {AttackRolled, Hit}
