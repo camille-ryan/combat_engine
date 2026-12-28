@@ -18,7 +18,7 @@ const FLOORS = [
 
 /** What lies flat and is no floor: its colour, for a word found in it. The last is any other. */
 const LIES = [
-  [/blood|\bred\b/, "#8e2a22"], [/green/, "#3f8a4a"], [/blue/, "#3b6fa8"], [/yellow|orange|treasure|coin|gold/, "#d0a03c"],
+  [/blood|\bred\b/, "#8e2a22"], [/green|slime/, "#3f8a4a"], [/blue/, "#3b6fa8"], [/yellow|orange|treasure|coin|gold/, "#d0a03c"],
   [/circle|rune|runic|portal|purple|magic|binding/, "#7a55b0"], [/bone|skull|straw/, "#cdbd92"],
   [/rope|cart|scaffold|balcony|lift/, "#7d5c38"], [/roots|plant|growth/, "#4f6b34"], [/./, "#7a6038"],
 ];
@@ -277,6 +277,42 @@ const GROWS = [
       }
       k.box([a ? 0.5 : 0.05, 0.05, b ? 0.5 : 0.05], "#5d4228", [a * 0.25, 1.17, b * 0.25]);
     }
+  } }],
+  [/\bhay\b|\bbales?\b/, { high: 0.5, low: true, build(k, roll) {
+    const bale = (x, y, z, turn) => {
+      k.box([0.62, 0.26, 0.36], `hsl(${44 + roll() * 6}, 52%, ${52 + roll() * 8}%)`, [x, y, z], [0, turn, 0]);
+      for (const off of [-0.17, 0.17]) k.box([0.03, 0.27, 0.37], "#8a6a2e", [x + off * Math.cos(turn), y, z - off * Math.sin(turn)], [0, turn, 0]);
+    };
+    bale(-0.02, 0.13, -0.2, spread(roll, 0.2));
+    bale(0.02, 0.13, 0.22, spread(roll, 0.2));
+    bale(0, 0.39, 0, spread(roll, 0.6));
+  } }],
+  [/woodpile|stacked wood|\blogs?\b|firewood/, { high: 0.4, low: true, build(k, roll) {
+    for (const [z, y] of [[-0.24, 0.09], [0, 0.09], [0.24, 0.09], [-0.12, 0.25], [0.12, 0.25]]) {
+      k.rod(0.1, 0.78, `hsl(${26 + roll() * 6}, 36%, ${28 + roll() * 10}%)`, [spread(roll, 0.06), y, z], [0, 0, Math.PI / 2]);
+    }
+  } }],
+  [/stump/, { high: 0.3, low: true, build(k) {
+    k.cone(0.24, 0.32, 0.28, "#5f4229", [0, 0.14, 0]);
+    k.rod(0.21, 0.02, "#b48d5c", [0, 0.29, 0]);
+  } }],
+  [/anvil/, { high: 0.5, low: true, build(k) {
+    k.rod(0.2, 0.24, "#6a4a2c", [0, 0.12, 0]);
+    k.box([0.18, 0.1, 0.16], "#4a4d52", [0, 0.29, 0]);
+    k.box([0.5, 0.12, 0.2], "#5c6066", [0, 0.4, 0]);
+  } }],
+  [/cauldron|kettle/, { high: 0.55, low: true, build(k) {
+    k.cone(0.36, 0.24, 0.4, "#34363a", [0, 0.28, 0]);
+    k.rod(0.39, 0.05, "#4a4d52", [0, 0.49, 0]);
+    k.rod(0.32, 0.02, "#5d8a3c", [0, 0.51, 0]);
+  } }],
+  [/troph/, { high: 0.95, low: true, build(k, roll) {
+    // Two poles with a hide between them, and a horned skull on top.
+    for (const x of [-0.3, 0.3]) k.rod(0.03, 0.9, "#5d4228", [x, 0.45, 0]);
+    k.box([0.66, 0.05, 0.05], "#5d4228", [0, 0.84, 0]);
+    k.box([0.5, 0.44, 0.03], `hsl(${24 + roll() * 10}, 34%, 40%)`, [0, 0.58, 0]);
+    k.box([0.15, 0.17, 0.12], "#e3d9bd", [0, 0.92, 0.03]);
+    for (const x of [-1, 1]) k.cone(0.01, 0.035, 0.2, "#cdbd92", [x * 0.12, 1.03, 0.03]);
   } }],
   [/wall|house|building|tower|\bhut\b|battlement/, { high: 0.92, solid: true, build(k, roll, beside, walls, word) {
     k.wall([0.98, 0.8, 0.98], [0, 0.4, 0]);
