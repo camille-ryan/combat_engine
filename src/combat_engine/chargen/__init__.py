@@ -61,6 +61,7 @@ from combat_engine.engine.movement import place
 from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
+from .backgrounds import BENEFITS, Benefit
 from .themes import deal_theme, gives, later
 
 #: The printed armour table lives **below** chargen now, in
@@ -5945,10 +5946,15 @@ def background_skill(ref: str, pinned: Iterable[str] = ()) -> str:
     return skill if gift == "bonus" else ""
 
 
-def background_learned(ref: str, pinned: Iterable[str] = ()) -> str:
-    """The skill the background puts on the class's list, or `""`."""
+def background_learned(ref: str, pinned: Iterable[str] = ()) -> tuple[str, ...]:
+    """The skills the background puts on the class's list: picked, and printed."""
     gift, skill = background_gift(ref, pinned)
-    return skill if gift == "learn" else ""
+    return (*((skill,) if gift == "learn" else ()), *background_benefit(ref).learns)
+
+
+def background_benefit(ref: str) -> Benefit:
+    """What the page's own "Benefit:" gives, and what of it does not work yet."""
+    return BENEFITS.get(ref) or Benefit()
 
 
 def background_learnable(ref: str, cls: str, chassis: str = "") -> tuple[str, ...]:
@@ -6617,7 +6623,7 @@ def given_skills(cls: str, race: str = "", chassis: str = "") -> frozenset[str]:
     return frozenset(out)
 
 
-def skill_pool(cls: str, chassis: str = "", learned: str = ""
+def skill_pool(cls: str, chassis: str = "", learned: Iterable[str] = ()
                ) -> tuple[tuple[str, ...], int]:
     """The skills this class may **choose** between, and how many it takes.
 
@@ -6637,7 +6643,7 @@ def skill_pool(cls: str, chassis: str = "", learned: str = ""
     is the set `rng.sample` is taken from, so a caller offering it offers
     exactly the dealer's options in the dealer's order.
 
-    `learned` is one more, that a background put on the list. #2419.
+    `learned` is what a background put on the list. #2419.
     """
     from combat_engine.db import game
 
@@ -6651,12 +6657,8 @@ def skill_pool(cls: str, chassis: str = "", learned: str = ""
     ).fetchone()
     picks = int((row["skill_choices"] if row else 0) or 0)
     given = {r["skill"] for r in rows if r["granted"]}
-    pool = sorted(({r["skill"] for r in rows if not r["granted"]} | _one(learned)) - given)
+    pool = sorted(({r["skill"] for r in rows if not r["granted"]} | set(learned)) - given)
     return tuple(pool), picks
-
-
-def _one(word: str) -> set[str]:
-    return {word} if word else set()
 
 
 #: Sub-choices a row's card asks the player to make **when it is taken**,
@@ -10856,7 +10858,7 @@ def _power_swaps(who: Character, seed: int | str) -> dict[str, list[str]]:
         for mine in who.powers if mine in found}
 
 
-def _learned(who: Character) -> str:
+def _learned(who: Character) -> tuple[str, ...]:
     return background_learned(who.background, who.choices_pinned)
 
 
@@ -12353,7 +12355,7 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
                     race: str = "",
                     wanted: Sequence[str] = (),
                     features: Sequence[str] = (),
-                    chassis: str = "", learned: str = "") -> frozenset[str]:
+                    chassis: str = "", learned: Iterable[str] = ()) -> frozenset[str]:
     """Which skills this character is trained in: the given, plus the chosen.
 
     Off `class_skill`, which `etl/build.py` fills from the two sentences
@@ -12592,10 +12594,10 @@ def _skill_rows(cls: str, chassis: str = "") -> list[sqlite3.Row]:
 
 def class_training(cls: str, race: str, rng: Random,
                    db: sqlite3.Connection | None = None,
-                   chassis: str = "", learned: str = "") -> frozenset[str]:
+                   chassis: str = "", learned: Iterable[str] = ()) -> frozenset[str]:
     """The skills a character has **before it picks a feat**. #1135.
 
-    `learned` is one a background put on the class's list. #2419.
+    `learned` is what a background put on the class's list. #2419.
 
     Steps 2 and 4 of building a character: what the race trains it in, what
     the class grants outright, and what it chooses from the class's own
@@ -12646,7 +12648,7 @@ def class_training(cls: str, race: str, rng: Random,
     ).fetchone()
     picks = int((row["skill_choices"] if row else 0) or 0)
     given = {r["skill"] for r in rows if r["granted"]}
-    pool = sorted(({r["skill"] for r in rows if not r["granted"]} | _one(learned)) - given)
+    pool = sorted(({r["skill"] for r in rows if not r["granted"]} | set(learned)) - given)
     chosen = set(rng.sample(pool, min(picks, len(pool))))
     # **The race last within this half**, which is `_plus_race`'s own first
     # reason and still holds: a draw taken before `rng.sample` would shift
@@ -12686,7 +12688,7 @@ def _race_skills(race: str) -> frozenset[str]:
 
 def _plus_race(db: sqlite3.Connection, cls: str, race: str,
                already: set[str], rng: Random, chassis: str = "",
-               learned: str = "") -> set[str]:
+               learned: Iterable[str] = ()) -> set[str]:
     """Add the race's printed training to a set already holding the rest.
 
     The same three branches `_trained_skills` reads a feat with, because
@@ -12740,14 +12742,14 @@ def _plus_race(db: sqlite3.Connection, cls: str, race: str,
         if got["trains_from"] == "class" and chassis:
             offered = sorted({r["skill"] for r in _skill_rows(cls, chassis)})
         if got["trains_from"] == "class":
-            offered = sorted({*offered, *_one(learned)})
+            offered = sorted({*offered, *learned})
     left = sorted(set(offered) - out)
     if left:
         out.add(rng.choice(left))
     return out
 
 
-def race_skill_pool(cls: str, race: str, chassis: str = "", learned: str = ""
+def race_skill_pool(cls: str, race: str, chassis: str = "", learned: Iterable[str] = ()
                     ) -> tuple[str, ...]:
     """The skills a race lets a player pick one more from, or `()`."""
     from combat_engine.db import game
@@ -13318,6 +13320,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # Level term via scaling.
         Initiative(
             bonus=modifier(scores[DEX]) + (race.initiative if race is not None else 0)
+            + background_benefit(who.background).bonus.get("initiative", 0)
         ),
         Conditions(),
         Mods(),
@@ -13661,6 +13664,11 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 _Mod(what=f"skill:{skill}", value=BACKGROUND_BONUS,
                      kind="background", label=who.background)
             )
+        for what, value in background_benefit(who.background).bonus.items():
+            if what != "initiative":  # That one is on `Initiative`, above.
+                world.need(eid, Mods).items.append(
+                    _Mod(what=f"skill:{what}", value=value,
+                         kind="background", label=who.background))
     # **What a multiclass swap paid or cost.** `power_swap` records
     # `points:<feat>:<delta>` for the two cards that print one --
     # `f2698` gains by the at-will's level band, `f2732` loses by the
