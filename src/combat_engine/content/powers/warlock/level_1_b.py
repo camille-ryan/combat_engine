@@ -76,7 +76,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.events import MoveEnd
+from combat_engine.engine.events import MoveEnd, PowerResolved
 from combat_engine.engine.query import squares as squares_of
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -438,12 +438,18 @@ def p13636(c: Cast) -> None:
     action=STANDARD,
     reach=CloseBurst(1),
     target=EACH_ENEMY,
-    keywords=[*ARCANE_IMPLEMENT, Keyword.PSYCHIC, Keyword.CHARM, Keyword.RELIABLE],
+    keywords=[*ARCANE_IMPLEMENT, Keyword.PSYCHIC, Keyword.CHARM],
     attack=Attack(CHA, vs=WILL),
 )
 def p13637(c: Cast) -> None:
-    """"If you miss every target, the power is not expended" is what the reliable
-    keyword does, so the row carries it."""
+    """"If you miss every target, the power is not expended" is known once all of
+    them are rolled for. The card doesn't print the keyword, so neither does the row."""
+    if c.first:
+        def over(ev: PowerResolved) -> None:
+            if ev.actor == c.me and ev.power == c.ref and not any(r.hit for r in ev.rolls):
+                c.restore_use(c.ref, on=c.me)
+
+        c.watch(PowerResolved, over, until=When.EOT, on=c.me, once=True)
     victim = c.target
     if victim is None or not c.strike():
         return
