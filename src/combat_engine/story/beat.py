@@ -3386,13 +3386,17 @@ class Director:
                 str(got.get("happens", "")).split()), before)
             self.spend.note("dm", ok=bool(happens))
             why = ("it was in another alphabet" if in_another_script(happens) else
-                   whosays.amiss(happens, **known))
+                   whosays.amiss(happens, **known) or
+                   (whosays.not_by(happens, asked[0]) if asked else ""))
             if not why:
                 break
             self.refused.append(why)
         if why:
             self.fell_back += 1
             happens = "" if in_another_script(happens) else whosays.sound(happens, **known)
+            if asked and whosays.not_by(happens, asked[0]):
+                # The player gave it to somebody, and "you" would take it back. #2373.
+                happens = whosays.given_to(happens, asked[0])
         return sentence(happens) if happens else ""
 
     def _news(self, npc: Any, note: str) -> str:
