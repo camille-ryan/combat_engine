@@ -126,6 +126,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.dsl import keywords_of
 from combat_engine.engine.events import WeaponHeld
+from combat_engine.engine.query import is_
 
 ITEM = "item"
 
@@ -547,6 +548,7 @@ def i3166p1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=INTERRUPT,
     reach=Ranged(5),
+    no_provoke=True,
     target=ONE_ALLY,
     trigger="an ally within 5 squares of you fails a skill check",
     on=Trigger(SkillCheck, _ally_failed_check, "a nearby ally fails a check"),
@@ -710,6 +712,7 @@ def i3191x1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=Wall(5, 10),
+    no_provoke=True,
     target=NO_TARGET,
     keywords=[Keyword.ZONE, Keyword.VARIES],
 )
@@ -796,6 +799,7 @@ def i3201x1(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.LIGHTNING],
     trigger="you hit a target with a lightning attack using this wand",
@@ -880,6 +884,7 @@ def i3461p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.COLD],
     trigger="you reduce a target to 0 hit points with this holy symbol",
@@ -910,6 +915,7 @@ def i668p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an implement attack using this symbol",
     on=HIT_BY_ME,
@@ -929,6 +935,7 @@ def i738p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
     on=HIT_BY_ME,
@@ -1163,6 +1170,7 @@ def i1516p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you place your curse on a target",
     on=Trigger(RelationSet, _my_curse, "you curse a creature"),
@@ -1254,9 +1262,12 @@ def i1953x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an insubstantial enemy with an attack using this orb",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, lambda w, me, ev: (
+        by_me(w, me, ev) and is_(w, ev.target, Condition.INSUBSTANTIAL)
+    ), "you hit an insubstantial enemy with this orb"),
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1953p1(c: Cast) -> None:
@@ -1454,6 +1465,7 @@ def i2303x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target that has attacked you since your last turn",
     on=HIT_BY_ME,
@@ -1684,7 +1696,7 @@ def i2774x1(c: Cast) -> None:
         if not c.marked(on=ev.target):
             return
         dice = "1d10" if c.bloodied(on=c.me) else "1d6"
-        c.damage(dice, dtype=DamageType.FIRE, on=ev.target)
+        c.damage(dice, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, burn, until=When.ENCOUNTER)
 
@@ -1696,6 +1708,7 @@ def i2774x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.RADIANT],
     trigger="you hit with a radiant attack delivered by this holy symbol",
@@ -1766,6 +1779,7 @@ def i2802p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(5),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you or an ally within 5 squares scores a critical hit",
     on=Trigger(Hit, _crit_near_me, "somebody nearby scores a critical hit"),
@@ -1785,6 +1799,7 @@ def i2804p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
     on=HIT_BY_ME,
@@ -1892,6 +1907,7 @@ def i2908x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a primal implement power using this totem",
     on=HIT_BY_ME,
@@ -1925,6 +1941,7 @@ def i2908p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a primal cold power using this totem",
     on=Trigger(Hit, both(by_me, by_keyword(Keyword.COLD)), "you hit with cold"),
@@ -2107,9 +2124,10 @@ def i1093p1(c: Cast) -> None:
     usage=DAILY,
     action=REACTION,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_ALLY,
     trigger="an ally within your line of sight hits with an attack",
-    on=Trigger(Hit, _ally_hit_in_sight, "an ally hits with an attack"),
+    on=Trigger(Hit, _ally_hit_in_sight, "an ally hits with an attack", at_once=True),
 )
 def i1104p1(c: Cast) -> None:
     """The ally's die is read off the `AttackResult` riding on the event,
@@ -2153,7 +2171,7 @@ def i1303x1(c: Cast) -> None:
         # stays true for the whole blow.
         if not _hit_through("i1303", ev):
             return
-        c.damage("1d6", dtype=DamageType.FIRE, on=ev.target)
+        c.damage("1d6", dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, burn, until=When.ENCOUNTER)
 
@@ -2194,9 +2212,10 @@ def i1303p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target that is granting combat advantage to you",
-    on=Trigger(Hit, _advantaged_hit_by_me, "you hit with combat advantage"),
+    on=Trigger(Hit, _advantaged_hit_by_me, "you hit with combat advantage", at_once=True),
 )
 def i1899p1(c: Cast) -> None:
     foe = _struck(c)
@@ -2378,7 +2397,7 @@ def i2301x1(c: Cast) -> None:
         if ev.attacker != c.me:
             return
         if c.cursed(on=ev.target) and c.bloodied(on=ev.target):
-            c.flat(c.enhancement, dtype=DamageType.FIRE, on=ev.target)
+            c.flat(c.enhancement, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, scorch, until=When.ENCOUNTER)
     # **The racial half**, gated on the wielder's race by ref. `r8` is
@@ -2457,6 +2476,7 @@ def i2329x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you place your curse on a target",
@@ -2682,6 +2702,7 @@ def i2674p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a divine attack power using this symbol",
     on=HIT_BY_ME,
@@ -2738,6 +2759,7 @@ def i2905p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with a primal attack power using this totem",
     on=HIT_BY_ME,
@@ -2760,6 +2782,7 @@ def i2909p1(c: Cast) -> None:
     usage=DAILY,
     action=STANDARD,
     reach=Ranged(10),
+    no_provoke=True,
     target=NO_TARGET,
     keywords=[Keyword.TELEPORTATION, Keyword.ZONE],
 )
@@ -3079,6 +3102,7 @@ def _my_shadow_attack(world: World, me: int, ev: Hit) -> bool:
     usage=ENCOUNTER,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC],
     trigger="you hit with a shadow attack power using this implement",
@@ -3295,7 +3319,7 @@ def i3553p2(c: Cast) -> None:
     target=SELF,
     trigger="you hit with an arcane implement attack and do not score a "
     "critical hit",
-    on=Trigger(Hit, _arcane_noncrit_by_me, "you hit with an arcane power"),
+    on=Trigger(Hit, _arcane_noncrit_by_me, "you hit with an arcane power", at_once=True),
 )
 def i3553p3(c: Cast) -> None:
     """`c.maximise` is the next damage rolled coming out maximum, which is
@@ -3512,6 +3536,7 @@ def i509x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.SUMMONING],
     trigger="you drop a Small or Medium enemy with an implement attack",

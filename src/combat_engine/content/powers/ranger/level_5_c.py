@@ -28,6 +28,7 @@ from combat_engine.engine import (
     MeleeOrRanged,
     Moved,
     Ranged,
+    Relation,
     Trigger,
     UpTo,
     When,
@@ -137,13 +138,19 @@ def p4392(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p4393(c: Cast) -> None:
-    """Both riders need the beast companion, which is not modelled: the Beast
-    line adds damage for four species, and the Effect line only lands when
-    the companion is standing next to the quarry. Neither is approximated."""
+    """The burn and the opening are one effect, so they end together."""
+    pet, foe = c.companion(), c.target
+    extra = max(0, c.wis_mod) if c.beast_kind() in ("comp:1", "comp:2", "comp:4") else 0
     if c.strike():
-        c.damage(c.w(2), c.str_mod)
+        c.damage(c.w(2), c.str_mod + extra)
     else:
-        c.half_damage(c.w(2), c.str_mod)
+        c.half_damage(c.w(2), c.str_mod + extra)
+    if pet is None or foe is None or not c.is_quarry(foe) or not c.adjacent_to(pet, foe):
+        return
+    c.world.effects.apply(
+        foe, c.me, When.SAVE_ENDS, label=c.ref, ongoing=(5, DamageType.UNTYPED),
+        relations=[(Relation.GRANTS_CA_TO, foe, pet)],
+    )
 
 
 @power(
@@ -188,6 +195,7 @@ def p4394(c: Cast) -> None:
     watching = c.watch(
         Moved, loose, until=When.ENCOUNTER, on=me, label=c.ref,
         action=ActionType.IMMEDIATE_REACTION,
+        waits=True,
     )
     stance.on_end.append(lambda: c.world.effects.end(watching, "stance ended"))
 
@@ -204,16 +212,12 @@ def p4394(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
 )
 def p4395(c: Cast) -> None:
-    """"Ignores the target's cover but not superior cover": the engine's
-    cover penalty is the whole of what `ignore_cover` drops and superior
-    cover is not modelled apart from it, so the exception has nothing left
-    to exclude -- the reading `level_7.py`'s `p1419` settled.
-
-    Whether the target was *already* the quarry has to be asked before the
+    """Whether the target was *already* the quarry has to be asked before the
     new designation is made, or it is always true.
     """
     already = c.is_quarry()
-    if not c.strike(ignore_cover=True):
+    c.ignore_cover(on=c.me, partial=True, cover_only=True, until=When.EOT, once=True)
+    if not c.strike():
         c.half_damage(c.w(2), c.dex_mod)
         return
     c.damage(c.w(2), c.dex_mod)

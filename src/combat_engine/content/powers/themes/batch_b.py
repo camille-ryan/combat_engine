@@ -849,10 +849,8 @@ def p12339(c: Cast) -> None:
 def p12340(c: Cast) -> None:
     """A shift either side of the blast, then slowed and clumsy out of turn.
 
-    "Before or after the attack" is a choice with nowhere to be offered: the
-    body runs once the blast's targets are already chosen, so after is the
-    half that survives, and `c.first` keeps it to one shift for the whole
-    blast rather than one per enemy caught.
+    One shift for the whole blast rather than one per enemy caught. The
+    blast's targets are chosen before either side of it.
 
     **The printed penalty is whole now** -- both the opportunity half and
     the immediate half. See `_vs_opportunity_or_immediate` for why the
@@ -890,8 +888,11 @@ def p12340(c: Cast) -> None:
     # power" buys the enhanced card, not a hit. Asked once per use, which
     # a close blast 5 needs: see `_enhanced`.
     better = _enhanced(c)
-    if c.first:
-        c.shift(3)
+    with c.either_side("shift 3", lambda: c.shift(3)):
+        _dazzle(c, better)
+
+
+def _dazzle(c: Cast, better: bool) -> None:
     if not c.strike():
         return
     c.damage("1d8", c.attack_mod, dtype=DamageType.RADIANT)
@@ -1034,17 +1035,15 @@ def p12342(c: Cast) -> None:
 def p12343(c: Cast) -> None:
     """Psychic damage, and the target cannot see past two squares.
 
-    The move is `c.first` for the same reason as `p12340`'s, and after the
-    attack for the same reason. The Special turns it into a teleport, which
-    is the whole of the enhancement.
+    The Special turns the shift into a teleport,
+    which is the whole of the enhancement.
     """
     better = _enhanced(c)
-    if c.first:
-        c.teleport(2) if better else c.shift(2)
-    if not c.strike():
-        return
-    c.damage("1d10", c.attack_mod, dtype=DamageType.PSYCHIC)
-    c.sight_range(2, until=When.EONT)
+    how = "teleport 2" if better else "shift 2"
+    with c.either_side(how, lambda: c.teleport(2) if better else c.shift(2)):
+        if c.strike():
+            c.damage("1d10", c.attack_mod, dtype=DamageType.PSYCHIC)
+            c.sight_range(2, until=When.EONT)
 
 
 @power(
@@ -1765,7 +1764,7 @@ def p15935(c: Cast) -> None:
         if settled or ev.attacker != c.me:
             return
         settled.append(1)
-        c.flat(c.roll("1d8"), on=ev.target)
+        c.damage("1d8", on=ev.target, hit=ev)
         c.temp_hp(5, on=c.me)
 
     def lose(ev: object = None) -> None:
@@ -2002,7 +2001,7 @@ def p16049(c: Cast) -> None:
         c.grant_attack(
             foe, on=mate, ref=getattr(ev, "power", ""), reentrant=True)
 
-    c.watch(Miss, handed, until=When.EOT, once=True)
+    c.watch(Miss, handed, until=When.EOT, once=True, waits=True)
 
 
 @power(
@@ -2207,13 +2206,12 @@ def p16092(c: Cast) -> None:
     which is adjacent to its own square, and the list is taken before the
     damage so a creature dropping out of it mid-sweep is still caught.
     """
-    area = c.area()
-    zone = c.zone(area, label=f"{c.ref} trap", until=When.ENCOUNTER)
+    zone = c.zone(c.area(), label=f"{c.ref} trap", until=When.ENCOUNTER)
 
     def sprung(ev: ZoneEntered) -> None:
         if ev.zone != zone or ev.actor not in c.enemies():
             return
-        caught = set(c.in_squares(spread(frozenset(area), 1)))
+        caught = set(c.in_squares(spread(c.zone_area(zone), 1)))
         c.dispel(zone)
         for who in sorted(caught):
             c.flat(5, on=who)

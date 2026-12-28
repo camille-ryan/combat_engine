@@ -675,6 +675,30 @@ def put(world: World, square: Square, *, kind: str = "object",
     return eid
 
 
+#: The traps whose first attack does half damage on a miss, read off each card. #2249.
+#:
+#: Not here: ten cards where the line belongs to a later attack, which nothing makes
+#: yet, one that rolls on a table, and one with no attack bonus. What a miss does
+#: beside the damage (dazed, pushed, slowed) isn't kept anywhere.
+HALF_ON_A_MISS = frozenset({
+    "t:15", "t:17", "t:19", "t:21", "t:23", "t:28", "t:31", "t:33", "t:34", "t:40", "t:45",
+    "t:47", "t:53", "t:56", "t:59", "t:61", "t:62", "t:64", "t:67", "t:71", "t:77", "t:81",
+    "t:83", "t:85", "t:87", "t:91", "t:93", "t:96", "t:97", "t:102", "t:109", "t:117", "t:120",
+    "t:121", "t:124", "t:126", "t:127", "t:128", "t:129", "t:130", "t:138", "t:143", "t:146",
+    "t:156", "t:158", "t:162", "t:163", "t:164", "t:165", "t:169", "t:170", "t:171", "t:173",
+    "t:174", "t:180", "t:181", "t:186", "t:209", "t:260", "t:261", "t:265", "t:266", "t:270",
+    "t:272", "t:273", "t:274", "t:286", "t:302", "t:309", "t:315", "t:326", "t:336", "t:337",
+    "t:346", "t:356", "t:364", "t:379", "t:383", "t:393", "t:394", "t:396", "t:401", "t:402",
+    "t:408", "t:415", "t:416", "t:418", "t:420", "t:422", "t:424", "t:425", "t:448", "t:460",
+    "t:478", "t:501", "t:502", "t:519", "t:523", "t:526", "t:529", "t:901", "t:909", "t:925",
+    "t:928", "t:929", "t:930", "t:932", "t:955", "t:1001", "t:1002", "t:1004", "t:1005",
+    "t:1010", "t:1013", "t:1017", "t:1018", "t:1019", "t:1020", "t:1021", "t:1025", "t:1027",
+    "t:1030", "t:1032", "t:1036", "t:1043", "t:1044", "t:1058", "t:1063", "t:1064", "t:1065",
+    "t:1076", "t:1088", "t:1100", "t:1108", "t:1109", "t:1110", "t:1114", "t:1115", "t:1126",
+    "t:1127", "t:1132", "t:1146",
+})
+
+
 #: The save-ends **condition** a trap's clause imposes, by ref.
 #:
 #: `trap.rider` carries the ongoing-damage half and `etl._trap_riders`
@@ -982,6 +1006,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # condition on it. Measured: three different `ref=` values all
             # armed a block with the same attack, damage and Perception
             # DC, which is what gave it away.
+            half_on_a_miss=bool(printed) and printed["ref"] in HALF_ON_A_MISS,
             condition=TRAP_CONDITION.get(
                 (printed or {}).get("ref", "") if printed else "", ()),
         ),

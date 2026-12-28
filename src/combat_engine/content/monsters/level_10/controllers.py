@@ -93,6 +93,7 @@ from combat_engine.engine import (
     Ranged,
     Relation,
     SavingThrow,
+    Target,
     TurnEnd,
     TurnStart,
     Usage,
@@ -204,19 +205,15 @@ def m221a2(c: Cast) -> None:
     recharge=6,
     action=STANDARD,
     reach=CloseBurst(5),
-    target=EACH_OTHER,
+    target=Target(
+        "other", 99, everyone=True, label="each dazed creature in the burst",
+        conditions=frozenset({Condition.DAZED}),
+    ),
     keywords=[Keyword.ACID],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("2d6", 5, kind=LIMITED),
 )
 def m221a3(c: Cast) -> None:
-    """"Dazed creatures in the burst" is a target line no `Target` can say --
-    one carries a side and a count and no condition -- so the burst takes
-    everybody else caught in it and the steady ones are let past here.
-    `EACH_OTHER` rather than `EACH_CREATURE`, which would include the m221
-    standing at the centre of its own burst."""
-    if not c.is_(Condition.DAZED):
-        return
     if c.strike():
         c.hit()
         c.ongoing(5, DamageType.ACID)
@@ -235,19 +232,16 @@ def _its_turn_began(world: World, me: int, ev: TurnStart) -> bool:
     usage=AT_WILL,
     action=FREE,
     reach=CloseBurst(5),
-    target=EACH_OTHER,
+    target=Target(
+        "other", 99, everyone=True, label="each creature in the burst that is not deafened",
+        conditions_without=frozenset({Condition.DEAFENED}),
+    ),
     attack=Attack(vs=WILL, printed=13),
     trigger=_M221_STIRS,
     on=Trigger(TurnStart, when=_its_turn_began, text=_M221_STIRS),
 )
 def m221a4(c: Cast) -> None:
-    """No damage line at all: the daze is the whole of the hit.
-
-    "Nondeafened creatures" is another target line no `Target` can say, so
-    the burst takes everybody else and the deaf are let past here.
-    """
-    if c.is_(Condition.DEAFENED):
-        return
+    """No damage line at all: the daze is the whole of the hit."""
     if c.strike():
         c.dazed(until=When.EONT)
 
@@ -585,7 +579,7 @@ def _my_implement_hit(world: World, me: int, ev: Any) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4774_IMPLEMENT_HIT,
-    on=Trigger(Hit, when=_my_implement_hit, text=_M4774_IMPLEMENT_HIT),
+    on=Trigger(Hit, when=_my_implement_hit, text=_M4774_IMPLEMENT_HIT, at_once=True),
 )
 def m4774a4(c: Cast) -> None:
     """The ref of the row that swung comes off the `Hit` being answered. A

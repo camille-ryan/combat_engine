@@ -54,6 +54,27 @@ if TYPE_CHECKING:
 REACTIVATES_ON = 11
 
 
+def notice(world: World) -> None:
+    """Every trap the party sees without looking for it is found. #2301.
+
+    The best passive Perception on the party's side against the trap's own number. A
+    block that prints none can't be found this way. Asked as each turn begins, since a
+    hero may wake, or gain a bonus, in the middle of a fight.
+    """
+    from .query import alive, creatures
+    from .skills import passive
+
+    unseen = [trap for _, trap in world.each(Trap)
+              if trap.perception_dc is not None and not trap.found and not trap.sprung]
+    if not unseen:
+        return
+    best = max((passive(world, eid, "perception") for eid in creatures(world)
+                if alive(world, eid) and (side := world.get(eid, Side)) is not None
+                and side.team is Team.PC), default=0)
+    for trap in unseen:
+        trap.found = best >= (trap.perception_dc or 0)
+
+
 def delay(world: World, eid: int, by: int) -> bool:
     """Stop a trap functioning until the end of `by`'s next turn.
 
@@ -402,15 +423,16 @@ def fire(
     # Through `resolve.attack` with the trap itself as the attacker, so
     # `query.is_trap(ctx["attacker"])` is true for the rows that ask and a
     # bonus hung on the trap by a power is read like anybody else's.
-    if not attack(world, eid, victim, bonus, _DEFENCES.get(trap.defence, Defense.REF),
-                  power=trap.ref):
-        return False
-    if dice:
+    landed = bool(attack(world, eid, victim, bonus,
+                         _DEFENCES.get(trap.defence, Defense.REF), power=trap.ref))
+    if dice and (landed or trap.half_on_a_miss):
         kinds = tuple(DamageType(k) for k in trap.damage_types)
-        world.damage(eid, victim,
-                     world.rng.roll(dice_or_flat(dice)).total if rolled is None else rolled,
+        full = world.rng.roll(dice_or_flat(dice)).total if rolled is None else rolled
+        world.damage(eid, victim, full if landed else full // 2,
                      kinds[0] if kinds else DamageType.UNTYPED,
                      detail=trap.ref, dtypes=kinds if len(kinds) > 1 else ())
+    if not landed:
+        return False
     # **And the printed save-ends burn, which nothing applied.**
     # `check.py --only rules` has named this on every run: *"303 of 631
     # printed traps carry a save-ends rider and `terrain.arm` applies

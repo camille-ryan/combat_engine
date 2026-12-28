@@ -499,6 +499,7 @@ def m2924a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=FORT, printed=14),
+    moves_first=("shift", 3),
 )
 def m2924a1(c: Cast) -> None:
     """A step in, a swing, and a step out.

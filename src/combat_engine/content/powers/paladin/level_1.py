@@ -258,7 +258,7 @@ def p836(c: Cast) -> None:
             return
         if (c.feat("f1099") and c.is_kind("undead")
                 and c.may("forgo the attack penalty to make it grant"
-                          " combat advantage")):
+                          " combat advantage", on=c.target)):
             with c.credit("f1099"):
                 c.grants_advantage(on=c.target, to="enemies", until=When.SONT)
             return

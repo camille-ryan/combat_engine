@@ -40,6 +40,7 @@ from combat_engine.engine import (
     Condition,
     DamageType,
     Dropped,
+    Effect,
     Event,
     Healed,
     Hit,
@@ -61,8 +62,9 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
-from combat_engine.engine.events import DamageRolled, MoveEnd, SurgeSpent
+from combat_engine.engine.events import DamageRolled, MoveEnd, SurgeSpent, ZoneExited
 from combat_engine.engine.query import distance_between, team
+from combat_engine.engine.types import Light
 
 ARCANE = [Keyword.ARCANE]
 
@@ -383,16 +385,27 @@ def p13957(c: Cast) -> None:
     keywords=[Keyword.ARCANE, Keyword.ZONE, Keyword.ELEMENTAL],
 )
 def p16266(c: Cast) -> None:
-    """The extra squares of shift are not written: `actions.legal` offers a
-    shift from a ring fixed at one square and nothing reads a modifier
-    there, so there is no number to raise -- the same gap `ranger/level_10.py`
-    records. A swimmer is exempt, which is a question about `Movement.modes`
-    rather than about how it happens to be travelling.
+    """The longer shift is laid while you stand in the zone, and ends in it. A
+    swimmer is exempt, which is a question about `Movement.modes` rather than about
+    how it happens to be travelling.
     """
     area = c.area()
     if not area:
         return
-    mist = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    mist = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR, obscured=Light.DIM)
+    at_home: list[Effect | None] = []
+
+    def settle() -> None:
+        if not at_home and c.me in c.world.zones.occupants(mist):
+            at_home.append(c.grant_action("shift", MOVE, squares_=3, in_zone=mist, on=c.me,
+                                          until=When.ENCOUNTER))
+
+    def gone(ev: ZoneExited) -> None:
+        if ev.zone == mist and ev.actor == c.me and at_home:
+            c.world.effects.end(at_home.pop(), "left the zone")
+
+    settle()
+    c.watch(ZoneExited, gone, until=When.ENCOUNTER)
 
     def clings(who: int) -> None:
         swim = c.world.get(who, Movement)
@@ -400,14 +413,22 @@ def p16266(c: Cast) -> None:
             return
         c.slowed(on=who, until=When.SOTNT)
 
-    for foe in c.in_squares(area, side="enemy"):
+    for foe in c.in_squares(c.zone_area(mist), side="enemy"):
         clings(foe)
 
     def entered(ev: ZoneEntered) -> None:
-        if ev.zone == mist and ev.actor in c.enemies():
+        if ev.zone != mist:
+            return
+        settle()
+        if ev.actor in c.enemies():
+            clings(ev.actor)
+
+    def began(ev: TurnStart) -> None:
+        if not ev.ghost and ev.actor in c.enemies() and ev.actor in c.world.zones.occupants(mist):
             clings(ev.actor)
 
     c.watch(ZoneEntered, entered, until=When.ENCOUNTER)
+    c.watch(TurnStart, began, until=When.ENCOUNTER)
 
 
 @power(

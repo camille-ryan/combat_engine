@@ -175,6 +175,7 @@ def p6983(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*DIVINE_WEAPON, Keyword.RADIANT],
     attack=Attack(WIS, vs=AC),
+    moves_first=("shift", lambda c: c.dex_mod if c.build("pursuit") else 1),
 )
 def p6984(c: Cast) -> None:
     """"On its turn" is the clause that keeps a push from feeding the
@@ -241,6 +242,7 @@ def p7694(c: Cast) -> None:
         AdjacencyGained, give_ground, until=When.EONT, on=c.me,
         label=f"{c.ref} ground",
         action=ActionType.FREE,
+        waits=True,
     )
 
 
@@ -315,7 +317,7 @@ def p2914(c: Cast) -> None:
     def sear(ev: Hit) -> None:
         if ev.attacker != me or ev.target not in c.world.zones.occupants(ring):
             return
-        c.flat(c.roll("1d6"), dtype=DamageType.RADIANT, on=ev.target)
+        c.damage("1d6", dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     c.watch(Hit, sear, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} glow")
 
@@ -371,7 +373,7 @@ def p3590(c: Cast) -> None:
             return
         if distance_between(c.world, me, victim) <= 3:
             return
-        if c.may("blink after it", who=me):
+        if c.may("blink after it", on=victim, who=me):
             _blink_near(c, victim, 3)
 
     hunt = c.watch(

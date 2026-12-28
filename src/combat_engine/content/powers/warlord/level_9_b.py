@@ -350,7 +350,7 @@ def p10948(c: Cast) -> None:
     else:
         c.push(2)
     for friend in beside:
-        if c.can_charge(foe, friend) and c.may("charge it", who=friend):
+        if c.can_charge(foe, friend) and c.may("charge it", on=foe, who=friend):
             c.charge_at(foe, who=friend)
 
 
@@ -511,9 +511,8 @@ def p2444(c: Cast) -> None:
     """The burn and the openings are one hold on one saving throw, which is
     what "as long as the ongoing damage persists" comes to. Two holds would
     be two saves and the openings could outlive the burn."""
-    if not c.strike():
-        return
-    c.damage(c.w(2), c.str_mod)
+    if c.strike():
+        c.damage(c.w(2), c.str_mod)
     foe = c.target
     if foe is None:
         return

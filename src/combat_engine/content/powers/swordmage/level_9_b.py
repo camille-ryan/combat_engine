@@ -179,7 +179,7 @@ def p5752(c: Cast) -> None:
         c.teleport(c.distance(second) + 1, to=spot)
     if landed and first is not None:
         drag = beside(c)
-        if drag is not None and c.may("drag it along", who=c.me):
+        if drag is not None and c.may("drag it along", on=first, who=c.me):
             c.teleport(c.distance(first) + 1, who=first, to=drag)
     if c.attack(c.int_, AC, on=second):
         c.damage(c.w(2), c.int_mod, dtype=DamageType.FIRE, on=second)

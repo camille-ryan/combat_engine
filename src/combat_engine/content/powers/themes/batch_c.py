@@ -16,6 +16,7 @@ card says. Those rows carry no marker for it.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 from combat_engine.content.monsters.level_11.skirmishers_sc import _through_them
@@ -404,17 +405,21 @@ def p11796(c: Cast) -> None:
 @power("p12360", level=0, cls="x7_673", usage=ENCOUNTER, action=STANDARD,
        reach=MeleeOrRanged(1, by_weapon=True), target=ONE_CREATURE,
        keywords=[Keyword.PRIMAL, Keyword.WEAPON],
-       attack=Attack(Pick.PRIMARY, vs=AC))
+       attack=Attack(Pick.PRIMARY, vs=AC),
+       moves_first=("shift", lambda c: 1 if _lonely(c) else 0))
 def p12360(c: Cast) -> None:
-    """"Before or after the attack" is a choice with no consequence the
-    board can tell apart once the swing is at melee reach, so the shift is
-    taken first. The extra damage reads the roll's own `advantage`; asking
+    """The extra damage reads the roll's own `advantage`; asking
     the board again would be too late."""
-    if _lonely(c):
-        c.shift(1, who=c.me)
-    res = c.strike(plus=_best(c) - c.attack_mod)
-    if res:
-        c.damage(c.w(), _best(c) * (2 if res.advantage else 1))
+    alone = _lonely(c)
+
+    def go() -> None:
+        if alone:
+            c.shift(1, who=c.me)
+
+    with c.either_side("shift 1 square", go) if alone else nullcontext():
+        res = c.strike(plus=_best(c) - c.attack_mod)
+        if res:
+            c.damage(c.w(), _best(c) * (2 if res.advantage else 1))
 
 
 @power("p12361", level=2, cls="x7_673", usage=DAILY, action=FREE,
@@ -770,16 +775,13 @@ def p14218(c: Cast) -> None:
        keywords=[Keyword.ARCANE, Keyword.FIRE, Keyword.STANCE],
        narrative=("skill:stealth",))
 def p14219(c: Cast) -> None:
-    """"If you already have fire resistance, increase it by 5" is a delta,
-    because resistances of one type do not stack -- the larger wins -- so
-    the row hands over the finished number.
+    """"If you already have fire resistance, increase it by 5" is `more=True`;
+    with none to increase, it is the printed resist 5.
 
     The Stealth half is a bonus while concealed, and no board rolls a
     Stealth check for hiding in shadow, so it has nowhere to go."""
     c.stance(on=c.me)
-    have = c.resistances(on=c.me).get(DamageType.FIRE, 0)
-    c.resist(have + 5 if have else 5, DamageType.FIRE, until=When.STANCE,
-             on=c.me,
+    c.resist(5, DamageType.FIRE, until=When.STANCE, on=c.me, more=True,
              when=lambda ctx: int(query.concealment_of(c.world, c.me, ctx)) > 0)
     if c.knows("cf:warlock-f1s3") != c.me:
         return

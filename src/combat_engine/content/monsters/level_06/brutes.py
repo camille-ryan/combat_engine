@@ -75,7 +75,6 @@ from combat_engine.engine.events import (
     ConditionApplied,
     DamageApplied,
     Dropped,
-    Healed,
     Hit,
     Miss,
     MoveEnd,
@@ -388,7 +387,7 @@ def m144a0(c: Cast) -> None:
         c.push(2, on=ev.target)
         c.prone(on=ev.target)
 
-    c.watch(Hit, trample, until=When.ENCOUNTER, on=me, label="m144a0")
+    c.watch(Hit, trample, until=When.ENCOUNTER, on=me, label="m144a0", waits=True)
 
 
 @power(
@@ -465,9 +464,7 @@ def m144a3(c: Cast) -> None:
     answering, and a nested call that dropped the event would be refused for
     the very reason this row exists.
     """
-    who = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if who is not None:
-        use(c.world, c.me, "m144a1", targets=[who], spend=False, trigger=c.trigger)
+    c.use_on_a_foe("m144a1", spend=False)
 
 
 # -- m194 -------------------------------------------------------------------
@@ -712,14 +709,8 @@ def m3032a2(c: Cast) -> None:
     past the "can it act?" gate only because `use` can see the event it is
     answering.
     """
-    who = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if who is None:
-        return
     first = c.choose(["m3032a1", "m3032a0"], "m3032a2") or "m3032a1"
-    order = [first, "m3032a0" if first == "m3032a1" else "m3032a1"]
-    for ref in order:
-        if use(c.world, c.me, ref, targets=[who], spend=False, trigger=c.trigger):
-            return
+    c.use_on_a_foe(first, "m3032a0" if first == "m3032a1" else "m3032a1", spend=False)
 
 
 @power(
@@ -1254,7 +1245,7 @@ def m3084a2(c: Cast) -> None:
         c.dazed(until=When.EONT, on=ev.target)
         c.prone(on=ev.target)
 
-    c.watch(Hit, press, until=When.ENCOUNTER, on=me, once=True, label="m3084a2")
+    c.watch(Hit, press, until=When.ENCOUNTER, on=me, once=True, label="m3084a2", waits=True)
 
 
 _M3084_BLOOD = "the m3084 bloodies an enemy or drops one to 0 hit points or fewer"
@@ -1606,18 +1597,16 @@ def m4710a2(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one prone creature",
+        conditions=frozenset({Condition.PRONE}),
+    ),
     attack=Attack(vs=FORT, printed=11),
     damage=Damage("1d10", 9),
     requires=_somebody_is(Condition.PRONE),
     requires_text="the target must be prone",
 )
 def m4710a3(c: Cast) -> None:
-    """The printed restriction is per target and `Target` cannot say it, so
-    `requires` carries the half about the board and the body checks the one
-    actually aimed at."""
-    if not c.is_(Condition.PRONE):
-        return
     if c.strike():
         c.hit()
         c.temp_hp(10, on=c.me)
@@ -2145,45 +2134,17 @@ def m719a3(c: Cast) -> None:
     action=MINOR,
     once_per_round=True,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature granting combat advantage to it",
+        grants_ca=True,
+    ),
     attack=Attack(vs=FORT, printed=9),
     damage=Damage("3d6", 4),
-    requires=_has_an_opening,
-    requires_text="the target must be granting combat advantage to the m719",
 )
 def m719a4(c: Cast) -> None:
-    """The printed target is a creature that is already giving itself away,
-    which no `Target` can say -- so `requires` carries the half about the
-    board and the body aims at whoever within reach actually qualifies. A row
-    that may only be used against one kind of creature is not a choice of
-    target, it is a restriction on one.
-
-    "Regains half the normal hit points from healing" has no seam to hang on:
-    `resolve.heal` puts the hit points on and *then* announces `Healed`, and
-    `Healed` is a notification rather than a `Decision`, so nothing can reduce
-    the number on the way in. What is left is to take the surplus back as the
-    healing lands, which produces the printed total and is the only place a
-    rule about somebody else's healing can reach. See the report.
-    """
-    victim = c.target
-    if victim is None or not has_combat_advantage(c.world, c.me, victim):
-        victim = next(
-            (
-                f
-                for f in sorted(c.within(1, side="enemy"))
-                if has_combat_advantage(c.world, c.me, f)
-            ),
-            None,
-        )
-    if victim is None or not c.strike(on=victim):
+    if not c.strike():
         return
-    c.hit(on=victim)
+    c.hit()
+    c.half_healing(on=c.target, until=When.EONT)
 
-    def stanch(ev: Healed) -> None:
-        if ev.target != victim or ev.amount <= 0 or not alive(c.world, victim):
-            return
-        health = c.world.get(victim, Health)
-        if health is not None:
-            health.hp = max(1, health.hp - (ev.amount - ev.amount // 2))
 
-    c.watch(Healed, stanch, until=When.EONT, on=victim, label=f"{c.ref} stanched")

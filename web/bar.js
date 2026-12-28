@@ -206,7 +206,7 @@ function justReady(who, entries) {
  * is something to answer first, shown in a row above the icons.
  */
 export function drawBar(host, options) {
-  const { who, entries, busy, waiting, choices, spent, end, onLight } = options;
+  const { who, entries, busy, waiting, choices, spent, asks, end, onLight } = options;
   // Drawn while the dice still roll, it knows nothing new.
   const ready = busy ? new Map() : justReady(who, entries);
   if (who !== openFor) closeTray();
@@ -227,6 +227,7 @@ export function drawBar(host, options) {
       row.appendChild(b);
     }
     host.appendChild(row);
+    if (choices.next) host.appendChild(choices.next);
   }
   const strip = div("bar-strip");
   if (waiting) strip.appendChild(div("bar-waiting", waiting));
@@ -267,6 +268,15 @@ export function drawBar(host, options) {
     b.append(actionIcon("end"), "End turn");
     b.addEventListener("click", end);
     side.append(left, b);
+    if (asks) {
+      const when = document.createElement("button");
+      when.type = "button";
+      when.className = "bar-asks";
+      when.textContent = "When to ask";
+      when.title = "Which powers go off by themselves, which ask, and which stay quiet";
+      when.addEventListener("click", asks);
+      left.appendChild(when);
+    }
     strip.appendChild(side);
   }
   // Under a question there is nothing to press, and an empty box looks broken.

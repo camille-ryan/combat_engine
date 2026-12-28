@@ -13,6 +13,7 @@ a Requirement, which is the only place the machinery will read it.
 
 from __future__ import annotations
 
+from combat_engine.content.features import CHANNEL_DIVINITY
 from combat_engine.engine import (
     AC,
     ANY_CREATURE,
@@ -40,15 +41,20 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MoveEnd,
+    Position,
+    PowerUsed,
     Ranged,
     Relation,
     SavingThrow,
     Target,
     Trigger,
+    TurnStart,
     When,
     World,
     power,
+    spread,
 )
+from combat_engine.engine.dsl import REGISTRY
 from combat_engine.engine.events import SurgeSpent
 from combat_engine.engine.query import allies, distance_between, is_, team
 
@@ -310,6 +316,20 @@ def p7083(c: Cast) -> None:
         c.surge(on=friend)
 
 
+def _prayers_since_last_turn(c: Cast) -> int:
+    """Uses of `p1455` or of a channelled power "since the start of your last turn"."""
+    turns = count = 0
+    for ev in reversed(c.world.bus.log):
+        if isinstance(ev, TurnStart) and ev.actor == c.me and not ev.ghost:
+            turns += 1
+            if turns == 2:
+                break
+        elif isinstance(ev, PowerUsed) and ev.actor == c.me:
+            row = REGISTRY.get(ev.power)
+            count += ev.power == "p1455" or (row is not None and row.group == CHANNEL_DIVINITY)
+    return count
+
+
 @power(
     "p9982",
     level=2,
@@ -321,23 +341,35 @@ def p7083(c: Cast) -> None:
     keywords=[Keyword.CONJURATION, Keyword.DIVINE],
 )
 def p9982(c: Cast) -> None:
-    """One angel, with the sustain's three squares as its own speed.
-
-    The watch hangs on the conjuration's hold rather than on a duration of
-    its own, so it lives exactly as long as the angel does however often the
-    angel is sustained.
-
-    The clause conjuring extra angels counts earlier uses of two other rows
-    by name rather than by id, and there is nothing to count; see the report.
+    """One angel, and one more for each healing or channelling use since your last turn
+    began, all on one hold: sustaining it moves each of them 3 squares.
     """
-    angel = c.conjure(label=c.ref, until=When.SUSTAIN, sustain=MINOR, speed=3)
-    if not angel:
+    angels: list[int] = []
+    for _ in range(1 + _prayers_since_last_turn(c)):
+        near = {sq for a in angels for sq in spread({c.world.need(a, Position).square}, 1)}
+        room = [sq for sq in sorted(c.area()) if sq not in near
+                and c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None]
+        if not room:
+            break
+        angel = c.conjure(c.choose(room, "where an angel stands"), label=c.ref,
+                          until=When.ENCOUNTER, sustain=None, speed=3)
+        if angel:
+            angels.append(angel)
+    if not angels:
+        return
+    hold = c.effect(c.ref, until=When.SUSTAIN, sustain=MINOR, on=c.me)
+    if hold is None:
         return
 
     def topped_up(ev: SurgeSpent) -> None:
-        ours = ev.actor == c.me or ev.actor in c.allies()
-        if ours and c.adjacent_to(angel, ev.actor):
+        if ev.actor in c.allies() and any(c.adjacent_to(a, ev.actor) for a in angels):
             c.heal(4, on=ev.actor)
 
-    for hold in c.world.effects.of(angel):
-        hold.subs.append(c.world.bus.on(SurgeSpent, topped_up, owner=c.me))
+    def drift() -> None:
+        for angel in angels:
+            c.move(3, who=angel)
+
+    hold.subs.append(c.world.bus.on(SurgeSpent, topped_up, owner=c.me))
+    c.on_sustain(hold, drift)
+    c.aftereffect(hold, lambda: [c.world.effects.end(e) for a in angels
+                                 for e in list(c.world.effects.of(a))])

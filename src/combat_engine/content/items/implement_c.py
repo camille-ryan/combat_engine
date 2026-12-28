@@ -56,6 +56,7 @@ engine was read rather than its prose:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from combat_engine.content.powers.monk.level_0 import FLURRY_FROM
@@ -484,69 +485,15 @@ def _boon_drop(leg: str):  # noqa: ANN202
     target=SELF,
 )
 def i526x1(c: Cast) -> None:
-    """**The zone half is written and the old note had the mechanism
-    backwards.** It said a zone's footprint is "fixed where it is laid and
-    nothing reaches it afterwards", which is true and is not how this card
-    works: a zone is not laid and then edited, it is **computed at cast
-    time** from the area the power is measured over. 177 sites in the tree
-    write `c.zone(c.area(), ...)`, and `c.area` goes through
-    `dsl.area_of` -> `reach_of` -> `_stretched`, which reads
-    `Mods.total("blast_size", ctx)`. So a `blast_size` modifier standing
-    when the row is used makes the zone it lays bigger, by construction, in
-    the same breath as the attack it covers -- which is what "add squares
-    to the area" means.
+    """*"Add squares equal to the enhancement bonus of this staff to the area of a zone
+    or a wall cast with this staff."* Squares, not a bigger burst: a +2 staff makes 11
+    squares of 9. A wall is longer, and `c.wall` lays that. #1504, #2524."""
+    def mine(ctx: Mapping[str, Any]) -> bool:
+        return c.through_implement("i526", ref=ctx.get("power") or "")
 
-    `Keyword.ZONE` is how "a zone" is said, and it is printed: 395 rows
-    carry it. 338 of them are a close burst, a close blast or an area
-    burst, which are exactly the three kinds `_stretched` grows.
-
-    **`c.bonus` and not `c.widen_areas`, for the gate.** The verb is the
-    same modifier one argument shorter and takes no `when=`, so it would
-    have grown *every* burst the carrier throws -- strictly more than a
-    card that says "a zone or a wall". `_stretched`'s own context carries
-    `power`, which its docstring offers for exactly this ("the range of
-    your **arcane** powers" is a gate rather than a blanket stretch).
-
-    **The wall half is written now, and it was a different quantity
-    rather than the same one missing a case.** `_stretched` maps a range
-    kind to the modifier key that grows it and had no `wall` entry, so
-    it returned 0 for every wall in the tree. `blast_size` was the wrong
-    key to reuse rather than an oversight: a wall's size is its LENGTH
-    where the three burst kinds' is a radius, and one key serving both
-    would make "add 2 to a burst" and "add 2 to a wall" one modifier
-    where this card prints them as two things. So `"wall": "wall_size"`,
-    and the rest of the plumbing was already there -- `dsl` calls
-    `_stretched` for a wall and applies the result to `Range.size` for
-    every kind but melee and ranged. `#1504`.
-
-    **Nine rows are wall-kind, not two**, which the old sentence here
-    got wrong -- two of the nine are *zones*. That matters because it is
-    why the wall half carries no keyword gate: reusing the zone half's
-    `Keyword.ZONE` test would have been a near-dead gate, true for 2 of
-    9. It needs none, since `wall_size` is read only for a wall range.
-
-    `_keywords_of` reads the header rather than `dsl.keywords_of`, as the
-    rest of this file's gates do. Nothing grants `ZONE` to a row that was
-    not printed with it, so the two answers cannot differ here."""
-    c.bonus(
-        "blast_size",
-        c.enhancement,
-        on=c.me,
-        until=When.ENCOUNTER,
-        when=lambda ctx: Keyword.ZONE in _keywords_of(ctx.get("power")),
-    )
-    # **The wall half, and it carries NO keyword gate on purpose.** The
-    # card says "a zone **or a wall**", two things, and reusing the gate
-    # above would be a near-dead one: 9 rows in the tree are wall-kind
-    # and only 2 of them carry `Keyword.ZONE`. It needs none --
-    # `wall_size` is read only for a range whose kind is `wall`, which is
-    # the narrowing by construction.
-    c.bonus(
-        "wall_size",
-        c.enhancement,
-        on=c.me,
-        until=When.ENCOUNTER,
-    )
+    c.bonus("zone_squares", c.enhancement, on=c.me, until=When.ENCOUNTER,
+            when=lambda ctx: Keyword.ZONE in _keywords_of(ctx.get("power")) and mine(ctx))
+    c.bonus("wall_size", c.enhancement, on=c.me, until=When.ENCOUNTER, when=mine)
 
 
 @power(
@@ -886,10 +833,11 @@ def i859x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC],
     trigger="you hit with an arcane power with the psychic keyword",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PSYCHIC)), "you hit with psychic"),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PSYCHIC)), "you hit with psychic", at_once=True),
 )
 def i859p1(c: Cast) -> None:
     foe = _struck(c)
@@ -907,13 +855,14 @@ def i859p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=NO_TARGET,
     trigger="you deal your cf:warlock-f4 damage",
     on=Trigger(
         DamageApplied,
         lambda w, me, ev: ev.source == me
         and getattr(ev, "detail", "") == "cf:warlock-f4",
-        "you deal your curse damage",
+        "you deal your curse damage", at_once=True,
     ),
 )
 def i1852p1(c: Cast) -> None:
@@ -941,6 +890,7 @@ def i1852p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=NO_TARGET,
     trigger="a creature makes a save against one of your powers",
     on=Trigger(
@@ -981,12 +931,13 @@ def i1956p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="an attack with this orb succeeds against the target's Will defence",
     on=Trigger(
         Hit,
         lambda w, me, ev: ev.attacker == me and _hit_defence(ev) is WILL,
-        "you hit a creature's Will defence",
+        "you hit a creature's Will defence", at_once=True,
     ),
 )
 def i1968p1(c: Cast) -> None:
@@ -1271,9 +1222,10 @@ def i1884x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an arcane radiant power using this staff",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.RADIANT)), "you hit with radiant"),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.RADIANT)), "you hit with radiant", at_once=True),
 )
 def i1884p1(c: Cast) -> None:
     foe = _struck(c)
@@ -1304,7 +1256,7 @@ def i1958p1(c: Cast) -> None:
         if up <= 10:
             c.prone(on=foe)
 
-    c.watch(Hit, drop, until=When.EONT)
+    c.watch(Hit, drop, until=When.EONT, waits=True)
 
 
 @power(
@@ -1367,6 +1319,7 @@ def i1979p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a divine attack power using this rod",
     on=Trigger(Hit, both(by_me, by_keyword(Keyword.DIVINE)), "you hit with divine"),
@@ -1385,6 +1338,7 @@ def i2292p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=NO_TARGET,
     keywords=[Keyword.FEAR],
     trigger="you attack with an implement power using this implement",
@@ -1601,6 +1555,7 @@ def i2586p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(3),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.TELEPORTATION, Keyword.AUGMENTABLE],
     trigger="you hit an enemy within 3 squares with a force attack",
@@ -1628,6 +1583,7 @@ def i2598p1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(10),
+    no_provoke=True,
     target=NO_TARGET,
     keywords=[Keyword.RADIANT],
 )
@@ -1675,6 +1631,7 @@ def i2650x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.POISON],
     trigger="you deal poison damage with a power cast through this staff",
@@ -1722,6 +1679,7 @@ def i2716x1(c: Cast) -> None:
     usage=DAILY,
     action=INTERRUPT,
     reach=Ranged(10),
+    no_provoke=True,
     target=NO_TARGET,
     trigger="an enemy hits a creature you summoned",
     on=Trigger(Hit, _hits_my_summon, "an enemy hits a creature you summoned"),
@@ -1801,6 +1759,7 @@ def i2775x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
     on=Trigger(Hit, by_me, "you hit with this holy symbol"),
@@ -1892,6 +1851,7 @@ def i2777x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING],
     trigger="you hit with an attack delivered by this holy symbol",
@@ -1958,6 +1918,7 @@ def i2785x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(5),
+    no_provoke=True,
     target=NO_TARGET,
     keywords=[Keyword.HEALING],
     trigger="you use your second wind or spend a healing surge",
@@ -1979,6 +1940,7 @@ def i2798p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(2),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
     on=Trigger(Hit, by_me, "you hit with this holy symbol"),
@@ -2016,6 +1978,7 @@ def i2805x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.ZONE],
     trigger="you hit an enemy with a primal attack power using this totem",
@@ -2046,10 +2009,11 @@ def i2907p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC],
     trigger="you hit an enemy with a primal implement power using this totem",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PRIMAL)), "you hit with primal"),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PRIMAL)), "you hit with primal", at_once=True),
 )
 def i3087p1(c: Cast) -> None:
     """The extra dice land; changing the attack's own damage type after the
@@ -2094,6 +2058,7 @@ def i3173p1(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.POISON],
     trigger="you hit a creature with an attack using this staff",
@@ -2189,6 +2154,7 @@ def i3403x1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.ACID],
     trigger="you hit and damage an enemy with an attack using this rod",
@@ -2307,6 +2273,7 @@ def i1063x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
     on=Trigger(Hit, by_me, "you hit with this holy symbol"),
@@ -2324,6 +2291,7 @@ def i1122p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
 )
 def i1237p1(c: Cast) -> None:
@@ -2370,6 +2338,7 @@ def i1237p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you bloody an enemy with a primal ranged attack using this totem",
     on=Trigger(
@@ -2610,6 +2579,7 @@ def i1649p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an aberrant creature with an attack using this symbol",
     on=Trigger(Hit, by_me, "you hit with this holy symbol"),
@@ -2639,6 +2609,7 @@ def i1811p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
     on=Trigger(Hit, by_me, "you hit with this holy symbol"),
@@ -2658,6 +2629,7 @@ def i1878p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
     on=Trigger(Hit, by_me, "you hit with this holy symbol"),
@@ -2675,6 +2647,7 @@ def i1887p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR],
     trigger="an attack with this orb hits the target's Will defence",
@@ -2732,6 +2705,7 @@ def i1942x1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=FREE,
     reach=Ranged(20),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC],
     defect=(
@@ -2758,6 +2732,7 @@ def i1942p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="an attack with this orb misses its target",
     on=Trigger(Miss, by_me, "you miss with this orb"),
@@ -2778,6 +2753,7 @@ def i1959p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.CHARM],
     trigger="you damage an enemy with an attack",
@@ -2962,11 +2938,10 @@ def i2340x1(c: Cast) -> None:
     me = c.me
 
     def further(ev: Dropped) -> None:
-        if not _boon_drop("fey")(c.world, me, ev):
-            return
         c.teleport(c.enhancement, who=me)
 
-    c.watch(Dropped, further, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Dropped, further, until=When.ENCOUNTER, on=me, label=c.ref,
+            waits=lambda ev: _boon_drop("fey")(c.world, me, ev))
 
 
 @power(
@@ -3106,6 +3081,7 @@ def i2468x1(c: Cast) -> None:
     usage=DAILY,
     action=REACTION,
     reach=Ranged(10),
+    no_provoke=True,
     target=NO_TARGET,
     trigger="you or an ally is subjected to an effect that a save can end",
     on=Trigger(EffectApplied, _save_ends_near, "an effect a save can end lands"),
@@ -3126,6 +3102,7 @@ def i2468p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.CHARM],
     trigger="you hit an enemy with an attack power using this staff",
@@ -3150,6 +3127,7 @@ def i2618p1(c: Cast) -> None:
     usage=AT_WILL,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an implement power using this staff",
     on=Trigger(Hit, by_me, "you hit with this staff"),
@@ -3228,6 +3206,7 @@ def i2665x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
     on=Trigger(Hit, by_me, "you hit with this holy symbol"),
@@ -3345,6 +3324,7 @@ def i2806x1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
 )
 def i2806p1(c: Cast) -> None:
@@ -3406,6 +3386,7 @@ def i2812p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=NO_TARGET,
     keywords=[Keyword.THUNDER],
     trigger="you would push one or more creatures with one of your powers",
@@ -3458,6 +3439,7 @@ def i2921x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with a primal attack power using this totem",
     on=Trigger(Hit, both(by_me, by_keyword(Keyword.PRIMAL)), "you hit with primal"),

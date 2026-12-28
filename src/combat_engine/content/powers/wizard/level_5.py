@@ -46,6 +46,7 @@ from combat_engine.engine import (
     INT,
     INTERRUPT,
     MINOR,
+    MOVE,
     NO_TARGET,
     ONE_CREATURE,
     REF,
@@ -88,7 +89,7 @@ from combat_engine.engine.events import (
     ZoneEntered,
 )
 from combat_engine.engine.query import alive, has_combat_advantage, nearest_creature
-from combat_engine.engine.types import Size
+from combat_engine.engine.types import Light, Size
 from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -342,9 +343,6 @@ def p259(c: Cast) -> None:
 def p67(c: Cast) -> None:
     """"Heavily obscured" is line of sight, which is a zone's business and
     not a hazard's, so the cloud and its teeth are built in two steps.
-
-    Walking the zone six squares with a move action has no expression -- a
-    zone's squares are fixed where they were laid -- so the cloud stands.
     """
     if c.strike():
         c.damage("1d10", c.int_mod, dtype=DamageType.POISON)
@@ -353,7 +351,8 @@ def p67(c: Cast) -> None:
     area = c.area()
     if not area:
         return
-    cloud = c.zone(area, label="p67", until=When.EONT, blocks_sight=True)
+    cloud = c.zone(area, label="p67", until=When.SUSTAIN, sustain=MINOR, obscured=Light.DARK)
+    c.grant_action("move_zone", MOVE, squares_=6, on=c.me, until=When.ENCOUNTER)
     c.burns(cloud, 5 + c.int_mod, DamageType.POISON)
 
 
@@ -478,9 +477,9 @@ def p12744(c: Cast) -> None:
     attack=Attack(INT, vs=FORT),
 )
 def p14551(c: Cast) -> None:
-    """A shape is `Condition.SHAPED` -- no standard action, so the only things
-    left are moving and shifting -- alongside the daze the row prints. The
-    equipment coming with it is fiction the board has no use for.
+    """A daze, and moving and shifting are the only actions left, which is
+    `c.only_action`. It goes when the shape does. The equipment coming with
+    it is fiction the board has no use for.
     Any damage at all ends it, which is a watch hung on the same hold.
     """
     victim = c.target
@@ -491,6 +490,9 @@ def p14551(c: Cast) -> None:
                   revert=None, size=Size.TINY)
     if held is None:
         return
+    only = c.only_action("move", "shift", on=victim)
+    if only is not None:
+        held.on_end.append(lambda: c.world.effects.end(only, "the shape ended"))
 
     def hurt(ev: DamageApplied) -> None:
         if ev.target == victim and ev.amount > 0 and not held.ended:
@@ -720,9 +722,10 @@ def p3219(c: Cast) -> None:
     what "save ends both" means. The printed deletion takes out "you and", so
     the advantage is the allies' and not the caster's."""
     victim = c.target
-    if victim is None or not c.strike():
+    if victim is None:
         return
-    c.damage("2d10", c.int_mod, dtype=DamageType.PSYCHIC)
+    if c.strike():
+        c.damage("2d10", c.int_mod, dtype=DamageType.PSYCHIC)
     c.world.effects.apply(
         victim,
         c.me,
@@ -858,7 +861,7 @@ def p11842(c: Cast) -> None:
         if made is None or not alive(c.world, made):
             return
         if ev.attacker == c.me and c.had_advantage(ev):
-            c.damage("1d6", dtype=DamageType.POISON, on=ev.target)
+            c.damage("1d6", dtype=DamageType.POISON, on=ev.target, hit=ev)
 
     c.watch(Hit, symbiosis, until=When.ENCOUNTER, label=f"{c.ref} symbiosis")
 

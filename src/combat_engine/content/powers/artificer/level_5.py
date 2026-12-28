@@ -217,4 +217,4 @@ def p7650(c: Cast) -> None:
             if c.attack(bonus, REF, on=who, from_=servant):
                 c.damage("1d8", c.wis_mod, dtype=DamageType.FIRE, on=who)
 
-    c.watch(Dropped, throe, until=When.ENCOUNTER)
+    c.watch(Dropped, throe, until=When.ENCOUNTER, waits=False)

@@ -8,9 +8,8 @@ Five things recur here and are worth saying once.
 
 **"Strength or Wisdom vs. Will"** is one printed attack line offering two
 abilities, not a two-branch range line, so `attack_alt` cannot carry it --
-that field is only read for a `MeleeOrRanged` reach. The header keeps the
-first printed ability for the card and `_str_or_wis` rolls whichever the
-character is actually better at.
+that field is only read for a `MeleeOrRanged` reach. The header names both
+and the character uses the better one.
 
 **"You or one ally within 5 squares"** is exactly what the ally pool holds:
 is `side="team"` -- the ally pool with the caster in it -- so the caster is
@@ -88,13 +87,6 @@ DIVINE_IMPLEMENT = [Keyword.DIVINE, Keyword.IMPLEMENT]
 
 
 
-def _str_or_wis(c: Cast) -> tuple[int, int]:
-    """The attack bonus and the damage modifier of the better of the two."""
-    if c.wis_ > c.str_:
-        return c.wis_, c.wis_mod
-    return c.str_, c.str_mod
-
-
 def _has_bow(world: World, eid: int) -> bool:
     """"Requirement: you must be wielding a bow"."""
     gear = world.get(eid, Gear)
@@ -155,8 +147,7 @@ def _hits_an_ally(world: World, me: int, ev: Event) -> bool:
 )
 def p12205(c: Cast) -> None:
     """The penalty rides on the target, because the mods read for a damage
-    roll are the dealer's. The Special line -- this row used as a melee basic
-    attack -- has no header field; see the report.
+    roll are the dealer's. The Special line is `basic="melee"`.
     """
     if c.strike():
         c.damage(c.w(1), c.wis_mod)
@@ -195,7 +186,7 @@ def p12298(c: Cast) -> None:
         if spent or ev.target != foe or ev.attacker not in friends:
             return
         spent.append(True)
-        c.flat(c.cha_mod, dtype=DamageType.RADIANT, on=foe, from_attack=False)
+        c.flat(c.cha_mod, dtype=DamageType.RADIANT, on=foe, hit=ev)
 
     c.watch(Hit, blaze, until=When.EONT, on=c.me, label=f"{c.ref} radiance")
 
@@ -449,7 +440,7 @@ def p12637(c: Cast) -> None:
         if spent or ev.target != foe or ev.attacker not in squad:
             return
         spent.append(True)
-        c.flat(3, dtype=DamageType.THUNDER, on=foe)
+        c.flat(3, dtype=DamageType.THUNDER, on=foe, hit=ev)
 
     c.watch(Hit, echo, until=When.SONT, on=c.me, label=f"{c.ref} echo")
 
@@ -544,7 +535,7 @@ def p13710(c: Cast) -> None:
     reach=CloseBurst(3),
     target=EACH_ENEMY,
     keywords=[*DIVINE_IMPLEMENT, Keyword.PSYCHIC],
-    attack=Attack(STR, vs=WILL),
+    attack=Attack((STR, WIS), vs=WILL),
 )
 def p10088(c: Cast) -> None:
     """Rolling twice and keeping the worse is written onto the live
@@ -556,10 +547,9 @@ def p10088(c: Cast) -> None:
     ends first, which is the closer of the two wrong answers.
     """
     victim = c.target
-    bonus, _ = _str_or_wis(c)
     if victim is None:
         return
-    if not c.attack(bonus, WILL):
+    if not c.strike():
         c.flat(10, dtype=DamageType.PSYCHIC)
         return
 

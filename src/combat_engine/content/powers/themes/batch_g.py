@@ -277,7 +277,7 @@ def p12260(c: Cast) -> None:
             return
         c.push(1, on=ev.target, by=who)
 
-    c.watch(Hit, shove, until=When.EONT, on=who)
+    c.watch(Hit, shove, until=When.EONT, on=who, waits=True)
 
 
 @power(
@@ -771,8 +771,7 @@ def p14136(c: Cast) -> None:
     separate reading of one sentence and is left as it stands rather than
     changed from under a row nobody asked about.
     """
-    area = c.area()
-    ring = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    ring = c.zone(c.area(), label=c.ref, until=When.SUSTAIN, sustain=MINOR)
     for d in DEFENCES:
         c.grants_in(ring, d, 2, side="team", kind="untyped")
     c.grants_in(ring, "surge_value", 5, side="ally", kind="untyped")
@@ -782,7 +781,7 @@ def p14136(c: Cast) -> None:
             return
         if not c.is_kind("undead", on=ev.actor):
             return
-        if query.squares(c.world, ev.actor) & area:
+        if query.squares(c.world, ev.actor) & c.zone_area(ring):
             c.flat(5, dtype=DamageType.RADIANT, on=ev.actor)
 
     c.watch(TurnEnd, sear, until=When.ENCOUNTER, label=f"{c.ref} light")
@@ -941,16 +940,10 @@ def p14130(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.MARTIAL, Keyword.WEAPON],
-    charges=True,
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p14167(c: Cast) -> None:
-    """`charges=True` because the Effect *is* a move-then-hit: without it
-    the reach is measured before the walk and the row is refused against
-    anything further off than a sword.
-
-    "At any point during your move" is resolved as move-then-attack, which
-    is the only ordering the engine can run.
-    """
+    """"At any point during your move" is resolved as move-then-attack."""
     c.no_provoke(from_=c.target, on=c.me, until=When.EOT)
     c.move(c.speed_of())
     if c.attack(_best(c), REF):
@@ -1025,7 +1018,7 @@ def p14169(c: Cast) -> None:
             return
         crowd = len(c.within(1, side="enemy"))
         if crowd:
-            c.bonus(ev.vs, crowd, on=c.me, until=When.EOT, kind="power", once=True)
+            c.bonus(ev.vs, crowd, on=c.me, until=When.EOT, kind="power", once=True, against=ev)
 
     c.watch(AttackDeclared, braced, until=When.EONT, window=Window.BEFORE,
             label=f"{c.ref} brace")
@@ -1229,11 +1222,7 @@ def p15944(c: Cast) -> None:
         if ev.attacker != c.me or landed:
             return
         landed.append(True)
-        c.flat(
-            5,
-            dtypes=(DamageType.FIRE, DamageType.NECROTIC),
-            on=ev.target,
-        )
+        c.flat(5, dtypes=(DamageType.FIRE, DamageType.NECROTIC), on=ev.target, hit=ev)
         c.slide(5, on=ev.target)
 
     def recoil(ev: TurnEnd) -> None:
@@ -1241,7 +1230,7 @@ def p15944(c: Cast) -> None:
             return
         c.flat(5, dtypes=(DamageType.FIRE, DamageType.NECROTIC), on=c.me)
 
-    c.watch(Hit, scorch, until=When.EOT, label=f"{c.ref} brand")
+    c.watch(Hit, scorch, until=When.EOT, label=f"{c.ref} brand", waits=True)
     c.watch(TurnEnd, recoil, until=When.EOT, label=f"{c.ref} recoil")
 
 
@@ -1405,7 +1394,7 @@ def p16058(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.ELEMENTAL],
     trigger="you make an attack roll and miss",
-    on=Trigger(Miss, by_me, "you miss with an attack"),
+    on=Trigger(Miss, by_me, "you miss with an attack", at_once=True),
 )
 def p16059(c: Cast) -> None:
     """"Use either result" is `keep="best"`. The price half plays now.
@@ -1517,11 +1506,10 @@ def p16060(c: Cast) -> None:
     reach=MeleeOrRanged(1, 10),
     target=ONE_CREATURE,
     keywords=[Keyword.ELEMENTAL, Keyword.WEAPON],
-    charges=True,
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p16113(c: Cast) -> None:
-    """Same shape as any move-and-hit row, so `charges=True`; the flight is
-    a mode granted for the turn and then spent."""
+    """The flight is a mode granted for the turn and then spent."""
     pace = c.speed_of()
     c.mode("fly", pace, until=When.EOT, on=c.me)
     c.move(pace)
@@ -2267,7 +2255,7 @@ def p16681(c: Cast) -> None:
     """Three different clocks on one card: the initiative bonus is instant,
     the speed and attack bonuses die when any enemy acts, and the defences
     die when one lands a blow -- so each set is ended by its own watcher."""
-    c.initiative(5, on=c.me)
+    c.initiative(5, on=c.me, kind="power")
     early = [
         c.bonus("speed", 2, kind="power", on=c.me, until=When.ENCOUNTER),
         c.bonus("attack", 2, kind="power", on=c.me, until=When.ENCOUNTER),

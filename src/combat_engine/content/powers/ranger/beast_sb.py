@@ -346,6 +346,7 @@ def p12500(c: Cast) -> None:
 
     c.watch(
         Moved, bolt, until=When.EONT, once=True, label=c.ref, action=ActionType.IMMEDIATE_REACTION,
+        waits=True,
     )
 
 

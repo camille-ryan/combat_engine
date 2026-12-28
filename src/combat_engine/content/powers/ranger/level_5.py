@@ -88,6 +88,7 @@ def p2210(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=_two_melee,
     requires_text="needs two melee weapons",
+    moves_first=("shift", 2),
 )
 def p86(c: Cast) -> None:
     """Two swings at the primary, a step, and one more at somebody else.
@@ -103,7 +104,8 @@ def p86(c: Cast) -> None:
     melee weapon does not attack two squares away, and `c.attack` does not
     check reach for you.
     """
-    if c.target is not None and not c.adjacent() and c.may("shift", who=c.me):
+    if c.target is not None and (
+            c.must_close() or (not c.adjacent() and c.may("shift", who=c.me))):
         _step_beside(c, c.target, 2)
     for hand, dice in (("main", 2), ("off", 1)):
         if c.strike():

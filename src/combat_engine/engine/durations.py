@@ -38,7 +38,7 @@ from .events import (
     TurnEnd,
     TurnStart,
 )
-from .query import immune_to, immune_to_power, squares
+from .query import immune_to, immune_to_power, is_gone, squares
 from .types import ActionType, Condition, DamageType, Relation
 
 if TYPE_CHECKING:
@@ -432,6 +432,9 @@ class Effect:
     #: inside the repr would change every save label in the log and in
     #: the save format. The flag keeps it out of both. `#1278`.
     by: str = field(default="", repr=False)
+    #: Laid by a creature as it died, so its death does not end it: the watch that makes
+    #: a cloud it left behind hurt. #2492.
+    outlives: bool = field(default=False, repr=False)
     #: The row this effect **counts as**, where `by` is the row that laid
     #: it. Empty on every effect that is its own doing, which is almost
     #: all of them -- and then `by` answers both questions, as it always
@@ -542,6 +545,8 @@ class Effects:
     def __init__(self, world: World) -> None:
         self.world = world
         self.live: dict[int, Effect] = {}
+        #: Holds whose burn was beaten by one standing already. See `_hollow`.
+        self._outburnt: set[int] = set()
         #: True only while `end_encounter` is tearing the board down. Read by
         #: `Cast.aftereffect`, which must not fire then.
         self.closing = False
@@ -646,6 +651,7 @@ class Effects:
         # copy of the comparison would let the two orders disagree about
         # one pair of effects -- which is the measured bug in that method's
         # own note.
+        beaten = False
         if ongoing is not None and not self._burn_wins(
                 owner, *ongoing, ongoing_types):
             # Nothing to add. The caller still gets an effect back, so a
@@ -653,6 +659,7 @@ class Effects:
             # silently dropped -- only the burn is.
             ongoing = None
             ongoing_types = ()
+            beaten = True
 
         # "You cannot be slowed until the end of your next turn" is refused
         # here rather than by the callers, because every route to a
@@ -742,6 +749,8 @@ class Effects:
             spared_when=spared_when,
             saver=saver,
         )
+        eff.outlives = (owner == source and is_gone(self.world, source) and not (
+            eff.conditions or eff.mods or eff.relations or eff.ongoing))
         if self._gone_by is not None and (
             (when is When.EOT and self.world.turn is None)
             or (when in (When.EOT, When.EOYT) and clock == self._gone_by)
@@ -807,6 +816,8 @@ class Effects:
         eff.weapon = weapon
         eff.during, eff.stood_in = self._laid_where(owner, source)
         self.live[eff.id] = eff
+        if beaten:
+            self._outburnt.add(eff.id)
 
         # Everything the effect installs goes on **before** anything is
         # announced. It used to emit `ConditionApplied` first, so a listener
@@ -834,6 +845,8 @@ class Effects:
         # the *assignment* of a new attribute passes, the *read* does not, so
         # the ignore has to sit on the side that reads.
         landed.credit = getattr(eff, "credit", "")  # ty: ignore[missing-attribute]
+        # For `triggers._shrugging`: which of them would stop its owner answering.
+        landed.conditions = tuple(eff.conditions)  # ty: ignore[missing-attribute]
         self.world.bus.emit(landed)
         # A save made as it landed: laid now, its conditions would have nothing left to
         # take them off again. #2490.
@@ -1052,6 +1065,13 @@ class Effects:
         if not _rules_for(self.world, who, c).off_the_board:
             return
         self.world.grid.lift(who)
+        # Whoever was riding it is in the square alone, as when a mount dies. #1898.
+        from .movement import back_on_the_board as _lands
+
+        for rider in list(self.world.relations.targets(Relation.RIDDEN_BY, who)):
+            if not self.carries(Relation.RIDDEN_BY, who, rider):
+                self.world.relations.clear(Relation.RIDDEN_BY, who, rider, "the mount is gone")
+            _lands(self.world, rider)
 
     def _back_on_the_board(self, who: int) -> None:
         """Put a returning creature's footprint back. `#1329`.
@@ -1248,6 +1268,15 @@ class Effects:
             e.ongoing_types = ()
         return True
 
+    def _hollow(self, eff: Effect) -> bool:
+        """Was its burn beaten as it was laid, and has nothing else joined it since? #2275.
+
+        Not known as it is laid: a row may still hang a penalty or a watcher on it.
+        """
+        return (eff.id in self._outburnt and eff.when is When.SAVE_ENDS and not (
+            eff.ongoing or eff.conditions or eff.mods or eff.relations
+            or eff.subs or eff.on_end or eff.escalate or eff.refuses or eff.bars))
+
     def unpin(self, eff: Effect, mod: Mod) -> bool:
         """Take one modifier back off a standing hold. The inverse of `pin`.
 
@@ -1385,6 +1414,7 @@ class Effects:
             return
         eff.ended = True
         self.live.pop(eff.id, None)
+        self._outburnt.discard(eff.id)
 
         # **A suspended effect has already been lifted.** Lifting twice emits
         # a second `ConditionEnded` for a condition nobody holds, and
@@ -1467,6 +1497,8 @@ class Effects:
         source dying is none of its business either way.
         """
         for eff in list(self.live.values()):
+            if eff.outlives:
+                continue
             on_the_corpse = eff.owner == eid
             nothing_will_end_it = eff.source == eid and eff.when in _UNREACHABLE
             # A zone is *somewhere*, not something the dead creature is
@@ -1717,6 +1749,9 @@ class Effects:
         # end and not to any one effect. #819.
         paid: set[tuple[int, str]] = set()
         self._gone_by = ev.actor
+        # A save against nothing would be rolled, and could cost a bonus. #2275.
+        for eff in [e for e in self.live.values() if self._hollow(e)]:
+            self.end(eff, "already burning as much")
         for eff in list(self.live.values()):
             if eff.clock != ev.actor:
                 continue

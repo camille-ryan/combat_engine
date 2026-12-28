@@ -89,6 +89,7 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.query import (
     Cover,
     alive,
@@ -807,7 +808,7 @@ def m3441a4(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature, or whoever it has grabbed", only_grabbed=True),
     attack=Attack(vs=AC, printed=7),
     damage=Damage("1d8", 1),
 )
@@ -816,9 +817,7 @@ def m3519a0(c: Cast) -> None:
     the defences are gated on still holding somebody rather than fixed when
     the row resolves.
 
-    "It can claw only the grabbed target" is a redirect, not a bar: while it
-    holds somebody this row aims there and nowhere else, which is the printed
-    sentence read from the side of the only attack it restricts.
+    "It can claw only the grabbed target" is `only_grabbed` on the target line.
     `c.restrict_action()` was the wrong symbol -- that one takes an action
     away outright, which this card never does.
 
@@ -845,13 +844,6 @@ def m3519a0(c: Cast) -> None:
     actually missing.
     """
     victim = c.target
-    held = c.grabbing()
-    if held:
-        victim = victim if victim in held else next(
-            (h for h in held if c.distance(h) <= 1), None
-        )
-        if victim is None:
-            return
     if not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -1828,7 +1820,7 @@ def m5848a3(c: Cast) -> None:
     a miss" is why the swings are rolled here rather than borrowed: the row they
     belong to has no half-on-miss line of its own."""
     _recharge_when_using(c, "m5848a2")
-    c.cure(Condition.PRONE, on=c.me)
+    get_up(c.world, c.me)
     c.shift(3)
     for _ in range(3):
         if c.strike():
@@ -1853,7 +1845,8 @@ def m5848a4(c: Cast) -> None:
     health = c.world.get(c.me, Health)
     if health is not None and health.hp < 1:
         c.heal(1 - health.hp, on=c.me)
-    c.cure(Condition.PRONE, on=c.me)
+    if c.is_(Condition.PRONE, on=c.me):
+        get_up(c.world, c.me)
     c.shift(3)
 
 

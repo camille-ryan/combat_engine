@@ -178,19 +178,18 @@ def p10061(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p14426(c: Cast) -> None:
-    """The whole Effect is a defender aura widening and a free shift before
-    a melee basic attack granted by a named class feature. The engine has
-    neither the aura nor the feature, so the attack is what is written and
-    the rest is a note; see the report."""
+    """"Your `p12660` expands to an aura 2, and you can shift 1 square as a free action
+    before making a melee basic attack granted by your `p15848` power."
+
+    The hold laid here is what those two rows read, so an aura turned on later is wide too.
+    """
     if c.strike():
         c.damage(c.w(3), c.str_mod)
     else:
         c.half_damage(c.w(3), c.str_mod)
     if c.first:
-        c.note(
-            f"{c.ref}: until the end of the encounter your defender aura would widen to "
-            "2 and you could shift 1 before each melee basic attack it grants"
-        )
+        c.effect(c.ref, on=c.me, until=When.ENCOUNTER)
+        c.resize_aura("p12660", to=2)
 
 
 @power(
@@ -236,16 +235,25 @@ def p4837(c: Cast) -> None:
     me = c.me
     stance = enter(c)
 
-    def floor_it(ev: Hit) -> None:
-        if ev.attacker != me or _mine(c, ev.target) or not by_melee(c.world, me, ev):
-            return
-        if c.is_(Condition.PRONE, on=ev.target):
-            c.flat(c.con_mod, on=ev.target, from_attack=False)
-        else:
-            c.prone(on=ev.target)
+    def hurt_it(ev: Hit, down: bool) -> bool:
+        """A foe I hit in melee, who was already on the ground or was not."""
+        return (
+            ev.attacker == me
+            and not _mine(c, ev.target)
+            and by_melee(c.world, me, ev)
+            and c.is_(Condition.PRONE, on=ev.target) == down
+        )
 
-    watcher = c.watch(Hit, floor_it, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage")
-    held_by(c, stance, watcher)
+    def floor_it(ev: Hit) -> None:
+        c.prone(on=ev.target)
+
+    def stamp(ev: Hit) -> None:
+        c.flat(c.con_mod, on=ev.target, hit=ev)
+
+    for down, fn in ((False, floor_it), (True, stamp)):
+        held_by(c, stance, c.watch(
+            Hit, fn, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage",
+            waits=lambda ev, down=down: hurt_it(ev, down)))
 
 
 @power(
@@ -282,6 +290,7 @@ def p4838(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     trigger=_CHARGED_US,
     on=Trigger(AttackDeclared, both(by_charge, targets_my_side), _CHARGED_US),
+    moves_first=("shift", 6),
 )
 def p4875(c: Cast) -> None:
     """The printed shift is six squares and does not say where; the charger
@@ -427,10 +436,7 @@ def p4950(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p7392(c: Cast) -> None:
-    """"The damage you take cannot be reduced or negated" has no expression
-    -- resistance and insubstantiality are both read inside `deal_damage`
-    and neither can be waived -- so the 5 is dealt untyped, which is the
-    closest the engine gets; the clause is in the report."""
+    """The minor action is `p7392:damage`, lent while the rage runs."""
     if c.strike():
         c.damage(c.w(3), c.str_mod)
     else:
@@ -490,7 +496,7 @@ def p9576(c: Cast) -> None:
         if friend is not None and c.may("slip a square", who=friend):
             c.shift(1, who=friend)
 
-    watcher = c.watch(Hit, spur, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage")
+    watcher = c.watch(Hit, spur, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage", waits=True)
     held_by(c, stance, watcher)
 
 

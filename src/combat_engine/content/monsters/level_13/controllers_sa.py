@@ -534,7 +534,7 @@ def m1096a0(c: Cast) -> None:
     victim = c.target
     if victim is None or c.size_of(on=victim) not in _LARGE_OR_SMALLER:
         return
-    if len(c.grabbing()) >= 2 or not c.may("hold it instead of shoving it"):
+    if len(c.grabbing()) >= 2 or not c.may("hold it instead of shoving it", on=victim):
         c.slide(1, on=victim)
         return
     c.grab(on=victim)
@@ -1793,7 +1793,7 @@ def m1637a4(c: Cast) -> None:
                 return
             p = get(getattr(ev, "power", "") or "")
             if p is not None and p.reach.kind == "melee":
-                c.damage("1d8", dtype=DamageType.POISON, on=ev.target, detail=c.ref)
+                c.damage("1d8", dtype=DamageType.POISON, on=ev.target, detail=c.ref, hit=ev)
 
         return c.watch(Hit, bite, until=When.EONT, on=me, label=_M1637_STANCE)
 
@@ -3755,7 +3755,7 @@ def m4033a2(c: Cast) -> None:
             return
         if ev.target not in c.world.zones.occupants(zone):
             return
-        c.damage("1d6", dtype=DamageType.THUNDER, on=ev.target, detail=c.ref)
+        c.damage("1d6", dtype=DamageType.THUNDER, on=ev.target, detail=c.ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=f"{c.ref} storm")
 

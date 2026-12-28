@@ -145,7 +145,7 @@ def p7646(c: Cast) -> None:
 
     if c.strike():
         c.damage(c.w(), c.int_mod + c.con_mod, dtype=DamageType.FORCE)
-    c.watch(Hit, shove, until=When.EONT)
+    c.watch(Hit, shove, until=When.EONT, waits=True)
 
 
 @power(

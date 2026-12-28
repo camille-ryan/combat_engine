@@ -121,6 +121,7 @@ def p12276(c: Cast) -> None:
     c.watch(
         DamageApplied, follow, until=When.SONT, on=c.me, once=True,
         label=f"{c.ref} follows up",
+        waits=True,
     )
 
 

@@ -114,10 +114,10 @@ def p11166(c: Cast) -> None:
     c.penalty("reach", 1, on=victim, until=When.SAVE_ENDS)
 
     def nudge(ev: Hit) -> None:
-        if ev.target == victim and c.may("slide it", who=c.me):
+        if ev.target == victim and c.may("slide it", on=victim, who=c.me):
             c.slide(1, on=victim)
 
-    c.watch(Hit, nudge, until=When.SAVE_ENDS, on=victim)
+    c.watch(Hit, nudge, until=When.SAVE_ENDS, on=victim, waits=True)
 
 
 @power(
@@ -328,7 +328,7 @@ def p2631(c: Cast) -> None:
 
     def tug(ev: TurnStart) -> None:
         near = ev.actor in c.enemies() and c.distance(ev.actor) <= 3
-        if near and c.may("slide it", who=c.me):
+        if near and c.may("slide it", on=ev.actor, who=c.me):
             c.slide(1, on=ev.actor)
 
     c.watch(TurnStart, tug, until=When.ENCOUNTER, on=c.me, action=ActionType.FREE)

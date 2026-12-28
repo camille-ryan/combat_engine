@@ -388,6 +388,7 @@ def p12962(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PSIONIC_WEAPON,
     attack=Attack(CHA, vs=AC),
+    moves_first=("shift", 1),
 )
 def p12963(c: Cast) -> None:
     if c.first:

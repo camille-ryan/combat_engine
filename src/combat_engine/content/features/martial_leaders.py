@@ -1128,7 +1128,7 @@ def warlord_presence_gamble(c: Cast) -> None:
             for foe in c.enemies():
                 c.grants_advantage(on=ally, to=foe, until=When.EOTNT)
 
-        c.watch(Hit, landed, until=When.EOT, on=me, label=c.ref)
+        c.watch(Hit, landed, until=When.EOT, on=me, label=c.ref, waits=True)
         c.watch(Miss, whiffed, until=When.EOT, on=me, label=c.ref)
 
     c.watch(ActionPointSpent, spent, until=When.ENCOUNTER, on=me, label=c.ref)

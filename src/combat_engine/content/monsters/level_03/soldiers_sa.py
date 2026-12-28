@@ -1840,8 +1840,8 @@ def m3305a2(c: Cast) -> None:
             return
         c.shift(1)
 
-    c.watch(Hit, step, until=When.ENCOUNTER, on=me, label=f"{ref} step hit")
-    c.watch(Miss, step, until=When.ENCOUNTER, on=me, label=f"{ref} step miss")
+    c.watch(Hit, step, until=When.ENCOUNTER, on=me, label=f"{ref} step hit", waits=True)
+    c.watch(Miss, step, until=When.ENCOUNTER, on=me, label=f"{ref} step miss", waits=True)
 
 
 # --------------------------------------------------------------------------
@@ -2110,7 +2110,7 @@ _M4248_LANDED = "it hits with a melee attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4248_LANDED,
-    on=Trigger(Hit, both(by_me, by_melee), _M4248_LANDED),
+    on=Trigger(Hit, both(by_me, by_melee), _M4248_LANDED, at_once=True),
 )
 def m4248a3(c: Cast) -> None:
     """`to="team"` rather than the default `"me"`: the card says the target
@@ -2179,12 +2179,10 @@ def m4304a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d6", 7, kind=LIMITED),
-    charges=True,
+    moves_first=("shift", 2),
 )
 def m4304a1(c: Cast) -> None:
-    """"Shifts 2 squares and attacks" -- the step is taken before the swing,
-    and `charges=True` so the reach is measured after it rather than before,
-    which is what makes the row offered against a creature two squares off."""
+    """"Shifts 2 squares and attacks" -- the step is taken before the swing."""
     victim = c.target
     if victim is not None:
         _shift_up_to(c, 2, toward=victim)
@@ -2288,7 +2286,8 @@ def m4389a1(c: Cast) -> None:
         c.vulnerable(5, DamageType.PSYCHIC, on=victim)
     elif roll == 3:
         c.slide(2, on=victim)
-        mate = next((a for a in c.allies() if c.adjacent_to(a, victim)), None)
+        mate = c.whom([a for a in c.allies() if c.adjacent_to(a, victim)],
+                      "who it is made to swing at", to="swing", by=victim)
         if mate is not None:
             c.grant_attack(victim, on=mate)
     else:
@@ -2527,7 +2526,7 @@ _M4690_LANDED = "it hits with an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4690_LANDED,
-    on=Trigger(Hit, by_me, _M4690_LANDED),
+    on=Trigger(Hit, by_me, _M4690_LANDED, at_once=True),
 )
 def m4690a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

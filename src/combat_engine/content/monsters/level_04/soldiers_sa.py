@@ -886,9 +886,7 @@ def m3531a7(c: Cast) -> None:
     mate = c.target
     if mate is None:
         return
-    foe = next((f for f in c.enemies() if c.adjacent_to(f, mate)), None)
-    if foe is not None:
-        c.grant_attack(mate, on=foe)
+    c.grant_basic(mate, melee=True)
 
 
 # --------------------------------------------------------------------------
@@ -1718,14 +1716,10 @@ def m5411a2(c: Cast) -> None:
     first, in the body, so an ally can step into reach of the swing that
     follows."""
     victim = c.target
-    mate = next(
-        (
-            a
-            for a in c.allies()
-            if c.adjacent(a) or (victim is not None and c.adjacent_to(a, victim))
-        ),
-        None,
-    )
+    mate = c.whom(
+        [a for a in c.allies()
+         if c.adjacent(a) or (victim is not None and c.adjacent_to(a, victim))],
+        "who steps", to="aid")
     if mate is not None:
         c.shift(1, who=mate)
     if c.strike():
@@ -2636,7 +2630,7 @@ def _my_rider_landed(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6346_RIDER_HIT,
-    on=Trigger(Hit, _my_rider_landed, _M6346_RIDER_HIT),
+    on=Trigger(Hit, _my_rider_landed, _M6346_RIDER_HIT, at_once=True),
 )
 def m6346a4(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

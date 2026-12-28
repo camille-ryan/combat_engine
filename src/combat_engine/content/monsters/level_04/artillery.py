@@ -206,7 +206,7 @@ def m168a0(c: Cast) -> None:
 
     def harder(ev: Hit) -> None:
         if ev.attacker == me and in_the_open(ev.target, ev.power):
-            c.damage("1d6", on=ev.target)
+            c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, harder, until=When.ENCOUNTER, on=me, label="m168a0")
 

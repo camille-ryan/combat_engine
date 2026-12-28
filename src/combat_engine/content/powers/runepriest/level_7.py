@@ -124,7 +124,7 @@ def p11397(c: Cast) -> None:
             return
         if not c.adjacent_to(v, ev.actor):
             return
-        if c.may("push it a square", who=ev.actor):
+        if c.may("push it a square", on=v, who=ev.actor):
             c.push(1, on=v, by=ev.actor)
 
     c.watch(TurnEnd, shove, until=When.EONT)
@@ -163,4 +163,4 @@ def p11398(c: Cast) -> None:
         spent.append(1)
         c.grant_attack(v, on=pick)
 
-    c.watch(Hit, turn, until=When.EONT)
+    c.watch(Hit, turn, until=When.EONT, waits=True)

@@ -51,6 +51,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features.builds import on_leg
+from combat_engine.content.powers.assassin.level_0 import invokes_shrouds
 from combat_engine.content.powers.barbarian.rage import raging
 from combat_engine.engine import (
     AC,
@@ -398,7 +399,7 @@ def barbarian_whirling(c: Cast) -> None:
         for foe in c.within(1, side="enemy"):
             c.grants_advantage(until=When.EONT, on=foe)
 
-    c.watch(Bloodied, on_bloodied, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Bloodied, on_bloodied, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(
@@ -544,9 +545,11 @@ def assassin_shrouds(c: Cast) -> None:
     `c.shrouds` counts them and `c.spend_shrouds` clears them -- and
     `p9400` is the card that lays and invokes them. `chargen.loadout` deals
     that card, so this grant only does work for a creature that came by the
-    feature some other way.
+    feature some other way. The cash-in is armed here, so that a shroud another
+    row hangs can be invoked before that card is first used. #2504.
     """
     c.grant_row("p9400")
+    invokes_shrouds(c)
 
 
 @power(

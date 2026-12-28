@@ -105,6 +105,7 @@ from combat_engine.engine import (
     Ranged,
     Relation,
     Square,
+    Target,
     Usage,
     When,
     Window,
@@ -120,6 +121,7 @@ from combat_engine.engine.events import (
     AttackRolled,
     Bloodied,
     DamageRolled,
+    Fell,
     Hit,
     Moved,
     MoveEnd,
@@ -131,7 +133,6 @@ from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     distance_between,
     flanked_by,
-    has_combat_advantage,
 )
 from combat_engine.engine.triggers import (
     Trigger,
@@ -420,6 +421,7 @@ def m2850a3(c: Cast) -> None:
     keywords=[Keyword.ACID],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d10", 4),
+    moves_first=("shift", 2),
 )
 def m2895a0(c: Cast) -> None:
     """One of the two rows in the tree whose movement is printed *before* the
@@ -665,7 +667,11 @@ def m297a1(c: Cast) -> None:
     recharge=3,
     action=STANDARD,
     reach=Ranged(10),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1,
+        label="one creature taking ongoing poison damage, or in its aura",
+        fits=lambda world, eid, foe: _its_prey(Cast(world=world, me=eid, ref="m297a2"), foe),
+    ),
     keywords=[Keyword.CHARM],
     attack=Attack(vs=WILL, printed=9),
     requires=_poisoned_or_guarded,
@@ -675,30 +681,12 @@ def m297a2(c: Cast) -> None:
     """Only into a creature already carrying poison -- or standing in the
     ground this thing is set over, which is m297a0's waiver.
 
-    The printed restriction is per target and the header's `target` field
-    cannot say so: `requires` carries the half about the board, and the
-    aim is narrowed here. Narrowed rather than refused -- a target line
-    names the pool a power may be aimed into, so a caller handing it a
-    creature the line does not allow is picking from the wrong list, and
-    the pick is made again through the decider instead.
-
     "Save ends both" is one effect with two conditions and exactly one
     saving throw; applied separately the victim would get two against a
     thing the card says is one.
     """
     victim = c.target
-    if not _its_prey(c, victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in c.enemies()
-                if _its_prey(c, foe) and c.can_see(foe) and c.distance(foe) <= 10
-            ],
-            "m297a2: which creature",
-        )
-    if victim is None:
-        return
-    if c.strike(on=victim):
+    if c.strike():
         c.condition(
             Condition.DAZED, Condition.SLOWED, until=When.SAVE_ENDS, on=victim
         )
@@ -897,12 +885,15 @@ def m2991a3(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    mate = c.choose(c.allies(), "m2991a3: which ally swings")
+    pool = c.allies()
+    # One with an enemy it could get to, if there is one.
+    ready = [a for a in pool if any(
+        distance_between(c.world, a, f) <= 2 for f in c.enemies())]
+    mate = c.whom(ready or pool, "which ally swings", to="aid")
     if mate is None:
         return
     c.shift(1, who=mate)
-    near = [foe for foe in c.enemies() if distance_between(c.world, mate, foe) <= 1]
-    c.grant_attack(mate, on=near[0] if near else c.target)
+    c.grant_basic(mate, melee=True)
 
 
 # --------------------------------------------------------------------------
@@ -965,14 +956,9 @@ def m3009a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m3009a3(c: Cast) -> None:
-    """Deliberately inert: the engine has no run action. Nothing grants
-    combat advantage for having run, so there is nothing for the exemption
-    to refuse -- and `c.no_advantage` is blanket and cannot name a reason.
-    See the report."""
-    c.note("m3009a3: running does not leave it easier to hit")
+    c.penalty("run_exposed", 1, on=c.me, until=When.ENCOUNTER)
 
 
 @power(
@@ -984,30 +970,8 @@ def m3009a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3009a4(c: Cast) -> None:
-    """An extra die for having covered ground, measured as the printed line
-    measures it: where it ended against where the move began, not how many
-    squares it walked. Dice rather than a flat number, so it is rolled as
-    the blow lands instead of riding along as a damage modifier -- and it is
-    every attack it makes, which is what the printed line says."""
-    me = c.me
-    held: list[Effect] = []
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == me:
-            c.damage("1d6", on=ev.target, detail="m3009a4")
-
-    def far_enough(_kind: str, start: Square | None, end: Square, _steps: int) -> None:
-        if start is None or distance(start, end) < 4:
-            return
-        _renew(
-            c,
-            held,
-            lambda: c.watch(
-                Hit, rider, until=When.SONT, on=me, label="m3009a4 reach"
-            ),
-        )
-
-    _after_moving(c, far_enough)
+    c.after_moving(lambda: c.bonus("damage", 0, dice="1d6", until=When.SONT, on=c.me), far=4,
+                   any_turn=True)
 
 
 # --------------------------------------------------------------------------
@@ -1165,15 +1129,9 @@ def m3091a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3091a3(c: Cast) -> None:
-    """An extra die on anything it lands at a run.
-
-    Read off the `Hit`, which carries `charge` the way it carries
-    `opportunity`. The second printed clause -- that the charge does not end
-    its turn -- has nowhere to go: `actions.perform` empties the budget
-    after the attack resolves and emits nothing afterwards, so there is no
-    moment a row could hand the turn back in.
-    """
+    """An extra die on anything it lands at a run, and its turn goes on after."""
     _charge_rider(c, "1d8")
+    c.bonus("charge_on", 1, on=c.me, until=When.ENCOUNTER)
 
 
 # --------------------------------------------------------------------------
@@ -1319,7 +1277,7 @@ def m408a2(c: Cast) -> None:
 
             def rider(ev: Hit, foe: int = foe) -> None:
                 if ev.attacker == me and ev.target == foe:
-                    c.damage("1d6", on=foe, detail="m408a2")
+                    c.damage("1d6", on=foe, detail="m408a2", hit=ev)
 
             c.watch(
                 Hit, rider, until=When.EOT, on=me, once=True, label="m408a2 opening"
@@ -1712,7 +1670,7 @@ def m102a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature granting combat advantage to it", grants_ca=True),
     attack=Attack(vs=REF, printed=9),
     damage=Damage("2d8", 5),
     requires=_has_advantage,
@@ -1720,10 +1678,6 @@ def m102a0(c: Cast) -> None:
 )
 def m102a1(c: Cast) -> None:
     """A hold that has to be paid for every turn to keep.
-
-    The printed restriction is per target and the header's `target` field
-    cannot say so: `requires` carries the half about the board, and the aim
-    is narrowed here rather than refused, for the reason m297a2 gives.
 
     The grab is applied on a `When.SUSTAIN` clock rather than through
     `c.grab`, whose hold runs to the end of the fight: "Sustain Standard"
@@ -1733,15 +1687,6 @@ def m102a1(c: Cast) -> None:
     clock refreshing on its own would have dropped.
     """
     victim = c.target
-    if victim is None or not has_combat_advantage(c.world, c.me, victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in c.enemies()
-                if c.adjacent(foe) and has_combat_advantage(c.world, c.me, foe)
-            ],
-            "m102a1: which creature",
-        )
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -1752,6 +1697,7 @@ def m102a1(c: Cast) -> None:
         label="m102a1 grab",
         sustain_cost=STANDARD,
         relations=[(Relation.GRABBED_BY, c.me, victim)],
+        escape_dc=19,
     )
     c.on_sustain(held, lambda: c.damage("2d8", 5, on=victim, detail="m102a1"))
 
@@ -1778,7 +1724,7 @@ def m102a2(c: Cast) -> None:
     def rider(ev: Hit) -> None:
         result = getattr(ev, "result", None)
         if ev.attacker == me and result is not None and result.advantage:
-            c.damage("1d6", on=ev.target, detail="m102a2")
+            c.damage("1d6", on=ev.target, detail="m102a2", hit=ev)
 
     c.watch(Hit, rider, until=When.EONT, on=me, once=True, label="m102a2")
 
@@ -2119,7 +2065,7 @@ def _with_either_blade(world: World, me: int, ev: Hit) -> bool:
     target=SELF,
     keywords=[Keyword.PSYCHIC],
     trigger=_M5008_LANDED,
-    on=Trigger(Hit, when=_with_either_blade, text=_M5008_LANDED),
+    on=Trigger(Hit, when=_with_either_blade, text=_M5008_LANDED, at_once=True),
 )
 def m5008a4(c: Cast) -> None:
     """The extra dice go to whoever the triggering attack hit, and are dealt
@@ -2186,17 +2132,16 @@ def m674a1(c: Cast) -> None:
 @power(
     "m674a2",
     level=6,
-    usage=ENCOUNTER,
+    usage=AT_WILL,
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
+    trigger="it falls",
+    on=Trigger(Fell, when=about_me, text="it falls"),
 )
 def m674a2(c: Cast) -> None:
-    """Deliberately inert: nothing on this board falls. The grid is flat,
-    there is no height to come off and no falling damage to be dealt, so
-    the printed twenty feet has no number to come out of. See the report."""
-    c.note("m674a2: it falls twenty feet further than it is hurt for")
+    """20 feet is 4 squares."""
+    c.cushion(squares=4)
 
 
 @power(

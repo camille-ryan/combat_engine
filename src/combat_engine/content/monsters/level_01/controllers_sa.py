@@ -73,10 +73,9 @@ from combat_engine.engine.events import (
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.triggers import Trigger, about_me, enemy_within, targets_me
 
-#: The stat block this one spawns and commands. The card's own sentence gives
-#: no id for it; the row that orders one about does, and it is the only thing
-#: in either sentence that names a creature.
-_SPAWN = "m5867"
+#: What `m4760a4` spawns, and the kind it belongs to, which `m4760a1` orders about. #2533.
+_SPAWN = "m1568"
+_ITS_KIND = "m5867"
 
 
 def _mirror_images(c: Cast, bonus: int, step: int) -> None:
@@ -251,23 +250,18 @@ def m4760a0(c: Cast) -> None:
     action=MINOR,
     once_per_round=True,
     reach=Melee(10),
-    target=Target(side="ally", count=1, ident=_SPAWN,
-                  label=f"{_SPAWN} ally"),
+    target=Target(side="ally", count=1, label=f"{_ITS_KIND} ally",
+                  any_of=(Target(side="ally", ident=_ITS_KIND),
+                          Target(side="ally", ident=_SPAWN))),
 )
 def m4760a1(c: Cast) -> None:
     """`c.grant_attack` rather than `c.basic`, because the +2 and the swing are
     one printed clause and a bonus laid afterwards is read by the next attack
-    instead of by this one. Which stat block the ally has to be off is recorded
-    in `label=` and is the gap: it is counted by `Ident.ref` and `Target` has
-    nowhere to ask it, so the symbol is `Target.ident`."""
+    instead of by this one."""
     friend = c.target
     if friend is None:
         return
-    reachable = [f for f in c.enemies() if c.adjacent_to(f, friend)]
-    if not reachable:
-        return
-    victim = c.choose(reachable, "who the ally swings at") or reachable[0]
-    c.grant_attack(friend, on=victim, attack_bonus=2)
+    c.grant_basic(friend, melee=True, attack_bonus=2)
 
 
 @power(
@@ -324,8 +318,8 @@ def m4760a3(c: Cast) -> None:
     if victim is None:
         return
     nearby = [x for x in c.within(1, of=victim) if x != victim]
-    if nearby:
-        chosen = c.choose(nearby, "who it is made to swing at") or nearby[0]
+    chosen = c.whom(nearby, "who it is made to swing at", to="swing", by=victim)
+    if chosen is not None:
         c.grant_attack(victim, on=chosen)
 
 
@@ -353,7 +347,8 @@ def m4760a4(c: Cast) -> None:
             continue
         if c.world.grid.occupant(square) is not None:
             continue
-        if c.summon(_SPAWN, at=square):
+        # On its own count and right after it, so the new ones act at once.
+        if c.summon(_SPAWN, at=square, after=c.me):
             made += 1
 
 
@@ -432,6 +427,7 @@ def m4760a7(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=6),
     damage=Damage("1d6", 5),
+    moves_first=("shift", 1),
 )
 def m5423a0(c: Cast) -> None:
     """The Effect is before the attack and it is the creature's own step, so it

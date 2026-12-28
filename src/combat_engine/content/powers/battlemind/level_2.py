@@ -98,7 +98,7 @@ def p12421(c: Cast) -> None:
             return
         if spent_on(c.world, c.me, ev.power):
             return
-        c.flat(c.roll("1d6"), dtype=DamageType.FORCE, on=ev.target)
+        c.damage("1d6", dtype=DamageType.FORCE, on=ev.target, hit=ev)
 
     c.watch(Hit, extra, until=When.EONT, on=c.me)
 
@@ -134,7 +134,8 @@ def p13033(c: Cast) -> None:
     target=SELF,
     keywords=PSIONIC,
     trigger="a close or an area attack hits you",
-    on=Trigger(Hit, both(hits_me, _close_or_area), "a close or an area attack hits you"),
+    on=Trigger(Hit, both(hits_me, _close_or_area), "a close or an area attack hits you",
+        at_once=True),
 )
 def p13034(c: Cast) -> None:
     """**Both halves of the old note were wrong, in different ways.**

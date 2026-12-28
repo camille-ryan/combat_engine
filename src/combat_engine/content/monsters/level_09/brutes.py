@@ -90,6 +90,7 @@ from combat_engine.engine import (
     Size,
     Square,
     Stats,
+    Target,
     UpTo,
     Usage,
     When,
@@ -240,20 +241,17 @@ def m251a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(2),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature it has grabbed",
+        relation=Relation.GRABBED_BY,
+    ),
     damage=Damage("1d8", 5),
     requires=_has_hold,
     requires_text="the m251 must have a creature grabbed",
 )
 def m251a1(c: Cast) -> None:
-    """No attack roll is printed: it already has hold of the thing. The
-    printed target is "a creature grabbed by the m251", which no `Target` can
-    say, so the header takes one enemy and the body aims at whoever is
-    actually being held."""
-    held = _holding(c.world, c.me)
-    victim = c.target if c.target in held else next(iter(sorted(held)), None)
-    if victim is not None:
-        c.hit(on=victim)
+    """No attack roll is printed: it already has hold of the thing."""
+    c.hit()
 
 
 @power(

@@ -2383,12 +2383,10 @@ def m5582a5(c: Cast) -> None:
     # explicit target skips the reach check, so the first enemy by entity id
     # was a melee-1 basic connecting across the board.
     span = _swing_reach(c, victim)
-    foe = min(
-        (f for f in c.enemies()
-         if f != victim and distance_between(c.world, victim, f) <= span),
-        key=lambda f: (distance_between(c.world, victim, f), f),
-        default=None,
-    )
+    foe = c.whom(
+        [f for f in c.enemies()
+         if f != victim and distance_between(c.world, victim, f) <= span],
+        "who it is made to attack", to="swing", by=victim)
     if foe is None:
         return
     if c.basic(on=foe, who=victim) and c.landed:
@@ -2721,10 +2719,9 @@ def m4747a1(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
     if victim is None:
         return
-    mate = next(
-        (a for a in c.allies() if _ref_of(c, a) == "m6618" and c.adjacent_to(a, victim)),
-        None,
-    )
+    mate = c.whom(
+        [a for a in c.allies() if _ref_of(c, a) == "m6618" and c.adjacent_to(a, victim)],
+        "which one attacks", to="aid")
     if mate is not None:
         c.basic(on=victim, who=mate)
 

@@ -48,7 +48,6 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _free_square_beside,
     _recharge_on,
 )
-from combat_engine.content.monsters.level_06.skirmishers import _after_moving, _renew
 from combat_engine.content.monsters.level_07.skirmishers import _dodges_openings
 from combat_engine.engine import (
     AC,
@@ -74,11 +73,9 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Ranged,
-    Square,
     UpTo,
     Usage,
     When,
-    distance,
     power,
     use,
 )
@@ -103,48 +100,15 @@ from combat_engine.engine.triggers import (
 
 
 def _covered_ground(c: Cast, dice: str, far: int, until: When) -> None:
-    """An extra die on its attacks for having ended its move far from its start.
-
-    Measured the way the printed line measures it: where it ended against
-    where the move began, not how many squares it walked. "On its turn" is a
-    real clause -- being shoved four squares on somebody else's turn is not
-    this -- so whose turn it is is asked as the move ends. Dice rather than a
-    flat number, so it is rolled as the blow lands instead of riding along as
-    a damage modifier, and the hold is replaced rather than stacked when the
-    creature earns it again on the next turn.
-    """
-    me, ref = c.me, c.ref
-    held: list[Effect] = []
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == me:
-            c.damage(dice, on=ev.target, detail=ref)
-
-    def far_enough(_kind: str, start: Square | None, end: Square, _steps: int) -> None:
-        if start is None or c.turn_of() != me or distance(start, end) < far:
-            return
-        _renew(
-            c,
-            held,
-            lambda: c.watch(Hit, rider, until=until, on=me, label=f"{ref} range"),
-        )
-
-    _after_moving(c, far_enough)
+    """An extra die on its attacks for having ended its move far from its start."""
+    c.after_moving(lambda: c.bonus("damage", 0, dice=dice, on=c.me, until=until), far=far)
 
 
 def _steps_either_side(c: Cast, squares_: int) -> None:
-    """"Before or after the attack, it can shift" -- one choice, not two steps.
-
-    Asked once and taken on whichever side the answer names, which is what
-    m401a3 settled on for the same printed shape.
-    """
-    early = c.may("step before the attack")
-    if early:
-        c.shift(squares_)
-    if c.strike():
-        c.hit()
-    if not early:
-        c.shift(squares_)
+    """"Before or after the attack, it can shift" -- one choice, not two steps."""
+    with c.either_side(f"shift {squares_}", lambda: c.shift(squares_)):
+        if c.strike():
+            c.hit()
 
 
 def _adjacent_foe(c: Cast, ref: str) -> int | None:
@@ -525,6 +489,7 @@ def m4981a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=13),
     damage=Damage("2d6", 9),
+    moves_first=("shift", 1),
 )
 def m4981a1(c: Cast) -> None:
     _steps_either_side(c, 1)
@@ -619,7 +584,7 @@ def m658a0(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and _had_advantage(ev):
-            c.damage("2d6", on=ev.target, detail=ref)
+            c.damage("2d6", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

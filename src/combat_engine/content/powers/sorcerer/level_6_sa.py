@@ -31,7 +31,7 @@ from combat_engine.engine import (
     on=Trigger(
         Miss,
         both(by_me, by_action_point),
-        "you spend an action point to make an attack and miss",
+        "you spend an action point to make an attack and miss", at_once=True,
     ),
 )
 def p5852(c: Cast) -> None:

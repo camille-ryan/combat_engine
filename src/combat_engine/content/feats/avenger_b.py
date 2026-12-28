@@ -477,7 +477,7 @@ def _my_oath_missed_its_reroll(world: World, me: int, ev: Any) -> bool:
        trigger="p1450 rerolls an attack of yours against your oath target "
                "and you hit",
        on=Trigger(Hit, _my_reroll_hit_my_oath,
-                  "your rerolled attack hits your oath target"))
+                  "your rerolled attack hits your oath target", at_once=True))
 def f1524(c: Cast) -> None:
     """+2 to damage against that target until the end of your next turn.
 

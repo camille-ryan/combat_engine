@@ -678,7 +678,7 @@ def m5003a1(c: Cast) -> None:
         return
     c.hit(on=victim)
     left = c.speed_of() - distance(start, c.here)
-    if left <= 0 or not c.may("carry it off", who=c.me):
+    if left <= 0 or not c.may("carry it off", on=victim, who=c.me):
         return
     c.no_provoke(from_=victim, until=When.EOT)
     moved = c.move(left)
@@ -700,12 +700,7 @@ def m5003a2(c: Cast) -> None:
     """Declared with no target: the event is about an ally, so the
     dispatcher's aim would point the bite at the wrong creature -- the row
     picks from whoever is actually in reach."""
-    near = sorted(
-        (foe for foe in c.enemies() if c.adjacent(foe)),
-        key=lambda foe: (c.distance(foe), foe),
-    )
-    if near:
-        use(c.world, c.me, "m5003a0", targets=[near[0]], spend=False)
+    c.use_on_a_foe("m5003a0", spend=False)
 
 
 @power(
@@ -725,12 +720,7 @@ def m5003a3(c: Cast) -> None:
     exception for exactly this shape. Declared `INTERRUPT` because the
     printed Effect says so, whatever the database's action column reads.
     """
-    near = sorted(
-        (foe for foe in c.enemies() if c.adjacent(foe)),
-        key=lambda foe: (c.distance(foe), foe),
-    )
-    if near:
-        use(c.world, c.me, "m5003a0", targets=[near[0]], spend=False)
+    c.use_on_a_foe("m5003a0", spend=False)
 
 
 # --------------------------------------------------------------------------

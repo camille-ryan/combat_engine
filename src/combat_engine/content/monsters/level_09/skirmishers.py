@@ -886,7 +886,7 @@ def m3013a2(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and flanked_by(c.world, ev.target, me):
-            c.damage("2d6", on=ev.target, detail=ref)
+            c.damage("2d6", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -1589,7 +1589,7 @@ def m5018a0(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and c.had_advantage(ev):
-            c.flat(5, on=ev.target)
+            c.flat(5, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -1703,7 +1703,7 @@ def m5018a5(c: Cast) -> None:
     """One or the other, never both: the printed line offers a choice."""
     if not c.strike():
         return
-    if c.may("knock it down rather than drag it"):
+    if c.may("knock it down rather than drag it", on=c.target):
         c.prone()
     else:
         c.slide(3)

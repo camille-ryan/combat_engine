@@ -113,6 +113,7 @@ from combat_engine.engine import (
     When,
     Window,
     World,
+    distance,
     get,
     power,
     spread,
@@ -438,9 +439,8 @@ def m1794a0(c: Cast) -> None:
 
 
 @power(
-    "m1794a1", level=9, usage=ENCOUNTER, action=STANDARD, reach=Ranged(5),
-    target=ONE_CREATURE, keywords=[Keyword.CONJURATION, Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=16), damage=Damage("3d10", 5, kind=LIMITED),
+    "m1794a1", level=9, usage=ENCOUNTER, action=STANDARD, reach=PERSONAL,
+    target=NO_TARGET, keywords=[Keyword.CONJURATION, Keyword.WEAPON],
 )
 def m1794a1(c: Cast) -> None:
     """The duplicates are real creatures under this one's own ref, each
@@ -449,25 +449,24 @@ def m1794a1(c: Cast) -> None:
     blow -- the same verb the level-10 sweep settled on for exactly this
     shape."""
     me = c.me
-    if c.strike():
-        c.hit()
-    if not c.first:
-        return
     here = _square_of(c, me)
     if here is None:
         return
     ref = _ref_of(c, me)
     dups: list[int] = []
-    for sq in sorted(spread({here}, 5)):
-        if len(dups) >= 4:
-            break
-        if sq == here or not c.world.grid.passable(sq) or c.world.grid.occupant(sq) is not None:
-            continue
-        dup = c.summon(ref, at=sq)
+    foes = [at for foe in c.enemies() if (at := _square_of(c, foe)) is not None]
+    for _ in range(4):
+        free = [sq for sq in spread({here}, 5) if c.world.grid.passable(sq)
+                and c.world.grid.occupant(sq) is None and c.world.grid.line_of_effect(here, sq)]
+        # Nearest a foe first, so that it has somebody to swing at.
+        at = c.choose(sorted(free, key=lambda sq: (min((distance(sq, f) for f in foes),
+                                                       default=0), sq)),
+                      "m1794a1: where the next one appears", optional=True)
+        dup = c.summon(ref, at=at) if at is not None else None
         if dup:
             dups.append(dup)
     for fighter in (me, *dups):
-        c.basic(who=fighter)
+        c.grant_basic(fighter, melee=True)
 
     def cull(ev: TurnEnd) -> None:
         if ev.ghost or ev.actor != me:
@@ -551,7 +550,7 @@ def m1817a2(c: Cast) -> None:
 @power(
     "m1817a3", level=9, usage=ENCOUNTER, action=INTERRUPT, reach=PERSONAL, target=SELF,
     trigger="it would be hit by an attack",
-    on=Trigger(AttackDeclared, would_hit_me, "it would be hit by an attack"),
+    on=Trigger(AttackRolled, would_hit_me, "it would be hit by an attack"),
 )
 def m1817a3(c: Cast) -> None:
     for which in ALL_DEFENCES:
@@ -1103,7 +1102,7 @@ def m3249a2(c: Cast) -> None:
 @power(
     "m3249a3", level=9, usage=ENCOUNTER, action=FREE, reach=PERSONAL, target=NO_TARGET,
     trigger="it hits an enemy",
-    on=Trigger(Hit, by_me, "it hits an enemy"),
+    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True),
 )
 def m3249a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
@@ -3126,7 +3125,7 @@ def m6375a0(c: Cast) -> None:
 
     def snare(who: int) -> Effect | None:
         c.grants_advantage(on=who, until=When.ENCOUNTER)
-        return c.grab(on=who)
+        return c.grab(on=who, dc=17)
 
     _aura(c, 1, lambda who: who != me and who in c.enemies(), snare)
 

@@ -38,6 +38,7 @@ from combat_engine.engine import (
 from combat_engine.engine.dsl import get
 from combat_engine.engine.events import AttackDeclared, AttackRolled, Moved
 from combat_engine.engine.query import alive, enemies, swung
+from combat_engine.engine.types import Ability
 
 from . import CHANNEL_DIVINITY
 
@@ -145,7 +146,7 @@ def fighter_mark(c: Cast) -> None:
             return
         if c.marked(on=ev.target):
             return  # already carrying this fighter's mark; nothing to ask
-        if c.may("mark it", who=me):
+        if c.may("mark it", on=ev.target, who=me):
             c.mark(on=ev.target, until=When.EONT)
 
     c.watch(AttackRolled, on_roll, until=When.ENCOUNTER, on=me, label="cf:fighter-weaponmaster-f1")
@@ -348,16 +349,11 @@ def p805(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_ALLY,
     keywords=[Keyword.DIVINE, Keyword.HEALING],
-    uses=1,
+    day_uses=Ability.WIS,
     once_per_round=True,
 )
 def p1566(c: Cast) -> None:
-    """The paladin spends its own surge and somebody else gets the healing.
-
-    The printed text allows this a Wisdom-modifier number of times per *day*.
-    A day is not something the engine has, so once per fight is the closest
-    honest reading, and it is written down here rather than left implied.
-    """
+    """The paladin spends its own surge and somebody else gets the healing."""
     who = c.target
     mine = c.world.get(c.me, Health)
     if who is None or mine is None or not c.spend_surge(on=c.me):

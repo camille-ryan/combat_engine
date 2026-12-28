@@ -524,7 +524,7 @@ def m2616a3(c: Cast) -> None:
         if ev.attacker != me or ev.target is None:
             return
         if unseen_by(c.world, ev.target, me):
-            c.flat(c.roll("1d10"), on=ev.target)
+            c.damage("1d10", on=ev.target, hit=ev)
             c.dazed(on=ev.target, until=When.SAVE_ENDS)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -773,7 +773,7 @@ def m3239a5(c: Cast) -> None:
         if last_round["r"] == c.world.round:
             return
         last_round["r"] = c.world.round
-        c.flat(c.roll("1d6"), on=ev.target)
+        c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1189,7 +1189,7 @@ def m5363a1(c: Cast) -> None:
         if ev.attacker != me or ev.target is None:
             return
         if unseen_by(c.world, ev.target, me):
-            c.flat(c.roll("2d6"), on=ev.target)
+            c.damage("2d6", on=ev.target, hit=ev)
             c.slowed(on=ev.target, until=When.EONT)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -1336,12 +1336,11 @@ def m5574a0(c: Cast) -> None:
     damage=Damage("2d8", 5),
 )
 def m5574a1(c: Cast) -> None:
-    """"Escape DC 16" has nowhere to go, the usual simplification."""
     victim = c.target
     if c.strike():
         c.hit()
         if victim is not None:
-            c.grab(on=victim)
+            c.grab(on=victim, dc=16)
 
 
 @power(
@@ -1429,7 +1428,7 @@ def m5581a1(c: Cast) -> None:
         c.hit()
         c.ongoing(5, on=victim)
         if twisted and victim is not None:
-            c.grab(on=victim)
+            c.grab(on=victim, dc=16)
 
 
 def _one_save_two_mods(c: Cast, victim: int, amount: int, dtype: DamageType) -> None:
@@ -2304,7 +2303,7 @@ def _hits_with_basic_m6076a1(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6076A3_HIT,
-    on=Trigger(Hit, _hits_with_basic_m6076a1, _M6076A3_HIT),
+    on=Trigger(Hit, _hits_with_basic_m6076a1, _M6076A3_HIT, at_once=True),
 )
 def m6076a3(c: Cast) -> None:
     me = c.me

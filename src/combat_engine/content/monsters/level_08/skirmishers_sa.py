@@ -62,13 +62,12 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _per_round_rider,
 )
 from combat_engine.content.monsters.level_05.artillery_sa import _one_save_for_both
-from combat_engine.content.monsters.level_06.skirmishers import _after_moving
 from combat_engine.content.monsters.level_07.skirmishers import _dodges_openings
 from combat_engine.content.monsters.level_08.skirmishers import (
     _adjacent_foe,
-    _covered_ground,
     _steps_either_side,
 )
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -132,7 +131,6 @@ from combat_engine.engine.events import (
     TurnStart,
     WeaponHeld,
 )
-from combat_engine.engine.grid import distance
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     allies,
@@ -296,7 +294,7 @@ def m1120a2(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == c.me and c.cursed(on=ev.target):
-            c.damage("1d6", on=ev.target, detail=c.ref)
+            c.damage("1d6", on=ev.target, detail=c.ref, hit=ev)
 
     if not any(e.label == c.ref for e in c.world.effects.of(c.me)):
         c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, label=c.ref)
@@ -450,6 +448,7 @@ def m1167a0(c: Cast) -> None:
     attack=Attack(vs=AC, printed=15),
     damage=Damage("1d12", 5),
     no_provoke=True,
+    moves_first=("move", 7),
 )
 def m1167a1(c: Cast) -> None:
     c.move(7)
@@ -525,6 +524,7 @@ def m1184a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("3d8", 5, kind=LIMITED),
+    moves_first=("shift", 2),
 )
 def m1184a1(c: Cast) -> None:
     _steps_either_side(c, 2)
@@ -933,15 +933,16 @@ def m1826a2(c: Cast) -> None:
 def m1826a3(c: Cast) -> None:
     struck: set[int] = set()
     remaining = c.speed_of()
-    while remaining > 0:
+    while True:
+        for foe in c.enemies():
+            if c.adjacent(foe) and foe not in struck:
+                struck.add(foe)
+                if c.strike(on=foe):
+                    c.hit(on=foe)
+        if remaining <= 0:
+            break
         c.shift(1)
         remaining -= 1
-        foe = next((f for f in c.enemies() if c.adjacent(f) and f not in struck), None)
-        if foe is None:
-            continue
-        struck.add(foe)
-        if c.strike(on=foe):
-            c.hit(on=foe)
 
 
 @power(
@@ -1020,16 +1021,13 @@ def m1826a5(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("1d8", 5),
+    moves_first=("shift", 2),
 )
 def m1930a0(c: Cast) -> None:
-    early = c.may("shift before the attack")
-    if early:
-        c.shift(2)
-    if c.strike():
-        c.hit()
-        c.ongoing(5, DamageType.NECROTIC)
-    if not early:
-        c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2)):
+        if c.strike():
+            c.hit()
+            c.ongoing(5, DamageType.NECROTIC)
 
 
 @power(
@@ -1051,7 +1049,8 @@ def m1930a1(c: Cast) -> None:
     while remaining > 0 and attacks_left > 0:
         c.shift(1)
         remaining -= 1
-        foe = next((f for f in c.enemies() if c.adjacent(f) and f not in struck), None)
+        foe = c.whom([f for f in c.enemies() if c.adjacent(f) and f not in struck],
+                     "who to attack", to="swing")
         if foe is None:
             continue
         struck.add(foe)
@@ -1205,7 +1204,7 @@ _M2077_HITS = "it hits an enemy with an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2077_HITS,
-    on=Trigger(Hit, by_me, _M2077_HITS),
+    on=Trigger(Hit, by_me, _M2077_HITS, at_once=True),
 )
 def m2077a4(c: Cast) -> None:
     """The card names a different ref as the actor; it is plainly this
@@ -1348,7 +1347,7 @@ def m3183a2(c: Cast) -> None:
     attack=Attack(vs=REF, printed=13),
     damage=Damage("1d6", 5),
     trigger="m3183's mount is hit by a melee attack",
-    on=Trigger(Hit, _rider_mount_hit, "m3183's mount is hit by a melee attack"),
+    on=Trigger(Hit, _rider_mount_hit, "m3183's mount is hit by a melee attack", at_once=True),
 )
 def m3183a3(c: Cast) -> None:
     attacker = c.trigger.attacker
@@ -1560,10 +1559,10 @@ def m3309a1(c: Cast) -> None:
 def m3309a2(c: Cast) -> None:
     def rider(ev: Hit) -> None:
         if ev.attacker == c.me and bool(getattr(ev.result, "advantage", False)):
-            c.flat(c.roll("2d6"), dtype=DamageType.THUNDER, on=ev.target)
+            c.damage("2d6", dtype=DamageType.THUNDER, on=ev.target, hit=ev)
             c.slide(1, on=ev.target)
 
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, label=c.ref)
+    c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, label=c.ref, waits=True)
 
 
 @power("m3309a3", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -2547,17 +2546,18 @@ def m5614a1(c: Cast) -> None:
     keywords=[Keyword.NECROTIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("1d6", 9),
+    moves_first=("shift", 2),
 )
 def m5614a2(c: Cast) -> None:
-    early = c.may("step before the attack")
-    if early:
+    """"Before **and** after the attack, m5614 can shift up to 2 squares."""
+    if c.must_close() or c.may("step before the attack"):
         c.shift(2)
     ca = has_combat_advantage(c.world, c.me, c.target)
     if c.strike():
         c.hit()
         if ca:
             c.flat(c.roll("2d6"), dtype=DamageType.NECROTIC)
-    if not early:
+    if c.may("step after the attack"):
         c.shift(2)
 
 
@@ -2773,7 +2773,7 @@ def m5963a2(c: Cast) -> None:
 )
 def m5963a3(c: Cast) -> None:
     if c.strike():
-        hold = c.grab()
+        hold = c.grab(dc=16)
         if hold is not None:
             c.grants_advantage(
                 on=c.target, until=When.ENCOUNTER,
@@ -2871,15 +2871,10 @@ def m6063a0(c: Cast) -> None:
 
 @power("m6063a1", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m6063a1(c: Cast) -> None:
-    _covered_ground(c, "1d6", 3, When.SONT)
-
-    def far_enough(_kind: str, start: Any, end: Any, _steps: int) -> None:
-        if start is None or c.turn_of() != c.me or distance(start, end) < 3:
-            return
-        for d in ALL_DEFENCES:
-            c.bonus(d, 2, on=c.me, until=When.SONT)
-
-    _after_moving(c, far_enough)
+    c.after_moving(lambda: [
+        c.bonus("damage", 0, dice="1d6", on=c.me, until=When.SONT),
+        *(c.bonus(d, 2, on=c.me, until=When.SONT) for d in ALL_DEFENCES)],
+        far=3, since_turn=True)
 
 
 @power("m6063a2", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -3115,7 +3110,7 @@ def m6436a1(c: Cast) -> None:
         return
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=24)
         victim = c.target
 
         def burn(_ev: Any = None) -> None:
@@ -3329,24 +3324,9 @@ def m840a2(c: Cast) -> None:
         c.dazed(until=When.EONT)
 
 
-def _revenge_bonus_m840(c: Cast, extra: int) -> None:
-    from combat_engine.content.monsters.level_04.lurkers_sa import _hit_me_since_my_turn
-
-    c.bonus(
-        "attack", 1, on=c.me, kind="power", once=True, until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("target") in _hit_me_since_my_turn(c),
-    )
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == c.me and ev.target in _hit_me_since_my_turn(c):
-            c.flat(extra, on=ev.target)
-
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, once=True, label=c.ref)
-
-
 @power("m840a3", level=8, usage=ENCOUNTER, action=MINOR, reach=PERSONAL, target=NO_TARGET)
 def m840a3(c: Cast) -> None:
-    _revenge_bonus_m840(c, 5)
+    pay_back(c, 5)
 
 
 @power("m840a4", level=8, usage=ENCOUNTER, action=STANDARD, reach=PERSONAL, target=NO_TARGET)

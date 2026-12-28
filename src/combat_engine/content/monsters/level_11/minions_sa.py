@@ -942,6 +942,7 @@ def m4039a1(c: Cast) -> None:
     keywords=[Keyword.COLD],
     attack=Attack(vs=AC, printed=16),
     damage=Damage(bonus=7, dtype=DamageType.COLD, kind=MINION),
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def m4040a0(c: Cast) -> None:
     """"It can shift its speed before making this attack" -- its speed is a

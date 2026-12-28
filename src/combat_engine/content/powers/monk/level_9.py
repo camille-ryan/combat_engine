@@ -168,6 +168,7 @@ def p13171(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PSIONIC_IMPLEMENT,
     attack=Attack(DEX, vs=REF),
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p13172(c: Cast) -> None:
     """The flight is printed before the attack and the shift after it."""
@@ -202,7 +203,7 @@ def p13173(c: Cast) -> None:
 
     def scorch(ev: Hit) -> None:
         if ev.attacker == c.me and by_melee(c.world, c.me, ev):
-            c.flat(5, dtype=DamageType.FIRE, on=ev.target)
+            c.flat(5, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     watcher = c.watch(Hit, scorch, until=When.ENCOUNTER)
     posture.on_end.append(lambda: c.world.effects.end(watcher, "stance ended"))

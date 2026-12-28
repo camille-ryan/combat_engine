@@ -375,7 +375,7 @@ def m3785a1(c: Cast) -> None:
             [a for a in c.allies() if _ref_of(c, a) == "m3785" and c.adjacent_to(a, ev.target)]
         )
         if extra:
-            c.flat(extra, dtype=DamageType.FIRE, on=ev.target)
+            c.flat(extra, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -495,7 +495,7 @@ def m5573a1(c: Cast) -> None:
         c.is_(Condition.GRABBED, on=victim) or c.is_(Condition.UNCONSCIOUS, on=victim)
     ):
         c.flat(2)
-    c.grab()
+    c.grab(dc=16)
 
 
 # ==========================================================================
@@ -548,11 +548,12 @@ def m5783a0(c: Cast) -> None:
     damage=Damage("", 7, kind=MINION),
     requires=_shapes("beast"),
     requires_text="it must be in beast form",
+    moves_first=("shift", 1),
 )
 def m5783a1(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-    c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -639,11 +640,12 @@ def m5873a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("", 7, kind=MINION),
+    moves_first=("shift", 2),
 )
 def m6420a0(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -735,10 +737,8 @@ def m6444a0(c: Cast) -> None:
     attack=Attack(vs=REF, printed=10),
 )
 def m6444a1(c: Cast) -> None:
-    """"Escape DC 16" has nowhere to go -- the engine ends this on a save,
-    not a skill contest."""
     if c.strike():
-        c.immobilized(until=When.SAVE_ENDS)
+        c.condition(Condition.IMMOBILIZED, until=When.ENCOUNTER, escape_dc=16)
 
 
 # ==========================================================================
@@ -821,7 +821,7 @@ def m962a1(c: Cast) -> None:
             [a for a in c.allies() if _ref_of(c, a) == "m962" and c.adjacent_to(a, ev.target)]
         )
         if extra:
-            c.flat(extra, dtype=DamageType.COLD, on=ev.target)
+            c.flat(extra, dtype=DamageType.COLD, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 

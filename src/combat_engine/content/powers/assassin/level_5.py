@@ -6,7 +6,7 @@ from combat_engine.engine import (
     AC,
     DAILY,
     DEX,
-    EACH_ENEMY,
+    EACH_OTHER,
     MINOR,
     ONE_CREATURE,
     REF,
@@ -103,7 +103,7 @@ def p9424(c: Cast) -> None:
     usage=DAILY,
     action=STANDARD,
     reach=CloseBlast(3),
-    target=EACH_ENEMY,
+    target=EACH_OTHER,
     keywords=[Keyword.IMPLEMENT, Keyword.PSYCHIC, Keyword.SHADOW],
     attack=Attack(DEX, vs=WILL),
 )

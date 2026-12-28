@@ -21,6 +21,8 @@ creature shoots inside the band where it has no penalty.
 
 from __future__ import annotations
 
+from typing import Any
+
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.content.monsters.level_07.soldiers import _tolls
 from combat_engine.engine import (
@@ -478,7 +480,7 @@ def m234a1(c: Cast) -> None:
             return
         pack = [a for a in c.within(1, of=ev.target, side="ally") if a != me]
         if len(pack) >= 2:
-            c.damage("1d6", on=ev.target, detail="m234a1")
+            c.damage("1d6", on=ev.target, detail="m234a1", hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m234a1")
 
@@ -815,6 +817,7 @@ def m2822a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON, Keyword.RELIABLE],
     attack=Attack(vs=AC, printed=7),
     damage=Damage("2d6", 3, kind=LIMITED),
+    moves_first=("shift", 4),
 )
 def m2822a2(c: Cast) -> None:
     """Slips whatever was holding it, crosses four squares and cuts.
@@ -986,7 +989,7 @@ def m3001a2(c: Cast) -> None:
         if ev.attacker != me:
             return
         if any(_flanks_with(c, ev.target, ward) for ward in c.guarding()):
-            c.damage("1d6", on=ev.target, detail="m3001a2")
+            c.damage("1d6", on=ev.target, detail="m3001a2", hit=ev)
 
     c.watch(Hit, press, until=When.ENCOUNTER, on=me, label="m3001a2")
 
@@ -1326,7 +1329,7 @@ def m5026a2(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and c.world.relations.holds(Relation.HIDDEN_FROM, me, ev.target):
-            c.flat(5, on=ev.target)
+            c.flat(5, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m5026a2")
 
@@ -1377,12 +1380,7 @@ _M5026_CAME_CLOSE = "an enemy ends its movement within 2 squares of the m5026"
     on=Trigger(MoveEnd, when=enemy_within(2), text=_M5026_CAME_CLOSE),
 )
 def m5026a5(c: Cast) -> None:
-    """Steps back and marks whoever came too close.
-
-    The extra damage is written; ignoring cover and concealment is not --
-    `c.strike` has no way to say so, though `resolve.attack` itself takes an
-    `ignore_cover`.
-    """
+    """Steps back and marks whoever came too close."""
     foe = getattr(c.trigger, "actor", None)
     c.shift(3)
     if foe is None:
@@ -1394,9 +1392,14 @@ def m5026a5(c: Cast) -> None:
         if ev.attacker != me or ev.target != foe:
             return
         if p is not None and p.reach.kind == "ranged":
-            c.flat(5, on=foe)
+            c.flat(5, on=foe, hit=ev)
+
+    def a_shot_at_it(ctx: dict[str, Any]) -> bool:
+        row = get(str(ctx.get("power") or ""))
+        return ctx.get("target") == foe and row is not None and row.reach.kind == "ranged"
 
     c.watch(Hit, rider, until=When.EONT, on=me, label="m5026a5")
+    c.ignore_cover(on=me, until=When.EONT, when=a_shot_at_it)
 
 
 # --------------------------------------------------------------------------

@@ -51,6 +51,7 @@ from combat_engine.engine.events import DamageRolled, Hit, MoveStart
 from combat_engine.engine.query import adjacent, allies, team
 from combat_engine.engine.types import ActionType
 
+from .footwork import changes_grip, shift_beside
 from .grips import hand_free, has_shield, heavy_rider, two_handed, two_melee
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -127,9 +128,8 @@ _MY_BASIC_LANDED = "you hit an enemy with a melee basic attack"
     attack=Attack(STR, vs=AC),
 )
 def p10336(c: Cast) -> None:
-    """The two weapon riders are alternatives, not a list. Sheathing one
-    weapon and drawing another before the attack has no expression; see the
-    report."""
+    """"You may sheathe a weapon and draw a different one" is `changes_grip`."""
+    changes_grip(c)
     victim = c.target
     if not c.strike() or victim is None:
         return
@@ -137,6 +137,11 @@ def p10336(c: Cast) -> None:
     if c.wielding("axe"):
         for foe in sorted(e for e in c.within(1, of=victim, side="enemy") if e != victim)[:2]:
             c.flat(c.con_mod, on=foe, from_attack=False)
+    if c.wielding("mace"):
+        c.prone()
+    if c.wielding("spear") or c.wielding("polearm"):
+        c.slide(2)
+        shift_beside(c, 2, victim)
     if c.wielding("heavy blade"):
         c.grants_advantage(until=When.EONT)
 
@@ -275,13 +280,12 @@ def p10506(c: Cast) -> None:
     attack=Attack(STR, vs=FORT, plus=4),
     requires=has_shield,
     requires_text="needs a shield",
-    charges=True,
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p12196(c: Cast) -> None:
     """"You move your speed; at one point during this movement you can make
     the attack." The move is aimed rather than wandering, which is what
-    `c.run_at` is -- and `charges=True` so the row is offered while the
-    target is still a run away.
+    `c.run_at` is.
     """
     victim = c.target
     if victim is None:
@@ -316,7 +320,7 @@ def p12851(c: Cast) -> None:
         who = ev.actor
         if who in (me, victim) or who not in c.enemies():
             return
-        if adjacent(c.world, who, victim) and c.may("shove it along", who=me):
+        if adjacent(c.world, who, victim) and c.may("shove it along", on=who, who=me):
             c.slide(1, on=who)
 
     c.watch(MoveEnd, shove, until=When.EONT, on=me, label=c.ref, action=ActionType.OPPORTUNITY)

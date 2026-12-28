@@ -239,14 +239,13 @@ def p4145(c: Cast) -> None:
     attack=Attack(INT, vs=AC),
 )
 def p7653(c: Cast) -> None:
-    if not c.strike():
-        return
-    c.damage(c.w(), c.int_mod, dtype=DamageType.COLD)
-    c.slowed(until=When.EONT)
+    if c.strike():
+        c.damage(c.w(), c.int_mod, dtype=DamageType.COLD)
+        c.slowed(until=When.EONT)
     if c.con_mod <= 0:
         return
     gate = with_keyword(Keyword.WEAPON, Keyword.COLD)
-    for who in c.within(2, side="team"):
+    for who in c.within(1, side="team"):
         c.bonus("damage", c.con_mod, on=who, until=When.EONT, when=gate)
 
 

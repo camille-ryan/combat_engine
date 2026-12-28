@@ -784,6 +784,7 @@ def _moved_into_flank(world: World, me: int, ev: MoveEnd) -> bool:
     keywords=[Keyword.ACID],
     attack=Attack(vs=AC, printed=18),
     damage=Damage("2d6", 6),
+    moves_first=("shift", 2),
 )
 def m2896a0(c: Cast) -> None:
     """The acid is a second packet rather than part of the declared line: the

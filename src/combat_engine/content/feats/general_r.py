@@ -726,7 +726,7 @@ def f3565(c: Cast) -> None:
     me = c.me
 
     def holding(ctx: dict[str, Any]) -> bool:
-        return _wielding(c, "w:holy-symbol")
+        return bool(ctx.get("implement")) and _wielding(c, "w:holy-symbol")
 
     def not_granted(ctx: dict[str, Any]) -> bool:
         """True while nothing has explicitly granted this attacker the
@@ -1808,7 +1808,7 @@ def f3603(c: Cast) -> None:
             return
         if landed.get(ev.power) != ev.target:
             return
-        if not c.may("knock the target prone instead of sliding it"):
+        if not c.may("knock the target prone instead of sliding it", on=ev.target):
             return
         del landed[ev.power]
         ev.cancel("knocked prone instead")
@@ -2179,8 +2179,10 @@ def f3615(c: Cast) -> None:
     _NAMED_ARMS = ("w3663", "w3662", "w3630")
 
     def one_handed(ctx: dict[str, Any]) -> bool:
+        if ctx.get("weapon") == "":
+            return False  # a spell
         arm = swung(c.world, me, ctx)
-        return (arm is not None and not arm.two_handed) or _wielding(c, *_NAMED_ARMS)
+        return arm is not None and (not arm.two_handed or arm.ref in _NAMED_ARMS)
 
     c.bonus(
         "damage", 0, dice="1d8", on=me, until=When.ENCOUNTER, once=True,
@@ -2256,7 +2258,7 @@ def f3618(c: Cast) -> None:
 
     def bite(ev: Hit) -> None:
         if _i_hit_with_a_weapon_with_advantage(c.world, me, ev):
-            c.flat(c.cha_mod, on=ev.target)
+            c.flat(c.cha_mod, on=ev.target, hit=ev)
 
     c.watch(Hit, bite, until=When.ENCOUNTER, once=True)
 
@@ -2318,7 +2320,7 @@ def _melee_at_will(ref: str) -> bool:
     on=Trigger(
         Hit,
         lambda w, me, ev: ev.attacker == me and _melee_at_will(getattr(ev, "power", "")),
-        "you hit with a melee at-will attack power",
+        "you hit with a melee at-will attack power", at_once=True,
     ),
 )
 def p13853(c: Cast) -> None:
@@ -3558,7 +3560,7 @@ def f3680(c: Cast) -> None:
 @power("f3682", level=1, cls="", usage=AT_WILL, action=NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you bloody an enemy with an attack",
-       on=Trigger(DamageApplied, _i_bloodied_them, "you bloody an enemy"))
+       on=Trigger(DamageApplied, _i_bloodied_them, "you bloody an enemy", at_once=True))
 def f3682(c: Cast) -> None:
     """Declared on the blow rather than on `Bloodied`, which carries
     `actor` and no source and so cannot say whose attack did it. The

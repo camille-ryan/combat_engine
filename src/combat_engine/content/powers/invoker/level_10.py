@@ -130,8 +130,8 @@ def p2886(c: Cast) -> None:
         shoved.append(1)
         c.push(3, on=by)
 
-    c.watch(Hit, recoil, until=When.EOT)
-    c.watch(Miss, recoil, until=When.EOT)
+    c.watch(Hit, recoil, until=When.EOT, waits=True)
+    c.watch(Miss, recoil, until=When.EOT, waits=True)
 
 
 @power(

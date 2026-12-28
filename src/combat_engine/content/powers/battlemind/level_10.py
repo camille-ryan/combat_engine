@@ -154,7 +154,7 @@ def p13060(c: Cast) -> None:
     added inside a critical without being maximised."""
     def crit(ev: Hit) -> None:
         if ev.attacker == c.me and ev.critical:
-            c.flat(c.roll("1d10"), on=ev.target)
+            c.flat(c.roll("1d10"), on=ev.target, hit=ev)
 
     c.watch(Hit, crit, until=When.ENCOUNTER, on=c.me)
 

@@ -45,11 +45,12 @@ def _closed_on_my_ally(world: World, me: int, ev: AdjacencyGained) -> bool:
     attack=Attack(STR, vs=AC),
 )
 def p11077(c: Cast) -> None:
-    """The concealment the smoke leaves behind has no expression -- a zone
-    blocks sight outright or not at all -- so only the attack is written."""
     if c.strike():
         c.damage(c.w(), c.str_mod)
         c.damage("1d12", dtype=DamageType.FIRE)
+    if c.first:
+        smoke = c.zone(c.area(), label=c.ref, until=When.EONT)
+        c.conceal_in(smoke, side="any")
 
 
 @power(
@@ -177,7 +178,7 @@ def p5515(c: Cast) -> None:
 def p5519(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(), c.str_mod)
-        if c.may("drag it closer rather than floor it"):
+        if c.may("drag it closer rather than floor it", on=c.target):
             c.pull(2 if c.build("f1s0") else 1)
         else:
             c.prone()
@@ -211,24 +212,20 @@ def p5565(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(STR, vs=AC),
-    charges=True,
     trigger="an enemy enters a square adjacent to an ally within 3 squares of you",
     on=Trigger(
         AdjacencyGained,
         _closed_on_my_ally,
         "an enemy moves next to an ally within 3 squares of you",
     ),
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def p9852(c: Cast) -> None:
-    """`charges=True` is not "this is a charge" -- it is the only header
-    field that makes the engine measure reach *after* the row's own move,
-    and without it the row is refused in exactly the situation it is for.
-    The printed move is a shift; `c.run_at` is the only thing that walks to
-    a named creature, so the warden can be swung at on the way."""
+    """"You shift your speed to a square adjacent to the triggering enemy"."""
     victim = getattr(c.trigger, "mover", None) or c.target
     if victim is None:
         return
-    c.run_at(victim)
+    c.shift(c.speed_of(), toward=victim)
     if c.strike(on=victim):
         c.damage(c.w(), c.str_mod, on=victim)
         c.penalty("attack", 5, on=victim, until=When.EOTNT)

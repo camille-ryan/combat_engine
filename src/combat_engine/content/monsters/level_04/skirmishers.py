@@ -108,6 +108,8 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
+    adjacent,
+    allies,
     cover_between,
     enemies,
     flanked_by,
@@ -706,7 +708,7 @@ def m3111a1(c: Cast) -> None:
             return
         pack = [a for a in c.within(1, of=ev.target, side="ally") if a != me]
         if len(pack) >= 2:
-            c.flat(2, on=ev.target)
+            c.flat(2, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m3111a1")
 
@@ -922,7 +924,7 @@ def m500a1(c: Cast) -> None:
             return
         moves = c.world.get(me, Movement)
         if moves is not None and moves.modes.get("fly"):
-            c.damage("2d6", on=ev.target, detail="m500a1")
+            c.damage("2d6", on=ev.target, detail="m500a1", hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m500a1")
 
@@ -1013,15 +1015,13 @@ def m111a0(c: Cast) -> None:
     requires_text="must not already have hold of a creature",
 )
 def m111a1(c: Cast) -> None:
-    """The escape DC is not written: nothing in the engine lets a grabbed
-    creature try to get free
-    to set a number for. The burn is hung on the grab rather than on a
+    """The burn is hung on the grab rather than on a
     saving throw, which is what the printed duration says."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
+    c.grab(dc=21)
     _until_the_grab_ends(c, victim, c.ongoing(5, until=When.ENCOUNTER))
 
 
@@ -1031,11 +1031,8 @@ _M111_STRUCK = "the m111 is attacked by an enemy other than the one it holds"
 def _not_the_prisoner(world: World, me: int, ev: AttackDeclared) -> bool:
     """Aimed at me, by somebody I am not already holding.
 
-    The printed trigger reads "is hit by", and `c.redirect` only works
-    before the die is down -- after it there is a result that would have to
-    be thrown out and rolled again against a different defence. So the
-    declaration is what is answered, which is the window the printed effect
-    actually needs.
+    The rows that ask this wait for the `Hit`, and judge the same roll
+    against the creature it is sent to.
     """
     if ev.target != me or ev.attacker == me:
         return False
@@ -1056,7 +1053,7 @@ def _not_the_prisoner(world: World, me: int, ev: AttackDeclared) -> bool:
     requires_text="must have hold of a creature",
     trigger=_M111_STRUCK,
     on=Trigger(
-        AttackDeclared,
+        Hit,
         when=both(_not_the_prisoner, either(by_melee, by_ranged)),
         text=_M111_STRUCK,
     ),
@@ -1068,7 +1065,7 @@ def m111a2(c: Cast) -> None:
     _recharge_on(c, Hit, lambda ev: ev.attacker == c.me and ev.power == "m111a1")
     held = c.world.relations.targets(Relation.GRABBED_BY, c.me)
     if held:
-        c.redirect(to=held[0])
+        c.redirect(to=held[0], recheck=True)
 
 
 # --------------------------------------------------------------------------
@@ -1329,30 +1326,7 @@ def m3022a6(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3055a0(c: Cast) -> None:
-    """Squeezing costs it two of the three things it normally costs.
-
-    `Condition.SQUEEZING` is half speed, -5 to attack and combat advantage
-    to everybody. The first two are numbers and are cancelled by numbers of
-    the same size, gated on the condition so nothing has to remember to put
-    them back: the speed is halved *after* modifiers, so a bonus equal to
-    the base speed is what a halving undoes.
-
-    The third is not written. Granting combat advantage is read off the
-    condition table by `query.grants_ca` and there is no modifier hook on
-    it, so an exemption from it cannot be said at all.
-    """
-    me = c.me
-
-    def squeezing(_ctx: dict[str, Any]) -> bool:
-        return c.is_(Condition.SQUEEZING, on=me)
-
-    c.bonus("attack", 5, until=When.ENCOUNTER, on=me, kind="untyped", when=squeezing)
-    moves = c.world.get(me, Movement)
-    if moves is not None:
-        c.bonus(
-            "speed", moves.speed, until=When.ENCOUNTER, on=me,
-            kind="untyped", when=squeezing,
-        )
+    c.waive(Condition.SQUEEZING, "attack", "halve_speed", "grants_ca", on=c.me)
 
 
 @power(
@@ -1400,7 +1374,7 @@ def m3055a2(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
+    c.grab(dc=18)
     me = c.me
 
     def split(ev: DamageRolled) -> None:
@@ -1803,11 +1777,42 @@ def m491a6(c: Cast) -> None:
     target=EACH_ENEMY,
 )
 def m491a7(c: Cast) -> None:
-    """No attack roll: the Effect line lands on everybody in the burst. The
-    DC 10 Heal check that lifts it is a skill check and there are none in
-    the engine, so what is left is an effect that runs the fight."""
+    """No attack roll: the Effect line lands on everybody in the burst. The way
+    out of it, `m491a7b`, is any character's, so their whole side is handed it."""
+    if c.first:
+        for who in c.enemies():
+            c.grant_row("m491a7b", on=who, until=When.ENCOUNTER)
     c.vulnerable(5, DamageType.ACID, until=When.ENCOUNTER)
     c.penalty("attack", 2, until=When.ENCOUNTER)
+
+
+def _acid_on(world: World, me: int) -> list[int]:
+    """Me and any friend beside me with `m491a7` still on them."""
+    near = [me, *(a for a in allies(world, me) if a != me and adjacent(world, me, a))]
+    return [who for who in near
+            if any("m491a7" in e.label for e in world.effects.of(who)
+                   if "m491a7b" not in e.label)]
+
+
+@power(
+    "m491a7b",
+    level=4,
+    usage=AT_WILL,
+    action=STANDARD,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    requires=lambda world, me: bool(_acid_on(world, me)),
+    requires_text="you or a friend beside you must have the acid on them",
+)
+def m491a7b(c: Cast) -> None:
+    """*"A standard action to attempt a DC 10 Heal check to end this effect on himself
+    or herself or an adjacent ally."* #2236."""
+    who = c.choose(_acid_on(c.world, c.me), "whom to treat")
+    if who is None or not c.check("heal", 10, against=who):
+        return
+    for eff in list(c.world.effects.of(who)):
+        if "m491a7" in eff.label and "m491a7b" not in eff.label:
+            c.end_effect(eff)
 
 
 _M491_MISSED = "an enemy misses the m491 with a melee attack"

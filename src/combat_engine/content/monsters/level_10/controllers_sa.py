@@ -72,6 +72,7 @@ from combat_engine.content.monsters.level_10.controllers import (
     EVERY_DEFENCE,
     _my_implement_hit,
 )
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.content.powers.wizard.level_1_c import _no_opportunity
 from combat_engine.engine import (
     AC,
@@ -3764,7 +3765,7 @@ def m5814a2(c: Cast) -> None:
         return
     c.hit(on=victim)
     c.pull(3, on=victim)
-    hold = c.grab(on=victim)
+    hold = c.grab(on=victim, dc=18)
     if hold is not None:
         bleed = c.world.effects.apply(
             victim, c.me, When.ENCOUNTER, label=f"{c.ref} bleed", ongoing=(5, DamageType.UNTYPED)
@@ -4147,7 +4148,7 @@ def m5980a3(c: Cast) -> None:
     on=Trigger(
         Hit,
         when=lambda world, me, ev: _my_implement_hit(world, me, ev),
-        text="it hits an enemy with an implement attack",
+        text="it hits an enemy with an implement attack", at_once=True,
     ),
 )
 def m5980a4(c: Cast) -> None:
@@ -4508,7 +4509,7 @@ def m6109a2(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
-    hold = c.grab(on=victim)
+    hold = c.grab(on=victim, dc=18)
     bleed = c.world.effects.apply(
         victim, c.me, When.ENCOUNTER, label=f"{c.ref} bleed", ongoing=(5, DamageType.UNTYPED)
     )
@@ -4604,7 +4605,7 @@ def m6109a4(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
-    c.grab(on=victim)
+    c.grab(on=victim, dc=18)
     c.pull(3, on=victim)
 
 
@@ -4744,7 +4745,8 @@ def m6175a1(c: Cast) -> None:
     if not c.strike() or victim is None:
         return
     c.slide(3)
-    ally = next((a for a in c.allies() if adjacent(c.world, a, victim)), None)
+    ally = c.whom([a for a in c.allies() if adjacent(c.world, a, victim)],
+                  "who swings at it", to="aid")
     if ally is not None:
         c.basic(who=ally, on=victim)
 
@@ -4807,9 +4809,7 @@ def m6180a2(c: Cast) -> None:
         return
     half = max(1, c.speed_of(who=ally) // 2)
     c.shift(half, who=ally)
-    foe = next((f for f in c.enemies() if adjacent(c.world, ally, f)), None)
-    if foe is not None:
-        c.basic(who=ally, on=foe)
+    c.grant_basic(ally, melee=True)
 
 
 @power(
@@ -5498,31 +5498,8 @@ def m964a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m964a5(c: Cast) -> None:
-    """Card names itself mid-sentence ("the r8") rather than saying "it" --
-    read as self, the same shape `level_08/controllers_sa.py` reports for
-    `m1108a2`/`m2781a1`."""
-    from combat_engine.content.monsters.level_04.lurkers_sa import _hit_me_since_my_turn
-
-    me = c.me
-
-    def since_my_turn(victim: Any) -> bool:
-        return victim is not None and victim in _hit_me_since_my_turn(c)
-
-    c.bonus(
-        "attack",
-        1,
-        on=me,
-        kind="power",
-        until=When.ENCOUNTER,
-        once=True,
-        when=lambda ctx: since_my_turn(ctx.get("target")),
-    )
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == me and since_my_turn(ev.target):
-            c.push(1, on=ev.target)
-
-    c.on_attack(rider, by=me, until=When.ENCOUNTER, once=True, label=c.ref)
+    """Card names itself mid-sentence ("the r8") rather than saying "it"."""
+    pay_back(c, push=1)
 
 
 @power(

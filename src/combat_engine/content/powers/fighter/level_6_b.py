@@ -56,7 +56,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import AttackDeclared, DamageRolled, Hit, Miss
-from combat_engine.engine.query import adjacent, allies, defence, team
+from combat_engine.engine.query import adjacent, allies, defence, hindering_at, team
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.types import ActionType
 
@@ -295,20 +295,20 @@ def p2230(c: Cast) -> None:
     requires_text="needs a shield",
 )
 def p4329(c: Cast) -> None:
-    """The fighter pays one off its own guard and hands two to whoever
-    stands beside it. The `r1` line is a race the engine does not
-    have; see the report."""
+    """The fighter pays one off its own guard and hands two to whoever stands beside it,
+    or three if it is an `r1`."""
     me = c.me
     stance = c.stance(label=c.ref)
     for guard in (AC, REF):
         rider = c.penalty(guard, 1, on=me, until=When.ENCOUNTER)
         if rider is not None:
             stance.on_end.append(lambda r=rider: c.world.effects.end(r, "stance ended"))
+    more = 3 if c.race_of(on=me) == "r1" else 2
     aura_ring(
         c, stance, side="ally",
         give=lambda who: [
-            c.bonus(AC, 2, on=who, until=When.ENCOUNTER, kind="power"),
-            c.bonus(REF, 2, on=who, until=When.ENCOUNTER, kind="power"),
+            c.bonus(AC, more, on=who, until=When.ENCOUNTER, kind="power"),
+            c.bonus(REF, more, on=who, until=When.ENCOUNTER, kind="power"),
         ],
     )
 
@@ -328,12 +328,11 @@ def p4329(c: Cast) -> None:
 )
 def p12673(c: Cast) -> None:
     """"Whose Will is equal to or lower than 12 + your level" is a narrowing
-    of the Target line the header cannot hold, so it is asked here. Hindering
-    terrain is not something the grid names; see the report."""
+    of the Target line the header cannot hold, so it is asked here."""
     victim = c.target
     if victim is None or defence(c.world, victim, WILL) > 12 + c.level:
         return
-    c.pull(2)
+    c.pull(2, avoid=hindering_at)
 
 
 @power(
@@ -445,8 +444,7 @@ def p9997(c: Cast) -> None:
     this moment would freeze the answer.
     """
     me = c.me
-    area = c.area()
-    zone = c.zone(area, label=c.ref, until=When.ENCOUNTER)
+    zone = c.zone(c.area(), label=c.ref, until=When.ENCOUNTER)
 
     def offer(ev: AttackDeclared) -> None:
         if ev.attacker != me:
@@ -455,7 +453,7 @@ def p9997(c: Cast) -> None:
             c.grants_advantage(on=ev.target, to=me, until=When.EOT)
 
     def wandered(ev: MoveEnd) -> None:
-        if ev.actor == me and not (squares_of(c.world, me) & area):
+        if ev.actor == me and not (squares_of(c.world, me) & c.zone_area(zone)):
             c.world.zones.end(zone, "left the zone")
 
     c.watch(
@@ -689,7 +687,8 @@ def p13776(c: Cast) -> None:
         if missed.attacker == foe and missed.target == struck:
             c.pull(1, on=foe)
 
-    c.watch(Miss, if_it_missed, until=When.EOT, on=c.me, once=True, label=f"{c.ref} recoil")
+    c.watch(Miss, if_it_missed, until=When.EOT, on=c.me, once=True, label=f"{c.ref} recoil",
+            waits=True)
 
 
 @power(

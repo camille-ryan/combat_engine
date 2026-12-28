@@ -613,9 +613,7 @@ def m2058a1(c: Cast) -> None:
     requires_text="the m2058 must be bloodied",
 )
 def m2058a2(c: Cast) -> None:
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
     c.heal(42, on=c.me)
 
 
@@ -634,7 +632,7 @@ def m2058a3(c: Cast) -> None:
     def reward(ev: Hit) -> None:
         if ev.attacker != me or not c.bloodied(on=ev.target):
             return
-        c.flat(5, dtype=DamageType.THUNDER, on=ev.target)
+        c.flat(5, dtype=DamageType.THUNDER, on=ev.target, hit=ev)
         c.heal(10, on=me)
 
     c.watch(Hit, reward, until=When.ENCOUNTER, on=me, label="m2058a3")
@@ -686,7 +684,8 @@ def m3457a0(c: Cast) -> None:
     if c.crit:
         c.prone()
     victim = c.target
-    other = next((e for e in c.within(1, side="enemy") if e != victim), None)
+    other = c.whom([e for e in c.within(1, side="enemy") if e != victim],
+                   "who else is hurt", to="harm", hp=4)
     if other is not None:
         c.flat(4, on=other)
 
@@ -994,7 +993,7 @@ def m3835a0(c: Cast) -> None:
             return
         if not bool(getattr(ev, "charge", False)) or not _ridden_by_seventh_level(c.world, me):
             return
-        c.flat(10, on=ev.target)
+        c.flat(10, on=ev.target, hit=ev)
 
     c.watch(Hit, bonus, until=When.ENCOUNTER, on=me, label="m3835a0")
 
@@ -1775,6 +1774,7 @@ def m5288a0(c: Cast) -> None:
     keywords=[Keyword.THUNDER],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("4d8", 7, kind=LIMITED),
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def m5288a1(c: Cast) -> None:
     me = c.me
@@ -2828,7 +2828,8 @@ _M6393_HIT = "it hits with an attack"
     target=NO_TARGET,
     keywords=[Keyword.FORCE],
     trigger=_M6393_HIT,
-    on=Trigger(Hit, lambda w, me, ev: getattr(ev, "attacker", None) == me, _M6393_HIT),
+    on=Trigger(Hit, lambda w, me, ev: getattr(ev, "attacker", None) == me, _M6393_HIT,
+        at_once=True),
 )
 def m6393a2(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
@@ -2986,7 +2987,7 @@ def m6432a2(c: Cast) -> None:
 
 
 def _grabs_and_burns(c: Cast, victim: int) -> None:
-    c.grab(on=victim)
+    c.grab(on=victim, dc=16)
     hold = c.ongoing(8, on=victim, until=When.ENCOUNTER)
     if hold is None:
         return
@@ -3011,9 +3012,6 @@ def _grabs_and_burns(c: Cast, victim: int) -> None:
     requires_text="the m6482 must have no creature grabbed",
 )
 def m6482a0(c: Cast) -> None:
-    """The grab and the burn both play; the escape DC the card prints (16)
-    does not -- `c.grab` has no DC of its own and reads the grabber's live
-    defence instead, which this minion's own low numbers would understate."""
     if not c.strike():
         return
     c.hit()

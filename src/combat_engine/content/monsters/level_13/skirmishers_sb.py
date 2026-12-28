@@ -132,6 +132,7 @@ from combat_engine.engine import (
     Ranged,
     Size,
     Square,
+    Target,
     Trigger,
     TurnEnd,
     TurnStart,
@@ -432,7 +433,7 @@ def m1093a3(c: Cast) -> None:
         if ev.attacker != me or _reach_kind(ev) not in _MELEE_ONLY:
             return
         if c.bloodied(on=ev.target):
-            c.flat(4, on=ev.target)
+            c.flat(4, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -504,7 +505,7 @@ def m1093a6(c: Cast) -> None:
         if ev.attacker != me or ev.target != prey or paid:
             return
         paid.append(1)
-        c.damage("2d6", on=prey, detail=ref)
+        c.damage("2d6", on=prey, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=f"{ref} rider")
 
@@ -757,7 +758,7 @@ def m115765a0(c: Cast) -> None:
         result = getattr(ev, "result", None)
         if ev.attacker != me or result is None or not result.advantage:
             return
-        c.damage("2d8", on=ev.target, dtype=DamageType.PSYCHIC, detail=ref)
+        c.damage("2d8", on=ev.target, dtype=DamageType.PSYCHIC, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -1504,24 +1505,15 @@ def m2055a1(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one bloodied creature", bloodied=True),
     attack=Attack(vs=AC, printed=18),
     damage=Damage("2d12", 6),
 )
 def m2055a2(c: Cast) -> None:
-    """"Targets a bloodied creature" is a restriction `Target` cannot carry,
-    so the row is redirected rather than thrown away: somebody else in reach
-    may qualify where the chooser's pick does not.
-
-    The heavier line is a second expression and not a second header, so it is
+    """The heavier line is a second expression and not a second header, so it is
     rolled here: 3d12 and a weakening against a creature already held fast.
     """
     victim = c.target
-    if victim is None or not c.bloodied(on=victim):
-        victim = next(
-            (foe for foe in sorted(c.enemies()) if c.bloodied(on=foe) and c.adjacent(foe)),
-            None,
-        )
     if victim is None:
         return
     held = c.is_(Condition.IMMOBILIZED, on=victim)
@@ -1614,20 +1606,9 @@ def m2637a2(c: Cast) -> None:
                 return
             busy.append(1)
             try:
-                struck: list[int] = []
+                struck: list[int | None] = []
                 for ref in ("m2637a1", "m2637a1", "m2637a0"):
-                    victim = next(
-                        (
-                            foe
-                            for foe in sorted(c.enemies())
-                            if foe not in struck and c.distance(foe) <= 2
-                        ),
-                        None,
-                    )
-                    if victim is None:
-                        return
-                    struck.append(victim)
-                    c.use_power(ref, on=victim, spend=False)
+                    struck.append(c.use_on_a_foe(ref, apart=struck, spend=False))
             finally:
                 busy.clear()
 
@@ -2012,16 +1993,15 @@ def m3841a3(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    near = sorted(c.allies())
-    mate = c.choose(near, f"{c.ref}: which ally") if near else None
+    pool = c.allies()
+    # One with an enemy it could get to, if there is one.
+    ready = [a for a in pool if any(
+        distance_between(c.world, a, f) <= 2 for f in c.enemies())]
+    mate = c.whom(ready or pool, "which ally swings", to="aid")
     if mate is None:
         return
     c.shift(1, who=mate)
-    mark = next(
-        (foe for foe in sorted(c.enemies()) if adjacent(c.world, mate, foe)), None
-    )
-    if mark is not None:
-        c.basic(who=mate, on=mark)
+    c.grant_basic(mate, melee=True)
 
 
 # ==========================================================================
@@ -2815,7 +2795,7 @@ def m4600a5(c: Cast) -> None:
             return
         if not c.adjacent(ev.target) or not flanked_by(c.world, ev.target, ev.attacker):
             return
-        c.damage("1d8", on=ev.target, detail=ref)
+        c.damage("1d8", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -3708,14 +3688,8 @@ def m5916a3(c: Cast) -> None:
     left = c.speed_of()
     struck: list[int] = []
     while len(struck) < 3:
-        victim = next(
-            (
-                foe
-                for foe in sorted(c.enemies())
-                if foe not in struck and alive(c.world, foe) and c.adjacent(foe)
-            ),
-            None,
-        )
+        victim = c.whom([f for f in c.enemies() if f not in struck and c.adjacent(f)],
+                        "who to attack", to="swing")
         if victim is not None:
             struck.append(victim)
             if c.strike(on=victim):
@@ -3815,12 +3789,9 @@ def m6018a1(c: Cast) -> None:
     damage=Damage("3d10", 5),
 )
 def m6018a2(c: Cast) -> None:
-    """The printed escape DC has no column: `escape.attempt` measures the
-    check against this creature's own Reflex or Fortitude by design, which is
-    the printed action and not an approximation of it."""
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=20)
 
 
 @power(
@@ -3829,35 +3800,20 @@ def m6018a2(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature grabbed by somebody else",
+        fits=lambda world, eid, foe: any(
+            holder != eid for holder in world.relations.sources(Relation.GRABBED_BY, foe)
+        ),
+    ),
     attack=Attack(vs=AC, printed=18),
     damage=Damage("4d10", 10, kind=LIMITED, half_on_miss=True),
 )
 def m6018a3(c: Cast) -> None:
-    """"One creature grabbed by a creature other than this one" is a
-    restriction `Target` cannot carry, so the row is redirected rather than
-    thrown away -- returning would throw it away while somebody in reach
-    qualifies."""
-    def held_by_another(who: int) -> bool:
-        holders = c.world.relations.sources(Relation.GRABBED_BY, who)
-        return any(holder != c.me for holder in holders)
-
-    victim = c.target
-    if victim is None or not held_by_another(victim):
-        victim = next(
-            (
-                foe
-                for foe in sorted(c.enemies())
-                if held_by_another(foe) and c.adjacent(foe)
-            ),
-            None,
-        )
-    if victim is None:
-        return
-    if c.strike(on=victim):
-        c.hit(on=victim)
+    if c.strike():
+        c.hit()
     else:
-        c.hit(on=victim, half=True)
+        c.hit(half=True)
 
 
 @power(

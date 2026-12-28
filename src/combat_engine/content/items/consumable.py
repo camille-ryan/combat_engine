@@ -96,7 +96,6 @@ from combat_engine.engine import (
     Event,
     Forced,
     ForcedMove,
-    Gear,
     Healed,
     Hit,
     InitiativeRolled,
@@ -129,7 +128,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import PowerPoints
 from combat_engine.engine.grid import distance as squares_apart
 from combat_engine.engine.grid import neighbours, spread
-from combat_engine.engine.query import allies, distance_between, squares
+from combat_engine.engine.query import allies, distance_between, squares, swung
 from combat_engine.engine.types import Light
 
 ITEM = "item"
@@ -199,7 +198,7 @@ def _wards(c: Cast, d: Defense, to: int) -> None:
             return
         if not c.may("replace that defence", who=c.me):
             return
-        c.bonus(d, to - ev.defence, on=c.me, until=When.EOT, once=True)
+        c.bonus(d, to - ev.defence, on=c.me, until=When.EOT, once=True, against=ev)
 
     c.watch(AttackRolled, guard, until=When.ENCOUNTER, on=c.me,
             once=True, label=f"{c.ref} ward")
@@ -395,7 +394,7 @@ def i1483p1(c: Cast) -> None:
     coats the weapon, which is one of the two printed answers."""
 
     def coated(ev: Hit) -> None:
-        c.flat(10, dtype=DamageType.POISON, on=ev.target)
+        c.flat(10, dtype=DamageType.POISON, on=ev.target, hit=ev)
         c.no_healing(on=ev.target, until=When.SAVE_ENDS)
 
     c.apply_poison(coated)
@@ -507,7 +506,7 @@ def i3288p1(c: Cast) -> None:
 def i710p1(c: Cast) -> None:
 
     def coated(ev: Hit) -> None:
-        c.flat(6, dtype=DamageType.POISON, on=ev.target)
+        c.flat(6, dtype=DamageType.POISON, on=ev.target, hit=ev)
         c.dazed(on=ev.target, until=When.SAVE_ENDS)
 
     c.apply_poison(coated)
@@ -528,7 +527,7 @@ def i835p1(c: Cast) -> None:
     coating is `once=False`."""
 
     def coated(ev: Hit) -> None:
-        c.flat(4, dtype=DamageType.POISON, on=ev.target)
+        c.flat(4, dtype=DamageType.POISON, on=ev.target, hit=ev)
         c.slowed(on=ev.target, until=When.EONT)
 
     c.apply_poison(coated, once=False)
@@ -570,7 +569,7 @@ def i2356p1(c: Cast) -> None:
        trigger="you roll for initiative",
        on=Trigger(InitiativeRolled, about_me, "you roll for initiative"))
 def i2749p1(c: Cast) -> None:
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="item")
 
 
 @power("i2749p2", level=2, cls=ITEM, usage=DAILY, action=MINOR,
@@ -2162,7 +2161,7 @@ def _egg_rider(c: Cast, kinds: tuple[DamageType, ...], who: int) -> None:
 
 
 @power("i3569p1", level=8, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=AreaBurst(5, 10), target=NO_TARGET, keywords=[Keyword.ZONE])
+       reach=AreaBurst(5, 10), no_provoke=True, target=NO_TARGET, keywords=[Keyword.ZONE])
 def i3569p1(c: Cast) -> None:
     """Seven eggs on one card, asked of the decider the way `_element`
     asks for a damage type -- the choice *is* the variety.
@@ -2270,14 +2269,13 @@ def i3569p1(c: Cast) -> None:
     def fell(ev: ConditionApplied) -> None:
         if ev.condition is not Condition.PRONE:
             return
-        if ev.target not in c.world.zones.occupants(zone):
-            return
         if c.latched(spent, per_turn=True):
             return
         c.latch(spent, per_turn=True)
         c.slide(2, on=ev.target)
 
-    c.watch(ConditionApplied, fell, until=When.ENCOUNTER, label=spent)
+    c.watch(ConditionApplied, fell, until=When.ENCOUNTER, label=spent,
+            waits=lambda ev: ev.target in c.world.zones.occupants(zone))
 
 
 @power("i3577p1", level=8, cls=ITEM, usage=DAILY, action=MINOR,
@@ -2427,12 +2425,8 @@ def i3278p1(c: Cast) -> None:
     apply to every attack in the fight.
 
     "**With thrown weapons**" is the second narrowing and the context does
-    reach it after all: `ctx["ranged"]` says which branch is rolling and
-    `Gear` says what is in hand, which is how
-    `features.strikers._weapon_attack` picks a weapon off the same two keys.
-    A thrown blade is not `Gear.ranged` -- that property answers "can this
-    be *fired*" -- so the ranged basic's weapon is `Gear.main`, and
-    `Weapon.thrown` is a field on it."""
+    reach it after all: `query.swung` says which weapon was thrown, from
+    either hand, and `Weapon.thrown` is a field on it."""
     from combat_engine.engine.basic import MELEE, RANGED
 
     def paid(ctx: dict[str, Any]) -> bool:
@@ -2441,10 +2435,7 @@ def i3278p1(c: Cast) -> None:
             return True
         if row != RANGED:
             return False
-        gear = c.world.get(c.me, Gear)
-        if gear is None:
-            return False
-        arm = gear.ranged if ctx.get("ranged") and gear.ranged else gear.main
+        arm = swung(c.world, c.me, ctx)
         return arm is not None and arm.thrown is not None
 
     holds = [
@@ -2880,7 +2871,7 @@ def i3337p1(c: Cast) -> None:
 
 
 @power("i3588p1", level=10, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(10), target=YOU_OR_ONE_ALLY)
+       reach=Ranged(10), no_provoke=True, target=YOU_OR_ONE_ALLY)
 def i3588p1(c: Cast) -> None:
     """"Until the end of 1d4 of its turns" is counted, not clocked, and
     `When` has no turn count -- so the hold runs on the encounter and a
