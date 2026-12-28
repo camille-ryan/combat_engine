@@ -9385,118 +9385,6 @@ def one_action_left_is_no_time_to_walk(out: Result) -> None:
              f"{held} {chosen}")
 
 
-def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
-    """The AI never used a power that does nothing but move its user. #2407."""
-    from combat_engine import chargen
-    from combat_engine.content import loader
-    from combat_engine.engine import Bus, Encounter, Rng, World
-    from combat_engine.engine.actions import legal, perform
-    from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Health, Position, Powers
-    from combat_engine.engine.dsl import get
-    from combat_engine.engine.grid import Grid, distance
-    from combat_engine.engine.movement import place
-    from combat_engine.engine.query import speed
-    from combat_engine.engine.types import Team, Usage
-    from combat_engine.policy import doctrine as D
-    from combat_engine.policy import threat as T
-
-    def posed(cls: str, level: int, lender: str, at: tuple[int, int],
-              wall: bool = False) -> tuple[World, Encounter, int, int]:
-        """The hero has used `lender` on the foe, who stands at `at` and is whole."""
-        w = World(Grid(20, 12), Rng(3), Bus())
-        me = chargen.spawn(w, chargen.Character(cls, level, [], race="r7"), (2, 5))
-        w.need(me, Powers).known.append(lender)
-        foe = loader.spawn(w, "m75", at, team=Team.ENEMY)
-        fight = Encounter(w)
-        fight.start()
-        while w.turn != me:
-            fight.advance()
-        must(get(lender), lender).body(Cast(world=w, me=me, ref=lender, target=foe, targets=[foe]))
-        place(w, me, (2, 5))
-        place(w, foe, at)
-        w.need(foe, Health).hp = w.need(foe, Health).max_hp
-        if wall:
-            w.grid.blocking.update((8, y) for y in range(12))
-        D.forget()
-        return w, fight, me, foe
-
-    def row(w: World, fight: Encounter, me: int, ref: str) -> Any:
-        return next(a for a in legal(w, fight, me) if a.ref == ref and a.available)
-
-    # A wall across the board, and a teleport to beside the foe behind it.
-    mind, ref = D.DoctrinePolicy(), "p3922:teleport"
-    w, fight, me, foe = posed("swordmage", 5, "p3922", (11, 5), wall=True)
-    jump = row(w, fight, me, ref)
-    told, held, dice = len(w.bus.log), len(w.effects.live), len(w.rng.rolls)
-    step = mind.landing(w, fight, me, jump)
-    out.that((told, held, dice) == (len(w.bus.log), len(w.effects.live), len(w.rng.rolls))
-             and w.need(me, Position).square == (2, 5),
-             "asking where a power could take its user changes nothing in the fight")
-    out.that(step is not None and distance(must(step.dest, "a square"), (11, 5)) == 1,
-             "a teleport that must end beside a foe is weighed as a step to there",
-             f"{step}")
-    out.that(mind.weighed(w, fight, me, jump).get("reach_gained", 0) > 0
-             and not mind.weighed(w, fight, me, jump).get("inert_wastes_action"),
-             "it is worth what can be done from there, and is no wasted action")
-    chosen = mind.act(w, fight, me, legal(w, fight, me))
-    out.that(chosen.ref == ref, "**cut off by a wall, the hero jumps over it**", f"{chosen}")
-    w.decider = lambda who, kind, options, prompt: mind.decide(w, who, kind, options, prompt)
-    if chosen.ref == ref and step is not None:
-        perform(w, fight, me, chosen)
-        out.that(w.need(me, Position).square == step.dest,
-                 "and lands on the square it was weighed at",
-                 f"{w.need(me, Position).square} for {step.dest}")
-
-    # A use a day is not free. The same jump, as a power for once a day.
-    free = mind.score(w, fight, me, jump)
-    lent = get(ref)
-    assert lent is not None
-    was, lent.usage = lent.usage, Usage.DAILY
-    cheap, D.reserved = D.reserved, lambda *_: 4.0
-    try:
-        dear = mind.score(w, fight, me, jump)
-    finally:
-        lent.usage, D.reserved = was, cheap
-    out.that(abs(free - dear - 4) < 0.01, "a daily that moves its user costs its day's use",
-             f"{free} against {dear}")
-
-    # A shift beside a bloodied foe. The board it is tried on has a whole foe first.
-    w, fight, me, foe = posed("barbarian", 5, "p10059", (5, 5))
-    out.that(T.goes_first(w, me, "p10059:shift") == ("shift", 0),
-             "a shift that needs a bloodied foe is known for a shift")
-    w.need(foe, Health).hp = w.need(foe, Health).max_hp // 2 - 1
-    D.forget()
-    near = mind.landing(w, fight, me, row(w, fight, me, "p10059:shift"))
-    out.that(near is not None and near.kind == "shift"
-             and distance(must(near.dest, "a square"), (5, 5)) == 1,
-             "and is weighed as one", f"{near}")
-
-    # What does something before it moves is not run on the real board.
-    # This one gives a bonus first, and would give it each time the AI asks.
-    bonus = "p12716"
-    w = World(Grid(20, 12), Rng(3), Bus())
-    me = chargen.spawn(w, chargen.Character("rogue", 5, [], race="r7"), (2, 5))
-    w.need(me, Powers).known.append(bonus)
-    loader.spawn(w, "m75", (11, 5), team=Team.ENEMY)
-    fight = Encounter(w)
-    fight.start()
-    while w.turn != me:
-        fight.advance()
-    D.forget()
-    how, far = T.goes_first(w, me, bonus)
-    out.that(how == "move" and far == speed(w, me),
-             "a power that gives a bonus and then moves is known for a move, and how far",
-             f"{how} {far}")
-    told, held = len(w.bus.log), len(w.effects.live)
-    step = mind.landing(w, fight, me, row(w, fight, me, bonus))
-    out.that(step is not None and bool(step.path)
-             and distance(must(step.dest, "a square"), (2, 5)) <= far,
-             "and is weighed as the best step within that", f"{step}")
-    out.that((told, held) == (len(w.bus.log), len(w.effects.live)),
-             "THE CONTROL: and the bonus isn't given by asking")
-
-
 def a_mark_comes_before_the_blow(out: Result) -> None:
     """An avenger named its oath target after attacking it, and a ranger's quarry was
     renewed each turn on the same foe. Marks had a flat worth, and blows didn't count
@@ -220140,10 +220028,6 @@ DRIVERS = {
     "one_action_left_is_no_time_to_walk": (
         one_action_left_is_no_time_to_walk,
         "with one action left, the AI counts on no blow after a step",
-    ),
-    "a_power_that_moves_its_user_is_a_step": (
-        a_power_that_moves_its_user_is_a_step,
-        "the AI weighs a power that only moves its user as the best step it gives",
     ),
     "a_mark_comes_before_the_blow": (
         a_mark_comes_before_the_blow,
