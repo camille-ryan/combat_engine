@@ -141522,7 +141522,8 @@ def an_alchemical_attack_is_told_apart_from_an_ordinary_one(out: Result) -> None
         if p.reach.kind in dsl.PROVOKING_KINDS and not p.unfinished
     ]
     alch = next((r for r in ranged if cats.get(r, "") == ALCHEMICAL), "")
-    ctrl = next((r for r in ranged if cats.get(r, "") != ALCHEMICAL), "")
+    # Named: the first on the list was a row that has opened no window since #2400.
+    ctrl = next((r for r in ranged if r == "p13634" and cats.get(r, "") != ALCHEMICAL), "")
     out.that(bool(alch) and bool(ctrl),
              "some declared row is a ranged or area attack with an "
              "alchemical item, and some other is not, so the gate has both "
