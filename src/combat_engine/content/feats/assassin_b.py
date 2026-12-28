@@ -554,10 +554,10 @@ def f1792(c: Cast) -> None:
 
     `c.invisible(to=)` is the single-watcher form, which is what "to a
     creature hit by" is -- the rest of the board still sees you. The
-    duration is the end of *your* turn, not your next one, so `When.EOT`
+    duration is the end of *your* turn, not your next one, so `When.EOYT`
     rather than the method's `SONT` default.
     """
-    c.invisible(to=c.trigger.target, on=c.me, until=When.EOT)
+    c.invisible(to=c.trigger.target, on=c.me, until=When.EOYT)
 
 
 @power("f2228", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

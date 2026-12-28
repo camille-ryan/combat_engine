@@ -296,7 +296,8 @@ class Range:
             "ranged": f"Ranged {self.size}",
             "close_burst": f"Close burst {self.size}",
             "close_blast": f"Close blast {self.size}",
-            "area_burst": f"Area burst {self.size} within {self.within}",
+            "area_burst": (f"Ranged weapon, burst {self.size}" if self.by_weapon
+                           else f"Area burst {self.size} within {self.within}"),
             "wall": f"Area wall {self.size} within {self.within}",
             "personal": "Personal",
         }[self.kind]
@@ -386,8 +387,9 @@ def CloseBlast(n: int, *, from_: str = "") -> Range:
     return Range("close_blast", n, from_=from_)
 
 
-def AreaBurst(n: int, within: int) -> Range:
-    return Range("area_burst", n, within)
+def AreaBurst(n: int, within: int, *, by_weapon: bool = False) -> Range:
+    """`by_weapon`: the square may be as far off as the weapon in hand shoots. #2335."""
+    return Range("area_burst", n, within, by_weapon=by_weapon)
 
 
 def Wall(n: int, within: int) -> Range:
@@ -1444,6 +1446,11 @@ class Attack:
     #: `c.strike` moves only the square the swing is measured from, so a row
     #: written with it looked finished and rolled the ranger.
     by: str = ""
+    #: "Ignoring the penalty imposed by partial cover and partial concealment", and the
+    #: most that superior cover or total concealment may still cost. 0 is a row that
+    #: prints no such thing. In the header so that the roll and the chance shown
+    #: beforehand read the same line. #2336.
+    past: int = 0
 
     def bonus_for(self, world: World, actor: int, ref: str = "", branch: int = 0) -> int:
         """The bonus to roll with, under whatever scaling is in force.
@@ -2195,6 +2202,12 @@ class Power:
     #: Set on the few rows whose printed text says they do not provoke,
     #: despite being ranged or area.
     no_provoke: bool = False
+    #: `"ranged"` for a row whose whole attack is "you make a ranged basic attack". The
+    #: header says who is aimed at and from where; the roll is that of whatever basic
+    #: attack the creature has, and the body makes it with `c.basic`. The chance to hit
+    #: is then asked of that attack, `Attack.plus` on top, and the one opening the use
+    #: leaves is that attack's: `c.basic` leaves no second. #2335.
+    swings: str = ""
     #: **This row may be used by a creature that cannot act**, because its
     #: own card says so. *"If you are inside a creature that has swallowed
     #: you, and you release the seed"* -- `i3578p1`, and being swallowed
@@ -2972,11 +2985,17 @@ class Power:
                 return self.hit_chance(world, actor, target, branch, augment, weapon)
         from combat_engine.engine.resolve import forecast_ctx, situational_attack
 
+        row, flat = self, 0
+        if self.swings:
+            row, flat = swung(world, actor, self), line.plus
+            line, branch, augment = row.attack_of(0) or line, 0, 0
         # The roll adds up the situation with the same call, so a mark, a prone
         # attacker and "+1 while you hold a staff" are in both. #2173.
-        ctx = forecast_ctx(world, actor, target, self, line.vs, branch, augment)
-        bonus = line.bonus_for(world, actor, self.ref, branch) + situational_attack(
-            world, actor, target, self.ref, ctx, ca=ctx["advantage"], branch=branch)
+        ctx = forecast_ctx(world, actor, target, row, line.vs, branch, augment)
+        if row is not self:
+            ctx |= {"granted_by": actor, "granted_via": self.ref}
+        bonus = flat + line.bonus_for(world, actor, row.ref, branch) + situational_attack(
+            world, actor, target, row.ref, ctx, ca=ctx["advantage"], branch=branch)
         need = defence(world, target, line.vs, ctx) - bonus
         return min(0.95, max(0.05, (21 - need) / 20))
 
@@ -3140,6 +3159,7 @@ def power(
     once_per_turn: bool = False,
     group: str = "",
     no_provoke: bool = False,
+    swings: str = "",
     despite_cannot_act: bool = False,
     centred_on: str = "",
     out_of_combat: bool = False,
@@ -3448,6 +3468,7 @@ def power(
             once_per_turn=once_per_turn,
             group=group,
             no_provoke=no_provoke,
+            swings=swings,
             despite_cannot_act=despite_cannot_act,
             centred_on=centred_on,
             out_of_combat=out_of_combat,
@@ -3832,6 +3853,16 @@ def _reach_of(
 #: -- where it used to be written out at each. A set spelled three times is
 #: three chances to update two of them.
 PROVOKING_KINDS = ("ranged", "area_burst", "wall")
+
+
+def swung(world: World, actor: int, p: Power) -> Power:
+    """The basic attack a `swings=` row makes, as this creature has it."""
+    known = world.get(actor, Powers)
+    if p.swings == "ranged":
+        ref = (known.ranged if known else "") or "rba"
+    else:
+        ref = (known.basic if known else "") or "mba"
+    return REGISTRY.get(ref, p)
 
 
 def provokes_for(
@@ -4370,6 +4401,9 @@ def _stretched(
     if mods is None or not mods.items:
         return 0
     ctx = ctx or {}
+    row = REGISTRY.get(ctx.get("power", ""))
+    if row is not None and row.swings and kind == "area_burst":
+        return 0  # Several shots at a square, and not an area power to widen.
     keys = {
         "melee": "reach",
         "ranged": "range",
@@ -4418,6 +4452,9 @@ def within_of(
     stretch missing from it would light up a square the action then
     declined.
     """
+    if r.by_weapon:
+        return _reach_of(world, actor, Range("ranged", r.within, by_weapon=True),
+                         (ctx or {}).get("power", ""))
     return max(0, r.within + _stretched(world, actor, "within", ctx,
                                         printed=r.within))
 
@@ -6865,23 +6902,26 @@ def use(
     # `else`, so an explicitly-aimed area gets the same window as an
     # auto-aimed one: a body that passes its own targets has still not
     # settled the *squares*, and `area_of` is what reads the sparing.
-    if p.reach_of(branch, augment).kind in AREA_OR_CLOSE:
+    if p.reach_of(branch, augment).kind in AREA_OR_CLOSE and not p.swings:
         from .events import Targeting
         world.bus.emit(Targeting(actor=actor, power=ref, branch=branch,
                                  augment=augment))
 
+    # A shot of a `swings=` row: aimed, and its opening left, when that row was used.
+    lent = REGISTRY.get(granted_via) if granted_by == actor else None
+    begun = lent is not None and bool(lent.swings)
     if targets is not None:
         chosen = [
             t
             for t in targets
-            if _within_reach(world, actor, p, t, branch, augment,
+            if begun or (_within_reach(world, actor, p, t, branch, augment,
                              trigger=trigger, charge=charge, reached=reached)
             # **The same predicate `candidates()` uses, for the same reason the
             # reach test is here.** A header saying "one creature grabbed by it"
             # is a restriction on what may be struck, not advice to whoever
             # aims: without this a body passing an explicit target connected
             # with anybody, while the offered list refused all but the victim.
-            and _stands_right(world, actor, p.target, t, p.ref)
+            and _stands_right(world, actor, p.target, t, p.ref))
         ]
         if targets and not chosen:
             return False
@@ -6983,8 +7023,8 @@ def use(
         if guarded:
             _IN_FLIGHT.discard((actor, ref))
 
-    if provokes_for(world, actor, p, branch, augment) and not _survive_provoking(
-        world, actor, ref
+    if not begun and provokes_for(world, actor, p, branch, augment) and not _survive_provoking(
+        world, actor, swung(world, actor, p).ref if p.swings else ref
     ):
         # Stopped before it went off -- stunned by an interrupt, or killed.
         # The power is *not* spent: the action was lost, not used.

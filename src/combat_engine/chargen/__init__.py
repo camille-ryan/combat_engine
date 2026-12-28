@@ -12057,8 +12057,9 @@ def lead_with(carried: list[Weapon], belt: Sequence[Weapon],
     basic = "rba" if arms and arms[0].ranged else BASIC
     rows = [get(basic), *(
         # A power the class page itself hands over is level 0, and counts where it
-        # says what to hold: a scout's needs two blades. The basic attacks do not.
-        p for ref in known if (p := get(ref)) is not None
+        # says what to hold: a scout's needs two blades. The basic attacks do not, nor a
+        # row whose roll is one. #2335.
+        p for ref in known if (p := get(ref)) is not None and not p.swings
         and ((p.level > 0 and p.attack is not None) or p.requires is not None))]
     waived = tuple(counts_as)
 

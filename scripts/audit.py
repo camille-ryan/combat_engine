@@ -2207,8 +2207,6 @@ KNOWN_SILENT = {
     # Both make a *ranged* basic inside them, and the board's ranger is the
     # two-blade build with no bow. The chassis is right -- a two-blade
     # ranger genuinely cannot -- so this is the printed Requirement working.
-    "p13585": "makes a ranged basic; the board's ranger is two-blade and owns no bow",
-    "p13586": "makes a ranged basic; the board's ranger is two-blade and owns no bow",
     # Grants an ally a step and a swing, and the board's allies stand
     # behind the caster with nothing in reach after the step.
     "m2884a3": "grants an ally a step and a swing; no ally has anything in reach",

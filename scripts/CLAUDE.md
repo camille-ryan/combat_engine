@@ -342,6 +342,7 @@ sizes where a win rate is still noise.
 | `api_smoke.py` | play an encounter over HTTP |
 | `browser.py` | drive the real page in headless Chromium |
 | `restart.py` | restarts the running game by asking first: every open page counts down and can say not now. `--why`, `--port`. Use it for any restart of a game somebody may be playing |
+| `feedback.py` | what players said with the feedback button and nobody has filed; `--filed <note> <issue>`. **The words and pictures hold printed names**: never in an issue. Not a gate |
 | `spec.py` | the sanitised brief handed to an author |
 | `shapes.py` | what each monster looks like and how that is known; `--find` searches your books for the weak ones. Not in `check.py`: run it when books are added |
 | `vocab.py` | the generated `Cast` surface — the authority on what exists; `--find` searches docstrings |
