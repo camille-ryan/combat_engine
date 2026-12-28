@@ -1171,7 +1171,7 @@ def first_choice(world: Any, eid: int, ref: str) -> tuple[int, str, list[Any]] |
 def goes_first(world: Any, eid: int, ref: str) -> str:
     """How this row moves its user, if choosing where to is the first thing it does. #2407.
 
-    Tried on the measuring board, with a foe that is whole and with a bloodied one.
+    Tried on the measuring board, where the foe is bloodied: some may only go to one who is.
     """
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import get
@@ -1184,24 +1184,20 @@ def goes_first(world: Any, eid: int, ref: str) -> str:
     made = _bench(world, eid)
     if made is not None:
         w, me, foe = made
-        for hurt in (False, True):
-            _afresh(w, me, foe)
-            if (lender := get(ref.partition(":")[0])) is not None and ":" in ref:
-                # A row lent by another may look for whom that one was used on.
-                with contextlib.suppress(Exception):
-                    lender.body(Cast(world=w, me=me, ref=lender.ref, target=foe, targets=[foe]))
-            body = w.need(foe, Health)
-            full = body.hp
-            if hurt:
-                body.hp = max(body.max_hp // 2, 1)
-            before = len(w.bus.log), len(w.effects.live), len(w.rng.rolls)
-            found = first_choice(w, me, ref)
-            body.hp = full
-            if (found is not None and found[0] == me and found[1] in ("shift", "teleport", "move")
-                    and isinstance(found[2][0], tuple)
-                    and before == (len(w.bus.log), len(w.effects.live), len(w.rng.rolls))):
-                got = found[1]
-                break
+        _afresh(w, me, foe)
+        if ":" in ref and (lender := get(ref.partition(":")[0])) is not None:
+            # A row lent by another may look for whom that one was used on.
+            with contextlib.suppress(Exception):
+                lender.body(Cast(world=w, me=me, ref=lender.ref, target=foe, targets=[foe]))
+        body = w.need(foe, Health)
+        full, body.hp = body.max_hp, max(body.max_hp // 2, 1)
+        before = len(w.bus.log), len(w.effects.live), len(w.rng.rolls)
+        found = first_choice(w, me, ref)
+        body.hp = full
+        if (found is not None and found[0] == me and found[1] in ("shift", "teleport", "move")
+                and isinstance(found[2][0], tuple)
+                and before == (len(w.bus.log), len(w.effects.live), len(w.rng.rolls))):
+            got = found[1]
         _afresh(w, me, foe)
     store[key] = got
     return got

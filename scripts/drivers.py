@@ -9429,7 +9429,8 @@ def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
              "and is weighed as one", f"{near}")
 
     # What does something before it moves is not run on the real board.
-    out.that(T.goes_first(w, me, "p10059") == "" and T.goes_first(w, me, "second_wind") == "",
+    # This one gives a bonus first, and would give it each time the AI asks.
+    out.that(T.goes_first(w, me, "p12716") == "",
              "THE CONTROL: a power that first does something else is not taken for a step")
 
 
