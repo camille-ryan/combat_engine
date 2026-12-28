@@ -1025,7 +1025,7 @@ class Typed(BaseModel):
 
 
 @app.post("/api/heard")
-def heard_line(body: Typed) -> dict[str, str | list[str]]:
+def heard_line(body: Typed) -> dict[str, str | list[list[str]]]:
     """How a typed line would be taken, and which companions it asks to try something, for
     the page to show before it is sent. #2352, #2381."""
     speech, doing = story_mode.heard_as(body.line, body.how)

@@ -112758,11 +112758,13 @@ def the_page_says_who_will_try(out: Result) -> None:
             return wire_app.heard_line(wire_app.Typed(line=line, story=on, how=how))["who"]
 
         out.that(len(names) > 1 and [who(f"{n}, climb the wall") for n in names]
-                 == [[n] for n in names], "a companion who is asked is named", str(names))
-        out.that(who(f"({names[0]}, climb the wall)") == [names[0]]
+                 == [[[n]] for n in names], "a companion who is asked is named", str(names))
+        out.that(who(f"({names[0]}, climb the wall)") == [[names[0]]]
                  == who(f"{names[0]}, climb the wall", how="do")
-                 and who(f"{names[0]} and {names[1]}, climb the wall") == names[:2],
+                 and who(f"{names[0]} and {names[1]}, climb the wall") == [names[:2]],
                  "in brackets or as something done too, and two when two are asked")
+        out.that(who(f"{names[0]}, climb the wall. {names[1]}, listen at the door.")
+                 == [[n] for n in names[:2]], "and two things asked of two are kept apart")
         out.that(who("I climb the wall") == who(f"{names[0]}, help me climb") == shut == []
                  and who(f"{names[0]}, climb the wall", "") == [],
                  "nobody is for the player's own line, or where nothing is asked")
@@ -112772,7 +112774,7 @@ def the_page_says_who_will_try(out: Result) -> None:
         out.that([tuple(g) for g in got[:2]] == [("", f"{names[0]}, look around", own)
                                                  for own in (False, True)],
                  "the player's own try is passed on, for that line only", str(got))
-        with patch.object(wire.run_mod, "who_is_asked", lambda *_a: ["x"]):
+        with patch.object(wire.run_mod, "who_is_asked", lambda *_a: [["x"]]):
             story.gate.question = None
             out.that(who("x, climb") == [], "and while nothing is asked it says nobody")
             story.gate.question = question

@@ -973,7 +973,7 @@ function showHeard({ speech, doing, who = [] }) {
 function showWho(who) {
   $("who-tries").hidden = !who.length;
   if (!who.length) return;
-  $("who-tries-says").textContent = mine ? "You will try this yourself." : whoTries(who);
+  $("who-tries-says").textContent = mine ? `You will try ${who.length > 1 ? "all of " : ""}this yourself.` : whoTries(who);
   $("try-myself").setAttribute("aria-pressed", String(mine));
 }
 

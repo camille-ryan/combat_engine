@@ -2614,6 +2614,13 @@ def _check_who_tries(page, check: Checks, sent: list[dict]) -> None:  # noqa: AN
                and reads("can somebody look for tracks?", both)
                and reads("I look for tracks", ""),
                "a line that asks a companion says who will try it", says.inner_text())
+    two = f"{others[0]}, look for tracks. {others[1]}, listen at the door."
+    check.that(reads(two, f"{others[0]} and {others[1]} will each try their own part."),
+               "and one that asks two for a thing each says both will", says.inner_text())
+    page.click("#try-myself")
+    check.that(_became(page, lambda: says.inner_text() == "You will try all of this yourself."),
+               "which the player can still take on alone", says.inner_text())
+    page.click("#try-myself")
     reads(asks, f"{others[0]} will try this.")
     page.click("#try-myself")
     own = _became(page, lambda: says.inner_text() == "You will try this yourself.")
@@ -4191,7 +4198,7 @@ def _check_who_acts(page, check: Checks) -> None:  # noqa: ANN001
     # A line that asks a companion says so in its own bar, and there it can be taken back. #2381.
     page.route("**/api/heard", lambda route: route.fulfill(json={
         "speech": "", "doing": route.request.post_data_json["line"],
-        "who": ["moss"] if "Moss" in route.request.post_data_json["line"]
+        "who": [["moss"]] if "Moss" in route.request.post_data_json["line"]
         and route.request.post_data_json["story"] else []}))
     fresh()
     tries = page.locator(".bar-of-hero .tries-this")

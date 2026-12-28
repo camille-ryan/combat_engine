@@ -1470,9 +1470,10 @@ def heard_as(line: str, how: str) -> tuple[str, str]:
     return got.speech, got.doing
 
 
-def who_tries(story: Story, line: str) -> list[str]:
-    """The companions who would try what a typed line asks. Empty when it is the player's
-    own, and where nobody can be asked: a riddle, or the inn. #2381."""
+def who_tries(story: Story, line: str) -> list[list[str]]:
+    """The companions who would try what a typed line asks: a list for each thing asked, of
+    those who might do it. Empty when it is the player's own, and where nobody can be asked:
+    a riddle, or the inn. #2381, #2380."""
     question, scene = story.gate.question, story.module.scenes.get(story.campaign.scene or "")
     if question is None or question.kind != "say" or scene is None:
         return []
