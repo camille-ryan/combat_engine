@@ -39,10 +39,11 @@ from combat_engine.engine import (
     ENCOUNTER,
     FREE,
     MINOR,
+    NEAREST_ENEMY,
     NO_TARGET,
-    ONE_CREATURE,
     PERSONAL,
     SELF,
+    SIGHT,
     ActionPointSpent,
     ActionType,
     AttackDeclared,
@@ -1085,7 +1086,7 @@ def f1070(c: Cast) -> None:
 
 
 @power("f1068", level=1, cls="", usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(10), target=ONE_CREATURE)
+       reach=SIGHT, target=NEAREST_ENEMY)
 def f1068(c: Cast) -> None:
     """A curse of the feat's own, and the only row in this file that
     costs an action.

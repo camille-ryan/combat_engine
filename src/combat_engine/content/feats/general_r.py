@@ -3320,7 +3320,7 @@ f3668b = _aura_printing("f3668b")
 
 
 @power("f3665", level=1, cls="", usage=ENCOUNTER, action=MINOR,
-       reach=AreaBurst(1, 5), target=NO_TARGET)
+       reach=AreaBurst(1, 5), target=NO_TARGET, no_provoke=True)
 def f3665(c: Cast) -> None:
     """The terrain plays, and the price is charged now. `c.expend_row`
     is "lose one use of the power": it takes the use and never runs the

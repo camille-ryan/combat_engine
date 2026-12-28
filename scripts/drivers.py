@@ -107601,6 +107601,61 @@ def a_trade_asks_which_powers(out: Result) -> None:
              "a hero who gains a level is asked the same", str(pair))
 
 
+def the_curse_goes_on_the_nearest_you_can_see(out: Result) -> None:
+    """A row that names only sight reaches any distance and leaves no opening. #2457."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, When, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY, candidates, provokes_for, use
+    from combat_engine.engine.events import OpportunityWindow
+    from combat_engine.engine.types import Relation
+
+    def board(ref: str, *far: int) -> tuple[Any, int, list[int], Any]:
+        """A hero at one end of a long hall, and foes that many squares off."""
+        world = World(bus=Bus(), grid=Grid(40, 9), rng=Rng(5))
+        cls = REGISTRY[ref].cls or "fighter"
+        me = chargen.spawn(world, chargen.Character(cls, 3, []), (1, 4))
+        foes = [dummy.spawn(world, level=3, square=(1 + d, 4)) for d in far]
+        Encounter(world).start()
+        known = world.need(me, Powers).known
+        if ref not in known:
+            known.append(ref)
+        return world, me, foes, REGISTRY[ref]
+
+    for ref in ("cf:warlock-f4", "cf:ranger-f1", "f1068", "f1225"):
+        world, me, foes, row = board(ref, 25, 30)
+        out.that(candidates(world, me, row) == [foes[0]],
+                 f"{ref}: the nearest at any distance, and nobody else")
+        windows: list[Any] = []
+        world, me, foes, row = board(ref, 1, 4)
+        world.bus.on(OpportunityWindow, windows.append)
+        out.that(use(world, me, ref, targets=[foes[0]]) is not False and not windows
+                 and not provokes_for(world, me, row),
+                 f"{ref}: using it beside a foe leaves no opening", str(windows))
+        world, me, foes, row = board(ref, 3, 9)
+        world.relations.set(Relation.HIDDEN_FROM, foes[0], me)
+        out.that(candidates(world, me, row) == [foes[1]],
+                 f"{ref}: one it cannot see does not hide the next")
+    for ref in ("cf:warlock-f4", "f1225"):
+        world, me, foes, row = board(ref, 3, 9)
+        Cast(world=world, me=me, ref="cf:warlock-f4").curse(on=foes[0], until=When.ENCOUNTER)
+        out.that(candidates(world, me, row) == [],
+                 f"{ref}: nobody is cursed twice, and the next is not the nearest")
+    world, me, foes, row = board("cf:warlock-f4", 3, 9)
+    Cast(world=world, me=me, ref="drivers:near").counts_as_nearest(
+        foes[1], on=me, until=When.ENCOUNTER)
+    out.that(set(candidates(world, me, row)) == set(foes),
+             "a card that changes who counts as nearest is heard")
+    world, me, foes, row = board("f1280", 25, 30)
+    out.that(set(candidates(world, me, row)) == set(foes) and not provokes_for(world, me, row),
+             "f1280: any one of them it can see")
+    out.that(not provokes_for(world, me, REGISTRY["f3665"]),
+             "f3665: rough ground made by a feat is no area power")
+    out.that(provokes_for(world, me, REGISTRY["rba"]),
+             "and a shot still leaves an opening")
+
+
 def one_action_point_pays_once(out: Result) -> None:
     """A chosen option pays for itself, and the heading over it does not pay too. #2450.
 
@@ -208477,6 +208532,10 @@ DRIVERS = {
     "feats_trade": (
         a_trade_asks_which_powers,
         "a feat that takes a power, or brings one of your choice, asks which (#2448)",
+    ),
+    "curse_nearest": (
+        the_curse_goes_on_the_nearest_you_can_see,
+        "a row that names only sight reaches the nearest anywhere, and draws no attack (#2457)",
     ),
     "feats_ask_all": (
         every_feat_that_chooses_asks,

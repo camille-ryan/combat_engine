@@ -1020,7 +1020,7 @@ def f336(c: Cast) -> None:
     of your next turn."""
 
     def designate(who: int) -> None:
-        foe = c.whom(nearest_enemy(c.world, who), "who is the quarry", to="mark")
+        foe = c.whom(nearest_enemy(c.world, who, seen=True), "who is the quarry", to="mark")
         if foe is not None:
             c.quarry(on=foe, until=When.EOTNT)
 

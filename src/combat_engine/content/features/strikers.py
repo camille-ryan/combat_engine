@@ -29,9 +29,10 @@ from combat_engine.engine import (
     ENCOUNTER,
     MINOR,
     NEAREST_ENEMY,
+    NEAREST_UNCURSED,
     NO_TARGET,
-    ONE_CREATURE,
     PERSONAL,
+    SIGHT,
     ActionType,
     Cast,
     Dropped,
@@ -39,7 +40,6 @@ from combat_engine.engine import (
     Keyword,
     Position,
     Powers,
-    Ranged,
     Weapon,
     When,
     World,
@@ -665,11 +665,9 @@ def ranger_style(c: Cast) -> None:
     cls="ranger",
     usage=AT_WILL,
     action=MINOR,
-    reach=Ranged(10),
+    reach=SIGHT,
     target=NEAREST_ENEMY,
     keywords=[Keyword.MARTIAL],
-    # Its card prints no range line, so using it draws no attack. #2400.
-    no_provoke=True,
     once_per_turn=True,
 )
 def ranger_quarry(c: Cast) -> None:
@@ -802,11 +800,9 @@ def ranger_running(c: Cast) -> None:
     cls="warlock",
     usage=AT_WILL,
     action=MINOR,
-    reach=Ranged(10),
-    target=ONE_CREATURE,
+    reach=SIGHT,
+    target=NEAREST_UNCURSED,
     keywords=[Keyword.ARCANE],
-    # Its card prints no range line, so using it draws no attack. #2400.
-    no_provoke=True,
     once_per_turn=True,
 )
 def warlock_curse(c: Cast) -> None:

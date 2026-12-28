@@ -105,11 +105,13 @@ from combat_engine.engine import (
     FORT,
     FREE,
     MINOR,
+    NEAREST_UNCURSED,
     NO_TARGET,
     ONE_CREATURE,
     PERSONAL,
     REF,
     SELF,
+    SIGHT,
     STANDARD,
     WILL,
     Ability,
@@ -379,7 +381,7 @@ def _wielding(name: str):  # noqa: ANN202
 
 
 @power("f1225", level=1, cls="", usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(10), target=ONE_CREATURE, proficiency=("w:rod", "w:wand"))
+       reach=SIGHT, target=NEAREST_UNCURSED, proficiency=("w:rod", "w:wand"))
 def f1225(c: Cast) -> None:
     """The one row here that costs an action, and the whole of
     `cf:warlock-f4` once a fight: the curse, and the extra damage that
@@ -1147,7 +1149,7 @@ def f1291b(c: Cast) -> None:
 
 
 @power("f1280", level=1, cls="", usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(20), target=ONE_CREATURE)
+       reach=SIGHT, target=ONE_CREATURE)
 def f1280(c: Cast) -> None:
     """The prey is carried as the quarry relation, which is the one thing
     on the board that means "the creature this character has singled
