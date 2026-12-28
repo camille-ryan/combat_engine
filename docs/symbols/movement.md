@@ -21,6 +21,8 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Let this creature's **charge** pass straight through one body.
 - `c.dismount(self, *, to: 'Square | None' = None, from_: 'int | None' = None) -> 'bool'`
   - Get off, into an adjacent square. `c.ride`'s missing inverse.
+- `c.draws_charge(self, who: 'int') -> 'bool'`
+  - *"If the target moved as part of a charge, it can attack you instead of the
 - `c.flee(self, squares_: 'int', *, on: 'int | None' = None) -> 'int'`
   - The target runs, under its own power, as far from you as it can.
 - `c.hover(self, squares_: 'int' = 0, *, across: 'int' = 0, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, sustain: 'ActionType | None' = None) -> 'Effect | None'`
@@ -64,7 +66,7 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
 
 - `c.bull_rush(self, *, on: 'int | None' = None) -> 'bool'`
   - "Push the target 1 square, and shift into the vacated space."
-- `c.pull(self, squares_: 'int', *, on: 'int | None' = None, anchor: 'Square | None' = None, to: 'Square | None' = None, by: 'int | None' = None) -> 'int'`
+- `c.pull(self, squares_: 'int', *, on: 'int | None' = None, anchor: 'Square | None' = None, to: 'Square | None' = None, by: 'int | None' = None, avoid: 'Callable[[Any, Square], bool] | None' = None) -> 'int'`
   - `to` names the destination outright, for a row that does.
 - `c.push(self, squares_: 'int', *, on: 'int | None' = None, anchor: 'Square | None' = None, to: 'Square | None' = None, by: 'int | None' = None, avoid: 'Callable[[Any, Square], bool] | None' = None) -> 'int'`
   - `to` names the destination outright, for a row that does.

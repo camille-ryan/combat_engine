@@ -266,6 +266,7 @@ MANOEUVRE_GRANTED_ATTACK = "manoeuvre:granted-attack"
 _SPENT_ON_ATTACK = frozenset({
     "attack", "range", "reach", "ignore_cover", "no_cover",
     "ignore_concealment", "no_concealment", "ignore_line_of_effect",
+    "no_cover_from_bodies",  # `query.cover_between`, in the same gather
 })
 
 
@@ -6660,7 +6661,7 @@ class Cast:
         """
         from .basic import MELEE, RANGED
         from .components import Powers
-        from .dsl import basic_options, candidates, get, use
+        from .dsl import basic_options, candidates, get, one_deeper, use
 
         self._lent = AttackResult()
         attacker = self.me if who is None else who
@@ -6763,7 +6764,7 @@ class Cast:
         if arming is not None:
             arming.swinging = with_
         try:
-            with self._noting(attacker, ref, target):
+            with self._noting(attacker, ref, target), one_deeper(self.world, attacker, ref):
                 if origin is not None:
                     return use(
                         self.world, attacker, ref, origin=origin, spend=False,
@@ -8094,9 +8095,11 @@ class Cast:
         anchor: Square | None = None,
         to: Square | None = None,
         by: int | None = None,
+        avoid: Callable[[Any, Square], bool] | None = None,
     ) -> int:
         """`to` names the destination outright, for a row that does.
-        `by` names who is doing the moving, when it is not the caster."""
+        `by` names who is doing the moving, when it is not the caster.
+        `avoid` is a square the printed line forbids, as on `c.push`."""
         who = self._who(on)
         if who is None:
             return 0
@@ -8116,7 +8119,7 @@ class Cast:
             squares_ += self._extra_every(mover, "pull")
         return forced(
             self.world, mover, who,
-            Forced.PULL, squares_, anchor=anchor, to=to, power=self.ref,
+            Forced.PULL, squares_, anchor=anchor, to=to, power=self.ref, avoid=avoid,
         )
 
     def slide(
@@ -14019,12 +14022,16 @@ class Cast:
         or_adjacent: bool = False,
         keeps: bool = False,
         via: str = "",
+        unbeaten: bool = False,
     ) -> Effect | None:
         """Mark the target -- for you, or for somebody else.
 
         `by=` is the bard's whole conceit: "the target is marked by an ally
         within 5 squares of you". `c.marked` has always been able to *ask*
         about a mark somebody else laid; until now nothing could lay one.
+
+        **`unbeaten=True` is "no mark can supersede this one".** A later mark by
+        anybody else is refused while it stands. #2388.
 
         **`lapses=True` is the printed "the mark ends if you do not attack
         it".** A mark laid for the encounter never ended early, which is
@@ -14149,6 +14156,8 @@ class Cast:
             # too, which is the shortcut `c.marked`'s own note refuses.
             via=via,
         )
+        if unbeaten and self.world.relations.holds(Relation.MARKED_BY, marker, who):
+            self.world.relations.unbeaten.add((marker, who))
         if held is not None and keeps:
             held.keeps_mark = True
         if held is not None and lapses:
@@ -15211,6 +15220,7 @@ class Cast:
         on: int | None = None,
         until: When = When.EONT,
         partial: bool = False,
+        from_bodies: bool = False,
         when: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Effect | None:
         """"The target does not benefit from cover or concealment."
@@ -15224,7 +15234,13 @@ class Cast:
         `when` is the attack context, which carries `attacker` -- so "on
         attacks made by you or allies adjacent to you" is a gate rather
         than an approximation.
+
+        `from_bodies` is the narrower line, "enemies don't grant cover to the
+        target": walls still do. Creatures only ever cover against ranged attacks.
         """
+        if from_bodies:
+            return self.bonus("no_cover_from_bodies", 1, on=on, until=until,
+                              stacks=False, when=when)
         return self.bonus(
             "no_cover", 2 if partial else 5, on=on, until=until,
             kind="ignore cover", when=when,
@@ -16672,6 +16688,20 @@ class Cast:
             if not go(self.world, self.me, found[0]):
                 return False
         self.charge = True
+        return True
+
+    def draws_charge(self, who: int) -> bool:
+        """*"If the target moved as part of a charge, it can attack you instead of the
+        original target of its charge."* False when it is not charging.
+
+        The charger is asked when it swings, and only if the caster is in its reach. #2388.
+        """
+        from .components import Movement
+
+        move = self.world.get(who, Movement)
+        if move is None or not move.charging:
+            return False
+        move.drawn.append(self.me)
         return True
 
     def charge_at(self, victim: int, ref: str = "", *, who: int | None = None,

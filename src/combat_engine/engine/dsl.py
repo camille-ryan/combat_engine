@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import cache
@@ -6829,6 +6830,27 @@ def _no_targets(world: World, actor: int, p: Power) -> str:
 # --------------------------------------------------------------------------
 # Running one
 # --------------------------------------------------------------------------
+
+
+@contextmanager
+def one_deeper(world: World, actor: int, ref: str) -> Generator[None]:
+    """A blow a card gives in the middle of the same blow: *"when you hit, make a melee
+    basic attack"*, and the hit was a basic attack.
+
+    `World.in_flight` refused it, and nothing said so. One deep and no more, which is
+    what keeps two cards from handing a blow back and forth for ever. #2388.
+    """
+    key = (actor, ref)
+    if key not in world.in_flight or key in world.deeper:
+        yield
+        return
+    world.in_flight.discard(key)
+    world.deeper.add(key)
+    try:
+        yield
+    finally:
+        world.deeper.discard(key)
+        world.in_flight.add(key)
 
 
 def running_below(cast: Any) -> Any:

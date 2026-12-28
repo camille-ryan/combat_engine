@@ -184,6 +184,8 @@ def charging(world: World, actor: int, ref: str = "") -> Generator[None]:
             mods.items.remove(guard)
         if move is not None:
             move.charging = before
+            if not before:
+                move.drawn.clear()
 
 
 def go(world: World, actor: int, run: Any) -> bool:
@@ -221,6 +223,7 @@ def blow(world: World, actor: int, ref: str, foes: list[int], **how: Any) -> boo
     hidden, say. A burst takes in everybody it reaches. #2382.
     """
     from .dsl import get, usable, use
+    from .query import distance_between
 
     known, row = world.get(actor, Powers), get(ref)
     if (row is not None and known is not None and known.basic and ref != known.basic
@@ -228,5 +231,12 @@ def blow(world: World, actor: int, ref: str, foes: list[int], **how: Any) -> boo
                            aimed=not how.get("spend", True),
                            ignoring=how.get("ignoring"))[0]):
         ref, row = known.basic, get(known.basic)
+    move = world.get(actor, Movement)
+    if foes and move is not None and move.drawn:
+        far = max(1, row.reach_of(0).size if row is not None and row.reach else 1)
+        near = [who for who in move.drawn
+                if who not in foes and distance_between(world, actor, who) <= far]
+        if near:
+            foes = [world.decide(actor, "choose", [foes[0], *near], "who the charge ends on")]
     burst = row is not None and row.reach_of(0).kind.startswith("close")
     return use(world, actor, ref, charge=True, targets=None if burst else foes or None, **how)

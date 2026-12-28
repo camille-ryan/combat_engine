@@ -5379,7 +5379,8 @@ def cover_between(
     # Counted for every attack, not just ranged ones: it is terrain, not a
     # creature, and terrain has always blocked both.
     bodies: set[Square] = set(_blinding_squares(world, attacker, target))
-    if ranged:
+    mods = world.get(target, Mods)
+    if ranged and not (mods is not None and mods.total("no_cover_from_bodies", ctx or {})):
         side = team(world, target)
         bodies |= {
             sq

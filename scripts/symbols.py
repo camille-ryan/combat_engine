@@ -182,7 +182,8 @@ CATEGORIES: dict[str, dict] = {
             # `c.hide`/`c.unhide` went to `modifiers` for a duller reason:
             # both docstrings are about being seen, not about moving.
             ("voluntary -- the creature spends its own movement", [
-                "can_charge", "charge", "charge_at", "charge_one", "charge_through", "dismount",
+                "can_charge", "charge", "charge_at", "charge_one", "charge_through",
+                "dismount", "draws_charge",
                 "altitude_limit", "flee", "hover", "jump", "move",
                 "moving_as", "overrun",
                 "ride", "rise", "run_at", "run_in", "running_start", "shift",
