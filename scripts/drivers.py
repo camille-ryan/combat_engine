@@ -9367,6 +9367,7 @@ def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
     from combat_engine.engine.dsl import get
     from combat_engine.engine.grid import Grid, distance
     from combat_engine.engine.movement import place
+    from combat_engine.engine.query import speed
     from combat_engine.engine.types import Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat as T
@@ -9420,7 +9421,7 @@ def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
 
     # A shift beside a bloodied foe. The board it is tried on has a whole foe first.
     w, fight, me, foe = posed("barbarian", 5, "p10059", (5, 5))
-    out.that(T.goes_first(w, me, "p10059:shift") == "shift",
+    out.that(T.goes_first(w, me, "p10059:shift") == ("shift", 0),
              "a shift that needs a bloodied foe is known for a shift")
     w.need(foe, Health).hp = w.need(foe, Health).max_hp // 2 - 1
     D.forget()
@@ -9430,8 +9431,26 @@ def a_power_that_moves_its_user_is_a_step(out: Result) -> None:
 
     # What does something before it moves is not run on the real board.
     # This one gives a bonus first, and would give it each time the AI asks.
-    out.that(T.goes_first(w, me, "p12716") == "",
-             "THE CONTROL: a power that first does something else is not taken for a step")
+    bonus = "p12716"
+    w = World(Grid(20, 12), Rng(3), Bus())
+    me = chargen.spawn(w, chargen.Character("rogue", 5, [], race="r7"), (2, 5))
+    w.need(me, Powers).known.append(bonus)
+    loader.spawn(w, "m75", (11, 5), team=Team.ENEMY)
+    fight = Encounter(w)
+    fight.start()
+    while w.turn != me:
+        fight.advance()
+    D.forget()
+    how, far = T.goes_first(w, me, bonus)
+    out.that(how == "move" and far == speed(w, me),
+             "a power that gives a bonus and then moves is known for a move, and how far",
+             f"{how} {far}")
+    told, held = len(w.bus.log), len(w.effects.live)
+    step = mind.landing(w, fight, me, row(w, fight, me, bonus))
+    out.that(step is not None and bool(step.path) and distance(step.dest, (2, 5)) <= far,
+             "and is weighed as the best step within that", f"{step}")
+    out.that((told, held) == (len(w.bus.log), len(w.effects.live)),
+             "THE CONTROL: and the bonus isn't given by asking")
 
 
 def a_power_that_hurts_its_user_costs_it(out: Result) -> None:

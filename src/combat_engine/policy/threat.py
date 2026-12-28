@@ -1168,19 +1168,30 @@ def first_choice(world: Any, eid: int, ref: str) -> tuple[int, str, list[Any]] |
     return None
 
 
-def goes_first(world: Any, eid: int, ref: str) -> str:
-    """How this row moves its user, if choosing where to is the first thing it does. #2407.
+def steps_of(world: Any, eid: int, kind: str, far: int) -> dict[Any, list[Any]]:
+    """Where a shift or a move of `far` squares can take it, with the way there."""
+    here = world.need(eid, Position).square
+    ways = world.reachable_paths(eid, far, kind="shift" if kind == "shift" else "walk")
+    return {sq: way for sq, way in ways.items() if sq != here}
 
+
+def goes_first(world: Any, eid: int, ref: str) -> tuple[str, int]:
+    """How this row moves its user, if the first thing it asks is where to, and how far. #2407.
+
+    The distance is 0 for a row that does nothing before it asks: `first_choice` can say
+    where it goes. Any other must not be run just to ask, and is known here only if it goes
+    wherever its distance allows.
     Tried on the measuring board, where the foe is bloodied: some may only go to one who is.
     """
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import get
+    from combat_engine.engine.grid import distance
 
     store, key = memo(world, ROWS), (eid, ref, "goes first")
     got = store.get(key)
     if got is not None:
         return got
-    got = ""
+    got = "", 0
     made = _bench(world, eid)
     if made is not None:
         w, me, foe = made
@@ -1195,9 +1206,15 @@ def goes_first(world: Any, eid: int, ref: str) -> str:
         found = first_choice(w, me, ref)
         body.hp = full
         if (found is not None and found[0] == me and found[1] in ("shift", "teleport", "move")
-                and isinstance(found[2][0], tuple)
-                and before == (len(w.bus.log), len(w.effects.live), len(w.rng.rolls))):
-            got = found[1]
+                and isinstance(found[2][0], tuple)):
+            _, kind, squares = found
+            if before == (len(w.bus.log), len(w.effects.live), len(w.rng.rolls)):
+                got = kind, 0
+            elif kind != "teleport":
+                here = w.need(me, Position).square
+                far = max(distance(here, sq) for sq in squares)
+                if set(squares) - {here} == set(steps_of(w, me, kind, far)):
+                    got = kind, far
         _afresh(w, me, foe)
     store[key] = got
     return got

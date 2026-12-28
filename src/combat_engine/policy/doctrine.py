@@ -2753,23 +2753,27 @@ class DoctrinePolicy:
         if p is None or (action.cost is ActionType.FREE and p.usage is Usage.AT_WILL
                          and not p.once_per_turn):
             return None
-        kind = T.goes_first(world, actor, action.ref)
+        kind, far = T.goes_first(world, actor, action.ref)
         if not kind:
             return None
         store, key = T.memo(world, LANDINGS), (actor, action.ref)
         now = (len(world.bus.log), world.turn, id(self))
         if store.get(key, (None, None))[0] == now:
             return store[key][1]
-        found = T.first_choice(world, actor, action.ref)
-        best = None
-        if found is not None and found[:2] == (actor, kind) and _is_square(found[2][0]):
-            here = _square_of(world, actor)
-            paths = {} if kind != "move" else world.reachable_paths(
-                actor, max(distance(here, sq) for sq in found[2]) if here else 0)
-            steps = [Action(kind, action.cost, dest=sq, path=tuple(paths.get(sq, ())))
-                     for sq in found[2] if sq != here]
-            best = max(worth_standing(world, actor, steps), default=None,
-                       key=lambda a: (self.score(world, encounter, actor, a), str(a)))
+        here = _square_of(world, actor)
+        ways: dict[Any, Any] = {}
+        if far:
+            ways = T.steps_of(world, actor, kind, min(far, speed(world, actor)))
+        elif ((found := T.first_choice(world, actor, action.ref)) is not None
+                and found[:2] == (actor, kind) and _is_square(found[2][0])):
+            ways = dict.fromkeys(found[2], ())
+            if kind == "move" and here is not None:
+                ways |= T.steps_of(world, actor, kind, max(distance(here, q) for q in ways))
+                ways = {sq: ways[sq] for sq in found[2]}
+        steps = [Action(kind, action.cost, dest=sq, path=tuple(way))
+                 for sq, way in ways.items() if sq != here]
+        best = max(worth_standing(world, actor, steps), default=None,
+                   key=lambda a: (self.score(world, encounter, actor, a), str(a)))
         store[key] = now, best
         return best
 
