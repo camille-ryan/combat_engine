@@ -318,6 +318,7 @@ def main() -> int:
         _check_level(server.base, browser, check)
         _check_purse(server.base, browser, check)
         _check_crew(server.base, browser, check)
+        _check_asks(server.base, browser, check)
 
         if args.shot:
             page.screenshot(path=args.shot, full_page=True)
@@ -2703,6 +2704,109 @@ def _level_story(base: str, page, level: int, answers: dict[str, str]) -> tuple[
         st = page.request.post(f"{where}/{'say' if asking else 'advance'}",
                                data=said if asking else {}).json()
     return where, st
+
+
+def _check_asks(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A question can be settled for next time: on it, in a box, and in the log. #2447."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+    power, party = "p12668", ["ranger", "rogue", "cleric", "fighter"]
+    blow = 165  # on seed 4: a charge that hits
+    told: list[dict] = []
+    settle = {"said": ""}
+
+    def struck(route) -> None:  # noqa: ANN001
+        """The fight is made with a hit in it, and a power that answers one."""
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        now = page.request.post(f"{base}/api/encounter", data={
+            "seed": 4, "level": 3, "pcs": party}).json()
+        fight, me = f"{base}/api/encounter/{now['id']}", now["current"]
+        if settle["said"]:
+            page.request.post(f"{fight}/habit", data={
+                "actor": me, "power": power, "line": "attack.hit", "said": settle["said"]})
+        now = page.request.post(f"{fight}/act", data={
+            "actor_id": me, "action_index": blow}).json()
+        told.append(now)
+        route.fulfill(json=now)
+
+    # Not the fight the page opens by itself: one left at a question spoils the next. #2470.
+    page.goto(base, wait_until="networkidle")
+    page.route("**/api/encounter", struck)
+    page.locator("#tabletop").check()
+
+    def again(said: str) -> None:
+        settle["said"] = said
+        page.click("#restart")
+        _became(page, lambda: page.locator("#skip-ahead").is_visible(), 1500)
+        page.eval_on_selector("#skip-ahead", "(e) => { if (!e.hidden) e.click(); }")
+
+    def now_says(where) -> list[str]:  # noqa: ANN001
+        return where.locator("[aria-pressed=true]").all_inner_texts()
+
+    again("")
+    row = page.locator("#bar .asks-next")
+    there = _became(page, lambda: row.count() == 1, 15000)
+    check.that(there and "Next time I hit:" in row.inner_text() and now_says(row) == ["Ask me"],
+               "a question says what it will do next time", row.inner_text() if there else str(
+                   told and told[-1]["pending"]))
+    if not there:
+        page.close()
+        return
+    row.get_by_text("Leave it").click()
+    check.that(_became(page, lambda: now_says(row) == ["Leave it"])
+               and page.locator("#bar .bar-choice").count() == 2,
+               "and a press changes that, with the question still open")
+    page.locator("#bar .bar-choice").last.click()
+    when, box = page.locator("#bar .bar-asks"), page.locator(".asks-box")
+    listed = _became(page, lambda: when.count() == 1, 15000)
+    check.that(listed, "the bar has a way to all of a hero's powers that ask")
+    if not listed:
+        page.close()
+        return
+    when.click()
+    name = next(h["name"] for h in told[-1]["habits"] if h["power"] == power)
+    one = box.locator(f"details[data-power='{power}']")
+    one.locator("summary").click()
+    lines = one.locator(".asks-line")
+    check.that(one.locator("summary").inner_text() == name and lines.count() == 2
+               and now_says(one) == ["Leave it", "Ask me"],
+               "the box has each such power, and what was chosen on the question",
+               f"{name} {now_says(one)}")
+    lines.nth(1).get_by_text("Use it").click()
+    check.that(_became(page, lambda: now_says(one) == ["Leave it", "Use it"]) and one.get_attribute(
+        "open") is not None, "a press in the box changes it, and the box stays as it was")
+    box.get_by_role("button", name="Close").click()
+    # Its own icon is grey, as nothing sets it off now. A press on it opens the box there.
+    page.locator("#bar .bar-open[data-tray=utility]").click()
+    grey = page.locator("#bar .bar-icon[aria-label*=': waits for its trigger']").last
+    whose = grey.get_attribute("aria-label").partition(":")[0]
+    grey.click(force=True)
+    opened = _became(page, box.is_visible)
+    check.that(opened and box.locator("details[open] summary").all_inner_texts() == [whose],
+               "a press on the power's grey icon opens the box at that power")
+    if opened:
+        box.get_by_role("button", name="Close").click()
+
+    again("use")
+    log = page.locator("#log")
+    check.that(_became(page, lambda: "went off by itself: a hit" in log.inner_text(), 15000)
+               and row.count() == 0, "one that goes off by itself is not asked, and is in the log")
+    again("leave")
+    ask = page.locator("#log .asks-again")
+    quiet = _became(page, lambda: "stayed quiet: a hit" in log.inner_text(), 15000)
+    if quiet and ask.count():
+        ask.last.click()
+    said = _became(page, lambda: "It will ask" in log.inner_text())
+    now = page.request.get(f"{base}/api/encounter/{told[-1]['id']}").json()
+    here = next((x["said"] for h in now["habits"] if h["power"] == power
+                 for part in h["lists"] for x in part["lines"] if x["line"] == "attack.hit"), "")
+    check.that(quiet and said and here == "ask",
+               "one that stayed quiet says so, and can be told there to ask", f"{quiet} {here}")
+    check.that(not wrong, "with no errors on the page", str(wrong))
+    page.close()
 
 
 def _check_crew(base: str, browser, check: Checks) -> None:  # noqa: ANN001

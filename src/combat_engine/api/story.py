@@ -228,6 +228,17 @@ def note(story: Story, *names: str) -> None:
         _write(story, raw | {name: getattr(story, name) for name in names})
 
 
+def note_habits(story: Story, slot: int) -> None:
+    """When one hero's powers ask, and nothing else of the campaign: it may be the middle
+    of a fight, and the rest of the file is from before it. #2447."""
+    with _WRITING, contextlib.suppress(FileNotFoundError):
+        raw = json.loads((KEPT / f"{story.id}.json").read_text())
+        sheet, sheets = story.campaign.party.sheets[slot], raw["campaign"]["party"]
+        if slot < len(sheets) and sheets[slot]["cls"] == sheet.cls:
+            sheets[slot]["habits"] = sheet.habits
+            _write(story, raw)
+
+
 def _files() -> list[Path]:
     """The stories kept, the newest first. Another one may be tidied away meanwhile."""
     aged = []

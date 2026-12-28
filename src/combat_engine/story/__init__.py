@@ -548,6 +548,10 @@ class Sheet:
     #: tuples, and `Sheet(**{k: v ...})` rebuilds anything JSON-native by
     #: field name. #1101.
     kit: list[dict] = field(default_factory=list)
+    #: When each of their powers that answer something asks the player first: by power,
+    #: then by case, `use`, `ask` or `leave`. Written by `api/asks.py` when the player
+    #: chooses. No rule and no prompt in here reads it. #2447.
+    habits: dict[str, dict[str, str]] = field(default_factory=dict)
     #: The ids of what is with a dealer for them, in `Campaign.consigned`. Here and
     #: not by name: two heroes can share one, and it can change. #2244.
     consigned: list[int] = field(default_factory=list)

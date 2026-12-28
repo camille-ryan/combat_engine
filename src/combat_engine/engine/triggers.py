@@ -592,7 +592,12 @@ class Triggers:
         # still asked, since the card allows it. #2128.
         if wasted:
             options = ["", *options[:-1]]
-        taken = self.world.decide(eid, "trigger", options, printed)
+        before = getattr(self.world, "asking", None)
+        self.world.asking = Asking(ref, ev, wasted, branch)
+        try:
+            taken = self.world.decide(eid, "trigger", options, printed)
+        finally:
+            self.world.asking = before
         if not taken or taken.split("#")[0] != ref:
             return
         variant = int(taken.split("#")[1]) if "#" in taken else 0
@@ -1348,6 +1353,17 @@ def _only_adds(row: Any) -> int | None:
         elif isinstance(said, CodeType):
             return None
     return most or None
+
+
+@dataclass(frozen=True)
+class Asking:
+    """What a creature is being asked about, for whoever answers. #2447."""
+
+    ref: str
+    event: Event
+    wasted: bool = False
+    branch: int = 0
+    turns: bool | None = None
 
 
 def _wasted(world: World, eid: int, ref: str, ev: Event, window: Window) -> bool:
