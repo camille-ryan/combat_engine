@@ -162261,6 +162261,9 @@ def the_party_travels_as_far_as_its_slowest_member(out: Result) -> None:
                  and not any(h) for said, s, h in long),
              "fifteen cost a surge for each check that fails",
              f"{[s for _, s, _ in long]}")
+    out.that(all(n >= 2 for _, s, _ in long for n in s),
+             "and the last two are past anybody of this level",
+             f"{[s for _, s, _ in long]}")
     out.that(all("5 Endurance check(s) each, DC 20 to 40" in said[1] for said, _, _ in long),
              "and the note says how many and how hard", f"{long[0][0][1]}")
     spent = [march(15, surges=0, seed=n) for n in range(4)]
@@ -163315,6 +163318,51 @@ def an_extended_rest_is_once_per_day_and_a_refusal_is_printed(
         "lockout gates on something happening rather than on a scene count",
         f"rests={kept.rests}",
     )
+
+    # -- the morning after, when a hero may change what is ready -----------
+    def woken(*rests: tuple[bool, bool]) -> list[bool]:
+        """After a fight, is it morning after each rest: `(a night, denied)`?"""
+        built = mod.parse({"id": "probe", "party_level": 2, "party_size": 4, "start": "f1",
+                           "scenes": [fight("f1", "f2"), fight("f2", "f3"),
+                                      fight("f3", "")]}, Path("<driver>"))
+        campaign = run_mod.begin(built, seed=3)
+        run_mod.step(campaign, built, record=False, god=True)
+        got = [run_mod.morning(campaign, built)]
+        for night, denied in rests:
+            campaign.denied = denied
+            run_mod.rest(campaign, built, night=night)
+            campaign = save_mod.from_dict(save_mod.to_dict(campaign))
+            got.append(run_mod.morning(campaign, built))
+        run_mod.step(campaign, built, record=False, god=True)
+        got.append(run_mod.morning(campaign, built))
+        run_mod.rest(campaign, built, night=True)
+        return [*got, run_mod.morning(campaign, built)]
+
+    nights = [woken((True, False)), woken((True, True)), woken((False, False)),
+              woken((True, False), (False, True)), woken((True, True), (False, False))]
+    out.that(nights == [
+        [False, True, False, True], [False, False, False, True],
+        [False, False, False, True], [False, True, True, False, True],
+        [False, False, False, False, True]],
+             "it is morning from a night's sleep to the next scene, not after five"
+             " minutes nor after a night that gave nothing", f"{nights}")
+
+    def scenes(first_denied: bool) -> list[bool]:
+        """The same of a night that is a scene, then a fight, then a night that pays."""
+        built = mod.parse({"id": "probe", "party_level": 2, "party_size": 4, "start": "r1",
+                           "scenes": [rest(1, "f1"), fight("f1", "r2"), rest(2, "f2"),
+                                      fight("f2", "")]}, Path("<driver>"))
+        campaign = run_mod.begin(built, seed=3)
+        campaign.denied = first_denied
+        got = []
+        for _ in range(3):
+            run_mod.step(campaign, built, record=False, god=True)
+            got.append(run_mod.morning(campaign, built))
+        return got
+
+    out.that((scenes(False), scenes(True)) == ([True, False, True], [False, False, True]),
+             "and the same of a night that is a scene of its own",
+             f"{scenes(False)}, {scenes(True)}")
 
     # -- a short rest does not launder an extended one ---------------------
     launder = [rest(1, "r2"), rest(2, "r3", extended=False), rest(3, "")]
@@ -206855,6 +206903,7 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
             ("two-wardens", "2 Marsh Wardens (W)", "creature", "A marsh warden never sleeps.",
              "Two marsh wardens watch Orsa Quill (Q)."),
             ("warden", "marsh warden", "group", "A marsh warden never sleeps."),
+            ("dell", "Dell Harrow", "person", "Dell Harrow hired a marsh warden."),
             ("lamp-a", "Lamp Keeper (A)", "person", "Lamp Keeper (A) limps."),
             ("lamp-b", "Lamp Keeper (B)", "person", "Lamp Keeper (B) sings."),
             ("chain", "chain", "thing", "The chain is rusted."),
@@ -206890,10 +206939,13 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
              and len(warden.facts) == 2 and "2 Marsh Wardens (W)" in warden.aliases,
              "one of a kind and two of them on the map are one entry, by the plain name,"
              " and what both say is said once", f"{warden.name}, {len(warden.facts)}")
+    dell = read.find("Dell Harrow")
     out.that([e.name for e in read.around(reeve)] == ["marsh warden"]
-             and [e.name for e in read.around(warden)] == ["Orsa Quill"],
-             "who is joined to whom comes along", f"{reeve.links}, {warden.links}")
-    out.that(len(read.entities) == 8 and filed == 10,
+             and {e.name for e in read.around(warden)} == {"Orsa Quill", "Dell Harrow"}
+             and dell is not None and read.around(dell) == [warden],
+             "who is joined to whom comes along, from either name",
+             f"{reeve.links}, {warden.links}, {dell.links if dell else None}")
+    out.that(len(read.entities) == 9 and filed == 11,
              "two letters keep two people apart, a number two gates, a thing isn't what is"
              " named after it, and the file is as it was", f"{sorted(read.entities)}, {filed}")
 

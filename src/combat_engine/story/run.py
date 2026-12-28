@@ -5819,6 +5819,15 @@ def _already_rested(campaign: Campaign, module: Module) -> bool:
     return False
 
 
+def morning(campaign: Campaign, module: Module) -> bool:
+    """Is it the morning after a night's sleep that did them good?
+
+    From the night until the next scene, which is when a hero may change what is ready.
+    **A night a lost scene cost them is not one**: they slept, and got nothing from it.
+    """
+    return campaign.woke_fresh and _already_rested(campaign, module)
+
+
 def _back(campaign: Campaign, module: Module) -> Iterator[tuple[str, bool]]:
     """Each scene's kind and each rest, newest first, and was it a night."""
     # 2 is a fight the party ran from, which `visited` does not have. #2245.
@@ -6020,6 +6029,7 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
     campaign.camps.append([len(campaign.visited), int(night)])
     if campaign.denied:
         campaign.denied = False
+        campaign.woke_fresh = campaign.woke_fresh and not night
         made.say("Refused: the scene the party lost cost them this rest, "
                  "so nothing comes back.", "note",
                  "The party gets nothing from this rest, because of what it "
@@ -6043,6 +6053,7 @@ def _sleep(campaign: Campaign, module: Module, here: Scene, made: Step, *,
     campaign.party.rest(extended=night)
     friends.rest(campaign, night=night)
     if night:
+        campaign.woke_fresh = True
         they_sleep_too(campaign)
         campaign.encounters = 0
         campaign.rests += 1
@@ -6665,6 +6676,8 @@ def step(
         # A flag nothing clears is a party that never rests again. #975.
         denied = campaign.denied
         campaign.denied = False
+        if scene.extended and not refused:
+            campaign.woke_fresh = not denied
         if denied:
             made.say(
                 "Refused: the scene the party lost cost them this rest, "
@@ -6996,6 +7009,7 @@ def _beaten(campaign: Campaign, module: Module, scene: Scene, made: Step, *,
     nights = (page.nights if page else 0) or dice.randint(1, away_mod.PRISONER_NIGHTS)
     campaign.party.rest(extended=True)
     campaign.rests += nights
+    campaign.woke_fresh = True
     campaign.camps.append([len(campaign.visited), 1])
     if scene.id not in campaign.left:
         campaign.left.append(scene.id)
