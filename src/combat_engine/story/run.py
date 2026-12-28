@@ -1958,8 +1958,8 @@ def who_is_asked(campaign: Campaign, scene: Scene, line: str) -> list[str]:
     skill is known: whoever is best at it.
     """
     people = actors_for(campaign)
-    got = heard.asked_of(line, beat_mod.askable(scene, people), crowd=bool(scene.npcs))
-    return [a.name for a in people if got is not None and a.slot in got.who]
+    got = heard.requests(line, beat_mod.askable(scene, people), crowd=bool(scene.npcs))
+    return [a.name for a in people if any(a.slot in asked.who for asked in got)]
 
 
 def race_word(ref: str) -> str:

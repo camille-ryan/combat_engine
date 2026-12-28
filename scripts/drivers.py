@@ -145451,6 +145451,28 @@ def whoever_is_asked_rolls(out: Result) -> None:
                  f"{'one of the party, no matter who' if want else 'not just any one'}: "
                  f"{line}{', with people there' if crowd else ''}", f"{got}")
 
+    for line, both in {
+            "Mira, watch the door. Tolly, pick the lock.": {1: "watch the door",
+                                                            2: "pick the lock"},
+            "Tolly, pick the lock and Mira, watch the door": {2: "pick the lock",
+                                                              1: "watch the door"},
+            "Mira, watch the door and Tolly, pick the lock. Look for traps.": {
+                1: "watch the door", 2: "pick the lock"},
+            "Mira watches the door while Tolly picks the lock": {1: "watches the door",
+                                                                 2: "picks the lock"},
+            "Can you read this, Mira? And can the dwarf look at his wound?": {
+                1: "read this", 3: "look at his wound"},
+            "Mira, watch the door. Can you see anybody?": {1: "watch the door"},
+            "Tolly, pick the lock. Mira told me it is old.": {2: "pick the lock"},
+            "Tolly, pick the lock and give Mira the key": {
+                2: "pick the lock and give Mira the key"},
+            "Tolly, climb up and tell Mira what you see": {
+                2: "climb up and tell Mira what you see"},
+            "Tolly, climb the wall. Can anybody see him?": {2: "climb the wall"}}.items():
+        got = {s: a.deed for a in heard.requests(line, party) for s in a.who}
+        out.that(got == both and list(got) == list(both), f"each their own part: {line}",
+                 f"{got}")
+
     class Of(bt.Director):
         """Matches by the word in the line. A companion left alone goes for stealth."""
 
@@ -145554,6 +145576,32 @@ def whoever_is_asked_rolls(out: Result) -> None:
     out.that((first.slot, first.skill, first.rolled) == (2, "endurance", True),
              "a skill the page does not list is theirs to try as well", f"{first}")
 
+    # #2380: two of them in one line. The second was dropped without a word.
+    sent.clear()
+    says[0] = "Tolly goes up the wall. Mira looks for tracks."
+    step, prompts, _ = play(challenge(), "Tolly, climb the wall. Mira, look for tracks.")
+    ours = [(a.slot, a.skill) for a in step.challenge_tries[:2]]
+    out.that(ours == [(1, "athletics"), (2, "nature")] and len(
+        [r for r in step.played.beats[0].rulings if r.affordance != "none"]) == 2,
+        "two who are asked in one line each make their own check, in the same exchange",
+        f"{ours}")
+    put = [p.partition("has just asked ")[2].partition('" ')[0]
+           for p in prompts if "has just asked " in p]
+    out.that(put == ['Tolly: "Tolly, climb the wall', 'Mira: "Mira, look for tracks'],
+             "and each is told only their own part", f"{put}")
+    out.that(any("Tolly, a companion, does this because the player asked: Tolly, climb the "
+                 "wall. It works." in x and "Mira, a companion, does this because the player "
+                 "asked: Mira, look for tracks. It works." in x
+                 and "show Tolly and Mira each doing" in x for x in sent),
+             "and whoever tells what happens is told of both", sent[0][-600:] if sent else "")
+    step, _, _ = play(challenge(caps={"nature": 1}),
+                      ["Mira, look for tracks", "Tolly, climb the wall. Mira, look for tracks."])
+    ours = [(a.slot, a.skill) for a in step.challenge_tries[:2]]
+    out.that(ours == [(2, "nature"), (1, "athletics")] and sum(
+        "Nature has done all" in str(x) for x in step.lines) == 1,
+        "one who can't is said to the player, and the other goes ahead", f"{ours}")
+    says[0] = "Tolly goes up the wall like a cat."
+
     def yard(beats: int) -> Any:
         return mod.parse({
             "id": "pT", "party_level": 1, "party_size": 5, "start": "a", "scenes": [
@@ -145572,6 +145620,11 @@ def whoever_is_asked_rolls(out: Result) -> None:
     out.that(any('Sten asks Mira, of the party: "Mira, climb' in x and "answer Mira before" in x
                  for x in sent), "and those they talk to answer who was asked",
              sent[-1][-500:])
+    sent.clear()
+    play(talk, "Mira, climb the wall. Tolly, keep an eye on her.")
+    out.that(any("Sten asks Tolly and Mira, of the party:" in x
+                 and "answer Tolly and Mira before" in x for x in sent),
+             "and of both, where two were asked", sent[-1][-400:] if sent else "")
     about = [s.about for s in step.played.beats[0].standing]
     out.that(about == ["Old Mill"], "and their name in it is no question about them, "
              "where any other name still is one", f"{about}")
@@ -145580,6 +145633,9 @@ def whoever_is_asked_rolls(out: Result) -> None:
     camp.personas = [save_mod.Persona(name=n) for n in ("Sten", "Orsa", "Mira")]
     shown = [run_mod.who_is_asked(camp, talk.scene("a"), x)
              for x in ("mira, climb the wall", "orsa, climb the wall", "help me climb")]
+    out.that(run_mod.who_is_asked(camp, challenge().scene("c"),
+                                  "Mira, climb the wall. Orsa, look for tracks.")
+             == ["Orsa", "Mira"], "both of two who are asked")
     out.that(shown == [["Mira"], [], []], "and a page can show who it is before it is sent",
              f"{shown}")
     # #2433: "one of my friends", and nothing to roll for. It was answered by nobody.

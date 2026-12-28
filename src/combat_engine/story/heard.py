@@ -286,7 +286,15 @@ _LIKE_THEM = {"elf": "elven", "dwarf": "dwarven"}
 
 def asked_of(line: str, party: Mapping[int, Collection[str]], *,
              crowd: bool = False) -> Asked | None:
-    """Which companions a line asks to do something, or `None`. By rule, no model. #2373.
+    """The first request in a line, or `None`. See `requests`."""
+    return next(iter(requests(line, party, crowd=crowd)), None)
+
+
+def requests(line: str, party: Mapping[int, Collection[str]], *,
+             crowd: bool = False) -> list[Asked]:
+    """What a line asks of which companions, in order. By rule, no model. #2373.
+
+    After the first, only what is put to somebody else, and by name. #2380.
 
     `party` is what each companion may be called: a name, a class, an ancestry. With
     nobody named ("can somebody scout ahead?") it is all of them. `crowd`: people who are
@@ -300,7 +308,7 @@ def asked_of(line: str, party: Mapping[int, Collection[str]], *,
                           if w.lower() in {x.lower() for x in words}}
               for words in party.values() for w in words if len(w) > 2}
     if not line or not called:
-        return None
+        return []
     names = "|".join(re.escape(w) for w in sorted(called, key=len, reverse=True))
     one = rf"(?:(?:the|our|my) )?(?:{names})\b(?: friend| lad| lass)?(?!')"
     group = rf"(?P<who>{one}(?:\s*(?:,|and|or|&|, and|, or)\s*{one})*|{_ANYBODY}\b)"
@@ -332,8 +340,14 @@ def asked_of(line: str, party: Mapping[int, Collection[str]], *,
         r"(?P<deed>.+)",
     )
     parts = re.findall(r"[^.!?\n]+[.!?]*", line)
+    #: "..., and Asel, pick the lock", in the same sentence.
+    also = re.compile(rf"(?:\s*[,;]\s*|\s+)(?:(?:and|while|then)\s+)*(?={one}[\s,:]+([\w']+))",
+                      re.I)
     turned = ""
-    for n, part in enumerate(parts):
+    out: list[Asked] = []
+    n = -1
+    while (n := n + 1) < len(parts):
+        part = parts[n]
         said = part.strip()
         # "I turn to Asel." and then "Can you make sense of it?", or a name by itself.
         if len(parts) > n + 1 and (to := re.fullmatch(
@@ -385,6 +399,14 @@ def asked_of(line: str, party: Mapping[int, Collection[str]], *,
                 continue
             slots = {s for w in named for s in called[w]} if named else set(party)
             ours = _ONE_OF_OURS.match(who)
-            return Asked(tuple(sorted(slots)), deed,
-                         ours is not None and not (crowd and ours["you"]))
-    return None
+            if named:
+                cut = next((m for m in also.finditer(deed) if m.start() and {
+                    m[1].lower(), m[1].lower().removesuffix("s")} & _ORDERS), None)
+                if cut is not None:
+                    parts.insert(n + 1, deed[cut.end():])
+                    deed, turned = deed[:cut.start()], ""
+            if slots.isdisjoint(s for a in out for s in a.who):
+                out.append(Asked(tuple(sorted(slots)), deed,
+                                 ours is not None and not (crowd and ours["you"])))
+            break
+    return out
