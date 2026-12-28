@@ -15,7 +15,8 @@ party starts. Every other letter is in the key: a foe's name, a sort of ground, 
 door the page says more about, as `{"is": "door", "locked": 20}`. A foe's letter
 is on open floor, in its top left square. `{"is": "bars"}` is where the scene's `bars`
 stand, `{"is": "danger"}` where one of its `dangers` is, by its `position`, and an
-obstacle's `position` may be a letter too. A foe who starts on something
+obstacle's `position` may be a letter too. A pillar that burns whoever stands `beside` it is
+`{"is": "solid", "what": "pillar", "danger": true}`. A foe who starts on something
 is `{"foe": "the miller", "on": "b"}`.
 
 `{"trap": "the arrow slits"}` is where a trap of the scene's stands, once for each square;
@@ -387,20 +388,24 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
                       "in any way")
             else:
                 leaves.append((letter, leaf))
-        elif (not isinstance(said, dict) or set(said) - {"is", "what", "cover", "dim"}
+        elif (not isinstance(said, dict)
+              or set(said) - {"is", "what", "cover", "dim", *([HARM] * (said.get("is") == SOLID))}
+              or said.get(HARM, True) is not True
               or said.get("is") not in KINDS or not str(said.get("what", "")).strip()
               or said.get("cover", IN) not in COVERS
               or not isinstance(said.get("dim", False), bool)):
             wrong(f"{letter!r} is a foe's name, or 'is' ({', '.join(KINDS)}) and "
                   "'what', with 'cover' ({', '.join(COVERS)}) and 'dim' if the page says so")
-        elif said["is"] == SOLID and set(said) - {"is", "what"}:
+        elif said["is"] == SOLID and set(said) - {"is", "what", HARM}:
             wrong(f"{letter!r} is solid, so nobody stands in it")
         elif said["is"] == SLOW and not label(said["what"]):
             wrong(f"{letter!r}: {said['what']!r} is no sort of rough ground we know")
         else:
             ground.append((letter, Ground(said["is"], said["what"].strip(),
                                           said.get("cover", ""), said.get("dim", False))))
-    stood = {ROUGH, *harms, *(k for k, g in ground if g.kind != SOLID)}
+            harms += [letter] * (HARM in said)
+    hard = {k for k, g in ground if g.kind == SOLID}
+    stood = {ROUGH, *harms, *(k for k, _ in ground)} - hard
     for letter, on in under:
         if on not in stood:
             wrong(f"{letter!r} stands on {on!r}, which is no ground on this map")

@@ -4478,6 +4478,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             *plan.harms}:
         problems.append(f"{where}: on a map a danger's 'position' is a letter that is "
                         f"'danger', or {EVERYWHERE!r}, and each such letter has one")
+    if plan and any(not d.beside for d in dangers for k, g in plan.ground
+                    if k == d.position and g.kind == "solid"):
+        problems.append(f"{where}: a danger that is solid needs 'beside', how far it reaches")
     if plan and bool(raw.get("bars")) != bool(plan.gate):
         problems.append(f"{where}: 'bars', and a letter on the map that is bars, come "
                         "together")

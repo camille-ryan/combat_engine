@@ -114505,6 +114505,22 @@ def the_party_chooses_the_next_room(out: Result) -> None:
              "with no other door the book goes on past it, and a room seen by "
              "an open door is the book's next even so", f"{past} {twice} {trail}")
 
+    def hut(sid: str, *to: str) -> Any:
+        return {sid: {"affordances": [
+            {"id": f"do-{n}", "what": "try the hut", "win": "The door shuts.", "leads_to": x}
+            for n, x in enumerate(to)]}}
+    offered = {}
+    for name, doors, over in (("trap", {**JOINS, "b": ""}, hut("b", "c", "c")),
+                              ("two ends", {**JOINS, "b": ""}, hut("b", "c", "d")),
+                              ("a door", JOINS, hut("b", "c")),
+                              ("no ends", {**JOINS, "b": ""}, {})):
+        _, trail = walk(book(doors, **over), lambda ways: "b" if "b" in ways else "")
+        offered[name] = [to for at, to, _s in trail if at == "b"]
+    out.that(offered == {"trap": [], "two ends": [["c", "d"]], "a door": [["c", "d"]],
+                         "no ends": [["c", "d"]]},
+             "a scene with no door in it, where all they can do leads to one place, goes "
+             "there, and nobody can walk out of it", f"{offered}")
+
     wild, _ = walk(book(), lambda _ways: "end")
     out.that(wild == ORDER, "an answer that was not offered takes the first way",
              f"{wild}")
@@ -175784,6 +175800,33 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
                  and any(says in x for x in told),
                  f"a pit two by two is there with a foe in it, and of {count} the notes say how "
                  "many there are", f"{there} {told[:2]}")
+    post = [r.replace("G", ".") for r in ROWS]
+    post[4] = "#...oo.....#"
+    HOT = {"name": "the pillar", "says": "It glows.", "position": "o", "beside": 1, "size": 1,
+           "when": ["end"], "damage": "1"}
+
+    def hot(key: Any = None, **more: Any) -> dict:
+        return raw(rows=post, key={"E": "zz foe", "L": KEY["L"], "o": key or {
+            "is": "solid", "what": "pillar", "danger": True}}, bars=None, obstacles=[],
+            dangers=[{**HOT, **more}])
+    ring: list[Any] = []
+
+    def burns(self: Any, *a: Any, **k: Any) -> Any:
+        ring.extend((sorted(z.squares), {(4, 4), (5, 4)} <= self.world.grid.blocking)
+                    for _, z in self.world.each(Zone) if z.label == "the pillar")
+        return was(self, *a, **k)
+    with patch.object(Encounter, "start", burns):
+        run.step(run.begin(mod.parse(hot(), Path("<driver>")), seed=2),
+                 mod.parse(hot(), Path("<driver>")), record=False)
+    around = sorted((x, y) for x in range(3, 7) for y in range(3, 6)
+                    if post[y][x] not in "#o")
+    out.that(ring == [(around, True)], "a pillar that hurts can't be walked through, and "
+             "reaches the open squares round it", f"{ring} {around}")
+    out.that(all(refused(b) for b in (
+        hot(beside=0), hot({"is": "open", "what": "pillar", "danger": True}),
+        hot({"is": "solid", "what": "pillar", "danger": False}),
+        hot({"is": "solid", "what": "pillar"}))),
+             "and it needs a reach, to be solid, and to be marked")
     out.that(all(refused(b) for b in (
         {**pool, "scenes": [{**pool["scenes"][0], "dangers": []}]},
         {**pool, "scenes": [{**pool["scenes"][0], "dangers": [{**WATER, "position": "north"}]}]},
