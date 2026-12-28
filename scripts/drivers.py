@@ -39633,6 +39633,139 @@ def a_teleport_to_a_named_square_arrives(out: Result) -> None:
     out.that(not bad, "a free square beside somebody is on the board, and no wall", f"{bad}")
 
 
+def nobody_cuts_a_wall_corner(out: Result) -> None:
+    """*"When an obstacle fills a square, you can't move diagonally across the corner of
+    that square."* #2478.
+
+    Asked of the move itself, of the squares offered and of a shove, which have to give
+    one answer: a square offered and then refused is a move that stops half way.
+    """
+    import random
+
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Movement, Position
+    from combat_engine.engine.grid import neighbours
+    from combat_engine.engine.movement import (
+        forced_squares,
+        place,
+        reachable,
+        step,
+        teleport,
+    )
+    from combat_engine.engine.query import creatures
+    from combat_engine.engine.types import Forced, Size
+
+    here, wall, past, below = (6, 6), (7, 6), (7, 7), (6, 7)
+
+    def bare(*walls: tuple[int, int], size: Size = Size.MEDIUM) -> tuple[World, int]:
+        """Me at `here` on an empty floor, everybody else in the far corner."""
+        world, me, _ = _board("m1814a2", 1)
+        grid = world.grid
+        grid.blocking.clear()
+        grid.difficult.clear()
+        away = iter([(x, y) for x in range(grid.width - 1, 14, -2)
+                     for y in range(0, grid.height - 2, 2)])
+        for who in sorted(creatures(world)):
+            if who != me:
+                place(world, who, next(away))
+        world.need(me, Position).size = size
+        place(world, me, here)
+        grid.blocking.update(walls)
+        return world, me
+
+    def goes(world: World, me: int, to: tuple[int, int], kind: str = "walk") -> bool:
+        """Is it offered, and does it happen? Both, or the two disagree."""
+        offered = to in reachable(world, me, 1, kind=kind)
+        moved = step(world, me, to, kind=kind)
+        place(world, me, here)
+        if offered != moved:
+            out.that(False, "what is offered is what happens", f"{to} {kind} {offered} {moved}")
+        return moved
+
+    world, me = bare()
+    out.that(goes(world, me, past), "with no wall it goes diagonally", "")
+    world, me = bare(wall)
+    out.that(not goes(world, me, past) and not goes(world, me, past, "shift"),
+             "past the corner of a wall it may not, walking or shifting", "")
+    out.that(goes(world, me, below) and goes(world, me, (5, 7)),
+             "straight on, and a diagonal with no wall beside it, stay open", "")
+    world, me = bare(below)
+    out.that(not goes(world, me, past), "the wall on the other side counts as much", "")
+
+    world, me = bare(wall)
+    way = reachable(world, me, 2).get(past)
+    out.that(way == [below, past], "the way round is one step longer", f"{way}")
+
+    # -- what is no wall ----------------------------------------------------
+    world, me = bare()
+    other = next(who for who in sorted(creatures(world)) if who != me)
+    place(world, other, wall)
+    out.that(goes(world, me, past), "a creature's corner may be passed", "")
+    world, me = bare()
+    world.grid.difficult[wall] = "rubble"
+    out.that(goes(world, me, past), "and rough ground is no obstacle", "")
+
+    world, me = bare()
+    door = world.grid.hang([wall])
+    shut = goes(world, me, past)
+    world.grid.swing(door, shut=False)
+    out.that(not shut and goes(world, me, past), "a door counts while it is shut", f"{shut}")
+
+    # -- shoves -------------------------------------------------------------
+    world, me = bare(wall)
+    slid = forced_squares(world, me, (3, 3), Forced.SLIDE)
+    out.that(past not in slid and below in slid and not step(world, me, past, kind="slide"),
+             "nobody is slid past the corner either", f"{slid}")
+
+    # -- who is free of it --------------------------------------------------
+    world, me = bare(wall)
+    out.that(teleport(world, me, past), "a teleport passes nothing on the way", "")
+    world, me = bare(wall)
+    world.grid.links = {here: frozenset({past}), past: frozenset({here})}
+    out.that(goes(world, me, past), "nor does a step through a linked square", "")
+    world, me = bare(wall)
+    mv = world.need(me, Movement)
+    mv.modes = {**mv.modes, "phasing": 6}
+    out.that(goes(world, me, past), "whoever may walk through the wall may pass its corner", "")
+
+    for flies in (False, True):
+        world, me = bare()
+        mv = world.need(me, Movement)
+        mv.modes = {"fly": 6} if flies else {}
+        Cast(world=world, me=me, ref="drivers:2478").wall(1, at=wall, solid=True, height=1)
+        world.zones.refresh()
+        out.that(wall in world.grid.blocking and goes(world, me, past) == flies,
+                 "a wall with a height: over it for whoever flies, not for a walker", f"{flies}")
+
+    # -- a body two squares wide --------------------------------------------
+    for walls, free in (((), True), (((8, 6),), False), (((6, 8),), False), (((9, 6),), True)):
+        world, me = bare(*walls, size=Size.LARGE)
+        out.that(goes(world, me, past) == free,
+                 "a big creature: the corner of what its body passes over", f"{walls}")
+
+    # -- one answer, over boards nobody chose -------------------------------
+    dice, tried, wrong = random.Random(2478), 0, []
+    for size in (Size.MEDIUM, Size.LARGE):
+        for _ in range(12):
+            walls = {(dice.randrange(2, 12), dice.randrange(2, 12)) for _ in range(22)}
+            walls -= {here, wall, below, past}
+            world, me = bare(*walls, size=size)
+            offered = reachable(world, me, 1)
+            slides = set(forced_squares(world, me, here, Forced.SLIDE))
+            for to in neighbours(here):
+                tried += 1
+                if len({to in offered, to in slides, goes(world, me, to)}) != 1:
+                    wrong.append((size, to, sorted(walls)))
+            for to, route in reachable(world, me, 5).items():
+                tried += 1
+                if not all(step(world, me, sq) for sq in route):
+                    wrong.append((size, to, route))
+                place(world, me, here)
+    out.that(tried > 500 and not wrong,
+             "on 24 random floors, whatever is offered can be walked, and slides agree",
+             f"{tried} {wrong[:2]}")
+
+
 def a_row_remembers_one_fight_only(out: Result) -> None:
     """What a content row remembers ends with the fight it is about. #2474.
 
@@ -215162,6 +215295,8 @@ DRIVERS = {
     "named_square": (a_teleport_to_a_named_square_arrives,
                      "a teleport to a square the row names arrives there, and the"
                      " rows written that way move somebody"),
+    "wall_corners": (nobody_cuts_a_wall_corner,
+                     "nobody moves diagonally past the corner of a wall"),
     "one_fight_only": (a_row_remembers_one_fight_only,
                        "what a content row remembers ends with its fight, and the next"
                        " fight in the program starts clean"),

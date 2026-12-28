@@ -274,6 +274,10 @@ def _neighbours(world: World, eid: int) -> set[int]:
     return {o for o in creatures(world) if o != eid and adjacent(world, eid, o)}
 
 
+#: Kinds of going that pass over nothing on the way.
+_NO_WAY_BETWEEN = frozenset({"teleport", "place"})
+
+
 def step(
     world: World,
     eid: int,
@@ -318,6 +322,10 @@ def step(
     # that lays no such zone, so this costs a set construction per step
     # there and nothing else.
     if target & world.barred(eid, kind):
+        return False
+    # Nobody teleports past a corner, and a linked square is next door.
+    if (kind not in _NO_WAY_BETWEEN and to not in world.grid.links.get(pos.square, ())
+            and cuts_corner(world, eid, pos.squares, target)):
         return False
 
     # Only for a creature moving itself. A shove works on anybody. #1891.
@@ -617,6 +625,38 @@ def _clear(
                    for who in world.grid.bodies(sq) if who != eid):
             return False
     return True
+
+
+def cuts_corner(
+    world: World, eid: int, here: Iterable[Square], there: Iterable[Square]
+) -> bool:
+    """Would this one step go diagonally past something that fills its square?
+
+    "When an obstacle fills a square, you can't move diagonally across the corner of
+    that square." The page on forced movement asks it of every square along the path
+    too. #2478.
+
+    **Only what fills its square**: `Grid.blocking`, so a wall, a pillar or a shut
+    door. A creature is no obstacle here, and ground that is merely rough is none.
+    Whatever lets `eid` through the solid square itself lets it past the corner.
+
+    One rule for `step`, `reachable`, `forced_squares` and the policy's own search.
+    """
+    solid = world.grid.blocking
+    if not solid:
+        return False
+    here, there = frozenset(here), frozenset(there)
+    (x, y), (to_x, to_y) = min(here), min(there)
+    dx, dy = to_x - x, to_y - y
+    if abs(dx) != 1 or abs(dy) != 1:
+        return False
+    # What a body passes over on the way and stands in at neither end: for one square
+    # the two beside the step, and the same two at the ends of a big one's edge.
+    past = {(a + dx, b) for a, b in here} | {(a, b + dy) for a, b in here}
+    return any(
+        sq in solid and not world.grid.passable(sq)
+        and not _may_squeeze(world, eid, sq) and not over_a_wall(world, eid, sq)
+        for sq in past - here - there) and not phasing(world, eid)
 
 
 def _lets_in(world: World, eid: int, who: int, *, overhead: bool,
@@ -1529,7 +1569,8 @@ def room_to_stand(world: World, eid: int) -> list[Square] | None:
     return [sq for sq in sorted(neighbours(pos.square))
             if price(pos.square, sq) <= 1       # rough ground costs 2
             and not standing_at(pos, sq) & shut
-            and _clear(world, eid, standing_at(pos, sq))]
+            and _clear(world, eid, standing_at(pos, sq))
+            and not cuts_corner(world, eid, pos.squares, standing_at(pos, sq))]
 
 
 def stand(world: World, eid: int) -> bool:
@@ -1951,7 +1992,9 @@ def forced_squares(
             Forced.PULL: then < now,
             Forced.SLIDE: True,
         }[how]
-        if ok and _clear(world, target, footprint(cand, pos.size)):
+        if (ok and _clear(world, target, footprint(cand, pos.size))
+                and not cuts_corner(world, target, footprint(here, pos.size),
+                                    footprint(cand, pos.size))):
             out.append(cand)
     return sorted(out)
 
@@ -2066,6 +2109,7 @@ def reachable(
     open_: dict[Square, bool] = {}
 
     small = len(footprint(start, pos.size)) == 1
+    solid = world.grid.blocking
     # A price only changes along with an arrival, so in between the order stands.
     ordered = False
     while frontier:
@@ -2089,6 +2133,13 @@ def reachable(
                     overhead=overhead or share, room=PASS,
                     move={"kind": kind, "squares": budget, "by": by})
             if not clear:
+                continue
+            # The two squares beside a diagonal are looked at first, as this runs for
+            # every step of every search.
+            if (solid and nxt[0] != here[0] and nxt[1] != here[1]
+                    and (not small or (here[0], nxt[1]) in solid or (nxt[0], here[1]) in solid)
+                    and not (linked and nxt in linked)
+                    and cuts_corner(world, eid, standing_at(pos, here), standing_at(pos, nxt))):
                 continue
             full = price(here, nxt)
             provokes = int(here in danger if small else bool(
