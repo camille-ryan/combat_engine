@@ -96102,6 +96102,59 @@ def the_poison_recipes_and_the_spellbook_are_both_dealt(out: Result) -> None:
              f"{stray_book[:3] or 'none'}")
 
 
+def a_covered_pit_tells_the_page_nothing(out: Result) -> None:
+    """While the floor holds, nothing the page is sent says what is under it. As it opens
+    the board has it whole, and the log doesn't say that something ended. #2434."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import render
+    from combat_engine.api import story as wire
+    from combat_engine.api.session import SESSIONS
+    from combat_engine.engine.events import RoundStart
+
+    pit = {"name": "the pit", "says": "Zz boards.", "when": ["enter"], "damage": "2d10",
+           "prone": True, "position": "P", "opens": "round 5", "told": "Zz they snap."}
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.object(
+            wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "pit", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": [], "dangers": [pit],
+                 "foes": [{"count": 1, "name": "Big X", "rank": "standard"}],
+                 "map": {"rows": ["############", "#pp..PPP..E#", "#pp..PPP...#",
+                                  "#pp..PPP...#", "############"],
+                         "key": {"E": "Big X", "P": {"is": "danger"}}}}]}))
+        story = wire.start(str(path), seed=8)
+        story.fights = "own"
+        wire.advance(story)
+        asked = must(story.gate.question, "the fight waits for the player")
+        fight = SESSIONS[asked.options[0]["id"]]
+
+        def sent() -> tuple[list[tuple[Any, ...]], str]:
+            said = render.state(fight).model_dump(mode="json")
+            return ([(z["label"], z["made_of"], z["does"]) for z in said["board"]["zones"]],
+                    json.dumps(said) + json.dumps(wire.state(story), default=str))
+
+        shut, every = sent()
+        known = [w for w in ("2d10", "snap", "hole", "knocked prone", "round 5", "opens")
+                 if w in every]
+        out.that(shut == [("the pit, covered", "", [])] and not known,
+                 "shut, it is a name on the floor and nothing says more", f"{shut} {known}")
+        n = len(fight.world.bus.log)
+        fight.world.bus.emit(RoundStart(round=5))
+        now, every = sent()
+        out.that(now == [("the pit", "hole", ["On entering: 2d10 damage, knocked prone"])]
+                 and "they snap" in every,
+                 "open, the next board has the hole and what it does", str(now))
+        log = render.narrate_span(fight, fight.world.bus.log[n:])
+        out.that("covered" not in log and "ends" not in log,
+                 "and the log doesn't say that the cover ended", log)
+        wire.say(story, "", "", 1)
+
+
 def a_short_rest_spends_surges_and_the_song_pays_per_surge(out: Result) -> None:
     """`turns.short_rest(surges=)`, and the two rows that waited on it.
 
@@ -220970,6 +221023,10 @@ DRIVERS = {
         the_mages_whole_ladder_was_refused_for_a_list_the_page_prints,
         "the mage's eleven ladder rungs were all defect= for lists the"
         " page prints, and each list pairs with its own rung (#1268)",
+    ),
+    "covered_pit": (
+        a_covered_pit_tells_the_page_nothing,
+        "a covered pit tells the page nothing until it opens (#2434)",
     ),
     "recipes_and_spellbook": (
         the_poison_recipes_and_the_spellbook_are_both_dealt,

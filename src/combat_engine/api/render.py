@@ -77,6 +77,7 @@ from combat_engine.engine.types import ActionType, Condition, Defense, Relation,
 from combat_engine.engine.zones import Zone
 from combat_engine.etl.sanitise import possessive
 from combat_engine.policy.threat import expected_vs, keep_up
+from combat_engine.story.danger import SHUT
 from combat_engine.story.seat import Way
 
 from . import asks, dangers, dto, picking, terms
@@ -2226,9 +2227,11 @@ def narrate_span(session: Session, events: list[Event],
             lines.append(f"{_name(session, d['actor'])} {_moved(d)} {tuple(d['at'])}")
         elif kind == "TurnStart" and not d.get("ghost"):
             lines.append(f"{_whose(session, d['actor'])} turn")
-        # Everything ends with the fight. Told, it buries the last blow.
+        # Everything ends with the fight. Told, it buries the last blow. Floor that opens
+        # is told by the story, and as nothing that ends. #2434.
         elif (kind == "EffectExpired" and d["why"] not in ("died", "encounter over")
-              and not _SLOW.search(d["what"])):
+              and not _SLOW.search(d["what"])
+              and not _effect_name(session, d["what"]).endswith(SHUT)):
             # One hold can be several effects, all ending at once under one name.
             who = _name(session, d["actor"])
             what = re.sub(r"^zone (?=.)", "", _effect_name(session, d["what"]))
