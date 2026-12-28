@@ -117758,7 +117758,7 @@ def a_party_draws_the_rooms_it_has_been_in(out: Result) -> None:
              by["hall"]["name"])
     said = {"Encounter A1-1: In": "In", "B12: The Mill": "The Mill", "C2b: X": "X",
             "Interlude: Rest": "Interlude: Rest", "The 3 Kings: A Tale": "The 3 Kings: A Tale",
-            "Room 7": "Room 7", "Area 7: ": "Area 7: "}
+            "Room 7": "Room 7", "Area 940: ": "Area 940: "}
     first = book().scenes["hall"]
     told = {name: replace(first, name=name).title for name in said}
     out.that(told == said, "and a name that only has a number in it is left alone", f"{told}")
