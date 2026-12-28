@@ -311,6 +311,7 @@ def main() -> int:
 
         _check_swing_doors(browser, check)
         _check_inn(server.base, browser, check)
+        _check_joining(server.base, browser, check)
         _check_level(server.base, browser, check)
 
         if args.shot:
@@ -2332,6 +2333,96 @@ def _check_restart(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     context.close()
 
 
+def _check_joining(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A hero made on the hero page can join the party waiting at an inn, and a saved one
+    can be brought along. #2427."""
+    from combat_engine.story import save
+
+    group = "browser-joins"
+    save.party_path(group).unlink(missing_ok=True)
+    context = browser.new_context(viewport={"width": 1200, "height": 900})
+    inn, page = context.new_page(), context.new_page()
+    wrong: list[str] = []
+    for each in (inn, page):
+        each.on("pageerror", lambda e: wrong.append(str(e)))
+
+    def naming(level: int) -> list[str]:
+        page.goto(f"{base}/hero.html?level={level}")
+        page.wait_for_selector("#steps button")
+        ready()
+        page.click("#rest")
+        page.wait_for_selector("#hero-group")
+        page.wait_for_timeout(300)
+        return page.locator(".join").all_inner_texts()
+
+    def ready() -> None:
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    def heroes(count: int) -> list[str]:
+        inn.wait_for_function(f"document.querySelectorAll('.hero').length === {count}")
+        return [b.split(",")[0] for b in inn.locator(".hero b").all_inner_texts()]
+
+    inn.goto(f"{base}/story.html")
+    _open_more(inn)
+    inn.check("#opt-scripted")
+    inn.check("#opt-god")
+    inn.fill("#opt-seed", "4")
+    inn.click("#start")
+    inn.wait_for_selector(".choice-button")
+    check.that("?story=" in (inn.locator("#make-hero").get_attribute("href") or ""),
+               "the link to make a hero goes to the inn's own way while the party gathers")
+    first = naming(1)
+    check.that(first[0].startswith("Be the first hero at the inn") and "level 2" in first[0]
+               and page.locator(".join[aria-pressed=true]").count() == 0,
+               "the hero page offers the inn first, and picks nobody by itself", str(first))
+    page.fill("#hero-name", "Wren")
+    page.locator(".join").first.click()
+    ready()
+    check.that(page.locator("#level").input_value() == "2" and page.locator("#level").is_disabled()
+               and "They are level 2" in page.locator("#undone").inner_text()
+               and page.locator("#next").inner_text() == "Join the story",
+               "whoever joins them is of their level, and is told",
+               page.locator("#undone").inner_text())
+    page.fill("#hero-group", "x")
+    freed = page.locator("#level").is_enabled() if _became(
+        page, lambda: page.locator("#next").inner_text() == "Save this hero") else False
+    page.locator(".join").first.click()
+    ready()
+    page.click("#next")
+    page.wait_for_url("**/story.html*")
+    check.that(freed and heroes(1) == ["Wren"],
+               "typing a group's name takes that back, and the hero who joins is at the inn",
+               f"{freed} {heroes(1)}")
+    listed = naming(2)
+    page.fill("#hero-name", "Bryn")
+    page.fill("#hero-group", group)
+    page.click("#next")
+    page.wait_for_selector(".saved")
+    now = page.locator(".join[aria-pressed=true]").all_inner_texts()
+    check.that(listed[0].startswith("Join Wren at the inn") and len(now) == 1
+               and now[0].startswith(group) and "Bryn" in now[0],
+               "the party is called by who is in it, and a group by its name and heroes",
+               f"{listed[:1]} {now}")
+    inn.reload()
+    inn.locator(".choice-button", has_text="Bring a hero you saved").click()
+    mine = inn.locator(".choice-button", has_text=f"From {group}")
+    mine.first.wait_for()
+    drawn = mine.locator("canvas").count()
+    mine.first.click()
+    came = heroes(2)
+    inn.locator(".choice-button", has_text="Bring a hero you saved").click()
+    mine.first.click()
+    inn.wait_for_function(
+        "document.querySelector('#choosing-prompt').innerText.includes('already')")
+    inn.locator(".choice-button", has_text="Back").click()
+    inn.wait_for_selector(".choice-button:has-text('Set out')")
+    check.that(drawn == 1 and came == ["Wren", "Bryn"] == heroes(2),
+               "a saved hero comes along once, and a second time says why not", str(came))
+    check.that(not wrong, "no script errors in joining a party", "; ".join(wrong[:3]))
+    save.party_path(group).unlink(missing_ok=True)
+    context.close()
+
+
 def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     """The player makes one hero, finds the rest at an inn, and sets out. #1768."""
     page = browser.new_page(viewport={"width": 1200, "height": 850})
@@ -2340,7 +2431,9 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
 
     def buttons() -> list[str]:
         page.wait_for_selector(".choice-button:not(:disabled)", timeout=30000)
-        return page.locator(".choice-button b").all_inner_texts()
+        # Whoever has saved groups on this machine is offered one more. #2427.
+        return [b for b in page.locator(".choice-button b").all_inner_texts()
+                if b != "Bring a hero you saved"]
 
     def press(word: str) -> None:
         page.locator(".choice-button", has_text=word).first.click()
@@ -3212,7 +3305,7 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "a hero can be given a name, and another", first)
     page.fill("#hero-name", "Wren")
     page.click("#next")
-    check.that("group" in page.locator("#undone").inner_text() and not
+    check.that("Say who they join" in page.locator("#undone").inner_text() and not
                save.party_path(group).exists(), "a hero with no group is not saved")
     page.click("#hero-looks")
     dye = page.locator(".look-swatch[data-part=skin][aria-pressed=false]").last

@@ -663,6 +663,36 @@ class SavedPartiesDTO(BaseModel):
     """
 
     names: list[str] = Field(default_factory=list)
+    #: Those that can be played, with who is in each. #2427.
+    groups: list[SavedGroupDTO] = Field(default_factory=list)
+    #: The parties waiting at an inn with a place left, the last one played first.
+    inns: list[InnDTO] = Field(default_factory=list)
+
+
+class SavedHeroDTO(BaseModel):
+    name: str
+    #: "an elf ranger", or the class alone with names off.
+    what: str
+    level: int
+    mini: MiniDTO
+    #: How the player picked for the mini to look.
+    looks: dict[str, str | int | bool] = Field(default_factory=dict)
+
+
+class SavedGroupDTO(BaseModel):
+    name: str
+    heroes: list[SavedHeroDTO]
+
+
+class InnDTO(BaseModel):
+    """A party that gathers at an inn before its adventure. #2427."""
+
+    story: str
+    adventure: str
+    #: Their names. Nobody yet, when the first hero is still to be made.
+    heroes: list[str]
+    left: int
+    level: int
 
 
 class PartySwapsDTO(BaseModel):

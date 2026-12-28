@@ -410,6 +410,60 @@ def hero_wanted(story: Story) -> int:
     return question.options[0]["level"] if question and question.kind == "hero" else 0
 
 
+def inn_level(story: Story) -> int:
+    """The level of a hero who could join at the inn now, asked for or not, or 0. #2427."""
+    question = story.gate.question
+    if _make_at(question) is None:
+        return hero_wanted(story)
+    return max(s.level for s in story.campaign.party.sheets)
+
+
+def _make_at(question: Any) -> int | None:
+    """Which answer at the inn is one more hero of the player's own."""
+    if question is None or question.kind != "choose":
+        return None
+    return next((i for i, o in enumerate(question.options) if o["ref"] == "make"), None)
+
+
+def come_in(story: Story, comer: tavern.Comer | None) -> None:
+    """A hero for the inn, which may not have asked for one yet. `None` is nobody."""
+    at = _make_at(story.gate.question)
+    if at is not None:
+        if comer is None:
+            return
+        story.gate.answer_free(at)
+    if hero_wanted(story):
+        story.gate.answer_free(comer)
+
+
+def inns() -> list[dict[str, Any]]:
+    """The parties at an inn with a place left, the last one played first. #2427."""
+    found = []
+    for path in _files():
+        try:
+            raw = json.loads(path.read_text())
+            if not raw["gathering"] or raw["over"]:
+                continue
+            module, campaign = _shelved(raw["path"]), saves.from_dict(raw["campaign"])
+        except (OSError, ValueError, KeyError, TypeError, ModuleError, saves.SaveError):
+            continue
+        sheets = campaign.party.sheets
+        if len(sheets) < module.party_size:
+            found.append({
+                "story": path.stem, "adventure": module.id,
+                "heroes": [campaign.persona(i).name for i in range(len(sheets))],
+                "left": module.party_size - len(sheets),
+                "level": max((s.level for s in sheets), default=module.party_level)})
+    return found
+
+
+def what(sheet: tavern.Sheet) -> str:
+    """Such as "an elf ranger", or the class alone with names off."""
+    folk = tavern.race_word(sheet.race) if names_enabled() else ""
+    said = f"{folk} {sheet.cls}".strip()
+    return f"{'an' if said[0] in 'aeiou' else 'a'} {said}"
+
+
 def rising(story: Story) -> int | None:
     """Which hero the story waits on to gain a level, or `None`. #1951."""
     question = story.gate.question

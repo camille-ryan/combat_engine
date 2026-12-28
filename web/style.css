@@ -2220,6 +2220,13 @@ body.tabletop:not(.replay-page) .table-stage {
 
 .naming label { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 1rem; max-width: 24rem; }
 .hero-group.naming > input { width: auto; }
+.joins { display: grid; gap: 0.5rem; margin: 0.5rem 0 1rem; max-width: 30rem; }
+.naming .group-title { margin-top: 1.2rem; }
+.joins:empty { display: none; }
+.join { padding: 0.6rem 0.8rem; text-align: left; font-weight: 700; background: var(--card); color: var(--card-ink); border: 4px solid transparent; border-radius: 8px; }
+.join:hover:not(:disabled) { border-color: #a89272; }
+.join[aria-pressed="true"] { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.join-more { font-size: 0.9rem; font-weight: 400; }
 .saved { margin-bottom: 0.8rem; padding: 0.6rem 0.8rem; background: #35502a; border-radius: 6px; }
 
 #hero { padding: 1rem 1.2rem; background: #352b23; overflow: auto; }

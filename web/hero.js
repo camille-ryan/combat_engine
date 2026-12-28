@@ -7,7 +7,7 @@
  * nothing is worked out here, and going back costs nothing.
  */
 
-import { clear, div } from "./dom.js";
+import { bookName, clear, div } from "./dom.js";
 import { paintMini, recipeFor } from "./minis.js";
 import { dressed, openLooks, wholeLook } from "./looks.js";
 import { drawSkillList } from "./skills.js";
@@ -34,6 +34,8 @@ const state = {
   //: How many of the server's names have been tried.
   named: 0,
   groups: [],
+  //: The parties at an inn that this hero could join.
+  inns: [],
   //: Groups of choices whose whole list is showing, and what is typed to narrow one.
   open: new Set(),
   find: {},
@@ -63,6 +65,8 @@ const ABILITIES = ["Strength", "Constitution", "Dexterity", "Intelligence", "Wis
 const SHELVES = [...ABILITIES, ...Object.values(KINDS), "Requires feat"];
 
 const NAME = { key: "name", title: "Name", note: "", groups: [] };
+/** The story that sent the player here, if one did. */
+const AT_INN = asked.get("story") || "";
 const LEVEL = { key: "level", title: "Level up", note: "This is what the new level brings.", groups: [] };
 const EASY = "This level asks nothing of you. This is what it brings.";
 const steps = () => [...state.draft.steps, state.draft.rising ? LEVEL : NAME];
@@ -581,23 +585,69 @@ function naming() {
     const { names } = state.draft;
     if (names.length) name.value = state.name = names[state.named++ % names.length];
   }));
-  if (state.story) return box;
-  const group = field("Which group do they join?", document.createElement("input"));
-  group.id = "hero-group";
-  group.maxLength = 40;
-  group.value = state.group;
-  group.placeholder = "A new name starts a new group";
-  group.setAttribute("list", "hero-groups");
-  group.addEventListener("input", () => (state.group = group.value));
-  const known = document.createElement("datalist");
-  known.id = "hero-groups";
-  for (const g of state.groups) known.append(new Option(g, g));
-  box.append(known);
+  if (AT_INN) return box;
+  const known = state.groups.some((g) => g.name === state.group);
+  const list = div("joins");
+  list.setAttribute("role", "group");
+  list.setAttribute("aria-label", "Who do they join?");
+  const entry = (what, more, on, act) => {
+    const b = button(what, "join", act);
+    b.setAttribute("aria-pressed", String(on));
+    b.append(div("join-more", more));
+    b.disabled = Boolean(state.saved);
+    list.append(b);
+  };
+  for (const inn of state.inns) {
+    entry(inn.heroes.length ? `Join ${company(inn.heroes)} at the inn` : "Be the first hero at the inn",
+      `${bookName(inn.adventure)}, level ${inn.level}. ${inn.left} ${inn.left === 1 ? "place" : "places"} left.`,
+      state.story === inn.story, () => joining({ story: inn.story }));
+  }
+  for (const g of state.groups) {
+    entry(g.name, `Your group: ${g.heroes.map((h) => h.name).join(", ")}.`, !state.story && state.group === g.name,
+      () => joining({ group: g.name }));
+  }
+  box.append(div("group-title", "Who do they join?"), list);
+  const fresh = field("Or start a new group", document.createElement("input"));
+  fresh.id = "hero-group";
+  fresh.maxLength = 40;
+  fresh.value = known || state.story ? "" : state.group;
+  fresh.placeholder = "A name for the group";
+  fresh.disabled = Boolean(state.saved);
+  fresh.addEventListener("input", () => {
+    // Whoever was picked above is not, once a name is typed.
+    Object.assign(state, { story: "", group: fresh.value });
+    sending();
+    for (const b of list.children) b.setAttribute("aria-pressed", "false");
+  });
+  box.append(div("join-more", `A group is heroes you keep, to start a new story with.${state.groups.length ? "" : " You have none yet, so give this one a name."}`));
   if (state.saved) {
     box.append(div("saved", `${state.saved.name} has joined ${state.saved.group}: ${state.saved.heroes.join(", ")}.`));
     box.append(button("Make another", "more", again));
   }
   return box;
+}
+
+/** "Asel", "Asel and Wren", "Asel and two others". */
+function company([first, ...others]) {
+  if (!others.length) return first;
+  return `${first} and ${others.length === 1 ? others[0] : `${["two", "three", "four"][others.length - 2] ?? others.length} others`}`;
+}
+
+/** Pick who this hero goes with. A party at an inn says the level. */
+function joining({ story = "", group = "" }) {
+  const [was, fits] = [state.level, state.inns.find((i) => i.story === story)?.level];
+  Object.assign(state, { story, group });
+  if (fits) state.level = fits;
+  state.told = fits && fits !== was ? `They are level ${fits}, so your hero is too. Look over the picks again.` : "";
+  refresh();
+}
+
+/** What the last button does, by who the hero joins. */
+function sending() {
+  const { rising, level } = state.draft;
+  const done = rising ? `Go up to level ${level}` : state.story ? "Join the story" : "Save this hero";
+  $("next").textContent = state.at === steps().length - 1 ? done : "Next";
+  $("level").disabled = Boolean(state.story);
 }
 
 /** The last step of a new level: all it brings, and which of it nobody has looked at. */
@@ -706,9 +756,8 @@ function draw() {
   drawHero();
   $("back").disabled = state.at === 0;
   $("rest").hidden = state.at === all.length - 1;
-  const { rising, level } = state.draft;
-  const done = rising ? `Go up to level ${level}` : state.story ? "Join the story" : "Save this hero";
-  $("next").textContent = state.at === all.length - 1 ? done : "Next";
+  const { rising } = state.draft;
+  sending();
   if (rising) document.querySelector("header h1").textContent = document.title = "Level up";
   $("leave").textContent = rising ? "Back to the story" : "Never mind";
   $("level").parentElement.hidden = rising;
@@ -743,14 +792,14 @@ async function save() {
     return;
   }
   if (!state.group.trim()) {
-    say("Say which group they join first.");
-    $("hero-group").focus();
+    say("Say who they join first: pick one, or give a new group a name.");
+    (document.querySelector(".join") ?? $("hero-group")).focus();
     return;
   }
   $("next").disabled = true; // a second click would save a second hero
   try {
     state.saved = await call("/api/hero", { ...picks(), name: state.name, looks: wholeLook(self()) });
-    if (!state.groups.includes(state.saved.group)) state.groups.push(state.saved.group);
+    await joinable();
     draw();
   } catch (err) {
     $("next").disabled = false;
@@ -766,13 +815,12 @@ $("hero-looks").addEventListener("click", () => {
 });
 $("detail-card").addEventListener("scroll", below);
 addEventListener("resize", below);
-$("leave").hidden = !state.story;
+$("leave").hidden = !AT_INN;
 $("leave").addEventListener("click", () => {
   // A level waits until it is picked. An inn is told that nobody is coming.
   if (state.draft?.rising) location.href = `./story.html?story=${state.story}`;
   else join(null);
 });
-$("level").disabled = Boolean(state.story);
 $("back").addEventListener("click", () => go(state.at - 1));
 $("rest").addEventListener("click", () => go(steps().length - 1));
 $("next").addEventListener("click", () => (state.at === steps().length - 1 ? save() : go(state.at + 1)));
@@ -789,5 +837,13 @@ if (kept?.page) {
   Object.assign(state, kept.page);
   $("level").value = state.level;
 }
-call("/api/party").then((got) => (state.groups = got.names)).catch(() => {});
+/** Who this hero could join: a party at an inn, or a group of the player's own. #2427. */
+async function joinable() {
+  try {
+    const { groups, inns } = await call("/api/party");
+    Object.assign(state, { groups, inns });
+    if (state.draft && steps()[state.at] === NAME && !document.activeElement?.closest(".naming")) draw();
+  } catch { /* A new group can still be named. */ }
+}
+if (!AT_INN) joinable();
 refresh();

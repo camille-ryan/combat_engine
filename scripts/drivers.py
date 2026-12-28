@@ -109448,6 +109448,84 @@ def a_background_gives_a_number_or_a_class_skill(out: Result) -> None:
              f"{card} / {half}")
 
 
+def a_hero_can_join_the_party_at_the_inn(out: Result) -> None:
+    """The hero page knows which party waits at an inn, and what a player has saved. A new
+    hero or a saved one can join it, at its level, and nobody comes twice. #2427."""
+    import tempfile
+    from unittest.mock import patch
+
+    from fastapi import HTTPException
+
+    from combat_engine.api import app as web
+    from combat_engine.api import hero as page
+    from combat_engine.api import story as wire
+    from combat_engine.story import save
+
+    here = Path(tempfile.mkdtemp())
+
+    def refused(body: Any, id_: str) -> str:
+        try:
+            web.join_story(id_, body)
+        except HTTPException as exc:
+            return str(exc.detail)
+        return ""
+
+    with patch.object(wire, "KEPT", here), patch.object(save, "SAVES", here):
+        mill = str(ROOT / "scripts" / "fixtures" / "modules" / "sunken-mill.json")
+        story = wire.start(mill, seed=4, heroes="own", scripted=True, god=True)
+        places = story.module.party_size
+        wire.advance(story)
+        empty = web.saved_parties().inns
+        web.join_story(story.id, web.NewHero(name="Wren", answers={"class:0": "ranger"}))
+        inns = web.saved_parties().inns
+        out.that([(i.heroes, i.left) for i in empty] == [([], places)]
+                 and [(i.story, i.heroes, i.left, i.level) for i in inns]
+                 == [(story.id, ["Wren"], places - 1, 2)],
+                 "a party at the inn is listed, with who is in it, its level and its places",
+                 f"{empty} {inns}")
+        asked = story.gate.question
+        drafted = web.draft_hero(web.HeroDraft(level=5, story=story.id))
+        web.join_story(story.id, None)
+        still = asked is not None and asked.kind == "choose" and story.gate.question is asked
+        web.join_story(story.id, web.NewHero(level=5, name="Asel", answers={"class:0": "cleric"}))
+        out.that(still and drafted.level == 2
+                 and [(s.cls, s.level) for s in story.campaign.party.sheets]
+                 == [("ranger", 2), ("cleric", 2)],
+                 "a hero comes in with nobody having asked, at the party's level",
+                 f"{drafted.level} {[(s.cls, s.level) for s in story.campaign.party.sheets]}")
+        for level, name, cls in ((2, "Bryn", "fighter"), (2, "wren", "rogue"),
+                                 (3, "Corin", "wizard")):
+            page.save(level, 1, "mine", {"class:0": cls}, name, {"skin": "#8d5524"})
+        (here / f"broken{save.PARTY_SUFFIX}").write_text("{")
+        groups = web.saved_parties().groups
+        out.that([(g.name, [(h.name, h.level) for h in g.heroes]) for g in groups]
+                 == [("mine", [("Bryn", 2), ("wren", 2), ("Corin", 3)])]
+                 and groups[0].heroes[0].what.endswith(" fighter")
+                 and groups[0].heroes[0].looks == {"skin": "#8d5524"},
+                 "the player's groups are listed with who is in each, but not a broken one",
+                 str([(h.name, h.level, h.looks) for g in groups for h in g.heroes]))
+        why = [refused(web.NewHero(group="mine", slot=n), story.id) for n in (1, 2, 3)]
+        before = len(story.campaign.party.sheets)
+        web.join_story(story.id, web.NewHero(group="mine", slot=0))
+        again = refused(web.NewHero(group="mine", slot=0), story.id)
+        camp = story.campaign
+        out.that(before == 2 and [camp.persona(i).name for i in range(len(camp.party.sheets))]
+                 == ["Wren", "Asel", "Bryn"] and camp.party.sheets[2].cls == "fighter"
+                 and camp.controls(2) == "human" and len(save.load_party("mine").sheets) == 3,
+                 "a saved hero comes along for the player to play, and stays saved",
+                 f"{before} {[p.name for p in camp.personas]}")
+        out.that("Wren is in this party already" in why[0] and "level 3" in why[1]
+                 and "no such hero" in why[2] and "already" in again,
+                 "but not of another level, nor with a name the party has", f"{why} {again}")
+        while (at_inn := story.gate.question) and at_inn.options[0]["ref"] != "set out":
+            web.say_story(story.id, web.Said(pick=0))
+        full = web.saved_parties().inns
+        late = refused(web.NewHero(name="Zed"), story.id)
+        out.that(not full and "not waiting" in late
+                 and len(camp.party.sheets) == places,
+                 "a full party is not listed, and nobody else gets in", f"{full} {late}")
+
+
 def no_two_of_a_party_share_a_name(out: Result) -> None:
     """Who plays a hero, what is remembered of them and whom a typed line asks all go by
     the name. So one the player types twice is refused, and one of ours is changed. #2422."""
@@ -210268,6 +210346,10 @@ DRIVERS = {
     "background_choice": (
         a_background_gives_a_number_or_a_class_skill,
         "a background gives +2 to a skill or a class skill (#2419)",
+    ),
+    "inn_joined": (
+        a_hero_can_join_the_party_at_the_inn,
+        "a new or a saved hero can join the party waiting at an inn (#2427)",
     ),
     "names_apart": (
         no_two_of_a_party_share_a_name,

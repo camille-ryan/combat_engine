@@ -24,9 +24,10 @@
 
 import { openFind, openForSale, openGear, openShop } from "./gear.js";
 import { hideCard, showCardAbove } from "./card.js";
-import { div } from "./dom.js";
+import { bookName, div } from "./dom.js";
 import { drawHands, WHO, whoSays } from "./hands.js";
-import { paintMini, recipeFor } from "./minis.js";
+import { dressed } from "./looks.js";
+import { paintMini } from "./minis.js";
 import { onFeedback } from "./feedback.js";
 import { onRestart } from "./restart.js";
 import { drawSkillList, signed } from "./skills.js";
@@ -40,6 +41,7 @@ const state = {
   timer: null,
   choices: "",    // the question whose buttons are on the page
   rests: "",      // the rests whose buttons are on the page
+  groups: [],     // the player's saved groups, with who is in each
   party: "",      // the heroes drawn at the top of the page
   offered: false, // whether this ending's next adventures are already listed
 };
@@ -247,13 +249,13 @@ function drawChoices(asked) {
   if (!on) return;
   $("choosing-prompt").textContent = !fight ? asked.prompt
     : state.fight.over ? "The fight is over." : `A fight! ${state.few ? "Your hero is" : "Your heroes are"} waiting for you.`;
-  const button = (words, more, act, mini) => {
+  const button = (words, more, act, mini, looks) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "choice-button";
     const head = document.createElement("b");
     head.textContent = words;
-    if (mini) b.append(paintMini(recipeFor({ side: "pc", id: words, label: words, role: "", mini })).face);
+    if (mini) b.append(paintMini(dressed({ side: "pc", id: words, label: words, role: "", mini, looks })).face);
     b.append(head);
     if (more) b.append(more);
     b.addEventListener("click", () => {
@@ -323,8 +325,12 @@ function drawChoices(asked) {
       button(tryName(o, several), trySays(o), () => answer({ pick: i }))));
     return;
   }
+  // A hero kept in a group may come to an inn too. #2427.
+  const place = hero || asked.options.some((o) => o.ref === "make");
+  const bring = place && state.groups.length
+    ? [button(BRING, "They come as you last kept them.", () => bringOne(asked, button))] : [];
   $("choices").replaceChildren(...(hero
-    ? [button("Make a hero", `Level ${asked.options[0].level}.`, page)]
+    ? [button("Make a hero", `Level ${asked.options[0].level}.`, page), ...bring]
     : asked.options.map((o, i) => {
       // Those already coming are sent away from beside their own name. #2344.
       if (o.ref.startsWith("leave ")) return null;
@@ -339,7 +345,37 @@ function drawChoices(asked) {
       return button(person ? `Ask ${person} to join you` : INN[o.ref] || o.ref,
         person ? [`${capital(about)}.`.replace(/([.!?])\.$/, "$1"), helpsWith(o.skills)].filter(Boolean).join(" ") : o.ref === "set out" ? o.text[0].toUpperCase() + o.text.slice(1) : "",
         () => answer({ pick: i }), o.mini);
-    }).filter(Boolean)));
+    }).filter(Boolean).concat(bring)));
+}
+
+const BRING = "Bring a hero you saved";
+
+/** Every hero of the player's groups. One who can't come here says why when pressed. */
+async function bringOne(asked, button) {
+  const back = () => {
+    state.choices = "";
+    drawChoices(asked);
+  };
+  await savedGroups();
+  const cards = state.groups.flatMap((g) => g.heroes.map((h, slot) =>
+    button(h.name, `${capital(h.what)}, level ${h.level}. From ${g.name}.`, async () => {
+      const res = await fetch(`/api/story/${state.id}/hero`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ group: g.name, slot }),
+      });
+      if (res.ok) return poll();
+      const why = (await res.json().catch(() => ({}))).detail || "That did not work.";
+      for (const each of $("choices").children) each.disabled = false;
+      $("choosing-prompt").textContent = why;
+    }, h.mini, h.looks)));
+  $("choosing-prompt").textContent = "Which of your heroes comes along?";
+  $("choices").replaceChildren(...cards, button("Back", "", back));
+}
+
+/** The groups a player has kept, and who is in each. */
+async function savedGroups() {
+  const res = await fetch("/api/party").catch(() => null);
+  if (res?.ok) state.groups = (await res.json()).groups;
 }
 
 function tryName(o, several) {
@@ -649,6 +685,7 @@ function draw(st) {
   // "Continue" only when the server is idle and there is more to play.
   $("advance").hidden = asking || st.over || st.working;
   // An inn nobody came out of can be walked into again.
+  $("make-hero").href = st.gathering ? `./hero.html?story=${st.id}` : "./hero.html";
   $("advance").textContent = st.gathering ? "Find somebody to go" : "Continue";
   // Thinking: the model's own phase, not an inference. #931. The server
   // reports "thinking" while a reasoning model is still reasoning and
@@ -804,12 +841,6 @@ async function listKept() {
 
 const adventure = (f) => new Option(`${bookName(f.id)} (level ${f.level})`, f.module);
 
-/** "sunken-mill" is a file. "Sunken mill" is an adventure. */
-function bookName(id) {
-  const words = id.replaceAll("-", " ");
-  return words[0].toUpperCase() + words.slice(1);
-}
-
 /** List what this party could play next. The server leaves out what it has finished. */
 async function offerNext(st) {
   const res = await fetch(`/api/story/${st.id}/next`);
@@ -944,6 +975,8 @@ fetch("/api/adventures").then((res) => (res.ok ? res.json() : [])).then((found) 
   if (found.length) $("opt-module").replaceChildren(...found.map(adventure));
   if (found.some((f) => f.module === chosen)) $("opt-module").value = chosen;
 });
-fetch("/api/party").then((res) => (res.ok ? res.json() : { names: [] })).then(({ names }) => {
-  $("opt-heroes").append(...names.map((n) => new Option(`My group: ${n}`, `group:${n}`)));
+savedGroups().then(() => {
+  $("opt-heroes").append(...state.groups.map((g) => new Option(`My group: ${g.name}`, `group:${g.name}`)));
+  // The inn may have asked before the groups were here.
+  state.choices = "";
 });

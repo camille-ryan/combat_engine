@@ -16,6 +16,7 @@ consumer defines the contract.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -30,7 +31,7 @@ from combat_engine.engine.events import RoundStart
 from combat_engine.story import Party, llm, tavern
 from combat_engine.story import beat as beat_mod
 from combat_engine.story.module import ModuleError
-from combat_engine.story.save import SaveError
+from combat_engine.story.save import Campaign, Persona, SaveError
 
 from . import day as day_mode
 from . import dto, feedback, render, replay, restart, whose
@@ -155,6 +156,14 @@ def _group(name: str) -> tuple[Party, list[str], int]:
     party.rest(extended=True)
     names = [p.name for p in save.load_personas(name)]
     return party, names, round(sum(s.level for s in party.sheets) / len(party.sheets))
+
+
+def _people(group: str, party: Party) -> list[Persona]:
+    """Who each hero of a saved group is. An older file may leave some out."""
+    from combat_engine.story import save
+
+    known = Campaign(module="", party=party, personas=save.load_personas(group))
+    return [known.persona(at) for at in range(len(party.sheets))]
 
 
 def _classes(names: list[str] | None) -> list[str] | None:
@@ -529,7 +538,17 @@ def saved_parties() -> dto.SavedPartiesDTO:
     """
     from combat_engine.story import save
 
-    return dto.SavedPartiesDTO(names=save.party_names())
+    names, groups = save.party_names(), []
+    for name in names:
+        # One that can't be read, or has nobody in it, is no group to play with.
+        with contextlib.suppress(HTTPException, ValueError, KeyError, TypeError):
+            party, _, _ = _group(name)
+            groups.append(dto.SavedGroupDTO(name=name, heroes=[
+                dto.SavedHeroDTO(name=who.name, what=story_mode.what(sheet), level=sheet.level,
+                                 mini=hero_mode.face(sheet), looks=sheet.looks)
+                for sheet, who in zip(party.sheets, _people(name, party), strict=True)]))
+    return dto.SavedPartiesDTO(names=names, groups=groups,
+                               inns=[dto.InnDTO(**inn) for inn in story_mode.inns()])
 
 
 @app.get("/api/party/{name}/swaps")
@@ -1273,15 +1292,33 @@ class HeroDraft(BaseModel):
 class NewHero(HeroDraft):
     name: str = ""
     looks: dict[str, str | int | bool] = Field(default_factory=dict)
+    #: Instead of a new hero, this one of the saved `group`. Only at an inn. #2427.
+    slot: int | None = Field(None, ge=0)
 
 
 def _awaited(story_id: str) -> tuple[story_mode.Story, int]:
     """The story waiting for a hero, and the level it wants."""
     made = _story(story_id)
-    level = story_mode.hero_wanted(made)
+    level = story_mode.inn_level(made)
     if not level:
         raise HTTPException(409, "that story is not waiting for a hero")
     return made, level
+
+
+def _brought(body: NewHero, made: story_mode.Story, level: int) -> tavern.Comer:
+    """A hero of a saved group, as they were when they were last kept. The file stays."""
+    party, _, _ = _group(body.group)
+    if body.slot is None or body.slot >= len(party.sheets):
+        raise HTTPException(404, f"{body.group} has no such hero")
+    sheet = party.sheets[body.slot]
+    who = _people(body.group, party)[body.slot]
+    if sheet.level != level:
+        raise HTTPException(409, f"{who.name} is level {sheet.level}. This party is level {level}.")
+    there = made.campaign
+    if taken := tavern.clash(who.name, {
+            there.persona(i).name for i in range(len(there.party.sheets))}):
+        raise HTTPException(409, f"{taken} is in this party already.")
+    return tavern.Comer(sheet, who)
 
 
 @app.post("/api/story/{story_id}/hero")
@@ -1298,7 +1335,9 @@ def join_story(story_id: str, body: NewHero | None = None) -> dict:
         return story_mode.state(made)
     made, level = _awaited(story_id)
     came = None
-    if body is not None:
+    if body is not None and body.slot is not None:
+        came = _brought(body, made, level)
+    elif body is not None:
         campaign = made.campaign
         names = [campaign.persona(i).name for i in range(len(campaign.party.sheets))]
         try:
@@ -1306,7 +1345,7 @@ def join_story(story_id: str, body: NewHero | None = None) -> dict:
                 level, body.seed, campaign.party, body.answers, body.name, body.looks, names))
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-    made.gate.answer_free(came)
+    story_mode.come_in(made, came)
     return story_mode.state(made)
 
 
