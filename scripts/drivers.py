@@ -114718,6 +114718,7 @@ def a_party_draws_the_rooms_it_has_been_in(out: Result) -> None:
              "by its name, without the book's number, which tells how many there are",
              by["hall"]["name"])
     said = {"Encounter A1-1: In": "In", "B12: The Mill": "The Mill", "C2b: X": "X",
+            "Encounter Q-1: Y": "Y",
             "Interlude: Rest": "Interlude: Rest", "The 3 Kings: A Tale": "The 3 Kings: A Tale",
             "Room 7": "Room 7", "Area 940: ": "Area 940: "}
     first = book().scenes["hall"]
