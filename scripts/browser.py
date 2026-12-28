@@ -2556,7 +2556,7 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     press(f"Ask {asked}")
     page.wait_for_function("document.querySelectorAll('.hero').length === 3")
     buttons()
-    grew = {s: (int(n), int(by), int(re.search(r"[+\u2212]\d+", before_them[s.lower()])[0]
+    grew = {s: (int(n), int(by), int(re.findall(r"[+\u2212]\d+", before_them[s.lower()])[0]
                                      .replace("\u2212", "-")), skill(s.lower()))
             for s, n, by in better}
     check.that(bool(grew) and all(n - by == was and f"{asked} +{n}" in now
@@ -2697,8 +2697,8 @@ def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and page.locator(".pick .pick-tag").count() == 2,
                "abilities start unpicked, with two suggested")
     def numbers() -> dict[str, int]:
-        return {r.get_attribute("data-skill"): int(re.search(
-            r"This hero ([+\u2212]\d+)", r.inner_text())[1].replace("\u2212", "-"))
+        return {r.get_attribute("data-skill"): int(re.findall(
+            r"This hero ([+\u2212]\d+)", r.inner_text())[0].replace("\u2212", "-"))
             for r in page.locator("#skills-list .skill").all()}
 
     # Dexterity is odd here, so one more point of it shows.

@@ -110897,7 +110897,7 @@ def the_map_answers_where_to_go(out: Result) -> None:
 
         now = asked()
         held = now["map"] or {"places": []}
-        ways = [o["says"] for o in (now["asking"] or {"options": []})["options"]]
+        ways: list[str] = [o["says"] for o in now["asking"]["options"]] if now["asking"] else []
         fits = [(p["name"], ways[p["option"]].split(".")[0]) for p in held["places"]
                 if p["option"] is not None]
         out.that(before is None and fits == [("the row", "the row"), ("the well", "the well")]
@@ -110910,7 +110910,7 @@ def the_map_answers_where_to_go(out: Result) -> None:
                  "with names off it is a plain sheet", str(bare))
         well = next((p["option"] for p in held["places"] if p["id"] == "2"), None)
         wire.say(story, "", "", well)
-        after = asked()["map"] or {"places": [], "here": ""}
+        after: dict[str, Any] = asked()["map"] or {"places": [], "here": ""}
         been = {p["id"]: p["been"] for p in after["places"]}
         out.that(story.campaign.visited[:2] == ["inn", "well"] and been == {"1": False, "2": True}
                  and after["here"] == "2",
