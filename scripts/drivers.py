@@ -145313,6 +145313,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
 
     says = ["Tolly goes up the wall like a cat."]
     sent: list[str] = []
+    reply = ["On my way."]
 
     def play(module: Any, typed: str | list[str], names: tuple[str, ...] = ("Tolly", "Mira"),
              own: bool | None = None, aloud: bool = False) -> tuple[Any, list[str], Any]:
@@ -145330,7 +145331,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
                 sent.append(messages[-1]["content"])
                 return {"happens": says[0]}
             prompts.append(messages[-1]["content"])
-            return {"speech": "On my way.", "doing": ""}
+            return {"speech": reply[0], "doing": ""}
 
         with patch.object(llm, "structured", canned):
             step = run_mod.step(
@@ -145444,6 +145445,15 @@ def whoever_is_asked_rolls(out: Result) -> None:
     told = {p.partition("has just asked ")[2].partition(":")[0] for p in prompts
             if "has just asked " in p}
     out.that(len(told) == 3, "and each of them is told what was asked", f"{told}")
+    reply[0] = "I keep a watchful eye on her, as you asked."
+    step, _, _ = play(yard(1), "Tolly, keep an eye on her")
+    out.that("Tolly nods, and sees to it." in step.played.beats[0].reaction,
+             "and is seen to do it, when what they said was no speech",
+             step.played.beats[0].reaction[:120])
+    step, _, _ = play(yard(1), "Tolly, climb the wall")
+    out.that("sees to it" not in step.played.beats[0].reaction,
+             "but not where a roll says how it went", step.played.beats[0].reaction[:120])
+    reply[0] = "On my way."
     step, _, _ = play(yard(2), ["can one of us have a look at what she is reading?",
                                 "who sent you here?"], aloud=True)
     ours, hers = step.played.beats

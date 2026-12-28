@@ -3967,6 +3967,11 @@ def one_beat(
               for i in beat.intents if i.played
               and (said := whosays.clean(i.name, "", whosays.aloud(i.speech))[1])] if (
         scene.vignette is None and not director.scripted) else []
+    # Asked for something with no roll in it, and what they said was no speech: the
+    # player still sees that it was taken up. #2433.
+    if not beside and playing.asked_to and not playing.taking and not director.scripted:
+        beside = [f"{i.name} nods, and sees to it."
+                  for i in beat.intents if i.slot in playing.asked_to and i.played]
     answers = [SILENT.format(who=i.answered_by) if i.says == SILENT
                else i.says if i.says.startswith(
                    TELLS.format(who=i.answered_by, note=""))
