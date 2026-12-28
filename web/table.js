@@ -449,14 +449,29 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     draw();
   }
 
-  /** Make glass of any wall that stands between the viewer and a mini. */
+  /** One that can be seen through while it hides somebody, and is itself again after. */
+  function clouded(mesh, glass) {
+    const paint = mesh.material;
+    // Fire and smoke are part clear as they are.
+    const own = (paint.userData.own ??= { transparent: paint.transparent, opacity: paint.opacity, depthWrite: paint.depthWrite });
+    if (Boolean(paint.userData.glass) === glass) return;
+    paint.userData.glass = glass;
+    Object.assign(paint, glass ? { transparent: true, opacity: own.opacity * GLASS, depthWrite: false } : own);
+    paint.needsUpdate = true;
+  }
+
+  /** Make glass of any wall, tree or statue that stands between the viewer and a mini. */
   function seeThrough() {
     const blocks = [];
     ground.traverse((o) => o.isMesh && o.userData.wall && blocks.push(o));
     const hiding = new Set();
+    // What can be walked past or through, each as one: a statue is many pieces.
+    const loose = [...models, ...grown.filter((g) => !g.shut)].filter((m) => m.model.visible);
+    const veiled = new Set();
     const side = new THREE.Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw));
     const look = new THREE.Raycaster();
     ground.updateMatrixWorld();
+    overlay.updateMatrixWorld();
     for (const s of stands.values()) {
       if (s.still) continue;
       for (const up of [0.1, 0.4, 0.75]) {
@@ -467,17 +482,15 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
           look.far = to.length();
           look.set(camera.position, to.normalize());
           for (const hit of look.intersectObjects(blocks, false)) hiding.add(hit.object.userData.wall);
+          for (const one of loose) if (!veiled.has(one) && look.intersectObject(one.model, true).length) veiled.add(one);
         }
       }
     }
-    for (const block of blocks) {
-      const glass = hiding.has(block.userData.wall);
-      if (block.material.transparent === glass) continue;
-      block.material.transparent = glass;
-      block.material.opacity = glass ? GLASS : 1;
-      block.material.depthWrite = !glass;
-      block.material.needsUpdate = true;
-    }
+    for (const block of blocks) clouded(block, hiding.has(block.userData.wall));
+    for (const one of loose) one.model.traverse((o) => o.isMesh && clouded(o, veiled.has(one)));
+    // As painted, not as meant.
+    const clear = (m) => m.model.getObjectByProperty("isMesh", true).material;
+    host.dataset.veiled = loose.filter((m) => clear(m).opacity < clear(m).userData.own.opacity).map((m) => m.at || `${m.what}@${m.x},${m.z}`).sort().join(" ");
     host.dataset.clear = [...hiding].sort().join(" ");
   }
 

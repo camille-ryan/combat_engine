@@ -6760,6 +6760,35 @@ def _check_opening(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
     check.that(room["opens"] == room["whole"], "an ordinary room opens whole", str(room))
 
 
+def _check_veiled(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """A tree is seen through while somebody is behind it, as a wall is."""
+    got = page.evaluate("""async (snapshot) => {
+      const { createTable } = await import('./table.js');
+      const host = document.createElement('div');
+      host.style.cssText = 'width:900px;height:500px;position:fixed;left:0;top:0;z-index:99';
+      document.body.append(host);
+      const table = createTable(host);
+      const show = (...at) => {
+        const actors = snapshot.actors.slice(0, at.length).map((a, i) => (
+          { ...a, squares: [at[i]], square: at[i], size: 'medium' }));
+        table.show({ ...snapshot, id: 'veil', actors,
+          // Two trees, and a statue too low to hide more than somebody's base.
+          board: { ...snapshot.board, width: 12, height: 10, blocking: [], zones: [], doors: [],
+            doorways: [], difficult: [], obscuring: [], floors: [], things: [
+              { kind: 'scenery', label: 'statue', squares: [[5, 5]] },
+              { kind: 'scenery', label: 'tree', squares: [[9, 4], [3, 8]], land: true }] } });
+        return host.dataset.veiled;
+      };
+      // The table opens looking from where x and y are largest.
+      const out = { behind: show([4, 4], [8, 3]), before: show([6, 6], [10, 5]),
+                    other: show([4, 4], [2, 7]) };
+      host.remove();
+      return out;
+    }""", served[-1])
+    check.that(got == {"behind": "9,4", "before": "", "other": "3,8"},
+               "a tree is seen through while it hides somebody, and only then", str(got))
+
+
 def _check_throws(page, check: Checks) -> None:  # noqa: ANN001
     """A monster with empty hands holds what it throws, in the right colour."""
     from combat_engine.api.mini import throws
@@ -7376,6 +7405,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     _check_hands(page, check, served)
     _check_between(page, check)
     _check_opening(page, check, served)
+    _check_veiled(page, check, served)
     _check_feedback(page, check, served)
     _check_trap_lit(page, check, served)
 
