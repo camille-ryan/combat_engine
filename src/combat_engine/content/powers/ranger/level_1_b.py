@@ -410,19 +410,19 @@ def p10601(c: Cast) -> None:
     reach=Melee(1),
     target=UpTo(2),
     keywords=MARTIAL_WEAPON,
-    attack=Attack(STR, vs=AC),
+    attack=Attack((STR, DEX), vs=AC),
 )
 def p10602(c: Cast) -> None:
-    """"Strength or Dexterity" is fixed when the power is taken and a header
-    holds one ability, so this is the Strength half. The opening shift is
+    """Only the first of the two attacks knocks prone. The opening shift is
     aimed at the target rather than handed to the decider, which would as
     soon step out of reach of the swing that follows."""
     if c.first and c.target is not None and not c.adjacent():
         _step_beside(c, c.target, 2)
-    for _ in range(2):
+    for second in (False, True):
         if c.strike():
             c.damage(c.w(1))
-            c.prone()
+            if not second:
+                c.prone()
         else:
             c.half_damage(c.w(1))
 

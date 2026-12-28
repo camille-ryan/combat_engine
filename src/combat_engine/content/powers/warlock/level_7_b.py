@@ -157,7 +157,7 @@ def p12310(c: Cast) -> None:
     reach=MeleeOrRanged(1, 5),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.LIGHTNING, Keyword.PSYCHIC],
-    attack=Attack(CHA, vs=REF),
+    attack=Attack((CHA, CON), vs=REF),
 )
 def p12894(c: Cast) -> None:
     """Both branches roll the same line, so no `attack_alt` is declared.
@@ -184,7 +184,7 @@ def p12894(c: Cast) -> None:
     )
     if not c.strike() or victim is None:
         return
-    c.damage("2d8", c.cha_mod, dtype=DamageType.LIGHTNING)
+    c.damage("2d8", c.attack_mod, dtype=DamageType.LIGHTNING)
     shove = max(0, c.int_mod)
     # The neighbours are read before the target moves: a push that opens a
     # gap would otherwise spare whoever was standing there.

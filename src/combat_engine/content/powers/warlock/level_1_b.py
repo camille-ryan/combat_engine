@@ -248,7 +248,7 @@ def p12308(c: Cast) -> None:
     reach=MeleeOrRanged(1, 10),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.NECROTIC, Keyword.PSYCHIC],
-    attack=Attack(CHA, vs=FORT),
+    attack=Attack((CHA, CON), vs=FORT),
 )
 def p12887(c: Cast) -> None:
     """Both branches roll the same line, so no `attack_alt` is declared.
@@ -276,7 +276,7 @@ def p12887(c: Cast) -> None:
     """
     spent = c.may("spend the boon") and c.spend_charge(FELL)
     if c.strike():
-        c.damage("1d8", c.cha_mod, dtype=DamageType.NECROTIC)
+        c.damage("1d8", c.attack_mod, dtype=DamageType.NECROTIC)
         c.grants_advantage(to="team")
         if spent:
             c.instead_of(
@@ -294,7 +294,7 @@ def p12887(c: Cast) -> None:
     reach=MeleeOrRanged(1, 5),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.RADIANT],
-    attack=Attack(CHA, vs=FORT),
+    attack=Attack((CHA, CON), vs=FORT),
 )
 def p12888(c: Cast) -> None:
     """The bonus is the allies' and is spent only on this one creature, so it
@@ -325,7 +325,7 @@ def p12888(c: Cast) -> None:
     )
     if not c.strike() or victim is None:
         return
-    c.damage("2d6", c.cha_mod, dtype=DamageType.RADIANT)
+    c.damage("2d6", c.attack_mod, dtype=DamageType.RADIANT)
     for friend in c.allies():
         c.bonus(
             "attack",
@@ -355,15 +355,15 @@ def p12888(c: Cast) -> None:
     reach=MeleeOrRanged(1, 5),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.FIRE, Keyword.NECROTIC],
-    attack=Attack(CHA, vs=FORT),
+    attack=Attack((CHA, CON), vs=FORT),
 )
 def p12889(c: Cast) -> None:
     if c.strike():
-        c.damage("2d8", c.cha_mod, dtype=DamageType.FIRE)
+        c.damage("2d8", c.attack_mod, dtype=DamageType.FIRE)
         c.grants_advantage(to="team", until=When.SAVE_ENDS)
         c.ongoing(5, DamageType.NECROTIC)
     else:
-        c.half_damage("2d8", c.cha_mod, dtype=DamageType.FIRE)
+        c.half_damage("2d8", c.attack_mod, dtype=DamageType.FIRE)
     c.pull(2)  # an Effect line: it lands either way
 
 

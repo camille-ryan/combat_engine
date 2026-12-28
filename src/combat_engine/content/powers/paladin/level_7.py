@@ -61,13 +61,6 @@ DIVINE_WEAPON = [Keyword.DIVINE, Keyword.WEAPON]
 _DEFENCES = (AC, FORT, REF, WILL)
 
 
-def _str_or_cha(c: Cast) -> tuple[int, int]:
-    """"Strength or Charisma": the better of the two. See `level_1_b.py`."""
-    if c.cha_ > c.str_:
-        return c.cha_, c.cha_mod
-    return c.str_, c.str_mod
-
-
 @power(
     "p10251",
     level=7,
@@ -317,16 +310,15 @@ def p7258(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[*DIVINE_WEAPON, Keyword.HEALING],
-    attack=Attack(STR, vs=AC),
+    attack=Attack((STR, CHA), vs=AC),
 )
 def p7259(c: Cast) -> None:
     """"If the attack deals at least 20 damage" is the number that actually
     came off hit points, which is what `c.damage` returns.
     """
-    bonus, mod = _str_or_cha(c)
-    if not c.attack(bonus, AC):
+    if not c.strike():
         return
-    dealt = c.damage(c.w(2), mod)
+    dealt = c.damage(c.w(2), c.attack_mod)
     friends = [a for a in c.within(5, side="ally") if a != c.me]
     if not friends:
         return

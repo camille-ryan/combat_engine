@@ -248,7 +248,7 @@ def _spite(c: Cast) -> None:
     reach=MeleeOrRanged(1, 5),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.PSYCHIC],
-    attack=Attack(CHA, vs=WILL),
+    attack=Attack((CHA, CON), vs=WILL),
 )
 def p12891(c: Cast) -> None:
     """**The sorcerer-king rider is written now** -- the leg was always
@@ -272,7 +272,7 @@ def p12891(c: Cast) -> None:
     )
     if not c.strike() or victim is None:
         return
-    c.damage("1d10", c.cha_mod, dtype=DamageType.PSYCHIC)
+    c.damage("1d10", c.attack_mod, dtype=DamageType.PSYCHIC)
     paid = [False]
     friends = {c.me, *c.allies()}
 

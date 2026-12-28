@@ -58,13 +58,6 @@ DIVINE_WEAPON = [Keyword.DIVINE, Keyword.WEAPON]
 DIVINE_IMPLEMENT = [Keyword.DIVINE, Keyword.IMPLEMENT]
 
 
-def _str_or_cha(c: Cast) -> tuple[int, int]:
-    """"Strength or Charisma": the better of the two. See `level_1_b.py`."""
-    if c.cha_ > c.str_:
-        return c.cha_, c.cha_mod
-    return c.str_, c.str_mod
-
-
 def _has_bow(world: World, eid: int) -> bool:
     """"Requirement: you must be wielding a bow"."""
     gear = world.get(eid, Gear)
@@ -86,17 +79,16 @@ def _holds_a_mark(world: World, eid: int) -> bool:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[*DIVINE_WEAPON, Keyword.NECROTIC, Keyword.FEAR],
-    attack=Attack(STR, vs=FORT),
+    attack=Attack((STR, CHA), vs=FORT),
 )
 def p10099(c: Cast) -> None:
     """It bolts under its own power, so `c.flee` rather than a push: the
     printed line is "it moves", which provokes on the way out.
     """
     victim = c.target
-    bonus, mod = _str_or_cha(c)
-    if victim is None or not c.attack(bonus, FORT):
+    if victim is None or not c.strike():
         return
-    c.damage(c.w(2), mod, dtype=DamageType.NECROTIC)
+    c.damage(c.w(2), c.attack_mod, dtype=DamageType.NECROTIC)
     bolted: list[bool] = []
 
     def run(ev: DamageApplied) -> None:
@@ -350,13 +342,12 @@ def p7251(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
-    attack=Attack(STR, vs=AC),
+    attack=Attack((STR, CHA), vs=AC),
     instead_of_basic="*",
 )
 def p7252(c: Cast) -> None:
-    bonus, mod = _str_or_cha(c)
-    if c.attack(bonus, AC):
-        c.damage(c.w(2), mod)
+    if c.strike():
+        c.damage(c.w(2), c.attack_mod)
         c.condition(Condition.IMMOBILIZED)
 
 

@@ -8,9 +8,8 @@ Two things recur here and are worth saying once.
 
 **"Strength or Charisma vs. AC"** is one printed attack line offering two
 abilities, not a two-branch range line, so `attack_alt` cannot carry it --
-that is only read for a `MeleeOrRanged` reach. The header keeps the first
-printed line for the card and `_str_or_cha` rolls whichever the character is
-actually good at, which is the leg of the fork it took.
+that is only read for a `MeleeOrRanged` reach. The header names both, the
+character uses the better one, and `c.attack_mod` is that one's modifier.
 
 **The mark these books hand out** is `marks.burning_mark`; see that module.
 """
@@ -57,13 +56,6 @@ from .marks import burning_mark
 
 DIVINE_WEAPON = [Keyword.DIVINE, Keyword.WEAPON]
 DIVINE_IMPLEMENT = [Keyword.DIVINE, Keyword.IMPLEMENT]
-
-
-def _str_or_cha(c: Cast) -> tuple[int, int]:
-    """The attack bonus and the damage modifier of the better of the two."""
-    if c.cha_ > c.str_:
-        return c.cha_, c.cha_mod
-    return c.str_, c.str_mod
 
 
 def _has_shield(world: World, eid: int) -> bool:
@@ -322,12 +314,11 @@ def p13843(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[*DIVINE_WEAPON, Keyword.RADIANT],
-    attack=Attack(STR, vs=AC),
+    attack=Attack((STR, CHA), vs=AC),
 )
 def p3247(c: Cast) -> None:
-    bonus, mod = _str_or_cha(c)
-    if c.attack(bonus, AC):
-        c.damage(c.w(1), mod, dtype=DamageType.RADIANT)
+    if c.strike():
+        c.damage(c.w(1), c.attack_mod, dtype=DamageType.RADIANT)
         for d in (FORT, REF, WILL):
             c.bonus(d, c.wis_mod, on=c.me)
 
@@ -445,13 +436,12 @@ def p3689(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
-    attack=Attack(STR, vs=AC),
+    attack=Attack((STR, CHA), vs=AC),
     instead_of_basic="charge",
 )
 def p7241(c: Cast) -> None:
-    bonus, mod = _str_or_cha(c)
-    if c.attack(bonus, AC):
-        c.damage(c.w(1), mod)
+    if c.strike():
+        c.damage(c.w(1), c.attack_mod)
         burning_mark(c)
 
 

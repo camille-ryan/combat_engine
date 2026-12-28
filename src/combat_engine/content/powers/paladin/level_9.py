@@ -60,13 +60,6 @@ DIVINE_IMPLEMENT = [Keyword.DIVINE, Keyword.IMPLEMENT]
 DIVINE_WEAPON = [Keyword.DIVINE, Keyword.WEAPON]
 
 
-def _str_or_cha(c: Cast) -> tuple[int, int]:
-    """"Strength or Charisma": the better of the two. See `level_1_b.py`."""
-    if c.cha_ > c.str_:
-        return c.cha_, c.cha_mod
-    return c.str_, c.str_mod
-
-
 def _beside(c: Cast, who: int) -> list[tuple[int, int]]:
     theirs = squares_of(c.world, who)
     return [
@@ -89,16 +82,15 @@ def _beside(c: Cast, who: int) -> list[tuple[int, int]]:
     keywords=[
         *DIVINE_WEAPON, Keyword.NECROTIC, Keyword.PSYCHIC, Keyword.HEALING,
     ],
-    attack=Attack(STR, vs=AC),
+    attack=Attack((STR, CHA), vs=AC),
 )
 def p10100(c: Cast) -> None:
     victim = c.target
-    bonus, mod = _str_or_cha(c)
-    if c.attack(bonus, AC):
-        c.damage(c.w(3), mod, dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC))
+    if c.strike():
+        c.damage(c.w(3), c.attack_mod, dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC))
         burning_mark(c)
     else:
-        c.half_damage(c.w(3), mod, dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC))
+        c.half_damage(c.w(3), c.attack_mod, dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC))
     health = c.world.get(victim, Health) if victim is not None else None
     if health is None or health.hp > 0:
         return
@@ -352,17 +344,13 @@ def p13825(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[*DIVINE_WEAPON, Keyword.RADIANT],
-    attack=Attack(CON, vs=AC),
+    attack=Attack((CON, CHA), vs=AC),
 )
 def p16479(c: Cast) -> None:
-    if c.cha_ > c.con_:
-        bonus, mod = c.cha_, c.cha_mod
+    if c.strike():
+        c.damage(c.w(3), c.attack_mod, dtype=DamageType.RADIANT)
     else:
-        bonus, mod = c.con_, c.con_mod
-    if c.attack(bonus, AC):
-        c.damage(c.w(3), mod, dtype=DamageType.RADIANT)
-    else:
-        c.half_damage(c.w(3), mod, dtype=DamageType.RADIANT)
+        c.half_damage(c.w(3), c.attack_mod, dtype=DamageType.RADIANT)
     if c.first:
         ring = c.aura(3, until=When.ENCOUNTER, label=f"{c.ref} daylight")
         c.light(3, on=c.me, until=When.ENCOUNTER)

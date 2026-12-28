@@ -109626,7 +109626,7 @@ def the_curse_goes_on_the_nearest_you_can_see(out: Result) -> None:
 
 
 def a_card_with_a_choice_of_ability_uses_the_best(out: Result) -> None:
-    """"Strength, Constitution, or Dexterity vs. AC", and the same for damage. #2458."""
+    """"Strength, Constitution, or Dexterity vs. AC", and the same for damage. #2458, #2459."""
     import re
     import sqlite3
 
@@ -109641,8 +109641,10 @@ def a_card_with_a_choice_of_ability_uses_the_best(out: Result) -> None:
     words = {a.name: a for a in Ability}
     held = sqlite3.connect(f"file:{db.GAME}?mode=ro", uri=True)
     cards: dict[str, tuple[set[Any], str]] = {}
-    for ref, spec in held.execute("select ref, spec from power where class glob 'r[0-9]*'"):
-        line = re.search(r"^Attack: (.*)$", spec or "", re.M)
+    for ref, spec in held.execute("select ref, spec from power"):
+        line = re.search(r"^Attack: (.*?)(?:(?<!vs)\. .*)?$", spec or "", re.M)
+        if line and "melee" in line[1]:
+            continue  # one ability up close and the other at range
         said = {words[w[:3].upper()] for w in re.findall(
             r"Strength|Constitution|Dexterity|Intelligence|Wisdom|Charisma",
             line[1] if line else "")}
@@ -109678,7 +109680,7 @@ def a_card_with_a_choice_of_ability_uses_the_best(out: Result) -> None:
             (played if all(got) else unseen).append(ref)
             if any(g != got[0] for g in got):
                 uneven.append(f"{ref} {got}")
-    out.that(len(cards) >= 9, f"{len(cards)} racial cards print a choice of ability")
+    out.that(len(cards) >= 36, f"{len(cards)} cards print a choice of ability")
     out.that(not narrow, "each attacks with whichever the hero is best at", str(narrow))
     out.that(not uneven and "p2480" in played,
              f"and the damage is from the same one (seen for {played}, never landed for {unseen})",
@@ -219047,7 +219049,7 @@ DRIVERS = {
     ),
     "ability_choice": (
         a_card_with_a_choice_of_ability_uses_the_best,
-        "a racial attack that names two or three abilities uses the best of them (#2458)",
+        "an attack that names two or three abilities uses the best of them (#2458, #2459)",
     ),
     "after_the_blow": (
         an_answer_waits_until_the_hit_is_finished,

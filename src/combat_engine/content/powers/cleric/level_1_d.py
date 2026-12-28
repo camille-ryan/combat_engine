@@ -362,14 +362,6 @@ def p16421(c: Cast) -> None:
     c.watch(MoveEnd, stepped, until=When.EONT, label=f"{c.ref} step")
 
 
-def _str_or_wis(c: Cast) -> int:
-    """"Strength or Wisdom": the better of the two, and one printed attack
-    line rather than a two-branch range, so `attack_alt` cannot carry it --
-    the same reading `paladin/level_1_b.py` settled. The header keeps the
-    first printed ability for the card."""
-    return max(c.str_, c.wis_)
-
-
 @power(
     "p16510",
     level=1,
@@ -379,12 +371,12 @@ def _str_or_wis(c: Cast) -> int:
     reach=Ranged(5),
     target=ONE_CREATURE,
     keywords=[*DIVINE_IMPLEMENT, Keyword.NECROTIC, Keyword.POISON],
-    attack=Attack(STR, vs=FORT),
+    attack=Attack((STR, WIS), vs=FORT),
 )
 def p16510(c: Cast) -> None:
     """"Save ends both" is one effect and one saving throw, so the burn and
     the combat advantage are applied together rather than side by side."""
-    if c.attack(_str_or_wis(c), FORT):
+    if c.strike():
         victim = c.target
         c.damage("2d8", c.wis_mod, dtype=DamageType.NECROTIC)
         c.world.effects.apply(
