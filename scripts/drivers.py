@@ -97907,7 +97907,6 @@ def the_poison_recipes_and_the_spellbook_are_both_dealt(out: Result) -> None:
     short rest giving everything back looks identical to one giving
     nothing back if only the spellbook is read.
     """
-    from random import Random
 
     from combat_engine import chargen, db
     from combat_engine.engine import Build as BuildState
@@ -97941,47 +97940,17 @@ def the_poison_recipes_and_the_spellbook_are_both_dealt(out: Result) -> None:
              "an executioner learns TWO recipes at 1st, three at 5th and "
              "four at 9th -- the printed ladder, counted off the hand",
              f"{ {k: v[0] for k, v in got.items()} }")
-    # **The vials are counted off what the dealer returned, not off
+    # **The vials are counted off what was brewed, not off
     # `carried`.** The ordinary consumable draw deals from the same pool,
     # so a poison in `carried` need not be a prepared vial -- counting
     # them read 2 vials at 1st level where the dealer had made 1.
     made = {}
     for level in WANT:
-        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(7))
-        seen: list[list[str]] = []
-        real = chargen._stock_vials
-
-        # **Both bound explicitly, through a factory rather than through
-        # default arguments.** The closure is consumed inside this
-        # iteration, but a loop-captured accumulator is how a rule comes
-        # to record another level's answer. A factory binds the same two
-        # things at the same moment and leaves the replacement's signature
-        # identical to what it replaces -- two extra defaulted parameters
-        # made it a different callable, which is exactly the shape of
-        # mismatch a monkeypatch must not have.
-        # No return annotation, deliberately: a `Callable[[...], ...]` has
-        # no parameter *names*, so it reads as positional-only and would
-        # not match the named-parameter function being replaced. The inner
-        # `def` is fully annotated, so the inferred type is exact and the
-        # assignment below is checked rather than waived.
-        def make_spy(_real: Callable[..., list[str]],  # noqa: ANN202
-                     _into: list[list[str]]):
-            def spy(gear: Gear | None, powers: Powers | None,
-                    held: set[str], knows: list[str],
-                    rng: Random) -> list[str]:
-                out_ = _real(gear, powers, held, knows, rng)
-                _into.append(list(out_))
-                return out_
-
-            return spy
-
-        chargen._stock_vials = make_spy(real, seen)
-        try:
-            chargen.spawn(world, chargen.Character(
-                "assassin", level, [], chassis="executioner"), (4, 6))
-        finally:
-            chargen._stock_vials = real
-        made[level] = seen[0] if seen else []
+        world, eid = dealt("assassin", "executioner", level)
+        made[level] = [*chargen.brewed({*world.need(eid, Powers).known},
+                                       world.need(eid, BuildState).choices).values()]
+        out.that(all(world.need(eid, Gear).carried.count(r) >= made[level].count(r)
+                     for r in made[level]), f"and they are carried, at level {level}")
     out.that({k: len(v) for k, v in made.items()}
              == {k: n for k, (_r, n) in WANT.items()},
              "and prepares ONE vial at 1st, two at 5th and three at 9th -- "
@@ -98356,7 +98325,7 @@ def a_bladesinger_keeps_the_book_it_chose(out: Result) -> None:
     """*"You add two 1st-level wizard encounter attack powers of your choice to your
     spellbook"*, and two more at 5th and 9th. The player chooses, and the sheet keeps
     them, so every fight has the same ones. #2466."""
-    from combat_engine import chargen
+    from combat_engine import chargen, db
     from combat_engine.engine import Bus, Grid, Rng, World
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import get
@@ -98371,9 +98340,10 @@ def a_bladesinger_keeps_the_book_it_chose(out: Result) -> None:
         has = world.need(eid, Powers)
         ready.append(sorted(has.as_daily & {*has.known}))
         dailies.extend(r for r in {*has.known, *has.owned} if r.startswith("p")
-                       and must(get(r), r).usage is Usage.DAILY)
+                       and must(get(r), r).usage is Usage.DAILY and r not in utility)
         return sorted(has.as_daily)
 
+    utility = {r for r, in db.game().execute("select ref from power where kind='Utility'")}
     ready: list[list[str]] = []
     dailies: list[str] = []
 
@@ -98445,7 +98415,7 @@ def a_bladesinger_keeps_the_book_it_chose(out: Result) -> None:
              and [max(n) for n in counts.values()] == [1, 1, 2, 2, 3, 3],
              "one is ready at 1st level, two at 5th and three at 9th", f"{counts}")
     out.that(not same, "and never two of one level", f"{same}")
-    out.that(not dailies, "no true daily of the class is in the hand or the book",
+    out.that(not dailies, "no daily attack of the class is in the hand or the book",
              f"{sorted(set(dailies))[:5]}")
 
     # A hero saved before this has no book on the sheet.
@@ -149264,12 +149234,12 @@ def a_carried_consumable_is_offered_and_spent_by_using_it(out: Result) -> None:
     # **`gear.carried` holds TWO populations and these two claims are
     # about one of them.** Both assertions read the whole list and both
     # failed on the assassin: it carries **three** -- the ordinary two
-    # plus a poison vial from `_stock_vials`, which does
-    # `gear.carried.extend(made)` -- and on one seed two of those were
+    # plus a poison vial from `brewed`, which goes into
+    # the same list -- and on one seed two of those were
     # the same ref.
     #
     # Neither is a fault. The executioner's ladder is *meant* to add
-    # vials, and `_stock_vials`' own docstring settles the duplicate:
+    # vials, and `brewed`'s own docstring settles the duplicate:
     # *"`rng.choice` per vial and not `sample`: the card says how many
     # vials, not how many different ones, and two of the same poison is a
     # legal and sometimes sensible preparation."* So a no-duplicates rule
@@ -149314,7 +149284,7 @@ def a_carried_consumable_is_offered_and_spent_by_using_it(out: Result) -> None:
              "and never two of a kind -- a block's budget is its printed "
              "usage, so a second copy of a daily potion is undrinkable "
              "(#1238). Vials are excluded deliberately: two of the same "
-             "poison is printed and `_stock_vials` says so",
+             "poison is printed and `brewed` says so",
              f"{[(c, s, h) for c, s, h in drawn if len(set(h)) != len(h)]}")
 
     # -- the blocks are granted ------------------------------------------
@@ -214875,6 +214845,79 @@ def a_strikers_extra_is_on_the_blow(out: Result) -> None:
         out.that(got.get(extra, 0) >= most, f"{cls}: a critical hit maxes the extra dice", str(got))
 
 
+def a_hero_says_what_is_ready_for_the_day(out: Result) -> None:
+    """A mage chooses its spells *"at the end of each of your extended rests"*, and an
+    executioner brews then. Nobody asked, and the poison was another one in every
+    fight. #2108, #2111."""
+    from combat_engine import chargen
+    from combat_engine.chargen.ready import make_ready, may_ready
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.story import Sheet, maker
+
+    def made(cls: str, chassis: str, level: int) -> Sheet:
+        return maker.interview(_of_kind(maker.take_default, chassis), cls=cls, level=level,
+                               seed=3, show=None)
+
+    def fought(sheet: Sheet, seed: int) -> tuple[Any, Any]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
+        eid = chargen.spawn(world, sheet.character, (4, 6))
+        turns.arm_traits(world, eid)
+        return world.need(eid, Powers), world.need(eid, Gear)
+
+    from combat_engine.engine import turns
+
+    for cls, chassis, level, slots in (("wizard", "mage", 1, 2), ("wizard", "bladesinger", 5, 2),
+                                       ("assassin", "executioner", 9, 3)):
+        sheet = made(cls, chassis, level)
+        there = may_ready(sheet)
+        out.that(len(there) == slots and all(o.now in o.options for o in there),
+                 f"{chassis}: {slots} things to have ready", f"{there}")
+        if not there:
+            continue
+        for seed in (3, 4, 5):
+            has, gear = fought(sheet, seed)
+            held = {*has.known} if there[0].kind == "spell" else {*gear.carried}
+            out.that({o.now for o in there} <= held, f"{chassis}: and has them, in fight {seed}",
+                     f"{[o.now for o in there]}")
+        others = [c for c in sheet.choices if not c.startswith("ready:")]
+        slot = there[0]
+        other = next(r for r in slot.options if r != slot.now)
+        make_ready(sheet, {slot.slot: other})
+        has, gear = fought(sheet, 3)
+        if slot.kind == "spell":
+            out.that(other in has.known and slot.now not in has.known and slot.now in has.owned,
+                     f"**{chassis}: another one is ready, and the first waits in the book**",
+                     f"{slot.now} {other}")
+        else:
+            out.that(gear.carried.count(other) >= 1, f"**{chassis}: another one is brewed**",
+                     f"{slot.now} {other} {gear.carried}")
+        out.that(others == [c for c in sheet.choices if not c.startswith("ready:")]
+                 and [o.now for o in may_ready(sheet)][1:] == [o.now for o in there][1:],
+                 f"{chassis}: and nothing else is changed")
+        make_ready(sheet, {slot.slot: slot.now})
+        out.that([o.now for o in may_ready(sheet)] == [o.now for o in there],
+                 f"{chassis}: and the day after, back again")
+        kept = list(sheet.choices)
+        for wrong in ({slot.slot: "p1"}, {"no such slot": other}):
+            try:
+                make_ready(sheet, wrong)
+                told = False
+            except ValueError:
+                told = True
+            out.that(told and sheet.choices == kept, f"{chassis}: what it hasn't got is refused",
+                     f"{wrong}")
+
+    hand = made("assassin", "executioner", 9)
+    same = may_ready(hand)[0].options[0]
+    make_ready(hand, {o.slot: same for o in may_ready(hand)})
+    _, gear = fought(hand, 4)
+    out.that(gear.carried.count(same) >= 3, "one recipe may be brewed three times over",
+             f"{gear.carried}")
+    out.that(may_ready(made("fighter", "", 1)) == [],
+             "THE CONTROL: a fighter has nothing to choose")
+
+
 def a_free_swap_beside_a_light_shield(out: Result) -> None:
     """*"Draw or stow a weapon and then draw another weapon."* With a light shield the new
     one went to the shield's hand, which can't attack, for no way to swap free. #2106."""
@@ -223564,6 +223607,10 @@ DRIVERS = {
     "extra_dice": (
         extra_dice_are_on_the_blow,
         "extra damage from the attack is one blow with it (#2040)",
+    ),
+    "ready_today": (
+        a_hero_says_what_is_ready_for_the_day,
+        "a mage's spells and an executioner's vials are chosen each day (#2108, #2111)",
     ),
     "strikers_extra": (
         a_strikers_extra_is_on_the_blow,

@@ -9876,8 +9876,8 @@ def _stock_quiver(gear: Gear | None) -> None:
 DEALT_CONSUMABLES = 2
 
 
-#: How many vials of a known poison an executioner walks in having
-#: prepared, by the recipe rungs it holds.
+#: The recipe rungs, each of which has an executioner walk in with one
+#: more vial of a poison it knows.
 #:
 #: The other half of the card `BUILD_OPTIONS["cf:assassin-executioner-f3"]`
 #: deals the recipes for. Each rung prints both halves in one breath --
@@ -9891,20 +9891,20 @@ DEALT_CONSUMABLES = 2
 #: ammunition counted out and its potions bought. That is Camille's
 #: ruling on `#520` applied one item over: a dealt character carries the
 #: consumables its own sheet says it would have.
-POISON_VIALS: dict[str, int] = {
-    "cf:assassin-executioner-f3": 1,
-    "cf:assassin-executioner-f9": 1,
-    "cf:assassin-executioner-f13": 1,
-}
+POISON_VIALS: tuple[str, ...] = (
+    "cf:assassin-executioner-f3",
+    "cf:assassin-executioner-f9",
+    "cf:assassin-executioner-f13",
+)
 
 
-def _stock_vials(gear: Gear | None, powers: Powers | None,
-                 held: set[str], knows: list[str], rng: Random) -> list[str]:
-    """One vial per poison rung held, of a recipe this character knows.
+def brewed(held: set[str], records: Iterable[str]) -> dict[str, str]:
+    """One vial per poison rung held, by rung, of a recipe this character knows.
 
-    Returns what it added, so the caller can say so. Adds nothing when
-    the character holds no rung or knows no recipe -- both of which are
-    every character that is not an executioner.
+    What the sheet says is ready, and a draw for a rung nobody has chosen for, which
+    goes by the recipes known and so is the same in every fight. Empty
+    when the character holds no rung or knows no recipe -- both of which are
+    every character that is not an executioner. #2111.
 
     **Drawn rather than taken in order**, so a character holding two
     recipes and two rungs is not always carrying two of the first one.
@@ -9912,14 +9912,18 @@ def _stock_vials(gear: Gear | None, powers: Powers | None,
     not how many *different* ones, and two of the same poison is a legal
     and sometimes sensible preparation.
     """
-    if gear is None or not knows:
-        return []
-    vials = sum(n for ref, n in POISON_VIALS.items() if ref in held)
-    made = [rng.choice(knows) for _ in range(vials)]
-    if made:
-        gear.carried.extend(made)
-        _offer_carried(gear, powers, made)
-    return made
+    records = set(records)
+    start = "option:cf:assassin-executioner-f3:"
+    knows = sorted(c[len(start):] for c in records if c.startswith(start))
+    if not knows:
+        return {}
+    rng = Random(":".join(knows))
+    out: dict[str, str] = {}
+    for rung in POISON_VIALS:
+        if rung in held:
+            drawn = rng.choice(knows)
+            out[rung] = next((r for r in knows if f"ready:{rung}:{r}" in records), drawn)
+    return out
 
 
 #: The book a bladesinger writes into rungs, and the level each caps its pick at.
@@ -13982,17 +13986,11 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         pinned=who.carried,
     )
     # **The executioner's prepared vials**, which are the other half of
-    # the card its recipes come from -- see `POISON_VIALS`. Its own keyed
-    # stream, like every dealer here, so counting out vials cannot move
-    # the dice the fight is about to roll.
-    _stock_vials(
-        world.get(eid, Gear),
-        world.get(eid, Powers),
-        set(powers) | set(feats),
-        [c[len("option:cf:assassin-executioner-f3:"):] for c in sorted(took_options)
-         if c.startswith("option:cf:assassin-executioner-f3:")],
-        Random(f"{world.rng.seed}:{who.cls}:{build.name}:vials"),
-    )
+    # the card its recipes come from -- see `POISON_VIALS`.
+    vials = brewed({*powers, *feats}, {*took_options, *pins})
+    if vials and (_gear := world.get(eid, Gear)) is not None:
+        _gear.carried.extend(vials.values())
+        _offer_carried(_gear, world.get(eid, Powers), list(vials.values()))
     # **The three book rungs**, both halves of each card together:
     # the powers go into the hand and into `Powers.as_daily`, so a short
     # rest does not give them back. Dealing them without the second half
