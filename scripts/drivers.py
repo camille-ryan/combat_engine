@@ -49,15 +49,20 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import contextlib
 import os
 import re
 import shutil
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections.abc import Callable, Collection, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -162,6 +167,38 @@ def one_trigger(on: object, what: str) -> Any:
             f"{what}: expected one declared trigger, found {len(got)}"
         )
     return got
+
+
+#: The rules that ask a real model on purpose. Each books the card itself.
+ASKS_A_MODEL = frozenset({"affordance_match"})
+
+
+@contextlib.contextmanager
+def _no_real_model(out: Result) -> Iterator[None]:
+    """A rule that asks a model server and is not in `ASKS_A_MODEL` fails, by name. #2519.
+
+    The call is refused as well, since it would load gigabytes on whoever's machine this
+    is. Recorded here and not only raised: the story carries on without an answer. A rule
+    that puts its own `urlopen` in place, or runs a stand-in server on a port of its own,
+    is left alone.
+    """
+    real = urllib.request.urlopen
+    asked: list[str] = []
+
+    def guarded(url: Any, *args: Any, **kwargs: Any) -> Any:
+        at = urllib.parse.urlsplit(getattr(url, "full_url", None) or str(url))
+        if at.path in ("/api/chat", "/api/generate") and at.port in range(11434, 11440):
+            asked.append(at.netloc)
+            raise urllib.error.URLError("a rule may not ask a real model")
+        return real(url, *args, **kwargs)
+
+    if out.name in ASKS_A_MODEL:
+        yield
+        return
+    with patch.object(urllib.request, "urlopen", guarded):
+        yield
+    if asked:
+        out.that(False, "asks no real model", f"{len(asked)} call(s) to {asked[0]}")
 
 
 class Result:
@@ -222669,7 +222706,8 @@ def main() -> int:
         # suite. The `finally` already puts the draw flag back, which is
         # the one piece of global state a half-run rule can leave dirty.
         try:
-            fn(out)
+            with _no_real_model(out):
+                fn(out)
         except Exception as why:
             out.raised = f"{type(why).__name__}: {why}"
             out.failed.append(f"the rule RAISED and proved nothing -- {out.raised}")
