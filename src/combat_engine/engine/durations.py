@@ -835,6 +835,10 @@ class Effects:
         # the ignore has to sit on the side that reads.
         landed.credit = getattr(eff, "credit", "")  # ty: ignore[missing-attribute]
         self.world.bus.emit(landed)
+        # A save made as it landed: laid now, its conditions would have nothing left to
+        # take them off again. #2490.
+        if eff.ended:
+            return eff
         self._warn_sustainless(eff)
 
         self._install_conditions(eff, source, when.value)
