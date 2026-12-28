@@ -9508,6 +9508,91 @@ def a_mark_comes_before_the_blow(out: Result) -> None:
              f"{before:.2f}, {after:.2f}")
 
 
+def a_shift_is_priced_as_safe(out: Result) -> None:
+    """A shift provokes nothing, and the AI charged it for the swings a walk to the same
+    square would give. The cut to a few squares then dropped it unseen. #2390."""
+    from dataclasses import replace
+
+    from combat_engine.content import loader
+    from combat_engine.engine import World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import features
+    from combat_engine.policy.doctrine import (
+        _STEPS,
+        KEEP,
+        doctrine_features,
+        provoked,
+        worth_standing,
+    )
+
+    w = World(Grid(16, 16), Rng(3), Bus())
+    me = loader.spawn(w, "m75", (6, 6), team=Team.PC)
+    for at in ((7, 6), (10, 6), (6, 10), (3, 3)):
+        loader.spawn(w, "m75", at, team=Team.ENEMY)
+    fight = Encounter(w)
+    fight.start()
+    while w.turn != me:
+        fight.advance()
+    steps = [a for a in legal(w, fight, me)
+             if a.kind in _STEPS and a.dest is not None and a.available]
+    price = {(a.kind, a.dest): doctrine_features(w, fight, me, a).get("threat_conceded", 0.0)
+             for a in steps}
+    both = [d for k, d in price if k == "shift" and ("move", d) in price]
+    out.that(len(both) >= 5 and all(price["shift", d] == 0 for d in both),
+             "no shift is charged for a swing", f"{len(both)} squares")
+    out.that(all(price["move", d] > 0 for d in both),
+             "and a walk to each of the same squares is",
+             f"{sorted({round(price['move', d], 2) for d in both})}")
+
+    kept = worth_standing(w, me, steps)
+    out.that(len(steps) > 5 * KEEP and len(kept) <= 2 * KEEP,
+             "most squares are still cut before anything is weighed",
+             f"{len(steps)} to {len(kept)}")
+    beside = {(x + dx, y + dy) for x, y in ((7, 6), (10, 6), (6, 10), (3, 3))
+              for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+    want = {a.dest for a in steps if a.kind == "shift" and a.dest in beside}
+    got = {a.dest for a in kept if a.kind == "shift"}
+    out.that(len(want) >= 3 and want <= got,
+             "a shift to a square beside a foe outlives the cut", f"{sorted(want - got)}")
+    out.that(any(provoked(w, me, a) for a in kept), "and some of what is kept costs one")
+
+    # Lying down, a creature may only crawl, and a crawl is a walk.
+    Cast(world=w, me=me, ref="mba", target=me, targets=[me]).prone(on=me)
+    crawls = [a for a in legal(w, fight, me) if a.kind == "crawl" and a.available]
+    out.that(len(crawls) >= 5 and all(
+        doctrine_features(w, fight, me, a).get("threat_conceded", 0) > 0
+        and features(w, fight, me, a)["provokes_now"] for a in crawls),
+             "a crawl away from a foe costs what a walk does", f"{len(crawls)} squares")
+    out.that(bool(provoked(w, me, replace(crawls[0], kind="a new way of going"))),
+             "a way of going that nobody has sorted counts as dangerous")
+    out.that(not any(provoked(w, me, replace(crawls[0], kind=k))
+                     for k in ("door", "move_companion", "move_conjuration", "send")),
+             "opening a door or sending somebody else gives nobody a swing")
+
+    # From out in the open, squares beside a foe can be had for nothing or for a swing,
+    # and the nearest quiet ones are weighed as well.
+    w = World(Grid(16, 16), Rng(3), Bus())
+    me = loader.spawn(w, "m75", (1, 6), team=Team.PC)
+    loader.spawn(w, "m75", (5, 6), team=Team.ENEMY)
+    fight = Encounter(w)
+    fight.start()
+    while w.turn != me:
+        fight.advance()
+    steps = [a for a in legal(w, fight, me)
+             if a.kind in _STEPS and a.dest is not None and a.available]
+    ring = {(x, y) for x in (4, 5, 6) for y in (5, 6, 7)}
+    away = [a.dest for a in worth_standing(w, me, steps)
+            if a.dest not in ring and not provoked(w, me, a)]
+    out.that(bool(away), "a square that isn't beside the foe is weighed beside those that"
+             " are, when some of them cost a swing", f"{away}")
+
+
 def a_teleport_asks_nothing_about_sight(out: Result) -> None:
     """`i3469x1` is an empty body, and these are the two clauses it prints.
 
@@ -222688,6 +222773,11 @@ DRIVERS = {
     "a_mark_comes_before_the_blow": (
         a_mark_comes_before_the_blow,
         "a quarry, a curse or an oath is laid before the blow, where it helps, and counted",
+    ),
+    "a_shift_is_priced_as_safe": (
+        a_shift_is_priced_as_safe,
+        "the AI charges a shift for no free swing, and weighs it and the nearest safe"
+        " squares beside the rest",
     ),
     "a_teleport_asks_nothing_about_sight": (
         a_teleport_asks_nothing_about_sight,
