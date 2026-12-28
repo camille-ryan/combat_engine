@@ -7,6 +7,15 @@
 
 import { div } from "./dom.js";
 
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+
+/** Which companion will try what a line asks. The names are the server's. #2381. */
+export function whoTries(who) {
+  const all = who.map(capital);
+  const some = all.length > 2 ? `${all.slice(0, -1).join(", ")} or ${all.at(-1)}` : all.join(" or ");
+  return all.length > 1 ? `${some} will try this, whoever is best at it.` : `${some} will try this.`;
+}
+
 /**
  * `answer(body)` gives one line and says whether the game took it; `again()` draws the story
  * as it last stood; `onType` hears of every key. `draw(st)` is `null` where no bars are wanted,
@@ -30,7 +39,7 @@ export function createBars(host, { answer, again, onType, onChange }) {
     input.id = `speech-${slot}`;
     input.autocomplete = "off";
     label.htmlFor = input.id;
-    label.textContent = name[0].toUpperCase() + name.slice(1);
+    label.textContent = capital(name);
     const how = document.createElement("span");
     how.className = "how";
     how.setAttribute("role", "group");
@@ -39,7 +48,17 @@ export function createBars(host, { answer, again, onType, onChange }) {
     why.setAttribute("role", "status");
     const heard = div("choices-hint heard");
     heard.setAttribute("aria-live", "polite");
-    const it = { slot, el, input, how: "", why, heard, reading: 0, buttons: {} };
+    const tries = div("choices-hint heard tries-this");
+    tries.hidden = true;
+    const triesSays = document.createElement("span");
+    triesSays.setAttribute("aria-live", "polite");
+    const myself = document.createElement("button");
+    myself.type = "button";
+    const short = capital(name.split(",")[0]);
+    myself.textContent = `Let ${short} try it`;
+    myself.addEventListener("click", () => { it.mine = !it.mine; input.focus(); hear(it); });
+    tries.append(triesSays, " ", myself);
+    const it = { slot, short, el, input, how: "", mine: false, why, heard, tries, triesSays, myself, reading: 0, buttons: {} };
     for (const [as, word, title] of [["say", "Say", "They say this out loud"], ["do", "Do", "They do this"]]) {
       const b = document.createElement("button");
       b.type = "button";
@@ -64,11 +83,14 @@ export function createBars(host, { answer, again, onType, onChange }) {
       if (after) after.input.focus();
       else send();
     });
-    el.append(label, input, how, why, heard);
+    el.append(label, input, how, why, heard, tries);
     return it;
   }
 
-  function show(it, { speech, doing }) {
+  function show(it, { speech, doing, who = [] }) {
+    it.tries.hidden = !who.length;
+    if (who.length) it.triesSays.textContent = it.mine ? `${it.short} will try this.` : whoTries(who);
+    it.myself.setAttribute("aria-pressed", String(it.mine));
     it.buttons.say.setAttribute("aria-pressed", String(Boolean(speech)));
     it.buttons.do.setAttribute("aria-pressed", String(Boolean(doing)));
     it.heard.textContent = [speech && `Says: \u201c${speech}\u201d`, doing && `Does: ${doing}`].filter(Boolean).join("   ");
@@ -80,10 +102,11 @@ export function createBars(host, { answer, again, onType, onChange }) {
     const mine = ++it.reading;
     if (!line.trim()) {
       it.how = "";
+      it.mine = false;
       return show(it, {});
     }
     const res = await fetch("/api/heard", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ line, how: it.how }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ line, how: it.how, story: now?.id || "" }),
     }).catch(() => null);
     if (res?.ok && mine === it.reading) show(it, await res.json());
   }
@@ -100,7 +123,7 @@ export function createBars(host, { answer, again, onType, onChange }) {
     const line = it.input.value.trim();
     Object.assign(giving, { busy: true, last: slot, told: now.lines.length });
     giving.left.shift();
-    const took = await answer(line ? { line, how: it.how } : { speech: "", doing: "" });
+    const took = await answer(line ? { line, how: it.how, mine: it.mine } : { speech: "", doing: "" });
     if (took) giving.busy = false;
     else giving = null;
     again();

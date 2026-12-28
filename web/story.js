@@ -25,7 +25,7 @@
 import { openFind, openForSale, openGear, openShop } from "./gear.js";
 import { hideCard, showCardAbove } from "./card.js";
 import { bookName, div } from "./dom.js";
-import { createBars } from "./speak.js";
+import { createBars, whoTries } from "./speak.js";
 import { drawHands, WHO, whoSays } from "./hands.js";
 import { dressed } from "./looks.js";
 import { paintMini } from "./minis.js";
@@ -950,10 +950,7 @@ function showHeard({ speech, doing, who = [] }) {
 function showWho(who) {
   $("who-tries").hidden = !who.length;
   if (!who.length) return;
-  const all = who.map(capital);
-  const some = all.length > 2 ? `${all.slice(0, -1).join(", ")} or ${all.at(-1)}` : all.join(" or ");
-  $("who-tries-says").textContent = mine ? "You will try this yourself."
-    : all.length > 1 ? `${some} will try this, whoever is best at it.` : `${some} will try this.`;
+  $("who-tries-says").textContent = mine ? "You will try this yourself." : whoTries(who);
   $("try-myself").setAttribute("aria-pressed", String(mine));
 }
 

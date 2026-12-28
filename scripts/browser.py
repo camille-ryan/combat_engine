@@ -3830,7 +3830,7 @@ def _check_who_acts(page, check: Checks) -> None:  # noqa: ANN001
         if route.request.method == "POST":
             sent = route.request.post_data_json
             line = sent.get("line", "")
-            held["said"].append((held["slot"], line, sent.get("how", "")))
+            held["said"].append((held["slot"], line, sent.get("how", ""), sent.get("mine", False)))
             if line and line == held["refuse"]:
                 held["extra"] += [{"kind": "mine", "text": line},
                                   {"kind": "note", "text": "That skill is used up."},
@@ -3875,6 +3875,28 @@ def _check_who_acts(page, check: Checks) -> None:  # noqa: ANN001
                and [box.nth(n).input_value() for n in range(3)] == ["", "", ""],
                "one Send gives each line to its own hero, and an empty bar listens",
                str(held["said"]))
+    # A line that asks a companion says so in its own bar, and there it can be taken back. #2381.
+    page.route("**/api/heard", lambda route: route.fulfill(json={
+        "speech": "", "doing": route.request.post_data_json["line"],
+        "who": ["moss"] if "Moss" in route.request.post_data_json["line"]
+        and route.request.post_data_json["story"] else []}))
+    fresh()
+    tries = page.locator(".bar-of-hero .tries-this")
+    for n, line in enumerate(("Moss, climb up", "I wait", "Moss, look round")):
+        box.nth(n).fill(line)
+    _became(page, lambda: tries.nth(2).is_visible())
+    told = [t.inner_text() if t.is_visible() else "" for t in tries.all()]
+    tries.nth(2).get_by_role("button").click()
+    _became(page, lambda: "Birch will try this." in tries.nth(2).inner_text())
+    after = tries.nth(2).inner_text()
+    page.locator("#send").click()
+    _became(page, lambda: len(held["said"]) == 3 and page.locator("#asking").is_visible())
+    check.that(told[1] == "" and all(told[n].startswith("Moss will try this.") for n in (0, 2))
+               and after.startswith("Birch will try this.")
+               and [s[3] for s in held["said"]] == [False, False, True],
+               "each bar says which companion will try its line, and can keep the try",
+               f"{told} {after} {held['said']}")
+    page.unroute("**/api/heard")
     fresh(refuse="pick the lock")
     for n, line in enumerate(("Hello.", "pick the lock", "Goodbye.")):
         box.nth(n).fill(line)
