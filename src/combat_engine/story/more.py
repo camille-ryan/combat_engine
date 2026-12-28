@@ -58,6 +58,12 @@ EXTRAS = (
                           "says": "The bell will ring at the next dawn but one.",
                           "warns": "If you sleep again, you will be too late.",
                           "lost": "The bell rings, and nobody is there to stop it."}]}),
+    Extra("module", "Where the rooms are, for the map a party sees as it explores: each floor "
+          "with its rooms, and `at` is how far from the left and the top, 0 to 1. `scenes` is all "
+          "that can happen in the room. A room that is left out has no place on it.",
+          {"plan": [{"name": "The cellars", "rooms": [
+              {"scenes": ["guard-room"], "at": [0.2, 0.7]},
+              {"scenes": ["cellar"], "at": [0.6, 0.3]}]}]}),
     Extra("module", "A table the page rolls on when the party rests in some rooms. `least` is "
           "the lowest roll for a line, and `add` is what a quiet rest adds to the next. "
           "`grips` is an attack on the lowest Will. `calls` brings out who is in the room "
@@ -329,6 +335,8 @@ EXTRAS = (
           "name that come from two sides.", {"spot": "c"}),
     Extra("foe", "A power the page adds to it, by ref.", {"powers": ["m1a2"]}),
     Extra("foe", "The level the page prints for it.", {"level": 4}),
+    Extra("foe", "The size the page prints, for one whose creature here is another size.",
+          {"size": "large"}),
     Extra("ally", "No more of them than there are heroes, and only those who lived through "
           "an earlier fight.",
           {"count": 6, "per_hero": True, "lived": "guard-room"}),

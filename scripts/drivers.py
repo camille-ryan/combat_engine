@@ -117540,6 +117540,22 @@ def the_party_chooses_the_next_room(out: Result) -> None:
              "with no other door the book goes on past it, and a room seen by "
              "an open door is the book's next even so", f"{past} {twice} {trail}")
 
+    def hut(sid: str, *to: str) -> Any:
+        return {sid: {"affordances": [
+            {"id": f"do-{n}", "what": "try the hut", "win": "The door shuts.", "leads_to": x}
+            for n, x in enumerate(to)]}}
+    offered = {}
+    for name, doors, over in (("trap", {**JOINS, "b": ""}, hut("b", "c", "c")),
+                              ("two ends", {**JOINS, "b": ""}, hut("b", "c", "d")),
+                              ("a door", JOINS, hut("b", "c")),
+                              ("no ends", {**JOINS, "b": ""}, {})):
+        _, trail = walk(book(doors, **over), lambda ways: "b" if "b" in ways else "")
+        offered[name] = [to for at, to, _s in trail if at == "b"]
+    out.that(offered == {"trap": [], "two ends": [["c", "d"]], "a door": [["c", "d"]],
+                         "no ends": [["c", "d"]]},
+             "a scene with no door in it, where all they can do leads to one place, goes "
+             "there, and nobody can walk out of it", f"{offered}")
+
     wild, _ = walk(book(), lambda _ways: "end")
     out.that(wild == ORDER, "an answer that was not offered takes the first way",
              f"{wild}")
@@ -117682,6 +117698,7 @@ def a_party_draws_the_rooms_it_has_been_in(out: Result) -> None:
     A room nobody has been in is nowhere on it: not its name, its id or its place.
     """
     import json as js
+    from dataclasses import replace
 
     from combat_engine.story import PARTY, Party
     from combat_engine.story import module as mod
@@ -117700,7 +117717,8 @@ def a_party_draws_the_rooms_it_has_been_in(out: Result) -> None:
     def book(plan: Any = PLAN, joins: Any = JOINS, secret: str = "") -> Any:
         return mod.parse({"id": "p", "party_level": 3, "party_size": 4, "start": "road",
                           "plan": plan, "scenes": [{
-            "id": sid, "kind": "roleplay", "name": f"Name of {sid}", "exits": ORDER[i + 1:i + 2],
+            "id": sid, "kind": "roleplay", "name": f"Area {i + 3}: Name of {sid}",
+            "exits": ORDER[i + 1:i + 2],
             **({"kind": "combat", "foes": [{"count": 1, "words": ["humanoid"], "role": "brute",
                                             "rank": "minion"}],
                 "finds": [{"says": "Old ash.", "about": "the ash", "skill": "perception",
@@ -117731,6 +117749,15 @@ def a_party_draws_the_rooms_it_has_been_in(out: Result) -> None:
              and by["hall"]["notes"] == ["Old ash."],
              "the room they are in is where the book has it, with what they found there",
              f"{by['hall']}")
+    out.that(by["hall"]["name"] == "Name of hall",
+             "by its name, without the book's number, which tells how many there are",
+             by["hall"]["name"])
+    said = {"Encounter A1-1: In": "In", "B12: The Mill": "The Mill", "C2b: X": "X",
+            "Interlude: Rest": "Interlude: Rest", "The 3 Kings: A Tale": "The 3 Kings: A Tale",
+            "Room 7": "Room 7", "Area 7: ": "Area 7: "}
+    first = book().scenes["hall"]
+    told = {name: replace(first, name=name).title for name in said}
+    out.that(told == said, "and a name that only has a number in it is left alone", f"{told}")
     doors = {p["looks"]: p for p in hall["places"] if p["kind"] == "door"}
     out.that([doors[says]["option"] for says in asked] == list(range(len(asked))) == [0, 1]
              and doors["a barred door"]["option"] is None and doors["a barred door"]["why"],
@@ -180914,6 +180941,33 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
                  and any(says in x for x in told),
                  f"a pit two by two is there with a foe in it, and of {count} the notes say how "
                  "many there are", f"{there} {told[:2]}")
+    post = [r.replace("G", ".") for r in ROWS]
+    post[4] = "#...oo.....#"
+    HOT = {"name": "the pillar", "says": "It glows.", "position": "o", "beside": 1, "size": 1,
+           "when": ["end"], "damage": "1"}
+
+    def hot(key: Any = None, **more: Any) -> dict:
+        return raw(rows=post, key={"E": "zz foe", "L": KEY["L"], "o": key or {
+            "is": "solid", "what": "pillar", "danger": True}}, bars=None, obstacles=[],
+            dangers=[{**HOT, **more}])
+    ring: list[Any] = []
+
+    def burns(self: Any, *a: Any, **k: Any) -> Any:
+        ring.extend((sorted(z.squares), {(4, 4), (5, 4)} <= self.world.grid.blocking)
+                    for _, z in self.world.each(Zone) if z.label == "the pillar")
+        return was(self, *a, **k)
+    with patch.object(Encounter, "start", burns):
+        run.step(run.begin(mod.parse(hot(), Path("<driver>")), seed=2),
+                 mod.parse(hot(), Path("<driver>")), record=False)
+    around = sorted((x, y) for x in range(3, 7) for y in range(3, 6)
+                    if post[y][x] not in "#o")
+    out.that(ring == [(around, True)], "a pillar that hurts can't be walked through, and "
+             "reaches the open squares round it", f"{ring} {around}")
+    out.that(all(refused(b) for b in (
+        hot(beside=0), hot({"is": "open", "what": "pillar", "danger": True}),
+        hot({"is": "solid", "what": "pillar", "danger": False}),
+        hot({"is": "solid", "what": "pillar"}))),
+             "and it needs a reach, to be solid, and to be marked")
     out.that(all(refused(b) for b in (
         {**pool, "scenes": [{**pool["scenes"][0], "dangers": []}]},
         {**pool, "scenes": [{**pool["scenes"][0], "dangers": [{**WATER, "position": "north"}]}]},
@@ -181348,6 +181402,113 @@ def a_foe_line_names_its_letter_on_the_map(out: Result) -> None:
                S="zz ox", N="zz ox")
     out.that(not refused(pair), "a rider needs no letter: its place is on its mount",
              refused(pair)[:200])
+
+
+def a_foe_is_as_big_as_its_page_and_an_ally_has_a_letter(out: Result) -> None:
+    """`size` on a foe's line, and `{"ally": name}` in a map's key. #2481, #2482."""
+    import copy
+    from pathlib import Path
+
+    from combat_engine.engine import Encounter, Ident, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.query import squares
+    from combat_engine.engine.types import Size
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    ROWS = ["################", "#...pp.......###", "#...pp.......###", "#...p........###",
+            "#..........B.###", "#...........####", "#G.............#", "#G.............#",
+            "################"]
+
+    def raw(foe: dict | None = None, ally: dict | None = None, key: dict | None = None,
+            drawn: bool = True) -> dict:
+        scene: dict[str, Any] = {
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.", "xp": 2000,
+            "foes": [{"name": "zz ox", "role": "brute", "level": 3, "words": ["beast"],
+                      "count": 1, **(foe or {})}],
+            "allies": [{"name": "zz guard", "role": "soldier", "rank": "minion", "level": 1,
+                        "words": ["human"], "count": 2, **(ally or {})}]}
+        if drawn:
+            scene["map"] = {"rows": ROWS, "key": key or {"B": "zz ox", "G": {"ally": "zz guard"}}}
+        return {"id": "probeZ", "party_level": 3, "party_size": 5, "start": "f",
+                "scenes": [scene]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    def fought(said: dict, seed: int = 1) -> tuple[list, list, set]:
+        """Each foe and each ally at the start as (size, its squares), and the walls."""
+        foes: list[Any] = []
+        mates: list[Any] = []
+        shut: set[Any] = set()
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            w = self.world
+            if not foes and w.grid.width == (16 if "map" in said["scenes"][0] else w.grid.width):
+                for e, s in w.each(Side):
+                    row = (w.need(e, Position).size, squares(w, e))
+                    if s.team is Team.ENEMY:
+                        foes.append(row)
+                    elif not w.need(e, Ident).ref.startswith("c:"):
+                        mates.append(row)
+                shut.update((x, y) for x in range(w.grid.width) for y in range(w.grid.height)
+                            if not w.grid.passable((x, y)))
+            return was(self, *a, **k)
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        Encounter.start = begun  # ty: ignore[invalid-assignment]
+        try:
+            run.step(run.begin(book, seed=seed), book, record=False)
+        finally:
+            Encounter.start = was
+        return foes, mates, shut
+
+    letter = {(1, 6), (1, 7)}
+    plain, mates, _ = fought(raw())
+    out.that({sq for _, sqs in mates for sq in sqs} == letter, "an ally stands at its letter",
+             str(mates))
+    huge, _, shut = fought(raw({"size": "huge"}))
+    out.that(len(plain) == 1 and plain[0][0] is not Size.HUGE, "CONTROL: it is no such size here")
+    out.that(len(huge) == 1 and huge[0][0] is Size.HUGE and len(huge[0][1]) == 9
+             and not huge[0][1] & shut, "a foe whose page says huge fills nine squares of floor",
+             str(huge))
+    more = [sqs for _, sqs in fought(raw(ally={"count": 4}))[1]]
+    here = {sq for sqs in more for sq in sqs}
+    out.that(len(here) == 4 and letter < here and all(
+        x >= 3 and y <= 4 for x, y in here - letter),
+        "and those there are no squares for stand by the party", str(more))
+    bare = fought(raw({"size": "huge"}, drawn=False))
+    out.that([len(sqs) for _, sqs in bare[0]] == [9], "it is as big in a room without a map",
+             str(bare[0]))
+    narrow = raw({"size": "huge"}, key={"B": "zz ox", "G": {"ally": "zz guard"}})
+    narrow["scenes"][0]["map"]["rows"] = [
+        "################", "#pppppp.......B#", "#pp......GG....#", "################",
+        "################"]
+    out.that([(size, len(sqs)) for size, sqs in fought(narrow)[0]]
+             == [(size, len(sqs)) for size, sqs in plain],
+             "where there is no room for its size it keeps its own", str(fought(narrow)[0]))
+    two = raw(ally={"count": 1})
+    scene = two["scenes"][0]
+    scene["map"]["rows"] = [ROWS[0], "#..Gpp.......###", *ROWS[2:6], "#..............#",
+                            "#..............#", ROWS[8]]
+    scene["allies"].insert(0, {**scene["allies"][0], "name": "zz scout"})
+    first, second = (sqs for _, sqs in fought(two)[1])
+    out.that(second == {(3, 1)} and first != second,
+             "one without a letter leaves it to whose it is", f"{first} {second}")
+    out.that("size" in refused(raw({"size": "vast"})) and not refused(raw({"size": "Huge"})),
+             "a size there is none of is refused")
+    wrong = {"B": "zz ox", "G": {"ally": "zz nobody"}}
+    out.that("no ally" in refused(raw(key=wrong)), "and so is a letter for no ally here",
+             refused(raw(key=wrong))[:120])
+    foe = {"B": "zz ox", "G": {"ally": "zz ox"}}
+    out.that("no ally" in refused(raw(key=foe)), "a foe is no ally")
+    walled = raw()
+    walled["scenes"][0]["map"]["rows"][5] = "################"
+    out.that("nobody can walk" in refused(walled), "nor may one be shut in")
 
 
 def a_saved_hero_is_put_right_and_the_player_told(out: Result) -> None:
@@ -222197,6 +222358,11 @@ DRIVERS = {
     "deadline": (
         sleeping_past_a_deadline,
         "a page's hours to reach a scene are counted in nights, and can be lost (#2206)",
+    ),
+    "sizes_and_allies": (
+        a_foe_is_as_big_as_its_page_and_an_ally_has_a_letter,
+        "a foe is as big as its page says, and an ally may have a letter on the map "
+        "(#2481, #2482)",
     ),
     "gate_on_a_map": (
         a_gate_and_a_lever_on_the_pages_map,

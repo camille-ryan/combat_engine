@@ -60,7 +60,7 @@ from combat_engine.chargen.languages import SPOKEN
 from combat_engine.dc import BANDS
 from combat_engine.engine.cast import DIFFICULT_LABELS, TERRAIN_WORDS
 from combat_engine.engine.skills import SKILLS
-from combat_engine.engine.types import Ability
+from combat_engine.engine.types import Ability, Size
 from combat_engine.story.journey import GOING
 
 from . import doors as doors_mod
@@ -341,6 +341,8 @@ class ModuleError(Exception):
 #: printed word, and `reflavour.apply` is what refuses one that resolves to
 #: nothing. #985.
 _REF_SHAPED = re.compile(r"^(?:[a-z]{1,3}:)?[a-z]\d[\w:-]*$|^[a-z]{2,3}:[\w-]+$")
+#: "Area 7: ", "Encounter C2: ", "B12: " before what a scene is called.
+_NUMBERED = re.compile(r"^(?:[A-Za-z]+ )?[A-Za-z]?\d+[A-Za-z]?(?:-\d+)?: *(?=\S)")
 
 
 @dataclass(frozen=True)
@@ -516,6 +518,8 @@ class FoeSpec:
     #: The page's own hit points, for one the book makes tougher or weaker than
     #: the creature it is.
     hp: int = 0
+    #: How big the page says it is, for one whose creature here is another size. #2481.
+    size: str = ""
     #: What it has left as it comes in, where the page has it hurt already.
     hurt: int = 0
     #: Powers it has used already, by ref, where the page says so.
@@ -2106,6 +2110,11 @@ class Scene:
         return next((a for a in self.affordances if a.id == wanted), None)
 
     @property
+    def title(self) -> str:
+        """Its name for a player, less the book's number: that tells how many there are."""
+        return _NUMBERED.sub("", self.name)
+
+    @property
     def seen(self) -> str:
         """What is shown and what the companions are told.
 
@@ -2728,6 +2737,10 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         problems.append(f"{where}: rank {rank!r} is not one of {', '.join(RANKS)}")
         rank = "standard"
     words = tuple(str(w).strip().lower() for w in raw.get("words", ()) if str(w).strip())
+    size = str(raw.get("size", "")).strip().lower()
+    if size and size not in list(Size):
+        problems.append(f"{where}: size {size!r} is not one of {', '.join(Size)}")
+        size = ""
 
     def whole(key: str, floor: int = 0) -> int:
         got = raw.get(key, 0)
@@ -2787,7 +2800,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
     return FoeSpec(
         count=count, name=str(raw.get("name", "")).strip(),
         words=words, role=role, rank=rank, level=whole("level"),
-        hp=whole("hp"), hurt=whole("hurt"),
+        hp=whole("hp"), hurt=whole("hurt"), size=size,
         at=at, every=every, until=until,
         worth=bool(raw.get("worth", True)),
         per_hero=bool(raw.get("per_hero", False)),
@@ -3998,7 +4011,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         (f.name, f.count, f.at <= 1 and f.when is None and not f.rides, f.spot)
         for f in foes],
         DIFFICULT_LABELS.__contains__, problems,
-        [(t.name, t.count) for t in armed]) if raw.get("map") else None
+        [(t.name, t.count) for t in armed],
+        [a.name for a in allies]) if raw.get("map") else None
     for f in foes:
         if f.when and f.when[0] == "reached" and (not raw.get("map") or (plan and not set(
                 plan.at(str(f.when[1]))) - plan.shut)):
@@ -4478,6 +4492,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             *plan.harms}:
         problems.append(f"{where}: on a map a danger's 'position' is a letter that is "
                         f"'danger', or {EVERYWHERE!r}, and each such letter has one")
+    if plan and any(not d.beside for d in dangers for k, g in plan.ground
+                    if k == d.position and g.kind == "solid"):
+        problems.append(f"{where}: a danger that is solid needs 'beside', how far it reaches")
     if plan and bool(raw.get("bars")) != bool(plan.gate):
         problems.append(f"{where}: 'bars', and a letter on the map that is bars, come "
                         "together")
