@@ -145480,8 +145480,8 @@ def whoever_is_asked_rolls(out: Result) -> None:
             "Tolly, haggle with him": {2: "haggle with him"},
             "Mira I need you to calm him and tolly can u open it": {1: "calm him",
                                                                     2: "open it"},
-            "Can Tolly and Mira set some snares?": {1: "set some snares",
-                                                    2: "set some snares"},
+            "Can Tolly and Mira set some ropes?": {1: "set some ropes",
+                                                    2: "set some ropes"},
             "Tolly, take the rope and Mira, with care": {
                 2: "take the rope and Mira, with care"},
             "Mira, light the way while I climb; Tolly, pick the lock": {

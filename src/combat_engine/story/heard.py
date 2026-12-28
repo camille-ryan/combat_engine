@@ -336,7 +336,7 @@ def _each(line: str, one: str, lead: str) -> list[str]:
                 or (after.endswith("ies") and after[:-3] + "y" in _ORDERS)
                 or (m["on"].strip() and not _NO_ORDER.match(after))):
             continue
-        # "Can Asel and Brin set the snares?" is one thing for the two of them.
+        # "Can Asel and Brin set the ropes?" is one thing for the two of them.
         if pair.fullmatch(line[at:m.start()]):
             continue
         out.append(line[at:m.start()])
