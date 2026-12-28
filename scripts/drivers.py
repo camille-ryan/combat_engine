@@ -111584,7 +111584,8 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
                 # `take_turn` gives the computer a dozen.
                 choice = (policy.act(world, fight.encounter, fight.current, options)
                           if tries <= 12 else next(o for o in options if o.kind == "end"))
-                fight.act(options.index(choice))
+                # The computer may aim an "up to two" at others than the line names. #2226.
+                fight._hand(choice)
                 continue
             if question.kind == "run":
                 fight.answer(0)  # the computer's heroes never run
