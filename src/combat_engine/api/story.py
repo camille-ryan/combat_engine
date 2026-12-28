@@ -80,7 +80,7 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
-from . import beasts, hero_names, naming, warming, whose
+from . import beasts, hero_names, naming, purse, warming, whose
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
@@ -1387,6 +1387,7 @@ def _heroes(campaign: Campaign) -> list[dict[str, Any]]:
         "dead": sheet.down,
         # Raised from the dead, and not over it. #2201.
         "weak": bool(sheet.weak),
+        **purse.of(sheet),
     } for i, sheet in enumerate(campaign.party.sheets)]
 
 
@@ -1544,6 +1545,7 @@ def state(story: Story) -> dict[str, Any]:
         # How many wrong answers its puzzle takes before the party moves on.
         "tries": scene.puzzle.tries if scene and scene.puzzle else 0,
         "lines": lines,
+        "earned": purse.earned(lines),
         # One for each name the lines hold, as it is written there. #2357.
         "cards": cards,
         "notes": story.notes,

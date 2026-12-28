@@ -315,6 +315,7 @@ def main() -> int:
         _check_inn(server.base, browser, check)
         _check_joining(server.base, browser, check)
         _check_level(server.base, browser, check)
+        _check_purse(server.base, browser, check)
 
         if args.shot:
             page.screenshot(path=args.shot, full_page=True)
@@ -2700,6 +2701,50 @@ def _level_story(base: str, page, level: int, answers: dict[str, str]) -> tuple[
         st = page.request.post(f"{where}/{'say' if asking else 'advance'}",
                                data=said if asking else {}).json()
     return where, st
+
+
+def _check_purse(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """The story page says what each hero has earned, and what for. #2460."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+    _where, st = _level_story(base, page, 3, {
+        "class:0": "fighter", "chassis:0": "weaponmaster", "race:0": "r7", "feat:0": "f173"})
+    real = st["heroes"][0]
+    page.goto(f"{base}/story.html?story={st['id']}")
+    page.wait_for_selector("#party-line .hero", state="attached")
+    first = page.locator("#party-line .hero-purse").first.inner_text()
+    check.that(first.startswith(f"Level {real['level']}, {real['xp']:,} of {real['next']:,} XP")
+               and first.endswith(f"{real['gold']:,} gold"),
+               "a hero's card says their gold, their experience and what the next level takes",
+               f"{first} {real}")
+
+    def poorer(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        now = answer.json()
+        one = now["heroes"][0]
+        now["heroes"] = [
+            one | {"level": 3, "xp": 3750, "next": 3750, "ready": True, "gold": 12},
+            one | {"level": 10, "xp": 26000, "next": None, "ready": False, "gold": 1250}]
+        now["earned"] = ["The party finds 40 gold pieces: 10 each.",
+                         "Each of the party earns 80 XP for the fight."]
+        route.fulfill(response=answer, json=now)
+
+    page.route(f"**/api/story/{st['id']}", poorer)
+    page.reload()
+    page.wait_for_selector("#purse:not([hidden])")
+    page.locator("#purse summary").click()
+    each = page.locator("#purse-heroes li").all_inner_texts()
+    check.that(each[0].endswith(
+        "Level 3, 3,750 of 3,750 XP, level 4 comes after this scene, 12 gold")
+               and each[1].endswith("Level 10, 26,000 XP, 1,250 gold"),
+               "one panel has everybody's own sums, and says when a level is coming", str(each[:2]))
+    got = page.locator("#purse-earned li").all_inner_texts()
+    check.that(len(got) == 2 and "40 gold" in got[0] and "80 XP" in got[1]
+               and not page.locator("#purse-none").is_visible(),
+               "and under it what it was for, the newest first", str(got))
+    check.that(not wrong, "no script errors with the gold on the page", "; ".join(wrong[:3]))
+    page.close()
 
 
 def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001

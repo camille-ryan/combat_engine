@@ -183,6 +183,12 @@ function heroSays(hero) {
   ].join(", ");
 }
 
+/** Gold and experience in words. The sums, and what the next level takes, are the server's. #2460. */
+function purseSays({ level, xp, next, ready, gold }) {
+  const n = (x) => x.toLocaleString("en-US");
+  return `Level ${level}, ${n(xp)}${next === null ? "" : ` of ${n(next)}`} XP${ready ? `, level ${level + 1} comes after this scene` : ""}, ${n(gold)} gold`;
+}
+
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
 /** One hero: a name, a bar, the numbers in words, and between scenes what they wear. */
@@ -202,7 +208,10 @@ function heroChip(hero, gear, leave) {
   says.className = "hero-says";
   // At the inn who they are matters, and nobody is hurt yet.
   says.textContent = leave ? capital(leave.who) : heroSays(hero);
-  chip.append(name, bar, says);
+  const purse = document.createElement("span");
+  purse.className = "hero-says hero-purse";
+  purse.textContent = purseSays(hero);
+  chip.append(name, bar, says, purse);
   if (leave) {
     const b = document.createElement("button");
     b.type = "button";
@@ -472,6 +481,22 @@ function drawSkills(skills, typing) {
   }));
 }
 
+/** What everybody has, and what the party got it for. #2460. */
+function drawPurse(st) {
+  const now = JSON.stringify([st.id, st.heroes, st.earned]);
+  if (now === state.purse) return;
+  state.purse = now;
+  const rows = (texts) => texts.map((text) => {
+    const li = document.createElement("li");
+    li.textContent = text.replaceAll(" -- ", " \u2014 ");
+    return li;
+  });
+  $("purse").hidden = !st.heroes.length;
+  $("purse-heroes").replaceChildren(...rows(st.heroes.map((h) => `${capital(h.name)}: ${purseSays(h)}`)));
+  $("purse-none").hidden = st.earned.length > 0;
+  $("purse-earned").replaceChildren(...rows(st.earned));
+}
+
 /** What the party found and the player may pick. It can wait. */
 function drawFinds(finds) {
   $("finds").hidden = !finds.length;
@@ -678,6 +703,7 @@ function draw(st) {
   state.fight = st.fight;
   state.heroes = st.heroes;
   drawLacks($("lacks"), st.lacks || []);
+  drawPurse(st);
   drawSkills(st.skills || [], Boolean(st.asking) && st.asking.kind === "say");
   state.few = st.heroes.filter((h) => h.plays && !h.dead).length === 1;
   drawWho(st);

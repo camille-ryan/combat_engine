@@ -172727,6 +172727,54 @@ def a_zones_card_is_in_short_terms(out: Result) -> None:
     world.zones.end(eid)
 
 
+def the_page_says_what_each_hero_has(out: Result) -> None:
+    """Gold and experience for each hero, how far the next level is, and what it was earned
+    with, newest first. #2460."""
+    import json
+
+    from combat_engine.api import story as wire
+    from combat_engine.story import xp
+
+    raw = {"id": "p", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+        {"id": "a", "kind": "combat", "name": "The yard", "exits": ["b"],
+         "foes": [{"count": 2, "name": "the ash ghouls", "rank": "minion"}]},
+        {"id": "b", "kind": "roleplay", "exits": []}]}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "m.json"
+        path.write_text(json.dumps(raw))
+        story = wire.start(str(path), seed=5, scripted=True, fights="")
+        before = wire.state(story)
+        wire.advance(story)
+        after = wire.state(story)
+        sheets = story.campaign.party.sheets
+        paid = sheets[0].xp - before["heroes"][0]["xp"]
+        out.that(before["earned"] == [] and before["heroes"][0]["next"] == 1000,
+                 "at the start nothing is earned, and level 2 takes 1,000",
+                 f"{before['earned']} {before['heroes'][0]}")
+        out.that(paid > 0 and [h["xp"] for h in after["heroes"]] == [s.xp for s in sheets]
+                 and any(f"earns {paid} XP" in t for t in after["earned"]),
+                 "after a fight each has their share, and the list says what for",
+                 f"{paid} {after['earned']}")
+        # Sums that differ, a level that is ready, and somebody at the top.
+        for sheet, level, got, gold in zip(
+                sheets, (1, 1, 3, 10), (1000, 999, 2300, 99999), (7, 1250, 0, 3), strict=True):
+            sheet.level, sheet.xp, sheet.coins = level, got, gold
+        rows = wire.state(story)["heroes"]
+        out.that([(h["gold"], h["xp"], h["next"], h["ready"]) for h in rows] == [
+            (7, 1000, 1000, True), (1250, 999, 1000, False), (0, 2300, xp.to_advance(3), False),
+            (3, 99999, None, False)],
+                 "each hero has their own sums, a level is ready at the sum and not before, and"
+                 " nothing is left to earn at the top", f"{rows}")
+        story.lines += [{"n": 0, "kind": "note", "text": t, "scene": "a"} for t in (
+            "The party is given a rope.", "The party finds nothing worth taking.",
+            "The party finds 40 gold pieces: 10 each.",
+            "The last of them finds no room to come in.")]
+        out.that(wire.state(story)["earned"] == ["The party finds 40 gold pieces: 10 each.",
+                                                 "The party is given a rope.", *after["earned"]],
+                 "the newest comes first, and finding nothing is not on the list",
+                 f"{wire.state(story)['earned']}")
+
+
 def the_player_picks_whom_it_hits(out: Result) -> None:
     """ "Up to N creatures": the user says which, and may take fewer. The menu lists one set, so
     the page is told who else there is, and what it sends back is what is hit. #2461."""
@@ -219740,6 +219788,10 @@ DRIVERS = {
     "mini_hands": (
         a_mini_changes_hands_when_the_weapon_does,
         "a mini changes at the moment a weapon is drawn, dropped or put away (#2330)",
+    ),
+    "gold_and_xp": (
+        the_page_says_what_each_hero_has,
+        "the story page has each hero's gold and experience, and what it was for (#2460)",
     ),
     "pick_whom": (
         the_player_picks_whom_it_hits,
