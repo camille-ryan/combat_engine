@@ -317,6 +317,7 @@ def main() -> int:
         _check_joining(server.base, browser, check)
         _check_level(server.base, browser, check)
         _check_purse(server.base, browser, check)
+        _check_crew(server.base, browser, check)
 
         if args.shot:
             page.screenshot(path=args.shot, full_page=True)
@@ -2702,6 +2703,81 @@ def _level_story(base: str, page, level: int, answers: dict[str, str]) -> tuple[
         st = page.request.post(f"{where}/{'say' if asking else 'advance'}",
                                data=said if asking else {}).json()
     return where, st
+
+
+def _check_crew(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A story's heroes are kept as a group from the page, and start another story. #2446."""
+    from combat_engine.story import save
+
+    group = "browser-crew-group"
+    save.party_path(group).unlink(missing_ok=True)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+    page.goto(f"{base}/story.html")
+    story = _begun(page, base, {"module": "scripts/fixtures/modules/sunken-mill.json",
+                                "heroes": "ready", "scripted": True, "seed": 4})
+
+    def lost(route) -> None:  # noqa: ANN001
+        """One hero dead, and one with a level more than they were made with."""
+        answer = route.fetch()
+        now = answer.json()
+        now["people"][0]["now"] += 1
+        now["people"][1].update(now=0, where="dead")
+        route.fulfill(response=answer, json=now)
+
+    sent: list[dict] = []
+    page.route(f"**/api/story/{story}/crew", lambda route: (
+        lost(route) if route.request.method == "GET" else (
+            sent.append(route.request.post_data_json), route.continue_())))
+    page.goto(f"{base}/story.html?story={story}")
+    page.wait_for_selector("#crew:not([hidden])")
+    page.locator("#crew summary").click()
+    who, save_it = page.locator("#crew-who label"), page.locator("#crew-keep")
+    _became(page, lambda: who.count() == 4)
+    ticked = [b.is_checked() for b in page.locator("#crew-who input").all()]
+    check.that(ticked == [True, False, True, True] and "(dead)" in who.nth(1).inner_text()
+               and save_it.is_disabled(),
+               "everybody still there is put in, and it waits for a name",
+               f"{ticked} {who.all_inner_texts()}")
+    was = who.first.inner_text()
+    page.locator("input[name=crew-how][value=now]").check()
+    check.that(who.first.inner_text() != was
+               and page.locator("#crew-who input").nth(1).is_disabled()
+               and "only as they were made" in who.nth(1).inner_text(),
+               "as they are now has their level now, and leaves out the dead",
+               f"{was} {who.all_inner_texts()}")
+    page.locator("input[name=crew-how][value=made]").check()
+    page.locator("#crew-who input").nth(3).uncheck()
+    says = page.locator("#crew-says")
+    page.locator("#crew-name").fill(group)
+    save_it.click()
+    check.that(_became(page, lambda: group in says.inner_text())
+               and len(save.load_party(group).sheets) == 2
+               and _became(page, lambda: page.locator(
+                   f"#opt-heroes option[value='group:{group}']").count() == 1),
+               "it is saved with those picked, and a new story can start with it",
+               says.inner_text())
+    page.locator("#crew-who input").nth(3).check()
+    save_it.click()
+    over = page.locator("#crew-over")
+    asked = _became(page, lambda: over.is_visible()) and len(save.load_party(group).sheets) == 2
+    said = says.inner_text()
+    if asked:
+        over.click()
+    check.that(asked and "already" in said
+               and _became(page, lambda: len(save.load_party(group).sheets) == 3)
+               and _became(page, lambda: over.is_hidden()),
+               "a name in use is written over only at a second button", said)
+    page.locator("input[name=crew-how][value=now]").check()
+    save_it.click()
+    _became(page, lambda: len(sent) == 4)
+    check.that([(s["now"], s["over"], len(s["who"])) for s in sent] == [
+        (False, False, 2), (False, False, 3), (False, True, 3), (True, False, 3)],
+        "the server is told which way they are wanted, and who", str(sent))
+    check.that(not wrong, "no script errors while a party is kept", "; ".join(wrong[:3]))
+    save.party_path(group).unlink(missing_ok=True)
+    page.close()
 
 
 def _check_purse(base: str, browser, check: Checks) -> None:  # noqa: ANN001

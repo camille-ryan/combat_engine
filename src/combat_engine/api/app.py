@@ -33,8 +33,8 @@ from combat_engine.story import beat as beat_mod
 from combat_engine.story.module import ModuleError
 from combat_engine.story.save import Campaign, Persona, SaveError
 
+from . import crew, dto, feedback, render, replay, restart, whose
 from . import day as day_mode
-from . import dto, feedback, render, replay, restart, whose
 from . import hero as hero_mode
 from . import looks as looks_mode
 from . import story as story_mode
@@ -945,6 +945,16 @@ class Raise(BaseModel):
     at: int
 
 
+class Crew(BaseModel):
+    """A group to keep: its name, who is in it, and as they are now or as they were made."""
+
+    name: str
+    who: list[str]
+    now: bool = False
+    #: Write over the group that has this name.
+    over: bool = False
+
+
 class Read(BaseModel):
     """Which language, as `unread` has it."""
 
@@ -1101,6 +1111,24 @@ def raise_story(story_id: str, body: Raise) -> dict:
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return story_mode.state(made)
+
+
+@app.get("/api/story/{story_id}/crew")
+def crew_of(story_id: str) -> dict:
+    """Who could be kept as a group. #2446."""
+    return {"people": crew.people(_story(story_id))}
+
+
+@app.post("/api/story/{story_id}/crew")
+def keep_crew(story_id: str, body: Crew) -> dict:
+    """Keep a story's heroes as a group. 409 when the name is taken, 422 for anything else."""
+    try:
+        return {"name": crew.keep(_story(story_id), body.name, now=body.now, who=body.who,
+                                  over=body.over)}
+    except crew.Taken as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.post("/api/story/{story_id}/cure")

@@ -26,6 +26,7 @@ import { openFind, openForSale, openGear, openShop } from "./gear.js";
 import { hideCard, showCardAbove } from "./card.js";
 import { bookName, div } from "./dom.js";
 import { createBars, whoTries } from "./speak.js";
+import { createCrew } from "./crew.js";
 import { drawHands, WHO, whoSays } from "./hands.js";
 import { dressed } from "./looks.js";
 import { paintMini } from "./minis.js";
@@ -701,6 +702,7 @@ function draw(st) {
   state.heroes = st.heroes;
   drawLacks($("lacks"), st.lacks || []);
   drawPurse(st);
+  $("crew").hidden = st.gathering || !st.heroes.length;
   drawSkills(st.skills || [], Boolean(st.asking) && st.asking.kind === "say");
   state.few = st.heroes.filter((h) => h.plays && !h.dead).length === 1;
   drawWho(st);
@@ -1077,8 +1079,11 @@ fetch("/api/adventures").then((res) => (res.ok ? res.json() : [])).then((found) 
   if (found.length) $("opt-module").replaceChildren(...found.map(adventure));
   if (found.some((f) => f.module === chosen)) $("opt-module").value = chosen;
 });
-savedGroups().then(() => {
+const listGroups = () => savedGroups().then(() => {
+  for (const o of [...$("opt-heroes").options]) if (o.value.startsWith("group:")) o.remove();
   $("opt-heroes").append(...state.groups.map((g) => new Option(`My group: ${g.name}`, `group:${g.name}`)));
   // The inn may have asked before the groups were here.
   state.choices = "";
 });
+listGroups();
+createCrew(() => state.id, listGroups);

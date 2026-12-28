@@ -80,7 +80,7 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
-from . import beasts, hero_names, naming, purse, warming, whose
+from . import beasts, crew, hero_names, naming, purse, warming, whose
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
@@ -173,6 +173,8 @@ class Story:
     on_death: str = "end"
     #: That hero is dead, and what comes of it is not settled yet.
     bereft: bool = False
+    #: Each hero who joined, as they were made. `crew.py` reads and adds. #2446.
+    made: list[dict[str, Any]] = field(default_factory=list)
 
     def seen(self, line: run_mod.Line, scene: str) -> None:
         """A line, the moment it happens. Wired to `Step.echo`."""
@@ -198,6 +200,7 @@ def keep(story: Story, *, making: bool = False) -> None:
     the inn. Never in the middle of a scene: half of what it did would be done twice.
     """
     KEPT.mkdir(parents=True, exist_ok=True)
+    crew.joined(story)
     with _WRITING:
         _write(story, {
             "path": story.path, "campaign": saves.to_dict(story.campaign),
@@ -235,7 +238,8 @@ def _files() -> list[Path]:
 
 
 _FIELDS = ("streaming", "lines", "notes", "god", "scripted", "over", "outcome",
-           "gathering", "by_hand", "fights", "handed", "on_death", "bereft")
+           "gathering", "by_hand", "fights", "handed", "on_death", "bereft",
+           "made")
 
 
 def reopen(story_id: str, *,

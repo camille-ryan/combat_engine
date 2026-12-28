@@ -174811,6 +174811,105 @@ def every_choice_a_feat_offers_has_a_name(out: Result) -> None:
              "the question says which feat asks it", str(told))
 
 
+def a_party_is_kept_for_another_story(out: Result) -> None:
+    """A story's heroes are saved as a group, as made or as they are now. #2446."""
+    import json
+    import tempfile
+    from dataclasses import asdict
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import crew
+    from combat_engine.api import story as wire
+    from combat_engine.story import save
+
+    mill = "scripts/fixtures/modules/sunken-mill.json"
+    with tempfile.TemporaryDirectory() as folder, patch.object(
+            save, "SAVES", Path(folder)), patch.object(wire, "KEPT", Path(folder) / "open"):
+        story = wire.start(mill, seed=4, scripted=True)
+        party = story.campaign.party
+        names = [story.campaign.persona(i).name for i in range(len(party.sheets))]
+        born = [json.loads(json.dumps(asdict(s))) for s in party.sheets]
+        one, two, dead = party.sheets[:3]
+        # What a story does to them: hurt, spent, richer, a level up, one of them dead.
+        one.hp, one.max_hp, one.surges, one.coins, one.carried = 3, 30, 1, 55, {"i10": 1}
+        one.spent, one.gripped, one.consigned = {"p1": 1}, "a voice", [7]
+        two.level, two.hp, two.max_hp = two.level + 1, 9, 30
+        dead.hp, dead.max_hp = -40, 30
+        wire.keep(story)
+        again = json.loads((wire.KEPT / f"{story.id}.json").read_text()).get("made", [])
+        out.that([m["who"]["name"] for m in again] == names
+                 and [m["sheet"]["level"] for m in again] == [b["level"] for b in born],
+                 "how each hero was made is kept with the story, and stays as it was")
+        told = crew.people(story)
+        out.that([(p["now"], p["made"], p["where"]) for p in told[:3]] == [
+            (one.level, one.level, ""), (two.level, two.level - 1, ""),
+            (0, dead.level, "dead")], "the page is told both levels, and who is dead", str(told))
+
+        crew.keep(story, " The  mill crew ", now=False, who=names)
+        made = save.load_party("The mill crew")
+        same = ("level", "hp", "surges", "coins", "carried", "spent", "gripped", "kit", "powers",
+                "feats", "consumables", "choices")
+        out.that(all(json.loads(json.dumps(asdict(s)))[f] == b[f]
+                     for s, b in zip(made.sheets, born, strict=True) for f in same)
+                 and [p.name for p in save.load_personas("The mill crew")] == names,
+                 "as they were made is just that, the dead one too, under the names they have")
+
+        crew.keep(story, "now", now=True, who=names[:2])
+        [a, b] = save.load_party("now").sheets
+        out.that((a.coins, a.carried, b.level) == (55, {"i10": 1}, two.level)
+                 and all(s.hp in (None, s.max_hp) for s in (a, b)) and not a.spent,
+                 "as they are now keeps what they have, after a night's sleep",
+                 f"{a.coins} {a.carried} {b.level} {a.hp} {b.hp} {a.spent}")
+        out.that(not a.gripped and not a.consigned and one.gripped == "a voice"
+                 and one.hp == 3 and one.consigned == [7],
+                 "a secret stays behind, and this story's heroes are not touched")
+
+        def refused(name: str, who: list[str], **more: bool) -> str:
+            try:
+                crew.keep(story, name, **{"now": False, **more}, who=who)
+            except crew.Taken:
+                return "taken"
+            except ValueError as exc:
+                return str(exc)
+            return ""
+
+        before = save.party_path("now").read_text()
+        out.that(refused("now", names) == "taken" and save.party_path("now").read_text() == before
+                 and not refused("now", names[:1], over=True)
+                 and len(save.load_party("now").sheets) == 1,
+                 "a name in use is written over only when that is asked for")
+        bad = [refused(n, names) for n in ("", "../x", "a/b", ".hidden", "x" * 41)]
+        out.that(all(b and b != "taken" for b in bad) and refused("none", [])
+                 and refused("none", ["Nobody Here"]) and refused("none", [names[2]], now=True)
+                 and not save.party_path("none").exists(),
+                 "a bad name, nobody, a stranger or the dead as they are now is refused", str(bad))
+
+        # Out of the story for good, and still there as they were made.
+        story.campaign.personas = [story.campaign.persona(i) for i in range(len(names))]
+        party.sheets.pop(2)
+        story.campaign.personas.pop(2)
+        gone = next((p for p in crew.people(story) if p["name"] == names[2]),
+                    {"now": None, "where": "not told"})
+        crew.keep(story, "back", now=False, who=[names[2]])
+        out.that((gone["now"], gone["where"]) == (0, "no longer with you")
+                 and save.load_party("back").sheets[0].cls == dead.cls,
+                 "one the party has lost can still be kept as they were made", str(gone))
+
+        # A story from before the notes: a hero who has fought is not noted as new.
+        story.made = []
+        wire.keep(story)
+        crew.keep(story, "old", now=False, who=names[:2])
+        [a, b] = save.load_party("old").sheets
+        out.that({m["who"]["name"] for m in story.made} == {names[3]}
+                 and (a.coins, a.carried, a.hp, a.spent, b.level) == (0, {}, None, {}, two.level)
+                 and a.kit == json.loads(json.dumps(one.kit)) != [],
+                 "an older story's heroes keep their level and gear, and nothing earned",
+                 f"{[m['who']['name'] for m in story.made]} {names} {a.coins} {a.carried} {a.hp} "
+                 f"{a.spent} {b.level}")
+        wire.STORIES.pop(story.id, None)
+
+
 def the_page_shows_the_powers_that_come_along(out: Result) -> None:
     """The Powers step shows each power the hero has without picking it. #2442.
 
@@ -220981,6 +221080,10 @@ DRIVERS = {
     "feat_choices_named": (
         every_choice_a_feat_offers_has_a_name,
         "each choice a feat asks for can be read and told from the others (#2448)",
+    ),
+    "keep_party": (
+        a_party_is_kept_for_another_story,
+        "a story's heroes can be kept as a group, as made or as they are now (#2446)",
     ),
     "given_powers": (
         the_page_shows_the_powers_that_come_along,
