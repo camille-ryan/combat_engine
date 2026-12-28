@@ -173034,6 +173034,108 @@ def a_town_is_explored_in_any_order(out: Result) -> None:
              f"let through: {[k for k, b in bad.items() if not refused(b)]}")
 
 
+def what_the_party_knows_of_a_name(out: Result) -> None:
+    """`lore.card`: the street's talk, what they found out, and the printed roll. #2356."""
+    from dataclasses import replace
+    from pathlib import Path
+    from random import Random
+    from unittest.mock import patch
+
+    from combat_engine.db import game
+    from combat_engine.dc import dc
+    from combat_engine.story import graph, lore, run
+    from combat_engine.story import module as mod
+
+    row = game().execute(
+        "SELECT ref, level, keywords FROM monster WHERE origin = 'natural' AND resist <> '{}' "
+        "AND rank = 'standard' AND keywords LIKE '%undead%' ORDER BY level, ref").fetchone()
+    kind = {"level": int(row[1]), "words": ["natural", "animate", "undead"],
+            "resist": {"cold": 5}, "vulnerable": {"radiant": 5}, "immune": ["poison"]}
+    other = {**kind, "words": ["fey", "animate"], "resist": {"cold": 10}, "immune": []}
+    kinds = {"marsh wight": kind, "marsh elf": other, "tall wolf": kind, "wight lord": kind,
+             "vessa the pale": kind, "wight": kind, "orm": kind, "karn, troll": kind}
+
+    def foe(name: str, rank: str = "standard") -> dict:
+        return {"count": 1, "name": name, "role": "brute", "level": 1, "rank": rank}
+    raw = {"id": "probeL", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+        {"id": "a", "kind": "roleplay", "name": "a", "sets": "A room.", "exits": ["f"],
+         "npcs": [{"name": "Orm", "wants": "a drink"}]},
+        {"id": "f", "kind": "combat", "name": "f", "sets": "A marsh.", "exits": [], "foes": [
+            foe("Marsh Wight"), foe("Marsh Elf"), foe("Tall Wolf"), foe("Wight Lord", "elite"),
+            foe("Vessa the Pale"), foe("Karn, troll"), foe("Orm")]}]}
+    book = mod.parse(raw, Path("<driver>"))
+    canon = graph.Graph()
+    for text, common, after in (
+            ("The mill turns by itself.", True, False), ("The miller is a wight.", False, False),
+            ("It burned down in the end.", True, True), ("The PCs find a key here.", True, False),
+            ("Its wheel is oak.", True, False), ("It is old.", True, False),
+            ("It is by the river.", True, False)):
+        canon.remember("the mill", text, where="p1", kind="place", source="page")
+        canon.find("the mill").facts[-1] = replace(
+            canon.find("the mill").facts[-1], common=common, after=after)
+
+    def ask(name: str, seed: int = 1, die: int | None = None) -> lore.Known:
+        campaign = run.begin(book, seed=1)
+        campaign.seed = seed
+        campaign.told.remember("the mill", "The key fits.", where="a", source="earned",
+                               told_by=("Ann",))
+        campaign.told.remember("the mill", "Somebody said so.", where="a", source="invented")
+
+        class Dice:
+            def __init__(self, _seed: str) -> None:
+                pass
+
+            def randint(self, _a: int, _b: int) -> int:
+                return die or 1
+        with patch.object(lore.cast_list, "find_by_name", lambda n: n.lower()
+                          if n.lower() in kinds else ""), \
+                patch.object(lore, "_creature", kinds.__getitem__), \
+                patch.object(lore, "Random", Dice if die else Random):
+            return lore.card(book, campaign, name, canon)
+
+    mill = ask("the mill")
+    out.that(mill.says == ("The mill turns by itself.", "Its wheel is oak.", "It is old.",
+                           "The key fits. (Ann)") and not mill.rolls,
+             "what the street says of a place, and what they found out there and who; not what "
+             "the book hides, what comes after it, or words for the DM", str(mill))
+    out.that(ask("the inn") == lore.Known(), "CONTROL: nothing is known of what nobody told")
+
+    sure, never = ask("marsh wights", die=60), ask("marsh wights", die=-60)
+    out.that(sure.says == ("A kind of natural animate undead.", "Resists: cold 5.",
+                           "Vulnerable: radiant 5.", "Immune: poison."),
+             "a hard roll tells its kind and what it shrugs off, of one or of several",
+             str(sure))
+    need = dc(kind["level"], "moderate")
+    out.that(not never.says and not never.rolls[0].won and never.rolls[0].dc == need,
+             "a failed one tells nothing, and says so", str(never))
+    top = ask("marsh wights", die=1).rolls[0].total - 1
+    fair = ask("marsh wights", die=need - top)
+    out.that(fair.says == sure.says[:1] and fair.rolls[0].won,
+             "at the moderate number it tells the kind alone", str(fair))
+    wolves = ask("wolves", die=60)
+    out.that(wolves.says[:1] == sure.says[:1], "wolves are a kind of wolf", str(wolves))
+    marsh = ask("marsh", die=60)
+    out.that(marsh == lore.Known(), "a word two unlike sorts share tells nothing", str(marsh))
+    hidden = {n: ask(n, die=60) for n in ("Wight Lord", "Karn", "Vessa the Pale", "Orm")}
+    out.that(all(k == lore.Known() for k in hidden.values()),
+             "nobody who is somebody is given away: a boss, one with a name, one to talk to",
+             str(hidden))
+    out.that(ask("marsh wights") == ask("marsh wight") and len({
+        ask("marsh wights", seed=s).rolls[0].total for s in range(1, 9)}) > 2,
+        "the die is kept for the whole story, and another story has another")
+    pairs = [(ask("marsh wight", seed=s).rolls[0], ask("tall wolf", seed=s).rolls[0])
+             for s in range(1, 9)]
+    out.that(any(a.total != b.total for a, b in pairs), "each kind has a die of its own")
+    table = run.table_mod.lay(run.begin(book, seed=1).party)
+    out.that(top == max(table.modifier(slot, skill) for slot in range(len(table.eids))
+                        for skill in ("nature", "religion")),
+             "the best of the party's is the one that counts", str(top))
+    real = lore._creature.__wrapped__(row[0])
+    out.that({"natural", "undead"} <= {*real["words"]} and real["resist"]
+             and real["level"] == int(row[1]), "a real creature's row reads the same way",
+             str(real))
+
+
 def a_road_becomes_a_town_where_the_book_says_so(out: Result) -> None:
     """`townread.towned`: places, what is at each, and what has none. #1795."""
     import copy
@@ -212950,6 +213052,10 @@ DRIVERS = {
     "town_explored": (
         a_town_is_explored_in_any_order,
         "a town's places are picked by the party, and a fight may find it on the way (#1795)",
+    ),
+    "name_known": (
+        what_the_party_knows_of_a_name,
+        "what the party knows of a name, and by which roll (#2356)",
     ),
     "town_import": (
         a_road_becomes_a_town_where_the_book_says_so,
