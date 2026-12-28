@@ -182368,7 +182368,7 @@ def a_cage_on_the_pages_map(out: Result) -> None:
     out.that(saw["things"] == drawn and not saw["solid"],
              "each letter's squares stand as one thing, and none of them is wall",
              f"{saw['things']}")
-    cannot = "Nobody can walk through it."
+    cannot = ["Blocks movement", "Provides partial cover"]
     out.that(saw["shown"] == [("a railing", sorted(drawn[1]), cannot),
                               ("cage bars", sorted(drawn[0]), cannot)],
              "the page is sent each, by the map's own word", f"{saw['shown']}")
