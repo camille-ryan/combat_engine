@@ -10,7 +10,7 @@ place. Once it has what it came for it can leave, and what it never saw it never
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +22,11 @@ if TYPE_CHECKING:
 #: How often one of the `roaming` fights finds a party on its way. Ours, a working
 #: value until Camille says otherwise.
 MEETS = 1 / 3
+
+#: What the party may do where a fight waits: go in, creep past it, or turn back.
+IN, PAST, BACK = "in", "past", "back"
+#: Asked with those that are open, before a fight at a place. Answers with one.
+Near = Callable[[tuple[str, ...]], str]
 
 
 @dataclass(frozen=True)

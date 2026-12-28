@@ -173032,6 +173032,130 @@ def a_town_is_explored_in_any_order(out: Result) -> None:
              f"let through: {[k for k, b in bad.items() if not refused(b)]}")
 
 
+def a_fight_in_town_can_be_gone_round(out: Result) -> None:
+    """`step(near=)`: go in, creep past or turn back, and what each pays. #1795."""
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+    from combat_engine.story import town as town_mod
+
+    FOE = {"count": 2, "name": "zz", "role": "brute", "level": 1, "rank": "minion"}
+    COINS = {"coins": 70}
+
+    def scene(sid: str, kind: str = "roleplay", *on: str, **more: Any) -> dict:
+        return {"id": sid, "kind": kind, "name": sid, "sets": f"Here is {sid}.", "exits": [*on],
+                **({"foes": [FOE]} if kind == "combat" else {}), **more}
+
+    def book(needs: str = "well", quests: Any = (), told_by: Any = (), **yard: Any) -> Any:
+        return mod.parse({
+            "id": "probeN", "party_level": 1, "party_size": 4, "start": "gate", "scenes": [
+                scene("gate", "roleplay", "yard"),
+                scene("yard", "combat", "well", treasure=COINS, **yard),
+                scene("well", "roleplay", "road"), scene("dog", "combat", "yard"),
+                scene("road")], "quests": [*quests],
+            "town": {"name": "Ford", "opens": "gate", "out": "road", "out_says": "Leave.",
+                     "needs": [needs], "roaming": ["dog"], "places": [
+                         {"id": "1", "name": "the row", "looks": "Roofs.", "scenes": ["yard"]},
+                         {"id": "2", "name": "the well", "looks": "A well.", "scenes": ["well"],
+                          "told_by": [*told_by]}]}},
+            Path("<driver>"))
+
+    def play(made: Any, does: list[str], ways: list[str], heard: bool = False,
+             meets: float = 0, seed: int = 1) -> tuple[Any, list[Any], list[Any], list[int]]:
+        campaign, asked, steps, surprised = run.begin(made, seed=seed), [], [], []
+        does, ways, start = [*does], [*ways], Encounter.start
+
+        def near(may: tuple[str, ...]) -> str:
+            asked.append((campaign.scene, may))
+            return does.pop(0) if does else town_mod.IN
+
+        def begun(self: Any, surprised_: Any = (), **k: Any) -> Any:
+            who = k.get("surprised", surprised_)
+            surprised.append(len([*who]))
+            return start(self, surprised=who)
+
+        def whither(open_: Any) -> str:
+            want = ways.pop(0) if ways else ""
+            return want if want in {d.to for d in open_} else ""
+        # Heard on the way past, and never again: nobody creeps up on them after that.
+        quiet = iter([not heard])
+        with (patch.object(run, "creep_up", lambda *_a: next(quiet, True)),
+              patch.object(town_mod, "MEETS", meets), patch.object(Encounter, "start", begun)):
+            while not campaign.finished and len(steps) < 12:
+                steps.append(run.step(campaign, made, record=False, whither=whither, near=near))
+        return campaign, asked, steps, surprised
+
+    def coins(campaign: Any) -> bool:
+        return "yard" in campaign.looted
+    plain = book()
+    won, asked, _, _ = play(plain, [], [])
+    out.that(asked == [("yard", ("in", "past", "back"))],
+             "at a place with a fight they are asked once: in, past, or back", str(asked))
+    out.that("yard" in won.won and coins(won), "CONTROL: gone in, fought, and the coins found",
+             f"{won.won} {won.looted}")
+    by, _, steps, fought = play(plain, ["past"], [])
+    out.that("yard" in by.visited and not fought and "yard" not in by.won and not coins(by),
+             "past them unheard: no fight, nobody beaten, and what lies there stays there",
+             f"{by.visited} fights {fought} won {by.won} looted {by.looted}")
+    out.that([x.xp for x in by.party.sheets] == [x.xp for x in won.party.sheets]
+             != [0] * 4, "and it pays what the fight pays",
+             f"{[x.xp for x in by.party.sheets]} {[x.xp for x in won.party.sheets]}")
+    out.that(all(x.hp is None or not x.down for x in by.party.sheets), "with nobody hurt")
+    loud, _, steps, fought = play(book(sneak=True), ["past"], [], heard=True)
+    out.that(fought and not any(fought) and "yard" in loud.won,
+             "heard: it is a fight, and a fair one",
+             f"{fought} {loud.won}")
+    quiet = play(book(sneak=True), [], [])[3]
+    out.that(any(quiet), "CONTROL: a party that creeps up to fight them can surprise them",
+             str(quiet))
+    back, asked, steps, _ = play(plain, ["back", "in"], ["yard", "well", "yard"])
+    out.that(back.visited[:3] == ["gate", "well", "yard"] and "yard" in back.won
+             and [a for a, _ in asked] == ["yard", "yard"],
+             "turned back, they go elsewhere, and it is still there when they come again",
+             f"{back.visited} {asked}")
+    out.that(steps[1].outcome == "back" and "yard" not in back.left,
+             "that is no defeat and no flight", f"{steps[1].outcome} {back.left}")
+    away = run.begin(plain, seed=1)
+    while len(away.visited) < 1:
+        run.step(away, plain, record=False, god=True, whither=lambda _w: "yard")
+    run.step(away, plain, record=False, near=lambda _m: "back", whither=lambda _w: "well")
+    out.that(away.scene == "well" and not any(x.xp for x in away.party.sheets),
+             "and pays nothing", f"{away.scene} {[x.xp for x in away.party.sheets]}")
+
+    def may(made: Any, **k: Any) -> Any:
+        return next((m for s, m in play(made, [], ["yard"], **k)[1] if s == "yard"), None)
+    task = {"id": "q", "kind": "minor", "xp": 100, "done_when": "yard", "says": "Clear it."}
+    no = {"what they came for": book("yard"), "what they were asked to do": book(quests=[task]),
+          "those who lie in wait": book(ambush={"dc": 12})}
+    got = {k: may(b) for k, b in no.items()}
+    out.that(all(m == ("in", "back") for m in got.values()),
+             "nobody creeps past what they came for, their task, or an ambush", str(got))
+    for word, was in (("left", ["yard"]), ("put_off", "well")):
+        c = run.begin(plain, seed=1)
+        c.visited, c.scene = ["gate"], "yard"
+        setattr(c, word, was)
+        got[word] = run._near(c, plain, plain.scene("yard"))
+    out.that((got["left"], got["put_off"]) == (("in", "back"), ()),
+             "nor past those they ran from; and in the night there is no going back", str(got))
+    one = book("yard", told_by=["yard"])
+    out.that(may(one) is None, "with nothing but the fight open to them they are not asked",
+             str(may(one)))
+    last = play(plain, [], ["well", "yard"])
+    out.that(last[1][0][1] == ("in", "past", "back"),
+             "with the way out open they can turn back from the last place too", str(last[1]))
+    met = play(plain, [], [], meets=1)[1]
+    out.that([s for s, _ in met] == ["yard"], "what finds them on the way asks nothing", str(met))
+    alone = run.begin(plain, seed=1)
+    with patch.object(town_mod, "MEETS", 0):
+        while not alone.finished:
+            run.step(alone, plain, record=False, god=True)
+    out.that("yard" in alone.won or "yard" in alone.visited,
+             "CONTROL: with nobody to ask they go in", str(alone.visited))
+
+
 def a_foe_starts_on_its_mount(out: Result) -> None:
     """`rides`: in the mount's space, on the rider's count, in a turn of its own. #2392."""
     import copy
@@ -212228,6 +212352,10 @@ DRIVERS = {
     "town_explored": (
         a_town_is_explored_in_any_order,
         "a town's places are picked by the party, and a fight may find it on the way (#1795)",
+    ),
+    "town_near": (
+        a_fight_in_town_can_be_gone_round,
+        "a fight at a place in town can be gone into, crept past, or left for later (#1795)",
     ),
     "starts_mounted": (
         a_foe_starts_on_its_mount,
