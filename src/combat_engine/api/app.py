@@ -952,6 +952,8 @@ class Said(BaseModel):
     #: said which, and empty where they left it to us. #2352.
     line: str = Field("", max_length=4000)
     how: Literal["", "say", "do"] = ""
+    #: The player tries it themselves, whoever the line asks. #2381.
+    mine: bool = False
     #: Which of the choices offered, where the question had some.
     pick: int | None = None
 
@@ -959,13 +961,17 @@ class Said(BaseModel):
 class Typed(BaseModel):
     line: str = Field("", max_length=4000)
     how: Literal["", "say", "do"] = ""
+    #: The story it is typed in, for who would try it.
+    story: str = ""
 
 
 @app.post("/api/heard")
-def heard_line(body: Typed) -> dict[str, str]:
-    """How a typed line would be taken, for the page to show before it is sent. #2352."""
+def heard_line(body: Typed) -> dict[str, str | list[str]]:
+    """How a typed line would be taken, and which companions it asks to try something, for
+    the page to show before it is sent. #2352, #2381."""
     speech, doing = story_mode.heard_as(body.line, body.how)
-    return {"speech": speech, "doing": doing}
+    asked = story_mode.who_tries(_story(body.story), body.line) if body.story else []
+    return {"speech": speech, "doing": doing, "who": asked}
 
 
 def _story(story_id: str) -> story_mode.Story:
@@ -1253,7 +1259,7 @@ def say_story(story_id: str, body: Said) -> dict:
         # Only a scene has things to do in it. A riddle and the inn want the words.
         speech, doing = (story_mode.heard_as(body.line, body.how) if asked.kind == "say"
                          else (body.line.strip(), ""))
-    story_mode.say(made, speech, doing, body.pick)
+    story_mode.say(made, speech, doing, body.pick, mine=body.mine)
     return story_mode.state(made)
 
 

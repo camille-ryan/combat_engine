@@ -108176,6 +108176,58 @@ def a_hero_is_measured_beside_the_party(out: Result) -> None:
              "and the inn marks what the party still lacks")
 
 
+def the_page_says_who_will_try(out: Result) -> None:
+    """Before a line is sent the page is told which companion it asks, and the player can
+    make it their own try instead. #2381."""
+    from unittest.mock import patch
+
+    from combat_engine.api import app as wire_app
+    from combat_engine.api import story as wire
+    from combat_engine.story import run as run_mod
+
+    got: list[Any] = []
+    real = run_mod.step
+
+    def step(*args: Any, ask_human: Any, **kw: Any) -> Any:
+        def ask(actor: Any, situation: str) -> Any:
+            got.append(ask_human(actor, situation))
+            return got[-1]
+        return real(*args, ask_human=ask, **kw)
+
+    with patch.object(run_mod, "step", step):
+        ident = wire_app.create_story(wire_app.NewStory(scripted=True, god=True, seed=4))["id"]
+        story = wire_app._story(ident)
+        shut = wire_app.heard_line(wire_app.Typed(line="hello", story=ident))["who"]
+        wire_app.advance_story(ident)
+        question = story.gate.question
+        assert question is not None and question.kind == "say"
+        names = [story.campaign.persona(i).name for i, who in enumerate(story.campaign.control)
+                 if who != "human"]
+
+        def who(line: str, on: str = ident, how: Any = "") -> Any:
+            return wire_app.heard_line(wire_app.Typed(line=line, story=on, how=how))["who"]
+
+        out.that(len(names) > 1 and [who(f"{n}, climb the wall") for n in names]
+                 == [[n] for n in names], "a companion who is asked is named", str(names))
+        out.that(who(f"({names[0]}, climb the wall)") == [names[0]]
+                 == who(f"{names[0]}, climb the wall", how="do")
+                 and who(f"{names[0]} and {names[1]}, climb the wall") == names[:2],
+                 "in brackets or as something done too, and two when two are asked")
+        out.that(who("I climb the wall") == who(f"{names[0]}, help me climb") == shut == []
+                 and who(f"{names[0]}, climb the wall", "") == [],
+                 "nobody is for the player's own line, or where nothing is asked")
+        for own in (False, True):
+            wire_app.say_story(ident, wire_app.Said(
+                line=f"{names[0]}, look around", how="do", mine=own))
+        out.that([tuple(g) for g in got[:2]] == [("", f"{names[0]}, look around", own)
+                                                 for own in (False, True)],
+                 "the player's own try is passed on, for that line only", str(got))
+        with patch.object(wire.run_mod, "who_is_asked", lambda *_a: ["x"]):
+            story.gate.question = None
+            out.that(who("x, climb") == [], "and while nothing is asked it says nobody")
+            story.gate.question = question
+
+
 def a_given_action_says_whose_it_is(out: Result) -> None:
     """An action a power gives while it lasts has that power's name on it, and its card says
     what the power's card says of it. With names off it says neither. #2387."""
@@ -207790,6 +207842,10 @@ DRIVERS = {
     "skills_beside": (
         a_hero_is_measured_beside_the_party,
         "a new hero's skills are shown beside the party's best (#2403)",
+    ),
+    "who_tries": (
+        the_page_says_who_will_try,
+        "the page says which companion a typed line asks (#2381)",
     ),
     "given_action": (
         a_given_action_says_whose_it_is,

@@ -2454,6 +2454,40 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.close()
 
 
+def _check_who_tries(page, check: Checks, sent: list[dict]) -> None:  # noqa: ANN001
+    """Which companion will try what a line asks, before it is sent. #2381."""
+    row, says = page.locator("#who-tries"), page.locator("#who-tries-says")
+    others = [b.split(",")[0] for b in page.locator(".hero b").all_inner_texts()
+              if "(you)" not in b]
+    asks = f"{others[0]}, look for tracks"
+
+    def reads(line: str, want: str) -> bool:
+        page.fill("#speech", line)
+        return _became(page, lambda: (says.inner_text() if row.is_visible() else "") == want
+                       and page.locator("#heard").is_visible())
+
+    both = f"{' or '.join(others)} will try this, whoever is best at it."
+    check.that(reads("I look for tracks", "") and reads(asks, f"{others[0]} will try this.")
+               and reads("can somebody look for tracks?", both)
+               and reads("I look for tracks", ""),
+               "a line that asks a companion says who will try it", says.inner_text())
+    reads(asks, f"{others[0]} will try this.")
+    page.click("#try-myself")
+    own = _became(page, lambda: says.inner_text() == "You will try this yourself.")
+    page.click("#try-myself")
+    back = _became(page, lambda: says.inner_text() == f"{others[0]} will try this.")
+    page.click("#try-myself")
+    page.click("#send")
+    page.wait_for_selector("#speech:visible", timeout=30000)
+    next_one = reads(asks, f"{others[0]} will try this.")
+    page.click("#send")
+    page.wait_for_selector("#speech:visible", timeout=30000)
+    check.that(own and back and next_one
+               and [one.get("mine") for one in sent[-2:]] == [True, False],
+               "one press makes it the player's own try, for that line only",
+               f"{own} {back} {next_one} {sent[-2:]}")
+
+
 def _check_heard(page, check: Checks, told) -> None:  # noqa: ANN001
     """A typed line is shown as said or done before it is sent, and the player can turn it
     round. #2352."""
@@ -2491,13 +2525,14 @@ def _check_heard(page, check: Checks, told) -> None:  # noqa: ANN001
     check.that(came and f"\u201c{follow}" not in told() and f'"{follow}' not in told(),
                "what is done is not put in the hero's mouth", told()[len(before):][:300])
     page.wait_for_selector("#speech:visible", timeout=30000)
+    _check_who_tries(page, check, sent)
     # Sent before the page has heard how it reads, it is still read.
     before = told()
     page.evaluate("""() => { const box = document.getElementById('speech');
         box.value = 'I sit down by the fire'; document.getElementById('send').click(); }""")
     came = _became(page, lambda: "(I sit down by the fire)" in told()[len(before):]
                    or "(sit down by the fire)" in told()[len(before):], 20000)
-    check.that(came and len(sent) == 2, "a line sent in a hurry is read as well",
+    check.that(came and len(sent) == 4, "a line sent in a hurry is read as well",
                told()[len(before):][:300])
     page.remove_listener("request", note)
     page.wait_for_selector("#speech:visible", timeout=30000)
