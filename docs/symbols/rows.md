@@ -73,3 +73,5 @@ Handing a row over, taking one away, replacing a clause, and asking somebody to 
   - Ask whether an optional clause happens. `c.may("spend a surge")`.
 - `c.note(self, text: 'str') -> 'None'`
   - (no docstring)
+- `c.whom(self, pool: 'Iterable[int]', prompt: 'str' = '', *, to: 'str', hp: 'int' = 0, by: 'int | None' = None, ways: 'Mapping[int, Sequence[str]] | None' = None, who: 'int | None' = None, optional: 'bool' = False) -> 'int | None'`
+  - One creature out of `pool`, picked by the player. *"One enemy adjacent to you."*

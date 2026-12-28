@@ -147206,10 +147206,11 @@ def a_per_turn_cap_is_not_a_per_round_cap(out: Result) -> None:
              " which is a use the page grants",
              f"{later}")
 
-    out.that(len([r for r, u in REGISTRY.items() if u.once_per_turn]) == 9,
-             "nine rows declare the per-turn header and no more -- the"
-             " census `#1724` measured over all 16 spec tables, so a tenth"
-             " appearing means a row was switched without reading its card",
+    out.that(len([r for r, u in REGISTRY.items() if u.once_per_turn]) == 10,
+             "ten rows declare the per-turn header and no more -- the"
+             " census `#1724` measured over all 16 spec tables, and the shift"
+             " `p4576` lends (#2387), so another appearing means a row was"
+             " switched without reading its card",
              f"{sorted(r for r, u in REGISTRY.items() if u.once_per_turn)}")
 
     # -- and the row the ruling is about carries the new cap --------------

@@ -126,6 +126,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Is this creature moving that way right now?
 - `query.on_the_ground(world: 'World', eid: 'int') -> 'bool'`
   - Is this creature in contact with the floor?
+- `query.openings_drawn(world: 'World', eid: 'int') -> 'int'`
+  - How many opportunity attacks were made at this creature on the charge it is making.
 - `query.own_squares(world: 'World', eid: 'int') -> 'frozenset[Square]'`
   - The footprint this creature's own size earns, ignoring any mount.
 - `query.power_conditions(ref: 'str') -> 'frozenset[Condition]'`
