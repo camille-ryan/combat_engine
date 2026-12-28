@@ -267,7 +267,7 @@ def p10159(c: Cast) -> None:
 def p10170(c: Cast) -> None:
     """The whole shift is taken before the swing, though the card allows the swing
     at any point in it. #2280."""
-    far = c.cha_mod + (2 if (c.build("trickster") or c.build("aerialist")) else 0)
+    far = c.cha_mod + (2 if c.build("trickster") else 0)
     if c.first and far > 0:
         c.shift(far)
     if c.strike():

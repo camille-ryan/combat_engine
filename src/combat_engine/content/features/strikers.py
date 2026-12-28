@@ -499,7 +499,7 @@ def rogue_tactic(c: Cast) -> None:
             on=c.me,
             kind="untyped",
         )
-    elif c.build("trickster") or c.build("aerialist"):
+    elif c.build("trickster"):
         c.bonus(
             AC,
             c.cha_mod,

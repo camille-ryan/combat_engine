@@ -4135,6 +4135,12 @@ class Character:
         """
         leg = self.chosen
         out = {leg.name} - {""}
+        # Two legs that are one printed option answer to each other's name, so no row
+        # has to ask for both. #2485.
+        for arm, legs in OPTION_PACT.items():
+            if (not isinstance(legs, str) and leg.name in legs
+                    and arm.startswith(f"cf:{self.cls}")):
+                out.update(legs)
         # **The ability the class attacks with**, for a row whose printed
         # line is "Primary ability vs. AC" rather than a named one. A theme
         # does not know which class took it, so `dsl.Pick.PRIMARY` reads

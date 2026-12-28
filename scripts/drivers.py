@@ -74966,6 +74966,58 @@ def what_a_monster_leaves_as_it_dies_stays(out: Result) -> None:
              "CONTROL: a zone it laid while alive ends as it dies", f"{sorted(held)}")
 
 
+def two_builds_with_one_option_share_its_riders(out: Result) -> None:
+    """A rogue built as `aerialist` has the option its riders ask for as `trickster`. #2485."""
+    import inspect
+    import re
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.types import Team
+
+    def built(cls: str, leg: str) -> set[str]:
+        who = chargen.Character(cls, 3, [], build=leg)
+        return {word for word in who.choices if ":" not in word}
+
+    pair = {"trickster", "aerialist"}
+    out.that(built("rogue", "aerialist") == built("rogue", "trickster") == pair,
+             "**each of the two answers to both names**", f"{built('rogue', 'aerialist')}")
+    more = [(cls, leg.name) for cls, legs in chargen.BUILDS.items() for leg in legs
+            if leg.name not in pair and built(cls, leg.name) != {leg.name}]
+    out.that(not more, "and every other build answers to its own only", f"{more}")
+
+    def played(ref: str, leg: str) -> list[str]:
+        world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character("rogue", 7, [ref], build=leg), (6, 6))
+        foe = loader.spawn(world, "m1007", (7, 6), team=Team.ENEMY)
+        world.encounter = enc = Encounter(world)
+        enc.start()
+        world.turn, world.rng.loaded = me, 15
+        asked: list[str] = []
+        real = Cast.build
+
+        def noted(self: Any, choice: str, *, on: int | None = None) -> bool:
+            got = real(self, choice, on=on)
+            if self.ref == ref and choice == "trickster":
+                asked.append(f"{got}")
+            return got
+
+        with patch.object(Cast, "build", noted):
+            dsl.use(world, me, ref, targets=[foe], spend=False)
+        return asked
+
+    rows = [ref for ref, p in dsl.REGISTRY.items() if p.cls == "rogue" and p.body
+            and re.search(r'build\("trickster"\)', inspect.getsource(p.body))]
+    said = {ref: (played(ref, "aerialist"), played(ref, "brawny")) for ref in rows}
+    heard = {ref: got for ref, got in said.items() if got[0] or got[1]}
+    out.that(len(heard) >= 5 and all("False" not in yes and "True" not in no
+                                     for yes, no in heard.values()),
+             "**their powers pay the rider to an aerialist, and not to a brawny one**",
+             f"{len(heard)} of {len(rows)} asked: {heard}")
+
+
 def a_monsters_note_said_it_could_not(out: Result) -> None:
     """Clauses the engine can do and an old note on the row said it can't. #2388."""
     from combat_engine.content import dummy, loader
@@ -221106,6 +221158,8 @@ DRIVERS = {
                    "uses per day, superior cover and the nearest enemy, as the card says"),
     "death_clouds": (what_a_monster_leaves_as_it_dies_stays,
                      "a cloud or fire a monster leaves as it dies stays"),
+    "shared_option": (two_builds_with_one_option_share_its_riders,
+                      "two builds that are one printed option share its riders"),
     "monster_notes": (a_monsters_note_said_it_could_not,
                       "clauses an old note on a monster's row said could not be written"),
     "grab_numbers": (a_grab_is_as_strong_as_its_card,
