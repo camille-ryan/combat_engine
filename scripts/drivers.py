@@ -172170,8 +172170,8 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
     from unittest.mock import patch
 
     from combat_engine.engine import Encounter, Side, Team
-    from combat_engine.engine.components import Barrier, Position
-    from combat_engine.engine.events import Moved, TurnStart
+    from combat_engine.engine.components import Barrier, Health, Position
+    from combat_engine.engine.events import AttackDeclared, Moved, TurnStart
     from combat_engine.engine.grid import distance
     from combat_engine.engine.query import cover_between
     from combat_engine.engine.types import Cover
@@ -172266,6 +172266,30 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
              and any("The gate goes up." in ln.shown for ln in step.lines),
              "whoever stands by the lever pulls it, with no roll, and the gate goes up",
              f"{pulled} {step.outcome} {step.rounds}")
+    # -- and bars the page prints no numbers for -------------------------------
+    bare = {k: v for k, v in BARS.items() if k in ("what", "holds", "says", "broken")}
+    first, blows = dict(saw), []
+    saw.clear()
+    saw.update(through=0, turns=0)
+    pulled.clear()
+
+    def struck(self: Any, *a: Any, **k: Any) -> Any:
+        w = self.world
+        gate = next((e for e, _ in w.each(Barrier)), 0)
+        w.bus.on(AttackDeclared, lambda ev: blows.append(ev.target) if ev.target == gate
+                 and gate else None)
+        if gate and w.get(gate, Health) is not None:
+            blows.append(gate)
+        return begun(self, *a, **k)
+    book = mod.parse(raw(bars=bare), Path("<driver>"))
+    campaign = run.begin(book, seed=2)
+    campaign.control = ["ai"] * 5
+    with patch.object(Encounter, "start", struck), patch.object(run, "_obstacle_try", tries):
+        step = run.step(campaign, book, record=False)
+    out.that((saw["gate"], saw["cover"], saw["through"], blows) == (
+        G, first["cover"], 0, []) and len(pulled) == 1 and step.outcome == "won",
+        "with no numbers nobody attacks it, and the lever still opens it",
+        f"{saw['cover']} {saw['through']} {blows} {pulled} {step.outcome}")
     # -- a danger at its own squares -----------------------------------------
     wet = [r.replace("G", "w") for r in ROWS]
     wet[4] = "#.wwwwww...#"
@@ -172306,6 +172330,9 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
            "a gate on the map, and no bars": raw(bars=None, obstacles=[]),
            "a lever at no letter": raw(obstacles=[{**LEVER, "position": "Q"}]),
            "a lever at a foe": raw(obstacles=[{**LEVER, "position": "E"}]),
+           "bars nobody can break or open": raw(bars=bare, obstacles=[]),
+           "bars with some of the numbers": raw(bars={**bare, "hp": 40}),
+           "bars with one that isn't the first": raw(bars={**bare, "ac": 4}),
            "a lever in the east": raw(obstacles=[{**LEVER, "position": "east"}])}
     out.that(all(refused(b) for b in bad.values()), "and what does not fit is refused",
              f"let through: {[k for k, b in bad.items() if not refused(b)]}")

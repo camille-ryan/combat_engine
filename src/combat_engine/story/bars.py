@@ -6,6 +6,9 @@ ours: the middle of the room, with wall to either side.
 
 It is on the side of whoever it keeps safe, so only those it holds back can
 attack it. It takes no turn and does not decide who won.
+
+Where a page prints no numbers for it, it cannot be broken, and something in the
+scene has to open it.
 """
 
 from __future__ import annotations
@@ -45,6 +48,7 @@ class Bars:
     what: str
     #: Who cannot get through: the `foes` or the `party`.
     holds: str
+    #: 0 when the page prints no numbers: then nobody can attack it.
     hp: int
     ac: int
     fortitude: int
@@ -70,8 +74,10 @@ def read(raw: Any, where: str, foes: tuple[str, ...], problems: list[str]) -> Ba
     if words["holds"] and words["holds"] not in HOLDS:
         problems.append(f"{where}: bars hold back {' or '.join(HOLDS)}, "
                         f"not {words['holds']!r}")
-    numbers = {k: raw.get(k) for k in ("hp", *NUMBERS)}
-    for key, n in numbers.items():
+    keys = ("hp", *NUMBERS)
+    bare = not any(k in raw for k in keys)
+    numbers = {k: 0 if bare else raw.get(k) for k in keys}
+    for key, n in numbers.items() if not bare else ():
         if type(n) is not int or n < (key == "hp"):
             problems.append(f"{where}: bars: {key!r} is the page's number, got {n!r}")
     beside = raw.get("clear_beside", False)
@@ -100,11 +106,13 @@ def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
         return bool(bars.slips) and name(eid).lower() in bars.slips
 
     safe = Team.PC if bars.holds == FOES else Team.ENEMY
-    thing = world.spawn(
-        Position(square=min(gap), spans=frozenset(gap)), Side(team=safe),
-        Health(hp=bars.hp, max_hp=bars.hp),
+    target = (
+        Side(team=safe), Health(hp=bars.hp, max_hp=bars.hp),
         Defenses(values=dict.fromkeys(DEFENCES, NO_WILL) | {
             d: getattr(bars, k) for k, d in NUMBERS.items()}, scale="none"),
+    ) if bars.hp else ()
+    thing = world.spawn(
+        Position(square=min(gap), spans=frozenset(gap)), *target,
         Barrier(squares=frozenset(gap)), Ident(ref="bars:"),
         Defences(immune=set(UNHARMED), immune_conditions=frozenset(Condition)),
         # Some cards let a creature through whoever is in the way, friend or foe.

@@ -4465,6 +4465,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                             "can give up or get away ('quits')")
     if any(o.opens for o in obstacles) and bars is None:
         problems.append(f"{where}: an obstacle opens the 'bars', and there are none")
+    if bars is not None and not bars.hp and not any(o.opens for o in obstacles):
+        problems.append(f"{where}: bars with no numbers can't be broken, so an obstacle "
+                        "has to open them ('opens')")
     if any(o.breaks for o in obstacles) and rite is None:
         problems.append(f"{where}: an obstacle breaks a 'rite', and there is none")
     if len({d.name for d in dangers}) < len(dangers):

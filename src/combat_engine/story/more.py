@@ -191,7 +191,8 @@ EXTRAS = (
                         "position": "middle", "slow": "water", "when": ["end"], "drift": 3,
                         "toward": "east", "falls": "2d10"}]}),
     Extra("combat", "A gate keeps the foes, or the party, out until it breaks. It needs a "
-          "`gated` room.",
+          "`gated` room. Give all four numbers as printed, or none: then only an obstacle that "
+          "`opens` it does.",
           {"room": {"width": 14, "height": 10, "kind": "gated"},
            "bars": {"what": "the gate", "holds": "party", "hp": 40, "ac": 5,
                     "fortitude": 10, "reflex": 5, "says": "An iron gate shuts the way.",
