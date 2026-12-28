@@ -106691,6 +106691,29 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
              and theirs == ["Blocks movement for your foes", *free],
              "a gate says whom it holds and what to do", f"{said} / {theirs}")
 
+    # One the page prints no numbers for has no hit points, so it is no creature to the page.
+    from combat_engine.story.bars import away, lay
+
+    bare = replace(bars, hp=0, slips=())
+    gap = [(0, 0), (0, 1)]
+    fight.bars = gate(bare, (Obstacle("a lever", "", 0, "minor", opens="It gives."),))
+    stood = lay(world, bare, gap, lambda: None, lambda _: "")
+    wire.known_as(stood, "the gate")
+    seen = [t for t in render.board(fight).things if t.kind == "gate"]
+    ids = {a.id for a in render.state(fight).actors}
+    away(world, stood)
+    after = [t for t in render.board(fight).things if t.kind == "gate"]
+    whole = lay(world, bars, gap, lambda: None, lambda _: "")
+    twice = [t for t in render.board(fight).things if t.kind == "gate"]
+    away(world, whole)
+    out.that(len(seen) == 1 and sorted(map(tuple, seen[0].squares)) == gap
+             and seen[0].label == "the gate" and seen[0].id not in ids
+             and "Cannot be attacked or broken" in seen[0].does
+             and "Can be attacked and broken" not in seen[0].does
+             and "Open: minor action" in str(seen[0].does) and not after and not twice,
+             "one with no numbers is on the board too, and says it cannot be broken",
+             f"{seen} / {after} / {twice}")
+
     asked = [render._option_label(fight, Action(kind=k, cost=ActionType.FREE, ref=r), None)
              for k, r in (("cow", ""), ("hang_up", "i1321x1"))]
     out.that(asked == ["frighten a foe into giving up",

@@ -877,9 +877,13 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
                                       "level": 3}],
                 "room": {"width": 16, "height": 12, "kind": kind},
                 **({} if kind != "gated" else {"bars": {
-                    "what": "an iron gate", "holds": "foes", "hp": hp, "ac": 5,
-                    "fortitude": 5, "reflex": 5, "says": "An iron gate is shut.",
-                    "broken": "The gate comes down."}})}]}))
+                    "what": "an iron gate", "holds": "foes",
+                    **({"hp": hp, "ac": 5, "fortitude": 5, "reflex": 5} if hp else {}),
+                    "says": "An iron gate is shut.", "broken": "The gate comes down."}}),
+                **({} if hp else {"obstacles": [{
+                    "what": "the lock", "skill": "thievery", "dc": 60, "action": "standard",
+                    "opens": "The gate goes up."}]}),
+                }]}))
         made = _begun(page, base, {
             "module": str(path), "seed": 5, "scripted": True, "fights": True})
         page.goto(f"{base}/story.html?story={made}")
@@ -924,6 +928,25 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
                    str(room))
         page.set_viewport_size(before)
         page.locator("#tabletop").uncheck()
+
+        fight = gated(tmp, 0, 3)
+        now = page.request.get(f"{base}/api/encounter/{fight}").json()
+        gate = next((t for t in now["board"]["things"] if t["kind"] == "gate"), None)
+        stood = ";".join(",".join(map(str, sq)) for sq in gate["squares"]) if gate else "none"
+        check.that(gate is not None and len(gate["squares"]) == 3
+                   and _table(page).get("gates") == stood
+                   and _table(page).get("barriers") == ""
+                   and int(_table(page)["stands"]) == len(now["actors"]),
+                   "one nobody can attack stands there as well, and is no actor",
+                   f"{gate} {_table(page).get('gates')}")
+        found = _point_until(page, set(stood.split(";")) if gate else set())
+        said = page.locator("#card").inner_text()
+        check.that(bool(found) and said.startswith("Iron gate")
+                   and "Cannot be attacked or broken" in said,
+                   "and its card says it cannot be broken", said[:200])
+        page.locator("#tabletop").uncheck()
+        check.that(page.locator("#board .thing-gate").count() == 3,
+                   "and it is on the flat board")
 
         fight = gated(tmp, 1, 3, "divided")
         room = page.request.get(f"{base}/api/encounter/{fight}").json()["board"]

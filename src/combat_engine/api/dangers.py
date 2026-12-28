@@ -100,7 +100,8 @@ def gate(bars: Bars, locks: tuple[Obstacle, ...] = ()) -> list[str]:
     """Whom a gate holds back, and what they can do about it."""
     ours = bars.holds == PARTY
     said = [f"Blocks movement for {'your side' if ours else 'your foes'}",
-            "Does not block line of effect", "Can be attacked and broken"]
+            "Does not block line of effect",
+            "Can be attacked and broken" if bars.hp else "Cannot be attacked or broken"]
     said += [_opened(o) for o in locks if o.opens and ours]
     if bars.slips:
         said.append(f"Does not stop {_and([s.title() for s in bars.slips], 'or')}")
