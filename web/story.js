@@ -668,11 +668,9 @@ function whoActs(st) {
 
 function draw(st) {
   $("module-name").textContent = bookName(st.module || "Story");
-  // Between scenes the server is on the next one already, and its name gives it away. The
-  // book's own number for it is no help to a player.
+  // Between scenes the server is on the next one already, and its name gives it away.
   const between = st.dressing || st.gathering || ["door", "level", "heir", "raise"].includes(st.asking?.kind);
-  $("scene-line").textContent = between ? ""
-    : (st.scene_name || "").replace(/^(encounter|session)\s[\w-]+:\s*/i, "");
+  $("scene-line").textContent = between ? "" : st.scene_name || "";
   // Drawn only when it changes: a poll must not swap a button under a click.
   // Who can still be sent away: "send away NAME, a such-and-such". #2344.
   const leaves = new Map((st.asking?.options || []).flatMap((o, i) => (o.ref?.startsWith("leave ")

@@ -143,6 +143,6 @@ def marked(module: Module, campaign: Campaign, lines: list[dict[str, Any]],
                               # No total and no target: the skill is what the page says.
                               "rolls": [{"who": r.who, "skill": r.skill, "says": list(r.says)}
                                         for r in known.rolls if r.says],
-                              "first": scene.name if scene else ""}
+                              "first": scene.title if scene else ""}
         out.append({**line, "names": here} if here else line)
     return out, cards

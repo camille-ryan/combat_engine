@@ -110151,7 +110151,8 @@ def a_kept_story_is_listed_to_go_back_to(out: Result) -> None:
         path = Path(tmp) / "module.json"
         path.write_text(json.dumps({
             "id": "two-rooms", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
-                {"id": "a", "kind": "rest", "name": "The First Room", "exits": ["b"]},
+                {"id": "a", "kind": "rest", "name": "Area 1: The First Room",
+                 "exits": ["b"]},
                 {"id": "b", "kind": "rest", "name": "The Second Room", "exits": []}]}))
         first, second = (wire.start(str(path), seed=n) for n in (1, 2))
         second.campaign.scene = "b"
@@ -110170,6 +110171,9 @@ def a_kept_story_is_listed_to_go_back_to(out: Result) -> None:
                      ("two-rooms", "The Second Room", False, 4)]
                  and all(h[:1].isupper() for g in got for h in g["heroes"]),
                  "with its adventure, the scene it is at, and its heroes", str(got)[:400])
+        out.that(wire.state(first)["scene_name"] == "The First Room",
+                 "a scene is called by its name, without the book's number",
+                 wire.state(first)["scene_name"])
         first.over = True
         wire.keep(first)
         out.that([g["over"] for g in wire.kept()] == [True, False],
@@ -112376,7 +112380,7 @@ def the_fight_page_has_a_way_to_run(out: Result) -> None:
             """A fight that lasts, at the first moment the player is asked something."""
             path.write_text(json.dumps({
                 "id": "x", "party_level": 3, "party_size": 4, "start": "a", "scenes": [
-                    {"id": "a", "kind": "combat", "name": "The gate", "exits": ["b"],
+                    {"id": "a", "kind": "combat", "name": "Area 3: The gate", "exits": ["b"],
                      "foes": [{"count": 2, "name": "x", "rank": "elite", "role": "soldier"}],
                      **({"leaving": leaving} if leaving else {}),
                      **({"obstacles": [{"what": "a rusted lever", "action": "minor",
@@ -176496,7 +176500,12 @@ def names_are_marked(out: Result) -> None:
         return [n["word"] for n in seen["lines"][0].get("names", [])], seen
 
     try:
+        here = story.campaign.scene
+        story.module.scenes[here] = replace(story.module.scenes[here], name="Area 7: The Yard")
         got, seen = tell("Old Tamsin nods. She came by the Hollow of Reeds, and Old Tamsin smiles.")
+        out.that(seen["cards"]["old tamsin"]["first"] == "The Yard",
+                 "a card says where the name came up, without the book's number for it",
+                 str(seen["cards"]))
         out.that(got == ["Old Tamsin", "Hollow of Reeds"],
                  "each name in a line is marked once, as it is written there", str(got))
         whole = json.dumps([seen["cards"], seen["lines"]])
