@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .events import Bus
+    from .events import Bus, Event
     from .grid import Grid
     from .rng import Rng
     from .zones import Zone
@@ -36,6 +36,22 @@ class Picking:
     hp: int = 0
     by: int = 0
     ways: Mapping[int, Sequence[str]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Asking:
+    """What a "trigger" question is about, for whoever answers. #2447.
+
+    `event` set `ref` off, by its trigger number `branch`. `wasted` is a yes that would
+    throw a success away. `turns` is whether a yes would turn this hit into a miss, and
+    None when that is no question for this power.
+    """
+
+    ref: str
+    event: Event
+    wasted: bool = False
+    branch: int = 0
+    turns: bool | None = None
 
 
 class World:
@@ -237,6 +253,8 @@ class World:
         # What a creature is being picked for, while that is asked. See `Cast.whom`.
         self.picking: Picking | None = None
         self.decider: Callable[[int, str, list[Any], str], Any] | None = None
+        #: What the "trigger" question being asked right now is about.
+        self.asking: Asking | None = None
 
     # -- choices -------------------------------------------------------------
 

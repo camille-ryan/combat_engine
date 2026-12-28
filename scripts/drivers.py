@@ -108395,6 +108395,98 @@ def an_effect_line_happens_on_a_miss(out: Result) -> None:
     out.that(right <= stops, "and each one excused still stops there", f"{sorted(right - stops)}")
 
 
+def a_trigger_question_says_what_it_is_about(out: Result) -> None:
+    """Whoever answers a "trigger" question can see what set it off. #2447."""
+    import contextlib
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import (
+        PERSONAL,
+        SELF,
+        ActionType,
+        Bus,
+        Encounter,
+        Grid,
+        Rng,
+        Usage,
+        World,
+        power,
+    )
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import AttackRolled, Hit, SkillCheck
+    from combat_engine.engine.triggers import Trigger
+
+    made = ("drv:first", "drv:second", "drv:check")
+
+    def again(c: Cast) -> None:
+        c.reroll_check(c.trigger)
+
+    try:
+        for ref, on in ((made[0], Trigger(AttackRolled, lambda *_: True, "a roll", at_once=True)),
+                        (made[1], (Trigger(SkillCheck, lambda *_: False, "never"),
+                                   Trigger(Hit, lambda *_: True, "a hit", branch=1))),
+                        (made[2], Trigger(SkillCheck, lambda *_: True, "a check"))):
+            power(ref, level=1, usage=Usage.AT_WILL, action=ActionType.FREE,
+                  action_alt=ActionType.FREE, reach=PERSONAL, target=SELF, on=on)(
+                      again if ref == made[2] else lambda c: None)
+        world = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character("fighter", 1, []), (5, 5))
+        foe = dummy.spawn(world, level=1, square=(6, 5))
+        Encounter(world).start()
+        world.turn = me
+        world.need(me, Powers).known[:] = [*made, "mba"]
+        seen: list[tuple[str, Any]] = []
+
+        def check(rolled: int) -> SkillCheck:
+            return SkillCheck(actor=me, skill="athletics", natural=rolled, bonus=0, dc=10,
+                              total=rolled, success=rolled >= 10)
+
+        def answers(_who: int, kind: str, options: list[Any], _prompt: str = "") -> Any:
+            if kind != "trigger":
+                return options[0]
+            ref = next(o for o in options if o)
+            about = world.asking
+            seen.append((ref, about))
+            if ref == made[0] and len(seen) == 1:
+                # A question inside this one.
+                world.bus.emit(check(2))
+                out.that(world.asking is about, "a question inside a question gives the first back")
+            return ""
+
+        world.decider = answers
+        world.rng.loaded = 19
+        use(world, me, "mba", targets=[foe], spend=False)
+        by = {ref: about for ref, about in seen}
+        out.that(set(by) == set(made) and all(a is not None and a.ref == r for r, a in seen),
+                 "each question names the power it is about", str([r for r, _ in seen]))
+        out.that(isinstance(by[made[0]].event, AttackRolled) and by[made[0]].event.target == foe
+                 and isinstance(by[made[1]].event, Hit) and by[made[1]].event.attacker == me
+                 and isinstance(by[made[2]].event, SkillCheck),
+                 "and what set it off, for the one that waits until the hit is over as well")
+        out.that((by[made[0]].branch, by[made[1]].branch) == (0, 1), "and by which trigger")
+        out.that(all(a.turns is None for a in by.values()), "and leaves the hit question open")
+        out.that(world.asking is None, "and nothing is left standing once it is answered")
+        seen.clear()
+        for total in (2, 19):
+            world.bus.emit(check(total))
+        out.that([a.wasted for r, a in seen if r == made[2]] == [False, True],
+                 "a reroll of a check that is already made says it is wasted",
+                 str([(r, a.wasted) for r, a in seen]))
+
+        def breaks(*_a: Any) -> Any:
+            raise RuntimeError("the seat went away")
+
+        world.decider = breaks
+        with contextlib.suppress(RuntimeError):
+            world.bus.emit(check(2))
+        out.that(world.asking is None, "nor when the answer never comes")
+    finally:
+        for ref in made:
+            REGISTRY.pop(ref, None)
+
+
 def every_feat_that_chooses_asks(out: Result) -> None:
     """Every feat whose card lets its taker choose asks once, when it is taken. #2448.
 
@@ -209152,6 +209244,10 @@ DRIVERS = {
     "effect_on_a_miss": (
         an_effect_line_happens_on_a_miss,
         "a card's Effect line after its Hit line happens on a miss as well (#2462)",
+    ),
+    "trigger_question": (
+        a_trigger_question_says_what_it_is_about,
+        "whoever answers a trigger question can see what set it off (#2447)",
     ),
     "feats_ask_all": (
         every_feat_that_chooses_asks,

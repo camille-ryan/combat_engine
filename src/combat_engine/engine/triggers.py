@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import settle
 from .components import Powers, Side
+from .ecs import Asking
 from .events import (
     AttackRolled,
     ConditionApplied,
@@ -632,7 +633,13 @@ class Triggers:
         # still asked, since the card allows it. #2128.
         if wasted:
             options = ["", *options[:-1]]
-        taken = self.world.decide(eid, "trigger", options, printed)
+        # Put back, not cleared: one question can come inside another.
+        before = self.world.asking
+        self.world.asking = Asking(ref, ev, wasted=wasted, branch=branch)
+        try:
+            taken = self.world.decide(eid, "trigger", options, printed)
+        finally:
+            self.world.asking = before
         if not taken or taken.split("#")[0] != ref:
             return
         variant = int(taken.split("#")[1]) if "#" in taken else 0
