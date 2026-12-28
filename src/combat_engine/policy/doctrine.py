@@ -702,6 +702,7 @@ BEST = "best"
 COVER = "cover"
 TRAPS = "traps"
 INERT = "inert"
+LANDINGS = "landings"
 
 
 def forget() -> None:
@@ -2738,6 +2739,40 @@ class DoctrinePolicy:
         """The weights this creature is scored with. **Ask here, not `weights`.**"""
         return FIXED if mindless(world, actor) else self.weights
 
+    def landing(self, world: Any, encounter: Encounter, actor: int,
+                action: Action) -> Action | None:
+        """The best step a row gives that does nothing but move its user, as a step. #2407.
+
+        Where to is chosen inside the row, so it looked like a power that does nothing.
+        """
+        if (action.kind != "power" or tuple(action.targets) not in ((), (actor,))
+                or mindless(world, actor) or not inert(world, actor, action.ref)):
+            return None
+        p = get(action.ref)
+        # One that is free to use again and again would never let the turn end.
+        if p is None or (action.cost is ActionType.FREE and p.usage is Usage.AT_WILL
+                         and not p.once_per_turn):
+            return None
+        kind = T.goes_first(world, actor, action.ref)
+        if not kind:
+            return None
+        store, key = T.memo(world, LANDINGS), (actor, action.ref)
+        now = (len(world.bus.log), world.turn, id(self))
+        if store.get(key, (None, None))[0] == now:
+            return store[key][1]
+        found = T.first_choice(world, actor, action.ref)
+        best = None
+        if found is not None and found[:2] == (actor, kind) and _is_square(found[2][0]):
+            here = _square_of(world, actor)
+            paths = {} if kind != "move" else world.reachable_paths(
+                actor, max(distance(here, sq) for sq in found[2]) if here else 0)
+            steps = [Action(kind, action.cost, dest=sq, path=tuple(paths.get(sq, ())))
+                     for sq in found[2] if sq != here]
+            best = max(worth_standing(world, actor, steps), default=None,
+                       key=lambda a: (self.score(world, encounter, actor, a), str(a)))
+        store[key] = now, best
+        return best
+
     def weighed(
         self, world: Any, encounter: Encounter, actor: int, action: Action
     ) -> dict[str, float]:
@@ -2755,6 +2790,9 @@ class DoctrinePolicy:
         report built to tell them apart. #292.
         """
         T.keep_up(world)
+        step = self.landing(world, encounter, actor, action)
+        if step is not None:
+            return self.weighed(world, encounter, actor, step)
         f = features(world, encounter, actor, action)
         if action.ref and benefits(action.ref):
             # **Help is not friendly fire.** A heal or a buff names allies on
@@ -2981,11 +3019,16 @@ class DoctrinePolicy:
         # of them free has the same shape, and a tie-break is the ranker's
         # business rather than the scorer's. 14% of decisions are tied at
         # the top, so this is not a rare branch.
+        # A plain step goes before a power that gives the same one.
         best = max(usable,
                    key=lambda a: (self.score(world, encounter, actor, a),
-                                  a.kind == "end", str(a)))
-        return best if mindless(world, actor) else (
-            self.boost_first(world, encounter, actor, usable, best))
+                                  a.kind == "end", a.kind in _STEPS, str(a)))
+        if mindless(world, actor):
+            return best
+        best = self.boost_first(world, encounter, actor, usable, best)
+        step = self.landing(world, encounter, actor, best)
+        T.memo(world, LANDINGS)["to", actor] = step.dest if step is not None else None
+        return best
 
     def boost_first(self, world: Any, encounter: Encounter, actor: int,
                     usable: list[Action], blow: Action) -> Action:
@@ -3185,6 +3228,10 @@ class DoctrinePolicy:
             return max(options, key=isolation)
 
         if kind in ("shift", "move", "teleport") and options and _is_square(options[0]):
+            # Where it meant to go when it chose this row. #2407.
+            meant = T.memo(world, LANDINGS).pop(("to", actor), None)
+            if meant in options:
+                return meant
             health = world.get(actor, Health)
             retreat = (health is not None and health.hp < health.max_hp * 0.35
                        and not mindless(world, actor))

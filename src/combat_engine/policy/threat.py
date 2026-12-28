@@ -1134,6 +1134,79 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
     return out
 
 
+class _Asked(BaseException):
+    """Not a fault: the row got to its first choice."""
+
+    def __init__(self, who: int, kind: str, options: list[Any]) -> None:
+        self.found = who, kind, options
+
+
+def first_choice(world: Any, eid: int, ref: str) -> tuple[int, str, list[Any]] | None:
+    """Who is asked for what first when `eid` uses this row, and among what. #2407.
+
+    The row is run up to that choice and no further, on the board it is given. So ask
+    only about a row that does nothing before it: see `goes_first`.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+
+    def asked(who: int, kind: str, options: list[Any], prompt: str) -> Any:
+        raise _Asked(who, kind, list(options))
+
+    p = get(ref)
+    if p is None or not _runnable(ref):
+        return None
+    was, world.decider = world.decider, asked
+    try:
+        p.body(Cast(world=world, me=eid, ref=ref, target=eid, targets=[eid]))
+    except _Asked as got:
+        return got.found
+    except Exception:
+        return None
+    finally:
+        world.decider = was
+    return None
+
+
+def goes_first(world: Any, eid: int, ref: str) -> str:
+    """How this row moves its user, if choosing where to is the first thing it does. #2407.
+
+    Tried on the measuring board, with a foe that is whole and with a bloodied one.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+
+    store, key = memo(world, ROWS), (eid, ref, "goes first")
+    got = store.get(key)
+    if got is not None:
+        return got
+    got = ""
+    made = _bench(world, eid)
+    if made is not None:
+        w, me, foe = made
+        for hurt in (False, True):
+            _afresh(w, me, foe)
+            if (lender := get(ref.partition(":")[0])) is not None and ":" in ref:
+                # A row lent by another may look for whom that one was used on.
+                with contextlib.suppress(Exception):
+                    lender.body(Cast(world=w, me=me, ref=lender.ref, target=foe, targets=[foe]))
+            body = w.need(foe, Health)
+            full = body.hp
+            if hurt:
+                body.hp = max(body.max_hp // 2, 1)
+            before = len(w.bus.log), len(w.effects.live), len(w.rng.rolls)
+            found = first_choice(w, me, ref)
+            body.hp = full
+            if (found is not None and found[0] == me and found[1] in ("shift", "teleport", "move")
+                    and isinstance(found[2][0], tuple)
+                    and before == (len(w.bus.log), len(w.effects.live), len(w.rng.rolls))):
+                got = found[1]
+                break
+        _afresh(w, me, foe)
+    store[key] = got
+    return got
+
+
 def own_price(world: Any, eid: int, ref: str, arm: Arm = None) -> float:
     """The hit points `ref` is expected to cost the creature that uses it. #2406."""
     row_damage(world, eid, ref, arm)
