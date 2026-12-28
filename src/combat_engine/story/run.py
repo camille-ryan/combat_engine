@@ -177,7 +177,7 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
-from .quits import Guest, Part, Quitting
+from .quits import Apart, Guest, Part, Quitting, take_sides
 from .reflavour import Dressed, Reflavour, Wave
 from .reflavour import apply as apply_flavour
 from .rite import Working
@@ -623,8 +623,9 @@ def _enemy_eids(world: World) -> list[int]:
     different flavours.
     """
     return sorted(
-        eid for eid, side in world.each(Side) if side.team is Team.ENEMY
-        and world.get(eid, Barrier) is None
+        eid for eid, side in world.each(Side)
+        if side.team is Team.ENEMY or (world.get(eid, Apart) is not None
+        and world.get(eid, Barrier) is None)
     )
 
 
@@ -958,6 +959,9 @@ def _fight(
 
     for eid, flavour in zip(_enemy_eids(world), dressed.flavours, strict=False):
         apply_flavour(world, eid, flavour)
+        if flavour.apart:
+            world.add(eid, Apart())
+    take_sides(world)
     guests: dict[int, tuple[str, str, int]] = {}
     if joined > own:
         guests |= zip(_enemy_eids(world)[own:joined], whence, strict=False)
@@ -1466,6 +1470,8 @@ def _fight(
         coming=lambda: bool(unaware.foes) or any(
             w.worth and w.when is None and max(w.at, w.until) > world.round
             and coming(i) for i, w in enumerate(dressed.waves)))
+    # Before all that asks as a turn ends whether anybody is left to fight.
+    world.bus.on(TurnEnd, lambda _ev: take_sides(world), late=True)
     quitting.attach()
     working = Working(scene.rite, lambda line, shown: step.say(
         line, "scene", shown) if shown else step.notes.append(line)
@@ -4147,6 +4153,8 @@ def reinforce(
                 world.despawn(eid)      # too big for what is left. #1887
                 continue
             apply_flavour(world, eid, wave.flavour)
+            if wave.flavour.apart:
+                world.add(eid, Apart())
             if wave.whence:
                 world.add(eid, Guest(*wave.whence))
                 still_hurt(world, eid, wave.whence[2])
@@ -4159,6 +4167,7 @@ def reinforce(
                 # The place is behind them already. This is for who joins later.
                 world.need(eid, Initiative).rolled -= 1
             arrived.append((ref, wave.worth))
+    take_sides(world)
     return arrived
 
 

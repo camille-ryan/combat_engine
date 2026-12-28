@@ -328,6 +328,8 @@ EXTRAS = (
           "after them.", {"goes_after": "the miller"}),
     Extra("foe", "It starts on the back of one of these, who are larger and here from the "
           "start.", {"rides": "the miller"}),
+    Extra("foe", "It is nobody's friend, and fights the other foes here as well as the heroes.",
+          {"apart": True}),
     Extra("foe", "On a map, one in another room comes when it sees the party or hears the "
           "fight. `sees`: only if it sees them. `start`: it is in the fight at once.",
           {"joins": "sees"}),

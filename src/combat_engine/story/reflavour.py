@@ -240,6 +240,8 @@ class Reflavour:
     goes_after: str = ""
     #: Whom it starts on the back of, by name. #2392.
     rides: str = ""
+    #: On nobody's side: `quits.Apart`. #2393.
+    apart: bool = False
     #: What puts it in the fight: a word of `module.JOINS`, or it sees or hears it.
     joins: str = ""
     #: The letter of the map it stands or comes in at. #2417.
