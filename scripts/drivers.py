@@ -68623,6 +68623,13 @@ def mage_school_riders(out: Result) -> None:
                      "the struck creature sees an enemy more than 2 squares off"
                      " badly, and a closer one plainly",
                      f"far {at_far}, near {at_near}")
+        away = [e for e in foes[1:] if distance_between(world, victim, e) > 2]
+        if not away:
+            out.skip(f"{ref}: the board puts no friend of the victim over 2 squares off")
+        else:
+            seen = concealment_of(world, away[0], {"attacker": victim, "target": away[0]})
+            out.that(seen == Cover.NONE,
+                     "and its own friend plainly, however far off", f"{seen}")
 
     # ---- the pyromancy tier: a damage rider and no fire resistance ------
     ref = "cf:wizard-mage-f0s5"
