@@ -33070,7 +33070,6 @@ def a_condition_can_be_refused_by_an_interrupt(out: Result) -> None:
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import PowerUsed
     from combat_engine.engine.query import enemies, is_
-    from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Condition
 
     def stun(ref: str, *, known_: bool = True, stale: bool = False) -> dict:
@@ -33088,9 +33087,8 @@ def a_condition_can_be_refused_by_an_interrupt(out: Result) -> None:
         else:
             while ref in known.known:
                 known.known.remove(ref)
-        enc = Encounter(world)
-        world.encounter = enc
-        enc.start()
+        # `_board` has started the fight. A second one on it asks everything twice. #2487.
+        world.rng.loaded = 2
         foe = sorted(enemies(world, me))[0]
         hurt = world.need(me, Health)
         surges = hurt.surges
@@ -33174,9 +33172,6 @@ def a_condition_can_be_refused_by_an_interrupt(out: Result) -> None:
         kept = 0
         for seed in range(1, tries + 1):
             world, me, _ = _board("m1937a3", seed)
-            enc = Encounter(world)
-            world.encounter = enc
-            enc.start()
             foe = next(iter(sorted(enemies(world, me))), -1)
             if foe < 0:
                 continue
