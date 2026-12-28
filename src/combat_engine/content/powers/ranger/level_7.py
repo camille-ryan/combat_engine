@@ -469,11 +469,14 @@ def p4402(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p4403(c: Cast) -> None:
-    if not c.strike():
-        return
-    c.damage(c.w(2), c.str_mod)
+    if c.strike():
+        c.damage(c.w(2), c.str_mod)
     if c.is_quarry():
         c.grants_advantage(to="team", until=When.EONT)
+    if c.beast_kind() in ("comp:1", "comp:4", "comp:6", "comp:7"):
+        foe = c.target
+        c.bonus("damage", c.wis_mod, on=c.me, until=When.EONT,
+                when=lambda ctx: ctx.get("target") == foe)
 
 
 @power(

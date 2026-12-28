@@ -576,9 +576,10 @@ def p7263(c: Cast) -> None:
     end together.
     """
     victim = c.target
-    if not c.strike() or victim is None:
+    if victim is None:
         return
-    c.damage(c.w(2), c.cha_mod)
+    if c.strike():
+        c.damage(c.w(2), c.cha_mod)
     recoil = c.effect(f"{c.ref} recoil", until=When.SAVE_ENDS, on=victim)
     if recoil is None:
         return

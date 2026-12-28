@@ -286,10 +286,9 @@ def p7427(c: Cast) -> None:
     """The half of the Effect that bars the target from squares next to my
     allies has no `Cast` method behind it; the half an ally can act on --
     move in, hit it, shove it -- is a watch on my side's hits."""
-    if not c.strike():
-        return
-    c.damage(c.w(), c.int_mod, dtype=DamageType.FORCE)
-    c.slide(2)
+    if c.strike():
+        c.damage(c.w(), c.int_mod, dtype=DamageType.FORCE)
+        c.slide(2)
     victim = c.target
     mine = c.allies()
 

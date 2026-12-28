@@ -108211,6 +108211,153 @@ def an_answer_waits_until_the_hit_is_finished(out: Result) -> None:
              f"{len(late)} of {asked}: {late[:12]}")
 
 
+def an_effect_line_happens_on_a_miss(out: Result) -> None:
+    """"Hit: ... Effect: ..." -- the Effect comes whether the attack hit or not. #2462.
+
+    Each row is made to miss and must still do what its Effect line says. Then the same
+    fault is looked for in every row: a body that stops at a miss, under a card that has
+    an Effect line after the Hit line.
+    """
+    import ast
+    import inspect
+    import re
+    import sqlite3
+    import textwrap
+
+    from combat_engine import chargen, db
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position, Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import AttackDeclared, DamageApplied, Hit, MoveStart
+    from combat_engine.engine.zones import Zone
+
+    def board(ref: str, die: int = 1, beast: str = "", far: bool = False) -> Any:
+        """A hero with the row, a friend on the other side of the foe, a second foe."""
+        world = World(bus=Bus(), grid=Grid(30, 20), rng=Rng(4))
+        row = REGISTRY[ref]
+        me = chargen.spawn(world, chargen.Character(
+            row.cls, row.level, [ref], build=chargen.build_for(row.cls, ref)), (10, 10))
+        friend = chargen.spawn(world, chargen.Character("fighter", 5, []), (12, 10))
+        foe = dummy.spawn(world, level=row.level, square=(15 if far else 11, 10))
+        other = dummy.spawn(world, level=row.level, square=(12, 15))
+        world.decider = lambda who, kind, opts, prompt="": (
+            2 if 2 in opts else opts[0]) if opts else None
+        fight = Encounter(world)
+        fight.start()
+        world.turn = me
+        known = world.need(me, Powers)
+        if ref not in known.known:
+            known.known.append(ref)
+        c = Cast(world=world, me=me, ref="drivers:miss")
+        if beast:
+            pet = c.call_companion(beast)
+            world.need(pet, Position).square = (10, 13)
+        world.rng.loaded = die
+        return world, me, friend, foe, other, c
+
+    def played(ref: str, die: int = 1, **kw: Any) -> Any:
+        made = board(ref, die, **{k: v for k, v in kw.items() if k in ("beast", "far")})
+        world, me, _friend, foe, _other, c = made
+        if kw.get("quarry"):
+            c.quarry(on=foe)
+        hits: list[Any] = []
+        world.bus.on(Hit, hits.append)
+        used = use(world, me, ref, targets=[foe], spend=False,
+                   augment=2 if REGISTRY[ref].augments else 0)
+        first = [e for e in world.bus.log if isinstance(e, AttackDeclared)
+                 and e.attacker == me and e.power == ref]
+        landed = [
+            h for h in hits if h.attacker == me and h.power == ref]
+        return (*made, bool(used) and bool(first) and not landed)
+
+    def laid(ref: str, world: World, on: int) -> bool:
+        return any(e.by == ref and not e.ended for e in world.effects.of(on))
+
+    # Something of the row's own is standing on somebody.
+    for ref, holder, how in (
+            ("p7653", "me", {}), ("p13040", "me", {}), ("p14250", "friend", {}),
+            ("p14276", "me", {}), ("p7096", "me", {}), ("p7263", "foe", {}),
+            ("p10619", "me", {}), ("p4403", "foe", {"quarry": True}), ("p7427", "me", {}),
+            ("p2444", "foe", {}), ("p11608", "me", {}), ("p14277", "friend", {}),
+            ("p3219", "foe", {})):
+        world, me, friend, foe, _other, _c, missed = played(ref, **how)
+        who = {"me": me, "friend": friend, "foe": foe}[holder]
+        out.that(missed and laid(ref, world, who), f"{ref}: a miss still leaves its effect",
+                 f"missed {missed}, {[e.label for e in world.effects.of(who)]}")
+
+    # Somebody else acts.
+    world, me, _friend, foe, _other, c, missed = played("p10156", beast="comp:1", far=True)
+    pet = c.companion()
+    out.that(missed and any(isinstance(e, MoveStart) and e.actor == pet and e.kind_ == "charge"
+                            for e in world.bus.log), "p10156: the beast charges on a miss")
+    world, me, friend, foe, _other, _c, missed = played("p2515")
+    out.that(missed and any(isinstance(e, AttackDeclared) and e.attacker == foe
+                            for e in world.bus.log), "p2515: the target swings on a miss")
+    world, me, friend, foe, _other, _c, missed = played("p11104")
+    out.that(missed and any(isinstance(e, MoveStart) and e.actor == friend
+                            and e.kind_ == "charge" for e in world.bus.log),
+             "p11104: the ally charges on a miss")
+    world, me, _friend, _foe, _other, _c, missed = played("p10287")
+    out.that(missed and any(True for _ in world.each(Zone)), "p10287: the zone is there on a miss")
+
+    # Two clauses that were never written.
+    world, _me, friend, foe, _other, _c, _ = played("p11608")
+    for spent, want in ((False, 0), (True, 5)):
+        before = len(world.bus.log)
+        ev = Hit(attacker=friend, target=foe, power="mba", critical=False)
+        ev.action_point = spent
+        world.bus.emit(ev)
+        got = sum(e.amount for e in world.bus.log[before:]
+                  if isinstance(e, DamageApplied) and e.detail == "p11608")
+        out.that(got == want, f"p11608: {want} more on an ally's hit, action point {spent}",
+                 str(got))
+    dealt = {}
+    for kind in ("comp:1", "comp:8"):
+        world, me, _friend, foe, _other, _c, _ = played("p4403", beast=kind)
+        before = len(world.bus.log)
+        Cast(world=world, me=me, ref="mba").damage("1d4", on=foe)
+        dealt[kind] = sum(e.amount for e in world.bus.log[before:]
+                          if isinstance(e, DamageApplied) and e.target == foe)
+        wis = Cast(world=world, me=me, ref="mba").wis_mod
+    out.that(wis > 0 and dealt["comp:1"] == dealt["comp:8"] + wis,
+             "p4403: the beasts its card names add Wisdom to your blows, and no others",
+             f"{dealt}, Wisdom {wis}")
+
+    # Read beside their cards, and right to stop.
+    right = {
+        "p7086", "p10281", "p12411", "p4036",   # the effect is done before the roll
+        "p3041",    # it stands in the square a hit moved the target out of
+        "p4803",    # what a miss prints leaves nothing for the effect to follow
+        "p4798",    # the weapon comes back to the hand, which it never left here
+        "p13320b",  # the effect is an augment's, and belongs to the first card
+        "p13637",   # its effect is not written: #2388
+        "p10287",   # the zone is laid first; the rest is the Hit line
+    }
+    cards = sqlite3.connect(f"file:{db.GAME}?mode=ro", uri=True).execute(
+        "select ref, spec from power")
+    stops = set()
+    asked = 0
+    for printed, spec in cards:
+        if not re.search(r"^Hit:[\s\S]*^Effect:", spec or "", re.M):
+            continue
+        for ref in (printed, printed + "b"):
+            row = REGISTRY.get(ref)
+            # A second card's effect is its own, and this text is both cards.
+            if row is None or (ref != printed and ref not in right):
+                continue
+            asked += 1
+            tree = ast.parse(textwrap.dedent(inspect.getsource(row.body)))
+            body = next(n for n in tree.body if isinstance(n, ast.FunctionDef))
+            if any(isinstance(n, ast.If) and "not c.strike(" in ast.unparse(n.test)
+                   and isinstance(n.body[-1], ast.Return) for n in body.body):
+                stops.add(ref)
+    out.that(asked > 300 and stops <= right, "no other row stops at a miss with an effect to come",
+             f"{asked} asked: {sorted(stops - right)}")
+    out.that(right <= stops, "and each one excused still stops there", f"{sorted(right - stops)}")
+
+
 def every_feat_that_chooses_asks(out: Result) -> None:
     """Every feat whose card lets its taker choose asks once, when it is taken. #2448.
 
@@ -208964,6 +209111,10 @@ DRIVERS = {
     "after_the_blow": (
         an_answer_waits_until_the_hit_is_finished,
         "a reaction or free action comes after the rest of the hit that set it off (#2453)",
+    ),
+    "effect_on_a_miss": (
+        an_effect_line_happens_on_a_miss,
+        "a card's Effect line after its Hit line happens on a miss as well (#2462)",
     ),
     "feats_ask_all": (
         every_feat_that_chooses_asks,
