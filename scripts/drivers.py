@@ -98501,6 +98501,45 @@ def a_question_says_whom_it_is_about(out: Result) -> None:
              "a power that offers a slide says whom it would slide", str(heard))
 
 
+def a_choice_stands_with_what_brings_it(out: Result) -> None:
+    """In the hero maker what an ancestry, an item or a feat leaves open is asked beside it,
+    and says whose it is. #2441."""
+    from combat_engine.api import hero
+    from combat_engine.api.wire import names_enabled
+    from combat_engine.story import Party
+
+    def opens(level: int, picks: dict[str, str]) -> dict[str, tuple[str, str, str]]:
+        made = hero.draft(level, 3, "", picks, Party())
+        return {s.id: (x.key, g.note, s.picked) for x in made.steps for g in x.groups
+                for s in g.slots if s.id.startswith("opens:")}
+
+    breath, card = "opens:p1448:0", {"class:0": "fighter", "race:0": "r1"}
+    dealt, mine = opens(1, card), opens(1, card | {breath: "cold"})
+    step, note, _ = dealt.get(breath, ("", "", ""))
+    out.that(step == "race" and mine[breath][2] == "cold" and dealt[breath][2] != "cold",
+             "an ancestry's choice is asked with the ancestry, and kept", f"{dealt} {mine}")
+    unsaid = {"class:0": "sorcerer", "chassis:0": "elementalist", "build:0": "fire"}
+    hinted = [s.suggested for x in hero.draft(1, 3, "", unsaid, Party()).steps
+              for g in x.groups for s in g.slots if s.id == "race:0"]
+    out.that(hinted == ["r1"] and breath not in opens(1, unsaid)
+             and breath in opens(1, unsaid | {"race:0": "r1"}),
+             "and not of an ancestry that is only suggested", str(hinted))
+    # Two feats of this one ask too, and an item asks of a hero who starts with it.
+    level, worn = 8, {"class:0": "cleric"}
+    slot = next((s.id for x in hero.draft(level, 3, "", worn, Party()).steps for g in x.groups
+                 for s in g.slots if s.id.startswith("item:")
+                 and any(o.ref == "i2775" and not o.closed for o in s.options)), "")
+    got = opens(level, worn | {slot: "i2775"}) if slot else {}
+    where = {k.split(":")[1]: v[0] for k, v in got.items()}
+    out.that(where.get("i2775x1") == "item" and len(where) > 1
+             and all(at == "feat" for ref, at in where.items() if ref.startswith("f")),
+             "an item's is asked with the items, and a feat's with the feats", str(where))
+    said = [note, *(v[1] for v in got.values())]
+    out.that(not names_enabled() or [
+        re.sub(r":.*", "", x) for x in said if "ancestry" in x or "item" in x]
+        == ["For your ancestry", "For your item"], "each says whose it is", str(said))
+
+
 def a_bladesinger_keeps_the_book_it_chose(out: Result) -> None:
     """*"You add two 1st-level wizard encounter attack powers of your choice to your
     spellbook"*, and two more at 5th and 9th. The player chooses, and the sheet keeps
@@ -225323,6 +225362,10 @@ DRIVERS = {
     "all_asked": (
         a_choice_on_the_sheet_was_asked,
         "a choice a card, an ancestry or an item leaves open is asked for (#2441)",
+    ),
+    "choice_beside": (
+        a_choice_stands_with_what_brings_it,
+        "what an ancestry or an item leaves open is asked beside it (#2441)",
     ),
     "either_side": (
         a_step_goes_before_or_after_the_attack,
