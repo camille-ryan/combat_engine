@@ -23,7 +23,9 @@ bars"}` nobody walks through and everybody shoots through, and a map may have ma
 
 `{"trap": "the arrow slits"}` is where a trap of the scene's stands, once for each square;
 with `"wall": true` it is built into one, and nobody walks there. `{"sets_off": "the arrow
-slits"}` is floor that looks like any other and wakes all of them.
+slits"}` is floor that looks like any other and wakes all of them. With `"whole": true`
+its squares that touch are one trap, which strikes whoever is on any of them, once; and
+with `"slow": "ice"` they are hard going too. #2480.
 
 A `floor` says what is underfoot, for the picture and for nothing else: one word,
 or rows and a key of its own, as `{"rows": ["ggrrrr", ...], "key": {"g": "grass",
@@ -107,6 +109,8 @@ class Plan:
     plates: tuple[tuple[str, str], ...] = ()
     #: Those of the traps that are in a wall.
     walled: tuple[str, ...] = ()
+    #: Those that are one trap over all their squares, and what makes them slow, if so.
+    whole: tuple[tuple[str, str], ...] = ()
     #: Letter to what sort of cage, railing or grate it is. #2475.
     fences: tuple[tuple[str, str], ...] = ()
     #: Made up by `floors.py`, and none of it the page's. What the scene places by our
@@ -165,6 +169,13 @@ class Plan:
         return [sq for letter, what in (self.plates if plates else self.traps)
                 if what == name.lower() for sq in self.at(letter)]
 
+    def trap_bodies(self, name: str) -> list[frozenset[Square]]:
+        """Each trap of this name that stands here, by the squares it takes."""
+        whole = {letter for letter, _ in self.whole}
+        return [body for letter, what in self.traps if what == name.lower()
+                for body in (_touching(self.at(letter)) if letter in whole
+                             else [frozenset({sq}) for sq in self.at(letter)])]
+
     def lay(self, world: World) -> None:
         """The walls and the ground. Nobody stands on it yet."""
         grid = world.grid
@@ -181,6 +192,10 @@ class Plan:
             grid.hang(squares, shut=not leaf.open, locked=leaf.locked, stuck=leaf.stuck,
                       breaks=leaf.breaks, barred=leaf.barred,
                       keys=Team.ENEMY if leaf.theirs else None)
+        for letter, slow in self.whole:
+            if slow:
+                world.zones.create(0, slow, frozenset(self.at(letter)), When.ENCOUNTER,
+                                   difficult=slow)
         for letter, ground in self.ground:
             squares = frozenset(self.at(letter))
             if ground.kind == SOLID:
@@ -383,6 +398,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
     set_up: list[tuple[str, str]] = []
     plates: list[tuple[str, str]] = []
     walled: list[str] = []
+    whole: list[tuple[str, str]] = []
     known = {name.lower() for name, *_ in foes}
     many_traps = {name.lower(): many for name, many in traps}
     for letter, said in key.items():
@@ -398,15 +414,22 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
                 wrong(f"{letter!r} is {said!r}, and no foe here is called that")
         elif isinstance(said, dict) and ("trap" in said or "sets_off" in said):
             where_of = str(said.get("trap", said.get("sets_off"))).lower()
-            if (set(said) not in ({"trap"}, {"trap", "wall"}, {"sets_off"})
-                    or said.get("wall", True) is not True):
-                wrong(f"{letter!r} is a 'trap', with 'wall' (true) if it is in one, or it "
-                      "'sets_off' one")
+            if (set(said) not in ({"trap"}, {"trap", "wall"}, {"trap", "whole"},
+                                  {"trap", "whole", "slow"}, {"sets_off"})
+                    or said.get("wall", True) is not True
+                    or said.get("whole", True) is not True):
+                wrong(f"{letter!r} is a 'trap', with 'wall' (true) if it is in one, or "
+                      "'whole' (true) if all its squares are one trap, and then 'slow' "
+                      "if they are hard going, or it 'sets_off' one")
+            elif "slow" in said and not label(str(said["slow"])):
+                wrong(f"{letter!r}: {said['slow']!r} is no sort of rough ground we know")
             elif where_of not in many_traps:
                 wrong(f"{letter!r} is of {where_of!r}, and no trap here is called that")
             else:
                 (set_up if "trap" in said else plates).append((letter, where_of))
                 walled += [letter] * ("wall" in said)
+                if "whole" in said:
+                    whole.append((letter, str(said.get("slow", ""))))
         elif isinstance(said, dict) and set(said) == {"ally"}:
             friends.append((letter, str(said["ally"]).lower()))
             if friends[-1][1] not in {name.lower() for name in allies}:
@@ -443,7 +466,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
                                           said.get("cover", ""), said.get("dim", False))))
             harms += [letter] * (HARM in said)
     hard = {k for k, g in ground if g.kind == SOLID}
-    stood = {ROUGH, *harms, *(k for k, _ in ground)} - hard
+    stood = {ROUGH, *harms, *(k for k, _ in ground), *(k for k, _ in whole)} - hard
     for letter, on in under:
         if on not in stood:
             wrong(f"{letter!r} stands on {on!r}, which is no ground on this map")
@@ -457,10 +480,11 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
                 frozenset((x, y) for y, row in enumerate(rows)
                           for x, one in enumerate(row) if one in gate), tuple(under),
                 tuple(harms), tuple(set_up), tuple(plates), tuple(walled),
-                tuple(fences))
+                tuple(whole), tuple(fences))
     for name, many in many_traps.items():
-        if not (found := len(plan.of_trap(name))) or found % many:
-            wrong(f"{many} of the trap {name!r} are here, and it has {found} squares")
+        if not (found := len(plan.trap_bodies(name))) or found % many:
+            wrong(f"{many} of the trap {name!r} are here, and it has {found} "
+                  f"{'places' if plan.whole else 'squares'}")
     if len(_touching(plan.gate)) > 1:
         wrong("the bars are one gate, so their squares touch")
     if not plan.at(PARTY):
