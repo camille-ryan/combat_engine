@@ -248,11 +248,11 @@ def p10505(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=two_melee,
     requires_text="needs two melee weapons",
+    instead_of_basic="*",
 )
 def p10506(c: Cast) -> None:
     """The second swing is an Effect line, so it comes whether the first
-    landed or not. The Special line -- using this in place of a basic attack
-    -- has no header field; see the report."""
+    landed or not."""
     if c.strike():
         c.damage(c.w(1), c.str_mod)
     if c.attack(c.str_, AC):

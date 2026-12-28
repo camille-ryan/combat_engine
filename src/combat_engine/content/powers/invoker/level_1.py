@@ -55,12 +55,11 @@ DIVINE_IMPLEMENT = [Keyword.DIVINE, Keyword.IMPLEMENT]
     target=ONE_CREATURE,
     keywords=[*DIVINE_IMPLEMENT, Keyword.RADIANT],
     attack=Attack(WIS, vs=FORT),
+    basic="ranged",
 )
 def p2847(c: Cast) -> None:
     """"A bloodied ally adjacent to the target" leaves the caster out: the
-    ally pool includes you. The printed "can be used as a ranged basic
-    attack" is a property of the character, not a header field, so it is
-    not declared here."""
+    ally pool includes you."""
     if c.strike():
         near = [a for a in c.within(1, of=c.target, side="ally") if a != c.me]
         extra = c.con_mod if any(c.bloodied(on=a) for a in near) else 0
@@ -140,9 +139,9 @@ def p2850(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*DIVINE_IMPLEMENT, Keyword.RADIANT],
     attack=Attack(WIS, vs=REF),
+    basic="ranged",
 )
 def p5137(c: Cast) -> None:
-    """The ranged-basic clause has no header field and is left undeclared."""
     if c.strike():
         c.damage("2d8" if c.level >= 21 else "1d8", c.wis_mod, dtype=DamageType.RADIANT)
         c.slide(1)

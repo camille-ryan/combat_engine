@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import cache
@@ -43,6 +43,7 @@ from .query import (
     line_of_effect,
     my_hits_this_turn,
     my_misses_this_turn,
+    on_build,
     own_squares,
     scenery,
     squares,
@@ -2003,6 +2004,9 @@ class Power:
     #: **Several windows are a tuple.** Four cards name the charge and the swing their
     #: aegis gives, which is the window `"aegis"`, and no other. #2382.
     instead_of_basic: str | tuple[str, ...] = ""
+    #: The same line printed for one build only, as window -> build: "Brawler Style: when
+    #: making an opportunity attack, ...". Beside the line above, not instead. #2428.
+    instead_on_leg: Mapping[str, str] = field(default_factory=dict)
     #: What the card adds to a charge made with this row, as `(world, who) -> number`:
     #: squares to the run, and AC against the opportunity attacks it draws. Both are asked
     #: before the row's body runs, which is why they are here. #2382.
@@ -3147,6 +3151,7 @@ def power(
     thrown_by_hand: bool = False,
     basic: str = "",
     instead_of_basic: str | tuple[str, ...] = "",
+    instead_on_leg: Mapping[str, str] | None = None,
     charge_run: Callable[[World, int], int] | None = None,
     charge_ac: Callable[[World, int], int] | None = None,
     #: Which augment spends the two above hold for. See `Power.basic_at`:
@@ -3463,6 +3468,7 @@ def power(
         thrown_by_hand=thrown_by_hand,
         basic=basic,
             instead_of_basic=instead_of_basic,
+            instead_on_leg=dict(instead_on_leg or {}),
             charge_run=charge_run,
             charge_ac=charge_ac,
             basic_at=tuple(basic_at),
@@ -4985,6 +4991,14 @@ def basics_of(
     return tuple(dict.fromkeys(r for r in out if r))
 
 
+def _stands_in(world: World, actor: int, p: Power, window: str) -> bool:
+    """Does this row's own card let it stand in for a basic attack in this window?"""
+    says = p.instead_of_basic
+    windows = {w for w in ((says,) if isinstance(says, str) else says) if w}
+    windows |= {w for w, leg in p.instead_on_leg.items() if on_build(world, actor, leg)}
+    return window in windows or ("*" in windows and window != "ranged")
+
+
 def basic_options(world: World, actor: int, window: str, own: str = "") -> list[str]:
     """What may be swung where the game *grants* a basic attack.
 
@@ -5058,10 +5072,7 @@ def basic_options(world: World, actor: int, window: str, own: str = "") -> list[
         ref
         for ref in known.all
         if (row := get(ref)) is not None
-        and row.instead_of_basic
-        and (window in (says := (row.instead_of_basic,) if isinstance(
-            row.instead_of_basic, str) else row.instead_of_basic)
-             or ("*" in says and window != "ranged"))
+        and _stands_in(world, actor, row, window)
         and basic_form(world, actor, row) is not None
     ]
     for ref in dict.fromkeys(

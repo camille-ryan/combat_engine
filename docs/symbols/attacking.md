@@ -55,6 +55,8 @@ Making an attack, and what the attack turns out to be.
   - Which flurry of blows **this** monk has, as a ref. Empty for anyone else.
 - `c.grant_attack(self, who: 'int', *, on: 'int | None' = None, ref: 'str' = '', damage_bonus: 'int' = 0, damage_type: 'DamageType | None' = None, attack_bonus: 'int' = 0, trigger: 'Any' = None, reentrant: 'bool' = False, ignoring: 'Condition | None' = None) -> 'bool'`
   - Let somebody else make an attack, now, out of turn.
+- `c.grant_basic(self, who: 'int', *, melee: 'bool' = False, attack_bonus: 'int' = 0, damage_bonus: 'int' = 0) -> 'bool | None'`
+  - *"The target can make a basic attack"*, at a foe of its own picking. #2340.
 - `c.hit(self, *, on: 'int | None' = None, half: 'bool' = False) -> 'int'`
   - Deal the damage the header declared.
 - `c.hit_becomes(self, hit: 'bool', *, ev: 'Any' = None) -> 'bool'`

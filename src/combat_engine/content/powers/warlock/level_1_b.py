@@ -377,6 +377,7 @@ def p12889(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.FORCE],
     attack=Attack(CHA, vs=REF),
+    basic="ranged",
 )
 def p13634(c: Cast) -> None:
     if c.strike():

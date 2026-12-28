@@ -154,6 +154,7 @@ def p3336(c: Cast) -> None:
     keywords=[*ARCANE_WEAPON, Keyword.FIRE],
     attack=Attack(INT, vs=REF),
     instead_of_basic="charge",
+    instead_on_leg={"opportunity": "assault"},
 )
 def p3910(c: Cast) -> None:
     if c.strike():

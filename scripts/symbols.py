@@ -1789,7 +1789,8 @@ READERS: dict[str, list[str]] = {
         # author would look, and somebody writing either of those looks
         # here. #1233.
         "block_categories",
-        "attack_penalty", "can_flank", "deals_damage", "deals_half", "defence", "difficulty",
+        "attack_penalty", "attack_rolls_twice",
+        "can_flank", "deals_damage", "deals_half", "defence", "difficulty",
         "flanked_by", "flankers", "grants_ca", "grants_ca_beside",
         "has_combat_advantage",
         "shield_bonus", "takes_half",
@@ -1822,7 +1823,7 @@ READERS: dict[str, list[str]] = {
     ],
     "what has already happened": [
         "attacked_since", "bloodied", "damaged_since", "dropped_since",
-        "hit_me_this_turn", "in_form", "granted_amount", "lingers",
+        "hit_me_this_turn", "in_form", "in_the_shape_of", "granted_amount", "lingers",
         "mimicking",
         "my_hits_this_turn", "my_misses_this_turn", "shaped",
         "area_struck_by",

@@ -3236,6 +3236,16 @@ def in_form(world: World, eid: int, *names: str) -> bool:
     return bool(live & wanted) if wanted else True
 
 
+def in_the_shape_of(ref: str) -> Callable[[World, int], bool]:
+    """A `requires=`: the creature stands in the shape that row gives. #2428.
+
+    Not `in_form`, which allows everything to a creature that has taken no shape: this
+    is for an attack a hero has only while the shape lasts.
+    """
+    return lambda world, eid: any(
+        held.is_form and held.label == ref for held in world.effects.of(eid))
+
+
 def shaped(world: World, eid: int) -> bool:
     """Has this creature taken a shape that is not its own?
 
