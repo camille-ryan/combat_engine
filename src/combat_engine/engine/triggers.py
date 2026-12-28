@@ -36,10 +36,12 @@ from typing import TYPE_CHECKING, Any
 
 from . import settle
 from .components import Powers, Side
+from .conditions import rules
 from .ecs import Asking
 from .events import (
     AttackRolled,
     ConditionApplied,
+    EffectApplied,
     Event,
     Miss,
     RelationSet,
@@ -241,6 +243,11 @@ def _shrugging(ev: Event, eid: int) -> Condition | None:
         return ev.condition
     if isinstance(ev, RelationSet) and getattr(ev, "target", None) == eid:
         return IMPLIES.get(ev.kind_)
+    # "It may save against an effect as it lands": the stun it brings is on already. The
+    # one that bars the most, when it brings several. #2489.
+    if isinstance(ev, EffectApplied) and ev.target == eid:
+        return max(getattr(ev, "conditions", ()), default=None,
+                   key=lambda one: (rules(one).cannot_act, rules(one).no_reactions))
     return None
 
 

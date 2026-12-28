@@ -2875,6 +2875,13 @@ def surface(world: World, eid: int, *words: str) -> bool:
                for sq in grid.squares_of(eid))
 
 
+def is_gone(world: World, eid: int) -> bool:
+    """Is this creature at or below the point where it dies? True from the blow itself,
+    before it is told of. False for what has no hit points."""
+    health = world.get(eid, Health)
+    return health is not None and health.hp <= health.dying_at
+
+
 def on_the_ground(world: World, eid: int) -> bool:
     """Is this creature in contact with the floor?
 

@@ -32,7 +32,7 @@ from .events import (
     ZoneExited,
 )
 from .grid import Square, spread
-from .query import creatures, squares, team
+from .query import creatures, is_gone, squares, team
 from .types import ActionType, Condition, Defense, Light
 
 if TYPE_CHECKING:
@@ -295,6 +295,8 @@ class Zone:
     no_light: bool = False
     #: "A zone of bright light": lit however dark the map is, like a lamp.
     lit: bool = False
+    #: Laid by a creature as it died: what it leaves behind is not ended by that. #2492.
+    outlives: bool = False
     #: Creatures this zone's sight-blocking does not apply to.
     #:
     #: Eight monster cards print a cloud or a darkness that blinds everybody
@@ -837,6 +839,7 @@ class Zones:
             closed_to=bars,
             perception_dc=unnoticed,
             closed_to_for=closed_to_for,
+            outlives=is_gone(self.world, owner),
         )
         made = self._spawn(zone, when, sustain, sustain_inside)
         if hindering:
@@ -1152,7 +1155,7 @@ class Zones:
             # fails the same test one line down. And routing through
             # `query.alive` is what `#998`'s note below already forbids.
             # The discriminator is the owner, not the health. #1039.
-            if zone.owner:
+            if zone.owner and not zone.outlives:
                 health = self.world.get(zone.owner, Health)
                 if self.world.get(zone.owner, Position) is None or (
                     health is not None and health.hp <= health.dying_at

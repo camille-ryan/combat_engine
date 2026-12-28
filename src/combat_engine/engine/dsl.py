@@ -6887,7 +6887,7 @@ def one_deeper(world: World, actor: int, ref: str) -> Generator[None]:
         world.in_flight.add(key)
 
 
-def running_below(cast: Any) -> Any:
+def running_below(cast: Cast) -> Cast | None:
     """The use this one is nested inside, if any."""
     running = cast.world.running
     for i in range(len(running) - 1, -1, -1):

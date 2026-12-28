@@ -74941,6 +74941,261 @@ def a_card_keeps_its_own_limits(out: Result) -> None:
     world.bus.emit(TurnStart(actor=me, round=2))
 
 
+def what_a_monster_leaves_as_it_dies_stays(out: Result) -> None:
+    """"The burst creates a zone that lasts until the end of the encounter", by the dead. #2492."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health, Ident
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Zone
+
+    def dies(ref: str, first: bool = False) -> tuple[World, int, Encounter, set[int]]:
+        world = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+        it = loader.spawn(world, ref, (6, 6), team=Team.ENEMY)
+        far = dummy.spawn(world, 30, (12, 6), team=Team.PC)
+        near = dummy.spawn(world, 30, (7, 6), team=Team.PC)
+        dummy.spawn(world, 30, (20, 15), team=Team.ENEMY)
+        world.encounter = enc = Encounter(world)
+        enc.start()
+        world.turn = far
+        if first:
+            Cast(world=world, me=it, ref="drivers:x").zone({(3, 3)}, until=When.ENCOUNTER)
+        Cast(world=world, me=far, ref="drivers:x").flat(999, on=it)
+        held = {sq for z in world.having(Zone) for sq in world.need(z, Zone).squares}
+        return world, near, enc, held
+
+    # (the monster, its zone's squares, does it hurt who stays, does it last the fight)
+    for ref, size, hurts, lasts in (
+            ("m2604", 9, False, True), ("m2858", 9, True, False), ("m3056", 25, True, True),
+            ("m3057", 25, True, True), ("m4200", 25, False, True), ("m4201", 9, True, True),
+            ("m4417", 25, True, True), ("m4983", 9, True, True)):
+        world, near, enc, held = dies(ref)
+        before = world.need(near, Health).hp
+        for _ in range(8):
+            enc.advance()
+        lost = before - world.need(near, Health).hp
+        still = bool(list(world.having(Zone)))
+        out.that((len(held), lost > 0, still) == (size, hurts, lasts),
+                 f"**{ref}: what it leaves is there, and does what the card says**",
+                 f"{len(held)} squares, {lost} lost, still there: {still}")
+        if ref in ("m3056", "m3057"):
+            new = [e for e, who in world.each(Ident) if who.ref == "m3058"]
+            out.that(len(new) == 1, f"**{ref}: one m3058 comes out of the fire**", f"{len(new)}")
+
+    held = dies("m4983", first=True)[3]
+    out.that(bool(held) and (3, 3) not in held,
+             "CONTROL: a zone it laid while alive ends as it dies", f"{sorted(held)}")
+
+
+def a_monsters_note_said_it_could_not(out: Result) -> None:
+    """Clauses the engine can do and an old note on the row said it can't. #2388."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import (
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Rng,
+        World,
+        actions,
+        dsl,
+        falling,
+        settle,
+    )
+    from combat_engine.engine.components import Budget, Health, Movement, Position, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        AttackRolled,
+        DamageApplied,
+        Dropped,
+        MoveEnd,
+        SavingThrow,
+    )
+    from combat_engine.engine.movement import place, shift, step
+    from combat_engine.engine.query import has_combat_advantage, is_, light_level
+    from combat_engine.engine.types import ActionType, Condition, DamageType, Light, Size, Team
+    from combat_engine.engine.zones import Zone
+
+    def scene(ref: str, heroes: int = 1, at: tuple[int, int] = (7, 6),
+              ) -> tuple[World, int, list[int], Encounter, Cast]:
+        world = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(5))
+        me = loader.spawn(world, ref.rsplit("a", 1)[0], (6, 6), team=Team.ENEMY)
+        world.need(me, Position).size = Size.MEDIUM
+        place(world, me, (6, 6))
+        them = [dummy.spawn(world, 5, (at[0], at[1] + 3 * n), team=Team.PC)
+                for n in range(heroes)]
+        for eid in (me, *them):
+            hp = world.need(eid, Health)
+            hp.max_hp, hp.hp = 500, 400
+        enc = Encounter(world)
+        world.encounter = enc
+        enc.start()
+        world.turn = me
+        budget = world.need(me, Budget)
+        budget.standard = budget.move = budget.minor = 1
+        world.rng.loaded = 19
+        return world, me, them, enc, Cast(world=world, me=me, ref="drivers:m")
+
+    def hurt(world: World, who: int, since: int) -> int:
+        return sum(1 for e in world.bus.log[since:]
+                   if isinstance(e, DamageApplied) and e.target == who and e.amount > 0)
+
+    # -- "Sustain Standard: ... the target takes 2d8 + 4 damage"
+    for ref, cost in (("m3101a1", ActionType.STANDARD), ("m4800a2", ActionType.MINOR),
+                      ("m4788a2", ActionType.STANDARD)):
+        world, me, (foe,), enc, _ = scene(ref, at=(7, 6) if ref != "m4788a2" else (11, 6))
+        dsl.use(world, me, ref, targets=[foe], spend=False)
+        kept = world.effects.sustaining(me)
+        ok = len(kept) == 1 and kept[0].sustain_cost is cost
+        out.that(ok, f"**{ref}: its hold can be kept up, for the action printed**", f"{kept}")
+        if not ok:
+            continue
+        mark, hp, x = len(world.bus.log), world.need(me, Health).hp, world.need(foe, Position)
+        if ref == "m4788a2":
+            place(world, foe, (11, 6))
+        world.effects.sustain(kept[0])
+        out.that(hurt(world, foe, mark) == 1, f"**{ref}: and keeping it up hurts**")
+        if ref == "m3101a1":
+            out.that(world.need(me, Health).hp == hp + 5, "**and feeds the m3101 5**",
+                     f"{hp} {world.need(me, Health).hp}")
+        if ref == "m4788a2":
+            out.that(x.square[0] == 8, "**and pulls 3 again**", f"{x.square}")
+            Cast(world=world, me=foe, ref="drivers:t").teleport(4, who=foe)
+            out.that(not is_(world, foe, Condition.RESTRAINED), "**a teleport breaks the line**")
+
+    # -- "sustain the zone as a minor action, moving it up to 5 squares"
+    world, me, _, _, _ = scene("m238a3", at=(14, 6))
+    dsl.use(world, me, "m238a3", spend=False)
+    kept = world.effects.sustaining(me)
+    zone = kept[0].owner if kept else 0
+    was = sorted(world.need(zone, Zone).squares) if kept else []
+    if kept:
+        world.effects.sustain(kept[0])
+    out.that(bool(kept) and sorted(world.need(zone, Zone).squares) != was,
+             "**m238a3: keeping the zone up moves it**")
+
+    # -- "ranged attacks against the triggering enemy ... ignore cover and concealment"
+    world, me, (foe, other), _, c = scene("m5026a5", heroes=2)
+    dsl.use(world, me, "m5026a5", spend=False, trigger=MoveEnd(actor=foe, at=(7, 6)))
+    for eid in (foe, other):
+        Cast(world=world, me=eid, ref="drivers:v").cover(
+            on=eid, superior=True, until=When.ENCOUNTER)
+    lost = []
+    for eid in (foe, other):
+        dsl.use(world, me, "m5026a4", targets=[eid], spend=False)
+        lost.append(next(e.bonus for e in reversed(world.bus.log)
+                         if isinstance(e, AttackRolled) and e.target == eid))
+    out.that(lost[0] == lost[1] + 5, "**m5026a5: its shots at that enemy pass cover, no others**",
+             f"{lost}")
+
+    # -- "makes a saving throw against the triggering effect"
+    for ref in ("m277a2", "m276a2", "m278a4", "m274a3", "m2981a4"):
+        world, me, (foe,), _, _ = scene(ref)
+        world.rng.loaded = None
+        hero = Cast(world=world, me=foe, ref="drivers:slow")
+        world.rng.loaded = 2
+        old = hero.condition(Condition.SLOWED, on=me, until=When.SAVE_ENDS)
+        known = world.need(me, Powers)
+        known.used.pop(ref, None)
+        world.need(me, Budget).immediate_round = -1
+        world.rng.loaded = 19
+        mark = len(world.bus.log)
+        Cast(world=world, me=foe, ref="drivers:burn").ongoing(
+            5, DamageType.FIRE, on=me, until=When.SAVE_ENDS)
+        burning = [e for e in world.effects.of(me) if e.ongoing]
+        threw = [e.against for e in world.bus.log[mark:] if isinstance(e, SavingThrow)]
+        out.that(not burning and old is not None and not old.ended,
+                 f"**{ref} saves against the burn that set it off, not the older slow**",
+                 f"{burning} {threw}")
+        known.used.pop(ref, None)
+        world.need(me, Budget).immediate_round = -1
+        # Within a blow, as in play: the answer waits for its end, and is stunned by then.
+        blow = settle.begin(world, foe, (me,), many=False)
+        blow.open = True
+        Cast(world=world, me=foe, ref="drivers:stun").condition(
+            Condition.STUNNED, on=me, until=When.SAVE_ENDS)
+        held = is_(world, me, Condition.STUNNED)
+        settle.play(blow)
+        settle.end(world, blow)
+        out.that(held and not is_(world, me, Condition.STUNNED),
+                 f"**and {ref} can answer a stun**", f"stunned before the answer: {held}")
+
+    # -- "while the m729 is not flying"
+    def bites(up: int) -> bool:
+        world, me, (foe,), _, _ = scene("m729a2")
+        if up:
+            world.need(me, Position).height = up
+            world.need(me, Movement).using = "fly"
+        world.turn = foe
+        step(world, foe, (8, 6))
+        return any(isinstance(e, AttackRolled) and e.power == "m729a2" for e in world.bus.log)
+
+    out.that((bites(0), bites(1)) == (True, False), "**m729a2 answers from the ground only**",
+             f"{bites(0)} {bites(1)}")
+
+    # -- "one creature granting combat advantage", "half the normal hit points from healing"
+    world, me, (foe, near), _, c = scene("m719a4", heroes=2)
+    place(world, near, (6, 7))
+    row = must(dsl.get("m719a4"), "m719a4")
+    out.that(not dsl.candidates(world, me, row), "m719a4 has nobody to aim at")
+    c.grants_advantage(on=near, to="me", until=When.ENCOUNTER)
+    out.that(dsl.candidates(world, me, row) == [near], "**and then only the one off guard**",
+             f"{dsl.candidates(world, me, row)}")
+    dsl.use(world, me, "m719a4", targets=[near], spend=False)
+    before = world.need(near, Health).hp
+    world.heal(near, near, 20)
+    out.that(world.need(near, Health).hp == before + 10, "**whose healing is halved**",
+             f"{before} {world.need(near, Health).hp}")
+
+    # -- the swarm, the ooze, the runner, the charger
+    world, me, (foe,), _, _ = scene("m717a1")
+    world.turn = foe
+    out.that(step(world, foe, (6, 6)) and world.need(foe, Position).square == (6, 6),
+             "**m717a1: an enemy can walk into the swarm**", f"{world.need(foe, Position).square}")
+    world, me, (foe,), _, c = scene("m3055a0")
+    c.condition(Condition.SQUEEZING, on=me, until=When.ENCOUNTER)
+    out.that(not has_combat_advantage(world, foe, me), "**m3055a0 squeezes and gives no opening**")
+    world, me, (foe,), enc, _ = scene("m3009a3", at=(16, 6))
+    run = next(a for a in actions.legal(world, enc, me) if a.kind == "run")
+    actions.perform(world, enc, me, run)
+    out.that(not has_combat_advantage(world, foe, me), "**m3009a3 runs and gives no opening**")
+    world, me, (foe,), enc, _ = scene("m3091a3", at=(11, 6))
+    go = next(a for a in actions.legal(world, enc, me) if a.kind == "charge")
+    actions.perform(world, enc, me, go)
+    left = world.need(me, Budget)
+    out.that((left.standard, left.minor) == (0, 1),
+             "**m3091a3 charges and can still act**", f"{left}")
+
+    # -- "reduce the distance it falls by 20 feet when determining ... damage"
+    fell = []
+    for ref in ("m674a2", "m212a0"):
+        for up in (4, 6):
+            world, me, _, _, _ = scene(ref)
+            world.need(me, Position).height = up
+            world.rng.loaded = None
+            fell.append(falling.drop(world, me))
+    out.that(fell[0] == 0 < fell[1] <= 10 and min(fell[2:]) > 0,
+             "**m674a2: a fall is 20 feet shorter for it alone**", f"{fell}")
+
+    # -- "all other creatures have combat advantage ... when making melee attacks"
+    world, me, (foe, pal), _, _ = scene("m105a4", heroes=2)
+    got = [has_combat_advantage(world, pal, foe, power=p) for p in ("mba", "rba")]
+    got.append(has_combat_advantage(world, me, foe, power="mba"))
+    shift(world, me, (5, 6))
+    shift(world, me, (4, 6))
+    got.append(has_combat_advantage(world, pal, foe, power="mba"))
+    out.that(got == [True, False, False, False],
+             "**m105a4: an opening for everybody else's melee attacks, while close**", f"{got}")
+
+    # -- "The zone is lightly obscured"
+    world, me, _, _, _ = scene("m4983a1", at=(12, 6))
+    world.need(me, Health).hp = 0
+    dsl.use(world, me, "m4983a1", spend=False, trigger=Dropped(actor=me, dead=True, source=me))
+    lit = [light_level(world, at) for at in ((6, 7), (12, 6))]
+    out.that(lit == [Light.DIM, Light.BRIGHT], "**m4983a1 leaves a dim cloud**", f"{lit}")
+
+
 def a_grab_is_as_strong_as_its_card(out: Result) -> None:
     """Every monster card that prints an escape number holds its victim by that number. #2486."""
     import sqlite3
@@ -220871,6 +221126,10 @@ DRIVERS = {
                            "powers whose rows said the engine couldn't do a clause do it"),
     "own_limits": (a_card_keeps_its_own_limits,
                    "uses per day, superior cover and the nearest enemy, as the card says"),
+    "death_clouds": (what_a_monster_leaves_as_it_dies_stays,
+                     "a cloud or fire a monster leaves as it dies stays"),
+    "monster_notes": (a_monsters_note_said_it_could_not,
+                      "clauses an old note on a monster's row said could not be written"),
     "grab_numbers": (a_grab_is_as_strong_as_its_card,
                      "a monster's grab holds by the escape number its card prints"),
     "missing_clauses": (

@@ -38,7 +38,7 @@ from .events import (
     TurnEnd,
     TurnStart,
 )
-from .query import immune_to, immune_to_power, squares
+from .query import immune_to, immune_to_power, is_gone, squares
 from .types import ActionType, Condition, DamageType, Relation
 
 if TYPE_CHECKING:
@@ -432,6 +432,9 @@ class Effect:
     #: inside the repr would change every save label in the log and in
     #: the save format. The flag keeps it out of both. `#1278`.
     by: str = field(default="", repr=False)
+    #: Laid by a creature as it died, so its death does not end it: the watch that makes
+    #: a cloud it left behind hurt. #2492.
+    outlives: bool = field(default=False, repr=False)
     #: The row this effect **counts as**, where `by` is the row that laid
     #: it. Empty on every effect that is its own doing, which is almost
     #: all of them -- and then `by` answers both questions, as it always
@@ -742,6 +745,8 @@ class Effects:
             spared_when=spared_when,
             saver=saver,
         )
+        eff.outlives = (owner == source and is_gone(self.world, source) and not (
+            eff.conditions or eff.mods or eff.relations or eff.ongoing))
         if self._gone_by is not None and (
             (when is When.EOT and self.world.turn is None)
             or (when in (When.EOT, When.EOYT) and clock == self._gone_by)
@@ -834,6 +839,8 @@ class Effects:
         # the *assignment* of a new attribute passes, the *read* does not, so
         # the ignore has to sit on the side that reads.
         landed.credit = getattr(eff, "credit", "")  # ty: ignore[missing-attribute]
+        # For `triggers._shrugging`: which of them would stop its owner answering.
+        landed.conditions = tuple(eff.conditions)  # ty: ignore[missing-attribute]
         self.world.bus.emit(landed)
         # A save made as it landed: laid now, its conditions would have nothing left to
         # take them off again. #2490.
@@ -1467,6 +1474,8 @@ class Effects:
         source dying is none of its business either way.
         """
         for eff in list(self.live.values()):
+            if eff.outlives:
+                continue
             on_the_corpse = eff.owner == eid
             nothing_will_end_it = eff.source == eid and eff.when in _UNREACHABLE
             # A zone is *somewhere*, not something the dead creature is
