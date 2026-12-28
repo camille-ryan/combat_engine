@@ -1024,7 +1024,7 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
             "#pbpb..ww.c.A#",
             "#bpbpb......A#",
             "#pbbbb...oo..#",
-            "#bbbbb...oo..#",
+            "#bbbbbCCCoo..#",
             "#.f....z.P.S.#",
             "#fff.....#####",
             "##############"]
@@ -1045,6 +1045,7 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                     "P": {"is": "solid", "what": "pillar"},
                     "S": {"is": "solid", "what": "statue"},
                     "f": {"is": "fence", "what": "zz bars"},
+                    "C": {"is": "open", "what": "curtain", "hides": True},
                     "w": {"is": "open", "what": "low wall", "cover": "past"},
                     "c": {"is": "open", "what": "crates", "cover": "past"},
                     "b": {"is": "rough", "what": "underbrush", "cover": "both", "dim": True}},
@@ -1113,7 +1114,14 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                    and now["gates"] == "",
                    "a railing turns its corners, and is not a gate as well",
                    f"{now['fences']} | {now['gates']}")
+        check.that("curtain:3" in now["land"] and now["fog"] == "0"
+                   and "curtain" not in now["unknown"],
+                   "a curtain hangs as cloth, with no fog in it", f"{now['fog']} {now['land']}")
         page.locator("#recentre").click()
+        found = _point_until(page, at("C"))
+        said = page.locator("#card").inner_text() if found else ""
+        check.that("curtain" in said and "Blocks line of sight" in said
+                   and "movement" not in said, "and its card says nobody sees past it", said[:120])
         found = _point_until(page, at("#"))
         listed = card.locator(".card-does li").all_inner_texts() if found else []
         check.that(listed == says and card.locator(".card-name").inner_text() == "Wall",

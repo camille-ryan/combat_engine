@@ -71,6 +71,8 @@ def land(world: World, here: Ground, squares: Collection[Square]) -> list[str]:
     says = solid(world, min(squares))
     if set(squares) & world.difficult():
         says.append(ROUGH)
+    if here.hides:
+        says.append(SIGHT)
     if here.cover:
         says.append(f"{COVER} to anyone in it")
     if here.cover == BOTH:

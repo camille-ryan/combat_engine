@@ -1059,10 +1059,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     for (const thing of land) {
       const same = new Set(thing.squares.map(String));
       for (const sq of thing.squares) {
-        const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => same.has(`${sq[0] + a},${sq[1] + b}`));
+        const next = (all) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => all.has(`${sq[0] + a},${sq[1] + b}`));
         const { x, z } = squaresToWorld([sq]);
         const shut = solid.has(String(sq));
-        const { model, high, low, known } = makeLand(THREE, thing.label, dice(seedOf(`${thing.label}${sq}`)), beside);
+        const { model, high, low, known } = makeLand(THREE, thing.label, dice(seedOf(`${thing.label}${sq}`)), next(same), next(solid));
         model.position.set(x, 0, z);
         model.traverse((o) => Object.assign(o.userData, { thing, ...(shut && o.isMesh && { wall: String(sq) }) }));
         ground.add(model);
@@ -1118,7 +1118,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         stone.rotation.set(roll() * 3, roll() * 3, 0);
       }
     }
-    for (const sq of board.obscuring || []) {
+    // A curtain hides what is behind it, and is no fog.
+    const fog = (board.obscuring || []).filter((sq) => !drawn.has(String(sq)));
+    host.dataset.fog = fog.length;
+    for (const sq of fog) {
       const { x, z } = squaresToWorld([sq]);
       const roll = dice(seedOf(`fog${sq.join()}`));
       for (let i = 0; i < 5; i++) {

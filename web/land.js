@@ -165,6 +165,24 @@ const GROWS = [
     crate(0.3, -0.04, 0, 0.26);
     crate(0.26, -0.14, 0.4, -0.12);
   } }],
+  // Anybody walks through it and nobody sees past it. #2308.
+  [/curtain|tapestr|drape|hanging|cloth/, { high: 1.25, low: true, build(k, roll, beside, walls) {
+    // It hangs along its own row, and on to the wall at each end.
+    const along = beside[0] || walls[0] || [1, 0];
+    const ends = [along, [-along[0], -along[1]]];
+    const has = (all, [a, b]) => all.some(([x, y]) => x === a && y === b);
+    const runs = [...beside, ...ends.filter((way) => !has(beside, way) && has(walls, way))];
+    const dye = (light) => `hsl(${350 + roll() * 6}, 46%, ${light + roll() * 4}%)`;
+    for (const [a, b] of runs.length > 1 ? runs : ends) {
+      for (let i = 0; i < 4; i++) {
+        const [out, off] = [0.0625 + i * 0.125, i % 2 ? 0.035 : -0.035];
+        const at = (y) => [a * out + (b ? off : 0), y, b * out + (a ? off : 0)];
+        k.box([a ? 0.13 : 0.07, 1.12, b ? 0.13 : 0.07], dye(i % 2 ? 27 : 33), at(0.58));
+        k.box([a ? 0.13 : 0.08, 0.05, b ? 0.13 : 0.08], "#c9a14a", at(0.1));
+      }
+      k.box([a ? 0.5 : 0.05, 0.05, b ? 0.5 : 0.05], "#5d4228", [a * 0.25, 1.17, b * 0.25]);
+    }
+  } }],
   // Whatever word a map has that is none of these: a block, with its name on its card.
   [ANY, { high: 0.6, build: (k) => k.box([0.8, 0.6, 0.8], "#8a7a62", [0, 0.3, 0]) }],
 ];
@@ -176,9 +194,9 @@ const stone = (roll) => `hsl(${210 + roll() * 20}, 5%, ${50 + roll() * 16}%)`;
 /**
  * One square of it. `low` in what comes back says it is pressed down where somebody
  * stands, for a mini in the brush has to be seen. `beside` are the ways, as [x, y] steps,
- * to the squares next to it with the same on them.
+ * to the squares next to it with the same on them, and `walls` to those with a wall.
  */
-export function makeLand(THREE, word, roll, beside = []) {
+export function makeLand(THREE, word, roll, beside = [], walls = []) {
   const [like, { high, low, build }] = GROWS.find(([known]) => known.test(word.toLowerCase()));
   const model = new THREE.Group();
   const put = (shape, color, at, turn) => {
@@ -196,6 +214,6 @@ export function makeLand(THREE, word, roll, beside = []) {
     rock: (wide, color, at) => put(new THREE.DodecahedronGeometry(wide, 0), color, at).rotation.set(roll() * 3, roll() * 3, 0),
     leaf: (wide, color, at) => put(new THREE.IcosahedronGeometry(wide, 1), color, at).rotation.set(roll() * 3, roll() * 3, 0),
     cone: (above, below, tall, color, at) => put(new THREE.CylinderGeometry(above, below, tall, 12), color, at),
-  }, roll, beside);
+  }, roll, beside, walls);
   return { model, high, low: Boolean(low), known: like !== ANY };
 }
