@@ -1382,6 +1382,10 @@ main {
   background: rgba(150, 140, 120, 0.3);
   box-shadow: inset 0 0 0 1px rgba(190, 180, 160, 0.6);
 }
+.thing-gate {
+  background: repeating-linear-gradient(90deg, #6d737c 0 3px, transparent 3px 9px);
+  box-shadow: inset 0 0 0 1px #6d737c;
+}
 .thing-door {
   box-shadow: inset 0 0 0 2px #a8743f;
 }
@@ -1667,6 +1671,16 @@ body.tabletop:not(.replay-page) main {
 .transcript { margin: 1rem 0; max-height: 60vh; overflow-y: auto; }
 .line { white-space: pre-wrap; margin: .35rem 0; line-height: 1.45; }
 
+/* A name in the DM's text. Quiet: the line is still read as a line. */
+.named { text-decoration: underline dotted 1px; text-underline-offset: .22em; cursor: help; color: #f0dfb8; }
+.named-hero { color: #a9d0f5; }
+.named-person { color: #f3c98b; }
+.named-place { color: #a8d8b0; }
+.named-group { color: #d9b8ea; }
+.named-creature { color: #f0a99a; }
+.name-card { display: grid; gap: .2rem; }
+.name-card .card-does { margin: 0; padding: 0; }
+
 /* The adventure's own words. The baseline everything else is read against. */
 .line-scene { }
 
@@ -1936,6 +1950,9 @@ body.tabletop:not(.replay-page):not(.with-list) main {
   outline: 3px solid #ffd75e;
   outline-offset: 1px;
 }
+.bar-icon.ready { animation: made-ready 0.7s ease-in-out 3; }
+@keyframes made-ready { 50% { transform: translateY(-4px); box-shadow: 0 0 0 4px #f1e7d3, 0 0 14px 6px #ffd76a; } }
+@media (prefers-reduced-motion: reduce) { .bar-icon.ready { animation: none; box-shadow: 0 0 0 4px #f1e7d3; } }
 .bar-icon.grey {
   border-color: #55504a;
   cursor: help;
@@ -2191,6 +2208,13 @@ body.tabletop:not(.replay-page) .table-stage {
 
 .score { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
 .score-value { width: 2.5rem; font-size: 1.4rem; font-weight: 700; }
+.ways { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.8rem; }
+.score-name { width: 7rem; }
+.buying .score-value { text-align: center; }
+.score-cost { width: 8rem; opacity: 0.8; }
+.score .step { width: 2.6rem; font-size: 1.1rem; }
+.score .step:disabled { opacity: 0.35; }
+.unspent { color: var(--gold); font-weight: 700; }
 .chip { padding: 0.4rem 0.8rem; background: #45382d; color: inherit; border: 2px solid transparent; border-radius: 6px; }
 .chip[aria-pressed="true"] { background: var(--card); color: var(--card-ink); border-color: var(--gold); font-weight: 700; }
 
@@ -2245,6 +2269,21 @@ body.tabletop:not(.replay-page) .table-stage {
 .tally-marks i { width: 0.9rem; height: 0.9rem; border: 2px solid #a89272; border-radius: 50%; }
 .tally-marks .tally-won { background: #7fae5a; border-color: #7fae5a; }
 .tally-marks .tally-lost { background: #c8553d; border-color: #c8553d; }
+.skills { margin-bottom: 0.6rem; padding: 0.4rem 1rem; color: #f1e7d3; background: #2e2620; border-radius: 8px; }
+.skills summary { cursor: pointer; font-weight: 700; }
+.skills-rule { margin: 0.5rem 0; font-size: 0.9rem; color: color-mix(in srgb, currentColor 85%, transparent); }
+#hero .lacks, .lacks { font-weight: 700; color: #ffd08a; opacity: 1; }
+#skills-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.5rem; padding-bottom: 0.5rem; }
+.skill { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.5rem 0.7rem; font: inherit; text-align: left; color: #2c241d; background: #f1e7d3; border: 0; border-radius: 6px; }
+.skill span { font-size: 0.88rem; }
+.skill[aria-disabled="false"] { cursor: pointer; }
+.skill:has(.skill-gap) { box-shadow: inset 5px 0 0 #c8553d; }
+.skill-gap { font-size: 0.85rem; font-weight: 700; color: #a03a24; }
+.skill-up { font-size: 0.85rem; font-weight: 700; color: #3f6327; }
+#hero .skills { margin: 0.8rem 0 0; padding: 0; background: none; }
+#hero .skills #skills-list { grid-template-columns: 1fr; }
+.skill-used { color: #55493d; background: #cfc6b8; }
+.skill-used b { text-decoration: line-through; }
 .choice-button { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.7rem 0.8rem; font: inherit; font-size: 0.9rem; text-align: left; color: var(--card-ink); background: var(--card); border: 4px solid transparent; border-radius: 8px; cursor: pointer; }
 .choice-button b { font-size: 1.05rem; }
 .choice-button canvas { width: 8rem; align-self: center; }
@@ -2325,6 +2364,9 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 .story-bar button:hover, .story-bar button:focus-visible { border-color: #a89272; }
 .story-bar button:disabled, .story-bar button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .story-ways { margin: 0 0 0.4rem; padding: 0.6rem 1rem; color: #f1e7d3; background: #2e2620; border-radius: 8px; }
+.hands select { padding: 0.3rem 0.5rem; font: inherit; }
+.hands label { display: inline-block; margin: 0.5rem 0 0 1rem; cursor: pointer; }
+.hands p { margin: 0.5rem 0 0; font-size: 0.9rem; opacity: 0.85; }
 .story-ways p { margin: 0 0 0.5rem; }
 .story-ways div { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 0.5rem; }
 .story-ways button { padding: 0.4rem 0.9rem; font: inherit; color: #f1e7d3; background: #55463a; border: 2px solid transparent; border-radius: 6px; cursor: pointer; }

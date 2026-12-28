@@ -42,6 +42,7 @@ import {
 } from "./board.js";
 import { clear, div, refusal } from "./dom.js";
 import { onFeedback } from "./feedback.js";
+import { drawHands } from "./hands.js";
 import { kept, onRestart, putBack } from "./restart.js";
 import { createStage } from "./stage.js";
 
@@ -1158,9 +1159,9 @@ function renderBar(s) {
   if (s.pending) {
     const answers = s.pending.answers || [];
     // A question about the map is answered on the map.
-    const onMap = answers.length > MANY_ANSWERS && answers.every((a) => (a.squares || []).length === 1);
+    const onMap = answers.length > MANY_ANSWERS && answers.every((a) => !a.actor && (a.squares || []).length === 1);
     choices = {
-      prompt: withNames(s.pending.prompt).replace(/([^.?!])$/, onMap ? "$1." : "$1") + (onMap ? " Click a lit square." : ""),
+      prompt: withNames(s.pending.prompt).replace(/([^.?!])$/, onMap ? "$1." : "$1") + (onMap ? " Click a lit square." : answers.some((a) => a.actor) ? " Pick here or on the map." : ""),
       answers: (onMap ? [] : answers).map((a) => ({
         label: withNames(a.label), squares: litBy(a), onPick: () => answer(s.pending.chooser, a.index),
       })),
@@ -1485,10 +1486,20 @@ function maybeCommit() {
   // snapshot waits for the stream to reach the seq it was taken at.
   const behind = anim.stepMs() > 0 && animatedThrough < (pendingState.seq ?? 0);
   if (behind) {
-    if (catchUp === null) catchUp = setTimeout(force, CATCH_UP_MS);
+    if (catchUp === null) waitFor(lastSeq);
     return;
   }
   force();
+}
+
+/** Give the events that long again, for as long as more of them come. The first of a stream
+ *  may take longer: the server has the whole fight to tell. */
+function waitFor(had, more = 6) {
+  catchUp = setTimeout(() => {
+    if (lastSeq > had) waitFor(lastSeq);
+    else if (lastSeq < 0 && more) waitFor(had, more - 1);
+    else force();
+  }, CATCH_UP_MS);
 }
 
 function force() {
@@ -1520,6 +1531,8 @@ function takeBoard() {
   if (!same) aiming = null;
   state = pendingState;
   pendingState = null;
+  // What this board already shows is not acted out on top of it, however late it is told.
+  animatedThrough = Math.max(animatedThrough, state.seq ?? 0);
   render();
 }
 
@@ -1877,38 +1890,58 @@ async function readGroups() {
   syncConfig();
 }
 
-/** Open one encounter — a standalone fight, or one leg of a day. */
-async function openEncounter(encounterId) {
-  say("Loading the encounter…");
-  const mine = ++starts;
-  try {
-    const fresh = await getJSON(`/api/encounter/${encounterId}`);
-    if (mine !== starts) return;
-    state = fresh;
-  } catch (e) {
-    if (mine !== starts) return;
-    say(`Could not read the encounter: ${e.message}`, "bad");
-    return;
-  }
+/**
+ * Show a fight whose board stands at `now`. The server has already played the turns before
+ * the player's, so a new fight is shown as it began, the log acts those turns out, and `now`
+ * takes the board when they are done. One that was opened before is shown as it stands, and
+ * so is any fight when nothing is acted out. #2384.
+ */
+async function show(now, mine) {
+  const first = anim.stepMs() > 0 ? await postJSON(`/api/encounter/${now.id}/open`) : now;
+  if (mine !== starts) return;
+  state = first.seq < now.seq ? first : now;
   lastSeq = -1;
   lastNarration = lastTold = -1;
   shownRound = null;
   held = [];
-  // Everything already in the log happened before the player was looking.
+  pendingState = null;
+  // Everything up to this board happened before the player was looking.
   // Without this the page opens by replaying the whole fight so far, one
   // step at a time, before it will accept a click.
   animatedThrough = state.seq ?? -1;
   clear(el.log);
   render();
   say("");
+  if (state !== now) {
+    // A table that came in the middle of a turn would drop the rest of it.
+    await stageReady;
+    if (mine !== starts) return;
+  }
   connect();
+  if (state === now) return;
+  skipButton.hidden = false;
+  commit(now);
+}
+
+/** Open one encounter — a standalone fight, or one leg of a day. */
+async function openEncounter(encounterId) {
+  say("Loading the encounter…");
+  const mine = ++starts;
+  try {
+    const now = await getJSON(`/api/encounter/${encounterId}`);
+    if (mine !== starts) return;
+    await show(now, mine);
+  } catch (e) {
+    if (mine !== starts) return;
+    say(`Could not read the encounter: ${e.message}`, "bad");
+  }
 }
 
 /** A fight that belongs to a story: which one, and the way back to it. #2161. */
 const asked = new URLSearchParams(location.search);
 const tale = asked.get("fight") && asked.get("story")
   ? { fight: asked.get("fight"), story: asked.get("story") } : null;
-const storyBar = Object.fromEntries(["story-bar", "story-says", "story-run", "story-ways", "story-auto", "story-back"]
+const storyBar = Object.fromEntries(["story-bar", "story-says", "story-run", "story-ways", "story-who", "story-hands", "story-auto", "story-back"]
   .map((id) => [id.slice(6), document.getElementById(id)]));
 
 const toStory = () => { location.href = `./story.html?story=${tale.story}`; };
@@ -1927,6 +1960,9 @@ function renderStoryBar(s) {
   storyBar.run.title = run?.why_not || "";
   if (storyBar.run.hidden || run.why_not) runWays = false;
   drawRunWays(run);
+  storyBar.who.hidden = over || !s.hands;
+  storyBar.hands.hidden = storyBar.who.hidden || storyBar.who.getAttribute("aria-expanded") !== "true";
+  if (s.hands) drawHands(storyBar.hands, s.hands.who, s.hands.each, changeHands);
   storyBar.back.textContent = over ? "Go on with the story" : "Back to the story";
 }
 
@@ -1960,14 +1996,30 @@ function drawRunWays(run) {
   box.append(stay);
 }
 
-async function runAway(how) {
-  if (busy) return;
+storyBar.who.addEventListener("click", () => {
+  const open = storyBar.who.getAttribute("aria-expanded") !== "true";
+  storyBar.who.setAttribute("aria-expanded", String(open));
+  storyBar.hands.hidden = !open;
+});
+
+const changeHands = ({ who, one, plays }) => {
+  delete storyBar.hands.dataset.now; // refused or not, it shows what is so
+  return tellFight("hands", one ? { actor_id: one.id, plays } : { who });
+};
+
+const runAway = (how) => {
   runWays = false;
+  return tellFight("run", { how });
+};
+
+/** Tell a story's fight something that is no move on the board. */
+async function tellFight(what, body) {
+  if (busy) return;
   busy = true;
   render();
   say("");
   try {
-    commit(await postJSON(`/api/encounter/${state.id}/run`, { how }));
+    commit(await postJSON(`/api/encounter/${state.id}/${what}`, body));
   } catch (e) {
     say(e.message, "bad");
   } finally {
@@ -2036,24 +2088,11 @@ async function start(again = null) {
   try {
     const fresh = await postJSON("/api/encounter", { ...encounterBody(), ...again });
     if (mine !== starts) return;
-    state = fresh;
+    await show(fresh, mine);
   } catch (e) {
     if (mine !== starts) return;
     say(`Could not start an encounter: ${e.message}`, "bad");
-    return;
   }
-  lastSeq = -1;
-  lastNarration = lastTold = -1;
-  shownRound = null;
-  held = [];
-  // Everything already in the log happened before the player was looking.
-  // Without this the page opens by replaying the whole fight so far, one
-  // step at a time, before it will accept a click.
-  animatedThrough = state.seq ?? -1;
-  clear(el.log);
-  render();
-  say("");
-  connect();
 }
 
 // ----------------------------------------------------------------- settings
@@ -2152,10 +2191,11 @@ function pick([x, y]) {
   // four of them and working out which four is a rule — so this is a lookup
   // and not a reading of the board.
   if (state.pending) {
-    const found = (state.pending.answers || []).find((a) =>
+    const found = (state.pending.answers || []).filter((a) =>
       (a.squares || []).some((s) => s[0] === x && s[1] === y),
     );
-    if (found) answer(state.pending.chooser, found.index);
+    if (found.length > 1) say("More than one is on that square. Pick by name.", "warn");
+    else if (found.length) answer(state.pending.chooser, found[0].index);
     else say("Nothing to choose on that square.", "warn");
     return;
   }
@@ -2241,7 +2281,7 @@ el.board.addEventListener("mouseleave", () => point(null));
 //: One at a time, so the last look picked is the one kept.
 let sending = Promise.resolve();
 
-createStage({
+const stageReady = createStage({
   onLook(actor) {
     if (!actor.looks) return; // not a saved hero: this browser keeps it
     const [url, body] = [`/api/encounter/${state.id}/looks`, { actor_id: actor.id, looks: actor.looks }];

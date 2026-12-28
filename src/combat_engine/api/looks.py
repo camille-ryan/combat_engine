@@ -1,6 +1,6 @@
 """How the player picked for a saved hero's paper mini to look. #1900.
 
-Six small values, kept on `story.Sheet.looks`. No rule reads them. Which ones suit a
+Seven small values, kept on `story.Sheet.looks`. No rule reads them. Which ones suit a
 race is `web/minis.js`'s to say: this only keeps junk out of the file.
 """
 
@@ -11,6 +11,8 @@ import re
 import threading
 
 from combat_engine.story import save as saves
+
+from .mini import BEASTS
 
 Looks = dict[str, str | int | bool]
 
@@ -32,6 +34,8 @@ def clean(looks: Looks) -> Looks:
         out["style"] = style
     if isinstance(beard, bool):
         out["beard"] = beard
+    if looks.get("beast") in BEASTS:
+        out["beast"] = looks["beast"]
     return out
 
 

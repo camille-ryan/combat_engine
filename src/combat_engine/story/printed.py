@@ -1,0 +1,199 @@
+"""What a page prints in a fixed shape: a quest, a foe's rank, how light it is. #2398.
+
+A stat block's heading says "Level 3 Solo Brute", and a quest has its XP beside it. No
+model is needed for either, and a small one asked for the rank often gets it wrong.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from .gist import _pages
+
+_XP = r"(?P<xp>\d[\d, ]*) ?XP"
+_KIND = r"(?P<kind>major|minor) quest"
+_QUESTS = (
+    re.compile(r"QUEST: *(?P<name>[^\n]+)\n[^\n(]*\b" + _KIND + r" *\(" + _XP
+               + r"\)", re.I),
+    re.compile(r"^\W*" + _KIND + r"(?: \(optional\))?: *(?P<name>[^\n]+?) +" + _XP,
+               re.I | re.M),
+    re.compile(r"(?P<name>)quest xp: *" + _XP + r"(?: \(" + _KIND
+               + r"\))?", re.I))
+_HOOK = re.compile(r"^\W*hook:", re.I | re.M)
+#: What a quest is worth to a whole party at first level. Under it, a page prints a share.
+_LEAST = {"minor": 100, "major": 400}
+_LEVEL = re.compile(r"\blevel ?\d+ (?:(elite|solo|minion)\b)?(?=.*\b(?:artillery|brute|controller"
+                    r"|lurker|minion|skirmisher|soldier)\b)", re.I)
+
+
+@dataclass
+class Printed:
+    """A quest as its page has it."""
+
+    name: str
+    kind: str
+    xp: int
+    #: One way in of several. A party has one of them.
+    hook: bool = False
+
+
+def quests(page: str, party: int = 5, before: str = "") -> list[Printed]:
+    """Every quest a page prints under a heading or on a line of its own.
+
+    `before` is the page before it, whose hooks may run on over this one.
+    """
+    out = []
+    for shape in _QUESTS:
+        for m in shape.finditer(page):
+            kind = (m["kind"] or "major").lower()
+            xp = int(re.sub(r"\D", "", m["xp"]))
+            hook = not m["name"] and bool(
+                _HOOK.search(page[:m.start()]) or _HOOK.search(before))
+            out.append(Printed(" ".join(m["name"].split()), kind,
+                               xp * party if xp < _LEAST[kind] else xp, hook))
+    return out
+
+
+def _words(name: str) -> set[str]:
+    """The words of a name, with one rat the same as three rats."""
+    return {w[:5].rstrip("s") for w in re.findall(r"[a-z]{3,}", name.lower())}
+
+
+def rank(name: str, page: str) -> str:
+    """The rank in the foe's own heading, or `""` when no heading is surely theirs."""
+    mine, found = _words(name), {}
+    for line in page.splitlines():
+        if not (hit := _LEVEL.search(line)) or not mine:
+            continue
+        theirs = _words(line[:hit.start()])
+        if mine <= theirs or (theirs <= mine and len(theirs) > 1):
+            minion = re.search(r"\bminion\b", line[hit.start():], re.I)
+            found.setdefault(len(mine ^ theirs), set()).add(
+                "minion" if minion else (hit[1] or "standard").lower())
+    best = found.get(min(found, default=0), set())
+    return next(iter(best)) if len(best) == 1 and min(found) < 2 else ""
+
+
+_US = re.compile(r"\b(?:PCs?|characters?|adventurers?|party|intruders?)\b", re.I)
+#: The party may come up on them unseen, by the page.
+_NEAR = re.compile(r"\b(?:approach|enter|near|notic|unobserved|cautious)", re.I)
+_FIRST = re.compile(r"\bthey gain a surprise round", re.I)
+#: They come up on the party, and this is what notices it.
+_SPOT = re.compile(
+    r"passive Perception (?:score )?of (?P<passive>\d+) or (?P<way>higher|lower)"
+    r"|Perception check DC (?P<dc>\d+)|DC (?P<dc2>\d+) Perception check", re.I)
+_CAUGHT = re.compile(r"\b(?:surprised|unaware|surprise round)\b", re.I)
+
+
+def surprise(page: str) -> dict[str, Any]:
+    """Who may catch whom, as a scene's `ambush` or its `sneak`, or `{}`."""
+    creep = False
+    for one in re.split(r"(?<=[.!?])\s+", " ".join(page.split())):
+        if not _US.search(one):
+            continue
+        if (hit := _SPOT.search(one)) and _CAUGHT.search(one):
+            if hit["passive"]:
+                return {"ambush": {"dc": int(hit["passive"]) + (hit["way"].lower() == "lower"),
+                                   "passive": True}}
+            return {"ambush": {"dc": int(hit["dc"] or hit["dc2"])}}
+        creep |= bool(_FIRST.search(one) or (
+            "Stealth" in one and _NEAR.search(one) and "against the characters" not in one))
+    return {"sneak": True} if creep else {}
+
+
+_LIT = re.compile(r"Illumination ?: *([^.]*)", re.I)
+_HOW = re.compile(r"\b(?P<bright>bright(?:ly)?)\b|\b(?P<dim>dim(?:ly)?)\b|\bdark|\bnone\b", re.I)
+#: The ground words for it. A bright room needs none.
+DARK, DIM, BRIGHT = "darkness", "dim light", "bright"
+
+
+def light(page: str) -> str:
+    """How light a fight's page says it is, or `""` where it doesn't, or says two things.
+
+    The first word counts: "bright light in the hall, dim behind it" is a bright room.
+    """
+    said = set()
+    for line in _LIT.findall(" ".join(page.split())):
+        # "Locations 3, 5 and 6 are dark" is about a whole book's rooms.
+        if (hit := _HOW.search(line)) and not re.match(r"locations?\b|areas? \d", line, re.I):
+            said.add(BRIGHT if hit["bright"] else DIM if hit["dim"] else DARK)
+    return said.pop() if len(said) == 1 else ""
+
+
+def lit(scene: dict[str, Any]) -> str:
+    """How light the scene has it."""
+    return next((w for w in (DARK, DIM) if w in scene.get("terrain", ())), BRIGHT)
+
+
+_ON = re.compile(r"\b(?:mounted (?:on|atop)|astride|rides?(?: on| atop)?|riding(?: on| atop)?)"
+                 r" (?:the|an?|his|her|its|their|one of the) ([^.,;:()]*)", re.I)
+#: What could be, or is over.
+_NOT_YET = re.compile(r"\b(?:if|unless|may|might|could|can|no longer|once|used to)\b", re.I)
+
+
+def riders(foes: list[dict[str, Any]], page: str) -> dict[str, str]:
+    """Who the page has on whose back as the fight begins, both by their foe's name. #2392."""
+    found: dict[str, str] = {}
+    for one in re.split(r"(?<=[.!?])\s+", " ".join(page.split())):
+        if not (hit := _ON.search(one)) or _NOT_YET.search(one[:hit.start()]):
+            continue
+        under = _words(" ".join(hit[1].split()[:4]))
+        down = {f["name"] for f in foes if _words(f["name"]) & under}
+        # The nearest one named before it: a heading may stand in front of the sentence.
+        up: set[str] = set()
+        for word in reversed(re.findall(r"[A-Za-z]{3,}", one[:hit.start()])):
+            if up := {f["name"] for f in foes if _words(f["name"]) & _words(word)} - down:
+                break
+        if len(up) == len(down) == 1:
+            found.setdefault(*up, *down)
+    return found
+
+
+def mount_up(foes: list[dict[str, Any]], page: str) -> list[str]:
+    """Puts those riders up, with a mount for each and the rest of them on foot."""
+    said = []
+    if any(f.get("rides") for f in foes):
+        return said
+    for who, beast in riders(foes, page).items():
+        here = [f for f in foes if not (f.get("arrives") or f.get("goes_after"))]
+        backs = sum(f.get("count", 1) for f in here if f["name"] == beast)
+        foe = next((f for f in here if f["name"] == who), None)
+        if foe is None or not backs:
+            continue
+        if (rest := foe.get("count", 1) - backs) > 0:
+            foes.insert(foes.index(foe) + 1, {**foe, "count": rest})
+            foe["count"] = backs
+        foe["rides"] = beast
+        said.append(f"{who} rides {beast}")
+    return said
+
+
+def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
+              say: Callable[[str], None] = print) -> dict[str, Any]:
+    """The same adventure with every foe the rank its own heading gives it, every fight
+    as light as its page has it, and with what the page says of surprise on a fight that
+    has nothing yet. #2404."""
+    for scene in raw["scenes"]:
+        text = "\n".join(page_text(n) for n in _pages(scene))
+        for foe in scene.get("foes", ()):
+            if (said := rank(foe["name"], text)) and said != foe.get("rank", "standard"):
+                say(f"{foe['name']} is {said} by the page, not {foe.get('rank', 'standard')}")
+                foe["rank"] = said
+        if scene["kind"] == "combat" and (how := light(text)) and how != lit(scene):
+            say(f"{scene['name']}: {how} by the page, not {lit(scene)}")
+            scene["terrain"] = [w for w in scene.get("terrain", ()) if w not in (DARK, DIM)] + (
+                [] if how == BRIGHT else [how])
+        if scene["kind"] == "combat":
+            # How they fight is often overleaf. Both must be foes here, so it can't mislead.
+            over = page_text(_pages(scene)[-1] + 1) if _pages(scene) else ""
+            for line in mount_up(scene.get("foes") or [], f"{text}\n{over}"):
+                say(f"{scene['name']}: {line}")
+        # Whoever provokes a fight isn't creeping up on it.
+        if scene["kind"] == "combat" and not scene["id"].endswith("-if") and not any(
+                scene.get(k) for k in ("ambush", "sneak", "readiness")) and (
+                    who := surprise(text)):
+            scene.update(who)
+            say(f"{scene['name']}: {who}")
+    return raw

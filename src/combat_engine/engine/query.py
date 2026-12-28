@@ -4085,8 +4085,32 @@ def rideable_by(world: World, mount: int) -> frozenset[str]:
     return frozenset(out)
 
 
+def willing_mount(world: World, rider: int, mount: int) -> bool:
+    """Would this creature let that one ride it? The second printed rule:
+    *"Willing: The creature must be a willing mount."*
+
+    Never an enemy. On the rider's side, and one of: its type line prints "mount", it was
+    called up as one (an associate block's kind, which `Ident.role` holds),
+    or a card says who may ride it. Being a big friend is not enough.
+
+    A card that puts somebody on an enemy uses `c.ride` and never asks. #2391.
+    """
+    side = team(world, rider)
+    if side is None:
+        return False
+    if team(world, mount) is not side:
+        # A beast on nobody's side, once a card says who may ride it.
+        return team(world, mount) is Team.NEUTRAL and bool(rideable_by(world, mount))
+    ident = world.get(mount, Ident)
+    return (
+        "mount" in kinds_of(world, mount)
+        or (ident is not None and ident.role == "mount")
+        or bool(rideable_by(world, mount))
+    )
+
+
 def may_ride(world: World, rider: int, mount: int) -> bool:
-    """Is this pairing a legal mount, by size and by exception?
+    """Is this pairing a legal mount: willing, and by size or by exception?
 
     The one legality test, read from whichever side the card wrote its
     exception -- `rideable_by` is laid on the **mount** and a feat relaxing
@@ -4106,6 +4130,8 @@ def may_ride(world: World, rider: int, mount: int) -> bool:
         return False      # already carrying somebody
     if world.relations.sources(Relation.RIDDEN_BY, rider):
         return False      # already astride something
+    if not willing_mount(world, rider, mount):
+        return False
     here = world.get(rider, Position)
     there = world.get(mount, Position)
     if here is None or there is None:

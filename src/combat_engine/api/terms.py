@@ -15,12 +15,17 @@ import re
 from collections.abc import Collection, Iterable
 
 from combat_engine.engine import World
+from combat_engine.engine.components import Side, Stats
 from combat_engine.engine.grid import Door, Square
 from combat_engine.engine.query import light_level
-from combat_engine.engine.types import Light, Team
+from combat_engine.engine.types import Ability, Light, Team
 from combat_engine.engine.zones import Zone
 from combat_engine.story.battlemap import BOTH, Ground
 
+from . import shorter
+
+ABILITIES = {"strength": Ability.STR, "constitution": Ability.CON, "dexterity": Ability.DEX,
+             "intelligence": Ability.INT, "wisdom": Ability.WIS, "charisma": Ability.CHA}
 MOVE, EFFECT, SIGHT = "Blocks movement", "Blocks line of effect", "Blocks line of sight"
 COVER = "Provides partial cover"
 ROUGH = "Difficult terrain"
@@ -105,10 +110,14 @@ def door(world: World, it: Door) -> list[str]:
 #: What says only that there is a zone and how long it lasts, or what its ground is. Its
 #: squares are lit, and its ground is told from the engine.
 _LAID = re.compile(
-    r"^(?:effect: )?(?:(?:the|your|this) [\w ]{1,30}? )?(?:creates|becomes) an? "
+    r"^(?:effect: )?(?:(?:the|your|this|you) (?:[\w ]{1,30}? )?)?(?:creates?|becomes) an? "
     r"[\w ]{0,20}(?:zone|wall)\b"
     r"(?!.*\b(?:enem|all(?:y|ies)?\b|creature|you\b))"
     r"|^(?:the|this) (?:zone|wall|aura) (?:lasts|persists|remains)\b"
+    r"|^(?:the|this|it)\b[\w '\u2019]{0,30}\b(?:lasts?|persists?|remains?)(?: in place)? "
+    r"until [^,]+$"
+    r"|^you can (?:end|dismiss) (?:the|this) (?:zone|wall|aura|effect) as an? \w+ action\.?$"
+    r"|^you conjure an? (?:wall|zone) of [^,.]+\.?$"
     r"|^sustain\b"
     r"|^the (?:zone|area|wall|squares?)(?: in the zone)? (?:is|are) "
     r"(?:difficult terrain|(?:lightly|heavily|totally) obscured)\.$", re.I)
@@ -117,23 +126,27 @@ _USED = re.compile(
     r"^(?:(?:at-will|encounter|daily)\b"
     r"|(?:standard|move|minor|free|no|immediate|opportunity) (?:action|interrupt|reaction)\b"
     r"|(?:area|close) (?:burst|blast|wall)\b|\([^)]*\)"
-    r"|(?:primary |secondary )?(?:attack|target|hit|miss|trigger|requirement|prerequisite)s?:)",
+    r"|(?:primary |secondary )?(?:attack|target|hit|miss|trigger|requirement|prerequisite|"
+    r"keywords?|range)s?:|(?:level|augment|update) ?\(?\d|updated in\b|[+-]\d+ vs\b"
+    r"|perception dc\b|[\w' -]+ (?:attack|utility|feature)(?: \d+)?$|aura of\b.{0}$)",
     re.I)
 _ABOUT = re.compile(r"\b(?:zone|aura|area|wall|cloud|enters?|there|within it)\b", re.I)
 
 
 def printed(rules: str) -> list[str]:
     """What the card of the power that laid it says of being there, a rule to a line."""
-    lines = [one.strip() for one in re.split(r"\n|(?<=\.)\s+|;\s+", rules)]
+    lines = [one.strip() for one in re.split(r"\n|(?<=\.)(?<!vs\.)\s+|;\s+", rules)]
     lines = [line for line in lines if line and not _USED.search(line)]
     # A card that never names its zone is told whole.
     if any(_ABOUT.search(line) for line in lines):
-        lines = [line for line in lines if _ABOUT.search(line) and not _LAID.search(line)]
+        lines = [line for line in lines if _ABOUT.search(line)]
+    lines = [line for line in lines if not _LAID.search(line)]
     return [re.sub(r"^effect: ", "", line, flags=re.I).rstrip(".") for line in lines]
 
 
 def zone(world: World, it: Zone, rules: str) -> list[str]:
-    """What a power's zone does: its ground from the engine, the rest from its card."""
+    """What a power's zone does: its ground from the engine, the rest from its card, cut to
+    terms where every word of a line is understood. "Your Wisdom modifier" is its number."""
     says = []
     if it.squares and all(sq in world.grid.blocking for sq in it.squares):
         says += solid(world, min(it.squares))
@@ -143,4 +156,8 @@ def zone(world: World, it: Zone, rules: str) -> list[str]:
         says += dark(world, it.squares)
     if it.blocks_sight:
         says.append(SIGHT)
-    return says + printed(rules)
+    side, scores = world.get(it.owner, Side), world.get(it.owner, Stats)
+    whose = "" if side is not None and side.team is Team.PC else "its "
+    mods = {word: scores.mod(ability) for word, ability in ABILITIES.items()} if scores else {}
+    lines = [one for line in printed(rules) for one in shorter.cut(line, mods, whose)]
+    return list(dict.fromkeys(says + lines))

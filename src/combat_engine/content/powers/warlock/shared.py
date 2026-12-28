@@ -91,7 +91,7 @@ def backlash(c: Cast) -> None:
         5 + c.level // 2,
         dtype=DamageType.PSYCHIC,
         on=c.me,
-        from_attack=False,
+        unpreventable=True,
     )
     c.bonus("attack", 4, on=c.me, kind="power", until=When.EONT, once=True)
 

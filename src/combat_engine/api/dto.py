@@ -51,7 +51,8 @@ class ThingDTO(BaseModel):
     """
 
     id: str
-    #: `trap`, `scenery` or `conjuration`.
+    #: `trap`, `scenery` or `conjuration`, or `gate` for bars nobody can attack: any other
+    #: gate has hit points, and comes as an actor.
     kind: str
     squares: list[Square]
     label: str
@@ -172,6 +173,12 @@ class PowerDTO(BaseModel):
     #: What the action bar sorts by: a plain weapon swing, or a power out of an item.
     basic: bool = False
     item: bool = False
+    #: Another power gives it for as long as that one lasts. #2387.
+    given: bool = False
+    #: It has a Requirement that the hero's own turn can meet, #2378, and `unready` while
+    #: that isn't met.
+    own_doing: bool = False
+    unready: bool = False
     #: True when it is stuck on more than where anybody stands: other gear, or its trigger.
     waits: bool = False
     squares: list[Square] = Field(default_factory=list)
@@ -223,6 +230,11 @@ class MiniDTO(BaseModel):
     #: The damage type of what a monster does from afar: `fire`, or `plain` for one with
     #: no type. Empty for one that does nothing from afar.
     throws: str = ""
+    #: What a power has made of its skin for now: `ice`, `bark`. Empty is its own.
+    coat: str = ""
+    #: The animals its player may choose between, for a hero who can turn into one the card
+    #: leaves open. The shape is `beast` while they are it. #2331.
+    beasts: list[str] = Field(default_factory=list)
 
 
 class ActorDTO(BaseModel):
@@ -421,6 +433,22 @@ class RunDTO(BaseModel):
     left: bool = False
 
 
+class HandDTO(BaseModel):
+    id: str
+    name: str
+    #: The player plays them, and not the computer.
+    plays: bool
+    #: Here for this fight, and none of the party.
+    ally: bool = False
+
+
+class HandsDTO(BaseModel):
+    """Who plays whom in a story's fight. #2399."""
+
+    who: str
+    each: list[HandDTO]
+
+
 class EncounterStateDTO(BaseModel):
     id: str
     round: int
@@ -439,6 +467,7 @@ class EncounterStateDTO(BaseModel):
     movement: MovementDTO | None = None
     pending: PendingDTO | None = None
     run: RunDTO | None = None
+    hands: HandsDTO | None = None
     seq: int = 0
     #: How much a level is worth in this fight. Not in the first attempt's
     #: contract; the page ignores what it does not know, and it belongs on
@@ -745,11 +774,38 @@ class HeroLinkDTO(BaseModel):
     step: str
 
 
+class HeroScoreDTO(BaseModel):
+    """One ability score being bought. #2347."""
+
+    slot: str
+    label: str
+    value: int
+    #: What it comes to on the sheet, with the ancestry in, and what that adds to a roll.
+    total: int
+    modifier: int
+    #: What one more costs. 0 at the top.
+    cost: int = 0
+    #: Why it cannot go up, or down. Empty where it can.
+    no_up: str = ""
+    no_down: str = ""
+
+
+class HeroBuyDTO(BaseModel):
+    """Buying ability scores: the points, and the six."""
+
+    points: int
+    left: int
+    scores: list[HeroScoreDTO] = Field(default_factory=list)
+    #: The answers that hand every point back.
+    fresh: dict[str, str] = Field(default_factory=dict)
+
+
 class HeroStepDTO(BaseModel):
     key: str
     title: str
     note: str = ""
     link: HeroLinkDTO | None = None
+    buying: HeroBuyDTO | None = None
     groups: list[HeroGroupDTO] = Field(default_factory=list)
 
 
@@ -768,6 +824,8 @@ class HeroSheetDTO(BaseModel):
     #: Every language for certain. `unspoken` more are the player's to choose. #2176.
     speaks: list[str] = Field(default_factory=list)
     unspoken: int = 0
+    #: The god they follow, once it is picked. #2345.
+    god: str = ""
     holds: str = ""
     belt: str = ""
 
@@ -794,6 +852,11 @@ class HeroDraftDTO(BaseModel):
     gains: list[GainDTO] = Field(default_factory=list)
     #: Picks an earlier answer made impossible, as the page should say them.
     undone: list[str] = Field(default_factory=list)
+    #: Every skill, this hero's number beside the best of the party they join, as
+    #: `skilled.beside` tells it. Empty with no party. #2403.
+    skills: list[dict[str, Any]] = Field(default_factory=list)
+    #: What the party still has nobody for, with this hero in it once the class is picked.
+    lacks: list[str] = Field(default_factory=list)
     #: What the player should know before saving: a picked power that will not work.
     warnings: list[str] = Field(default_factory=list)
     #: Names that would suit, for a player who wants one.

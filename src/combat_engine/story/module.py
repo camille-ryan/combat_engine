@@ -75,7 +75,7 @@ from .battlemap import Plan
 from .battlemap import read as read_map
 from .cure import Healer
 from .cure import read as read_healer
-from .danger import Danger
+from .danger import EVERYWHERE, Danger
 from .danger import read as read_danger
 from .deadline import Deadline
 from .deadline import read as read_deadline
@@ -393,6 +393,10 @@ SPREAD, WAY, BESIDE = "spread", "in the way", "beside"
 #: For a line that comes later, over the wall of a `gated` room. #2053.
 OVER = "over the wall"
 
+#: On a map, what puts a foe in the fight: only that it sees the party, or nothing, as
+#: it is in it from the start. Nothing said: it sees or hears. #2297.
+SEES, START = JOINS = ("sees", "start")
+
 #: How a foe stops.
 STOPS = ("runs", "yields")
 
@@ -516,6 +520,14 @@ class FoeSpec:
     stands: tuple[str, str] | None = None
     #: The foes here who act first, by name: these go right after them all fight. #2297.
     goes_after: str = ""
+    #: The foes here it starts on the back of, by name: one each. #2392.
+    rides: str = ""
+    #: On a map, what puts it in the fight. A word of `JOINS`, or empty: it
+    #: sees the party or hears the fight. #2297.
+    joins: str = ""
+    #: The letter of the map it starts at, or comes in at. Two lines of one name need
+    #: it, or either may stand on the other's squares. #2417.
+    spot: str = ""
 
     @property
     def arrives(self) -> bool:
@@ -2766,6 +2778,9 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         quits=_as_quits(raw.get("quits"), where, problems),
         stands=_as_stands(raw.get("stands"), where, problems),
         goes_after=str(raw.get("goes_after", "")).strip(),
+        rides=str(raw.get("rides", "")).strip(),
+        joins=str(raw.get("joins", "")).strip(),
+        spot=str(raw.get("spot", "")).strip(),
         says=str(raw.get("says", "")).strip(),
     )
 
@@ -3913,6 +3928,20 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             problems.append(
                 f"{where}: {f.name} goes after {f.goes_after!r}. Both are foes who are "
                 "here from the start, and nobody waits for one who waits")
+    for f in (*foes, *allies):
+        beasts = [g for g in foes if g.name.lower() == f.rides.lower()
+                  and not (g.arrives or g.rides or g.goes_after)]
+        if f.rides and (f in allies or f.arrives or f.goes_after
+                        or sum(g.count for g in beasts) < f.count):
+            problems.append(
+                f"{where}: {f.name} rides {f.rides!r}. Both are foes who are here from the "
+                "start, with a mount for each rider, and neither waits for others")
+    if any(f.joins and (f.joins not in JOINS or f.arrives or f in allies or not raw.get("map"))
+           for f in (*foes, *allies)):
+        problems.append(f"{where}: joins is {' or '.join(JOINS)}, for a foe who is on "
+                        "the scene's map from the start")
+    if any(f.spot and (f in allies or not raw.get("map")) for f in (*foes, *allies)):
+        problems.append(f"{where}: spot is a letter of the scene's map, for a foe")
     here = {f.name.lower() for f in foes if not f.arrives}
     for f in foes:
         if f.when and f.when[0] == "acted" and str(f.when[1]).lower() not in here:
@@ -3941,7 +3970,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             f"{where}: a {kind} scene lists solid things, but only a combat "
             "scene has a board to stand them on")
     plan = read_map(raw["map"], where, [
-        (f.name, f.count, f.at <= 1 and f.when is None) for f in foes],
+        # A rider needs no square: it is on its mount's.
+        (f.name, f.count, f.at <= 1 and f.when is None and not f.rides, f.spot)
+        for f in foes],
         DIFFICULT_LABELS.__contains__, problems) if raw.get("map") else None
     if raw.get("map"):
         if kind != "combat":
@@ -3949,7 +3980,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                             "combat scene builds a board")
         # These are put down by our own words for a room, not by square. Until
         # they can be drawn too, a map with one would lie about where it is.
-        if extra := [k for k in ("room", "solid", "bars", "dangers", "features",
+        if extra := [k for k in ("room", "solid", "features",
                                  "traps") if raw.get(k)]:
             problems.append(f"{where}: {', '.join(extra)} can't go on a map yet")
         if any(f.stands for f in foes):
@@ -3973,7 +4004,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         notes = {who: [sight.as_note(x, who) for x in lines]
                  for who, lines in later.items()}
         npcs = tuple(replace(n, knows=(*notes.get(n.name, ()), *n.knows)) for n in npcs)
-        to_tell = tuple((who, x) for who, lines in later.items() for x in lines)
+        to_tell = (*((who, x) for who, lines in later.items() for x in lines),
+                   *((str(who), str(x)) for who, x in raw.get("to_tell", ())
+                     if who in {n.name for n in npcs}))
     affordances = tuple(
         a for a in
         (_as_affordance(x, where, problems) for x in raw.get("affordances", ()))
@@ -4212,6 +4245,10 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     # same reason as the terrain powers above: `--validate` is the one
     # command a converter runs, so it is where a bad check should surface.
     obstacles: list[Obstacle] = []
+    # On a map, a place may be the letter of some ground, bars or a door. #2297.
+    drawn = raw.get("map") if isinstance(raw.get("map"), dict) else {}
+    letters = [k for k, said in (drawn.get("key") or {}).items()
+               if isinstance(said, dict) and "is" in said]
     for i, item in enumerate(raw.get("obstacles", ()) or ()):
         at = f"{where} obstacle {i + 1}"
         if not isinstance(item, dict):
@@ -4304,11 +4341,13 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 f"{at}: needs is {needs!r}; it is how many CONSECUTIVE "
                 f"successes the thing takes and 1 is the ordinary case")
             continue
-        spot = str(item.get("position", "")).strip().lower()
-        if spot and spot not in POSITIONS:
+        spot = str(item.get("position", "")).strip()
+        spot = spot if spot in letters else spot.lower()
+        if spot and spot not in (*POSITIONS, *letters):
             problems.append(
                 f"{at}: position is {spot!r}, which is not one of "
-                f"{', '.join(POSITIONS)} -- or leave it out and the thing "
+                f"{', '.join(POSITIONS)}, nor a letter of ground on the scene's "
+                f"map -- or leave it out and the thing "
                 f"is a feature of the scene that anyone can work on")
             continue
         near = item.get("reach", 1)
@@ -4381,7 +4420,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         problems.append(f"{where}: night_costs needs no_night, which warns them")
     dangers = tuple(
         d for i, r in enumerate(raw.get("dangers", ()) or ())
-        if (d := read_danger(r, f"{where} danger {i + 1}", problems)))
+        if (d := read_danger(r, f"{where} danger {i + 1}", problems,
+                              plan.harms if plan else ())))
     rite = read_rite(raw["rite"], where, tuple(f.name for f in foes), problems
                      ) if raw.get("rite") else None
     aid = read_aid(raw["aid"], where, problems) if raw.get("aid") else None
@@ -4402,9 +4442,17 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                      ) if raw.get("sway") else None
     bars = read_bars(raw["bars"], where, tuple(f.name for f in foes), problems
                      ) if raw.get("bars") else None
-    if bool(raw.get("bars")) != (room is not None and room[2] == "gated"):
+    if plan and {d.position for d in dangers if not d.follows} - {EVERYWHERE} != {
+            *plan.harms}:
+        problems.append(f"{where}: on a map a danger's 'position' is a letter that is "
+                        f"'danger', or {EVERYWHERE!r}, and each such letter has one")
+    if plan and bool(raw.get("bars")) != bool(plan.gate):
+        problems.append(f"{where}: 'bars', and a letter on the map that is bars, come "
+                        "together")
+    elif not raw.get("map") and bool(raw.get("bars")) != (
+            room is not None and room[2] == "gated"):
         problems.append(f"{where}: 'bars' and a 'gated' room come together")
-    if plan and (any(o.position for o in obstacles)
+    if plan and (any(o.position in POSITIONS for o in obstacles)
                  or (raw.get("objective") or {}).get("position")):
         problems.append(f"{where}: a 'position' word can't go on a map yet")
     for o in obstacles:
@@ -4417,6 +4465,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                             "can give up or get away ('quits')")
     if any(o.opens for o in obstacles) and bars is None:
         problems.append(f"{where}: an obstacle opens the 'bars', and there are none")
+    if bars is not None and not bars.hp and not any(o.opens for o in obstacles):
+        problems.append(f"{where}: bars with no numbers can't be broken, so an obstacle "
+                        "has to open them ('opens')")
     if any(o.breaks for o in obstacles) and rite is None:
         problems.append(f"{where}: an obstacle breaks a 'rite', and there is none")
     if len({d.name for d in dangers}) < len(dangers):

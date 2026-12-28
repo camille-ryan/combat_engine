@@ -201,6 +201,10 @@ class Session:
     #: What the gate across the room does, if there is one.
     bars: list[str] = field(default_factory=list)
 
+    def hands(self) -> dict | None:
+        """Who plays whom. Only a story's fight has it."""
+        return None
+
     def running(self) -> dict | None:
         """What there is to say about running from it. Only a story's fight has it."""
         return None
@@ -354,6 +358,7 @@ class Session:
             encounter.start()
         finally:
             session._setting_up = False
+        session.look()
         session._run_monsters()
         return session
 
@@ -558,6 +563,16 @@ class Session:
             self.encounter.advance()
         finally:
             self._theirs = False
+
+    #: The board as the fight began, before anybody's turn, for the page to play from. Only
+    #: until the player has moved or a page has had it: a reload goes to where it stands. #2384.
+    opening: Any = None
+
+    def look(self) -> None:
+        """Keep the board as it stands now, unless the player has the first turn."""
+        from .render import state
+
+        self.opening = None if self.awaiting else state(self)
 
     def _run_monsters(self) -> None:
         """Play every non-character turn until it is a character's move again."""

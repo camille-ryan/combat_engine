@@ -53,3 +53,13 @@ def held_by(c: Cast, stance: Effect, *watchers: Effect | None) -> None:
             stance.on_end.append(
                 lambda w=watcher: c.world.effects.end(w, "the rage ended")
             )
+
+
+def lends(c: Cast, stance: Effect, ref: str) -> None:
+    """"Until the rage ends, you can ... as a minor action."
+
+    The action is a row of its own under a coined `<parent>:<what>` ref, with
+    `cls=""` so nobody is dealt it, and the barbarian has it while the rage
+    runs. #2387.
+    """
+    held_by(c, stance, c.grant_row(ref, on=c.me))

@@ -1423,9 +1423,9 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
     got = ask(**base)
     steps = {s["key"]: s for s in got["steps"]}
     check.that(
-        list(steps) == ["class", "build", "race", "background", "theme", "ability",
-                        "skill", "arms", "power", "feat", "item"],
-        "a hero is made in eleven steps, weapons before powers", str(list(steps)))
+        list(steps) == ["class", "build", "race", "background", "god", "theme",
+                        "ability", "skill", "arms", "power", "feat", "item"],
+        "a hero is made in twelve steps, weapons before powers", str(list(steps)))
 
     def options(key: str) -> list[dict]:
         return [o for g in steps[key]["groups"] for s in g["slots"] for o in s["options"]]

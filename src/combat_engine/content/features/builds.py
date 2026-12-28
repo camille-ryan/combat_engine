@@ -17,20 +17,16 @@ which is the only way the exclusivity can be true. The rangers' shared
 
 from __future__ import annotations
 
-from typing import Any
-
 from combat_engine.engine import (
     ENCOUNTER,
     NO_TARGET,
     PERSONAL,
     ActionType,
     Cast,
-    Gear,
     Keyword,
     Usage,
     When,
     World,
-    get,
     power,
 )
 from combat_engine.engine.query import on_build
@@ -207,56 +203,6 @@ def stand_on_another_leg(
 #: rather than beside the row that reads it in `features/strikers.py`,
 #: because that file imports this one and not the other way round.
 RUFFIAN_GROUPS = ("club", "mace")
-
-
-def _rattling_row(ctx: dict[str, Any]) -> bool:
-    """"An attack that has the rattling keyword", as a modifier gate."""
-    declared = get(ctx.get("power") or "")
-    return declared is not None and Keyword.RATTLING in declared.keywords
-
-
-@power(
-    "cf:rogue-tactic-club",
-    level=0,
-    cls="rogue",
-    usage=ENCOUNTER,
-    action=ActionType.NONE,
-    reach=PERSONAL,
-    target=NO_TARGET,
-    keywords=[Keyword.MARTIAL],
-    requires=on_leg("cutthroat"),
-    requires_text="needs the tactic trained in the heavier groups",
-)
-def rogue_tactic_club(c: Cast) -> None:
-    """The fourth of the four printed tactics, and the only one that changes
-    what the rogue may swing.
-
-    Two of its three clauses are not here because they are not modifiers.
-    The proficiency is the leg's own weapons in `chargen.BUILDS["rogue"]`,
-    and letting those groups stand in for the light blade `cf:rogue-scoundrel-f4`
-    wants is in that row's `requires` gate, which is the one place the
-    question is asked.
-
-    What is left is the rider. It is a damage rider -- "add your Strength
-    modifier to the damage roll" -- and it is conditional on *delivering*
-    the attack with one of the two groups, not merely on having the
-    tactic: the printed line says "if you use a club or a mace to deliver
-    an attack that has the rattling keyword". The keyword alone was the
-    whole gate, which paid the rider off a light blade.
-    """
-    me, world = c.me, c.world
-
-    def rider(ctx: dict[str, Any]) -> bool:
-        if not _rattling_row(ctx):
-            return False
-        gear = world.get(me, Gear)
-        held = gear.main if gear is not None else None
-        return held is not None and held.group in RUFFIAN_GROUPS
-
-    if c.str_mod > 0:
-        c.bonus(
-            "damage", c.str_mod, until=When.ENCOUNTER, on=me, kind="untyped", when=rider
-        )
 
 
 #: The row the shield leader feature hands over. It is a real level 0

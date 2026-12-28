@@ -277,13 +277,14 @@ from __future__ import annotations
 import itertools
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from . import llm
 
+from . import unscan
 from .ground import ground
 from .importer import MODULES, kind_of
 from .intake import THIN
@@ -377,8 +378,7 @@ class Read:
 
 
 def page_text(module_id: str, n: int) -> str:
-    page = MODULES / module_id / "pages" / f"{n:04d}.txt"
-    return page.read_text(errors="replace") if page.exists() else ""
+    return "".join(unscan.pages(MODULES, module_id, n, n))
 
 
 def outline_pages(module_id: str) -> dict[int, str]:
@@ -1127,11 +1127,22 @@ def adjudicate(module_id: str, pages: list[int], *,
                 out.scenes.setdefault(c.page, str(row.get("kind")
                                                   or "roleplay"))
 
+    silent: list[Candidate] = []
+
+    def turns() -> Iterator[list[Candidate]]:
+        """Every batch, and then whatever got no answer once more: one slow reply
+        took ten headings, and the scenes under them, out of a book. #2353."""
+        for at in range(0, len(cands), per):
+            if batch := [c for c in cands[at:at + per] if _ckey(c) not in done]:
+                yield batch
+        # Not when nothing answers at all.
+        left = silent[:] if done else []
+        for at in range(0, len(left), per):
+            del silent[:len(left[at:at + per])]
+            yield left[at:at + per]
+
     wall = time.monotonic()
-    for at in range(0, len(cands), per):
-        batch = [c for c in cands[at:at + per] if _ckey(c) not in done]
-        if not batch:
-            continue
+    for at, batch in enumerate(turns()):
         if budget and time.monotonic() - wall > budget:
             out.stopped = "budget"
             if say:
@@ -1188,16 +1199,14 @@ def adjudicate(module_id: str, pages: list[int], *,
         # is what makes that claim checkable rather than assumed, and it
         # is the same discipline every other drop in this arm follows.
         # `#1824`.
-        for i, c in enumerate(batch):
-            if i not in answered:
-                out.refused.append(
-                    (c.page, c.text, "the model returned no ruling for this "
-                     "candidate -- its batch answered for "
-                     f"{len(answered)} of {len(batch)}"))
-        out.unruled += len(batch) - len(answered)
+        silent += [c for i, c in enumerate(batch) if i not in answered]
         if say:
-            print(f"    batch {at // per + 1:>3}  {len(out.scenes)} scene(s) "
+            print(f"    batch {at + 1:>3}  {len(out.scenes)} scene(s) "
                   f"so far  {out.seconds:.0f}s", flush=True)
+    out.refused += [(c.page, c.text, "the model returned no ruling for this "
+                     "candidate, asked twice" if done else "no model answered")
+                    for c in silent]
+    out.unruled = len(silent)
     if opened is not None:
         opened.close()
     return out

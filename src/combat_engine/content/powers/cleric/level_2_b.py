@@ -1,10 +1,7 @@
 """Cleric, level 2: utility, the rows outside the first book.
 
-Two of them pay for a heal out of the cleric's own hit points. "Damage that
-cannot be reduced by any means" has no expression -- resistance and
-insubstantiality are both read inside `deal_damage` and neither can be
-waived -- so both are dealt as ordinary untyped damage and the clause is in
-the report.
+Two of them pay for a heal out of the cleric's own hit points, and nothing
+can reduce that damage: `unpreventable=True`.
 
 `p13923` and `p7083` both name a **dying** ally, and no targeting can reach
 one: `query.alive` is false below the dying line and `candidates` filters
@@ -83,7 +80,7 @@ def p11618(c: Cast) -> None:
     """The cleric's own surge value, paid as damage rather than as a surge:
     nothing leaves the pool, so `c.surge_value` and not `c.surge`."""
     paid = c.surge_value()
-    c.flat(paid, on=c.me)
+    c.flat(paid, on=c.me, unpreventable=True)
     c.temp_hp(paid * 2)
 
 
@@ -271,7 +268,7 @@ def p7081(c: Cast) -> None:
 )
 def p7082(c: Cast) -> None:
     paid = c.surge_value()
-    c.flat(paid, on=c.me)
+    c.flat(paid, on=c.me, unpreventable=True)
     c.heal(paid * 2)
 
 

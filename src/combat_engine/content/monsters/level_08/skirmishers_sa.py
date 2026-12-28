@@ -120,6 +120,7 @@ from combat_engine.engine.events import (
     Bloodied,
     ConditionApplied,
     DamageApplied,
+    Died,
     Dropped,
     EffectApplied,
     Hit,
@@ -1940,12 +1941,12 @@ def m3650a4(c: Cast) -> None:
     fight reads it."""
     me = c.me
 
-    def killed(ev: Dropped) -> None:
-        if ev.source != me or not ev.dead or "humanoid" not in c.kinds_of(on=ev.actor):
+    def killed(ev: Died) -> None:
+        if ev.source != me or "humanoid" not in c.kinds_of(on=ev.actor):
             return
         c.note(f"{c.ref}: takes on the slain creature's form")
 
-    c.watch(Dropped, killed, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Died, killed, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 # --------------------------------------------------------------------------

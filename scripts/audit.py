@@ -1849,6 +1849,10 @@ KNOWN_SILENT = {
     # A target state `_provoke` does not produce. It makes an attack; it does not
     # daze, immobilise, knock prone or bring anybody to dying.
     "m5825a4": "finishes a dying humanoid; nobody here is dying",
+    # The board drops its own hero by killing them outright. It counted only
+    # while a second blow on somebody already down was a second drop. #2414.
+    "p5119": "heals its user out of dropping, and the board only kills outright;"
+             " the driver rule drops_once plays it",
     # A sibling's grab. The harness fires each row once on a fresh board, so the
     # row that does the grabbing never ran -- `m467a2`'s family again.
     "m4645a2": "grabbed target only; nothing here is grabbed",

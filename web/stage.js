@@ -100,7 +100,7 @@ export function createStage({ onSwitch, onPoint, onPick, onLook = () => {}, onFa
   at("recentre").addEventListener("click", () => table?.recentre());
   // Only the page that is played on has this button.
   at("looks")?.addEventListener("click", () => {
-    const heroes = [...actorsById().values()].filter((a) => a.side === "pc" && a.mini?.shape === "person");
+    const heroes = [...actorsById().values()].filter((a) => a.side === "pc" && (a.mini?.shape === "person" || a.mini?.shape === "beast"));
     openLooks(at("looks-panel"), heroes, (actor) => {
       onSwitch(table);
       onLook(actor);
@@ -138,5 +138,6 @@ export function createStage({ onSwitch, onPoint, onPick, onLook = () => {}, onFa
     }
   });
   box.checked = wanted();
-  if (box.checked) use(true);
+  // Kept when the table is there, or is not to be.
+  return box.checked ? use(true) : Promise.resolve();
 }

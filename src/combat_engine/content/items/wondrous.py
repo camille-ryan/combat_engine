@@ -2702,6 +2702,8 @@ def i1662p1(c: Cast) -> None:
     # statistics."** Every check, so no skills are named. The creature's
     # own `Stats` carry no ability scores at all, so without this a check
     # it made read nothing.
+    # Its block prints "mount", but an associate's type line is not read.
+    c.set_origin("mount", on=beast)
     c.lend_checks(to=beast, until=When.ENCOUNTER)
 
     def fell(ev: Dropped) -> None:
@@ -2729,7 +2731,7 @@ def i1662p1(c: Cast) -> None:
             return
         from combat_engine.engine.relations import Relation
 
-        ridden = bool(c.world.relations.sources(Relation.RIDDEN_BY, beast))
+        ridden = bool(c.world.relations.targets(Relation.RIDDEN_BY, beast))
         if ridden and held:
             c.end_effect(held.pop(), on=beast)
         elif not ridden and not held:

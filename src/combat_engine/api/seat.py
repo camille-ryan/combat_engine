@@ -21,14 +21,14 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from combat_engine.engine import Action, Encounter, World, legal, perform
-from combat_engine.engine.components import Health
-from combat_engine.engine.query import can_act
+from combat_engine.engine.components import Health, Side, Team
+from combat_engine.engine.query import alive, can_act
 from combat_engine.story import Shape, away, corners_of, ways_through
 from combat_engine.story.plain import listed
 from combat_engine.story.seat import Tally, Way
 from combat_engine.story.table import characters
 
-from . import dangers
+from . import dangers, whose
 from .render import _speed, _wet, one_thing
 from .session import SESSIONS, Question, Session
 from .wire import Wire
@@ -46,8 +46,10 @@ LEAVE = "Not this turn"
 class StoryFight(Session):
     """What the fight page reads. The story owns the world; this only shows it."""
 
-    #: The heroes the player holds.
+    #: The heroes the player holds, now. It can change at any time. #2399.
     mine: frozenset[int] = frozenset()
+    #: The seat it is played from.
+    seat: Seat | None = None
     #: False once the player has said "play it for me".
     by_hand: bool = True
     over: bool = False
@@ -147,6 +149,15 @@ class StoryFight(Session):
             self.answer(0)
         elif question.kind == "way":
             self.answer(len(question.options) - 1)  # there is no turn left to do it in
+
+    def hands(self) -> dict[str, Any] | None:
+        """Who plays whom, for the page. #2399."""
+        if self.seat is None or self.over or not self.by_hand:
+            return None
+        return {"who": self.seat.story.fights, "each": [
+            {"id": self.wire.id(eid), "name": self.wire.label(eid),
+             "plays": eid in self.mine, "ally": eid not in self.seat.party}
+            for eid in (*self.seat.party, *self.seat.allies()) if alive(self.world, eid)]}
 
     def play_for_me(self) -> None:
         """The computer plays the rest, from wherever the fight is."""
@@ -273,11 +284,48 @@ class Seat:
     def __init__(self, story: Story) -> None:
         self.story = story
         self.fight: StoryFight | None = None
-        self._shown = False
+        self._shown = self._begun = False
         #: The adventure's own names for its creatures.
         self.names: dict[int, str] = {}
         #: The round the player was last asked whether the others run.
         self._asked = -1
+        #: The party on the board, in the order of its sheets, and the allies the player
+        #: took over for this fight.
+        self.party: list[int] = []
+        self.taken: frozenset[int] = frozenset()
+
+    def _mine(self) -> frozenset[int]:
+        return self.taken | {eid for slot, eid in enumerate(self.party)
+                             if whose.plays(self.story, slot)}
+
+    def allies(self) -> list[int]:
+        """Who fights beside the party and is none of it: the computer's, unless taken."""
+        if self.fight is None:
+            return []
+        sides = ((eid, self.fight.world.get(eid, Side)) for eid in self.names)
+        return [eid for eid, side in sides if side is not None
+                and side.team is Team.PC and eid not in self.party]
+
+    def take(self, eid: int, mine: bool) -> None:
+        """The player takes somebody on the board, or hands them to the computer."""
+        if eid in self.party:
+            whose.hand(self.story, self.party.index(eid), mine)
+        elif eid in self.allies():
+            self.taken = self.taken | {eid} if mine else self.taken - {eid}
+            self.rehand()
+        else:
+            raise ValueError("They are not on your side.")
+
+    def rehand(self) -> None:
+        """Somebody else plays some of the party from now on. Is the player being asked
+        for one who is no longer theirs, the computer answers."""
+        fight = self.fight
+        if fight is None or fight.over:
+            return
+        fight.mine = self._mine()
+        asked = fight.gate.question
+        if (asked.chooser if asked else fight.current) not in fight.mine:
+            fight._hand(FOR_ME)
 
     def _doorways(self, world: World) -> list[list[tuple[int, int]]]:
         """The ways through a wall this scene's room has, if it was built with one."""
@@ -290,15 +338,16 @@ class Seat:
     def sit(self, world: World, encounter: Encounter, policy: Any) -> Any:
         campaign = self.story.campaign
         party = characters(world)
-        mine = frozenset(eid for slot, eid in enumerate(party)
-                         if campaign.controls(slot) == "human")
+        self.party, self.taken = party, frozenset()
+        mine = self._mine()
         if not mine:
             return policy
         self.fight = StoryFight(
             id=uuid.uuid4().hex[:12], world=world, encounter=encounter,
             wire=Wire.of(world), policy=policy, seed=campaign.seed,
             level=min(s.level for s in campaign.party.sheets), scaling="full",
-            saved=dict(zip(party, campaign.party.sheets, strict=False)), mine=mine)
+            saved=dict(zip(party, campaign.party.sheets, strict=False)), mine=mine,
+            seat=self)
         self.fight.doorways = self._doorways(world)
         scene = self.story.module.scenes.get(campaign.scene or "")
         if scene is not None:
@@ -314,7 +363,7 @@ class Seat:
                 _ways_out, self.fight, scene, party, campaign.party.sheets)
         for slot, eid in enumerate(party):
             self.fight.wire.call(eid, campaign.persona(slot).name)
-        self._shown, self.names = False, {}
+        self._shown, self._begun, self.names = False, False, {}
         return Hands(self.fight, self)
 
     def called(self, eid: int, name: str) -> None:
@@ -378,6 +427,10 @@ class Seat:
         fight = self.fight
         if fight is None:
             return ""
+        if not self._begun:
+            # Nobody has moved. The page plays the turns before the player's from here. #2384.
+            self._begun = True
+            fight.look()
         fight.stuck = why
         how, fight.runs = fight.runs, ""
         if how and why:

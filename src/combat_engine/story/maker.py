@@ -61,6 +61,7 @@ from combat_engine.chargen import choices as ranking
 from combat_engine.chargen import languages, themes
 from combat_engine.engine.query import conjurable_weapons
 from combat_engine.engine.skills import SKILLS
+from combat_engine.engine.types import Ability
 
 from . import Sheet, xp
 
@@ -101,6 +102,8 @@ class Question:
     suits: frozenset[str] = frozenset()
     #: What cannot be picked, though a reader may want to know it is there.
     refused: tuple[str, ...] = ()
+    #: Feats that only the hero's god closes, and the gods who would open each. #2345.
+    godless: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: Set by an answerer that means its answer, even where it is the default. A
     #: later draw may move a default and never one of these.
     meant: bool = False
@@ -115,6 +118,9 @@ class Question:
 #: A mage's lists of two for the book, of which one is ready.
 BOOKS = frozenset(f"cf:wizard-mage-f{n}" for n in (9, 10, *range(13, 20)))
 
+
+#: The two ways to come by ability scores. #2347.
+DEALT, BOUGHT = "dealt", "bought"
 
 #: `(question) -> index into question.options`.
 Answerer = Callable[[Question], int]
@@ -322,6 +328,38 @@ def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
         if question.meant:
             records.add(f"background:{ref}:{took}")
     return ref
+
+
+def buy_scores(answer: Answerer, dealt: dict[Ability, int]) -> dict[str, int]:
+    """Six scores bought with points, before the ancestry's +2s. #2347."""
+    chose: dict[str, int] = {}
+    for ability in Ability:
+        offer = [v for v in sorted(chargen.SCORE_COST, reverse=True)
+                 if chargen.can_buy([*chose.values(), v])]
+        # As near the dealt score as there are points for.
+        near = min(range(len(offer)), key=lambda i: abs(offer[i] - dealt[ability]))
+        options = [Option(ref=str(v)) for v in offer]
+        chose[ability.value] = offer[answer(Question(
+            key="buy", kind=ability.value, prompt=f"What is your {ability.value}?",
+            options=options, default=near))]
+    return chose
+
+
+def ask_god(answer: Answerer, cls: str, chassis: str, dealt: str) -> str:
+    """Which god a hero follows, or none. #2345.
+
+    A divine hero's page always names one, but for the cavalier's: "others follow no
+    specific religion".
+    """
+    gods = sorted(chargen._all_deities())
+    if not gods:
+        return dealt
+    must = chargen.power_source(cls) == "divine" and chassis != "cavalier"
+    options = [Option(ref=r) for r in ([] if must else [NONE]) + gods]
+    ref = options[answer(Question(
+        key="god", prompt="Which god do you follow?", options=options,
+        default=_index_of(options, dealt)))].ref
+    return "" if ref == NONE else ref
 
 
 def ask_first_card(answer: Answerer, theme: str, hand: list[str]) -> list[str]:
@@ -625,8 +663,8 @@ def interview(
     history = ask_background(
         answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background")),
         records, show, chassis)
-    god = (chargen.deal_deity(Random(f"{seed}:{cls}:deity"), cls)
-           if chargen.DEAL_DEITY else "")
+    god = ask_god(answer, cls, chassis, chargen.deal_deity(
+        Random(f"{seed}:{cls}:deity"), cls) if chargen.DEAL_DEITY else "")
     race2, race2_power = chargen.deal_second_race(
         Random(f"{seed}:{cls}:second-race"), race, cls, build)
 
@@ -699,8 +737,12 @@ def interview(
         build)
     order = sorted(dealt_scores, key=lambda a: (-dealt_scores[a], a.value))
     left = list(order)
-    chose: dict[str, int] = {}
-    for slot, ability in enumerate(order):
+    ways = [Option(ref=DEALT), Option(ref=BOUGHT)]
+    bought = ways[answer(Question(
+        key="way", prompt="Use the six numbers, or buy your own?",
+        options=ways))].ref == BOUGHT
+    chose: dict[str, int] = buy_scores(answer, dealt_scores) if bought else {}
+    for slot, ability in enumerate([] if bought else order):
         value = dealt_scores[ability]
         offer = [Option(ref=a.value) for a in left]
         question = Question(
@@ -716,13 +758,16 @@ def interview(
     like = chargen.Character(cls, level, build=build.name, race=race,
                              chassis=chassis, scores=chose, race_up=race_up)
 
+    # The dealer draws its feats without a look at the god, so `like` names none.
+    faithful = chargen.replace(like, worships=god, skills=tuple(sorted(before)))
+
     # -- feats -------------------------------------------------------------
     meant_feats: list[str] = []
 
     def pick_the_feat(slot: int, want: str, held: list[str]) -> str:
         """A player may take any feat the hero can have by now, dealt or not."""
         legal = ranking.legal_feats(cls, level, build, race, held,
-                                    skills=sorted(before), like=like)
+                                    skills=sorted(before), like=faithful)
         broke = chargen.cannot_pay(legal, hand, held[len(hand):], cls)
         legal = [f for f in legal if f not in broke]
         found = ranking.feat_options(legal, cls, build, list(hand),
@@ -745,6 +790,8 @@ def interview(
             many=True,
             suits=fitting,
             refused=tuple(sorted(broke)),
+            # A player's page only: it says why a feat is shut.
+            godless=ranking.shut_by_god(faithful, held) if show is None else {},
         )
         took = ranked[answer(question)].ref
         if question.meant:
@@ -1013,7 +1060,8 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
         refs = list(dict.fromkeys([*([usual] if usual else []), *ranked, *legal]))
         return refs[answer(Question(
             key="feat", prompt="Which feat do you take?", options=[Option(ref=r) for r in refs],
-            suits=frozenset([*onward, *ranked])))] if refs else ""
+            suits=frozenset([*onward, *ranked]),
+            godless=ranking.shut_by_god(soon, [*who.powers, *who.feats])))] if refs else ""
 
     who = chargen.replace(who, choices_pinned=tuple(sorted(records)))
     up = chargen.advance(who, seed=seed, power=power, feat=feat)

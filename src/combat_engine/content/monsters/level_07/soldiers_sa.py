@@ -117,6 +117,7 @@ from combat_engine.engine.events import (
     ConditionEnded,
     DamageApplied,
     DamageRolled,
+    Died,
     Dropped,
     EffectApplied,
     Hit,
@@ -974,7 +975,7 @@ def m2014a3(c: Cast) -> None:
     me = c.me
     waiting: list = []
 
-    def slain(ev: Dropped) -> None:
+    def slain(ev: Died) -> None:
         if ev.source != me or not c.is_kind("humanoid", on=ev.actor):
             return
         sq = _square_of(c, ev.actor)
@@ -988,7 +989,7 @@ def m2014a3(c: Cast) -> None:
             c.summon("m2014", at=sq)
         waiting.clear()
 
-    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label="m2014a3 slain")
+    c.watch(Died, slain, until=When.ENCOUNTER, on=me, label="m2014a3 slain")
     c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label="m2014a3 rise")
 
 

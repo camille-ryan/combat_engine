@@ -25,9 +25,9 @@ is where this project's rules say a printed table or card comes from, and
 `Power` id is 16698, so this is the next number and Camille's choice of it
 says exactly that -- the page is real and this snapshot lacks it.
 
-That is an established shape rather than a new one. **46 declared rows
+That is an established shape rather than a new one. **Many declared rows
 already carry a ref the database has no row for** -- `mba`, `rba`,
-`bmba`, `cf:avenger-oath`, `cf:barbarian-aura`, `f2793b` and the
+`bmba`, `f2793b` and the
 synthetic sub-refs among them. What it costs is what it costs those: the
 draw cannot deal the row, because `chargen` deals what the database
 holds, so the feature reaches a character only by being granted. Nothing

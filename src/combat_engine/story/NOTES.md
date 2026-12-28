@@ -3768,3 +3768,39 @@ over with "never to print" and was read out ("the way through is closer"), which
 refused the reply. It is not handed over any more. The check for the player's words said
 back now allows a deed shown in some of them, and of a reply refused twice the sentences
 with nothing wrong in them are kept.
+
+## Foes in other rooms, on a page's map (#2297)
+
+Asked what they do, Camille said:
+
+> *"By the book."*
+
+The numbers are the Player's Handbook's for listening, set against what they passively
+notice: `BATTLE`, `DOOR`, `WALL` and `FAR` in `unaware.py`. It has no number for two
+doors, so here they are as good as a wall and no better. An open way round costs
+nothing, because sound goes round corners.
+
+**They are off the board, not hidden on it.** A foe standing in a shut room was still
+in the turn order, was still aimed at by bursts, and the page would have had to keep
+it from the player in three places. Off the board there is nothing to give away.
+
+**They come when the fight in sight is over, if nothing else brought them.** Else a
+party that won in one room was told it had won with the next room full.
+
+## What an import loses, and how it is seen (#2353, #2398, #2404)
+
+An adventure was called very thin after a whole playthrough. A large part was gone
+before play: scenes whose page is mostly somebody talking had nobody in them, so the
+player read a room and moved on. `scripts/openings.py` holds an import against its own
+pages. On seven adventures filled in by hand it found lost talks most often.
+
+**A shape is read by rule.** A stat block's heading prints the rank, a quest prints its
+XP, and "surprised unless" prints its number. The model had been asked for the rank and
+was wrong on about a quarter of the foes with a readable heading.
+
+**Tried and dropped: asking which scene finishes a quest.** Right for 5 of 20, and
+within two scenes for 7. So a quest nobody could place is flagged and not placed.
+
+**Ways to begin are only looked for before anybody has been met or fought.** A talk in
+the middle of a book, where several people each have an errand, reads just like a page
+of openings, and was thrown away as one.

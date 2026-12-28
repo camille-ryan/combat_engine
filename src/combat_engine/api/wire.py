@@ -63,8 +63,8 @@ _RACE_ROW = re.compile(r"^rt:(r\d+)-origin$")
 
 #: One choice a printed card gives, written as a row of its own. The card's name is its name.
 _CHOICE = re.compile(r"^((?:p|f)\d+)(?:c\d+|[a-z])$")
-#: Rows made by hand for a rule that has a name on another row.
-_SAME_RULE = {"cf:avenger-oath": "cf:avenger-f3c0", "cf:barbarian-aura": "p12660"}
+#: An action a power gives while it lasts, a row of its own: `p1:push`. #2387.
+_PART = re.compile(r"^([pim]\d+(?:[apx]\d+)?):([a-z]+)$")
 
 #: A ref sitting inside a line of printed text. Anchored on word
 #: boundaries so a ref is not found inside an ordinary word, and it takes
@@ -227,8 +227,9 @@ class Wire:
             self.known_as(eid, name.strip())
 
     def known_as(self, eid: int, name: str) -> None:
-        """What an adventure calls a creature. Names off still shows the id."""
-        wid = self.id(eid)
+        """What an adventure calls a creature, or a gate nobody can attack. Names off still
+        shows the id."""
+        wid = self.id(eid) or self.thing(eid)
         if wid and self.show_names:
             self.labels[wid] = name
             # The table's own form belongs to the printed name.
@@ -294,6 +295,9 @@ class Wire:
         first = ref.split(" ")[0].rstrip(":")
         if first != ref and (named := (localisation().get(first) or {}).get("name")):
             return named
+        # What is no row is a thing on the board, called what it is.
+        if (whole := part_of(ref)) and (named := self.power(whole)) != whole:
+            return f"{named}: {ref.rpartition(':')[2]}"
         return self.item(ref) if _ITEM_BLOCK.match(ref) else _plain(ref)
 
     def in_text(self, text: str) -> str:
@@ -483,7 +487,12 @@ class Wire:
             # are core rules rather than a publisher's prose, but they still
             # go through this door so there is one place a card gets its text.
             return dict(OWN_RULES[ref])
-        return _spec_lines(ref)
+        lines = _spec_lines(ref)
+        if not lines and (whole := part_of(ref)):
+            # An attack is the card's own, and has its lines. Anything else is in the effect.
+            keep = ("attack", "hit", "miss", "effect") if ref.endswith(":attack") else ("effect",)
+            return {k: v for k, v in _spec_lines(whole).items() if k in keep}
+        return lines
 
     def refresh(self, world: World) -> None:
         """Pick up anything that arrived mid-fight, such as a conjuration."""
@@ -692,10 +701,18 @@ OWN_NAMES = {
 }
 
 
+def part_of(ref: str) -> str:
+    """The row whose card gives this one, or nothing."""
+    from combat_engine.engine.dsl import get
+
+    found = _PART.match(ref)
+    return found[1] if found and get(ref) is not None else ""
+
+
 def _kin(ref: str) -> str:
     """The name of the card a nameless row belongs to, or nothing."""
-    whole = _SAME_RULE.get(ref) or ((choice := _CHOICE.match(ref)) and choice[1]) or ""
-    return (localisation().get(whole) or {}).get("name") or ""
+    choice = _CHOICE.match(ref)
+    return (localisation().get(choice[1]) or {}).get("name") or "" if choice else ""
 
 
 def _plain(ref: str) -> str:

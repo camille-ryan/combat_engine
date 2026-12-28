@@ -78,7 +78,7 @@ from combat_engine.story.seat import Way
 from . import dangers, dto, terms
 from .mini import mini
 from .session import Session
-from .wire import Wire, printed_rules
+from .wire import Wire, _spec_lines, part_of, printed_rules
 
 RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
 
@@ -125,7 +125,8 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
     session.wire.refresh(session.world)
     world, wire = session.world, session.wire
     actor = session.current
-    options = session.options()
+    # On a creature's turn these would be what it may do, which is nobody's to press.
+    options = session.options() if session.awaiting else []
 
     return dto.EncounterStateDTO(
         id=session.id,
@@ -145,6 +146,7 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
         movement=movement(session, options),
         pending=pending(session),
         run=dto.RunDTO.model_validate(run) if (run := session.running()) else None,
+        hands=dto.HandsDTO.model_validate(who) if (who := session.hands()) else None,
         seq=len(world.bus.log),
         scaling=world.scaling.describe(),
     )
@@ -370,7 +372,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
     one is hidden by construction, and shipping every trap's square would
     tell the player something no character has discovered.
     """
-    from combat_engine.engine.components import Conjuration, Scenery, Trap
+    from combat_engine.engine.components import Barrier, Conjuration, Scenery, Trap
 
     world, wire = session.world, session.wire
     out: list[dto.ThingDTO] = []
@@ -407,6 +409,12 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             label=wire.power(conj.ref),
             does=terms.scenery(world, eid, pos.squares) if pos else [],
         ))
+    for eid, bar in world.each(Barrier):
+        # A row's wall is a zone already. With hit points either is an actor.
+        if world.get(eid, Health) is None and world.need(eid, Ident).ref == "bars:":
+            out.append(dto.ThingDTO(
+                id=wire.thing(eid), kind="gate", squares=sorted(bar.squares),
+                label=wire.labels.get(wire.thing(eid), "gate"), does=session.bars))
     return out
 
 
@@ -1176,8 +1184,11 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
                 in_fight=not p.out_of_combat,
                 basic=ref in (MELEE, RANGED),
                 item=ref.startswith("i"),
+                given=bool(part_of(ref)),
+                own_doing=_own_doing(p),
+                unready=not indices and unmet_requirement(world, actor, p) and _own_doing(p),
                 waits=not indices and (
-                    unmet_requirement(world, actor, p)
+                    (unmet_requirement(world, actor, p) and not _own_doing(p))
                     or (bool(p.trigger or p.triggers) and not p.also_chosen)
                 ),
                 shows=sorted(
@@ -1197,6 +1208,22 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
             )
         )
     return out
+
+
+#: What a hero can bring about on their own turn, as a card's Requirement says it. Told by
+#: its words: a row only answers yes or no. What isn't here needs other gear or somebody
+#: else's move, and waits in its tray. #2378.
+_OWN_DOING = re.compile(
+    r"during this turn|\b(beast|guardian) form|spirit companion must be present|be hidden"
+    r"|be flanking|be prone|a creature grabbed|(have|in) (cover|concealment|dim light)"
+    r"|adjacent to (a creature|an enemy|the same enemy)|squares of at least"
+    r"|used your second wind|must be active", re.IGNORECASE)
+
+
+def _own_doing(p) -> bool:  # noqa: ANN001
+    """Can the hero's own turn make this one ready?"""
+    asks = _spec_lines(p.ref).get("requirement") or p.requires_text or ""
+    return bool(p.requires) and bool(_OWN_DOING.search(asks))
 
 
 def _clickable(world, actor: int, p, branch: int = 0) -> list:  # noqa: ANN001
@@ -1618,9 +1645,9 @@ def pending(session: Session) -> dto.PendingDTO | None:
             word = _weapon_word(session, q.chooser, option)
             answers.append(dto.PendingAnswerDTO(index=i, label=word[:1].upper() + word[1:]))
         elif isinstance(option, int) and not isinstance(option, bool) and q.kind != "amount":
-            answers.append(
-                dto.PendingAnswerDTO(index=i, label=_name(session, option), actor=wire.id(option))
-            )
+            answers.append(dto.PendingAnswerDTO(
+                index=i, label=_name(session, option), actor=wire.id(option),
+                squares=squares_of(session, option)))
         elif isinstance(option, tuple) and len(option) == 2:
             answers.append(
                 dto.PendingAnswerDTO(index=i, label=f"{option}", squares=[option])
