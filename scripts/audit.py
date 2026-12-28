@@ -55,7 +55,7 @@ import re
 import textwrap
 import traceback
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from functools import cache, lru_cache, wraps
 from pathlib import Path
@@ -3407,8 +3407,11 @@ def _hand_it_the_weapon(world: World, caster: int, declared: object) -> None:
             gear.shield = 1
     if _EMPTY_HAND.search(wanted) and gear is not None:
         gear.shield = False
-        kept = next((w for w in gear.melee if not w.two_handed), None)
-        gear.weapons = [w for w in gear.weapons if w is kept] if kept else []
+        # A hero dealt no blade of its own, as most wizards are, is lent one. #1955.
+        kept = next((w for w in gear.melee if not w.two_handed), None) or next(
+            _replace(w) for _, w in sorted(chargen.PRINTED.items())
+            if "one-handed" in w.properties and not w.ranged and not w.two_handed)
+        gear.weapons = [kept]
         gear.__post_init__()
         return
     if not wanted.strip():
@@ -8688,9 +8691,160 @@ def _provoke(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
     global _SPEND_FOR_REAL
     was, _SPEND_FOR_REAL = _SPEND_FOR_REAL, _restores_the_resolved(ref)
     try:
-        return _provoke_passes(world, caster, ref, cursor, shot)
+        fired = _provoke_passes(world, caster, ref, cursor, shot)
+        if fired and _did_something(world, ref, cursor):
+            return True
+        return _second_look(world, caster, ref, cursor) or fired
     finally:
         _SPEND_FOR_REAL = was
+
+
+#: What a row says when it waits on somebody else at the caster's side.
+_WAITS_ON_AN_ALLY = re.compile(r"\b(?:ally|allies)\b", re.I)
+
+#: Or on the caster using a power of one source, which a borrowed class may not hold.
+_WAITS_ON_A_SOURCE = re.compile(
+    r"\byou use an? (arcane|divine|martial|primal|psionic|shadow) (?:\w+ )?power", re.I)
+
+
+def _second_look(world, caster: int, ref: str, cursor: int) -> bool:  # noqa: ANN001
+    """The plain things an ally does, for a row that waits on one and has done nothing. #1955.
+
+    The passes before this stop when the row goes off, paid or not, and by then
+    it has spent its use, or the use of the row it calls. So each scene here
+    starts with the caster's uses given back, and only a row that did something
+    ends the search. Built from the row's own printed trigger and never from
+    what the test heroes happen to hold: two rows went quiet each time those
+    were dealt anew.
+    """
+    from combat_engine.engine import Budget
+    from combat_engine.engine.cast import Cast as _Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance, spread
+    from combat_engine.engine.movement import place, walk
+    from combat_engine.engine.query import enemies
+
+    declared = get(ref)
+    said = " ".join([(getattr(declared, "trigger", "") or ""),
+                     *(t.text or "" for t in getattr(declared, "triggers", ()))])
+    source = _WAITS_ON_A_SOURCE.search(said)
+    if not _WAITS_ON_AN_ALLY.search(said) and not source:
+        return False
+    awaited = {t.event.__name__ for t in declared.triggers}
+    foes = [f for f in sorted(enemies(world, caster)) if alive(world, f)]
+    mates = [a for a in _allies_of(world, caster) if a != caster]
+    known, me = world.get(caster, Powers), world.get(caster, Position)
+    if not foes or not mates or known is None or me is None:
+        return False
+    mate = mates[0]
+    before = {e: world.need(e, Position).square for e in [caster, mate, *foes]}
+
+    # Its other answers stay quiet, or one of them takes the action or the use
+    # this row needs. The rows it names itself are left to it.
+    named = _source_of(getattr(declared, "body", None), ref) or ""
+    rivals = {r for r in known.known
+              if r != ref and f'"{r}"' not in named and (row := get(r)) is not None
+              and row.triggers and (row.group or row.action.name in ("REACTION", "INTERRUPT"))
+              } - known.forbidden
+
+    def fresh() -> None:
+        _revive_everyone(world, caster)
+        for spent in list({*known.used, *known.last_round, *known.last_turn}):
+            known.restore(spent)
+        budget = world.get(caster, Budget)
+        if budget is not None:
+            budget.immediate_round = budget.opportunity_turn = -1
+
+    def stand(who: int, by: int, near: int, far: int, off: int | None = None) -> bool:
+        """`who` on a free square `near` to `far` from `by`, and well off `off`."""
+        there = world.need(by, Position)
+        for sq in sorted(spread(there.squares, far), key=lambda s: (distance(s, there.square), s)):
+            if distance(sq, there.square) < near or not _room_at(world, who, sq):
+                continue
+            if off is not None and distance(sq, world.need(off, Position).square) < 5:
+                continue
+            place(world, who, sq)
+            return True
+        return False
+
+    def an_ally_spends_a_point() -> Iterator[None]:
+        hand = _Cast(world=world, me=mate, ref="audit:ally")
+        hand.grant_action_point(on=mate)
+        hand.action_point()
+        yield
+
+    def an_ally_walks_up() -> Iterator[None]:
+        """One step, from two squares off to beside the foe the caster is beside."""
+        if stand(foes[0], caster, 1, 1) and stand(mate, foes[0], 2, 2):
+            foe, here = (world.need(e, Position).squares for e in (foes[0], mate))
+            for sq in sorted((spread(foe, 1) - foe) & spread(here, 1)):
+                if _room_at(world, mate, sq):
+                    walk(world, mate, [sq])
+                    yield
+                    return
+
+    def a_foe_hits_an_ally() -> Iterator[None]:
+        if stand(mate, caster, 1, 3) and stand(foes[0], mate, 1, 1):
+            world.rng.loaded = 18
+            _use(world, foes[0], world.need(foes[0], Powers).basic, targets=[mate], spend=False)
+            yield
+
+    def an_ally_attacks_elsewhere() -> Iterator[None]:
+        """One foe at the caster's side, and the ally's attack on another, well away."""
+        if len(foes) < 2 or not stand(foes[0], caster, 1, 1):
+            return
+        if not stand(mate, caster, 5, 5) or not stand(foes[1], mate, 1, 1):
+            return
+        spreads = bool(re.search(r"\b(?:close|area|burst|blast)\b", said, re.I))
+        for face in (3, 18):
+            for swung in _ally_swings(world, mate, spreads)[:4]:
+                fresh()
+                world.rng.loaded = face
+                kind = getattr(getattr(get(swung), "reach", None), "kind", "")
+                if kind in ("close_blast", "area_burst"):
+                    for aim in (_aims_at(world, mate, swung) or [None])[:2]:
+                        _use(world, mate, swung, spend=False, origin=aim)
+                else:
+                    _use(world, mate, swung, spend=False)
+                yield
+
+    def the_caster_uses_one_of_that_source() -> Iterator[None]:
+        for swung in _typed_lenders(Keyword(source.group(1).lower()))[:4] if source else ():
+            fresh()
+            world.rng.loaded = 18
+            lent = swung not in known.known
+            if lent:
+                known.known.append(swung)
+            _swing_from_reach(world, caster, foes[0], swung)
+            if lent:
+                known.known.remove(swung)
+            yield
+
+    scenes: list[Callable[[], Iterator[None]]] = []
+    if source:
+        scenes.append(the_caster_uses_one_of_that_source)
+    if "ActionPointSpent" in awaited:
+        scenes.append(an_ally_spends_a_point)
+    if awaited & {"EnterSquare", "Moved", "MoveEnd"}:
+        scenes.append(an_ally_walks_up)
+    if awaited & {"Hit", "DamageApplied", "AttackDeclared"}:
+        scenes += [a_foe_hits_an_ally, an_ally_attacks_elsewhere]
+    was = getattr(world.rng, "loaded", None)
+    known.forbidden |= rivals
+    try:
+        for scene in scenes:
+            fresh()
+            for _ in scene():
+                if _did_something(world, ref, cursor):
+                    return True
+            world.rng.loaded = was
+            for who, home in before.items():
+                if alive(world, who) and _room_at(world, who, home):
+                    place(world, who, home)
+    finally:
+        world.rng.loaded = was
+        known.forbidden -= rivals
+    return _fired(world, ref, cursor)
 
 
 def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
