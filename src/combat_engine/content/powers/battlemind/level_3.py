@@ -34,6 +34,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.events import AdjacencyGained
+from combat_engine.engine.types import ActionType
 
 from . import PSIONIC_WEAPON, teleport_beside
 
@@ -212,7 +213,10 @@ def p13039(c: Cast) -> None:
             teleport_beside(c, victim, c.me)
 
     c.watch(TurnStart, began_turn, until=When.EOTNT, on=victim, label=c.ref)
-    c.watch(MoveEnd, ran, until=When.EOTNT, on=victim, label=c.ref)
+    c.watch(
+        MoveEnd, ran, until=When.EOTNT, on=victim, label=c.ref,
+        action=ActionType.IMMEDIATE_REACTION,
+    )
 
 
 @power(
@@ -244,7 +248,7 @@ def p13040(c: Cast) -> None:
         if ev.source is not None and ev.source in c.enemies() and not c.adjacent(ev.source):
             c.teleport(2)
 
-    c.watch(DamageApplied, blink, until=When.SONT, on=c.me)
+    c.watch(DamageApplied, blink, until=When.SONT, on=c.me, action=ActionType.IMMEDIATE_REACTION)
 
 
 @power(

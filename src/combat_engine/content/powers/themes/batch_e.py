@@ -501,7 +501,7 @@ def p12236(c: Cast) -> None:
             c.flat(mod, on=ev.actor)
             c.cannot_shift(on=ev.actor)
 
-    c.watch(TurnStart, grind, until=When.STANCE, on=c.me)
+    c.watch(TurnStart, grind, until=When.STANCE, on=c.me, action=ActionType.FREE)
 
 
 @power(
@@ -679,7 +679,7 @@ def p13435(c: Cast) -> None:
         spent.append(turn)
         c.shift(1)
 
-    c.watch(AdjacencyGained, sidestep, until=When.STANCE, on=c.me)
+    c.watch(AdjacencyGained, sidestep, until=When.STANCE, on=c.me, action=ActionType.FREE)
 
 
 @power(
@@ -1746,7 +1746,7 @@ def p16375(c: Cast) -> None:
         hunted = next((foe for foe in c.enemies() if c.is_quarry(on=foe)), None)
         c.shift(1, toward=hunted)
 
-    c.watch(TurnEnd, edge, until=When.STANCE, on=c.me)
+    c.watch(TurnEnd, edge, until=When.STANCE, on=c.me, action=ActionType.FREE)
 
 
 @power(

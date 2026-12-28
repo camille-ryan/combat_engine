@@ -46,6 +46,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import AttackDeclared, Hit, MoveEnd
 from combat_engine.engine.query import adjacent, allies
+from combat_engine.engine.types import ActionType
 
 from .footwork import ends_when_apart
 from .grips import (
@@ -483,10 +484,14 @@ def p4325(c: Cast) -> None:
         if ev.attacker == victim and leaves_me_out(c.world, me, ev):
             answer()
 
-    c.watch(MoveEnd, on_shift, until=When.ENCOUNTER, on=me, label=f"{c.ref} step")
+    c.watch(
+        MoveEnd, on_shift, until=When.ENCOUNTER, on=me, label=f"{c.ref} step",
+        action=ActionType.IMMEDIATE_INTERRUPT,
+    )
     c.watch(
         AttackDeclared, on_swing, until=When.ENCOUNTER, window=Window.BEFORE, on=me,
         label=f"{c.ref} swing",
+        action=ActionType.IMMEDIATE_INTERRUPT,
     )
 
 

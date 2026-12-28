@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from combat_engine.engine import *
 from combat_engine.engine.events import ConditionEnded
+from combat_engine.engine.types import ActionType
 
 from . import zone_named
 
@@ -110,7 +111,7 @@ def p5113(c: Cast) -> None:
         if ev.actor == victim and ev.kind_ == "shift":
             c.shift(far)
 
-    c.watch(MoveEnd, on_shift, until=When.SONT, once=True)
+    c.watch(MoveEnd, on_shift, until=When.SONT, once=True, action=ActionType.IMMEDIATE_REACTION)
 
 
 @power(

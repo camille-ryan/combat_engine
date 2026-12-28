@@ -393,7 +393,10 @@ def m6404a2(c: Cast) -> None:
             if pos_me is not None and pos_them is not None:
                 c.provoke(victim, on=me, why="it shifted")
 
-        c.watch(MoveStart, watch_shift, until=When.SONT, on=me, label=f"{c.ref} watch")
+        c.watch(
+            MoveStart, watch_shift, until=When.SONT, on=me, label=f"{c.ref} watch",
+            action=ActionType.OPPORTUNITY,
+        )
 
 
 @power(

@@ -556,7 +556,7 @@ def f3485b(c: Cast) -> None:
         if c.attack(max(c.str_, c.dex_), FORT, on=foe):
             c.damage(c.w(1), c.attack_mod, on=foe)
 
-    c.watch(Escaped, broke, until=When.ENCOUNTER, on=me, once=True)
+    c.watch(Escaped, broke, until=When.ENCOUNTER, on=me, once=True, action=ActionType.OPPORTUNITY)
 
 
 @power("f3486", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -637,7 +637,7 @@ def f3487b(c: Cast) -> None:
             c.damage(c.w(2), c.attack_mod, on=foe)
             c.prone(on=foe)
 
-    c.watch(Escaped, broke, until=When.ENCOUNTER, on=me, once=True)
+    c.watch(Escaped, broke, until=When.ENCOUNTER, on=me, once=True, action=ActionType.OPPORTUNITY)
 
     def stepped(ev: Any) -> None:
         if ev.actor == me and foe in c.grabbing(of=me):
@@ -1595,7 +1595,9 @@ def f3531(c: Cast) -> None:
             c.flat(c.wis_mod, dtype=DamageType.COLD, on=foe)
 
     c.watch(ForcedMove, dodge, window=Window.BEFORE, once=True,
-            until=When.SONT, on=me, label=f"{c.ref} dodge")
+            until=When.SONT, on=me, label=f"{c.ref} dodge",
+        action=ActionType.FREE,
+    )
 
 
 @power("f3532", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

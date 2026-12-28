@@ -1622,7 +1622,7 @@ def p16007(c: Cast) -> None:
             when=lambda ctx: ctx.get("target") == victim,
         )
 
-    c.watch(TurnEnd, closing, until=When.EOTNT, once=True)
+    c.watch(TurnEnd, closing, until=When.EOTNT, once=True, action=ActionType.FREE)
     c.watch(AttackDeclared, provoked, until=When.EOTNT, once=True)
 
 

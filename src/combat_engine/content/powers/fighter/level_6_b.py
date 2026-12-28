@@ -58,6 +58,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import AttackDeclared, DamageRolled, Hit, Miss
 from combat_engine.engine.query import adjacent, allies, defence, team
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.types import ActionType
 
 from .footwork import aura_ring, close_by_shift, stand
 from .grips import hand_free, has_shield
@@ -184,6 +185,7 @@ def p10335(c: Cast) -> None:
     held = c.watch(
         DamageRolled, shoulder, until=When.ENCOUNTER, window=Window.BEFORE, on=me,
         label=c.ref,
+        action=ActionType.FREE,
     )
     stance.on_end.append(lambda: c.world.effects.end(held, "stance ended"))
 
@@ -211,6 +213,7 @@ def p10499(c: Cast) -> None:
     held = c.watch(
         AttackDeclared, call_out, until=When.ENCOUNTER, window=Window.BEFORE, on=me,
         label=c.ref,
+        action=ActionType.FREE,
     )
     stance.on_end.append(lambda: c.world.effects.end(held, "stance ended"))
 

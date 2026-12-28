@@ -1448,7 +1448,10 @@ def m3641a2(c: Cast) -> None:
             if ev.attacker == victim:
                 c.basic(on=victim)
 
-        c.watch(AttackDeclared, retaliate, until=When.EONT, on=c.me, once=True, label=c.ref)
+        c.watch(
+            AttackDeclared, retaliate, until=When.EONT, on=c.me, once=True, label=c.ref,
+            action=ActionType.IMMEDIATE_INTERRUPT,
+        )
 
 
 @power(

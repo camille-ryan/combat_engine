@@ -3139,7 +3139,7 @@ def free_swings(world: World, mover: int, foes: list[int], kind: str = "walk",
         window = OpportunityWindow(
             actor=f, provoker=mover, why="moved away", kind_=kind, mode=mode)
         if step is not None:
-            window.step = step  # ty: ignore[unresolved-attribute]
+            window.step = step  # ty: ignore[missing-attribute]
         if not any(no(window) for no in said):
             out.append(f)
     return out

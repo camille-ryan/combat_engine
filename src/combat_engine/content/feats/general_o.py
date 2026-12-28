@@ -530,7 +530,7 @@ def f2915(c: Cast) -> None:
         if c.size_of(ev.actor) in _MEDIUM_OR_SMALLER:
             c.slide(3, on=ev.actor)
 
-    c.watch(Escaped, broke, until=When.ENCOUNTER, on=me)
+    c.watch(Escaped, broke, until=When.ENCOUNTER, on=me, action=ActionType.OPPORTUNITY)
 
 
 @power("f2916", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

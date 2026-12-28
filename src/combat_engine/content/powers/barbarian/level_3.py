@@ -42,7 +42,7 @@ from combat_engine.engine.events import AttackDeclared
 from combat_engine.engine.grid import blast, distance
 from combat_engine.engine.query import moved_this_action, on_build, openings_drawn
 from combat_engine.engine.query import squares as squares_of
-from combat_engine.engine.types import Ability
+from combat_engine.engine.types import Ability, ActionType
 
 PRIMAL_WEAPON = [Keyword.PRIMAL, Keyword.WEAPON]
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -140,7 +140,10 @@ def p14418(c: Cast) -> None:
         if where is not None:
             c.shift(far, to=where)
 
-    c.watch(MoveEnd, follow, until=When.EONT, on=c.me, once=True, label=f"{c.ref} chase")
+    c.watch(
+        MoveEnd, follow, until=When.EONT, on=c.me, once=True, label=f"{c.ref} chase",
+        action=ActionType.FREE,
+    )
 
 
 @power(

@@ -2814,7 +2814,10 @@ def m6193a0(c: Cast) -> None:
         if square_distance(ev.from_, anchor) <= 1 and not c.adjacent(victim):
             c.flat(7, on=victim)
 
-    c.watch(Moved, departs, until=When.EONT, on=me, once=True, label=f"{ref} punish {victim}")
+    c.watch(
+        Moved, departs, until=When.EONT, on=me, once=True, label=f"{ref} punish {victim}",
+        action=ActionType.OPPORTUNITY,
+    )
 
 
 @power(

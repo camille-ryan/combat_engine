@@ -2002,7 +2002,10 @@ def m3983a4(c: Cast) -> None:
         c.cure(Condition.PRONE, on=me)
         c.use_power("m3983a1", on=ev.actor)
 
-    c.watch(MoveStart, leaves, until=When.ENCOUNTER, on=me, once=True, label=c.ref)
+    c.watch(
+        MoveStart, leaves, until=When.ENCOUNTER, on=me, once=True, label=c.ref,
+        action=ActionType.IMMEDIATE_INTERRUPT,
+    )
 
 
 # ==========================================================================

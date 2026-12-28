@@ -31,6 +31,7 @@ from combat_engine.engine.query import (
     has_combat_advantage,
     squares,
 )
+from combat_engine.engine.types import ActionType
 
 MARTIAL = [Keyword.MARTIAL]
 BASICS = (MELEE, RANGED)
@@ -148,7 +149,7 @@ def p12713(c: Cast) -> None:
         if ev.actor == c.me:
             c.shift(2)
 
-    c.watch(TurnEnd, again, until=When.EONT, once=True)
+    c.watch(TurnEnd, again, until=When.EONT, once=True, action=ActionType.FREE)
 
 
 @power(
@@ -305,4 +306,4 @@ def p12722(c: Cast) -> None:
         if ev.actor == foe and c.may("shift 3 squares"):
             c.shift(3)
 
-    c.watch(TurnEnd, later, until=When.EONT, once=True)
+    c.watch(TurnEnd, later, until=When.EONT, once=True, action=ActionType.FREE)

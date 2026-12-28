@@ -219,7 +219,7 @@ def p14400(c: Cast) -> None:
                 c.vulnerable(5, DamageType.COLD, on=ev.actor, until=When.EONT)
                 c.grants_advantage(on=ev.actor, to="team", until=When.EONT)
 
-        c.watch(ZoneEntered, spring, until=When.EONT)
+        c.watch(ZoneEntered, spring, until=When.EONT, action=ActionType.FREE)
 
     for sq in free_squares(c, c.area() - {c.here}, 2):
         arm(c.zone({sq}, label=f"{c.ref} trap", until=When.EONT))

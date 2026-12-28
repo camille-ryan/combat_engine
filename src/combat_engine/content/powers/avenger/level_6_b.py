@@ -54,6 +54,7 @@ from combat_engine.engine.grid import distance as grid_distance
 from combat_engine.engine.grid import spread
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.query import team
+from combat_engine.engine.types import ActionType
 
 from .oath import oath_target, swear, sworn
 
@@ -384,7 +385,8 @@ def p7008(c: Cast) -> None:
             c.shift(1, who=me, to=c.choose(options, "where the step goes"))
 
     watcher = c.watch(
-        TurnStart, step, until=When.ENCOUNTER, on=me, label=f"{c.ref} first step"
+        TurnStart, step, until=When.ENCOUNTER, on=me, label=f"{c.ref} first step",
+        action=ActionType.FREE,
     )
     stance.on_end.append(lambda: c.world.effects.end(watcher, "the stance ended"))
 
