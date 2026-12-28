@@ -1824,8 +1824,6 @@ def _baseline_hit(world: Any, eid: int, ref: str, arm: Arm = None,
     from combat_engine.engine.dsl import get
 
     store = memo(world, ROWS)
-    # A type word changes no chance to hit; a mark can.
-    sort = frozenset(w for w in sort if w in (OPEN, CROWDED) or w.startswith(MARKED))
     key = _key(eid, ref, arm, sort, "to hit")
     if key in store:
         return store[key]

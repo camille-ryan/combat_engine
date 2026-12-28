@@ -9597,6 +9597,24 @@ def a_bonus_against_one_sort_is_priced(out: Result) -> None:
         out.that(on > off + 0.5 > 1,
                  f"**{what} is worth more against its sort**", f"{on:.2f}, {off:.2f}")
 
+    # A better chance to land on the practice enemy is taken out again for the real one.
+    land = []
+    for asks in (True, False):
+        T.clear()
+        D.forget()
+        w = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(w, "m75", (6, 5), team=Team.ENEMY)
+        Encounter(w).start()
+        c = Cast(world=w, me=me, ref="mba", target=foe, targets=[foe])
+        c.set_origin("dragon", on=foe)
+        c.bonus("attack", 3, on=me, until=When.ENCOUNTER, when=(
+            lambda ctx, c=c: "dragon" in c.kinds_of(on=ctx.get("target"))) if asks else None)
+        land.append(T.expected_vs(w, me, "mba", foe))
+    out.that(land[0] == land[1] > same,
+             "**+3 to hit one sort is worth +3 to hit, and isn't counted twice**",
+             f"{land[0]:.2f}, {land[1]:.2f}, without {same:.2f}")
+
 
 def a_shift_is_priced_as_safe(out: Result) -> None:
     """A shift provokes nothing, and the AI charged it for the swings a walk to the same
