@@ -2257,11 +2257,13 @@ def doctrine_features(
             if mine is not None and theirs is not None and theirs.team is not mine.team:
                 continue
             missing = max(0, health.max_hp - health.hp)
-            if missing == 0:
+            mends, soaks = T.gives_back(world, actor, action.ref, t, arm)
+            # Temporary ones need nobody hurt, and don't add up. #2424.
+            more = min(missing, mends) + max(0.0, soaks - health.temp)
+            if more <= 0:
                 wasted += 1.0
                 continue
-            given += T.risked(world, t, min(missing, T.gives_back(
-                world, actor, action.ref, t, arm)))
+            given += T.risked(world, t, more)
             if health.hp <= 0 or health.bloodied:
                 dying += 1.0
         if given:

@@ -9454,12 +9454,12 @@ def a_heal_is_worth_what_it_gives(out: Result) -> None:
     w.need(me, Powers).known += [five, two_surges]
     surge, body = surge_value(w, pal), w.need(pal, Health)
 
-    out.that(T.gives_back(w, me, five, pal) == 5, "a power that gives 5 is worth 5",
-             f"{T.gives_back(w, me, five, pal)}, a surge is {surge}")
-    out.that(T.gives_back(w, me, two_surges, pal) == 2 * surge,
+    out.that(T.gives_back(w, me, five, pal)[0] == 5, "a power that gives 5 is worth 5",
+             f"{T.gives_back(w, me, five, pal)[0]}, a surge is {surge}")
+    out.that(T.gives_back(w, me, two_surges, pal)[0] == 2 * surge,
              "one that gives as much as two surges is worth two",
-             f"{T.gives_back(w, me, two_surges, pal)}")
-    out.that(T.gives_back(w, me, "mba", pal) == surge,
+             f"{T.gives_back(w, me, two_surges, pal)[0]}")
+    out.that(T.gives_back(w, me, "mba", pal)[0] == surge,
              "one that gave nothing when it was tried is taken to give a surge, as before")
     bench = T.memo(w, T.BOARDS)[me]
     foe = bench[0].need(bench[2], Health), bench[0].need(bench[2], Side)
@@ -9481,9 +9481,31 @@ def a_heal_is_worth_what_it_gives(out: Result) -> None:
     body.hp = 10
     T.clear()
     out.that(surge_value(w, pal) == surge + 4
-             and T.gives_back(w, me, two_surges, pal) == 2 * (surge + 4),
+             and T.gives_back(w, me, two_surges, pal)[0] == 2 * (surge + 4),
              "an ally whose surges are worth more gets more",
-             f"{T.gives_back(w, me, two_surges, pal)}")
+             f"{T.gives_back(w, me, two_surges, pal)[0]}")
+
+    # Temporary ones help somebody unhurt as well, over what is standing already. #2424.
+    twice = "p11618"
+    w.need(me, Powers).known.append(twice)
+    mine = surge_value(w, me)
+    out.that(T.gives_back(w, me, twice, pal) == (0, 2 * mine),
+             "a power that gives temporary hit points heals nobody",
+             f"{T.gives_back(w, me, twice, pal)}, its user's surge is {mine}")
+
+    def shielded(standing: int) -> dict[str, float]:
+        body.hp, body.temp = body.max_hp, standing
+        D.forget()
+        T.clear()
+        act = Action(kind="power", cost=ActionType.MINOR, ref=twice, targets=(pal,))
+        return D.doctrine_features(w, None, me, act)
+
+    whole, part = shielded(0), shielded(2 * mine - 3)
+    out.that(whole.get("healing_given", 0) > 0 and "healing_wasted" not in whole,
+             "**and isn't wasted on an ally who is unhurt**", f"{whole.get('healing_given')}")
+    out.that(0 < part.get("healing_given", 0) < whole["healing_given"] / 3
+             and shielded(2 * mine).get("healing_wasted") == 1.0,
+             "but only what it adds to those standing counts", f"{part.get('healing_given')}")
 
 
 def a_mark_comes_before_the_blow(out: Result) -> None:

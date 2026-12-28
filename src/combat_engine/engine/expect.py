@@ -651,7 +651,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
              branch: int = 0,
              paths: list[tuple[float, int, int, float]] | None = None,
              paid: list[float] | None = None,
-             given: tuple[int, list[float]] | None = None,
+             given: tuple[int, list[float], list[float]] | None = None,
              again: Callable[[], object] | None = None) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
 
@@ -660,9 +660,9 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     a "Melee or Ranged" line is used. `paths` is filled with each way it can go: how
     likely, how many rolls hit and missed, and the damage. `paid` is filled with what the
     creature loses by its own doing on each, times how likely that is; `given`, a creature
-    and a list, with the hit points it gets back in the same way. `again` is called
-    before each path but the first, to put back anything of the caller's that a path used
-    up.
+    and two lists, with the hit points it gets back in the same way and the temporary ones.
+    `again` is called before each path but the first, to put back anything of the caller's
+    that a path used up.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -678,7 +678,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     """
     from combat_engine.engine.components import Budget, Health, Position, Powers
     from combat_engine.engine.dsl import get
-    from combat_engine.engine.events import DamageApplied, Healed
+    from combat_engine.engine.events import DamageApplied, Healed, TempHP
     from combat_engine.engine.movement import place
 
     row = get(ref)
@@ -703,12 +703,17 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         # points, and the Ledger's own `damage` records rather than calling
         # `deal_damage`, so nothing here is counted twice.
         foreign: list[int] = []
-        nonlocal cost, back
+        nonlocal cost, back, soak
         mended: list[Healed] = []
+        soaks: list[int] = [0]
         whole = world.get(given[0], Health) if given is not None else None
         low = whole.hp if whole is not None else 0
         heard = world.bus.on(
             Healed, lambda ev: mended.append(ev) if ev.target == given[0] else None,
+        ) if given is not None else None
+        # They don't add up: the biggest gift is what is left.
+        soaked = world.bus.on(
+            TempHP, lambda ev: soaks.append(ev.amount) if ev.target == given[0] else None,
         ) if given is not None else None
         sub = world.bus.on(
             DamageApplied,
@@ -736,12 +741,15 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 for e in left:
                     burns.update(e.ongoing_types or (e.ongoing[1],))
             cost, back = worth(c.own, ticks), sum(ev.amount for ev in mended)
+            soak = max(soaks)
             return (worth(c.lines, ticks) + sum(foreign)
                     + ticks * sum(e.ongoing[0] for e in left)), None, c._saved
         finally:
             world.bus.off(sub)
             if heard is not None:
                 world.bus.off(heard)
+            if soaked is not None:
+                world.bus.off(soaked)
             if whole is not None:
                 whole.hp = low
             world.rng = was
@@ -749,7 +757,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 hurt.hp = before
     stood = {e: at.square for e in (me, target) if (at := world.get(e, Position))}
     live = set(world.effects.live)
-    cost, back = Fraction(0), 0
+    cost, back, soak = Fraction(0), 0, 0
     uses = [deepcopy(had) for kind in (Powers, Budget)
             if (had := world.get(me, kind)) is not None]
 
@@ -771,7 +779,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             if again is not None:
                 again()
         value, rolled, low = once(prefix)
-        spent, got_back = cost, back  # before the misses below run the body again
+        spent, got_back, got_soak = cost, back, soak  # before the misses below run the body again
         rest, share = Fraction(0), Fraction(1)
         if low:
             # Only the misses from `low` up were made hits. The others are tried apart.
@@ -783,6 +791,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 paid.append(float(odds * spent))
             if given is not None and got_back:
                 given[1].append(float(odds * got_back))
+            if given is not None and got_soak:
+                given[2].append(float(odds * got_soak))
             if paths is not None and value:
                 hits = sum(hit for hit, _, _ in prefix) + saved
                 paths.append((float(odds), hits, len(prefix) - hits, float(value)))
