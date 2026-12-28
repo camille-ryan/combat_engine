@@ -145468,7 +145468,29 @@ def whoever_is_asked_rolls(out: Result) -> None:
                 2: "pick the lock and give Mira the key"},
             "Tolly, climb up and tell Mira what you see": {
                 2: "climb up and tell Mira what you see"},
-            "Tolly, climb the wall. Can anybody see him?": {2: "climb the wall"}}.items():
+            "Tolly, climb the wall. Can anybody see him?": {2: "climb the wall"},
+            # Each half read by itself: one spoiled the other, or was thrown out as
+            # nothing to try.
+            "I ask Tolly to open the grate and I ask Mira to lower the lantern": {
+                2: "open the grate", 1: "lower the lantern"},
+            "tolly scout ahead; mira stay back with me": {2: "scout ahead",
+                                                          1: "stay back with me"},
+            "Tolly, haggle with him; Mira, sharpen the knives": {2: "haggle with him",
+                                                                 1: "sharpen the knives"},
+            "Tolly, haggle with him": {2: "haggle with him"},
+            "Mira I need you to calm him and tolly can u open it": {1: "calm him",
+                                                                    2: "open it"},
+            "Can Tolly and Mira set some snares?": {1: "set some snares",
+                                                    2: "set some snares"},
+            "Tolly, take the rope and Mira, with care": {
+                2: "take the rope and Mira, with care"},
+            "Mira, light the way while I climb; Tolly, pick the lock": {
+                1: "light the way while I climb", 2: "pick the lock"},
+            "I tell Tolly to hold his fire and tell Mira to try talking": {
+                2: "hold his fire", 1: "talking"},
+            "Tolly, Mira says there is a trap": {}, "Tolly, thank Mira for me": {},
+            "Mira could you teach me that word Tolly keeps getting wrong": {
+                1: "teach me that word Tolly keeps getting wrong"}}.items():
         got = {s: a.deed for a in heard.requests(line, party) for s in a.who}
         out.that(got == both and list(got) == list(both), f"each their own part: {line}",
                  f"{got}")
@@ -171246,6 +171268,56 @@ def a_trap_stands_where_the_map_has_it(out: Result) -> None:
     seen, _ = fought(book(key=plate), tread)
     out.that(seen["shots"] == [seen["hero"]],
              "one that goes off once does so at whoever trod there, once", str(seen))
+
+    # #2480: one trap over many squares strikes whoever is on any of them, once each.
+    pool = ["############", "#p...oooooo#", "#p...oooooo#", "#p...ooFooo#", "#p...oooooo#",
+            "#p....oo..o#", "############"]
+    wide = {"F": {"foe": "zz foe", "on": "o"},
+            "o": {"trap": turning, "whole": True, "slow": "ice"}}
+
+    def soaked(world: Any, seen: dict) -> None:
+        world.bus.emit(RoundStart(round=1)) if not list(world.each(Trap)) else None
+        everybody = sorted(creatures(world))
+        heroes = [e for e in everybody if world.need(e, Side).team is Team.PC]
+        for hero, sq in zip(heroes, ((5, 1), (10, 5), (2, 1), (2, 3), (2, 5)), strict=True):
+            place(world, hero, sq)
+        seen["traps"] = [world.need(e, Position).square for e, _ in world.each(Trap)]
+        hard = world.difficult()
+        seen["slow"] = [sq in hard for sq in ((5, 1), (7, 3), (4, 1))]
+        struck: list[int] = []
+        for eid, _ in list(world.each(Trap)):
+            with patch.object(floors.traps, "fire",
+                              lambda w, e, who, *a, **k: struck.append(who) or True):
+                floors.traps.go_off(world, eid)
+            seen["struck"] = [everybody.index(e) for e in sorted(struck)]
+        seen["want"] = sorted([everybody.index(e) for e in everybody
+                               if world.need(e, Side).team is Team.ENEMY]
+                              + [everybody.index(e) for e in heroes[:2]])
+    seen, step = fought(book(pool, wide, [{"name": turning}]), soaked)
+    out.that(len(seen["traps"]) == 1 and len(step.armed) == 1,
+             "one trap may take many squares, and is still one", str(seen["traps"]))
+    out.that(seen["struck"] == seen["want"], "it strikes whoever is on any of them, once each, "
+             "and nobody beside it", str(seen))
+    out.that(seen["slow"] == [True, True, False], "and its squares can be hard going too",
+             str(seen["slow"]))
+    apart = [r.replace("oooooo", "o...oo").replace("ooFooo", "o...Fo") for r in pool]
+    apart[5] = "#p...o.....#"
+    for grid, many, ok in ((apart, 2, True), (pool, 2, False)):
+        said = []
+        try:
+            mod.parse(book(grid, wide, [{"name": turning, "count": many}]), Path("<driver>"))
+        except Exception as err:
+            said = [str(err)]
+        out.that((not said) == ok, f"squares apart are traps apart: {many} said", str(said)[:300])
+    for bad in ({"whole": 1}, {"slow": "ice"}, {"whole": True, "slow": "zz"},
+                {"whole": True, "wall": True}):
+        try:
+            mod.parse(book(pool, {**wide, "o": {"trap": turning, **bad}},
+                           [{"name": turning}]), Path("<driver>"))
+            refused = False
+        except Exception as err:
+            refused = "'o'" in str(err)
+        out.that(refused, f"a trap is refused with {bad}")
 
     # A rider without a letter takes nobody's place, and one whose mount can't carry it
     # stands beside that.

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from combat_engine.content.terrain import arm, named_trap
 from combat_engine.engine import World, traps
 from combat_engine.engine.cast import DIFFICULT_LABELS
-from combat_engine.engine.components import Trap
+from combat_engine.engine.components import Position, Trap
 from combat_engine.engine.events import EnterSquare, RoundStart
 
 from . import battlemap
@@ -304,8 +304,17 @@ def arm_drawn(world: World, plan: battlemap.Plan, lines: Iterable[tuple[TrapSpec
         row = named_trap(ref)
         if row is None:
             return
-        made = [arm(world, sq, level=row["level"] or 1, pick=pick, printed=row)
-                for sq in plan.of_trap(spec.name)]
+        made = []
+        for body in plan.trap_bodies(spec.name):
+            middle = tuple(sum(at) / len(body) for at in zip(*body, strict=True))
+            made.append(arm(
+                world, min(sorted(body), key=lambda sq, to=middle: max(
+                    abs(sq[0] - to[0]), abs(sq[1] - to[1]))),
+                level=row["level"] or 1, pick=pick, printed=row))
+            if len(body) > 1:
+                # The map says whom it reaches: whoever is on it. #2480.
+                world.need(made[-1], Position).spans = body
+                world.need(made[-1], Trap).shape = ""
         for eid in made:
             if spec.spares_foes:
                 traps.spare_foes(world, eid)
