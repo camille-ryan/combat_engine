@@ -24,6 +24,8 @@ Offer = Callable[["Character", "Build"], list[str]]
 
 #: The feat that teaches a kind of implement.
 NEW_KIND = "f1115"
+#: The feat that adds a second of a race's "choose one".
+NEW_GIFT = "f604"
 _DAGGER = "w3594"
 #: The kinds that are weapons too, as the class pages say them.
 WEAPON_KINDS = ("dagger", "light blade", "heavy blade")
@@ -220,7 +222,17 @@ def row_asks(who: Character, feat: str, asked: Iterable[str]) -> tuple[str, str,
     return None
 
 
+def _more_gifts(who: Character, build: Build) -> list[str]:
+    """The ones a race has its people choose from, less what this hero shows already."""
+    from . import RACES
+
+    line = RACES.get(who.race)
+    held = {r.split(":", 2)[2] for r in who.choices_pinned if r.startswith("manifest:")}
+    return [leg for leg in line.fork if leg not in held] if line else []
+
+
 PICKS: dict[str, Pick] = {
+    NEW_GIFT: Pick("Which one do you learn to show as well?", _more_gifts),
     "f734": Pick("Which kind of implement do you hit better with?", my_kinds),
     NEW_KIND: Pick("Which kind of implement do you learn to use?", _new_kinds,
                    refused=_known_kinds, why="You can use this kind already."),

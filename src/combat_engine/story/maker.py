@@ -61,6 +61,7 @@ from combat_engine.chargen import choices as ranking
 from combat_engine.chargen import languages, themes
 from combat_engine.chargen.picks import (
     HELD,
+    NEW_GIFT,
     NEW_KIND,
     PICKS,
     held_kind,
@@ -813,7 +814,12 @@ def interview(
     # **The same swap `spawn` and `Party.of` both make.** A feat that hands
     # over a card takes one back, so a hand pinned before the swap is a hand
     # `spawn` would then alter -- the drift `Sheet.powers` exists to stop.
-    kept = chargen.power_swap(list(hand), list(taken), record=records)
+    ask = ask_trades(answer)
+    kept = chargen.keep_swapped(list(hand), chargen.power_swap(
+        list(hand), list(taken), record=records, cls=cls, level=level,
+        multiclass=chargen.multiclass_from(taken), choose=ask), records)
+    kept = chargen.power_buys(
+        kept, taken, level, build, f"{seed}:{cls}", record=records, choose=ask)
     # A class feature that a feat took goes with the choice made inside it. #2126.
     gone = {r.split(":", 2)[2] for r in records if r.startswith("traded:")}
     records -= {r for r in records if r.startswith("option:")
@@ -908,10 +914,14 @@ def interview(
                              arms=tuple(arms), feats=taken, powers=kept,
                              skills=tuple(trained), theme=theme)
     asks = train(asks, answer, seed=seed, due=themes.lessons(theme, kept))
+    also = ""
     trained = sorted(asks.skills)
     records |= set(asks.choices_pinned)
     for ref, (took, meant) in ask_feats(
-            answer, [*taken, *kept], dealt_forks, asks, build).items():
+            answer, [*taken, *kept],
+            dealt_forks | chargen.deal_fork(race, (), f"{seed}:{cls}", leg), asks, build).items():
+        if ref == NEW_GIFT and meant:
+            also = took
         if ref in HELD and (meant or (ref == NEW_KIND and ref in meant_feats)):
             records -= {f"hold:{held_kind(records)}"}
             records |= {f"option:{ref}:{took}", f"hold:{took}"}
@@ -932,7 +942,7 @@ def interview(
         )
     ]
     picked = sorted(forks(tuple(records)) | records
-                    | chargen.deal_fork(race, taken, f"{seed}:{cls}", leg))
+                    | chargen.deal_fork(race, taken, f"{seed}:{cls}", leg, also))
     return Sheet(
         cls=cls, level=level, build=build.name, race=race, chassis=chassis,
         powers=kept, feats=taken, kit=kit, skills=trained,
@@ -948,6 +958,36 @@ def dealt(cls: str, *, level: int = 1, seed: int = 0, race: str = "",
     """What `Party.of` would deal for that class. The control."""
     return interview(take_default, level=level, seed=seed, cls=cls, race=race,
                      themed=themed)
+
+
+#: What each part of a trade is called on the page.
+_TRADES = {
+    "out": "Which of your powers do you give up for it?",
+    "in": "Which power do you learn in its place?",
+    "buy": "Which power does it teach you?",
+}
+
+
+def ask_trades(answer: Answerer) -> Callable[[str, str, list[str], str], str]:
+    """What a feat takes from the hand and what it brings, asked as `power_swap` gets
+    to it. A trade nobody spoke for is left to the fight, as it was. #2448."""
+    said: set[str] = set()
+
+    def ask(feat: str, part: str, offer: list[str], usual: str) -> str:
+        # A class feature that trades is drawn as it always was.
+        if not feat.startswith("f"):
+            return "" if part == "in" else usual
+        if len(offer) > 1:
+            options = [Option(ref=p) for p in [usual, *(p for p in offer if p != usual)]]
+            question = Question(key="opens", kind=feat, prompt=_TRADES[part], options=options)
+            took = options[answer(question)].ref
+            if question.meant:
+                said.add(feat)
+        else:
+            took = usual
+        return took if part != "in" or feat in said else ""
+
+    return ask
 
 
 def ask_taught(answer: Answerer, feats: Iterable[str], stream: Random,
@@ -1037,8 +1077,11 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
 
     def forget(ref: str) -> None:
         gone = [r for r in records if r.startswith(
-            (f"option:{ref}:", f"option:{ref}.", f"swapped:{ref}:"))]
+            (f"option:{ref}:", f"option:{ref}.", f"swapped:{ref}:", f"points:{ref}:"))]
         records.difference_update(gone)
+        if ref == NEW_GIFT:
+            records.difference_update(
+                [f"manifest:{who.race}:{r.split(':', 2)[2]}" for r in gone])
         # The kind of implement it put in hand goes with it.
         if ref in HELD:
             records.difference_update([f"hold:{r.split(':', 2)[2]}" for r in gone])
@@ -1075,6 +1118,11 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
                 records.discard(record)
                 who = chargen.replace(who, skills=tuple(
                     s for s in who.skills if s != record.rpartition(":")[2]))
+            # What a feat bought goes with it.
+            for record in [r for r in records if r.startswith(f"bought:{drop}:")]:
+                records.discard(record)
+                who = chargen.replace(who, powers=[
+                    p for p in who.powers if p != record.split(":", 2)[2]])
             # A feat that took a power gives it back.
             for record in [r for r in records if r.startswith(f"traded:{drop}:")]:
                 records.discard(record)
@@ -1102,7 +1150,7 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
             suits=frozenset([*onward, *ranked])))] if refs else ""
 
     who = chargen.replace(who, choices_pinned=tuple(sorted(records)))
-    up = chargen.advance(who, seed=seed, power=power, feat=feat)
+    up = chargen.advance(who, seed=seed, power=power, feat=feat, trade=ask_trades(answer))
     # What the class lets a hero of this level choose: a stance, a school, two spells.
     gained = chargen.forks_gained(up, who.powers, seed)
     inside = ask_forks(answer, gained)
@@ -1120,6 +1168,8 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
     for ref, (took, _) in ask_feats(
             answer, [*new, *gives], drawn(records) | records, up, build).items():
         records.add(f"option:{ref}:{took}")
+        if ref == NEW_GIFT:
+            records.add(f"manifest:{up.race}:{took}")
     records |= drawn(records)
     up = train(chargen.replace(up, choices_pinned=tuple(records)), answer, seed=seed)
     return chargen.replace(

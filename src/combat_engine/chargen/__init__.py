@@ -10157,21 +10157,54 @@ def cannot_pay(feats: Iterable[str], powers: Iterable[str], taken: Iterable[str]
             and not tradable(REGISTRY[f].swap, left, cls)}
 
 
-def deal_fork(race: str, feats: Iterable[str], key: str, chosen: str = "") -> set[str]:
+def deal_fork(race: str, feats: Iterable[str], key: str, chosen: str = "",
+              also: str = "") -> set[str]:
     """Which of a race's "choose one" rows a character has, as `manifest:` records.
 
     Pinned when the character is made. Left to `spawn` it was drawn off each
     fight's seed, so a hero changed between fights. #1990. `chosen` is a
-    player's own answer, and comes first.
+    player's own answer, and comes first. `also` is the one a feat adds. #2448.
     """
     line = RACES.get(race)
     if line is None or not line.fork:
         return set()
     legs = list(line.fork)
     Random(f"{key}:{race}:racial").shuffle(legs)
-    legs.sort(key=lambda leg: leg != chosen)
+    legs.sort(key=lambda leg: (leg != chosen, leg != also))
     more = sum(1 for f in feats if f in MORE_MANIFESTATIONS)
     return {f"manifest:{race}:{leg}" for leg in legs[:1 + more]}
+
+
+def power_buys(powers: list[str], feats: Iterable[str], level: int, build: Build,
+               key: str, *, record: set[str] | None = None,
+               choose: Callable[[str, str, list[str], str], str] | None = None) -> list[str]:
+    """The hand with what its feats buy outright: "choose one attack power, you gain it".
+
+    `loadout` deals this for a hero with no hand yet. A sheet's hand is dealt before its
+    feats, so without this such a feat gave a party's hero nothing. #2448.
+    """
+    from combat_engine.engine.dsl import REGISTRY
+
+    out = list(powers)
+    for ref in feats:
+        grant = getattr(REGISTRY.get(ref), "power_choice", None)
+        if grant is None or grant.extra <= 0 or level < grant.at:
+            continue
+        word = class_word(grant.cls)
+        offer = sorted(
+            p.ref for p in REGISTRY.values()
+            if p.cls == word and 0 < p.level <= level and p.attack is not None
+            and p.ref not in out and re.fullmatch(r"p\d+", p.ref)
+            and not (p.todo or p.obsolete or p.declined or p.defect))
+        if not offer:
+            continue
+        took = _best_of(offer, 1, word, build, Random(f"{key}:{ref}:buys"))[0]
+        if choose is not None:
+            took = choose(ref, "buy", [took, *(p for p in offer if p != took)], took)
+        out.append(took)
+        if record is not None:
+            record.add(f"bought:{ref}:{took}")
+    return out
 
 
 def power_swap(powers: list[str], feats: list[str], *,
@@ -10180,8 +10213,14 @@ def power_swap(powers: list[str], feats: list[str], *,
                record: set[str] | None = None,
                pinned: Iterable[str] = (),
                keep: frozenset[str] = frozenset(),
-               makes: Callable[[str], bool] = lambda _ref: True) -> list[str]:
+               makes: Callable[[str], bool] = lambda _ref: True,
+               choose: Callable[[str, str, list[str], str], str] | None = None,
+               ) -> list[str]:
     """The hand that is left after the feats that trade a card for one.
+
+    `choose(feat, "out" or "in", offer, usual)` asks a player which power goes, and
+    which one comes where the feat lets them pick. Nothing back for "in" means nobody
+    said, and that trade is left for the fight to draw, as it is with no `choose`. #2448.
 
     "You can swap one of your 3rd-level or higher encounter attack powers
     for this one" is an exchange made when the character is built. The
@@ -10316,8 +10355,6 @@ def power_swap(powers: list[str], feats: list[str], *,
         pool = tradable(trade, out, cls, keep)
         if not pool:
             continue
-        gone = min(pool, key=lambda p: (REGISTRY[p].level, p))
-        out.remove(gone)
         # **Which list the incoming power is drawn from.** `"class"` is
         # this character's own; `"multiclass"` is the class it
         # multiclassed into, which `Character.multiclass` records since
@@ -10326,6 +10363,66 @@ def power_swap(powers: list[str], feats: list[str], *,
         # into**". An unknown pool, or a character with no multiclass,
         # puts the outgoing card back exactly as an empty offer does.
         from_list = {"class": cls, "multiclass": multiclass}.get(trade.pool, "")
+
+        def comes(gone: str, trade: Any = trade, from_list: str = from_list) -> list[str]:
+            """What may come in for this one."""
+            # **The incoming half.** Same level as the one that went, same
+            # usage, this character's class, and not already in hand.
+            # **`want` is the level of the one that went for `#1114`'s four,
+            # and a CEILING for the ten class features.** Those print *"of
+            # your level or lower"*, so the incoming is drawn from
+            # everything up to the character's own level rather than matched
+            # to the card going back -- see `Swap.ceiling`. Without it a
+            # paragon blackguard trades its 1st-level daily for another
+            # 1st-level daily, which is not what the sentence says.
+            want = REGISTRY[gone].level
+            # **The incoming kind, which need not be the outgoing one.**
+            # Two cards trade across kinds -- an encounter power for an
+            # augmentable at-will, and the reverse -- and this filter
+            # matched `trade.usage` on both halves, so declaring either
+            # would have drawn the wrong sort of power in. Quietly, since
+            # both halves are individually legal.
+            incoming = trade.incoming_usage or trade.usage
+            top = (level or want) if trade.ceiling else want
+            return [
+                p
+                for p, row in REGISTRY.items()
+                if (p not in out or p == gone)
+                and re.fullmatch(r"p\d+", p)
+                and not (row.todo or row.obsolete or row.declined or row.defect)
+                and makes(p)
+                and getattr(row, "cls", "") == from_list
+                and (not trade.incoming_augmentable or augmentable(p))
+                # A floor on the ceiling branch: what comes in has a level, as what
+                # goes out does. On the other, `want` is that level. #1276, #2058.
+                # `0 < row.level <= top`, not `row.level <= top > 0`: the
+                # first draft of the fix chained the wrong operand and gated
+                # on the CEILING being positive, which lets a level-0 row
+                # through on any paragon trade.
+                and (0 < row.level <= top if trade.ceiling
+                     else row.level == want)
+                and row.level <= (level or want)
+                and (incoming is None or row.usage is incoming)
+                # **The INCOMING kind, which may differ from the outgoing
+                # one.** `#1614`: `f2580` takes an attack power out and brings
+                # a utility in, and this read `trade.utility` for both halves
+                # -- so no single value was right and declaring the row either
+                # way would have drawn the wrong kind of power in, quietly,
+                # since both halves are individually legal. Exactly the shape
+                # `incoming_usage` one line up already has, and `None` is
+                # every card but one.
+                and (row.attack is None) is (
+                    trade.utility if trade.incoming_utility is None
+                    else trade.incoming_utility)
+            ]
+
+        gone = min(pool, key=lambda p: (REGISTRY[p].level, p))
+        if choose is not None and (from_list or not trade.pool):
+            # One that nothing could come in for is not worth asking about.
+            may = [p for p in pool if not trade.pool or set(comes(p)) - {p}]
+            if may:
+                gone = choose(ref, "out", may, gone if gone in may else may[0])
+        out.remove(gone)
         if trade.pool and not from_list:
             # **Put it back, exactly as an empty offer does below.** A
             # pool that cannot resolve is the same situation as a pool
@@ -10349,53 +10446,7 @@ def power_swap(powers: list[str], feats: list[str], *,
             if record is not None:
                 record.add(f"traded:{ref}:{gone}")
             continue
-        # **The incoming half.** Same level as the one that went, same
-        # usage, this character's class, and not already in hand.
-        # **`want` is the level of the one that went for `#1114`'s four,
-        # and a CEILING for the ten class features.** Those print *"of
-        # your level or lower"*, so the incoming is drawn from
-        # everything up to the character's own level rather than matched
-        # to the card going back -- see `Swap.ceiling`. Without it a
-        # paragon blackguard trades its 1st-level daily for another
-        # 1st-level daily, which is not what the sentence says.
-        want = REGISTRY[gone].level
-        # **The incoming kind, which need not be the outgoing one.**
-        # Two cards trade across kinds -- an encounter power for an
-        # augmentable at-will, and the reverse -- and this filter
-        # matched `trade.usage` on both halves, so declaring either
-        # would have drawn the wrong sort of power in. Quietly, since
-        # both halves are individually legal.
-        incoming = trade.incoming_usage or trade.usage
-        top = (level or want) if trade.ceiling else want
-        offer = [
-            p
-            for p, row in REGISTRY.items()
-            if p not in out
-            and makes(p)
-            and getattr(row, "cls", "") == from_list
-            and (not trade.incoming_augmentable or augmentable(p))
-            # A floor on the ceiling branch: what comes in has a level, as what
-            # goes out does. On the other, `want` is that level. #1276, #2058.
-            # `0 < row.level <= top`, not `row.level <= top > 0`: the
-            # first draft of the fix chained the wrong operand and gated
-            # on the CEILING being positive, which lets a level-0 row
-            # through on any paragon trade.
-            and (0 < row.level <= top if trade.ceiling
-                 else row.level == want)
-            and row.level <= (level or want)
-            and (incoming is None or row.usage is incoming)
-            # **The INCOMING kind, which may differ from the outgoing
-            # one.** `#1614`: `f2580` takes an attack power out and brings
-            # a utility in, and this read `trade.utility` for both halves
-            # -- so no single value was right and declaring the row either
-            # way would have drawn the wrong kind of power in, quietly,
-            # since both halves are individually legal. Exactly the shape
-            # `incoming_usage` one line up already has, and `None` is
-            # every card but one.
-            and (row.attack is None) is (
-                trade.utility if trade.incoming_utility is None
-                else trade.incoming_utility)
-        ]
+        offer = comes(gone)
         if not offer:
             # Nothing to draw is not a reason to lose the power as well:
             # put it back, so a class with no alternative at that level is
@@ -10403,6 +10454,13 @@ def power_swap(powers: list[str], feats: list[str], *,
             out.append(gone)
             continue
         took = max(offer, key=lambda p: (ratings.score(p, cls), p))
+        if choose is not None:
+            offer = sorted((p for p in offer if p != gone),
+                           key=lambda p: (ratings.score(p, cls), p), reverse=True)
+            took = choose(ref, "in", offer, offer[0]) if offer else ""
+            if not took:
+                out.append(gone)
+                continue
         # **Recorded, not put in the hand, and that is what makes the row
         # writable.** The hand is the wrong place: a row whose whole
         # effect is a header field has an empty body, and **0 of the
@@ -10584,8 +10642,8 @@ def _cards_gained(who: Character, at: int, seed: int | str, feats: list[str],
     before = deal(who.level, who.feats, None)
     new: list[str] = []
     after = deal(at, feats, new)
-    # A feat that bought a power once does not buy a better one at every level.
-    bought = {class_word(buys.cls) for f in who.feats
+    # What a feat buys is `power_buys`' to add, once.
+    bought = {class_word(buys.cls) for f in feats
               if f in REGISTRY and (buys := REGISTRY[f].power_choice)}
     comes = sorted(r for r in after - before - held - set(new)
                    if not (REGISTRY[r].cls in bought and REGISTRY[r].level))
@@ -10594,7 +10652,8 @@ def _cards_gained(who: Character, at: int, seed: int | str, feats: list[str],
 
 def advance(who: Character, *, seed: int | str = 0,
             power: Callable[[PowerSlot], str] | None = None,
-            feat: Callable[[list[str], str], str] | None = None) -> Character:
+            feat: Callable[[list[str], str], str] | None = None,
+            trade: Callable[[str, str, list[str], str], str] | None = None) -> Character:
     """One level up: what the next level brings, ADDED to what is held. #1013.
 
     The printed rule is that you keep what you have, and a power is given up
@@ -10603,7 +10662,7 @@ def advance(who: Character, *, seed: int | str = 0,
 
     `power` and `feat` ask a player, for a new slot, out of what is offered.
     `feat` is handed the legal feats and the one that would be dealt. An answer
-    that was not offered takes the dealer's. #1951.
+    that was not offered takes the dealer's. #1951. `trade` is `power_swap`'s `choose`.
 
     A levelled character is not the same as one dealt at that level: it holds
     what it kept plus what the step added. It holds as many of each kind.
@@ -10612,6 +10671,8 @@ def advance(who: Character, *, seed: int | str = 0,
     sheet. Raises at `HEROIC_TOP`: a silent no-op would hand back a sheet that
     looks advanced and is not.
     """
+    from combat_engine.engine.dsl import REGISTRY
+
     from .choices import legal_feats
 
     at = who.level + 1
@@ -10650,11 +10711,20 @@ def advance(who: Character, *, seed: int | str = 0,
                          feats=who.feats, arms=who.arms))
     # A new feat that hands over a card takes one back now, once. #1991.
     paid: set[str] = set()
-    trades = [f for f in feats if f not in who.feats and hands_over(f)]
+    trades = [f for f in feats if f not in who.feats and (
+        hands_over(f) or (trade is not None and getattr(REGISTRY.get(f), "swap", None)))]
     if trades:
-        powers = power_swap(powers, trades, record=paid)
+        held = powers
+        powers = power_swap(powers, trades, record=paid, **({} if trade is None else {
+            "cls": who.cls, "level": at, "choose": trade,
+            "multiclass": who.multiclass or multiclass_from(feats)}))
+        powers = keep_swapped(held, powers, paid)
+    buys = [f for f in feats if f in REGISTRY and (grant := REGISTRY[f].power_choice)
+            and (f not in who.feats or grant.at == at)]
+    powers = power_buys(powers, buys, at, build,
+                        f"{seed}:{who.cls}", record=paid, choose=trade)
     return replace(who, level=at, feats=feats, powers=powers, choices_pinned=(
-        *who.choices_pinned, *sorted(c for c in paid if c.startswith("traded:"))))
+        *who.choices_pinned, *sorted(paid)))
 
 
 def manifest_on_rest(
@@ -10746,6 +10816,13 @@ def manifest_on_rest(
     )
     pins = [c for c in who.choices_pinned if not c.startswith(mine)]
     return replace(who, choices_pinned=(*pins, *now)), kept
+
+
+def keep_swapped(before: list[str], after: list[str], records: Iterable[str]) -> list[str]:
+    """A sheet still lists a power that a rest may bring back. The fight takes it out
+    by the `swapped:` record, as `retrain_on_rest` expects."""
+    back = {r.split(":", 2)[2].partition("+")[0] for r in records if r.startswith("swapped:")}
+    return [p for p in before if p in after or p in back]
 
 
 def retrain_on_rest(

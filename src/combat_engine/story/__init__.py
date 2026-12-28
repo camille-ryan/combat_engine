@@ -832,7 +832,9 @@ class Party:
             deal_theme,
             dealt_hand,
             feats_for,
+            keep_swapped,
             languages,
+            power_buys,
             power_swap,
             scores_for,
             superiors_for,
@@ -933,7 +935,9 @@ class Party:
             # swap is a hand `spawn` would then alter -- which is the drift this
             # method exists to stop.
             traded: set[str] = set()
-            kept = power_swap(list(hand), list(taken), record=traded)
+            kept = keep_swapped(
+                list(hand), power_swap(list(hand), list(taken), record=traded), traded)
+            kept = power_buys(kept, taken, level, build, f"{seed}:{key}", record=traded)
             # **The kit, dealt here for the same reason the hand is.** It was
             # dealt inside `spawn` off `world.rng.seed` -- the fight's seed --
             # so a party walked into every encounter wearing different things:

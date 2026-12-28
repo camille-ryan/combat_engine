@@ -1749,6 +1749,8 @@ class PowerChoice:
     cls: str = ""
     #: How many of its attack powers the feat buys. One on both cards.
     extra: int = 1
+    #: The level it is bought at, for a card that names a moment.
+    at: int = 1
 
 
 @dataclass(frozen=True)

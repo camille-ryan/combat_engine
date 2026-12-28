@@ -2940,7 +2940,7 @@ def f3645(c: Cast) -> None:
 
 @power("f3646", level=1, cls="", usage=ENCOUNTER, action=NONE,
        reach=PERSONAL, target=SELF,
-       power_choice=PowerChoice(cls="c126"))
+       power_choice=PowerChoice(cls="c126", at=5))
 def f3646(c: Cast) -> None:
     """*"You gain the `f3646b` power. Additionally, you can take a `c126`
     attack power at any level where you would normally gain an additional

@@ -107485,6 +107485,122 @@ def feats_ask(out: Result) -> None:
         out.that(first == again, f"{feat}: the same answers make the same hero")
 
 
+def a_trade_asks_which_powers(out: Result) -> None:
+    """A feat that takes a power, or brings one of your choice, asks which. #2448."""
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.story import Party, maker
+
+    def made(cls: str, feat: str, *, last: bool, race: str = "", kind: str = "",
+             level: int = 4) -> tuple[Any, list[Any]]:
+        """A hero with this feat, and what the feat asked."""
+        asked: list[Any] = []
+        took = [False]
+
+        def answer(q: Any) -> int:
+            refs = [o.ref for o in q.options]
+            if q.key == "feat" and feat in refs and not took[0]:
+                took[0] = q.meant = True
+                return refs.index(feat)
+            if q.key == "chassis" and kind in refs:
+                q.meant = True
+                return refs.index(kind)
+            if q.key == "opens" and q.kind == feat:
+                asked.append(q)
+                if last:
+                    q.meant = True
+                    return len(refs) - 1
+            return q.default
+
+        return maker.interview(answer, cls=cls, level=level, seed=3, race=race,
+                               show=None), asked
+
+    def holds(who: Any) -> set[str]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, who, (6, 5))
+        Encounter(world).start()
+        return set(world.need(me, Powers).all)
+
+    def said(sheet: Any, word: str) -> list[str]:
+        return [r.split(":", 2)[2] for r in sheet.choices if r.startswith(word)]
+
+    sheet, asked = made("fighter", "f2446", last=True, kind="weaponmaster")
+    out.that([len({o.ref for o in q.options}) > 1 for q in asked] == [True, True],
+             "f2446 asks which power goes, and which comes")
+    gone, _, came = "".join(said(sheet, "swapped:f2446:")).partition("+")
+    out.that(bool(came) and [gone, came] == [q.options[-1].ref for q in asked],
+             f"the sheet keeps both answers ({gone} and {came})")
+    has = holds(sheet.character)
+    out.that(came in has and gone not in has, "the fight has the one and not the other")
+    out.that(gone in sheet.powers, "a rest can bring the first one back")
+    who, records = chargen.retrain_on_rest(sheet.character, "f2446", choices=sheet.choices)
+    has = holds(chargen.replace(who, choices_pinned=tuple(records)))
+    out.that(gone in has and came not in has, "and it does")
+    wrong = [o.ref for o in asked[1].options
+             if (row := REGISTRY[o.ref]).cls != "fighter" or row.attack is None
+             or row.level != REGISTRY[gone].level or row.usage is not REGISTRY[gone].usage
+             or row.todo or row.defect or row.declined or row.obsolete or o.ref == gone]
+    out.that(not wrong, "only a like power of the class is offered", str(wrong))
+    sheet, asked = made("fighter", "f2446", last=False, kind="weaponmaster")
+    out.that(len(asked) == 2 and not said(sheet, "swapped:"),
+             "with nobody to say, nothing is written and the fight picks as before")
+
+    sheet, asked = made("assassin", "f3616", last=True, kind="executioner")
+    bought = said(sheet, "bought:f3616:")
+    out.that(len(asked) == 1 and bought == [asked[0].options[-1].ref]
+             and set(bought) <= holds(sheet.character),
+             f"f3616 asks which power it teaches, and the hero has it ({bought})")
+    sheet, _ = made("assassin", "f3616", last=False, kind="executioner")
+    out.that(set(said(sheet, "bought:")) <= set(sheet.powers) and bool(said(sheet, "bought:")),
+             "and one nobody asked is taught one too")
+
+    sheet, asked = made("cleric", "f604", last=True, race="r33")
+    shown = said(sheet, "manifest:r33:")
+    out.that(len(asked) == 1 and len(shown) == 2 and asked[0].options[-1].ref in shown
+             and set(shown) <= holds(sheet.character),
+             f"f604 asks which more it shows ({shown})")
+
+    class_hand = Party.of(["fighter"], level=4, seed=3).sheets[0]
+    said_out: list[str] = []
+    novice = [f for f, row in REGISTRY.items()
+              if f.startswith("f") and row.swap and not row.swap.pool and row.swap.level <= 3
+              and not row.swap.utility]
+    paid: set[str] = set()
+
+    def last_one(feat: str, part: str, offer: list[str], usual: str) -> str:
+        said_out.append(part)
+        return offer[-1]
+
+    left = chargen.power_swap([*class_hand.powers, "p200", "p2131"], ["f960"],
+                              record=paid, choose=last_one)
+    out.that(said_out == ["out"] and len(paid) == 1
+             and next(iter(paid)).split(":", 2)[2] not in left and len(novice) > 20,
+             f"a feat that brings its own card asks only what goes, as {len(novice)} do", str(paid))
+
+    # A level later: the same questions, and what is given up comes back.
+    parts: list[Any] = []
+    base, _ = made("fighter", "f1", last=False, kind="weaponmaster", level=3)
+
+    def climb(q: Any) -> int:
+        refs = [o.ref for o in q.options]
+        if q.key == "feat" and "f2446" in refs:
+            return refs.index("f2446")
+        if q.key == "opens" and q.kind == "f2446":
+            parts.append(q)
+            q.meant = True
+            return len(refs) - 1
+        return q.default
+
+    up = maker.level_up(base, climb)
+    pair = [r for r in up.choices_pinned if r.startswith("swapped:f2446:")]
+    out.that(len(parts) == 2 and len(pair) == 1
+             and pair[0].endswith(f"+{parts[1].options[-1].ref}")
+             and parts[1].options[-1].ref in holds(up),
+             "a hero who gains a level is asked the same", str(pair))
+
+
 def one_action_point_pays_once(out: Result) -> None:
     """A chosen option pays for itself, and the heading over it does not pay too. #2450.
 
@@ -208357,6 +208473,10 @@ DRIVERS = {
     "both_dice": (
         a_reroll_shows_both_dice,
         "a reroll says what the second die showed (#2451)",
+    ),
+    "feats_trade": (
+        a_trade_asks_which_powers,
+        "a feat that takes a power, or brings one of your choice, asks which (#2448)",
     ),
     "feats_ask_all": (
         every_feat_that_chooses_asks,
