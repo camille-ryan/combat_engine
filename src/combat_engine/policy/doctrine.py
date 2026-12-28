@@ -595,6 +595,32 @@ def hurts(ref: str) -> bool:
     return out
 
 
+def splashed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
+    """Who stands beside a target of this row and gets hurt with it, and by how much. #2430.
+
+    Not for one that takes in everybody in an area: they are targets, and counted so.
+    """
+    p = get(action.ref) if action.ref else None
+    mine = world.get(actor, Side)
+    if p is None or mine is None or not action.targets or p.target.everyone:
+        return []
+    arm = (action.weapon, action.branch) if action.weapon or action.branch else None
+    shot = p.reach_of(action.branch).kind in ("ranged", "area_burst")
+    found: dict[int, float] = {}
+    for t in action.targets:
+        for who in creatures(world):
+            theirs = world.get(who, Side)
+            # What a blow does to the one who strikes it is `own_price`.
+            if (who in action.targets or theirs is None or (who == actor and not shot)
+                    or world.get(who, Position) is None or distance_between(world, who, t) > 1):
+                continue
+            hurt = T.spreads(world, actor, action.ref,
+                             Team.PC if theirs.team is mine.team else Team.ENEMY, arm)
+            if hurt > 0:
+                found[who] = max(found.get(who, 0.0), hurt)
+    return sorted(found.items())
+
+
 def _hits_a_downed_ally(world: Any, encounter: Any, actor: int,
                         action: Action) -> bool:
     """Would this action catch an ally who is already at or below 0 hp? #328.
@@ -629,8 +655,10 @@ def _hits_a_downed_ally(world: Any, encounter: Any, actor: int,
     # kinds, so `replay`, `fight` and `winrate` all died on an
     # `AttributeError` within seconds. The probe had not hit that
     # branch, which is why it ran green on the same code.
-    return features(world, encounter, actor, action).get(
-        "allies_down_caught", 0.0) > 0.0
+    if features(world, encounter, actor, action).get("allies_down_caught", 0.0) > 0.0:
+        return True
+    return any(_is_down(world, who) and alive(world, who) and who not in foes(world, actor)
+               for who, _ in splashed(world, actor, action))
 
 
 def benefits(ref: str) -> bool:
@@ -2057,6 +2085,10 @@ def doctrine_features(
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
             removed += -got if ours else got
+        for who, hurt in () if blind else splashed(world, actor, action):
+            if alive(world, who) and not _is_down(world, who):
+                got = T.risked(world, who, hurt)
+                removed += got if who in foes(world, actor) else -got
         # What it pays out of its own hit points, as if a foe had taken them. #2406.
         if not blind and (own := T.own_price(world, actor, action.ref, arm)):
             removed -= T.risked(world, actor, own)

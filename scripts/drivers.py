@@ -9359,6 +9359,73 @@ def a_shift_is_priced_as_safe(out: Result) -> None:
              " are, when some of them cost a swing", f"{away}")
 
 
+def a_shot_that_spreads_sees_who_stands_there(out: Result) -> None:
+    """A shot that hurts all beside its target was aimed by the target alone. #2430."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    shot = "p1341"
+    w = World(Grid(24, 14), Rng(3), Bus())
+    me = chargen.spawn(w, chargen.Character("warlock", 5, [], race="r7"), (2, 6))
+    w.need(me, Powers).known.append(shot)
+    pal = chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), (2, 12))
+    one = loader.spawn(w, "m75", (8, 3), team=Team.ENEMY)
+    two = loader.spawn(w, "m75", (8, 9), team=Team.ENEMY)
+    more = loader.spawn(w, "m75", (20, 12), team=Team.ENEMY)
+    fight = Encounter(w)
+    fight.start()
+    while w.turn != me:
+        fight.advance()
+    mind = D.DoctrinePolicy()
+    away = {me: (2, 6), pal: (2, 12), more: (20, 12)}
+
+    def worth(ref: str = shot, at: int = one, **where: tuple[int, int]) -> float:
+        """The hit points this swings, with one creature stood somewhere else."""
+        for who, sq in away.items():
+            place(w, who, sq)
+        for who, sq in where.items():
+            place(w, {"me": me, "pal": pal, "more": more}[who], sq)
+        D.forget()
+        row = next(a for a in legal(w, fight, me) if a.ref == ref and at in a.targets)
+        return mind.weighed(w, fight, me, row).get("hp_swing", 0.0)
+
+    alone = worth()
+    foe, friend = worth(more=(9, 4)), worth(pal=(9, 4))
+    out.that(foe > alone, "a second foe beside the target makes the shot worth more",
+             f"{foe} against {alone}")
+    out.that(friend < alone, "a friend beside it makes it worth less", f"{friend} against {alone}")
+    out.that(worth(me=(7, 4)) < worth(me=(6, 4)), "and so does the shooter, standing there")
+    out.that(abs(worth(more=(10, 5)) - alone) < 0.01,
+             "THE CONTROL: two squares from the target nobody is counted")
+    worth(more=(9, 4))
+    hurt = {a.ref: D.splashed(w, me, a) for a in legal(w, fight, me)
+            if one in a.targets and a.ref in (shot, "rba")}
+    out.that([who for who, _ in hurt[shot]] == [more] and hurt["rba"] == [],
+             "THE CONTROL: a shot that doesn't spread hurts nobody but its target", f"{hurt}")
+
+    out.that(T.spreads(w, me, "mba", Team.PC) == 0,
+             "THE CONTROL: nor is a flank from across the target taken for a spread")
+
+    # Camille, #328: *"Party members using burst attacks should NEVER risk hitting a
+    # downed PC."* The friend has fallen beside one of two foes.
+    worth(pal=(9, 4))
+    w.need(pal, Health).hp = -1
+    D.forget()
+    menu = [a for a in legal(w, fight, me) if a.ref == shot]
+    risky = {t for a in menu for t in a.targets if D._hits_a_downed_ally(w, fight, me, a)}
+    out.that(one in risky and two not in risky,
+             "**beside a fallen friend it is not used at all, and elsewhere it may be**",
+             f"{risky}")
+
+
 def one_action_left_is_no_time_to_walk(out: Result) -> None:
     """A dazed creature stepped up to a better foe when its step was all it had. #2432."""
     from combat_engine import chargen
@@ -211724,6 +211791,10 @@ DRIVERS = {
     "a_power_that_hurts_its_user_costs_it": (
         a_power_that_hurts_its_user_costs_it,
         "the AI takes the hit points a power costs its user off that power's worth",
+    ),
+    "a_shot_that_spreads_sees_who_stands_there": (
+        a_shot_that_spreads_sees_who_stands_there,
+        "the AI counts who stands beside the target of a shot that spreads",
     ),
     "one_action_left_is_no_time_to_walk": (
         one_action_left_is_no_time_to_walk,

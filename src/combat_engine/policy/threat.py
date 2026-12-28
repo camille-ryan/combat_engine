@@ -827,6 +827,8 @@ OPEN = "open to the attacker"
 #: oath. And that another enemy stands beside the attacker, which some of them mind. #2401.
 MARKED = "marked by the attacker:"
 CROWDED = "another beside the attacker"
+#: Somebody of this side stands beside the one attacked, and not beside the attacker. #2430.
+BESIDE = {Team.ENEMY: "a foe beside the target", Team.PC: "a friend beside the target"}
 
 
 def _code_asks(fn: Any, words: Callable[[Any], bool], deep: bool = True) -> bool:
@@ -961,8 +963,8 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
     from combat_engine.engine.dsl import get
 
     for word in sorted(sort):
-        if word == CROWDED:
-            _crowd(w, me)
+        if word == CROWDED or word in BESIDE.values():
+            _crowd(w, me, next((side for side, it in BESIDE.items() if it == word), None))
             continue
         if word.startswith(MARKED):
             # By a real `Cast`: what a mark pays on a later hit is noted by whoever laid it,
@@ -979,13 +981,14 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
         w.effects.apply(foe, me, When.ENCOUNTER, label=f"{POSED}{word}", by="measured")
 
 
-def _crowd(w: Any, me: int) -> None:
-    """Stand a second enemy beside the creature. `scrub` takes it away."""
+def _crowd(w: Any, me: int, beyond: Team | None = None) -> None:
+    """Stand a second enemy beside the creature, or somebody of side `beyond` behind the
+    baseline and out of the creature's reach. `scrub` takes it away."""
     from combat_engine.content import dummy
 
-    x, y = HOME[0]
+    x, y = HOME[0] if beyond is None else HOME[1]
     had, w._next = w._next, BYSTANDER - 1
-    dummy.spawn(w, 1, (x, y + 1), team=Team.ENEMY)
+    dummy.spawn(w, 1, (x, y + 1) if beyond is None else (x + 1, y + 1), team=beyond or Team.ENEMY)
     w._next = had
 
 
@@ -1218,6 +1221,14 @@ def goes_first(world: Any, eid: int, ref: str) -> tuple[str, int]:
         _afresh(w, me, foe)
     store[key] = got
     return got
+
+
+def spreads(world: Any, eid: int, ref: str, side: Team, arm: Arm = None) -> float:
+    """The hit points `ref` takes off one more of `side` beside its target. #2430.
+
+    `side` is as the measuring board has it, where the user is a hero."""
+    return max(0.0, row_damage(world, eid, ref, arm, frozenset({BESIDE[side]}))
+               - row_damage(world, eid, ref, arm))
 
 
 def own_price(world: Any, eid: int, ref: str, arm: Arm = None) -> float:
