@@ -86903,15 +86903,15 @@ _RETRACTED = {
         "quotes the premise and answers it",
     "druid/level_1_c.py:419":
         "quotes the premise and answers it",
-    "druid/level_3.py:322":
+    "druid/level_3.py:323":
         "quotes the premise and answers it",
     "druid/level_7.py:310":
         "quotes the premise and answers it",
     "druid/level_7.py:334":
         "quotes the premise and answers it",
-    "sorcerer/level_1.py:277":
+    "sorcerer/level_1.py:275":
         "quotes the premise across a `\"\"\"` boundary, calling it false",
-    "warlock/level_7_b.py:168":
+    "warlock/level_7_b.py:166":
         "`#1346`'s own retraction -- 'no leg to ask for' and the leg was "
         "always there",
     # **660 until `cf6389c2`, and the move is the point rather than an
@@ -86930,7 +86930,7 @@ _RETRACTED = {
     # alternative the docstring above records is worse: a +/-4 window
     # PASSED a freshly planted claim, so a file that had ever been
     # corrected went blind.
-    "warlord/level_5_b.py:654":
+    "warlord/level_5_b.py:645":
         "quotes the comment it replaces, across three lines",
 }
 
