@@ -62,6 +62,8 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.query import bloodied, enemies, team
 
+from ._picked import through_chosen
+
 DIVINE = [Keyword.DIVINE]
 ARCANE = [Keyword.ARCANE]
 
@@ -472,15 +474,13 @@ def f741b(c: Cast) -> None:
 @power("f734", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f734(c: Cast) -> None:
-    """A feat bonus to attack with one *type* of implement -- rod, staff,
-    wand. The engine has one implement group and not the printed types,
-    so the choice collapses to "your implement", which is what a
-    character carrying one implement means anyway."""
+    """One kind of implement, asked when the feat is taken. Every kind for a hero
+    nobody asked. #2443."""
     c.bonus(
         "attack", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: (
             (p := get(ctx.get("power", ""))) is not None
-            and Keyword.IMPLEMENT in p.keywords
+            and Keyword.IMPLEMENT in p.keywords and through_chosen(c, "f734")
         ),
     )
 

@@ -107365,6 +107365,126 @@ def a_class_asks_for_the_choices_inside_it(out: Result) -> None:
              "and a suggestion steps aside for a pick", f"{again}, {has}, {undone}")
 
 
+def feats_ask(out: Result) -> None:
+    """A feat that says "choose" asks its taker, once, and the answer counts. #2443.
+
+    The four about a kind of implement. `f1115` taught the wand and nothing else, and
+    `f734`, `f2785` and `f3142` paid on every kind.
+    """
+    from combat_engine import chargen
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.components import Gear, Mods
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.story import maker
+
+    def made(feat: str, cls: str, *said: str, level: int = 1,
+             seed: int = 3) -> tuple[Any, list[Any]]:
+        asked: list[Any] = []
+
+        def answer(q: Any) -> int:
+            refs = [o.ref for o in q.options]
+            if q.key == "race":
+                q.meant = True
+                return refs.index("r1")
+            if q.key == "feat" and feat in refs:
+                q.meant = True
+                return refs.index(feat)
+            if q.key == "opens" and q.kind == feat:
+                asked.append(q)
+                if len(said) >= len(asked):
+                    q.meant = True
+                    return refs.index(said[len(asked) - 1])
+            return q.default
+
+        return maker.interview(answer, cls=cls, level=level, seed=seed, show=None), asked
+
+    def gear(who: Any) -> Any:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        return world.need(chargen.spawn(world, who, (3, 3)), Gear)
+
+    # `f1115` offers what the hero cannot use yet, and shuts what they can.
+    sheet, asked = made("f1115", "warlock", "w:staff")
+    q = asked[0] if asked else maker.Question(key="", prompt="")
+    offered = {o.ref for o in q.options}
+    out.that(offered == {"w:staff", "w:orb", "w:tome", "dagger", "light blade", "heavy blade"},
+             f"f1115 asks a warlock for any arcane kind they lack ({sorted(offered)})")
+    out.that(set(q.refused) == {"w:rod", "w:wand"} and bool(q.refused_why),
+             f"and shows what they can use already as shut, with why ({q.refused})")
+    hand = gear(sheet.character)
+    out.that(hand.implement.ref == "w:staff" and "w:rod" in hand.stowed,
+             f"the kind picked is in hand and the old one on the belt ({hand.implement.ref})")
+    out.that("w:wand" not in {w.ref for w in gear(sheet.character).weapons},
+             "and no wand comes with a staff")
+    rich = made("f1115", "warlock", "w:staff", level=4)[0]
+    worn = gear(rich.character)
+    out.that(worn.implement.ref == "w:staff" and worn.implement.enhancement > 0,
+             "a hero with magic things has a magic one of the kind picked")
+    sworn = [game().execute("SELECT base FROM item WHERE ref = ?", (one["ref"],)).fetchone()[0]
+             for n in range(8)
+             for one in made("f1115", "warlock", "w:staff", level=4, seed=n)[0].kit
+             if one["slot"] == "implement"]
+    out.that(len(sworn) >= 6 and all(
+        chargen._fits_base(b, chargen.STAFF, "") for b in sworn),
+        f"and each of {len(sworn)} is a thing a staff can be ({sorted(set(sworn))})")
+    blade = gear(made("f1115", "warlock", "dagger")[0].character)
+    out.that(blade.implement.ref == "w3594" and blade.implement.as_implement,
+             "a warlock who learnt the dagger casts through one")
+    orb = {o.ref for o in made("f1115", "swordmage")[1][0].options}
+    out.that("light blade" not in orb and "w:wand" in orb,
+             "a swordmage is offered no blade")
+
+    # Nobody asked: as it was.
+    old = chargen.Character(cls="swordmage", level=1, race="r1", feats=["f1115"])
+    out.that("w:wand" in {w.ref for w in gear(old).weapons},
+             "a hero saved before this still has the wand")
+    later = chargen.replace(old, cls="warlock", choices_pinned=("option:f1115:w:staff",))
+    out.that(gear(later).implement.ref == "w:rod",
+             "a kind learnt at a later level leaves the hand alone")
+
+    def pays(cls: str, power: str, feat: str, *records: str) -> tuple[int, int]:
+        """The bonus to hit, and what the damage line adds."""
+        world, me, foe = _pair_for(cls, feat, records)
+        rolls: list[int] = []
+        world.bus.on(AttackRolled, lambda ev: rolls.append(ev.bonus))
+        c = Cast(world=world, me=me, target=foe, ref="drivers:feats-ask")
+        c.grant_row(power, on=me)
+        use(world, me, power, targets=[foe])
+        ctx = {"power": power, "attacker": me, "target": foe}
+        return rolls[0], world.need(me, Mods).total("damage", ctx)
+
+    def _pair_for(cls: str, feat: str, records: tuple[str, ...]) -> tuple[Any, int, int]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(
+            cls=cls, level=1, race="r1", feats=[feat], choices_pinned=records), (6, 5))
+        foe = chargen.spawn(world, chargen.Character(
+            cls="fighter", level=1, race="r1", team=Team.ENEMY), (7, 5))
+        Encounter(world).start()
+        return world, me, foe
+
+    BLAST = "p1333"
+    for feat, at in (("f734", 0), ("f2785", 0), ("f3142", 1)):
+        rod, wand, none = (pays("warlock", BLAST, feat, *said)[at] for said in (
+            (f"option:{feat}:w:rod",), (f"option:{feat}:w:wand",), ()))
+        out.that(rod == wand + 1, f"{feat} pays through the kind chosen and no other"
+                                  f" (+{rod} rod, +{wand} wand)")
+        out.that(none == rod, f"and a hero nobody asked keeps {feat} as it was (+{none})")
+    asked = made("f2785", "swordmage", "light blade", "heavy blade")[1]
+    out.that(len(asked) == 2, f"f2785 asks twice, once for each half ({len(asked)})")
+    group = gear(chargen.Character(cls="fighter", level=1, race="r1")).main.group
+    mine, other = (pays("fighter", "mba", "f2785", f"option:f2785.2:{g}")[0]
+                   for g in (group, "sling"))
+    out.that(mine == other + 1, f"f2785 pays with the weapon group chosen (+{mine}, +{other})")
+
+    sheet, _ = made("f734", "sorcerer", "dagger")
+    out.that(gear(sheet.character).implement.ref == "w3594",
+             "a sorcerer who is better with daggers casts through one")
+    for feat, cls in (("f1115", "warlock"), ("f734", "wizard"), ("f2785", "cleric")):
+        first, again = made(feat, cls)[0], made(feat, cls)[0]
+        out.that(first == again, f"{feat}: the same answers make the same hero")
+
+
 def a_page_fixes_an_at_will(out: Result) -> None:
     """Three classes whose page sets how many at-wills are picked. #2442.
 
@@ -207909,6 +208029,10 @@ DRIVERS = {
     "feat_skills": (
         a_feat_that_asks_for_a_skill_goes_to_somebody_with_it,
         "a feat that needs a trained skill is judged by the hero's own skills (#2087)",
+    ),
+    "feats_ask": (
+        feats_ask,
+        "a feat that says choose asks its taker once, and pays on that alone (#2443)",
     ),
     "page_at_wills": (
         a_page_fixes_an_at_will,

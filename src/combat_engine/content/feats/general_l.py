@@ -116,10 +116,10 @@ from combat_engine.engine.query import (
     alive,
     allies,
     distance_between,
-    holding,
-    swung,
     team,
 )
+
+from ._picked import group_for, swung_from, through_chosen
 
 #: The trait the five cards below are about. It hands over a 1st-level
 #: at-will borrowed from another class, and **which one is recorded**:
@@ -2531,25 +2531,19 @@ def f2767(c: Cast) -> None:
 @power("f2785", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f2785(c: Cast) -> None:
-    """"Choose a weapon group and an implement type" is a build choice
-    nothing records, so it is read as the group the character is holding
-    -- `general_e.f1032`'s reasoning -- and the engine has one implement
-    group rather than the printed types, which is `general_c.f734`."""
+    """Two choices, asked when the feat is taken. For a hero nobody asked: the group
+    in hand, and every kind of implement. #2443."""
     me = c.me
-    gear = _gear(c)
-    arm = gear.main if gear is not None else None
-    group = arm.group if arm is not None else ""
+    group = group_for(c, "f2785.2")
     c.bonus(
         "attack", 1, on=me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: (p := get(ctx.get("power", ""))) is not None
         and (
             (
                 Keyword.WEAPON in p.keywords
-                and bool(group)
-                and swung(c.world, me, ctx) is not None
-                and bool(holding(c.world, me, group))
+                and swung_from(c, group, ctx)
             )
-            or Keyword.IMPLEMENT in p.keywords
+            or (Keyword.IMPLEMENT in p.keywords and through_chosen(c, "f2785"))
         ),
     )
 

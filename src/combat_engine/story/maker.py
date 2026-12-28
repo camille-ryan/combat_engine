@@ -59,6 +59,14 @@ from random import Random
 from combat_engine import chargen
 from combat_engine.chargen import choices as ranking
 from combat_engine.chargen import languages, themes
+from combat_engine.chargen.picks import (
+    HELD,
+    NEW_KIND,
+    PICKS,
+    held_kind,
+    picks_of,
+    teachers,
+)
 from combat_engine.engine.query import conjurable_weapons
 from combat_engine.engine.skills import SKILLS
 
@@ -101,6 +109,8 @@ class Question:
     suits: frozenset[str] = frozenset()
     #: What cannot be picked, though a reader may want to know it is there.
     refused: tuple[str, ...] = ()
+    #: And why not, said to whoever is picking.
+    refused_why: str = ""
     #: Set by an answerer that means its answer, even where it is the default. A
     #: later draw may move a default and never one of these.
     meant: bool = False
@@ -416,12 +426,18 @@ def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
     """
     dealt = set(dealt)
     out: dict[str, tuple[str, bool]] = {}
-    for ref in (f for f in feats if f in FEAT_ASKS):
-        if ref in ANY_WEAPON:
+    # A kind of implement first: what comes after may be about it.
+    for ref in (key for f in sorted(feats, key=lambda f: f != NEW_KIND)
+                for key in ([f] if f in FEAT_ASKS else picks_of(f))):
+        pick = PICKS.get(ref)
+        who = chargen.replace(who, choices_pinned=tuple(sorted(dealt)))
+        if pick is not None:
+            offer = pick.offer(who, build)
+        elif ref in ANY_WEAPON:
             offer = untrained(who.line, build, who.race)
         elif ref == "f2624":
             offer = list(chargen.superiors_for(who.cls, build, who.race, who.arms,
-                                               who.feats, every=True))
+                                               teachers(who.feats, dealt), every=True))
         elif ref in chargen.OPEN_PICKS:
             offer = theme_offer(ref, who, build, dealt)
         else:
@@ -435,8 +451,12 @@ def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
         usual = next((o.removeprefix(f"option:{ref}:") for o in sorted(dealt)
                       if o.startswith(f"option:{ref}:")), "")
         options = [Option(ref=w) for w in offer]
-        question = Question(key="opens", kind=ref, prompt=FEAT_ASKS[ref],
-                            options=options, default=_index_of(options, usual))
+        question = Question(
+            key="opens", kind=pick.of or ref if pick else ref,
+            prompt=pick.ask if pick else FEAT_ASKS[ref],
+            options=options, default=_index_of(options, usual),
+            refused=tuple(pick.refused(who, build)) if pick and pick.refused else (),
+            refused_why=pick.why if pick else "")
         took = options[answer(question)].ref
         out[ref] = took, question.meant
         # `x7_876f10` picks from what `x7_876f0` leaves.
@@ -835,17 +855,6 @@ def interview(
         want = offer[answer(question)].ref
         return next((r for r in pool if r["ref"] == want), dealt)
 
-    kit = [
-        asdict(magic)
-        for magic in chargen.treasure(
-            chargen.Character(cls, level, build=build.name, race=race,
-                              chassis=chassis,
-                              powers=list(kept), feats=list(taken),
-                              arms=tuple(arms)),
-            Random(f"{seed}:{cls}:gear"),
-            choose=_pick_the_item,
-        )
-    ]
     trained = sorted(before | chargen.skills_taught(taken, stream))
     # **And the consumables, which is the fifth thing in this list and the
     # fifth time the rule above has caught the same shape.** `#1233` pinned
@@ -872,7 +881,7 @@ def interview(
         return chargen._build_options(
             [*taken, *kept], None, build.name,
             key=f"{seed}:{cls}:build-option", pinned=pinned,
-            usable=chargen.superiors_for(cls, build, race, arms, taken))
+            usable=chargen.superiors_for(cls, build, race, arms, teachers(taken, pinned)))
 
     # A weapon a player took a feat for is held, unless they said to hold another for
     # the same job: a bow for far away says nothing about up close. #2022, #2113.
@@ -880,7 +889,7 @@ def interview(
         if job_of(ref) not in said:
             records.add(f"hold:{ref}")
 
-    for arm in chargen.proficiency(meant_feats):
+    for arm in chargen.proficiency([f for f in meant_feats if f != NEW_KIND]):
         hold(arm.ref)
     dealt_forks = forks()
     asks = chargen.Character(cls, level, build=build.name, race=race, chassis=chassis,
@@ -891,10 +900,25 @@ def interview(
     records |= set(asks.choices_pinned)
     for ref, (took, meant) in ask_feats(
             answer, [*taken, *kept], dealt_forks, asks, build).items():
-        if meant:
+        if ref in HELD and (meant or (ref == NEW_KIND and ref in meant_feats)):
+            records -= {f"hold:{held_kind(records)}"}
+            records |= {f"option:{ref}:{took}", f"hold:{took}"}
+        elif meant:
             records.add(f"option:{ref}:{took}")
             if took in chargen.PRINTED and ref != "p15895":
                 hold(took)
+    # After the feats' own choices, since one says which implement is in hand. #2443.
+    kit = [
+        asdict(magic)
+        for magic in chargen.treasure(
+            chargen.Character(cls, level, build=build.name, race=race,
+                              chassis=chassis,
+                              powers=list(kept), feats=list(taken),
+                              arms=tuple(arms), choices_pinned=tuple(sorted(records))),
+            Random(f"{seed}:{cls}:gear"),
+            choose=_pick_the_item,
+        )
+    ]
     picked = sorted(forks(tuple(records)) | records
                     | chargen.deal_fork(race, taken, f"{seed}:{cls}", leg))
     return Sheet(
@@ -976,8 +1000,12 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
     build, records = who.chosen, set(who.choices_pinned)
 
     def forget(ref: str) -> None:
-        records.difference_update(
-            [r for r in records if r.startswith((f"option:{ref}:", f"swapped:{ref}:"))])
+        gone = [r for key in (ref, *picks_of(ref)) for r in records
+                if r.startswith((f"option:{key}:", f"swapped:{key}:"))]
+        records.difference_update(gone)
+        # The kind of implement it put in hand goes with it.
+        if ref in HELD:
+            records.difference_update([f"hold:{r.split(':', 2)[2]}" for r in gone])
 
     # The scores go up first: a feat may ask for the new number. #1989.
     if who.level + 1 in chargen.RISES:
@@ -1049,7 +1077,8 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
         return chargen._build_options(
             [*(p for p in up.powers if p not in sheet.powers), *new], None, build.name,
             key=f"{seed}:{up.cls}:build-option", pinned=tuple(pinned),
-            usable=chargen.superiors_for(up.cls, build, up.race, up.arms, up.feats))
+            usable=chargen.superiors_for(up.cls, build, up.race, up.arms,
+                                         teachers(up.feats, pinned)))
 
     gives = [p for p in up.powers if p not in sheet.powers and themes.asks(p)]
     for ref, (took, _) in ask_feats(

@@ -113,6 +113,8 @@ from combat_engine.engine.query import (
     team,
 )
 
+from ._picked import through_chosen
+
 #: "You can swap one N-level power you know for this one." The card is
 #: handed over; giving a power *up* is a build-time exchange.
 SWAP = ("chargen.power_swap()",)
@@ -2080,7 +2082,7 @@ def f3141(c: Cast) -> None:
 @power("f3142", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f3142(c: Cast) -> None:
-    """Printed as "choose an implement", and the choice is recorded now:
+    """The kind is asked when the feat is taken. For a hero nobody asked,
     `chargen.spawn` writes `chose:<ref>` for every arm the build settled
     on, and `c.with_a_chosen_weapon` asks whether this blow used one.
 
@@ -2099,7 +2101,9 @@ def f3142(c: Cast) -> None:
     c.bonus(
         "damage", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: (
-            _keyworded(ctx, Keyword.IMPLEMENT) and c.with_a_chosen_weapon(ctx)
+            _keyworded(ctx, Keyword.IMPLEMENT)
+            and (through_chosen(c, "f3142") if c.chosen_option("f3142")
+                 else c.with_a_chosen_weapon(ctx))
         ),
     )
 

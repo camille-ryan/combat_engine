@@ -1643,11 +1643,9 @@ def f922(c: Cast) -> None:
        reach=PERSONAL, target=SELF, out_of_combat=True,
        proficiency=("w:wand",))
 def f1115(c: Cast) -> None:
-    """The whole benefit is "you can now use that kind of implement", and
-    it lands when the character is built. Nothing is left for a fight,
-    which is what `out_of_combat` says. The second sentence is about an
-    implement that is *also a weapon*; a wand is not one, so it has no
-    subject here."""
+    """The kind is asked when the feat is taken, and `chargen.picks.recast` hands it
+    over. The wand is for a hero nobody asked. A weapon cast through adds no
+    proficiency bonus, which is so of every implement attack. #2443."""
 
 
 @power("f1125", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

@@ -62,6 +62,7 @@ from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
 from .backgrounds import BENEFITS, Benefit
+from .picks import PICKS, kinds_of, recast, teachers
 from .themes import deal_theme, gives, later
 
 #: The printed armour table lives **below** chargen now, in
@@ -9431,7 +9432,7 @@ def proficiency(feats: list[str],
         # The no-collision argument above holds for the same reason: a
         # feat ref is `fNNNN` and a weapon ref `wNNNN`, so this branch is
         # still reached only by a pick.
-        chosen = SUPERIOR.get(ref) or PRINTED.get(ref)
+        chosen = SUPERIOR.get(ref) or PRINTED.get(ref) or IMPLEMENTS.get(ref)
         if chosen is not None:
             out.setdefault(chosen.ref, replace(chosen))
         # **"One weapon of your choice" is the MAIN HAND of the primary
@@ -11329,6 +11330,7 @@ def treasure(who: Character, rng: Random, *,
         if arm_for is not None:
             carried = [*(w for w in carried if w.group != "implement"),
                        replace(arm_for)]
+    carried = recast(who.line, who.chosen, who.race, carried, who.choices_pinned)[1]
     swung = next((w for w in carried if w.group != "implement"), None)
     held = next((w for w in carried if w.group == "implement"), None)
     # **Both, for a class that carries both.** A cleric attacks with a
@@ -12039,7 +12041,8 @@ def _too_big(arm: Weapon) -> bool:
 
 def cast_through(line: ClassLine, arms: Iterable[Weapon]) -> list[Weapon]:
     """These weapons, each marked if this class casts through its kind. #2045."""
-    return [replace(w, as_implement=w.as_implement or w.group in line.casts_through)
+    return [replace(w, as_implement=w.as_implement
+                    or not line.casts_through.isdisjoint(kinds_of(w)))
             for w in arms]
 
 
@@ -13190,7 +13193,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # choice"* -- pinning only one of them would reintroduce exactly
         # the split that comment prevents.
         pinned=pins,
-        usable=superiors_for(who.cls, build, who.race, who.arms, feats),
+        usable=superiors_for(who.cls, build, who.race, who.arms, teachers(feats, pins)),
     )
     # **Which beast category the draw settled on.** `#1541`, and it is
     # read off `took_options` rather than drawn again: the two
@@ -13207,6 +13210,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # before the draw, so this is the first moment the answer exists.
     # `#1718`.
     carried = specialised_arms(carried, took_options)
+    # The kind of implement a feat was taken for. #2443.
+    cast_line, carried, laid_by = recast(line, build, who.race, carried, pins)
     # **A bonus feat whose prerequisite the card waives**, read off the
     # option its row was dealt. Past `choices.legal_feats` deliberately:
     # that pass asks `chargen.meets`, and both of the feats this reaches
@@ -13305,7 +13310,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # an `option:` key carry their own colons, so `rsplit(":", 1)` yields
     # a tail that matches no ref and grants nothing.
     from_options = [v for v in map(option_value, sorted(took_options)) if v]
-    from_feats = proficiency([*feats, *waived], carried)
+    from_feats = proficiency([*teachers(feats, pins), *waived], carried)
     from_race = proficiency([*racial, *powers, *from_options])
     from_choice = [
         replace(PRINTED[w])
@@ -13314,14 +13319,16 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     if _is_small(who):
         from_choice = [replace(PRINTED.get(SMALL_FOR.get(w.ref, ""), w))
                        if _too_big(w) else w for w in from_choice]
-    fits = cast_through(line, (w for w in (*from_feats, *from_race, *from_choice)
+    fits = cast_through(cast_line, (w for w in (*laid_by, *from_feats, *from_race, *from_choice)
                                if not (_is_small(who) and _too_big(w))))
     belt = outfit(
         carried,
         fits,
         [*powers, *(HANDS_OVER[p] for p in powers if p in HANDS_OVER),
          *(f"{f}b" for f in feats if hands_over(f))],
-        spent={w.ref for w in from_feats},
+        # A kind learned later leaves the magic one in hand where it is. #2443.
+        spent={w.ref for w in from_feats if w.ref not in teachers(["f1115"], pins)
+               or f"hold:{w.ref}" in pins},
         shield=lambda arms: _shield_for(line, arms, build.free_hand,
                                         LIGHT_SHIELD in who.arms),
         counts_as=build.counts_as,
@@ -13474,7 +13481,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 *took_options,
                 # A power a racial trait borrows, picked by a player. #1950.
                 *(c for c in who.choices_pinned if c.startswith(
-                    ("option:rt:", *(f"option:{ref}:" for ref in OPEN_PICKS)))),
+                    ("option:rt:", *(f"option:{ref}:" for ref in (*OPEN_PICKS, *PICKS))))),
                 # Which spell of two in the book a mage has ready. #2008.
                 *(c for c in who.choices_pinned if c.startswith("ready:")),
                 # The pool draw above, under the same `option:` key, so
