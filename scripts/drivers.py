@@ -147995,6 +147995,15 @@ def everybody_speaks_for_themselves(out: Result) -> None:
                  + (", whatever way it was matched to" if works else ""), got)
         out.that("way through" not in talk.asked[0] and (not what or what not in talk.asked[0]),
                  "and neither the list's words nor the tally goes with it", talk.asked[0])
+        for sends in (["A staircase leads up.", "A dark corridor opens."], ["", ""]):
+            talk = Talk([{"happens": x} for x in sends], empty)
+            talk.director.match = (  # ty: ignore[invalid-assignment]
+                lambda _p, i, way=way: {i[0].slot: way})
+            got = talk.says("I hang from the wheel by my knees.")
+            want = "It works." if works else "It changes nothing."
+            out.that(want in got and "staircase" not in got and got.count("It ") == 1,
+                     "and with no reply that can be used, the player still reads what "
+                     f"came of it: {want}", got)
     line = "hang from the wheel by my knees"
     shown = f"You {line}, and the old boards creak and drip."
     talk = Talk([{"happens": shown}], empty)

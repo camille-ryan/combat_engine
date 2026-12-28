@@ -3371,6 +3371,7 @@ class Director:
         place = " ".join((scene.seen, scene.brief, *scene.details, ways,
                           *playing.learnt, *typed, *said))
         ruled = {r.slot: r for r in rulings}
+        floor = ""
         told = [f"WHERE THEY ARE: {tabletalk.told(scene.seen)}"]
         if mine := playing.recent():
             told.append("WHAT WAS WRITTEN BEFORE, all of it at that place:\n" + mine)
@@ -3396,6 +3397,8 @@ class Director:
                 "It works" if r.won else "It fails") if r.rolled else (
                 "It works" if r.fact else "Nothing more comes of it")
             own = own.rstrip(".") or f"tries to {way.what or way.id}" if way else own
+            if not i.played or i.slot in playing.asked_to:
+                floor = f"{how}."
             tried.append(f"{who}: {own}. {how}.")
         told.append("WHAT WAS TRIED:\n" + "\n".join(tried) if tried else
                     "NOBODY IN THE PARTY SAID OR DID ANYTHING. Time passes there.")
@@ -3445,7 +3448,8 @@ class Director:
             if asked and whosays.not_by(happens, asked[0]):
                 # The player gave it to somebody, and "you" would take it back. #2373.
                 happens = whosays.given_to(happens, asked[0])
-        return sentence(happens) if happens else ""
+        # With nothing left of it, somebody who had typed a line got no answer at all.
+        return sentence(happens) if happens else floor
 
     def _news(self, npc: Any, note: str) -> str:
         """One note of the page's as this person says it, or `""` if it won't come right."""
