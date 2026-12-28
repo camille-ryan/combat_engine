@@ -437,12 +437,12 @@ def p13636(c: Cast) -> None:
     action=STANDARD,
     reach=CloseBurst(1),
     target=EACH_ENEMY,
-    keywords=[*ARCANE_IMPLEMENT, Keyword.PSYCHIC, Keyword.CHARM],
+    keywords=[*ARCANE_IMPLEMENT, Keyword.PSYCHIC, Keyword.CHARM, Keyword.RELIABLE],
     attack=Attack(CHA, vs=WILL),
 )
 def p13637(c: Cast) -> None:
-    """"If you miss every target the power is not expended" is the refund
-    nothing here can give back, so only the attack half is written."""
+    """"If you miss every target, the power is not expended" is what the reliable
+    keyword does, so the row carries it."""
     victim = c.target
     if victim is None or not c.strike():
         return

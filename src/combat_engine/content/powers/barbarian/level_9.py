@@ -178,19 +178,18 @@ def p10061(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p14426(c: Cast) -> None:
-    """The whole Effect is a defender aura widening and a free shift before
-    a melee basic attack granted by a named class feature. The engine has
-    neither the aura nor the feature, so the attack is what is written and
-    the rest is a note; see the report."""
+    """"Your `p12660` expands to an aura 2, and you can shift 1 square as a free action
+    before making a melee basic attack granted by your `p15848` power."
+
+    The hold laid here is what those two rows read, so an aura turned on later is wide too.
+    """
     if c.strike():
         c.damage(c.w(3), c.str_mod)
     else:
         c.half_damage(c.w(3), c.str_mod)
     if c.first:
-        c.note(
-            f"{c.ref}: until the end of the encounter your defender aura would widen to "
-            "2 and you could shift 1 before each melee basic attack it grants"
-        )
+        c.effect(c.ref, on=c.me, until=When.ENCOUNTER)
+        c.resize_aura("p12660", to=2)
 
 
 @power(
@@ -427,10 +426,7 @@ def p4950(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p7392(c: Cast) -> None:
-    """"The damage you take cannot be reduced or negated" has no expression
-    -- resistance and insubstantiality are both read inside `deal_damage`
-    and neither can be waived -- so the 5 is dealt untyped, which is the
-    closest the engine gets; the clause is in the report."""
+    """The minor action is `p7392:damage`, lent while the rage runs."""
     if c.strike():
         c.damage(c.w(3), c.str_mod)
     else:

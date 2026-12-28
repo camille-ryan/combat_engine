@@ -115,9 +115,6 @@ def p11387(c: Cast) -> None:
     The Aftereffect hangs on the advantage hold's `on_end`, so it begins
     whichever way that one finished -- the same shape `p11305` uses.
 
-    The Effect line -- enemies not granting cover against ranged attacks
-    -- is still dropped, and that half of the old note was right: cover
-    cannot be waived for one creature.
     """
     victim = c.target
     hit = c.strike()
@@ -127,6 +124,7 @@ def p11387(c: Cast) -> None:
         c.half_damage(c.w(2), c.str_mod)
     if victim is None:
         return
+    c.no_cover(on=victim, until=When.ENCOUNTER, from_bodies=True)
 
     def from_afar(ctx: dict) -> bool:
         swung = get(ctx.get("power") or "")

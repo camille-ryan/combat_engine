@@ -73878,6 +73878,474 @@ def the_fight_is_lost_once_all_are_down(out: Result) -> None:
              "**the last foe dead as the last hero falls is still a win**")
 
 
+def a_clause_said_missing_is_there(out: Result) -> None:
+    """Clauses whose rows said "see the report" and never did them. #2388.
+
+    Each claim is the card's own sentence. What is picked is the first answer offered
+    unless `want` says otherwise.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import (
+        Bus,
+        Cast,
+        Encounter,
+        Grid,
+        Relation,
+        Rng,
+        World,
+        charge,
+        dsl,
+    )
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import (
+        Conditions,
+        Gear,
+        Health,
+        Position,
+        Powers,
+        Stats,
+        Weapon,
+    )
+    from combat_engine.engine.events import (
+        ActionSpent,
+        AttackDeclared,
+        DamageApplied,
+        Hit,
+        OpportunityWindow,
+        TurnStart,
+        ZoneResized,
+    )
+    from combat_engine.engine.movement import may_enter, place, shift, walk
+    from combat_engine.engine.query import adjacent
+    from combat_engine.engine.types import Ability, ActionType, Condition, Size, Team
+
+    def scene(cls: str, *powers: str, level: int = 9, race: str = "", foes: int = 1,
+              build: str = "") -> tuple[World, int, list[int], Encounter]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(cls=cls, level=level, powers=powers, race=race,
+                                                    build=build), (6, 5))
+        spots = [(7, 5), (6, 6), (5, 5)]
+        them = [loader.spawn(world, "m212", spots[n], team=Team.ENEMY) for n in range(foes)]
+        for n, eid in enumerate(them):
+            world.need(eid, Position).size = Size.MEDIUM
+            place(world, eid, spots[n])
+        for eid in (me, *them):
+            hp = world.need(eid, Health)
+            hp.max_hp = hp.hp = 500
+        enc = Encounter(world)
+        enc.start()
+        world.turn = me
+        world.rng.loaded = 19
+        return world, me, them, enc
+
+    def want(world: World, *words: str, last: str = "") -> None:
+        def pick(_who: int, _kind: str, options: list[Any], prompt: str = "") -> Any:
+            if last and last in prompt:
+                return options[-1]
+            return next((o for o in options if o in words), options[0])
+        world.decider = pick
+
+    def swing(world: World, me: int, ref: str, foe: int | None) -> None:
+        dsl.use(world, me, ref, targets=None if foe is None else [foe], spend=False)
+
+    def hits(world: World, since: int = 0) -> list[Hit]:
+        return [e for e in world.bus.log[since:] if isinstance(e, Hit)]
+
+    # -- "No mark can supersede this one", "or until you are knocked unconscious"
+    world, me, (foe,), _ = scene("fighter", "p4315")
+    ally = loader.spawn(world, "m212", (8, 6), team=Team.PC)
+    swing(world, me, "p4315", foe)
+    marked = world.relations.holds
+    Cast(world=world, me=ally, ref="drivers:m", target=foe, targets=[foe]).mark()
+    out.that(marked(Relation.MARKED_BY, me, foe) and not marked(Relation.MARKED_BY, ally, foe),
+             "**no mark takes the place of p4315's**")
+    Cast(world=world, me=foe, ref="drivers:m", target=me, targets=[me]).flat(505, on=me)
+    out.that(not marked(Relation.MARKED_BY, me, foe), "**and it ends when the fighter falls**")
+    Cast(world=world, me=ally, ref="drivers:m", target=foe, targets=[foe]).mark()
+    out.that(marked(Relation.MARKED_BY, ally, foe), "after which anybody may mark that foe")
+
+    # -- "one creature you're flanking"
+    world, me, (foe,), _ = scene("fighter", "p4314")
+    def aimed(world: World, me: int, foe: int) -> bool:
+        row = must(dsl.get("p4314"), "p4314")
+        return foe in dsl.candidates(world, me, row)
+    alone = aimed(world, me, foe)
+    loader.spawn(world, "m212", (8, 5), team=Team.PC)
+    out.that(not alone and aimed(world, me, foe), "**p4314 needs its target flanked**")
+
+    # -- a race's own line
+    def dealt(ref: str, race: str) -> int:
+        world, me, (foe,), _ = scene("fighter", ref, race=race)
+        world.need(me, Stats).scores[Ability.DEX] = 18
+        world.need(me, Stats).scores[Ability.STR] = 18
+        Cast(world=world, me=me, ref="drivers:g").grant_row(ref, on=me)
+        gear = world.need(me, Gear)
+        gear.weapons = [Weapon(ref="w:long", group="polearm", reach=2,
+                               properties=frozenset({"reach"}))]
+        gear.stowed, gear.shield = set(), 0
+        swing(world, me, ref, foe)
+        return sum(e.amount for e in world.bus.log if isinstance(e, DamageApplied)
+                   and e.target == foe)
+    dex = Stats(scores={Ability.DEX: 18}).mod(Ability.DEX)
+    out.that(dealt("p4325", "r3") == dealt("p4325", "r33") + dex > dex,
+             "**p4325 adds Dexterity for an r3 and for nobody else**",
+             f"{dealt('p4325', 'r3')} {dealt('p4325', 'r33')}")
+
+    # -- "until you end it as a free action"
+    world, me, (foe,), enc = scene("fighter", "p10153")
+    swing(world, me, "p10153", foe)
+    ends = [a for a in legal(world, enc, me) if a.kind == "drop"]
+    out.that(bool(ends) and ends[0].cost.value == "free",
+             "**p10153's guard can be given up as a free action**", str(ends)[:120])
+
+    # -- "you can shift 2 squares as a move action", "cannot be resisted"
+    world, me, (foe,), enc = scene("barbarian", "p4825")
+    swing(world, me, "p4825", foe)
+    out.that(any(e.label.startswith("p4825") and "shift" in str(e.label + str(e.mods))
+                 for e in world.effects.of(me))
+             or any(a.kind == "granted" for a in legal(world, enc, me)),
+             "**p4825's rage offers a shift of 2**",
+             str([e.label for e in world.effects.of(me)]))
+
+    # -- "one or two enemies' spaces", and the blow after it
+    world, me, them, _ = scene("barbarian", "p5234", foes=3)
+    swing(world, me, "p5234", them[0])
+    world.bus.emit(TurnStart(actor=me, round=2))
+    world.turn = me
+    out.that(may_enter(world, me, them[0]), "**p5234's rage lets it through an enemy**")
+    walk(world, me, [(7, 5), (8, 5)], kind="walk")
+    out.that(world.need(me, Position).square == (8, 5), "and it comes out the far side",
+             str(world.need(me, Position).square))
+    walk(world, me, [(7, 5), (6, 5), (6, 6), (6, 7)], kind="walk")
+    out.that(world.need(me, Position).square == (6, 7) and may_enter(world, me, them[1])
+             and not may_enter(world, me, them[2]), "**a third enemy is not walked through**",
+             str(world.need(me, Position).square))
+    since = len(world.bus.log)
+    world.rng.loaded = 15
+    swing(world, me, must(world.need(me, Powers).basic, "basic"), them[1])
+    first = sum(isinstance(e, DamageApplied) and e.target == them[1] for e in world.bus.log[since:])
+    since = len(world.bus.log)
+    swing(world, me, must(world.need(me, Powers).basic, "basic"), them[1])
+    again = sum(isinstance(e, DamageApplied) and e.target == them[1]
+                for e in world.bus.log[since:])
+    out.that((first, again) == (2, 1), "**and the next blow at one it crossed hurts more, once**",
+             f"{first} {again}")
+
+    # -- each adjacent enemy, and what its rage does to `cf:barbarian-f3`
+    world, me, them, _ = scene("barbarian", "p9570", foes=3)
+    swing(world, me, "p9570", None)
+    out.that({h.target for h in hits(world)} >= set(them),
+             "**p9570 strikes every enemy beside it**",
+             str([h.target for h in hits(world)]))
+    for eid, spot in zip(them, [(7, 5), (6, 6), (5, 5)], strict=True):
+        place(world, eid, spot)
+    if "cf:barbarian-f3" not in world.need(me, Powers).all:
+        Cast(world=world, me=me, ref="drivers:f").grant_row("cf:barbarian-f3", on=me)
+        dsl.use(world, me, "cf:barbarian-f3", spend=False)
+    since = len(world.bus.log)
+    result = hits(world)[0]
+    world.bus.emit(Hit(attacker=me, target=them[0], power="p9570", critical=True,
+                       result=result.result))
+    swung = {e.target for e in world.bus.log[since + 1:] if isinstance(e, AttackDeclared)}
+    beside = {f for f in them if adjacent(world, me, f)}
+    out.that(bool(beside) and swung == beside,
+             "**and in its rage a critical hit is answered by a blow at each**",
+             f"{swung} {beside}")
+
+    # -- "your p12660 expands to an aura 2", and the shift before the blow
+    world, me, (foe,), _ = scene("barbarian", "p14426")
+    dsl.use(world, me, "p12660", spend=False)
+    swing(world, me, "p14426", foe)
+    out.that(any(isinstance(e, ZoneResized) and e.to == 2 for e in world.bus.log),
+             "**p14426 widens the aura to 2**")
+    world, me, (foe,), _ = scene("barbarian", "p14426")
+    swing(world, me, "p14426", foe)
+    dsl.use(world, me, "p12660", spend=False)
+    out.that(any(isinstance(e, ZoneResized) and e.to == 2 for e in world.bus.log),
+             "**and one turned on afterwards is as wide**")
+
+    # -- "this damage ignores the insubstantial quality"
+    def through(thin: bool) -> int:
+        world, me, (foe,), _ = scene("barbarian", "p14425")
+        if thin:
+            Cast(world=world, me=foe, ref="drivers:i").insubstantial(on=foe)
+        swing(world, me, "p14425", foe)
+        return max(e.amount for e in world.bus.log if isinstance(e, DamageApplied)
+                   and e.target == foe)
+    out.that(through(True) == through(False), "**p14425 is not halved by the insubstantial**",
+             f"{through(True)} {through(False)}")
+
+    # -- "you can sheathe a weapon and draw a different one", and what each weapon adds
+    def swapped(ref: str, group: str) -> tuple[World, int, int]:
+        world, me, (foe,), _ = scene("fighter", ref)
+        gear = world.need(me, Gear)
+        gear.weapons = [Weapon(ref="w:blade", group="heavy blade"),
+                        Weapon(ref="w:new", group=group)]
+        gear.stowed = {"w:new"}
+        want(world, "w:new")
+        swing(world, me, ref, foe)
+        return world, me, foe
+
+    world, me, foe = swapped("p10336", "mace")
+    held = world.need(me, Gear).main
+    out.that(held is not None and held.ref == "w:new", "**p10336 lets you change weapon first**")
+    out.that(world.need(foe, Conditions).counts.get(Condition.PRONE, 0) > 0,
+             "**and a mace knocks the target prone**")
+    world, me, foe = swapped("p10336", "spear")
+    out.that(world.need(foe, Position).square != (7, 5) and adjacent(world, me, foe),
+             "**a spear slides it, and you may step beside it again**",
+             f"{world.need(foe, Position).square} {world.need(me, Position).square}")
+    world, me, foe = swapped("p10332", "mace")
+    out.that(world.need(foe, Position).square != (7, 5), "**p10332's mace slides it 1**")
+    for group, opens in (("polearm", True), ("axe", False)):
+        world, me, foe = swapped("p10332", group)
+        world.turn, since = foe, len(world.bus.log)
+        shift(world, foe, (8, 5))
+        out.that(any(isinstance(e, OpportunityWindow) and e.provoker == foe
+                     for e in world.bus.log[since:]) is opens,
+                 f"**its shift {'gives you an opening' if opens else 'is safe'} with {group}**")
+
+    # -- "as an immediate action or an opportunity action", with the off-hand weapon
+    def second(kind: ActionType | None, opportunity: bool = False) -> int:
+        world, me, them, _ = scene("fighter", "p10496", foes=2)
+        gear = world.need(me, Gear)
+        gear.weapons = [Weapon(ref="w:one", group="axe"),
+                        Weapon(ref="w:two", group="axe", properties=frozenset({"off-hand"}))]
+        gear.stowed = set()
+        swing(world, me, "p10496", them[0])
+        world.turn, since = them[1], len(world.bus.log)
+        if kind is not None:
+            world.bus.emit(ActionSpent(actor=me, cost=kind))
+        dsl.use(world, me, must(world.need(me, Powers).basic, "basic"), targets=[them[1]],
+                spend=False, opportunity=opportunity)
+        return sum(isinstance(e, AttackDeclared) and e.target == them[1]
+                   for e in world.bus.log[since:])
+
+    out.that(second(None, True) == 2, "**p10496 adds a blow to an opportunity attack, at anybody**",
+             str(second(None, True)))
+    out.that(second(ActionType.IMMEDIATE_REACTION) == 2,
+             "**and to one made as an immediate action**",
+             str(second(ActionType.IMMEDIATE_REACTION)))
+    out.that(second(None) == 1, "THE CONTROL: and to no other", str(second(None)))
+
+    # -- a blow given in the middle of the same blow
+    world, me, them, _ = scene("fighter", "p9365", foes=2)
+    gear = world.need(me, Gear)
+    gear.weapons = [Weapon(ref="w:one", group="axe"),
+                    Weapon(ref="w:two", group="axe", properties=frozenset({"off-hand"}))]
+    gear.stowed, gear.shield = set(), 0
+    Cast(world=world, me=me, ref="drivers:g").grant_row("p9365", on=me)
+    dsl.use(world, me, "p9365", spend=False)
+    dsl.use(world, me, "mba", targets=[them[0]], spend=False)
+    out.that([(h.target, h.result.weapon) for h in hits(world)]
+             == [(them[1], "w:two"), (them[0], "w:one")]
+             or [(h.target, h.result.weapon) for h in hits(world)]
+             == [(them[0], "w:one"), (them[1], "w:two")],
+             "**p9365's off-hand blow comes after a basic attack too, once**",
+             str([(h.target, h.result.weapon) for h in hits(world)]))
+
+    # -- "it can attack you instead of the original target of its charge"
+    world, me, (foe,), _ = scene("fighter", "p2110")
+    ally = loader.spawn(world, "m212", (12, 5), team=Team.PC)
+    place(world, foe, (16, 5))
+    place(world, me, (11, 6))
+    world.turn = foe
+    want(world, me)
+    run = next(r for r in charge.runs(world, foe, [ally]))
+    with charge.charging(world, foe, run.ref):
+        got = charge.go(world, foe, run)
+        drawn = Cast(world=world, me=me, ref="p2110").draws_charge(foe)
+        since = len(world.bus.log)
+        place(world, me, (13, 6))
+        charge.blow(world, foe, run.ref, [ally], spend=False)
+    at = [e.target for e in world.bus.log[since:] if isinstance(e, AttackDeclared)]
+    out.that(got and drawn and at[:1] == [me], "**a charger drawn off may swing at the fighter**",
+             f"{got} {drawn} {at}")
+    since = len(world.bus.log)
+    with charge.charging(world, foe, run.ref):
+        charge.blow(world, foe, run.ref, [ally], spend=False)
+    at = [e.target for e in world.bus.log[since:] if isinstance(e, AttackDeclared)]
+    out.that(at[:1] == [ally], "and its next charge ends where it was aimed", f"{at}")
+    out.that(not Cast(world=world, me=me, ref="p2110").draws_charge(foe),
+             "THE CONTROL: and a walker is not drawn off")
+
+    # -- the wall that grows
+    world, me, (foe,), _ = scene("wizard", "p14561", level=10)
+    swing(world, me, "p14561", None)
+    def size() -> int:
+        return sum(len(z.squares) for _z, z in world.zones.all() if z.label == "p14561")
+    was = size()
+    dsl.use(world, me, "p14561:grow", spend=False)
+    grown = size()
+    want(world, last="new shape")
+    out.that(grown == was + 2, "**p14561's wall grows by 2**", f"{was} {grown}")
+
+    # -- the druid's second card
+    world, me, (foe,), _ = scene("druid", "p10852", "p10852b")
+    row = must(dsl.get("p10852b"), "p10852b")
+    before = dsl.usable(world, me, row)[0]
+    dsl.use(world, me, "p10852", spend=False)
+    out.that(not before and dsl.usable(world, me, row)[0],
+             "**p10852's own attack opens once the shape is on** (#2413)")
+
+    # -- eleven more, found while reading for #2462
+    from combat_engine.engine import Cover, When
+    from combat_engine.engine.events import DamageRolled, MoveStart
+    from combat_engine.engine.query import concealment_of, cover_between, has_combat_advantage
+
+    def beast(world: World, me: int, kind: str, at: tuple[int, int]) -> int:
+        pet = Cast(world=world, me=me, ref="drivers:m").call_companion(kind)
+        assert pet is not None, kind
+        place(world, pet, at)
+        return pet
+
+    def lost(world: World, since: int, by: int, foe: int) -> list[int]:
+        return [e.amount for e in world.bus.log[since:]
+                if isinstance(e, DamageRolled) and e.source == by and e.target == foe]
+
+    for ref in ("p4386", "p10610"):
+        world, me, (foe,), _ = scene("ranger", ref)
+        pet = beast(world, me, "comp:1", (8, 5))
+        world.rng.loaded = 1
+        swing(world, me, ref, foe)
+        out.that(any(isinstance(e, AttackDeclared) and e.attacker == pet and e.target == foe
+                     for e in world.bus.log), f"**{ref}: the beast swings, though you missed**")
+    for ref, named, other in (("p4386", "comp:4", "comp:1"), ("p4393", "comp:1", "comp:8")):
+        dealt = []
+        for kind in (named, other):
+            world, me, (foe,), _ = scene("ranger", ref)
+            beast(world, me, kind, (12, 9))
+            since = len(world.bus.log)
+            swing(world, me, ref, foe)
+            dealt.append(sum(lost(world, since, me, foe)))
+            wis = Cast(world=world, me=me, ref="drivers:m").wis_mod
+        out.that(wis > 0 and dealt[0] == dealt[1] + wis,
+                 f"**{ref}: the beasts its card names add Wisdom**", f"{dealt} {wis}")
+    for quarry, at, want_burn in ((True, (8, 5), True), (False, (8, 5), False),
+                                  (True, (12, 9), False)):
+        world, me, (foe,), _ = scene("ranger", "p4393")
+        pet = beast(world, me, "comp:1", at)
+        if quarry:
+            Cast(world=world, me=me, ref="drivers:m").quarry(on=foe)
+        world.rng.loaded = 1
+        swing(world, me, "p4393", foe)
+        burns = [e for e in world.effects.of(foe) if e.by == "p4393"]
+        opened = world.relations.holds(Relation.GRANTS_CA_TO, foe, pet)
+        out.that(bool(burns) is want_burn and opened is want_burn,
+                 f"p4393: quarry {quarry}, beast at {at}: burning and open {want_burn}",
+                 f"{burns} {opened}")
+
+    world, me, (foe,), _ = scene("warden", "p11077")
+    ally = loader.spawn(world, "m212", (9, 9), team=Team.PC)
+    seen = {"attacker": ally, "target": foe}
+    was = concealment_of(world, foe, seen)
+    world.rng.loaded = 1
+    dsl.use(world, me, "p11077", origin=(7, 5), spend=False)
+    assert foe in world.zones.occupants(world.zones.all()[-1][0]), "the premise"
+    smoky = concealment_of(world, foe, seen)
+    place(world, foe, (14, 11))
+    world.zones.refresh()
+    out.that(was == Cover.NONE and smoky == Cover.PARTIAL
+             and concealment_of(world, foe, seen) == Cover.NONE,
+             "**p11077's smoke hides who stands in it, and nobody else**", f"{was} {smoky}")
+
+    lows = []
+    for ref in ("p11575", ""):
+        world, me, (foe, second), _ = scene("ranger", "p11575", foes=2,
+                                             build=chargen.build_for("ranger", "p11575"))
+        if ref:
+            world.rng.loaded = 1
+            Cast(world=world, me=me, ref="drivers:m").quarry(on=foe)
+            swing(world, me, ref, foe)
+        paid = Cast(world=world, me=me, ref="cf:ranger-f1")
+        world.rng.loaded = None
+        rolls: dict[int, list[int]] = {foe: [], second: []}
+        for who, got in rolls.items():
+            paid.target = who
+            for _ in range(60):
+                since = len(world.bus.log)
+                paid.damage("1d6", on=who, detail="cf:ranger-f1")
+                got += lost(world, since, me, who)
+                world.need(who, Health).hp = 500
+        lows.append((min(rolls[foe]), min(rolls[second])))
+    out.that(lows[0][0] == lows[0][1] + 2 == lows[1][0] + 2,
+             "**p11575: no quarry die shows a 1 or a 2 against that foe, and only that foe**",
+             str(lows))
+
+    world, me, (foe,), _ = scene("runepriest", "p11387")
+    archer = loader.spawn(world, "m212", (2, 5), team=Team.PC)
+    place(world, me, (7, 7))
+    place(world, foe, (7, 6))
+    loader.spawn(world, "m212", (5, 6), team=Team.ENEMY)
+    place(world, archer, (3, 6))
+    ctx = {"attacker": archer, "target": foe}
+    was = cover_between(world, archer, foe, ranged=True, ctx=ctx)
+    world.rng.loaded = 1
+    swing(world, me, "p11387", foe)
+    now = cover_between(world, archer, foe, ranged=True, ctx=ctx)
+    world.grid.blocking.update({(5, 5), (5, 6), (5, 7), (5, 8)})
+    walled = cover_between(world, archer, foe, ranged=True, ctx=ctx)
+    out.that(was != Cover.NONE and now == Cover.NONE and walled != Cover.NONE,
+             "**p11387: its friends stop covering it, and a wall still does**",
+             f"{was} {now} {walled}")
+
+    world, me, (foe,), _ = scene("warden", "p13601")
+    world.rng.loaded = 1
+    swing(world, me, "p13601", foe)
+    more = [Cast(world=world, me=me, ref="drivers:m").total(
+        "damage", ctx={"power": r, "attacker": me, "target": foe}) for r in ("p5093", "p13601")]
+    out.that(more[0] == more[1] + 2, "**p13601: p5093 deals 2 more, and nothing else does**",
+             str(more))
+
+    for spent, far, blinks in ((0, 2, False), (1, 0, False), (2, 0, True)):
+        world, me, (foe,), _ = scene("battlemind", "p13053", "p10439")
+        world.decider = lambda _w, _k, opts, prompt="", n=spent: (
+            n if n in opts else opts[0])
+        world.rng.loaded = 1 if spent else 19
+        swing(world, me, "p13053", foe)
+        mind = Cast(world=world, me=me, ref="p10439")
+        got = [mind.squares_for("p10439", 1, ctx={"actor": who}) for who in (foe, me)]
+        should = far or 1 + (max(0, mind.wis_mod) if spent == 1 else 0)
+        leaps = any(e.label == "p13053:leap" for e in world.effects.of(foe))
+        out.that(got == [should, 1] and leaps is blinks,
+                 f"**p13053 at {spent}: {should} squares, leap {blinks}**", f"{got} {leaps}")
+        if blinks:
+            mind.trigger = MoveStart(actor=foe, kind_="shift")
+            since = len(world.bus.log)
+            must(dsl.get("p10439"), "p10439").body(mind)
+            out.that([e.kind_ for e in world.bus.log[since:] if isinstance(e, MoveStart)]
+                     == ["teleport"],
+                     "**and p10439 leaps in place of its step**")
+
+    for die, left in ((1, True), (19, False)):
+        world, me, (foe,), _ = scene("warlock", "p13637")
+        world.rng.loaded = die
+        dsl.use(world, me, "p13637", targets=[foe])
+        out.that((world.need(me, Powers).used.get("p13637", 0) == 0) is left,
+                 f"**p13637 rolled {die}: still there to use, {left}**")
+
+    paid_out = []
+    for open_, dealt_ in ((True, False), (False, False), (True, True)):
+        world, me, (foe, second), _ = scene("rogue", "p2515", foes=2)
+        world.need(me, Powers).known.append("cf:rogue-scoundrel-f4")
+        if dealt_:
+            # Earlier this round, on somebody else's turn.
+            world.need(me, Powers).latched["cf:rogue-scoundrel-f4"] = (world.round, -1)
+        if open_:
+            Cast(world=world, me=me, ref="drivers:m").grants_advantage(
+                on=second, until=When.ENCOUNTER)
+        assert has_combat_advantage(world, me, second) is open_, "the premise"
+        since = len(world.bus.log)
+        want(world, last="turned on")
+        swing(world, me, "p2515", foe)
+        paid_out.append([e.target for e in world.bus.log[since:] if isinstance(e, DamageRolled)
+                         and e.detail == "cf:rogue-scoundrel-f4" and e.target == second])
+    out.that(len(paid_out[0]) == 1 and not paid_out[1] and not paid_out[2],
+             "**p2515: your sneak attack lands too, if they're open and you haven't this round**",
+             str(paid_out))
+
+
 def out_cold_it_takes_no_free_action(out: Result) -> None:
     """*"You can mark each adjacent enemy as a free action"*, at -7 hit points. #2395.
 
@@ -219760,6 +220228,10 @@ DRIVERS = {
     "all_down": (
         the_fight_is_lost_once_all_are_down,
         "every hero down ends the fight, the dying still dying (#2394)",
+    ),
+    "missing_clauses": (
+        a_clause_said_missing_is_there,
+        "a clause its row said nobody had written is there",
     ),
     "out_cold": (
         out_cold_it_takes_no_free_action,

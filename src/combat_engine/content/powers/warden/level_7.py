@@ -45,11 +45,12 @@ def _closed_on_my_ally(world: World, me: int, ev: AdjacencyGained) -> bool:
     attack=Attack(STR, vs=AC),
 )
 def p11077(c: Cast) -> None:
-    """The concealment the smoke leaves behind has no expression -- a zone
-    blocks sight outright or not at all -- so only the attack is written."""
     if c.strike():
         c.damage(c.w(), c.str_mod)
         c.damage("1d12", dtype=DamageType.FIRE)
+    if c.first:
+        smoke = c.zone(c.area(), label=c.ref, until=When.EONT)
+        c.conceal_in(smoke, side="any")
 
 
 @power(

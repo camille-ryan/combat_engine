@@ -26,6 +26,7 @@ have, so those rows are the base line only.
 
 from __future__ import annotations
 
+from combat_engine.content.features.strikers import pay_extra
 from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
@@ -67,6 +68,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.query import (
+    alive,
     can_act,
     creatures,
     distance_between,
@@ -85,6 +87,9 @@ MISSILE_GROUPS = frozenset({"crossbow", "sling"})
 #: What holds a creature well enough that a row saying "you escape" has
 #: something to escape from.
 _HELD = (Condition.GRABBED, Condition.RESTRAINED)
+
+
+_SNEAK = "cf:rogue-scoundrel-f4"
 
 
 def _light_blade(world: World, eid: int) -> bool:
@@ -883,8 +888,16 @@ def p2515(c: Cast) -> None:
     if not prey:
         return
     pick = c.choose(prey, "who the target is turned on")
-    if pick is not None:
-        c.grant_attack(victim, on=pick)
+    if pick is None:
+        return
+    open_to_us = any(has_combat_advantage(c.world, who, pick) for who in (c.me, victim))
+    c.grant_attack(victim, on=pick)
+    held = c.world.need(c.me, Powers).latched.get(_SNEAK)
+    paid = held[0] if isinstance(held, tuple) else held
+    if (_SNEAK in c.world.need(c.me, Powers).known and open_to_us
+            and paid != c.world.round and alive(c.world, pick)
+            and c.may("add your sneak attack")):
+        pay_extra(c, _SNEAK, c.sneak_damage(), on=pick, per_turn=True)
 
 
 @power(

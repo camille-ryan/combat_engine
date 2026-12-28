@@ -261,6 +261,8 @@ def p12660(c: Cast) -> None:
         ]
 
     aura_ring(c, hold, side="enemy", give=give)
+    if any(e.label == "p14426" for e in c.world.effects.of(me)):
+        c.resize_aura(c.ref, to=2)
 
 
 @power(

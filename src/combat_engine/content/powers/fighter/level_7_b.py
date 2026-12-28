@@ -51,6 +51,7 @@ from combat_engine.engine.events import DamageRolled, Hit, MoveStart
 from combat_engine.engine.query import adjacent, allies, team
 from combat_engine.engine.types import ActionType
 
+from .footwork import changes_grip, shift_beside
 from .grips import hand_free, has_shield, heavy_rider, two_handed, two_melee
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -127,9 +128,8 @@ _MY_BASIC_LANDED = "you hit an enemy with a melee basic attack"
     attack=Attack(STR, vs=AC),
 )
 def p10336(c: Cast) -> None:
-    """The two weapon riders are alternatives, not a list. Sheathing one
-    weapon and drawing another before the attack has no expression; see the
-    report."""
+    """"You may sheathe a weapon and draw a different one" is `changes_grip`."""
+    changes_grip(c)
     victim = c.target
     if not c.strike() or victim is None:
         return
@@ -137,6 +137,11 @@ def p10336(c: Cast) -> None:
     if c.wielding("axe"):
         for foe in sorted(e for e in c.within(1, of=victim, side="enemy") if e != victim)[:2]:
             c.flat(c.con_mod, on=foe, from_attack=False)
+    if c.wielding("mace"):
+        c.prone()
+    if c.wielding("spear") or c.wielding("polearm"):
+        c.slide(2)
+        shift_beside(c, 2, victim)
     if c.wielding("heavy blade"):
         c.grants_advantage(until=When.EONT)
 

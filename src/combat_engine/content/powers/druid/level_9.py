@@ -161,11 +161,8 @@ def p10850(c: Cast) -> None:
     keywords=[*PRIMAL_IMPLEMENT, Keyword.BEAST_FORM],
 )
 def p10852(c: Cast) -> None:
-    """"You must land at the end of each turn" has nothing to read it: the
-    board is flat and nothing is ever off the ground, so flight here is a
-    way of crossing things rather than a height."""
+    """The attack that comes with the shape is `p10852b`, dealt beside this row."""
     take_beast_form(c, modes={"fly": c.speed_of()})
-    c.note(f"{c.ref}: the flight must end on the ground each turn, and there is no height here")
 
 
 @power(

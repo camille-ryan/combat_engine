@@ -539,6 +539,8 @@ KNOWN_SILENT = {
     # dose above, which are facts nothing in the movement path reads.
     # `drivers.reshaped_wall` lays one and measures the reshape, the
     # blocking moving with it, and a water wall staying passable. #1462.
+    "p14561:grow": "reshapes the wall `p14561` leaves; the board lays no wall "
+                   "-- see `drivers.missing_clauses`",
     "i526p1": "reshapes a wall the caster cast; the board lays no wall "
               "and one would change every row's pathing -- see "
               "`drivers.reshaped_wall`",

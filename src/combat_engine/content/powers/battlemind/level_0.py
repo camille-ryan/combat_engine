@@ -141,6 +141,10 @@ def p10439(c: Cast) -> None:
     """
     ev = c.trigger
     who = getattr(ev, "actor", 0)
+    if any(e.label == "p13053:leap" and e.source == c.me
+           for e in c.world.effects.of(who)):
+        c.teleport(5)
+        return
     c.instead_of(
         "shift",
         lambda: c.shift(c.squares_for(c.ref, 1, ctx={"actor": who})),

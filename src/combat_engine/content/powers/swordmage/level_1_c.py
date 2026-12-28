@@ -281,6 +281,7 @@ def p7379(c: Cast) -> None:
     target=UpTo(2),
     keywords=[*ARCANE_WEAPON, Keyword.FORCE],
     attack=Attack(INT, vs=AC),
+    dropped=("c.bar_beside()",),
 )
 def p7427(c: Cast) -> None:
     """The half of the Effect that bars the target from squares next to my

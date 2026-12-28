@@ -298,11 +298,12 @@ def p4818(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p4819(c: Cast) -> None:
-    """"You can move through an enemy's space during the shift" is a licence
-    for two squares of one move and nothing in `Cast` says it; the shift
-    itself is ordinary, and the licence is in the report."""
+    """The shift may pass through an enemy's space and not end there."""
     if c.first:
+        through = c.may_enter(side="enemy", on=c.me, until=When.EOT)
         c.shift(2)
+        if through is not None:
+            c.end_effect(through)
     if not c.strike():
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)

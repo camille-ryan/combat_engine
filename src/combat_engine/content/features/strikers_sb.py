@@ -65,7 +65,7 @@ from combat_engine.engine.events import (
     ShortRested,
     TurnEnd,
 )
-from combat_engine.engine.query import feats_of, on_build, swung, team
+from combat_engine.engine.query import distance_between, feats_of, on_build, swung, team
 
 #: The armours "while you are not wearing heavy armor" rules out. Named
 #: rather than inverted from `chargen.LIGHT`, because that is the printed
@@ -253,6 +253,18 @@ def barbarian_rampage(c: Cast) -> None:
         if declared is None or declared.cls != "barbarian" or not declared.is_attack:
             return
         if paid.get(me) == c.world.round:
+            return
+        rage = c.world.effects.stance_of(me)
+        if rage is not None and rage.by == "p9570":
+            # "Shift a number of squares equal to your Dexterity modifier and then make a
+            # melee basic attack against each enemy adjacent to you, instead."
+            paid[me] = c.world.round
+            near = min(c.enemies(), key=lambda foe: distance_between(c.world, me, foe),
+                       default=None)
+            if c.dex_mod > 0 and c.may("shift first"):
+                c.shift(c.dex_mod, toward=near)
+            for foe in [foe for foe in c.enemies() if c.adjacent(foe)]:
+                c.basic(on=foe)
             return
         reachable = [foe for foe in c.enemies() if c.adjacent(foe)]
         if not reachable:

@@ -164,12 +164,12 @@ def p14424(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p14425(c: Cast) -> None:
-    """"Ignores the insubstantial quality" has no expression -- halving is
-    read off the target inside `deal_damage` and nothing waives it -- so the
-    force damage is dealt ordinarily and the clause is in the report."""
+    """"This damage ignores the insubstantial quality", laid for this blow alone."""
     if c.strike():
+        whole = c.ignore_resistance(0, insubstantial=True, on=c.me, until=When.EOT)
         c.damage(c.w(3), c.str_mod, dtype=DamageType.FORCE)
-        c.note(f"{c.ref}: this damage ignores the insubstantial quality")
+        if whole is not None:
+            c.end_effect(whole)
 
 
 @power(

@@ -372,11 +372,11 @@ def p10704(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
 )
 def p11575(c: Cast) -> None:
-    """The Effect rerolls low cf:ranger-f1 dice. Those dice are rolled
-    inside `cf:ranger-f1`'s own rider and nothing here can reach the
-    roll, so the clause is left unwritten -- see `p10633`."""
+    foe = c.target
     if c.strike():
         c.damage(c.w(3), c.dex_mod)
+    c.reroll_ones(below=3, ref="cf:ranger-f1", on=c.me, until=When.ENCOUNTER,
+                  when=lambda ctx: ctx.get("target") == foe)
 
 
 @power(

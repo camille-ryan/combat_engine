@@ -274,12 +274,13 @@ def p10609(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p10610(c: Cast) -> None:
-    """The Effect is a free melee basic by the beast companion, and is not
-    written."""
     if c.strike():
         c.damage(c.w(1), c.str_mod)
         c.slide(1)
         c.shift(1)
+    pet, foe = c.companion(), c.target
+    if pet is not None and foe is not None and c.adjacent_to(pet, foe):
+        c.grant_attack(pet, on=foe)
 
 
 @power(
@@ -564,10 +565,17 @@ def p4385(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p4386(c: Cast) -> None:
-    """The Effect is a free melee basic by the beast companion, and is not
-    written."""
+    """The Beast line says "the attacks": both blows gain it."""
+    pet = c.companion()
+    extra = max(0, c.wis_mod) if c.beast_kind() in ("comp:2", "comp:4", "comp:8") else 0
     if c.strike():
-        c.damage(c.w(2), c.str_mod)
+        c.damage(c.w(2), c.str_mod + extra)
+    if pet is None:
+        return
+    near = sorted(c.within(1, of=pet, side="enemy"))
+    bitten = c.choose(near, "who your beast attacks", optional=True) if near else None
+    if bitten is not None:
+        c.grant_attack(pet, on=bitten, damage_bonus=extra)
 
 
 @power(

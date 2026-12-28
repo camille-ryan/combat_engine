@@ -574,23 +574,20 @@ def p9569(c: Cast) -> None:
     cls="barbarian",
     usage=DAILY,
     action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
+    reach=CloseBurst(1),
+    target=EACH_ENEMY,
     keywords=[*PRIMAL_WEAPON, Keyword.RAGE],
     attack=Attack(STR, vs=AC),
 )
 def p9570(c: Cast) -> None:
-    """The rage's rider rewrites what a class feature does when it fires, and
-    the feature is not modelled -- there is no row and no event announcing
-    it, so there is nothing to answer. The attack and the rage are written;
-    the rider is in the report.
-    """
+    """The rage's own half, what `cf:barbarian-f3` does while it runs, is in that row."""
     if c.strike():
         c.damage(c.w(2), c.str_mod)
         c.push(1)
     else:
         c.half_damage(c.w(2), c.str_mod)
-    enter(c)
+    if c.first:
+        enter(c)
 
 
 @power(
