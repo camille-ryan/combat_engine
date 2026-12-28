@@ -488,13 +488,18 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
     errand = ""
     #: By page, who has been seated from it: two scenes may share one.
     seated: dict[int, set[str]] = {}
-    opening, fought = "", False
+    #: The page play begins on, or 0.
+    opening = 0
+    #: The page of the errand they are on, or 0.
+    hooked = 0
     for scene in list(scenes):
         if scene["kind"] == "rest" or scene["id"].endswith("-if"):
             continue
         # Somebody met or fought: a hook printed from here on is a side job, and
         # whoever offers it stands before the party.
-        begun = any(s.get("npcs") or s.get("foes") for s in scenes[:scenes.index(scene)])
+        earlier = scenes[:scenes.index(scene)]
+        begun = any(s.get("npcs") or s.get("foes") for s in earlier)
+        fought = any(s["kind"] == "combat" and not s["id"].endswith("-if") for s in earlier)
         for page in _pages(scene):
             if page != _pages(scene)[0] and page in starts:
                 continue
@@ -503,9 +508,10 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
             if met is None:
                 continue
             opens = page == _pages(scene)[0]
-            fought = fought or scene["kind"] == "combat"
-            if not fought and (met.aloud or met.errand) and _BEGINS.search(" ".join(body.split())):
-                opening = scene["id"]
+            if not fought and (met.aloud or met.errand or met.way) and (
+                    _BEGINS.search(" ".join(body.split()))):
+                # A hook goes first: why the party came is told before they arrive.
+                opening = hooked or page
             if (met.tale and opens and scene["kind"] == "roleplay"
                     and f"{scene['id']}-if" not in chain):
                 spare.add(scene["id"])
@@ -517,6 +523,7 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
                 say(f"p{page}: more ways to begin, and one is enough")
                 break
             errand = errand or met.errand
+            hooked = hooked or (page if met.errand else 0)
             if opens and met.errand:
                 # What was read off this page before was the book talking to the DM.
                 scene["sets"] = shown
@@ -594,9 +601,9 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
     if len(spare) == len(scenes):
         spare.clear()
     # Whoever a rest was for may be out of the book by now, or before its beginning.
-    begun = tired = False
+    begun, tired = not opening, False
     for s in scenes:
-        begun = begun or s["id"] == opening or not opening
+        begun = begun or _pages(s)[0] == opening
         if s["kind"] == "rest" and begun:
             if not tired:
                 spare.add(s["id"])
@@ -614,8 +621,9 @@ def fill(raw: dict[str, Any], page_text: Callable[[int], str],
     first = next((n for n, i in enumerate(order)
                   if i in alive or chain[i]["kind"] == "combat"), 0)
     # Where the book says it begins, over a summary or a list of who is who.
-    if opening in order:
-        first = max(first, order.index(opening))
+    # A page that only says so, with its words to read out on the next, is not it.
+    first = max(first, next((n for n, i in enumerate(order) if chain[i]["kind"] != "rest"
+                             and _pages(chain[i])[0] == opening), 0))
     left = [*order[:first], *sorted(spare)]
     gone = {x for i in left for x in (i, f"{i}-if")}
     if first:

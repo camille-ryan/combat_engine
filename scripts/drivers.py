@@ -200082,6 +200082,8 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
 def an_adventure_opens_where_its_book_says(out: Result) -> None:
     """`meet.fill`: the first scene, one talk a page, and what is read out first. #2353."""
     import itertools
+    from dataclasses import replace
+    from unittest.mock import patch
 
     from combat_engine.story import meet
 
@@ -200107,12 +200109,17 @@ def an_adventure_opens_where_its_book_says(out: Result) -> None:
 
     def book(**swap: str) -> dict:
         foes = [{"name": "wolf", "words": []}]
-        scenes = [scene("sum", 1), scene("guilds", 2), scene("night", 2, "rest"), scene("hall", 3),
+        scenes = [scene("sum", 1, sets=swap.get("said", "")), scene("guilds", 2),
+                  scene("night", 3, "rest"), scene("hall", 3),
                   scene("early", 3, "rest"), scene("slow", 6),
                   scene("woods", 4),
                   scene("fight", 4, "combat", foes=foes), scene("again", 4, "combat", foes=foes),
                   scene("sleep", 4, "rest"), scene("nap", 4, "rest"),
                   scene("late", 5)]
+        for s in scenes:
+            if s["id"] == swap.get("foes"):
+                s |= {"kind": "combat", "foes": foes,
+                      "name": "Encounter 1" if s["id"] == "hall" else s["name"]}
         for one, two in itertools.pairwise(scenes):
             one["exits"] = [two["id"]]
         scenes.append(scene("guilds-if", 2, "combat", foes=foes, exits=["night"]))
@@ -200123,6 +200130,29 @@ def an_adventure_opens_where_its_book_says(out: Result) -> None:
     out.that(made["start"] == "hall" and {b["id"] for b in made["_before"]} >= {"sum", "guilds"},
              "play starts at the page that says so, and not at the summary before it",
              f"{made['start']} {[b['id'] for b in made['_before']]}")
+    with patch.dict(met, {2: meet.Meeting(errand="A letter asks you to come.")}):
+        hook = book()
+    out.that(hook["start"] == "guilds", "and at the hook, where the book gives one before that",
+             hook["start"])
+    with patch.dict(met, {3: replace(met[3], aloud="", way="The heroes walk into the hall.")}):
+        walk = book()
+    out.that(walk["start"] == "hall", "with nothing to read out there but how they come in",
+             walk["start"])
+    way = meet.Meeting(way="The heroes come home by the gate.")
+    with patch.dict(met, {1: way, 2: meet.Meeting(aloud=gate)}):
+        gates = book(p1="The adventure begins as they come home.", p3="A hall.", said="x" * 200)
+    out.that(gates["start"] == "guilds",
+             "CONTROL: a page that only says so gives way to the next, which is read out",
+             gates["start"])
+    guild = book(foes="guilds")
+    out.that(guild["start"] == "hall",
+             "a fight that was only people talked about is none, and play starts after it",
+             guild["start"])
+    fray = book(foes="hall")
+    out.that((fray["start"], [s["kind"] for s in fray["scenes"][:2]])
+             == ("hall-first-p3", ["roleplay", "combat"]),
+             "also when a fight is on that page: its talk is the start, and no rest before it",
+             f"{fray['start']} {[(s['id'], s['kind']) for s in fray['scenes']][:3]}")
     plainly = book(p3=f"The well is dry. {hall}")
     out.that(plainly["start"] == "sum", "CONTROL: a book that never says so starts where it did",
              plainly["start"])
