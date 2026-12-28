@@ -43,7 +43,7 @@ _PLAIN = {"type": "object", "required": ["plain"], "properties": {"plain": {
     "items": {"type": "string", "maxLength": 400}}}}
 
 _QUOTED = re.compile(r'["\u201c][^"\u201d]*["\u201d]?')
-_PARTY = r"(?:the (?:PCs|heroes|player characters|characters|party)|PCs)"
+_PARTY = r"(?:the (?:PCs|heroes|player characters|characters|adventurers|party)|PCs)"
 
 #: Words that mark a sentence as notes: a condition, something hidden, what
 #: will happen, a rule, a statistic, or a correction of what it looks like.

@@ -39,7 +39,7 @@ _SLOPING = (*_SWAPS, ("a", "g"), ("b", "g"), ("lj", "g"))
 #: A number, dice, a room, an old rule's name, a web address: digits that belong there.
 _FINE = re.compile(
     r"\d+(?:d\d+)?(?:[+-]\d+)?|\d*d\d+s?|\d+(?:st|nd|rd|th|TH|s|x|gp|sp|cp|pp|lb|ft)"
-    r"|(?i:[a-z]{1,2}\d{1,3}[a-z]?|\d+[a-z])|[A-Z]{2,}\d+|(?:Str|Con|Dex|Int|Wis|Cha)\d+.*|.*/[A-Z]\d.*|(?:.*\D)?\d+/\d+.*|(?:http|www).*|.*\.(?:com|org|net).*")
+    r"|(?:[A-Z]{1,2}|[a-z]|pp)\d{1,3}[a-z]?|\d+[a-zA-Z]|[A-Z]{2,}\d+|(?:Str|Con|Dex|Int|Wis|Cha)\d+.*|.*/[A-Z]\d.*|(?:.*\D)?\d+/\d+.*|(?:http|www).*|.*\.(?:com|org|net).*")
 _TOKEN = re.compile(
     r"(?<![\w+])[a-zA-Z0-9/!|~<\\\u00b7)]*[a-zA-Z][a-zA-Z0-9/!|~<\\\u00b7)]*(?![\w+'\u2019\u00ad-])")
 #: What is run together with its neighbour is nearly always one of these.
@@ -55,17 +55,28 @@ _NOBODY: Counter[str] = Counter()
 
 
 def library(root: Path) -> Counter[str]:
-    """Every word of every imported book, counted."""
+    """Every word of every imported book, counted.
+
+    A badly read book makes the same slip twenty times over. A word only such books
+    have, one mix-up away from an English one, is that slip and vouches for nothing.
+    """
     known: Counter[str] = Counter()
-    for page in root.glob("*/pages/*.txt"):
+    doubt: Counter[str] = Counter()
+    for folder in root.glob("*/pages"):
+        text = "\n".join(p.read_text(errors="ignore") for p in folder.glob("*.txt"))
         # Only whole words: "8raspin8" is no evidence for "raspin".
-        known.update(re.findall(
+        (doubt if rough(text) else known).update(re.findall(
             r"(?<![^\s(\"\u201c\u2018'-])[a-z]+(?![^\s.,;:!?)\"\u201d\u2019'-])",
-            page.read_text(errors="ignore").lower()))
+            text.lower()))
     if ENGLISH.exists():
         for w in ENGLISH.read_text(errors="ignore").split():
             if w.islower():
                 known[w] += COMMON
+    for w, times in doubt.items():
+        # Asked first only because it is quick.
+        if _known(w, known) or not _swapped(
+                w, known, MEANT if len(w) > 6 else OFTEN, 1, _SLOPING):
+            known[w] += times
     return known
 
 
@@ -195,7 +206,7 @@ def unscan(text: str, known: Counter[str], *, badly: bool = False,
                     new = _named(core, ours)
                 if not new and (core.islower() or (core.istitle() and ours[core] < 3)):
                     # A long word is hardly one mix-up away from another by chance.
-                    sure = MEANT if core.islower() and len(core) > 7 else OFTEN
+                    sure = MEANT if core.islower() and len(core) > 6 else OFTEN
                     new = _like(_swapped(low, known, sure, 1) or _swapped(
                         low, known, sure, 1, _SLOPING), core)
             return was.replace(core, new) if new else was
@@ -228,14 +239,23 @@ def unscan(text: str, known: Counter[str], *, badly: bool = False,
     return _TOKEN.sub(right, text)
 
 
-def odd(text: str, root: Path) -> list[str]:
-    """The words of `text` that still look misread: marks, digits or capitals inside one."""
+def badly(root: Path, module_id: str) -> bool:
+    """Was this book read badly throughout?"""
+    return _book(root / module_id / "pages")[0]
+
+
+def odd(text: str, root: Path, *, badly: bool = False) -> list[str]:
+    """The words of `text` that still look misread: marks, digits or capitals inside one.
+
+    In a badly read book a small word nobody knows is one too.
+    """
     known = _shelf(root)
     out = []
     for m in _TOKEN.finditer(text):
         core = m[0].strip("/!|~<\\\u00b7)")
         if core.isalpha():
-            fine = not re.search(r"[a-z]{2}[A-Z]", core) or _known(core.lower(), known)
+            fine = not (re.search(r"[a-z]{2}[A-Z]", core) or (
+                badly and core.islower() and len(core) > 3)) or _known(core.lower(), known)
         else:
             fine = len(core) < 3 or bool(_FINE.fullmatch(core)) or all(
                 not x or x.isdigit() or x.istitle() or _known(x.lower(), known)
