@@ -111,6 +111,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackDeclared,
@@ -139,6 +140,7 @@ from combat_engine.engine.query import (
     combatants,
     distance_between,
     has_combat_advantage,
+    squares,
     team,
 )
 from combat_engine.engine.triggers import (
@@ -197,7 +199,7 @@ def _reroll_any_d20(c: Cast) -> None:
         c.reroll_attack()
 
 
-_M1814_MARK: dict[int, tuple[Square | None, int]] = {}
+_M1814_MARK: PerFight[dict[int, tuple[Square | None, int]]] = PerFight(dict)
 
 
 def _m1814_arm(c: Cast) -> None:
@@ -210,12 +212,12 @@ def _m1814_arm(c: Cast) -> None:
         return
 
     def mark(ev: Bloodied) -> None:
-        if ev.actor != me or me in _M1814_MARK:
+        if ev.actor != me or me in _M1814_MARK(c.world):
             return
         pos = c.world.get(me, Position)
         square = pos.square if pos is not None else None
         source = ev.source if ev.source is not None else -1
-        _M1814_MARK[me] = (square, source)
+        _M1814_MARK(c.world)[me] = (square, source)
 
     c.watch(Bloodied, mark, until=When.ENCOUNTER, on=me, label=label)
 
@@ -901,7 +903,7 @@ def m1811a3(c: Cast) -> None:
 )
 def m1814a0(c: Cast) -> None:
     _m1814_arm(c)
-    plus = 1 if c.me in _M1814_MARK else 0
+    plus = 1 if c.me in _M1814_MARK(c.world) else 0
     if c.strike(plus=plus):
         c.hit()
         if c.crit:
@@ -920,7 +922,7 @@ def m1814a0(c: Cast) -> None:
 )
 def m1814a1(c: Cast) -> None:
     _m1814_arm(c)
-    plus = 1 if c.me in _M1814_MARK else 0
+    plus = 1 if c.me in _M1814_MARK(c.world) else 0
     if c.strike(plus=plus):
         c.hit()
 
@@ -940,7 +942,7 @@ def m1814a2(c: Cast) -> None:
     the two printed destinations is still standing, favouring a square
     beside the foe who struck the blow over the bare bloodying square."""
     _m1814_arm(c)
-    mark = _M1814_MARK.get(c.me)
+    mark = _M1814_MARK(c.world).get(c.me)
     if mark is None:
         return
     square, foe = mark
@@ -948,7 +950,7 @@ def m1814a2(c: Cast) -> None:
     if dest is None:
         dest = square
     if dest is not None:
-        c.teleport(0, to=dest)
+        c.teleport(20, to=dest)
 
 
 @power(
@@ -961,7 +963,7 @@ def m1814a2(c: Cast) -> None:
 )
 def m1814a3(c: Cast) -> None:
     def gate(ctx: dict[str, Any]) -> bool:
-        mark = _M1814_MARK.get(c.me)
+        mark = _M1814_MARK(c.world).get(c.me)
         return bool(c.bloodied(on=c.me)) and mark is not None and ctx.get("target") == mark[1]
 
     c.bonus("damage", 0, dice="1d6", on=c.me, until=When.ENCOUNTER, when=gate)
@@ -1030,16 +1032,9 @@ def m1832a1(c: Cast) -> None:
     keywords=[Keyword.TELEPORTATION],
 )
 def m1832a2(c: Cast) -> None:
-    me = c.me
-    pool = [w for w in combatants(c.world) if w == me or c.bloodied(on=w)]
-    dest = None
-    for who in pool:
-        spot = c.here if who == me else _free_square_beside(c, who)
-        if spot is not None and distance(c.here, spot) <= 10:
-            dest = spot
-            break
-    if dest is not None:
-        c.teleport(0, to=dest)
+    hurt = {sq for w in combatants(c.world) if c.bloodied(on=w) for sq in squares(c.world, w)}
+    c.teleport(10, into=lambda sq: sq not in hurt
+               and any(distance(sq, at) == 1 for at in hurt))
 
 
 @power(
@@ -1622,7 +1617,7 @@ def m3821a7(c: Cast) -> None:
     c.bonus("damage", 0, dice="2d6", on=c.me, until=When.ENCOUNTER, when=_edge_on_target(c))
 
 
-_M3821_ACTED: set[int] = set()
+_M3821_ACTED: PerFight[set[int]] = PerFight(set)
 
 
 def _m3821_track(c: Cast) -> None:
@@ -1632,7 +1627,7 @@ def _m3821_track(c: Cast) -> None:
 
     def mark(ev: TurnStart) -> None:
         if not ev.ghost:
-            _M3821_ACTED.add(ev.actor)
+            _M3821_ACTED(c.world).add(ev.actor)
 
     c.watch(TurnStart, mark, until=When.ENCOUNTER, on=c.me, label=label)
 
@@ -1648,7 +1643,8 @@ def _m3821_track(c: Cast) -> None:
 def m3821a8(c: Cast) -> None:
     _m3821_track(c)
     c.gains_advantage(
-        lambda ctx: ctx.get("target") is not None and ctx.get("target") not in _M3821_ACTED,
+        lambda ctx: ctx.get("target") is not None
+        and ctx.get("target") not in _M3821_ACTED(c.world),
         on=c.me, until=When.ENCOUNTER,
     )
 

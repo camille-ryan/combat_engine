@@ -104,6 +104,7 @@ from combat_engine.engine import (
     spread,
     use,
 )
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
     AttackDeclared,
     AttackRolled,
@@ -548,15 +549,15 @@ def m115846a3(c: Cast) -> None:
     whole burst, tracked in a plain dict keyed by caster rather than
     guessed from one target's own result."""
     if c.first:
-        _HIT_TALLY[c.me] = False
+        _HIT_TALLY(c.world)[c.me] = False
     if c.strike():
         c.push(2)
-        _HIT_TALLY[c.me] = True
-    if c.last and _HIT_TALLY.pop(c.me, False):
+        _HIT_TALLY(c.world)[c.me] = True
+    if c.last and _HIT_TALLY(c.world).pop(c.me, False):
         c.move(c.speed_of())
 
 
-_HIT_TALLY: dict[int, bool] = {}
+_HIT_TALLY: PerFight[dict[int, bool]] = PerFight(dict)
 
 
 # --------------------------------------------------------------------------
@@ -2226,16 +2227,16 @@ def m4640a4(c: Cast) -> None:
     """"If it misses all targets" is an aggregate across the whole burst,
     the same shape m115846a3 tracks."""
     if c.first:
-        _MISS_TALLY[c.me] = True
+        _MISS_TALLY(c.world)[c.me] = True
     if c.strike():
         c.hit()
         c.push(1)
-        _MISS_TALLY[c.me] = False
-    if c.last and _MISS_TALLY.pop(c.me, True):
+        _MISS_TALLY(c.world)[c.me] = False
+    if c.last and _MISS_TALLY(c.world).pop(c.me, True):
         c.grants_advantage(until=When.EONT)
 
 
-_MISS_TALLY: dict[int, bool] = {}
+_MISS_TALLY: PerFight[dict[int, bool]] = PerFight(dict)
 
 
 @power(

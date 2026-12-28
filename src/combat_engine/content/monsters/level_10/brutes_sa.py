@@ -87,6 +87,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.durations import keywords_of
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
     AttackDeclared,
     Bloodied,
@@ -235,9 +236,9 @@ def _swarm_burn_aura(c: Cast, radius: int, amount: int) -> None:
 # m115806
 # ==========================================================================
 
-_M115806_HEADS: dict[int, int] = {}
-_M115806_PENDING: dict[int, bool] = {}
-_M115806_SHIELDED: dict[int, bool] = {}
+_M115806_HEADS: PerFight[dict[int, int]] = PerFight(dict)
+_M115806_PENDING: PerFight[dict[int, bool]] = PerFight(dict)
+_M115806_SHIELDED: PerFight[dict[int, bool]] = PerFight(dict)
 
 
 @power(
@@ -324,9 +325,9 @@ def m115806a1(c: Cast) -> None:
 )
 def m115806a2(c: Cast) -> None:
     me = c.me
-    _M115806_HEADS[me] = 4
-    _M115806_PENDING[me] = False
-    _M115806_SHIELDED[me] = False
+    _M115806_HEADS(c.world)[me] = 4
+    _M115806_PENDING(c.world)[me] = False
+    _M115806_SHIELDED(c.world)[me] = False
     from combat_engine.engine import Health
 
     stats = c.world.get(me, Health)
@@ -344,19 +345,19 @@ def m115806a2(c: Cast) -> None:
         for i, bound in enumerate(thresholds):
             if i not in crossed and hp_now.hp < bound:
                 crossed.add(i)
-                _M115806_HEADS[me] = max(1, _M115806_HEADS.get(me, 4) - 1)
-                _M115806_PENDING[me] = True
-                _M115806_SHIELDED[me] = False
+                _M115806_HEADS(c.world)[me] = max(1, _M115806_HEADS(c.world).get(me, 4) - 1)
+                _M115806_PENDING(c.world)[me] = True
+                _M115806_SHIELDED(c.world)[me] = False
         if DamageType.FIRE in ev.types() or DamageType.ACID in ev.types():
-            _M115806_SHIELDED[me] = True
+            _M115806_SHIELDED(c.world)[me] = True
 
     def regrow(ev: TurnStart) -> None:
         if ev.ghost or ev.actor != me:
             return
-        if _M115806_PENDING.get(me) and not _M115806_SHIELDED.get(me):
-            _M115806_HEADS[me] = min(4, _M115806_HEADS.get(me, 4) + 2)
-        _M115806_PENDING[me] = False
-        _M115806_SHIELDED[me] = False
+        if _M115806_PENDING(c.world).get(me) and not _M115806_SHIELDED(c.world).get(me):
+            _M115806_HEADS(c.world)[me] = min(4, _M115806_HEADS(c.world).get(me, 4) + 2)
+        _M115806_PENDING(c.world)[me] = False
+        _M115806_SHIELDED(c.world)[me] = False
 
     c.watch(DamageApplied, lost_head, until=When.ENCOUNTER, on=me, label=f"{c.ref} heads")
     c.watch(TurnStart, regrow, until=When.ENCOUNTER, on=me, label=f"{c.ref} regrow")
@@ -403,7 +404,7 @@ def m115806a5(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    heads = _M115806_HEADS.get(c.me, 4)
+    heads = _M115806_HEADS(c.world).get(c.me, 4)
     bonus = 15 if heads == 1 else 5 if heads == 2 else 0
     for _ in range(max(heads, 1)):
         c.use_power("m115806a4", on=victim)
@@ -3134,7 +3135,7 @@ def m6079a3(c: Cast) -> None:
 # m6117
 # ==========================================================================
 
-_M6117_ELEMENT: dict[int, DamageType] = {}
+_M6117_ELEMENT: PerFight[dict[int, DamageType]] = PerFight(dict)
 
 
 @power(
@@ -3176,7 +3177,7 @@ def m6117a2(c: Cast) -> None:
         if ev.ghost or ev.actor != me:
             return
         n = c.roll("1d6")
-        _M6117_ELEMENT[me] = (
+        _M6117_ELEMENT(c.world)[me] = (
             DamageType.FIRE if n <= 2 else DamageType.ACID if n == 3
             else DamageType.COLD if n <= 5 else DamageType.LIGHTNING
         )
@@ -3197,7 +3198,7 @@ def m6117a2(c: Cast) -> None:
 )
 def m6117a3(c: Cast) -> None:
     victim = c.target
-    element = _M6117_ELEMENT.get(c.me, DamageType.FIRE)
+    element = _M6117_ELEMENT(c.world).get(c.me, DamageType.FIRE)
     if c.strike():
         c.damage("2d12", 6, dtype=element)
         c.grab()
@@ -3247,7 +3248,7 @@ def m6117a4(c: Cast) -> None:
     damage=Damage("2d12", 10, kind=LIMITED, half_on_miss=True),
 )
 def m6117a5(c: Cast) -> None:
-    element = _M6117_ELEMENT.get(c.me, DamageType.FIRE)
+    element = _M6117_ELEMENT(c.world).get(c.me, DamageType.FIRE)
     amount = 18 if c.bloodied(c.me) else 10
     if c.strike():
         c.damage("2d12", amount, dtype=element)
@@ -3294,7 +3295,7 @@ _M6117_BLOODIED = "it is first bloodied"
     damage=Damage("2d12", 18, kind=LIMITED, half_on_miss=True),
 )
 def m6117a7(c: Cast) -> None:
-    element = _M6117_ELEMENT.get(c.me, DamageType.FIRE)
+    element = _M6117_ELEMENT(c.world).get(c.me, DamageType.FIRE)
     if c.strike():
         c.damage("2d12", 18, dtype=element)
         c.push(2)

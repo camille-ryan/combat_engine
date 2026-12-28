@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING
 
 from combat_engine.engine import Cast
 from combat_engine.engine.durations import When
+from combat_engine.engine.ecs import PerFight, World
 from combat_engine.engine.types import Keyword, Usage
 
 if TYPE_CHECKING:
@@ -52,16 +53,16 @@ if TYPE_CHECKING:
 #: nothing about how the row was paid for. `PowerPoints.augmented` answers
 #: a different question -- it is the encounter's running total, so once a
 #: row has been augmented it reads as augmented for the rest of the fight.
-_LAST: dict[tuple[int, str], int] = {}
+_LAST: PerFight[dict[tuple[int, str], int]] = PerFight(dict)
 
 
-def spent_on(who: int, ref: str) -> int:
+def spent_on(world: World, who: int, ref: str) -> int:
     """How many points bought that creature's current use of that row.
 
     0 for a row nobody augments, which is what "unaugmented" means for the
     three rows that ask.
     """
-    return _LAST.get((who, ref), 0)
+    return _LAST(world).get((who, ref), 0)
 
 
 def lent(c: Cast) -> int:
@@ -217,7 +218,7 @@ def augment(c: Cast, *offers: int) -> int:
         # and `dsl.use` has already spent the points by the time a body
         # runs. Asking again here would offer the same choice twice and
         # charge for it twice.
-        _LAST[(c.me, c.ref)] = c.augment
+        _LAST(c.world)[(c.me, c.ref)] = c.augment
         _run_lent(c, _lenders(c), c.augment)
         return c.augment
     held = getattr(c, "augment_spend", None)
@@ -233,6 +234,6 @@ def augment(c: Cast, *offers: int) -> int:
     picked = c.world.decide(c.me, "amount", [*afford, 0], "power points to augment")
     spent = c.spend_points(picked) if picked else 0
     c.augment_spend = spent
-    _LAST[(c.me, c.ref)] = spent
+    _LAST(c.world)[(c.me, c.ref)] = spent
     _run_lent(c, lent, spent)
     return spent

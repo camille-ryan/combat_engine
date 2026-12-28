@@ -502,7 +502,8 @@ def _free_beside(c: Cast, who: int) -> list[Any]:
     here = _square_of(c, who)
     if here is None:
         return []
-    return [s for s in spread({here}, 1) if s != here and not c.in_squares([s])]
+    return [s for s in spread({here}, 1)
+            if s != here and c.world.grid.passable(s) and not c.in_squares([s])]
 
 
 def _raise_ongoing(c: Cast, who: int, extra: int) -> bool:

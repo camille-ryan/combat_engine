@@ -155,6 +155,7 @@ from combat_engine.engine import (
     targets_me,
     use,
 )
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import AdjacencyGained, ConditionApplied, SavingThrow
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import alive, distance_between, enemies, hidden_from
@@ -266,7 +267,7 @@ _M1003_APERTURE_CAP = 3
 #: The apertures each m1003 has standing. `c.my_zones` lists auras and zones
 #: as well as conjurations and a solo may be carrying both, so the ones this
 #: row made are remembered by the row that made them.
-_M1003_APERTURES: dict[int, list[int]] = {}
+_M1003_APERTURES: PerFight[dict[int, list[int]]] = PerFight(dict)
 
 
 def _worst_vulnerability(c: Cast, who: int) -> DamageType:
@@ -370,7 +371,7 @@ def m1003a2(c: Cast) -> None:
     """
     standing = [
         p
-        for p in _M1003_APERTURES.setdefault(c.me, [])
+        for p in _M1003_APERTURES(c.world).setdefault(c.me, [])
         if c.world.get(p, Position) is not None
     ]
     while len(standing) >= _M1003_APERTURE_CAP:
@@ -381,7 +382,7 @@ def m1003a2(c: Cast) -> None:
     if not made:
         return
     standing.append(made)
-    _M1003_APERTURES[c.me] = standing
+    _M1003_APERTURES(c.world)[c.me] = standing
     c.cast_from(made, on=c.me, until=When.ENCOUNTER)
     # **"As a minor action, it can move one portal up to 4 squares."**
     # MINOR and `squares_=4` are both read off the card rather than
@@ -1814,7 +1815,7 @@ _M2044_TYPES = (
 #: the body runs once per target. One slot, written under `c.first` and read
 #: in the same body -- `p5848` is the precedent for this shape, and it is
 #: not the banned `id(world)` latch, which outlives its board.
-_m2044_breath: list[DamageType | None] = [None]
+_m2044_breath: PerFight[list[DamageType | None]] = PerFight(lambda: [None])
 
 
 @power(
@@ -1923,10 +1924,10 @@ def m2044a3(c: Cast) -> None:
     burn -- `m3378a5` is marked for exactly that shortfall. Here the type is
     in hand, so there is nothing to wait for."""
     if c.first:
-        _m2044_breath[0] = c.choose(
+        _m2044_breath(c.world)[0] = c.choose(
             list(_M2044_TYPES), f"{c.ref}: which damage type",
         )
-    dtype = _m2044_breath[0] or _M2044_TYPES[0]
+    dtype = _m2044_breath(c.world)[0] or _M2044_TYPES[0]
     if c.strike():
         c.deals(dtype, on=c.me, ref=c.ref, once=True)
         c.hit()

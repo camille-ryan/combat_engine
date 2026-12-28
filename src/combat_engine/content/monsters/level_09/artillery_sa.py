@@ -82,6 +82,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.components import Position
+from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
     AttackDeclared,
     AttackRolled,
@@ -109,7 +110,7 @@ from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me
 # Shared shapes
 # --------------------------------------------------------------------------
 
-_M4213_WARDS: dict[int, int] = {}
+_M4213_WARDS: PerFight[dict[int, int]] = PerFight(dict)
 _M5559_RAY_OPTIONS = [
     "charm", "wounding", "sleep", "telekinesis", "slowing",
     "radiant", "terror", "petrifying", "death", "disintegrate",
@@ -205,7 +206,7 @@ def _recharge_when_ward_damaged(c: Cast) -> None:
         return
 
     def hurt(ev: DamageApplied) -> None:
-        ward = _M4213_WARDS.get(me)
+        ward = _M4213_WARDS(c.world).get(me)
         if ward is not None and ev.target == ward and team(c.world, ev.source) is not team(
             c.world, me
         ):
@@ -1012,10 +1013,10 @@ def m4213a3(c: Cast) -> None:
     if ward is None:
         return
     me = c.me
-    _M4213_WARDS[me] = ward
+    _M4213_WARDS(c.world)[me] = ward
 
     def extra(ctx: dict[str, Any]) -> bool:
-        w = _M4213_WARDS.get(me)
+        w = _M4213_WARDS(c.world).get(me)
         if w is None:
             return False
         nearest = min(c.enemies(), key=lambda f: distance_between(c.world, w, f), default=None)
