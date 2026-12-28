@@ -167779,16 +167779,19 @@ def a_trap_stands_where_the_map_has_it(out: Result) -> None:
                 "trap": once, "what": "slab"}}}, "with 'wall'")):
         out.that(word in refused(**said), f"refused: {what}", refused(**said))
 
-    def fought(raw: dict, act: Any) -> tuple[Any, Any]:
+    def fought(raw: dict, act: Any, first: Any = None) -> tuple[Any, Any]:
         """The board as the first round begins, and what came of the step."""
         seen: dict[str, Any] = {}
         real = Encounter.start
 
         def start(self: Any, *a: Any, **k: Any) -> Any:
+            if first:
+                first(self.world, seen)
             got = real(self, *a, **k)
-            if self.world.grid.width == len(raw["scenes"][0]["map"]["rows"][0]) and not seen:
+            if self.world.grid.width == len(raw["scenes"][0]["map"]["rows"][0]) and "w" not in seen:
                 seen["w"] = self.world
-                act(self.world, seen)
+                if act:
+                    act(self.world, seen)
             return got
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "module.json"
@@ -167804,6 +167807,8 @@ def a_trap_stands_where_the_map_has_it(out: Result) -> None:
         seen["at"] = {(t.ref, world.need(e, Position).square) for e, t in world.each(Trap)}
         shooters = [e for e, t in world.each(Trap) if t.ref == turning]
         lone = next(e for e, t in world.each(Trap) if t.ref == once)
+        walker = next(e for e in creatures(world) if world.need(e, Side).team is Team.PC)
+        world.bus.emit(EnterSquare(actor=walker, square=(5, 3)))
         seen["asleep"] = [world.get(e, Initiative) is None for e in shooters]
         seen["shut"] = {(4, 6), (7, 6)} <= set(world.grid.blocking)
         hero = next(e for e in creatures(world) if world.need(e, Side).team is Team.PC)
@@ -167844,6 +167849,8 @@ def a_trap_stands_where_the_map_has_it(out: Result) -> None:
 
         def saw(world: Any, seen: dict) -> None:
             foes = [e for e in creatures(world) if world.need(e, Side).team is Team.ENEMY]
+            if len(foes) != 4 or "at" in seen:
+                return
             seen["at"] = [world.need(e, Position).square for e in sorted(foes)]
         lines = [{"count": 1, "name": "Lead", "rides": "Boar", "role": "brute", "level": 1},
                  {"count": 1, "name": "Boar", "role": "brute", "level": 1},
@@ -167851,7 +167858,7 @@ def a_trap_stands_where_the_map_has_it(out: Result) -> None:
         raw = book(yard, {"A": "Archer", "B": "Boar"}, [])
         raw["scenes"][0] |= {"foes": lines, "traps": []}
         with patch.object(run, "may_ride", lambda *a, ok=strong: ok):
-            spots, _ = fought(raw, saw)
+            spots, _ = fought(raw, None, saw)
         lead, boar, *archers = spots["at"]
         gap = max(abs(lead[0] - boar[0]), abs(lead[1] - boar[1]))
         out.that(boar == (5, 3) and sorted(archers) == [(8, 1), (8, 3)]

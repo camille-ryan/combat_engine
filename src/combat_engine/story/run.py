@@ -962,7 +962,10 @@ def _fight(
             # Nobody starts where the bars are.
             [] if room.kind == "gated" else ways_through(room))]
     if plan:
-        # A rider with no letter has its place on its mount.
+        # A rider with no letter has its place on its mount, and none until then.
+        for eid, f in zip(_enemy_eids(world), dressed.flavours, strict=False):
+            if f.rides and not plan.spots(f.name):
+                world.grid.lift(eid)
         over = plan.stand(world, [(eid, f.name, f.spot) for eid, f in zip(
             _enemy_eids(world), dressed.flavours, strict=False)
             if not f.rides or plan.spots(f.name)])
