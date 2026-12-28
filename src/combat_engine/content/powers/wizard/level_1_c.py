@@ -142,7 +142,7 @@ def p14538(c: Cast) -> None:
         return
     c.damage("1d8", c.int_mod, dtype=DamageType.PSYCHIC)
     c.prone()
-    if c.may("slide it 1 square", who=c.me):
+    if c.may("slide it 1 square", on=c.target, who=c.me):
         c.slide(1)
     held = c.effect(f"{c.ref} no opportunity attacks", until=When.EONT)
     if held is not None:
@@ -589,7 +589,7 @@ def p16277(c: Cast) -> None:
         return
     if c.strike(from_=blade):
         c.damage("2d6", c.int_mod, dtype=DamageType.FORCE)
-        if c.may("slide it 1 square", who=c.me):
+        if c.may("slide it 1 square", on=c.target, who=c.me):
             c.slide(1)
     conj = c.world.get(blade, Conjuration)
     hold = c.world.effects.live.get(conj.effect) if conj else None

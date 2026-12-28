@@ -586,9 +586,15 @@ def swung(world: World, eid: int, ctx: dict[str, Any]) -> Weapon | None:
     gear = world.get(eid, Gear)
     if gear is None or gear.barehanded(ctx.get("power") or ""):
         return None
+    # The roll names the weapon, and an off-hand blow is not made with `main`. #1986.
+    named = ctx.get("weapon")
+    if named:
+        arm = next((w for w in gear.weapons if w.ref == named), None)
+        if arm is not None:
+            return arm
     if ctx.get("ranged") and gear.aimed is not None:
         return gear.aimed
-    if ctx.get("weapon") == "" and not gear.melee:
+    if named == "" and not gear.melee:
         return None  # a row riding on a punch
     return gear.main
 
@@ -596,6 +602,30 @@ def swung(world: World, eid: int, ctx: dict[str, Any]) -> Weapon | None:
 def swung_by(world: World, ev: Any) -> Weapon | None:
     """`swung`, asked of an attack event."""
     return swung(world, ev.attacker, ev.ctx or {"power": ev.power})
+
+
+def struck_with(world: World, eid: int, by: Any, *words: str, hands: int = 0,
+                prop: str = "", implement: bool = False) -> bool:
+    """Was this attack made with a weapon of one of those groups?
+
+    For a card that says *"when you are attacking with an axe"*, where
+    `Cast.wielding` says only that one is in some hand. `by` is the context of a
+    roll or a blow, or an attack event. `words` are printed groups or weapon refs,
+    `hands` is 1 or 2 where the card says so, `prop` a property it asks for. A
+    spell does not count, unless `implement=True`: then the thing it was cast
+    through is asked. #1986.
+    """
+    ctx = by if isinstance(by, dict) else (getattr(by, "ctx", None) or {"power": by.power})
+    if ctx.get("weapon") == "":
+        gear = world.get(eid, Gear)
+        through = ctx.get("implement") if implement else None
+        arm = next((w for w in gear.weapons if through and through in (w.ref, w.item)),
+                   None) if gear is not None else None
+    else:
+        arm = swung(world, eid, ctx)
+    return (arm is not None and any(arm.of_group(w) or arm.ref == w for w in words)
+            and (not hands or arm.two_handed == (hands == 2))
+            and (not prop or prop in arm.properties))
 
 
 #: The slots of a thing that is held and attacked with, not worn.
@@ -2981,6 +3011,19 @@ def taking_ongoing(
         if amount and (not types or dtype in types):
             return True
     return False
+
+
+def hand_for_a_grab(world: World, eid: int) -> bool:
+    """"You must have at least one hand free to make a grab attempt." #1969.
+
+    A sword and a shield leave none, nor does a two-handed weapon. A card may waive it:
+    `grab_handless`. #1491.
+    """
+    mods = world.get(eid, Mods)
+    if mods is not None and mods.items and mods.total("grab_handless", {}) > 0:
+        return True
+    gear = world.get(eid, Gear)
+    return gear is None or gear.hands_free > 0
 
 
 def is_trap(world: World, eid: int) -> bool:

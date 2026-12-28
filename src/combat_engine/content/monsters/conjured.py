@@ -678,7 +678,7 @@ def m1933c0a1(c: Cast) -> None:
         return [
             c.conceal(on=me, until=When.ENCOUNTER, when=_ranged_or_area, area=True),
             c.conceal(on=who, until=When.ENCOUNTER, when=_ranged_or_area, area=True),
-            c.watch(Miss, sidestep, until=When.ENCOUNTER, on=me, label=c.ref),
+            c.watch(Miss, sidestep, until=When.ENCOUNTER, on=me, label=c.ref, waits=True),
         ]
 
     _on_the_rider(c, 6, lay)

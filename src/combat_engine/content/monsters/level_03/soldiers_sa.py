@@ -1840,8 +1840,8 @@ def m3305a2(c: Cast) -> None:
             return
         c.shift(1)
 
-    c.watch(Hit, step, until=When.ENCOUNTER, on=me, label=f"{ref} step hit")
-    c.watch(Miss, step, until=When.ENCOUNTER, on=me, label=f"{ref} step miss")
+    c.watch(Hit, step, until=When.ENCOUNTER, on=me, label=f"{ref} step hit", waits=True)
+    c.watch(Miss, step, until=When.ENCOUNTER, on=me, label=f"{ref} step miss", waits=True)
 
 
 # --------------------------------------------------------------------------

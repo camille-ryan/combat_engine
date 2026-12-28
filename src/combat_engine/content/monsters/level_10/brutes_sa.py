@@ -3377,7 +3377,7 @@ def m6284a0(c: Cast) -> None:
             return
         c.grant_basic(ev.actor)
 
-    c.watch(Dropped, granted, until=When.ENCOUNTER, on=me, label=f"{c.ref} rally")
+    c.watch(Dropped, granted, until=When.ENCOUNTER, on=me, label=f"{c.ref} rally", waits=False)
 
 
 @power(

@@ -108,6 +108,8 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
+    adjacent,
+    allies,
     cover_between,
     enemies,
     flanked_by,
@@ -1778,11 +1780,42 @@ def m491a6(c: Cast) -> None:
     target=EACH_ENEMY,
 )
 def m491a7(c: Cast) -> None:
-    """No attack roll: the Effect line lands on everybody in the burst. The
-    DC 10 Heal check that lifts it is a skill check and there are none in
-    the engine, so what is left is an effect that runs the fight."""
+    """No attack roll: the Effect line lands on everybody in the burst. The way
+    out of it, `m491a7b`, is any character's, so their whole side is handed it."""
+    if c.first:
+        for who in c.enemies():
+            c.grant_row("m491a7b", on=who, until=When.ENCOUNTER)
     c.vulnerable(5, DamageType.ACID, until=When.ENCOUNTER)
     c.penalty("attack", 2, until=When.ENCOUNTER)
+
+
+def _acid_on(world: World, me: int) -> list[int]:
+    """Me and any friend beside me with `m491a7` still on them."""
+    near = [me, *(a for a in allies(world, me) if a != me and adjacent(world, me, a))]
+    return [who for who in near
+            if any("m491a7" in e.label for e in world.effects.of(who)
+                   if "m491a7b" not in e.label)]
+
+
+@power(
+    "m491a7b",
+    level=4,
+    usage=AT_WILL,
+    action=STANDARD,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    requires=lambda world, me: bool(_acid_on(world, me)),
+    requires_text="you or a friend beside you must have the acid on them",
+)
+def m491a7b(c: Cast) -> None:
+    """*"A standard action to attempt a DC 10 Heal check to end this effect on himself
+    or herself or an adjacent ally."* #2236."""
+    who = c.choose(_acid_on(c.world, c.me), "whom to treat")
+    if who is None or not c.check("heal", 10, against=who):
+        return
+    for eff in list(c.world.effects.of(who)):
+        if "m491a7" in eff.label and "m491a7b" not in eff.label:
+            c.end_effect(eff)
 
 
 _M491_MISSED = "an enemy misses the m491 with a melee attack"

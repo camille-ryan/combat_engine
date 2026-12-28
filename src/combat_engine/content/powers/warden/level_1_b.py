@@ -79,7 +79,7 @@ def p5103(c: Cast) -> None:
             "attack", 2, on=c.me, until=When.ENCOUNTER, kind="untyped",
             when=lambda ctx: bool(ctx.get("charge")),
         ),
-        c.watch(Hit, on_hit, until=When.ENCOUNTER),
+        c.watch(Hit, on_hit, until=When.ENCOUNTER, waits=True),
     )
 
 

@@ -298,7 +298,7 @@ def p5055(c: Cast) -> None:
         p = get(ev.power)
         if p is None or p.reach.kind != "melee":
             return
-        if in_beast_form(c.world, me) and c.may("knock it down", who=me):
+        if in_beast_form(c.world, me) and c.may("knock it down", on=ev.target, who=me):
             c.prone(on=ev.target)
 
-    c.watch(Hit, bit, until=When.ENCOUNTER, on=me, label=f"{c.ref} floors them")
+    c.watch(Hit, bit, until=When.ENCOUNTER, on=me, label=f"{c.ref} floors them", waits=True)

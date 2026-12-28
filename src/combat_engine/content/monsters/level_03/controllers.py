@@ -850,7 +850,7 @@ def m4926a0(c: Cast) -> None:
         if ev.attacker == me and result is not None and result.advantage:
             c.prone(on=ev.target)
 
-    c.watch(Hit, topple, until=When.ENCOUNTER, on=me, label="m4926a0")
+    c.watch(Hit, topple, until=When.ENCOUNTER, on=me, label="m4926a0", waits=True)
 
 
 @power(

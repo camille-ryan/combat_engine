@@ -2315,7 +2315,7 @@ def i1283x1(c: Cast) -> None:
         if ev.source == c.me:
             c.shift(1)
 
-    c.watch(Dropped, felled, until=When.ENCOUNTER)
+    c.watch(Dropped, felled, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2368,7 +2368,7 @@ def i1344x1(c: Cast) -> None:
         if _crit_by_me(c, ev):
             c.prone(on=ev.target)
 
-    c.watch(Hit, flatten, until=When.ENCOUNTER)
+    c.watch(Hit, flatten, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2515,7 +2515,7 @@ def i1555p1(c: Cast) -> None:
         c.shift(3)
         c.conceal(on=c.me, until=When.EONT)
 
-    c.watch(Miss, missed, until=When.ENCOUNTER)
+    c.watch(Miss, missed, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2950,7 +2950,7 @@ def i1828x1(c: Cast) -> None:
                 and _hit_through("i1828", ev)):
             c.push(1, on=ev.target)
 
-    c.watch(Hit, shove, until=When.ENCOUNTER)
+    c.watch(Hit, shove, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -3506,7 +3506,7 @@ def i1970x1(c: Cast) -> None:
     The printed type word has nowhere to go: moving a creature in the order
     is not a modifier, so two of these would both splice. One implement is
     the only case that arises."""
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="item")
 
 
 @power(
@@ -3594,7 +3594,7 @@ def i1982p1(c: Cast) -> None:
             return
         c.prone(on=ev.target)
 
-    c.watch(Hit, flatten, until=When.EOT)
+    c.watch(Hit, flatten, until=When.EOT, waits=True)
 
 
 @power(
@@ -3853,15 +3853,14 @@ def i2289x1(c: Cast) -> None:
     offers the clause once."""
 
     def boon(ev: Dropped) -> None:
-        if not cursed_by_me(c.world, c.me, ev):
-            return
         held = [foe for foe in c.enemies() if c.cursed(on=foe)]
         if not held or not c.may("slide each cursed enemy a square"):
             return
         for foe in held:
             c.slide(1, on=foe)
 
-    c.watch(Dropped, boon, until=When.ENCOUNTER, on=c.me)
+    c.watch(Dropped, boon, until=When.ENCOUNTER, on=c.me,
+            waits=lambda ev: cursed_by_me(c.world, c.me, ev))
 
 
 @power(

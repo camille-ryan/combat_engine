@@ -337,8 +337,8 @@ def m106a1(c: Cast) -> None:
                 c.hit(on=foe)
                 c.ongoing(5, DamageType.FIRE, on=foe)
 
-    c.watch(Hit, sweep, until=When.ENCOUNTER, on=me, label="m106a1 hit")
-    c.watch(Miss, sweep, until=When.ENCOUNTER, on=me, label="m106a1 miss")
+    c.watch(Hit, sweep, until=When.ENCOUNTER, on=me, label="m106a1 hit", waits=True)
+    c.watch(Miss, sweep, until=When.ENCOUNTER, on=me, label="m106a1 miss", waits=True)
 
 
 @power(
@@ -445,7 +445,7 @@ def m231a1(c: Cast) -> None:
         for ally in helpers[: _answering_allies(c)]:
             c.grant_attack(ally, on=victim)
 
-    c.watch(Bloodied, answer, until=When.ENCOUNTER, on=me, label="m231a1")
+    c.watch(Bloodied, answer, until=When.ENCOUNTER, on=me, label="m231a1", waits=True)
 
 
 @power(

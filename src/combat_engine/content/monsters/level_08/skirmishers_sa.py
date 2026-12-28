@@ -69,6 +69,7 @@ from combat_engine.content.monsters.level_08.skirmishers import (
     _covered_ground,
     _steps_either_side,
 )
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1563,7 +1564,7 @@ def m3309a2(c: Cast) -> None:
             c.flat(c.roll("2d6"), dtype=DamageType.THUNDER, on=ev.target)
             c.slide(1, on=ev.target)
 
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, label=c.ref)
+    c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, label=c.ref, waits=True)
 
 
 @power("m3309a3", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -3329,24 +3330,9 @@ def m840a2(c: Cast) -> None:
         c.dazed(until=When.EONT)
 
 
-def _revenge_bonus_m840(c: Cast, extra: int) -> None:
-    from combat_engine.content.monsters.level_04.lurkers_sa import _hit_me_since_my_turn
-
-    c.bonus(
-        "attack", 1, on=c.me, kind="power", once=True, until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("target") in _hit_me_since_my_turn(c),
-    )
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == c.me and ev.target in _hit_me_since_my_turn(c):
-            c.flat(extra, on=ev.target)
-
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, once=True, label=c.ref)
-
-
 @power("m840a3", level=8, usage=ENCOUNTER, action=MINOR, reach=PERSONAL, target=NO_TARGET)
 def m840a3(c: Cast) -> None:
-    _revenge_bonus_m840(c, 5)
+    pay_back(c, 5)
 
 
 @power("m840a4", level=8, usage=ENCOUNTER, action=STANDARD, reach=PERSONAL, target=NO_TARGET)

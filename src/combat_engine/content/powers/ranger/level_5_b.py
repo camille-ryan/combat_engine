@@ -314,7 +314,7 @@ def p10617(c: Cast) -> None:
             return
         c.prone(on=victim)
 
-    c.watch(Hit, trip, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, trip, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(
@@ -497,7 +497,7 @@ def p16480(c: Cast) -> None:
         if ev.attacker == victim and c.may("step aside", who=me):
             c.shift(1)
 
-    watching = c.watch(Miss, sidestep, until=When.ENCOUNTER, on=me, label=c.ref)
+    watching = c.watch(Miss, sidestep, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
     held.on_end.append(lambda: c.world.effects.end(watching, "the blinding ended"))
 
 

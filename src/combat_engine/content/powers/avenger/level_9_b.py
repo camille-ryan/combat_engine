@@ -86,7 +86,7 @@ def p10406(c: Cast) -> None:
             return
         if sworn(c.world, me, ev.actor):
             c.slowed(on=ev.actor, until=When.EOTNT)
-        elif c.able(ActionType.FREE) and c.may("push it 3 squares", who=me):
+        elif c.able(ActionType.FREE) and c.may("push it 3 squares", on=ev.actor, who=me):
             c.push(3, on=ev.actor)
 
     c.watch(TurnEnd, parting, until=When.ENCOUNTER, on=me, label=f"{c.ref} ward")
@@ -468,4 +468,4 @@ def p7018(c: Cast) -> None:
             here = nearest(c, room)
             c.slide(max(1, c.distance(victim)), on=victim, to=here)
 
-    c.watch(Hit, press, until=When.ENCOUNTER, on=me, label=f"{c.ref} press")
+    c.watch(Hit, press, until=When.ENCOUNTER, on=me, label=f"{c.ref} press", waits=True)

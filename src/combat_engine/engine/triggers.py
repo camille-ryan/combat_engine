@@ -614,6 +614,7 @@ class Triggers:
         installed the first option wins, so taking it comes first: a declared
         reaction that never fired would be the harder bug to see.
         """
+        from . import foresee
         from .dsl import get, use
 
         p = get(ref)
@@ -642,7 +643,10 @@ class Triggers:
             options = ["", *options[:-1]]
         # Put back, not cleared: one question can come inside another.
         before = self.world.asking
-        self.world.asking = Asking(ref, ev, wasted=wasted, branch=branch)
+        self.world.asking = Asking(
+            ref, ev, wasted=wasted, branch=branch,
+            turns=foresee.turns(self.world, eid, ref, ev, branch=branch,
+                                targets=self._at(p, eid, ev)))
         try:
             taken = self.world.decide(eid, "trigger", options, printed)
         finally:
@@ -1036,16 +1040,20 @@ def ally_within(squares: int) -> Callable[[World, int, Event], bool]:
     return check
 
 
+def _against(world: World, me: int, who: int | None) -> bool:
+    """Is this an enemy of mine? Terrain and a trap have no side, and are nobody's. #2071."""
+    from .query import team
+
+    side = None if who is None else team(world, who)
+    return side is not None and side is not team(world, me)
+
+
 def enemy_within(squares: int) -> Callable[[World, int, Event], bool]:
-    from .query import distance_between, team
+    from .query import distance_between
 
     def check(world: World, me: int, ev: Event) -> bool:
         who = getattr(ev, "actor", getattr(ev, "attacker", None))
-        if who is None or who == me:
-            return False
-        if team(world, who) is team(world, me):
-            return False
-        return distance_between(world, me, who) <= squares
+        return _against(world, me, who) and distance_between(world, me, who) <= squares
 
     return check
 
@@ -1392,14 +1400,8 @@ def hits_me(world: World, me: int, ev: Event) -> bool:
     `enemy_within(n)` forces a distance the printed line does not name, and
     "an enemy hits it" names none.
     """
-    from .query import team
-
-    who = getattr(ev, "attacker", None)
-    return (
-        getattr(ev, "target", None) == me
-        and who is not None
-        and team(world, who) is not team(world, me)
-    )
+    return (getattr(ev, "target", None) == me
+            and _against(world, me, getattr(ev, "attacker", None)))
 
 
 def cursed_by_me(world: World, me: int, ev: Event) -> bool:
@@ -1564,7 +1566,6 @@ def hits_my_companion(world: World, me: int, ev: Event) -> bool:
     printed line silently false for every row that carries it.
     """
     from .components import Companion
-    from .query import team
 
     victim = getattr(ev, "target", None)
     if victim is None:
@@ -1572,8 +1573,7 @@ def hits_my_companion(world: World, me: int, ev: Event) -> bool:
     mine = world.get(victim, Companion)
     if mine is None or mine.owner != me:
         return False
-    who = getattr(ev, "attacker", getattr(ev, "source", None))
-    return who is not None and team(world, who) is not team(world, me)
+    return _against(world, me, getattr(ev, "attacker", getattr(ev, "source", None)))
 
 
 def about_my_companion(world: World, me: int, ev: Event) -> bool:

@@ -64,6 +64,7 @@ from combat_engine.engine import (
     Ranged,
     Relation,
     Size,
+    Target,
     UpTo,
     Usage,
     When,
@@ -626,7 +627,7 @@ def m249a3(c: Cast) -> None:
     action=MINOR,
     once_per_round=True,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     keywords=[Keyword.POISON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d8", 4),
@@ -634,19 +635,14 @@ def m249a3(c: Cast) -> None:
     requires_text="the m249 must have a creature grabbed",
 )
 def m249a4(c: Cast) -> None:
-    """The printed target is a creature this one already has hold of, which
-    no `Target` can say -- so `requires` carries the half about the board and
-    the body aims at whoever is actually in its grip.
-
-    "The stun also ends if the m249 is no longer grabbing the target" is a
+    """"The stun also ends if the m249 is no longer grabbing the target" is a
     second ending on top of the saving throw, so it is a watch on the
     relation being cleared rather than anything the duration can express.
     The watch is ended with the stun, or it would outlive the thing it is
     about.
     """
     me = c.me
-    held = _holding(c)
-    victim = c.target if c.target in held else next(iter(sorted(held)), None)
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -1090,7 +1086,7 @@ def m3102a1(c: Cast) -> None:
     recharge=0,
     action=MINOR,
     reach=Melee(4),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     attack=Attack(vs=FORT, printed=10),
     damage=Damage("2d4", 0, kind=LIMITED),
     requires=_has_hold,
@@ -1109,8 +1105,7 @@ def m3102a2(c: Cast) -> None:
     """
     ref = c.ref
     _recharge_on(c, EffectExpired, lambda _ev: not c.suffering(ref))
-    held = _holding(c)
-    victim = c.target if c.target in held else next(iter(sorted(held)), None)
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)

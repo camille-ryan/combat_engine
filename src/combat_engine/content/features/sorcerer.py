@@ -370,7 +370,7 @@ def sorcerer_f0s0(c: Cast) -> None:
         if getattr(ev, "attacker", 0) in c.enemies():
             c.teleport(c.mod(STR), who=me)
 
-    c.watch(Miss, slip, until=When.ENCOUNTER)
+    c.watch(Miss, slip, until=When.ENCOUNTER, waits=True)
 
     # **The cycle, which is the half with no moment of its own until now.**
     # "The first time you become bloodied during an encounter" -- once, so

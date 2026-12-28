@@ -781,7 +781,7 @@ def m1503a3(c: Cast) -> None:
         c.push(2, on=ev.target)
         c.prone(on=ev.target)
 
-    c.watch(Hit, gore, until=When.ENCOUNTER, on=me, label="m1503a3")
+    c.watch(Hit, gore, until=When.ENCOUNTER, on=me, label="m1503a3", waits=True)
 
 
 # ==========================================================================

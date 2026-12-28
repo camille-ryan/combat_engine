@@ -183,7 +183,7 @@ def p2629b(c: Cast) -> None:
     c.damage(c.w(), c.con_mod)
 
     def reel(ev: TurnEnd) -> None:
-        if ev.actor == victim and c.may("pull it back", who=c.me):
+        if ev.actor == victim and c.may("pull it back", on=victim, who=c.me):
             c.pull(c.speed_of(victim), on=victim)
 
     c.watch(TurnEnd, reel, until=When.EOTNT, on=c.me, action=ActionType.FREE)

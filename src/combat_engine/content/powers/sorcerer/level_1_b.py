@@ -213,12 +213,9 @@ def p5260(c: Cast) -> None:
     attack=Attack(CHA, vs=FORT),
 )
 def p5261(c: Cast) -> None:
-    """"Before or after the attack" is a choice with no consequence here --
-    the shift is one square and nothing is resolved between the two -- so it
-    is taken afterwards."""
-    if c.strike():
-        c.damage("1d8", c.cha_mod, dtype=DamageType.THUNDER)
-    c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1), early=False):
+        if c.strike():
+            c.damage("1d8", c.cha_mod, dtype=DamageType.THUNDER)
 
 
 @power(
@@ -371,7 +368,7 @@ def p5266(c: Cast) -> None:
                     from_attack=False,
                 )
 
-    c.watch(Hit, shove, until=When.EONT, on=me, label=f"{c.ref} recoil")
+    c.watch(Hit, shove, until=When.EONT, on=me, label=f"{c.ref} recoil", waits=True)
 
 
 @power(

@@ -475,4 +475,4 @@ def p9648(c: Cast) -> None:
         if ev.attacker == foe and ev.target == me:
             c.slide(2, on=foe)
 
-    c.watch(Miss, fumbled, until=When.EONT, on=me, once=True, label=c.ref)
+    c.watch(Miss, fumbled, until=When.EONT, on=me, once=True, label=c.ref, waits=True)

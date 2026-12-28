@@ -3498,10 +3498,10 @@ def i2620p1(c: Cast) -> None:
     c.slide(1, on=foe)
 
     def again(ev: DamageApplied) -> None:
-        if ev.target == foe and c.may("slide it 1 square", who=c.me):
+        if ev.target == foe and c.may("slide it 1 square", on=foe, who=c.me):
             c.slide(1, on=foe)
 
-    c.watch(DamageApplied, again, until=When.EONT, action=ActionType.FREE)
+    c.watch(DamageApplied, again, until=When.EONT, action=ActionType.FREE, waits=True)
 
 
 @power(
@@ -4714,10 +4714,10 @@ def i442x1(c: Cast) -> None:
         p = get(ev.power)
         if p is None or p.reach_of(getattr(ev, "branch", 0)).kind != "melee":
             return
-        if c.may("slide the target 1 square", who=c.me):
+        if c.may("slide the target 1 square", on=ev.target, who=c.me):
             c.slide(1, on=ev.target)
 
-    c.watch(Hit, on_hit, until=When.ENCOUNTER)
+    c.watch(Hit, on_hit, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -4908,8 +4908,6 @@ def i698x1(c: Cast) -> None:
         foe = getattr(ev, "target", None)
         if not isinstance(foe, int) or not _just_bloodied(c, ev):
             return
-        if not c.cursed(foe):
-            return
         c.use_power("cf:warlock-hexblade-f1")
 
     # **`DamageApplied`, not `Hit`, and the old spelling RAISED.**
@@ -4924,7 +4922,8 @@ def i698x1(c: Cast) -> None:
     #
     # Not a near-miss either: `Hit` carries no hit-point figure at all, so
     # there was no reading of it that could have worked.
-    c.watch(DamageApplied, crossed, until=When.ENCOUNTER, label=c.ref)
+    c.watch(DamageApplied, crossed, until=When.ENCOUNTER, label=c.ref,
+            waits=lambda ev: c.cursed(ev.target))
 
 @power(
     "i719x1",

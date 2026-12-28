@@ -1137,11 +1137,10 @@ def m1405a12(c: Cast) -> None:
     )
 
     def slain(ev: Dropped) -> None:
-        if not c.cursed(on=ev.actor):
-            return
         c.teleport(3)
 
-    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} curse-slain")
+    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} curse-slain",
+            waits=lambda ev: c.cursed(on=ev.actor))
 
 
 @power(
@@ -2524,8 +2523,10 @@ def m4011a5(c: Cast) -> None:
         if getattr(ev, "attacker", None) == me and getattr(ev, "charge", False):
             c.shift(2)
 
-    c.watch(Hit, charged, until=When.ENCOUNTER, on=me, label=f"{c.ref} after-charge-hit")
-    c.watch(Miss, charged, until=When.ENCOUNTER, on=me, label=f"{c.ref} after-charge-miss")
+    c.watch(Hit, charged, until=When.ENCOUNTER, on=me, label=f"{c.ref} after-charge-hit",
+            waits=True)
+    c.watch(Miss, charged, until=When.ENCOUNTER, on=me, label=f"{c.ref} after-charge-miss",
+            waits=True)
 
 
 @power(
@@ -2540,10 +2541,10 @@ def m4011a6(c: Cast) -> None:
     me = c.me
 
     def slain(ev: Dropped) -> None:
-        if c.cursed(on=ev.actor):
-            c.teleport(5)
+        c.teleport(5)
 
-    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} curse-slain")
+    c.watch(Dropped, slain, until=When.ENCOUNTER, on=me, label=f"{c.ref} curse-slain",
+            waits=lambda ev: c.cursed(on=ev.actor))
 
 
 # ==========================================================================
@@ -3339,7 +3340,7 @@ def m5671a0(c: Cast) -> None:
     me = c.me
     for mate in c.allies():
         if mate != me and c.distance(mate) <= 5:
-            c.initiative(5, on=mate)
+            c.initiative(5, on=mate, kind="power")
 
 
 @power(
@@ -4237,8 +4238,8 @@ def m6481a2(c: Cast) -> None:
         if getattr(ev, "attacker", None) == me:
             c.shift(2, toward=getattr(ev, "target", None))
 
-    c.watch(Hit, after, until=When.ENCOUNTER, on=me, label=f"{c.ref} glide-hit")
-    c.watch(Miss, after, until=When.ENCOUNTER, on=me, label=f"{c.ref} glide-miss")
+    c.watch(Hit, after, until=When.ENCOUNTER, on=me, label=f"{c.ref} glide-hit", waits=True)
+    c.watch(Miss, after, until=When.ENCOUNTER, on=me, label=f"{c.ref} glide-miss", waits=True)
 
 
 @power(

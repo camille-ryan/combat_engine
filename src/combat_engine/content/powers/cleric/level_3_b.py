@@ -525,7 +525,7 @@ def p7086(c: Cast) -> None:
         if ev.target == foe and ev.attacker in friends:
             c.prone(on=foe)
 
-    c.watch(Hit, floored, until=When.EONT, on=c.me, label=f"{c.ref} {foe}")
+    c.watch(Hit, floored, until=When.EONT, on=c.me, label=f"{c.ref} {foe}", waits=True)
 
 
 @power(

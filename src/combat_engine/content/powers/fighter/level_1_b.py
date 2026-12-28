@@ -585,7 +585,7 @@ def p10482(c: Cast) -> None:
         if c.push(1, on=ev.target) and vacated is not None and c.may("step in", who=me):
             c.shift(1, to=vacated)
 
-    held = c.watch(Hit, follow, until=When.ENCOUNTER, on=me, label=c.ref)
+    held = c.watch(Hit, follow, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
     stance.on_end.append(lambda: c.world.effects.end(held, "stance ended"))
 
 

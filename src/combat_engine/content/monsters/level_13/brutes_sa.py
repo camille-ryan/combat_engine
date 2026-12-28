@@ -2607,7 +2607,7 @@ def m6665a2(c: Cast) -> None:
             landed += 1
     if landed < 2 or not alive(c.world, victim):
         return
-    if not c.may("take hold of the target"):
+    if not c.may("take hold of the target", on=victim):
         return
     c.grab(on=victim, dc=20)
     burn = c.ongoing(25, on=victim, until=When.ENCOUNTER)

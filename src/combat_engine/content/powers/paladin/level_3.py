@@ -97,7 +97,7 @@ def p10099(c: Cast) -> None:
         bolted.append(True)
         c.flee(c.speed_of(victim), on=victim)
 
-    c.watch(DamageApplied, run, until=When.SONT, on=c.me, label=f"{c.ref} rout")
+    c.watch(DamageApplied, run, until=When.SONT, on=c.me, label=f"{c.ref} rout", waits=True)
 
 
 @power(

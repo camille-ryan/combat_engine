@@ -16,7 +16,7 @@ character the game produces. The parent is declared here.
 
     f1   the domain itself       9 options, already written
     f0   a Channel Divinity      9 options, each a ref
-    f3   an encounter attack     8 options, each a ref
+    f3   an encounter attack     8 options, each a ref, for nine domains
     f6   an encounter attack     9 options, each a ref
     f5   a feature on `p1455`    9 options, each a clause
     f8   a feature on a divine encounter power   9 options, each a clause
@@ -35,10 +35,9 @@ do, exactly:
     f0 f1 f5 f6 f8 f9 f10 f11   indices 0-8
     f3 f12                      indices 0-7
 
-Nine forks numbered 0-8 and two numbered 0-7 -- so **option index is
-domain index**, and the ninth domain simply has no option at `-f3`'s and
-`-f12`'s levels. That is a structure and not a guess, which is what lets
-all ten forks read `-f1`'s answer by index. Measured before relying on it.
+Nine forks numbered 0-8, so **option index is domain index** there. The two
+numbered 0-7 leave out the **fourth** domain, not the last: `_F3` puts its
+power back, and `-f12` is past the levels we play. #2107.
 
 ## Where it still stops
 
@@ -78,6 +77,7 @@ from combat_engine.engine.events import (
     PowerUsed,
     TurnStart,
 )
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.query import (
     Conditions,
     bloodied,
@@ -108,10 +108,7 @@ def _domain(c: Cast) -> int:
 def _fork(ref: str, options: tuple[str, ...], what: str) -> Any:
     """One of the nine parents that read `-f1`'s answer.
 
-    **The index is the domain index**, which the module docstring measures
-    rather than assumes. Two forks are short by one -- `-f3` and `-f12`
-    stop at index 7 -- so a ninth-domain warpriest gets nothing from those
-    two, which is what the compendium prints and not a shortfall here.
+    **The index is the domain index**, in the order of `DOMAINS`.
     """
 
     @power(
@@ -125,20 +122,13 @@ def _fork(ref: str, options: tuple[str, ...], what: str) -> Any:
         keywords=[Keyword.DIVINE],
     )
     def row(c: Cast) -> None:
-        index = _domain(c)
-        if index < len(options):
-            c.grant_row(options[index], on=c.me, until=When.ENCOUNTER)
+        c.grant_row(options[_domain(c)], on=c.me, until=When.ENCOUNTER)
 
     row.__name__ = "warpriest_fork_" + ref.rsplit("-f", 1)[-1]
     row.__doc__ = (
         f'*"You gain {what} associated with your domain."*\n\n'
         f"A parent reading `{DOMAIN}`'s answer by index, over "
         f"{len(options)} options."
-        + ("\n\n**Short by one, and that is the card.** This fork stops at "
-           "index 7 where the domain list runs to 8, so a warpriest of the "
-           "ninth domain gets nothing here -- which is what the compendium "
-           "prints. Guarded rather than left to raise."
-           if len(options) < 9 else "")
     )
     return row
 
@@ -208,6 +198,11 @@ def _printed_pick(ref: str, options: tuple[str, ...], what: str) -> Any:
     `c.grant_row` grants a power ref as readily as a feature one.
     """
 
+    from combat_engine.chargen import PICKED_BY_LEVEL
+
+    # The table's pick at that level is this one, so the hand holds it already. #2445.
+    numbered = ref in PICKED_BY_LEVEL
+
     @power(
         ref,
         level=0,
@@ -217,6 +212,7 @@ def _printed_pick(ref: str, options: tuple[str, ...], what: str) -> Any:
         reach=PERSONAL,
         target=NO_TARGET,
         keywords=[Keyword.DIVINE],
+        out_of_combat=numbered,
     )
     def row(c: Cast) -> None:
         # **Every option the build took, not the first of them.** A
@@ -226,7 +222,7 @@ def _printed_pick(ref: str, options: tuple[str, ...], what: str) -> Any:
         # fourth, so granting `[0]` alone would hand over one aspect and
         # silently drop the rest. `chargen.OPTION_PICKS` and
         # `chargen.EXTRA_PICKS` decide how many.
-        for took in c.chosen_options(ref) or options[:1]:
+        for took in c.chosen_options(ref) or options[:0 if numbered else 1]:
             c.grant_row(took, on=c.me, until=When.ENCOUNTER)
 
     row.__name__ = "warpriest_pick_" + ref.rsplit("-f", 1)[-1]
@@ -307,7 +303,10 @@ warpriest_grant_7 = _grant("cf:cleric-warpriest-f7", "p12614")
 
 
 _F0 = tuple(f"cf:cleric-warpriest-f0s{i}" for i in range(9))
-_F3 = tuple(f"cf:cleric-warpriest-f3s{i}" for i in range(8))
+#: Eight refs for nine domains. The one left out is the fourth, whose power has no option
+#: of its own on the page: its row is `p13711`, the gap in that domain's run. #2107.
+_F3 = (*(f"cf:cleric-warpriest-f3s{i}" for i in range(3)), "p13711",
+       *(f"cf:cleric-warpriest-f3s{i}" for i in range(3, 8)))
 _F6 = tuple(f"cf:cleric-warpriest-f6s{i}" for i in range(9))
 
 _REFS: dict[str, str] = {
@@ -407,7 +406,7 @@ def _word_rider(ref: str, what: str, *, on_target: bool = True) -> Any:
                 # a different one. `c.prone` is the writer.
                 held = c.world.get(who, Conditions)
                 if held is not None and held.has(Condition.PRONE):
-                    c.cure(Condition.PRONE, on=who)
+                    get_up(c.world, who)
                 else:
                     c.shift(1, who=who)
             elif index == 3:

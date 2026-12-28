@@ -50,7 +50,6 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.level_08.brutes import (
-    SMALL_ENOUGH,
     _has_hold,
     _holding,
     _is_bloodied,
@@ -87,6 +86,8 @@ from combat_engine.engine import (
     MoveEnd,
     Ranged,
     Relation,
+    Size,
+    Target,
     UpTo,
     Usage,
     When,
@@ -197,27 +198,12 @@ def m226a0(c: Cast) -> None:
     recharge=5,
     action=STANDARD,
     reach=Ranged(5),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one Medium or smaller creature", max_size=Size.MEDIUM),
     attack=Attack(vs=FORT, printed=15),
 )
 def m226a1(c: Cast) -> None:
-    """No damage line: the hold is the whole of the hit.
-
-    "One Medium or smaller creature" is a target line no `Target` can say --
-    one carries a side and a count -- so the aim is narrowed here rather
-    than left to `_auto_targets`, which would pick the nearest and miss the
-    point of the row.
-    """
+    """No damage line: the hold is the whole of the hit."""
     victim = c.target
-    if victim is None or c.size_of(victim) not in SMALL_ENOUGH:
-        victim = c.choose(
-            [
-                foe
-                for foe in sorted(c.enemies())
-                if c.distance(foe) <= 5 and c.size_of(foe) in SMALL_ENOUGH
-            ],
-            "m226a1: which creature",
-        )
     if victim is not None and c.strike(on=victim):
         c.immobilized(until=When.SAVE_ENDS, on=victim)
 
@@ -451,21 +437,14 @@ def _unbloodied(world: World, eid: int) -> bool:
     action=MINOR,
     once_per_round=True,
     reach=Ranged(5),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one enemy it has marked", relation=Relation.MARKED_BY),
     keywords=[Keyword.CHARM],
     attack=Attack(vs=WILL, printed=15),
     requires=_unbloodied,
     requires_text="the m4784 must not be bloodied",
 )
 def m4784a2(c: Cast) -> None:
-    """"One enemy marked by the m4784" is a target line no `Target` can say,
-    so the aim is narrowed here."""
     victim = c.target
-    if victim is None or not c.marked(victim):
-        victim = c.choose(
-            [foe for foe in sorted(c.enemies()) if c.distance(foe) <= 5 and c.marked(foe)],
-            "m4784a2: which of its marked enemies",
-        )
     if victim is not None and c.strike(on=victim):
         c.condition(Condition.DOMINATED, until=When.EONT, on=victim)
 
@@ -685,7 +664,10 @@ def _pinned_enemy(world: World, eid: int) -> bool:
     recharge=5,
     action=STANDARD,
     reach=Ranged(5),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one immobilized creature",
+        conditions=frozenset({Condition.IMMOBILIZED}),
+    ),
     keywords=[Keyword.HEALING, Keyword.NECROTIC],
     attack=Attack(vs=FORT, printed=15),
     damage=Damage("2d6", 18, dtype=DamageType.NECROTIC, kind=LIMITED),
@@ -695,23 +677,13 @@ def _pinned_enemy(world: World, eid: int) -> bool:
 def m695a1(c: Cast) -> None:
     """It drains what it pinned and passes the life around.
 
-    "One immobilized creature" is a target line no `Target` can say, so the
-    aim is narrowed here. The card spells the healing's beneficiary as
+    The card spells the healing's beneficiary as
     another stat block's id; the creature every other sentence plainly means
     is this one, so it heals itself and its undead allies within 2. A flat
     ten, not a surge: nothing printed spends one.
     """
     me = c.me
     victim = c.target
-    if victim is None or not c.is_(Condition.IMMOBILIZED, on=victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in sorted(c.enemies())
-                if c.distance(foe) <= 5 and c.is_(Condition.IMMOBILIZED, on=foe)
-            ],
-            "m695a1: which immobilized creature",
-        )
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)

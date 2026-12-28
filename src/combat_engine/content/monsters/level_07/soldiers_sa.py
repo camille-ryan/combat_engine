@@ -2190,10 +2190,10 @@ def m5600a5(c: Cast) -> None:
             return
         if team(c.world, ev.attacker) is not team(c.world, victim):
             return
-        if distance_between(c.world, victim, ev.attacker) <= 1:
-            c.use_power("m5600a1", on=ev.attacker, who=victim)
+        c.use_power("m5600a1", on=ev.attacker, who=victim)
 
-    watcher = c.watch(Hit, struck, until=When.SAVE_ENDS, on=me, label=f"{ref} beguile watch")
+    watcher = c.watch(Hit, struck, until=When.SAVE_ENDS, on=me, label=f"{ref} beguile watch",
+                      waits=lambda ev: distance_between(c.world, victim, ev.attacker) <= 1)
     hold.on_end.append(lambda: c.world.effects.end(watcher, "no longer beguiled"))
 
 

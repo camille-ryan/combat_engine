@@ -1319,7 +1319,7 @@ def m994a0(c: Cast) -> None:
     nothing."""
     if not c.strike():
         return
-    if c.may("give up 2d4 of the damage to knock it down", who=c.me):
+    if c.may("give up 2d4 of the damage to knock it down", on=c.target, who=c.me):
         c.damage("1d4", 2)
         c.prone()
     else:

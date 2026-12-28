@@ -1082,7 +1082,7 @@ def m4612a0(c: Cast) -> None:
             c.basic(who=ev.actor, on=prey)
 
     c.aura(3, until=When.ENCOUNTER)
-    c.watch(Dropped, last_bite, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
+    c.watch(Dropped, last_bite, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura", waits=False)
 
 
 @power(
@@ -1668,7 +1668,7 @@ def m5320a2(c: Cast) -> None:
                 return
 
     c.effect(_LATCH, until=When.ENCOUNTER, on=me)
-    c.watch(Moved, ride, until=When.ENCOUNTER, on=me, label=f"{_LATCH} ride")
+    c.watch(Moved, ride, until=When.ENCOUNTER, on=me, label=f"{_LATCH} ride", waits=True)
 
 
 @power(

@@ -336,10 +336,10 @@ def p12247(c: Cast) -> None:
         if health is None:
             return
         half = health.max_hp // 2
-        if health.hp <= half < health.hp + ev.amount:
+        if ev.hp <= half < ev.hp + ev.amount:
             c.prone(on=victim)
 
-    c.watch(DamageApplied, echo, until=When.SAVE_ENDS, on=victim, label=c.ref)
+    c.watch(DamageApplied, echo, until=When.SAVE_ENDS, on=victim, label=c.ref, waits=True)
 
 
 @power(
@@ -1034,7 +1034,7 @@ def p14196(c: Cast) -> None:
 def p14197(c: Cast) -> None:
     """"Stand up or move" is one or the other and standing is only ever the
     answer when the fight opened with you down."""
-    c.initiative(4, on=c.me)
+    c.initiative(4, on=c.me, kind="power")
     if c.is_(Condition.PRONE, on=c.me):
         c.grant_action("stand", FREE, on=c.me)
     else:
@@ -1091,7 +1091,7 @@ def p14149(c: Cast) -> None:
         if hurt.target == c.me:
             c.basic(on=foe)
 
-    c.watch(DamageApplied, riposte, until=When.EOT, once=True)
+    c.watch(DamageApplied, riposte, until=When.EOT, once=True, waits=True)
 
 
 @power(
@@ -1559,7 +1559,7 @@ def p16005(c: Cast) -> None:
     # nobody left to cow.
     if isinstance(c.trigger, Bloodied):
         beaten = getattr(c.trigger, "actor", None)
-        if beaten is not None and c.may("force it to surrender"):
+        if beaten is not None and c.may("force it to surrender", on=beaten):
             c.surrender(on=beaten)
 
 
@@ -2125,11 +2125,12 @@ def p16444(c: Cast) -> None:
             c.grants_advantage(on=one, until=When.SAVE_ENDS, to="team")
 
     def topple(ev: Hit) -> None:
-        if ev.target in caught and query.grants_ca(c.world, ev.target):
+        if ev.target in caught:
             c.prone(on=ev.target)
 
     c.watch(ZoneEntered, sprung, until=When.ENCOUNTER, once=True)
-    c.watch(Hit, topple, until=When.ENCOUNTER)
+    c.watch(Hit, topple, until=When.ENCOUNTER,
+            waits=lambda ev: query.grants_ca(c.world, ev.target))
 
 
 def _trap_went_off_near(world: Any, me: int, ev: Any) -> bool:
@@ -2371,7 +2372,7 @@ def p16632(c: Cast) -> None:
         c.grants_advantage(on=ev.target, until=When.EONT, to="team")
         c.push(1, on=ev.target)
 
-    c.watch(Hit, struck, until=When.STANCE)
+    c.watch(Hit, struck, until=When.STANCE, waits=True)
 
 
 @power(

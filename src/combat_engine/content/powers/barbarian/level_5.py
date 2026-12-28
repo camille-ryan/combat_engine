@@ -456,8 +456,6 @@ def p7394(c: Cast) -> None:
     stance = enter(c)
 
     def answer(ev: Bloodied) -> None:
-        if ev.actor == me or ev.actor not in c.within(5, side="ally"):
-            return
         c.bonus("attack", 2, on=me, until=When.EONT, kind="power")
         beside = [foe for foe in c.enemies() if c.adjacent(foe)]
         if not beside or not c.may("make a melee basic attack", who=me):
@@ -467,7 +465,8 @@ def p7394(c: Cast) -> None:
             c.basic(on=victim)
 
     watcher = c.watch(
-        Bloodied, answer, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage"
+        Bloodied, answer, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage",
+        waits=lambda ev: ev.actor != me and ev.actor in c.within(5, side="ally"),
     )
     held_by(c, stance, watcher)
 

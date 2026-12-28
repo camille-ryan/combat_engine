@@ -68,9 +68,9 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _shift_up_to,
 )
 from combat_engine.content.monsters.level_04.skirmishers import _struck
-from combat_engine.content.monsters.level_04.skirmishers_sa import _hit_me_since_my_turn
 from combat_engine.content.monsters.level_05.skirmishers import _airborne
 from combat_engine.content.monsters.level_06.skirmishers import _mobbed
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
@@ -111,6 +111,7 @@ from combat_engine.engine import (
     Relation,
     Size,
     Stats,
+    Target,
     UpTo,
     Usage,
     When,
@@ -198,35 +199,6 @@ def _melee_ca_rider(c: Cast, *, dice: str = "", flat: int = 0) -> None:
         return bool(ctx.get("advantage")) and not ctx.get("ranged")
 
     c.bonus("damage", flat, dice=dice, on=c.me, until=When.ENCOUNTER, when=when)
-
-
-def _revenge_bonus(c: Cast, extra: int) -> None:
-    """+1 to the next attack roll, and `extra` more damage, against anyone
-    that struck this creature since its own last turn.
-
-    **Asked at the moment of the swing, not when the action is spent.** The
-    window the card names runs from this creature's last turn to its next
-    attack, so a set snapshotted here is already wrong if anybody hits it in
-    between -- and an early return on an empty set means the row does nothing
-    at all when it is used before being hit, which is when a monster most often
-    spends a minor action. `level_04/lurkers_sa.py`'s `m915a4` settled this
-    shape; this is the same reading.
-    """
-    c.bonus(
-        "attack",
-        1,
-        on=c.me,
-        kind="power",
-        once=True,
-        until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("target") in _hit_me_since_my_turn(c),
-    )
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == c.me and ev.target in _hit_me_since_my_turn(c):
-            c.flat(extra, on=ev.target)
-
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, once=True, label=c.ref)
 
 
 def _attacked_me_since_my_turn(c: Cast) -> set[int]:
@@ -322,8 +294,7 @@ def m1030a2(c: Cast) -> None:
 
 @power("m1030a3", level=6, usage=ENCOUNTER, action=MINOR, reach=PERSONAL, target=NO_TARGET)
 def m1030a3(c: Cast) -> None:
-    """Picks from whoever has hit it since its own last turn."""
-    _revenge_bonus(c, 2)
+    pay_back(c, 2)
 
 
 # --------------------------------------------------------------------------
@@ -1296,14 +1267,14 @@ def m3465a0(c: Cast) -> None:
     usage=AT_WILL,
     action=MINOR,
     reach=CloseBurst(5),
-    target=NO_TARGET,
+    target=Target(
+        "enemy", 1, label="an enemy marking it",
+        fits=lambda world, eid, foe: world.relations.holds(Relation.MARKED_BY, foe, eid),
+    ),
     attack=Attack(vs=WILL, printed=9),
 )
 def m3465a1(c: Cast) -> None:
-    foe = next((e for e in c.enemies() if c.marked(on=c.me, by=e)), None)
-    if foe is None:
-        return
-    if c.strike(on=foe):
+    if c.strike():
         c.cure(Condition.MARKED, on=c.me)
 
 
@@ -1570,7 +1541,7 @@ def m3642a2(c: Cast) -> None:
 
 @power("m3642a3", level=6, usage=ENCOUNTER, action=MINOR, reach=PERSONAL, target=NO_TARGET)
 def m3642a3(c: Cast) -> None:
-    _revenge_bonus(c, 3)
+    pay_back(c, 3)
 
 
 @power(
@@ -1708,7 +1679,7 @@ def m3994a2(c: Cast) -> None:
             c.push(1, on=ev.target)
 
     c.watch(Moved, teleported, until=When.ENCOUNTER, on=me, label=f"{c.ref} tp")
-    c.watch(Hit, pushed, until=When.ENCOUNTER, on=me, label=f"{c.ref} push")
+    c.watch(Hit, pushed, until=When.ENCOUNTER, on=me, label=f"{c.ref} push", waits=True)
 
 
 # --------------------------------------------------------------------------
@@ -2707,7 +2678,7 @@ def m5837a0(c: Cast) -> None:
 
     def boost_init(ev: InitiativeRolled) -> None:
         if ev.actor != me and ev.actor in c.allies() and c.in_my_aura(ev.actor):
-            c.initiative(4, on=ev.actor)
+            c.initiative(4, on=ev.actor, kind="power")
 
     def boost_stealth(ev: SkillCheck) -> None:
         if ev.skill == "stealth" and ev.actor in c.allies() and c.in_my_aura(ev.actor):

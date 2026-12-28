@@ -178,7 +178,7 @@ def p5515(c: Cast) -> None:
 def p5519(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(), c.str_mod)
-        if c.may("drag it closer rather than floor it"):
+        if c.may("drag it closer rather than floor it", on=c.target):
             c.pull(2 if c.build("f1s0") else 1)
         else:
             c.prone()

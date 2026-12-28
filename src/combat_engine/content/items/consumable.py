@@ -96,7 +96,6 @@ from combat_engine.engine import (
     Event,
     Forced,
     ForcedMove,
-    Gear,
     Healed,
     Hit,
     InitiativeRolled,
@@ -129,7 +128,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import PowerPoints
 from combat_engine.engine.grid import distance as squares_apart
 from combat_engine.engine.grid import neighbours, spread
-from combat_engine.engine.query import allies, distance_between, squares
+from combat_engine.engine.query import allies, distance_between, squares, swung
 from combat_engine.engine.types import Light
 
 ITEM = "item"
@@ -570,7 +569,7 @@ def i2356p1(c: Cast) -> None:
        trigger="you roll for initiative",
        on=Trigger(InitiativeRolled, about_me, "you roll for initiative"))
 def i2749p1(c: Cast) -> None:
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="item")
 
 
 @power("i2749p2", level=2, cls=ITEM, usage=DAILY, action=MINOR,
@@ -2270,14 +2269,13 @@ def i3569p1(c: Cast) -> None:
     def fell(ev: ConditionApplied) -> None:
         if ev.condition is not Condition.PRONE:
             return
-        if ev.target not in c.world.zones.occupants(zone):
-            return
         if c.latched(spent, per_turn=True):
             return
         c.latch(spent, per_turn=True)
         c.slide(2, on=ev.target)
 
-    c.watch(ConditionApplied, fell, until=When.ENCOUNTER, label=spent)
+    c.watch(ConditionApplied, fell, until=When.ENCOUNTER, label=spent,
+            waits=lambda ev: ev.target in c.world.zones.occupants(zone))
 
 
 @power("i3577p1", level=8, cls=ITEM, usage=DAILY, action=MINOR,
@@ -2427,12 +2425,8 @@ def i3278p1(c: Cast) -> None:
     apply to every attack in the fight.
 
     "**With thrown weapons**" is the second narrowing and the context does
-    reach it after all: `ctx["ranged"]` says which branch is rolling and
-    `Gear` says what is in hand, which is how
-    `features.strikers._weapon_attack` picks a weapon off the same two keys.
-    A thrown blade is not `Gear.ranged` -- that property answers "can this
-    be *fired*" -- so the ranged basic's weapon is `Gear.main`, and
-    `Weapon.thrown` is a field on it."""
+    reach it after all: `query.swung` says which weapon was thrown, from
+    either hand, and `Weapon.thrown` is a field on it."""
     from combat_engine.engine.basic import MELEE, RANGED
 
     def paid(ctx: dict[str, Any]) -> bool:
@@ -2441,10 +2435,7 @@ def i3278p1(c: Cast) -> None:
             return True
         if row != RANGED:
             return False
-        gear = c.world.get(c.me, Gear)
-        if gear is None:
-            return False
-        arm = gear.ranged if ctx.get("ranged") and gear.ranged else gear.main
+        arm = swung(c.world, c.me, ctx)
         return arm is not None and arm.thrown is not None
 
     holds = [

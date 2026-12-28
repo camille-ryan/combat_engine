@@ -241,6 +241,7 @@ def p7694(c: Cast) -> None:
         AdjacencyGained, give_ground, until=When.EONT, on=c.me,
         label=f"{c.ref} ground",
         action=ActionType.FREE,
+        waits=True,
     )
 
 
@@ -371,7 +372,7 @@ def p3590(c: Cast) -> None:
             return
         if distance_between(c.world, me, victim) <= 3:
             return
-        if c.may("blink after it", who=me):
+        if c.may("blink after it", on=victim, who=me):
             _blink_near(c, victim, 3)
 
     hunt = c.watch(

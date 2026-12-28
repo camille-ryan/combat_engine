@@ -837,6 +837,7 @@ class Party:
             deal_theme,
             dealt_hand,
             feats_for,
+            item_choices,
             keep_swapped,
             languages,
             power_buys,
@@ -1023,7 +1024,10 @@ class Party:
             # second copy of the fork walk, and `BUILD_OPTIONS`,
             # `EXTRA_PICKS` and `options_for`'s `held` are all its to know.
             # Its own stream, keyed the way the other four are. #1727.
-            picked = sorted(traded | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
+            picked = sorted(traded | item_choices(
+                [p for k in kit for p in k["powers"]], build.name,
+                f"{seed}:{key}:build-option",
+            ) | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
                 [*taken, *kept], None, build.name,
                 key=f"{seed}:{key}:build-option",
                 usable=superiors_for(key, build, race, feats=taken)))

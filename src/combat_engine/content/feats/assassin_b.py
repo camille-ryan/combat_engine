@@ -315,7 +315,7 @@ def f2230(c: Cast) -> None:
         if invoked and c.within(10, of=me, side="ally"):
             c.teleport(10, who=me)
 
-    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me)
+    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me, waits=True)
 
 
 # -- poison, fear and illusion: keywords the engine has ---------------------
@@ -662,13 +662,13 @@ def f2226(c: Cast) -> None:
     def after(ev: Any) -> None:
         if done or ev.attacker != me or ev.power != "p2480":
             return
-        if not getattr(ev, "charge", False) or not c.shrouds(ev.target):
+        if not getattr(ev, "charge", False):
             return
         done.append(True)
         c.shift(max(1, c.speed_of() // 2))
 
-    c.watch(Hit, after, until=When.EOT, on=me)
-    c.watch(Miss, after, until=When.EOT, on=me)
+    c.watch(Hit, after, until=When.EOT, on=me, waits=lambda ev: c.shrouds(ev.target) > 0)
+    c.watch(Miss, after, until=When.EOT, on=me, waits=lambda ev: c.shrouds(ev.target) > 0)
 
 
 # -- named by ref, and refused for some other reason ------------------------
@@ -1019,7 +1019,7 @@ def f2814(c: Cast) -> None:
 #: where the set comes from.
 _FLURRY = ("p7448", "p11207", "p13123", "p16131", "p16132")
 
-_USED_FLURRY = "you use the other class's level 0 feature row"
+_USED_FLURRY = "you make the free attack your other class gives you after a hit"
 
 
 def _used_my_flurry(world, me: int, ev: PowerUsed) -> bool:  # noqa: ANN001

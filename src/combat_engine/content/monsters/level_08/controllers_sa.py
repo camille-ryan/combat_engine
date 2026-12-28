@@ -526,7 +526,7 @@ def m1085a3(c: Cast) -> None:
 def m115704a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        if c.may("slide the target 1 square", who=c.me):
+        if c.may("slide the target 1 square", on=c.target, who=c.me):
             c.slide(1)
 
 
@@ -1658,7 +1658,7 @@ def m2787a2(c: Cast) -> None:
     if c.may("shift 1 square", who=c.me):
         c.shift(1)
     mate = next((a for a in c.allies() if a != c.me), None)
-    if mate is not None and c.may("shift 1 square closer to the target", who=mate):
+    if mate is not None and c.may("shift 1 square closer to the target", on=foe, who=mate):
         _shift_closer(c, mate, foe)
 
 

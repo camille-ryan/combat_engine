@@ -387,7 +387,7 @@ def i2950x1(c: Cast) -> None:
         if ev.attacker == c.me and ev.critical:
             c.prone(on=ev.target)
 
-    c.watch(Hit, on_crit, until=When.ENCOUNTER)
+    c.watch(Hit, on_crit, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2247,7 +2247,7 @@ def i3149p1(c: Cast) -> None:
         ):
             c.prone(on=ev.target)
 
-    c.watch(Hit, down, until=When.EOT, once=True)
+    c.watch(Hit, down, until=When.EOT, once=True, waits=True)
 
 
 @power(
@@ -2280,7 +2280,7 @@ def i3429x1(c: Cast) -> None:
         if who is not None:
             c.slide(squares, on=who)
 
-    c.watch(Hit, zap, until=When.ENCOUNTER)
+    c.watch(Hit, zap, until=When.ENCOUNTER, waits=True)
 
 
 @power(

@@ -149,7 +149,7 @@ def p10288(c: Cast) -> None:
             c.shift(1)
             c.shift(1, who=ally)
 
-    c.watch(Hit, landed, until=When.EOT, once=True)
+    c.watch(Hit, landed, until=When.EOT, once=True, waits=True)
     c.grant_attack(ally, on=victim, damage_bonus=extra)
 
 

@@ -186,8 +186,8 @@ def p4368(c: Cast) -> None:
     (`c.beast() if arena else None`), so the row's own printed Effect ran
     for a character holding `f971` and for nobody else. #1341.
 
-    The step is taken after the attack, which is one of the two the card
-    offers. `f971` is what widens "before **or** after" to "before **and**
+    The step is before or after the attack, whichever the player says. `f971`
+    is what widens "before **or** after" to "before **and**
     after", so its branch takes the extra one in front -- that is the
     feat's whole content and it must not be what buys the base step.
 
@@ -213,13 +213,19 @@ def p4368(c: Cast) -> None:
     arena = c.declare("Arena Fighting", "f971", "f983")
     beast = c.beast()
     # `f971`'s extra step, in front of the attack. The row's own is below.
+    early = False
     if arena == "f971" and beast is not None:
         with c.credit("f971"):
+            c.shift(1, who=beast)
+    elif beast is not None:
+        early = c.may("have the beast shift before the attack, not after it",
+                      who=c.me, default=False)
+        if early:
             c.shift(1, who=beast)
     landed = c.strike()
     if landed:
         c.damage(c.w(1), c.str_mod)
-    if beast is not None:
+    if beast is not None and not early:
         c.shift(1, who=beast)
     if arena == "f983" and landed and beast is not None and c.target is not None:
         victim, companion = c.target, beast
@@ -233,7 +239,7 @@ def p4368(c: Cast) -> None:
                 c.shift(1, who=companion)
 
         c.watch(Moved, moved, until=When.EONT, on=c.me,
-                label=f"{c.ref} beast follows")
+                label=f"{c.ref} beast follows", waits=True)
 
 
 @power(

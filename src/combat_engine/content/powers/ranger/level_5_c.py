@@ -195,6 +195,7 @@ def p4394(c: Cast) -> None:
     watching = c.watch(
         Moved, loose, until=When.ENCOUNTER, on=me, label=c.ref,
         action=ActionType.IMMEDIATE_REACTION,
+        waits=True,
     )
     stance.on_end.append(lambda: c.world.effects.end(watching, "stance ended"))
 

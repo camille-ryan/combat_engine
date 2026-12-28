@@ -688,7 +688,8 @@ def p13776(c: Cast) -> None:
         if missed.attacker == foe and missed.target == struck:
             c.pull(1, on=foe)
 
-    c.watch(Miss, if_it_missed, until=When.EOT, on=c.me, once=True, label=f"{c.ref} recoil")
+    c.watch(Miss, if_it_missed, until=When.EOT, on=c.me, once=True, label=f"{c.ref} recoil",
+            waits=True)
 
 
 @power(

@@ -104,6 +104,7 @@ from combat_engine.engine import (
     Relation,
     Square,
     Stats,
+    Target,
     Usage,
     When,
     World,
@@ -624,7 +625,7 @@ def m2973a2(c: Cast) -> None:
             c.damage("1d10", 12)
         else:
             c.hit()
-        if c.may("push the target 1 square"):
+        if c.may("push the target 1 square", on=c.target):
             c.push(1)
     mate = c.choose(
         [a for a in c.within(5, side="ally") if a != c.me],
@@ -960,7 +961,7 @@ def m3083a4(c: Cast) -> None:
     usage=AT_WILL,
     action=MINOR,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one prone creature", conditions=frozenset({Condition.PRONE})),
     once_per_round=True,
     attack=Attack(vs=FORT, printed=12),
     damage=Damage("1d6", 3),
@@ -968,22 +969,8 @@ def m3083a4(c: Cast) -> None:
     requires_text="the target must be prone",
 )
 def m3083a5(c: Cast) -> None:
-    """A boot to somebody already on the floor.
-
-    "One prone creature" is a restriction on the target and the header's
-    `target` field cannot say so, so `requires` carries the half about the
-    board and the aim is narrowed here.
-    """
+    """A boot to somebody already on the floor."""
     victim = c.target
-    if victim is None or not c.is_(Condition.PRONE, on=victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in c.enemies()
-                if c.adjacent(foe) and c.is_(Condition.PRONE, on=foe)
-            ],
-            "m3083a5: which creature",
-        )
     if victim is None:
         return
     if c.strike(on=victim):

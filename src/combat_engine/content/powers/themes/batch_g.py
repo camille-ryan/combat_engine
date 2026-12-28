@@ -277,7 +277,7 @@ def p12260(c: Cast) -> None:
             return
         c.push(1, on=ev.target, by=who)
 
-    c.watch(Hit, shove, until=When.EONT, on=who)
+    c.watch(Hit, shove, until=When.EONT, on=who, waits=True)
 
 
 @power(
@@ -1241,7 +1241,7 @@ def p15944(c: Cast) -> None:
             return
         c.flat(5, dtypes=(DamageType.FIRE, DamageType.NECROTIC), on=c.me)
 
-    c.watch(Hit, scorch, until=When.EOT, label=f"{c.ref} brand")
+    c.watch(Hit, scorch, until=When.EOT, label=f"{c.ref} brand", waits=True)
     c.watch(TurnEnd, recoil, until=When.EOT, label=f"{c.ref} recoil")
 
 
@@ -2267,7 +2267,7 @@ def p16681(c: Cast) -> None:
     """Three different clocks on one card: the initiative bonus is instant,
     the speed and attack bonuses die when any enemy acts, and the defences
     die when one lands a blow -- so each set is ended by its own watcher."""
-    c.initiative(5, on=c.me)
+    c.initiative(5, on=c.me, kind="power")
     early = [
         c.bonus("speed", 2, kind="power", on=c.me, until=When.ENCOUNTER),
         c.bonus("attack", 2, kind="power", on=c.me, until=When.ENCOUNTER),

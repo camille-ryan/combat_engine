@@ -62,9 +62,8 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Defences
 from combat_engine.engine.query import (
     distance_between,
-    holding,
     nearest_enemy,
-    swung,
+    struck_with,
     swung_by,
     team,
 )
@@ -432,7 +431,7 @@ def f157(c: Cast) -> None:
     """Drawing costs no action here already, so the first clause is the
     engine's behaviour. `c.initiative` moves the creature in the order --
     traits are armed after the opening rolls, which is in time."""
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="feat")
 
 
 @power("f159", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -539,9 +538,8 @@ def f233(c: Cast) -> None:
       comes to for a character carrying one, and every chassis carries one.
       `f1032`'s docstring makes that argument and this follows it rather
       than inventing a second answer;
-    * the gate asks `holding(...)`, which reads the gear **now**, so the
-      damage context never has to carry a weapon at all. It carries `power`,
-      which is what the keyword half asks about.
+    * the gate asks `struck_with`, so a blow with the other hand's weapon
+      pays only where that one is of the group too.
 
     `kind="feat"` because the card prints "feat bonus", so two feats of this
     shape do not stack -- which is the whole reason the type word matters.
@@ -553,8 +551,7 @@ def f233(c: Cast) -> None:
     group = arm.group
     c.bonus(
         "damage", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
-        when=lambda ctx: swung(c.world, c.me, ctx) is not None
-        and bool(holding(c.world, c.me, group))
+        when=lambda ctx: struck_with(c.world, c.me, ctx, group)
         and (p := get(ctx.get("power", ""))) is not None
         and Keyword.WEAPON in p.keywords,
     )
@@ -563,17 +560,17 @@ def f233(c: Cast) -> None:
 @power("f238", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f238(c: Cast) -> None:
-    """The weapon is read once, when the trait is armed: the attack context
-    carries the hand but not the group in it."""
-    if c.wielding("light blade"):
-        c.bonus("attack", 1, on=c.me, until=When.ENCOUNTER, when=_with_advantage)
+    c.bonus("attack", 1, on=c.me, until=When.ENCOUNTER,
+            when=lambda ctx: _with_advantage(ctx)
+            and struck_with(c.world, c.me, ctx, "light blade"))
 
 
 @power("f240", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f240(c: Cast) -> None:
-    if c.wielding("heavy blade") or c.wielding("light blade"):
-        c.bonus("attack", 2, on=c.me, until=When.ENCOUNTER, when=_opportunity)
+    c.bonus("attack", 2, on=c.me, until=When.ENCOUNTER,
+            when=lambda ctx: _opportunity(ctx)
+            and struck_with(c.world, c.me, ctx, "heavy blade", "light blade"))
 
 
 @power("f245", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -610,7 +607,7 @@ def f261(c: Cast) -> None:
 @power("f272", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f272(c: Cast) -> None:
-    c.initiative(4, on=c.me)
+    c.initiative(4, on=c.me, kind="feat")
 
 
 @power("f274", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

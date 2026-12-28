@@ -470,7 +470,7 @@ def p11078b(c: Cast) -> None:
         if c.able(ActionType.FREE):
             c.slide(1, on=victim)
 
-    _lasts_with(c, hold, c.watch(DamageApplied, recoil, until=When.ENCOUNTER))
+    _lasts_with(c, hold, c.watch(DamageApplied, recoil, until=When.ENCOUNTER, waits=True))
 
 
 @power(

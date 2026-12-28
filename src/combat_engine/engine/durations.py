@@ -1059,6 +1059,13 @@ class Effects:
         if not _rules_for(self.world, who, c).off_the_board:
             return
         self.world.grid.lift(who)
+        # Whoever was riding it is in the square alone, as when a mount dies. #1898.
+        from .movement import back_on_the_board as _lands
+
+        for rider in list(self.world.relations.targets(Relation.RIDDEN_BY, who)):
+            if not self.carries(Relation.RIDDEN_BY, who, rider):
+                self.world.relations.clear(Relation.RIDDEN_BY, who, rider, "the mount is gone")
+            _lands(self.world, rider)
 
     def _back_on_the_board(self, who: int) -> None:
         """Put a returning creature's footprint back. `#1329`.

@@ -395,7 +395,7 @@ def p10600(c: Cast) -> None:
 def p10601(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(2), c.str_mod)
-        if not c.is_quarry() and c.may("push it"):
+        if not c.is_quarry() and c.may("push it", on=c.target):
             c.push(max(0, c.wis_mod))
     else:
         c.half_damage(c.w(2), c.str_mod)

@@ -429,12 +429,14 @@ def _my_melee_basic_hit(world: World, me: int, ev: Hit) -> bool:
     on=Trigger(Hit, _my_melee_basic_hit, _BASIC_LANDED, at_once=True),
 )
 def p12668(c: Cast) -> None:
-    """Extra damage "from the triggering attack", dealt as a second packet:
-    the blow has already been rolled by the time a No Action answers it."""
+    """Extra damage "from the triggering attack": more dice on that blow, whose damage is
+    still to be rolled. A blow of its own had the weapon's bonus a second time. #2040."""
     ev = c.trigger
     if ev is None:
         return
-    c.damage(c.w(3 if c.level >= 27 else 2 if c.level >= 17 else 1), on=ev.target)
+    c.bonus("damage", 0, dice=c.w(3 if c.level >= 27 else 2 if c.level >= 17 else 1),
+            on=c.me, until=When.EOT, once=True,
+            when=lambda ctx, foe=ev.target: ctx.get("target") == foe)
 
 
 @power(
@@ -602,7 +604,7 @@ def p13774(c: Cast) -> None:
 
     def blink(ev: Hit) -> None:
         landing = _beside(c, ev.target)
-        if landing is not None and c.may("blink to its side", who=c.me):
+        if landing is not None and c.may("blink to its side", on=ev.target, who=c.me):
             c.teleport(2, to=landing)
 
     _on_basic_hit(c, stance, blink)

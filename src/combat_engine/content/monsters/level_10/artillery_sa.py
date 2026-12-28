@@ -40,9 +40,9 @@ from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_
 from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
 from combat_engine.content.monsters.level_02.soldiers_sa import _missed_me_in_melee
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
-from combat_engine.content.monsters.level_04.lurkers_sa import _hit_me_since_my_turn
 from combat_engine.content.monsters.level_05.artillery_sa import _shot_me_from_afar
 from combat_engine.content.monsters.level_10.soldiers_sa import _double_turn
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -705,15 +705,7 @@ def m2079a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2079a5(c: Cast) -> None:
-    """Who hurt her lately is asked as the attack rolls, not snapshotted
-    now -- the shape `m915a4` settled."""
-    me = c.me
-
-    def paid_back(ctx: dict[str, Any]) -> bool:
-        return ctx.get("target") in _hit_me_since_my_turn(c)
-
-    c.bonus("attack", 1, on=me, kind="power", until=When.ENCOUNTER, once=True, when=paid_back)
-    c.bonus("damage", 7, on=me, until=When.ENCOUNTER, once=True, when=paid_back)
+    pay_back(c, 7)
 
 
 @power(
@@ -3016,19 +3008,7 @@ def m958a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m958a5(c: Cast) -> None:
-    me = c.me
-
-    def paid_back(ctx: dict[str, Any]) -> bool:
-        return ctx.get("target") in _hit_me_since_my_turn(c)
-
-    c.bonus("attack", 1, on=me, kind="power", until=When.ENCOUNTER, once=True, when=paid_back)
-
-    def push_on_hit(ev: Hit) -> None:
-        if ev.attacker != me:
-            return
-        c.push(1, on=ev.target)
-
-    c.watch(Hit, push_on_hit, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} push")
+    pay_back(c, push=1)
 
 
 @power(

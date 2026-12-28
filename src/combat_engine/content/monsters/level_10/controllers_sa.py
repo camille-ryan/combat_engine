@@ -72,6 +72,7 @@ from combat_engine.content.monsters.level_10.controllers import (
     EVERY_DEFENCE,
     _my_implement_hit,
 )
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.content.powers.wizard.level_1_c import _no_opportunity
 from combat_engine.engine import (
     AC,
@@ -5498,31 +5499,8 @@ def m964a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m964a5(c: Cast) -> None:
-    """Card names itself mid-sentence ("the r8") rather than saying "it" --
-    read as self, the same shape `level_08/controllers_sa.py` reports for
-    `m1108a2`/`m2781a1`."""
-    from combat_engine.content.monsters.level_04.lurkers_sa import _hit_me_since_my_turn
-
-    me = c.me
-
-    def since_my_turn(victim: Any) -> bool:
-        return victim is not None and victim in _hit_me_since_my_turn(c)
-
-    c.bonus(
-        "attack",
-        1,
-        on=me,
-        kind="power",
-        until=When.ENCOUNTER,
-        once=True,
-        when=lambda ctx: since_my_turn(ctx.get("target")),
-    )
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == me and since_my_turn(ev.target):
-            c.push(1, on=ev.target)
-
-    c.on_attack(rider, by=me, until=When.ENCOUNTER, once=True, label=c.ref)
+    """Card names itself mid-sentence ("the r8") rather than saying "it"."""
+    pay_back(c, push=1)
 
 
 @power(

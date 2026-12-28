@@ -143,7 +143,7 @@ def p14507(c: Cast) -> None:
     for who in sorted(c.in_squares(line, side="enemy")):
         if c.strike(on=who):
             c.damage("2d6", c.wis_mod, on=who)
-            if c.may("slide the target", who=c.me):
+            if c.may("slide the target", on=who, who=c.me):
                 c.slide(1, on=who)
 
 

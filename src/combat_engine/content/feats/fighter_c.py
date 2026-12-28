@@ -282,7 +282,7 @@ def f2356(c: Cast) -> None:
         ):
             c.push(1, on=ev.target)
 
-    c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f2358", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -624,7 +624,7 @@ def f2382(c: Cast) -> None:
         if square is not None:
             c.slide(1, on=ev.target, to=square)
 
-    c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f2383", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -739,7 +739,7 @@ def f2427(c: Cast) -> None:
                 c.prone(on=ev.target)
                 return
 
-    c.watch(Hit, on_crit, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, on_crit, on=me, until=When.ENCOUNTER, waits=True)
     c.watch(RelationSet, on_grab, on=me, until=When.ENCOUNTER)
 
 
@@ -1427,7 +1427,7 @@ def f2709(c: Cast) -> None:
         ):
             c.shift(1)
 
-    c.watch(Miss, on_miss, on=c.me, until=When.ENCOUNTER)
+    c.watch(Miss, on_miss, on=c.me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f2714", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1475,8 +1475,8 @@ def f2801(c: Cast) -> None:
         ):
             c.shift(1)
 
-    c.watch(Hit, on_swing, on=me, until=When.ENCOUNTER)
-    c.watch(Miss, on_swing, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, on_swing, on=me, until=When.ENCOUNTER, waits=True)
+    c.watch(Miss, on_swing, on=me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f2802", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

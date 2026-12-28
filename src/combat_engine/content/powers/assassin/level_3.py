@@ -5,7 +5,7 @@ from __future__ import annotations
 from combat_engine.engine import (
     AC,
     DEX,
-    EACH_ENEMY,
+    EACH_CREATURE,
     ENCOUNTER,
     FORT,
     ONE_CREATURE,
@@ -64,7 +64,7 @@ def p9419(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=CloseBlast(3),
-    target=EACH_ENEMY,
+    target=EACH_CREATURE,
     keywords=[Keyword.COLD, Keyword.IMPLEMENT, Keyword.SHADOW],
     attack=Attack(DEX, vs=FORT),
 )
@@ -129,4 +129,4 @@ def p9422(c: Cast) -> None:
             if ev.target == victim:
                 c.slide(step - 1, on=victim)
 
-        c.watch(Hit, jerked, until=When.EONT)
+        c.watch(Hit, jerked, until=When.EONT, waits=True)

@@ -136,7 +136,7 @@ def p2862(c: Cast) -> None:
         if hurt.source == by and hurt.target == who:
             c.slide(1, on=who)
 
-    c.watch(DamageApplied, steady, until=When.EOT, once=True)
+    c.watch(DamageApplied, steady, until=When.EOT, once=True, waits=True)
 
 
 @power(

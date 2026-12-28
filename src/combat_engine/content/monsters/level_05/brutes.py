@@ -60,6 +60,7 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
+    Target,
     UpTo,
     Usage,
     When,
@@ -358,7 +359,9 @@ def m103a0(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature granting combat advantage to it", grants_ca=True,
+    ),
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=FORT, printed=8),
     damage=Damage("2d8", 7, kind=LIMITED),
@@ -366,15 +369,9 @@ def m103a0(c: Cast) -> None:
     requires_text="the target must be granting combat advantage to the m103",
 )
 def m103a1(c: Cast) -> None:
-    """The printed restriction is per target and `Target` cannot say it, so
-    `requires` carries the half about the board and the body checks the one
-    actually aimed at.
-
-    The fall and the daze are separate printed durations -- prone lasts until
+    """The fall and the daze are separate printed durations -- prone lasts until
     the creature stands, the daze until a save -- so they are two effects.
     """
-    if c.target is None or not has_combat_advantage(c.world, c.me, c.target):
-        return
     if c.strike():
         c.hit()
         c.prone()
@@ -771,19 +768,17 @@ def m3026a1(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature it has grabbed",
+        relation=Relation.GRABBED_BY,
+    ),
     damage=Damage("2d6", 8),
     requires=_has_hold,
     requires_text="the m3026 must have a creature grabbed",
 )
 def m3026a2(c: Cast) -> None:
-    """No attack roll at all -- the printed target is the creature in its
-    jaws, which no `Target` can say, so the header takes one enemy and the
-    body aims at whoever is actually being held."""
-    held = _holding(c)
-    victim = c.target if c.target in held else next(iter(sorted(held)), None)
-    if victim is not None:
-        c.hit(on=victim)
+    """No attack roll at all."""
+    c.hit()
 
 
 @power(
@@ -1613,18 +1608,17 @@ def _somebody_pinned(world: World, eid: int) -> bool:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1,
+        label="one immobilized, restrained, stunned or unconscious creature",
+        conditions=frozenset(_M247_PINNED),
+    ),
     attack=Attack(vs=AC, printed=10),
     damage=Damage("4d6", 6),
     requires=_somebody_pinned,
     requires_text="the target must be immobilized, restrained, stunned or unconscious",
 )
 def m247a2(c: Cast) -> None:
-    """The printed restriction is per target and `Target` cannot say it, so
-    `requires` carries the half about the board and the body checks the one
-    actually aimed at."""
-    if not any(c.is_(cond) for cond in _M247_PINNED):
-        return
     if c.strike():
         c.hit()
         c.stunned(until=When.SAVE_ENDS)

@@ -251,7 +251,7 @@ def m179a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.teleport(3, who=victim)
-    elif c.may("teleport it 1 square", who=c.me):
+    elif c.may("teleport it 1 square", on=victim, who=c.me):
         c.teleport(1, who=victim)
 
 
@@ -784,7 +784,7 @@ def m346a0(c: Cast) -> None:
     """"Can push" is a real choice, and it is the m346's."""
     if c.strike():
         c.hit()
-        if c.may("push it 1 square", who=c.me):
+        if c.may("push it 1 square", on=c.target, who=c.me):
             c.push(1)
 
 
@@ -1337,7 +1337,7 @@ def _pull_of(c: Cast) -> None:
             return
         if ev.actor not in c.world.zones.occupants(ring):
             return
-        if c.may("slide it 3 squares", who=me):
+        if c.may("slide it 3 squares", on=ev.actor, who=me):
             c.slide(3, on=ev.actor)
 
     held.effect.subs.append(c.world.bus.on(TurnEnd, tug, owner=me))

@@ -181,9 +181,11 @@ def _trample_to(c: Cast, squares_: int) -> Square | None:
     anything on the far side of the one being trampled. Occupied squares are
     left out, which is the printed "must end its movement in an unoccupied
     square".
+
+    The line over the most enemies comes first, as in `c.overrun`. #2021.
     """
     here = squares(c.world, c.me)
-    options = sorted(
+    options = c.most_trampled(
         sq
         for sq in spread(here, squares_) - here
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None

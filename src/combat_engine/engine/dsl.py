@@ -1128,6 +1128,12 @@ class Target:
     #: Requirement in a target line's clothing, and OR-ing it with a real
     #: per-target test inside `any_of` would read as though both narrowed.
     sheltered_from: bool = False
+    #: "One creature **grabbing it**", "one creature **hit by its claw this
+    #: turn**": a limit one card prints and no field above says. Asked
+    #: `(world, actor, target)` for each creature, and `label=` has to say it
+    #: in words, since a function prints nothing. **Not for a limit a field
+    #: can say**: the page and `policy/` can read a field. #2225.
+    fits: Callable[[World, int, int], bool] | None = None
 
     def __str__(self) -> str:
         if self.label:
@@ -1160,6 +1166,9 @@ class Target:
         if self.objects:
             who = f"{who} or object"
         if self.everyone:
+            # A row that takes everybody chose between foes and all; one that takes
+            # one says "creature" for the foes it is offered. #2410.
+            who = who.replace("creature", "enemy") if self.side == "enemy" else who
             return f"Each {who} in the area"
         return f"One {who}" if self.count == 1 else f"Up to {self.count} {who}s"
 
@@ -5388,6 +5397,7 @@ def candidates(
         or aim.on_the_ground is not None
         or aim.surface
         or aim.sheltered_from
+        or aim.fits is not None
     ):
         pool = [c for c in pool if _stands_right(world, actor, aim, c, p.ref)]
 
@@ -6477,6 +6487,8 @@ def _stands_right(world: World, actor: int, aim: Target, target: int, ref: str =
 
                 if thing.weight > lift_limit(world, actor):
                     return False
+    if aim.fits is not None and not aim.fits(world, actor, target):
+        return False
     if aim.sheltered_from:
         from .query import sheltered_from
 

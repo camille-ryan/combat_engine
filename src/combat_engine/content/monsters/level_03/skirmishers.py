@@ -539,7 +539,8 @@ def m2927a3(c: Cast) -> None:
             c.prone(on=foe)
 
     watching = c.watch(
-        AdjacencyGained, alongside, until=When.ENCOUNTER, on=me, label="m2927a3"
+        AdjacencyGained, alongside, until=When.ENCOUNTER, on=me, label="m2927a3",
+        waits=True,
     )
     try:
         for _ in range(5):
@@ -1582,7 +1583,7 @@ def m5053a2(c: Cast) -> None:
             c.shift(to=landing)
 
     held: list[Effect | None] = [
-        c.watch(Moved, follow, until=When.ENCOUNTER, on=me, label="m5053a2 follow")
+        c.watch(Moved, follow, until=When.ENCOUNTER, on=me, label="m5053a2 follow", waits=True)
     ]
     held += [
         c.bonus(d, 4, until=When.ENCOUNTER, on=me, kind="untyped")

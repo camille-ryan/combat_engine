@@ -371,7 +371,7 @@ def p4115(c: Cast) -> None:
     def drags(ev: DamageApplied) -> None:
         if ev.target != victim or ev.dtype is not DamageType.POISON:
             return
-        if ev.source == c.me and ev.amount > 0 and c.may("drag it a step", who=c.me):
+        if ev.source == c.me and ev.amount > 0 and c.may("drag it a step", on=victim, who=c.me):
             c.slide(1, on=victim)
 
     burn.subs.append(c.world.bus.on(DamageApplied, drags))

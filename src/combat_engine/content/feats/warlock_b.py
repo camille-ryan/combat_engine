@@ -873,7 +873,7 @@ def f2035(c: Cast) -> None:
 
         c.instead_of_now(BOON, pay)
 
-    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
 
 
 @power("f1358", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -950,7 +950,7 @@ def f2759(c: Cast) -> None:
 
     def bloodied(ev: Any) -> None:
         foe = getattr(ev, "actor", None)
-        if foe is None or not c.cursed(foe):
+        if foe is None:
             return
         if not c.may("take the hexblade boon early, losing the curse"):
             return
@@ -967,7 +967,8 @@ def f2759(c: Cast) -> None:
             if hold.source == me and (hold.label or "").endswith("curse"):
                 c.world.effects.end(hold, f"{c.ref} traded it for the boon")
 
-    c.watch(Bloodied, bloodied, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Bloodied, bloodied, until=When.ENCOUNTER, on=me, label=c.ref,
+            waits=lambda ev: c.cursed(ev.actor))
 
 @power("f2193", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)

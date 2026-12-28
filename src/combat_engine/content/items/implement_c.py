@@ -1309,7 +1309,7 @@ def i1958p1(c: Cast) -> None:
         if up <= 10:
             c.prone(on=foe)
 
-    c.watch(Hit, drop, until=When.EONT)
+    c.watch(Hit, drop, until=When.EONT, waits=True)
 
 
 @power(
@@ -2991,11 +2991,10 @@ def i2340x1(c: Cast) -> None:
     me = c.me
 
     def further(ev: Dropped) -> None:
-        if not _boon_drop("fey")(c.world, me, ev):
-            return
         c.teleport(c.enhancement, who=me)
 
-    c.watch(Dropped, further, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Dropped, further, until=When.ENCOUNTER, on=me, label=c.ref,
+            waits=lambda ev: _boon_drop("fey")(c.world, me, ev))
 
 
 @power(

@@ -801,7 +801,8 @@ def m3245a3(c: Cast) -> None:
             return
         c.basic(on=foe)
 
-    c.watch(Hit, retaliate, until=When.EOT, on=me, once=True, label=f"{c.ref} retaliate")
+    c.watch(Hit, retaliate, until=When.EOT, on=me, once=True, label=f"{c.ref} retaliate",
+            waits=True)
     c.provoke(foe, on=mate)
 
 
@@ -2610,12 +2611,11 @@ def m5923a3(c: Cast) -> None:
     def extra(ev: Hit) -> None:
         if ev.attacker != me or ev.target != victim:
             return
-        if boosted not in c.world.effects.of(victim):
-            return
         c.shift(1)
         c.slide(1, on=victim)
 
-    c.watch(Hit, extra, until=When.SAVE_ENDS, on=me, label=f"{c.ref} rattled watch")
+    c.watch(Hit, extra, until=When.SAVE_ENDS, on=me, label=f"{c.ref} rattled watch",
+            waits=lambda ev: boosted in c.world.effects.of(victim))
 
 
 @power(

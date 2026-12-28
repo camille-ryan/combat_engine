@@ -1173,10 +1173,10 @@ def f2576b(c: Cast) -> None:
     c.grants_in(ring, "attack", -2, side="enemy", kind="untyped")
 
     def missed(ev: Any) -> None:
-        if ev.attacker != me and c.distance(to=ev.attacker) <= 5:
-            c.slide(1, on=ev.attacker)
+        c.slide(1, on=ev.attacker)
 
-    c.watch(Miss, missed, on=me, until=When.EONT)
+    c.watch(Miss, missed, on=me, until=When.EONT,
+            waits=lambda ev: ev.attacker != me and c.distance(to=ev.attacker) <= 5)
 
 
 @power("f2577", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -2193,7 +2193,7 @@ def f2564(c: Cast) -> None:
     # `c.initiative`, not `c.bonus("initiative", ...)`: `Initiative.bonus`
     # is summed before the d20 and `Mods` is never consulted, so the
     # modifier would be laid and no roll would read it.
-    c.initiative(2, on=me)
+    c.initiative(2, on=me, kind="feat")
 
 
 @power("f2565", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -3429,7 +3429,7 @@ def f2585(c: Cast) -> None:
         also = c.choose(beside, "which enemy beside it to push") or beside[0]
         c.push(1, on=also)
 
-    c.watch(Hit, shoved, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, shoved, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power("f2592", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

@@ -32,6 +32,7 @@ the wrong tool -- it takes the *character's* level back out again.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from combat_engine.content.features.builds import SWORDMAGE_F1_OPTIONS
@@ -364,6 +365,23 @@ def _shoved_by_me(world: World, me: int, ev: Any) -> bool:
         Forced.PUSH,
         Forced.SLIDE,
     )
+
+
+def _moved_with(ref: str, shove: Callable[[World, int, Any], bool]):  # noqa: ANN202
+    """`shove`, by an attack made with the weapon `ref` is on.
+
+    A push names the power behind it and not the weapon, so the blow it came of is
+    looked up: my last hit or miss with that power. #1986.
+    """
+
+    def check(world: World, me: int, ev: Any) -> bool:
+        if not shove(world, me, ev):
+            return False
+        blow = next((e for e in reversed(world.bus.log) if isinstance(e, (Hit, Miss))
+                     and e.attacker == me and e.power == ev.power), None)
+        return blow is not None and by_this(ref)(world, me, blow)
+
+    return check
 
 
 def _pushed_by_me(world: World, me: int, ev: Any) -> bool:
@@ -853,16 +871,16 @@ def i1397x1(c: Cast) -> None:
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1397p1(c: Cast) -> None:
-    """The augment is read back off how many points were spent on this row.
-    The extra `1[W]` is a second application rather than a rider, because
-    the basic attack rolls its own damage out of reach of a modifier laid
-    here."""
+    """The augment is read back off how many points were spent on this row."""
     foe = c.target
     if foe is None:
         return
-    made = c.basic(on=foe)
-    if made and c.landed and c.points_spent(c.ref) >= 2:
-        c.damage(c.w(), on=foe)
+    more = c.bonus("damage", 0, dice=c.w(), on=c.me, until=When.EOT, once=True,
+                   when=lambda ctx: ctx.get("target") == foe,
+                   ) if c.points_spent(c.ref) >= 2 else None
+    c.basic(on=foe)
+    if more is not None:
+        c.end_effect(more)
     c.shift(c.enhancement)
 
 
@@ -992,7 +1010,7 @@ def i1556x1(c: Cast) -> None:
     """`c.initiative` carries no bonus type, and nothing reads an
     `"initiative"` modifier -- so a typed `c.bonus` would be silently
     ignored rather than slightly too generous."""
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="item")
 
 
 @power(
@@ -1031,7 +1049,8 @@ def i1556p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you push or slide an enemy with an attack using this weapon",
-    on=Trigger(ForcedMove, _shoved_by_me, "you push or slide an enemy"),
+    on=Trigger(ForcedMove, _moved_with("i1618p1", _shoved_by_me),
+               "you push or slide an enemy"),
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1618p1(c: Cast) -> None:
@@ -1840,7 +1859,7 @@ def i3002p1(c: Cast) -> None:
 def i3044x1(c: Cast) -> None:
     """`c.initiative` carries no bonus type; nothing reads an
     `"initiative"` modifier, so a typed `c.bonus` would be ignored."""
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="item")
 
 
 @power(
@@ -2658,7 +2677,7 @@ def i1502x1(c: Cast) -> None:
         for e in c.within(1, side="enemy"):
             c.prone(on=e)
 
-    c.watch(Dropped, on_kill, until=When.ENCOUNTER)
+    c.watch(Dropped, on_kill, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2754,7 +2773,8 @@ def i1699x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you push a target with a weapon power or a critical hit",
-    on=Trigger(ForcedMove, _pushed_by_me, "you push a target"),
+    on=Trigger(ForcedMove, _moved_with("i1699p1", _pushed_by_me),
+               "you push a target"),
 )
 def i1699p1(c: Cast) -> None:
     """Declared `SELF`: the shove event names no attacker, so a
@@ -4065,7 +4085,7 @@ def i3430x1(c: Cast) -> None:
         if p is not None and set(_ELEMENTAL) & set(p.keywords) and c.may("shift"):
             c.shift(step)
 
-    c.watch(Hit, on_hit, until=When.ENCOUNTER)
+    c.watch(Hit, on_hit, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -5102,7 +5122,7 @@ def i3085p2(c: Cast) -> None:
 def i3157x1(c: Cast) -> None:
     """`c.initiative` carries no bonus type; nothing reads an
     `"initiative"` modifier, so a typed `c.bonus` would be ignored."""
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="item")
 
 
 @power(
@@ -5187,7 +5207,7 @@ def i3408p2(c: Cast) -> None:
 def i3452x1(c: Cast) -> None:
     """Whether a creature was a minion is not asked: its hit points are in
     the database and the downfall event says nothing about them."""
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="item")
     plus = c.enhancement
 
     def on_kill(ev: Dropped) -> None:
@@ -5499,11 +5519,9 @@ def i1468x1(c: Cast) -> None:
     `as_` in the attack context, which is the key the bull rush modifiers
     already gate on.
 
-    The other two printed clauses need nothing. "You can use this weapon
-    to grab" is already allowed -- `grab_attempt`'s free-hand test is
-    `len(gear.held) >= 2`, which counts *held items* and not hands, so one
-    polearm does not fail it -- and nothing here stops a grabber attacking
-    what it holds."""
+    "You can use this weapon to grab" is the free hand waived, for a polearm
+    leaves none. #1969. Nothing here stops a grabber attacking what it holds."""
+    c.bonus("grab_handless", 1, on=c.me, until=When.ENCOUNTER, kind="item")
     c.bonus(
         "attack", c.enhancement, on=c.me, until=When.ENCOUNTER, kind="enhancement",
         when=_grabbing,
@@ -5885,7 +5903,7 @@ def i2981x1(c: Cast) -> None:
             c.shift(1)
 
     c.watch(TurnStart, fresh, until=When.ENCOUNTER)
-    c.watch(Hit, landed, until=When.ENCOUNTER)
+    c.watch(Hit, landed, until=When.ENCOUNTER, waits=True)
 
 
 def _hit_twice(world: World, ev: Any) -> int | None:

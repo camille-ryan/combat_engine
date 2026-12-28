@@ -517,18 +517,19 @@ def p4413(c: Cast) -> None:
     me = c.me
     stance = c.stance(label=c.ref)
 
-    def nearest(ev: Hit) -> None:
+    def closest(ev: Hit) -> bool:
         if ev.attacker != me or not _ranged_row(ev.power):
-            return
+            return False
         if ev.target not in c.enemies():
-            return
+            return False
         mine = distance_between(c.world, me, ev.target)
-        if any(distance_between(c.world, f, ev.target) < mine for f in c.allies()):
-            return
+        return all(distance_between(c.world, f, ev.target) >= mine for f in c.allies())
+
+    def nearest(ev: Hit) -> None:
         if c.may("give ground", who=me):
             c.shift(c.wis_mod)
 
-    watching = c.watch(Hit, nearest, until=When.ENCOUNTER, on=me, label=c.ref)
+    watching = c.watch(Hit, nearest, until=When.ENCOUNTER, on=me, label=c.ref, waits=closest)
     stance.on_end.append(lambda: c.world.effects.end(watching, "stance ended"))
 
 

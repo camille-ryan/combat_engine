@@ -46,9 +46,7 @@ from __future__ import annotations
 from combat_engine.content.monsters.level_02.skirmishers import _had_advantage
 from combat_engine.content.monsters.level_03.skirmishers import _grabbing
 from combat_engine.content.monsters.level_04.skirmishers import _until_the_grab_ends
-from combat_engine.content.monsters.level_06.controllers import _is_humanoid
 from combat_engine.content.monsters.level_07.soldiers import (
-    _living,
     _recharge_on,
     _until_that_blow_lands,
 )
@@ -85,6 +83,7 @@ from combat_engine.engine import (
     Melee,
     Position,
     Relation,
+    Target,
     Usage,
     When,
     World,
@@ -747,21 +746,13 @@ def m5049a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(2),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one dazed creature", conditions=frozenset({Condition.DAZED})),
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("4d8", 7),
 )
 def m5049a1(c: Cast) -> None:
-    """The printed target is a dazed creature and the header's `target`
-    field cannot say so, so the aim is narrowed here rather than refused:
-    the creature the dispatcher chose is often not the one reeling."""
     victim = c.target
-    if victim is None or not c.is_(Condition.DAZED, on=victim):
-        victim = c.choose(
-            [foe for foe in c.enemies() if c.is_(Condition.DAZED, on=foe)],
-            "m5049a1: which creature",
-        )
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -984,17 +975,17 @@ def m727a2(c: Cast) -> None:
     recharge=6,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one living humanoid creature",
+        living=True, kinds=frozenset({"humanoid"}),
+    ),
     keywords=[Keyword.CHARM],
     attack=Attack(vs=WILL, printed=13),
 )
 def m727a3(c: Cast) -> None:
     """It climbs inside its victim and is gone until the victim shakes it.
 
-    No damage at all: being worn is the whole of the hit. The printed target
-    is a living humanoid, which no `Target` can say, so the aim is narrowed
-    here -- "living" is asked of the type line, which is the only place the
-    engine records anything about being alive.
+    No damage at all: being worn is the whole of the hit.
 
     `Condition.REMOVED` is what the engine has for a creature that is on the
     board and not in the fight; the square is shared, because it is standing
@@ -1010,15 +1001,7 @@ def m727a3(c: Cast) -> None:
     while it is inside somebody.
     """
     me, victim = c.me, c.target
-    if victim is None or not _living(c, victim) or not _is_humanoid(c, victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in c.enemies()
-                if c.adjacent(foe) and _living(c, foe) and _is_humanoid(c, foe)
-            ],
-            "m727a3: which creature",
-        )
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     ridden = c.condition(Condition.DOMINATED, until=When.SAVE_ENDS, on=victim)

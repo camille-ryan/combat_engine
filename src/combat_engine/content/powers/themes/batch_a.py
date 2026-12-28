@@ -1555,7 +1555,7 @@ def p16448(c: Cast) -> None:
     who = c.target
     if who is None:
         return
-    c.initiative(2, on=who)
+    c.initiative(2, on=who, kind="power")
     for defence in (AC, FORT, REF, WILL):
         c.bonus(defence, 2, on=who, until=When.EONT, kind="power")
 

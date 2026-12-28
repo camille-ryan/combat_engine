@@ -338,13 +338,10 @@ def p10167(c: Cast) -> None:
     requires_text="needs a light blade",
 )
 def p10732(c: Cast) -> None:
-    """"Before or after the attack": before is the half that can be taken
-    here, since the shift has to be decided before the swing is rolled."""
-    if c.first:
-        c.shift(1)
-    if c.strike():
-        c.damage(c.w(1), c.dex_mod)
-        _escape_grab(c)
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.damage(c.w(1), c.dex_mod)
+            _escape_grab(c)
 
 
 @power(

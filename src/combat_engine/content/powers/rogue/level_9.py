@@ -172,7 +172,7 @@ def p1032(c: Cast) -> None:
             return
         if row is None or row.reach.kind != "melee":
             return
-        if c.may("slide it a square", who=c.me):
+        if c.may("slide it a square", on=victim, who=c.me):
             _herd(c, victim, 1)
 
     c.watch(
@@ -620,6 +620,7 @@ def p4496(c: Cast) -> None:
         AdjacencyGained, closed, until=When.ENCOUNTER, on=c.me,
         label=f"{c.ref} gives ground",
         action=ActionType.IMMEDIATE_REACTION,
+        waits=True,
     )
 
 

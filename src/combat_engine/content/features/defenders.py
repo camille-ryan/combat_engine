@@ -146,7 +146,7 @@ def fighter_mark(c: Cast) -> None:
             return
         if c.marked(on=ev.target):
             return  # already carrying this fighter's mark; nothing to ask
-        if c.may("mark it", who=me):
+        if c.may("mark it", on=ev.target, who=me):
             c.mark(on=ev.target, until=When.EONT)
 
     c.watch(AttackRolled, on_roll, until=When.ENCOUNTER, on=me, label="cf:fighter-weaponmaster-f1")

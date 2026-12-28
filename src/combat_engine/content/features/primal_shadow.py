@@ -398,7 +398,7 @@ def barbarian_whirling(c: Cast) -> None:
         for foe in c.within(1, side="enemy"):
             c.grants_advantage(until=When.EONT, on=foe)
 
-    c.watch(Bloodied, on_bloodied, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Bloodied, on_bloodied, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(

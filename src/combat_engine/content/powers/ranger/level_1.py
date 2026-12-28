@@ -746,9 +746,10 @@ def p87(c: Cast) -> None:
     attack_alt=Attack(DEX, vs=AC),
 )
 def p1386(c: Cast) -> None:
-    if c.strike():
-        c.damage(c.w(2), c.attack_mod)
-    c.shift(1 + c.wis_mod)
+    far = 1 + c.wis_mod
+    with c.either_side(f"shift {far}", lambda: c.shift(far), early=False):
+        if c.strike():
+            c.damage(c.w(2), c.attack_mod)
 
 
 @power(

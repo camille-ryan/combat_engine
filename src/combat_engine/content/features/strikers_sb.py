@@ -274,7 +274,7 @@ def barbarian_rampage(c: Cast) -> None:
         if victim is not None:
             c.basic(on=victim)
 
-    c.watch(Hit, on_hit, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, on_hit, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 # ----------------------------------------------- barbarian: the berserker

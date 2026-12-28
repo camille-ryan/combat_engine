@@ -140,6 +140,7 @@ from combat_engine.engine import (
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.events import Bloodied, Event, ForcedMove
 from combat_engine.engine.grid import spread
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.zones import Zone
 
 ITEM = "item"
@@ -2662,7 +2663,7 @@ def i2491x1(c: Cast) -> None:
 def i2887x1(c: Cast) -> None:
     """Initiative is a place in the order rather than a modifier, so the
     bonus is applied rather than stored."""
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="item")
 
 
 @power("i2887p1", level=4, cls=ITEM, usage=DAILY, action=ActionType.NONE,
@@ -2806,7 +2807,7 @@ def i610x1(c: Cast) -> None:
     The old note here said the draw "costs no action the engine charges",
     which was simply wrong about `_wielding`.
     """
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="power")
     c.draws_free()
 @power("i632p1", level=4, cls=ITEM, usage=DAILY, action=REACTION,
        reach=PERSONAL, target=NO_TARGET,
@@ -4234,7 +4235,8 @@ def i3131p1(c: Cast) -> None:
     if not c.is_(Condition.DYING, on=c.me):
         return
     c.surge(on=c.me)
-    c.cure(Condition.PRONE, on=c.me)
+    if c.is_(Condition.PRONE, on=c.me):
+        get_up(c.world, c.me)
     c.resist(5 + c.enhancement, DamageType.NECROTIC)
     c.vulnerable(5 + c.enhancement, DamageType.RADIANT,
                  until=When.ENCOUNTER, on=c.me)

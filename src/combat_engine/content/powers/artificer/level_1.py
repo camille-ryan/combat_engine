@@ -441,7 +441,7 @@ def p7378(c: Cast) -> None:
         if ev.target == victim and ev.attacker in c.allies():
             c.push(1, on=victim, by=ev.attacker)
 
-    c.watch(Hit, shove, until=When.EONT, once=True)
+    c.watch(Hit, shove, until=When.EONT, once=True, waits=True)
 
 
 @power(

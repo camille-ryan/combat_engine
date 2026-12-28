@@ -1113,7 +1113,10 @@ def m1426a4(c: Cast) -> None:
     usage=AT_WILL,
     action=MINOR,
     reach=Ranged(10),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one stunned or dazed creature",
+        conditions=frozenset({Condition.STUNNED, Condition.DAZED}),
+    ),
     keywords=[Keyword.CHARM, Keyword.GAZE],
     attack=Attack(vs=WILL, printed=10),
     requires=lambda world, eid: any(
@@ -1124,18 +1127,10 @@ def m1426a4(c: Cast) -> None:
 )
 def m1426a5(c: Cast) -> None:
     """A dominated target held one at a time -- the second dominate ends the
-    first, same shape as `m1059a3`. The Requirement is about the board, not
-    necessarily about whoever the chooser picked, so the body redirects to a
-    qualifying enemy rather than bailing when the two disagree."""
-
-    def _qualifies(who: int | None) -> bool:
-        return who is not None and (
-            c.is_(Condition.STUNNED, on=who) or c.is_(Condition.DAZED, on=who)
-        )
+    first, same shape as `m1059a3`."""
 
     victim = c.target
-    if not _qualifies(victim):
-        victim = next((f for f in c.enemies() if _qualifies(f)), None)
+
     if victim is None or not c.strike(on=victim):
         return
     _dominate_one_at_a_time(c, victim, until=When.EONT)
@@ -2823,10 +2818,11 @@ def m5087a0(c: Cast) -> None:
         mate = ev.source
         if mate is None or team(c.world, mate) is not team(c.world, me):
             return
-        if distance_between(c.world, me, mate) <= 10:
-            c.basic(who=mate, on=ev.actor)
+        c.basic(who=mate, on=ev.actor)
 
-    c.watch(Bloodied, bled, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
+    c.watch(Bloodied, bled, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura",
+            waits=lambda ev: (ev.source is not None
+                              and distance_between(c.world, me, ev.source) <= 10))
 
 
 @power(
@@ -2901,7 +2897,7 @@ def m5087a3(c: Cast) -> None:
             c.reanimate(on=me, hp=5)
 
     c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, drop, until=When.ENCOUNTER, on=me, label=f"{c.ref} falls")
+    c.watch(Dropped, drop, until=When.ENCOUNTER, on=me, label=f"{c.ref} falls", waits=False)
     c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
 

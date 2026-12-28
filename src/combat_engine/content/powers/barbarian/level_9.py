@@ -235,16 +235,25 @@ def p4837(c: Cast) -> None:
     me = c.me
     stance = enter(c)
 
-    def floor_it(ev: Hit) -> None:
-        if ev.attacker != me or _mine(c, ev.target) or not by_melee(c.world, me, ev):
-            return
-        if c.is_(Condition.PRONE, on=ev.target):
-            c.flat(c.con_mod, on=ev.target, from_attack=False)
-        else:
-            c.prone(on=ev.target)
+    def hurt_it(ev: Hit, down: bool) -> bool:
+        """A foe I hit in melee, who was already on the ground or was not."""
+        return (
+            ev.attacker == me
+            and not _mine(c, ev.target)
+            and by_melee(c.world, me, ev)
+            and c.is_(Condition.PRONE, on=ev.target) == down
+        )
 
-    watcher = c.watch(Hit, floor_it, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage")
-    held_by(c, stance, watcher)
+    def floor_it(ev: Hit) -> None:
+        c.prone(on=ev.target)
+
+    def stamp(ev: Hit) -> None:
+        c.flat(c.con_mod, on=ev.target, from_attack=False)
+
+    for down, fn in ((False, floor_it), (True, stamp)):
+        held_by(c, stance, c.watch(
+            Hit, fn, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage",
+            waits=lambda ev, down=down: hurt_it(ev, down)))
 
 
 @power(
@@ -486,7 +495,7 @@ def p9576(c: Cast) -> None:
         if friend is not None and c.may("slip a square", who=friend):
             c.shift(1, who=friend)
 
-    watcher = c.watch(Hit, spur, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage")
+    watcher = c.watch(Hit, spur, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage", waits=True)
     held_by(c, stance, watcher)
 
 

@@ -23,6 +23,7 @@ from combat_engine.engine import (
     AC,
     DAILY,
     DEX,
+    EACH_CREATURE,
     EACH_ENEMY,
     ENCOUNTER,
     INTERRUPT,
@@ -331,7 +332,7 @@ def p10635(c: Cast) -> None:
     usage=DAILY,
     action=STANDARD,
     reach=AreaBurst(1, 20),
-    target=EACH_ENEMY,
+    target=EACH_CREATURE,
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
@@ -547,11 +548,13 @@ def p4410(c: Cast) -> None:
     """
     quarry = c.is_quarry()
     took_the_dice = False
-    if c.strike():
-        c.damage(c.w(2), c.attack_mod)
-        if quarry:
-            c.damage(c.w(2))
-            took_the_dice = True
+    far = max(1, c.speed_of(c.me) // 2)
+    with c.either_side(f"shift {far}", lambda: c.shift(far), early=False):
+        if c.strike():
+            c.damage(c.w(2), c.attack_mod)
+            if quarry:
+                c.damage(c.w(2))
+                took_the_dice = True
     # **Not an `elif` on the strike.** The printed "or" is between the
     # refund and the extra dice, not between hitting and missing -- so a
     # hit on something that is not the quarry still earns the refund.
@@ -569,7 +572,6 @@ def p4410(c: Cast) -> None:
         )
         if back:
             c.restore_use(back)
-    c.shift(max(1, c.speed_of(c.me) // 2))
 
 
 @power(

@@ -515,7 +515,7 @@ def p4384(c: Cast) -> None:
     def follow(ev: MoveStart) -> None:
         if ev.actor != victim or stepped[0]:
             return
-        if not c.may("step the beast after it", who=c.me):
+        if not c.may("step the beast after it", on=victim, who=c.me):
             return
         stepped[0] = True
         c.shift(c.speed_of(pet), who=pet, toward=victim)

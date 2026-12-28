@@ -75,7 +75,6 @@ from combat_engine.content.monsters.level_07.soldiers import (
 from combat_engine.content.monsters.level_08.brutes import _aura, _is_bloodied
 from combat_engine.content.monsters.level_09.skirmishers import _underground
 from combat_engine.content.monsters.level_10.controllers_sa import _sunlit
-from combat_engine.content.monsters.level_10.lurkers_sa import _restricted_to
 from combat_engine.content.monsters.level_10.skirmishers_sa import _regen_unless_radiant
 from combat_engine.content.monsters.level_11.lurkers import (
     _WEAPON_RANGES,
@@ -136,7 +135,6 @@ from combat_engine.engine import (
     Target,
     TurnEnd,
     TurnStart,
-    UpTo,
     Usage,
     When,
     Window,
@@ -2765,9 +2763,7 @@ def m5235a1(c: Cast) -> None:
     The free action the card offers for ending it early is `c.endable` on the
     victim's hold, which is the same door the save opens.
     """
-    victim = _restricted_to(
-        c, 5, lambda f: _living(c, f) and c.is_kind("humanoid", on=f)
-    )
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     hold = c.condition(Condition.DOMINATED, until=When.SAVE_ENDS, on=victim)
@@ -2996,22 +2992,21 @@ def m5480a1(c: Cast) -> None:
     recharge=0,
     action=STANDARD,
     reach=Melee(1),
-    target=UpTo(2),
+    target=Target(
+        "enemy", 2, label="one or two creatures grabbed by a tentacle",
+        fits=lambda world, eid, foe: any(
+            world.relations.holds(Relation.GRABBED_BY, limb, foe)
+            for limb in _its_limbs(Cast(world=world, me=eid, ref="m5480a2"))
+        ),
+    ),
     attack=Attack(vs=AC, printed=17),
     damage=Damage("4d12", 8, kind=LIMITED, half_on_miss=True),
-    dropped=("Target.relation_from",),
 )
 def m5480a2(c: Cast) -> None:
     """"Grabbed by a tentacle" is read off its own side's grabs: the limbs
     are separate creatures, so the hold belongs to one of them and not to
     this one. `half_on_miss` is declared data nothing reads, so the Miss
     branch is written out.
-
-    **Deliberately not moved onto `Target.relation`.** That field is measured
-    outward from the *caster* -- `holds(relation, actor, target)` -- and this
-    hold belongs to an ally, so `relation=GRABBED_BY` would filter the pool to
-    the empty set and refuse the row for the whole fight. The gap is a way to
-    name whose relation is being asked about. #401.
 
     The printed recharge goes on top of the die the database files: being
     underground is `Movement.using` holding "burrow", which is held past the
@@ -3023,16 +3018,10 @@ def m5480a2(c: Cast) -> None:
         TurnStart,
         lambda ev: not ev.ghost and ev.actor == me and _underground(c.world, me),
     )
-    limbs = set(_its_limbs(c))
-    victim = _restricted_to(
-        c, 1, lambda f: any(f in c.grabbing(of=limb) for limb in limbs)
-    )
-    if victim is None:
-        return
-    if c.strike(on=victim):
-        c.hit(on=victim)
+    if c.strike():
+        c.hit()
     else:
-        c.hit(on=victim, half=True)
+        c.hit(half=True)
 
 
 @power(

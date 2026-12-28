@@ -43,6 +43,7 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.types import ActionType
 
 PSIONIC_WEAPON = [Keyword.PSIONIC, Keyword.WEAPON]
@@ -181,7 +182,8 @@ def p11069(c: Cast) -> None:
     c.damage(c.w(2) if spent == 2 else c.w(), c.cha_mod)
     if spent == 1:
         for ally in _friends(c, 1):
-            c.cure(Condition.PRONE, on=ally)
+            if c.is_(Condition.PRONE, on=ally):
+                get_up(c.world, ally)
     if spent == 2:
         for ally in _friends(c, 5):
             c.bonus(

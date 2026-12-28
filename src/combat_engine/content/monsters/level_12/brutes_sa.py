@@ -2690,7 +2690,7 @@ def m6081a0(c: Cast) -> None:
         if ev.target == me and ev.amount > 0 and DamageType.RADIANT in ev.types():
             c.prone(on=me)
 
-    c.watch(DamageApplied, felt, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(DamageApplied, felt, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(

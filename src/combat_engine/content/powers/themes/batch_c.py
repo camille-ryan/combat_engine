@@ -16,6 +16,7 @@ card says. Those rows carry no marker for it.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 from combat_engine.content.monsters.level_11.skirmishers_sc import _through_them
@@ -406,15 +407,18 @@ def p11796(c: Cast) -> None:
        keywords=[Keyword.PRIMAL, Keyword.WEAPON],
        attack=Attack(Pick.PRIMARY, vs=AC))
 def p12360(c: Cast) -> None:
-    """"Before or after the attack" is a choice with no consequence the
-    board can tell apart once the swing is at melee reach, so the shift is
-    taken first. The extra damage reads the roll's own `advantage`; asking
+    """The extra damage reads the roll's own `advantage`; asking
     the board again would be too late."""
-    if _lonely(c):
-        c.shift(1, who=c.me)
-    res = c.strike(plus=_best(c) - c.attack_mod)
-    if res:
-        c.damage(c.w(), _best(c) * (2 if res.advantage else 1))
+    alone = _lonely(c)
+
+    def go() -> None:
+        if alone:
+            c.shift(1, who=c.me)
+
+    with c.either_side("shift 1 square", go) if alone else nullcontext():
+        res = c.strike(plus=_best(c) - c.attack_mod)
+        if res:
+            c.damage(c.w(), _best(c) * (2 if res.advantage else 1))
 
 
 @power("p12361", level=2, cls="x7_673", usage=DAILY, action=FREE,

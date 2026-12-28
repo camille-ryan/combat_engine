@@ -878,7 +878,7 @@ def i1219x1(c: Cast) -> None:
         if _crit_on_me(c.world, c.me, ev):
             c.teleport(3)
 
-    c.watch(Hit, crit, until=When.ENCOUNTER)
+    c.watch(Hit, crit, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2993,7 +2993,7 @@ def i3111p1(c: Cast) -> None:
     elif roll == 2:
         c.darkvision(on=made, until=When.ENCOUNTER)
     elif roll in (3, 8):
-        c.watch(Hit, rider, until=When.ENCOUNTER, on=made, label=c.ref)
+        c.watch(Hit, rider, until=When.ENCOUNTER, on=made, label=c.ref, waits=True)
     elif roll == 4:
         c.no_provoke(on=made, until=When.ENCOUNTER)
     elif roll == 5:
@@ -3407,7 +3407,7 @@ def i2161x1(c: Cast) -> None:
             if sq is not None:
                 c.teleport(20, who=friend, to=sq)
 
-    c.watch(Hit, crit, until=When.ENCOUNTER)
+    c.watch(Hit, crit, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -3749,7 +3749,8 @@ def i583x1(c: Cast) -> None:
             return
         c.grant_basic(c.me)
 
-    c.watch(Bloodied, bled, until=When.ENCOUNTER, once=True, action=ActionType.IMMEDIATE_REACTION)
+    c.watch(Bloodied, bled, until=When.ENCOUNTER, once=True, action=ActionType.IMMEDIATE_REACTION,
+            waits=True)
 
 
 @power("i619p1", level=9, cls=ITEM, usage=ENCOUNTER, action=STANDARD,
@@ -4299,7 +4300,7 @@ def i2828x1(c: Cast) -> None:
         for friend in _allies_with(c, "i2828"):
             c.grant_attack(friend, on=ev.attacker)
 
-    c.watch(Hit, crit, until=When.ENCOUNTER)
+    c.watch(Hit, crit, until=When.ENCOUNTER, waits=True)
 
 
 @power("i2892x1", level=10, cls=ITEM, action=ActionType.NONE,

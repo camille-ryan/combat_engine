@@ -110,6 +110,7 @@ from combat_engine.engine.query import (
     allies,
     distance_between,
     enemies,
+    struck_with,
     team,
 )
 from combat_engine.engine.triggers import under_my
@@ -337,7 +338,7 @@ def f1774(c: Cast) -> None:
         if ev.target == me and ev.attacker != me:
             c.shift(1)
 
-    c.watch(Hit, sidestep, on=me, until=When.EONT)
+    c.watch(Hit, sidestep, on=me, until=When.EONT, waits=True)
 
 
 @power("f1776", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -1321,7 +1322,7 @@ def f1721(c: Cast) -> None:
             return
         victim = ev.target
         if not c.may(
-            "take -2 on this swing to rattle it",
+            "take -2 on this swing to rattle it", on=victim,
             worth_it=lambda: not c.rattled(on=victim),
         ):
             return
@@ -1468,7 +1469,8 @@ def f2037(c: Cast) -> None:
             return False
         if not _melee_power(ctx):
             return False
-        return c.wielding("light blade") or c.wielding("heavy blade")
+        return struck_with(c.world, me, ctx, "light blade", "heavy blade",
+                           implement=True)
 
     c.bonus("damage", 4, on=me, until=When.ENCOUNTER,
             when=charmed_and_bladed)
@@ -1971,7 +1973,7 @@ def f1762b(c: Cast) -> None:
         c.bonus("damage", 2, on=mate, until=When.EONT, kind="power",
                 when=aimed)
 
-    c.watch(Moved, if_it_moves, on=c.me, until=When.EONT, once=True)
+    c.watch(Moved, if_it_moves, on=c.me, until=When.EONT, once=True, waits=True)
     c.watch(AttackDeclared, if_it_attacks, on=c.me, until=When.EONT,
             once=True)
 
@@ -2083,6 +2085,9 @@ def f1764b(c: Cast) -> None:
         on_end=[afterwards],
     )
 
+    def near_it(ev: Any) -> bool:
+        return distance_between(c.world, victim, ev.target) <= 3
+
     def aid(ev: Any) -> None:
         if hold.id not in c.world.effects.live:
             return
@@ -2090,15 +2095,13 @@ def f1764b(c: Cast) -> None:
             return
         if team(c.world, ev.target) != team(c.world, c.me):
             return
-        if distance_between(c.world, victim, ev.target) > 3:
-            return
         c.temp_hp(best, on=ev.target)
         reach = c.speed_of()
         spots = _beside(c, ev.target, c.world.reachable_squares(c.me, reach))
         if spots:
             c.shift(reach, to=spots[0])
 
-    c.watch(DamageApplied, aid, on=c.me, until=When.ENCOUNTER)
+    c.watch(DamageApplied, aid, on=c.me, until=When.ENCOUNTER, waits=near_it)
 
 
 _granted("f1765", "f1765b", swap=Swap(6, utility=True))
@@ -2304,7 +2307,7 @@ def f2041(c: Cast) -> None:
     p = get(ev.power)
     if p is None or p.reach.kind not in MELEE_REACH:
         return
-    if not c.wielding("light blade"):
+    if not struck_with(c.world, c.me, ev, "light blade", implement=True):
         return
     if c.choose(["shift", "move"], "which") == "move":
         c.move(c.speed_of())

@@ -129,7 +129,7 @@ from combat_engine.engine.components import Ident as _Ident
 from combat_engine.engine.components import Powers as _Powers
 from combat_engine.engine.components import Scenery as _Scenery
 from combat_engine.engine.grid import neighbours as _neighbours
-from combat_engine.engine.query import deals_damage
+from combat_engine.engine.query import deals_damage, struck_with
 from combat_engine.engine.query import scenery as _scenery
 from combat_engine.engine.query import squares as _squares_of
 
@@ -494,7 +494,8 @@ def i1313p1(c: Cast) -> None:
     bar the item -- the printed sentence is about this attack."""
     ev = c.trigger
     foe = _foe(c)
-    if foe is None or not c.wielding("light blade") or not c.had_advantage(ev):
+    if (foe is None or not c.had_advantage(ev) or not by_melee_only(c.world, c.me, ev)
+            or not struck_with(c.world, c.me, ev, "light blade")):
         return
     swung = ev.power
     before = {eff.id for eff in c.world.effects.of(foe) if eff.ongoing is not None}

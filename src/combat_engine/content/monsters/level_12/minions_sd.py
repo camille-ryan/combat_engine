@@ -69,7 +69,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from combat_engine.content.monsters.level_03.lurkers_sa import _restricted_to
 from combat_engine.content.monsters.level_10.lurkers import EVERY_DEFENCE
 from combat_engine.content.monsters.level_12.minions import _squares_moved_this_turn
 from combat_engine.engine import (
@@ -106,6 +105,7 @@ from combat_engine.engine import (
     Moved,
     Powers,
     Ranged,
+    Relation,
     Size,
     Square,
     Target,
@@ -1103,17 +1103,12 @@ def m5481a2(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     attack=Attack(vs=FORT, printed=15),
     damage=Damage(bonus=10, kind=MINION),
 )
 def m5481a3(c: Cast) -> None:
-    """"One creature grabbed by it" is a restriction `Target` cannot express:
-    it filters on side, count and size and not on what a creature is
-    suffering, so the chooser may hand this row somebody its own target line
-    forbids. `_restricted_to` redirects to a captive in reach rather than
-    throwing the row away; `Target.kind` is the gap."""
-    victim = _restricted_to(c, 1, lambda foe: c.me in c.grabbed_by(on=foe))
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -1161,7 +1156,7 @@ def m5482a2(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     attack=Attack(vs=FORT, printed=15),
     damage=Damage(bonus=10, kind=MINION),
 )
@@ -1170,7 +1165,7 @@ def m5482a3(c: Cast) -> None:
     is what `to=` is for; a bare `c.slide` offers every square in range to the
     decider instead. The captive is usually already there, in which case the
     three squares buy nothing, which is what the printed line amounts to."""
-    victim = _restricted_to(c, 1, lambda foe: c.me in c.grabbed_by(on=foe))
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)

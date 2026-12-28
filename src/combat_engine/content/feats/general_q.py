@@ -555,7 +555,7 @@ def f3182(c: Cast) -> None:
     `c.initiative` moves the creature in the order rather than laying a
     modifier, and takes no `kind`; its own docstring says why a bonus
     cannot express an initiative bonus at all."""
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="racial")
     c.bonus("attack", 1, on=c.me, until=When.EONT)
     c.bonus("speed", 1, on=c.me, until=When.EONT)
 
@@ -1253,7 +1253,7 @@ def f3208b(c: Cast) -> None:
     c.watch(ForcedMove, shoved, on=c.me, until=When.ENCOUNTER,
             label=f"{c.ref} shove")
     c.watch(Moved, stepped, on=c.me, until=When.ENCOUNTER,
-            label=f"{c.ref} close in")
+            label=f"{c.ref} close in", waits=True)
 
 
 def _theme_attacks(theme: str) -> tuple[str, ...]:
@@ -2572,7 +2572,7 @@ def f3310(c: Cast) -> None:
     which is when initiative is rolled -- so the point is offered before
     the number is wanted, and `c.initiative` moves the creature in the
     order once."""
-    c.initiative(6 if _point(c) else 3, on=c.me)
+    c.initiative(6 if _point(c) else 3, on=c.me, kind="feat")
 
 
 @power("f3311", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -3052,8 +3052,6 @@ def f3402(c: Cast) -> None:
         foe = ev.attacker
         if not ev.critical or foe == me:
             return
-        if foe not in c.within(radius, side="enemy"):
-            return
         # "An enemy **not immune to fear**" -- the gate is on the enemy
         # scoring the critical, and it guards the whole benefit: the push
         # below is the same sentence's second half. #560.
@@ -3063,7 +3061,8 @@ def f3402(c: Cast) -> None:
         if c.bloodied(on=me):
             c.push(1, on=foe)
 
-    c.watch(Hit, crit, until=When.ENCOUNTER, on=me, label="f3402")
+    c.watch(Hit, crit, until=When.ENCOUNTER, on=me, label="f3402",
+            waits=lambda ev: ev.attacker in c.within(radius, side="enemy"))
 
 
 @power("f3403", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -3325,13 +3324,12 @@ def f3419(c: Cast) -> None:
         c.rolls_with(ref, CHA)
 
     def fell(ev: Dropped) -> None:
-        if not cursed_by_me(c.world, me, ev):
-            return
         for foe in c.enemies():
             if c.adjacent(foe):
                 c.push(1, on=foe)
 
-    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me)
+    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me,
+            waits=lambda ev: cursed_by_me(c.world, me, ev))
 
 
 @power("f3420", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

@@ -387,7 +387,7 @@ def m144a0(c: Cast) -> None:
         c.push(2, on=ev.target)
         c.prone(on=ev.target)
 
-    c.watch(Hit, trample, until=When.ENCOUNTER, on=me, label="m144a0")
+    c.watch(Hit, trample, until=When.ENCOUNTER, on=me, label="m144a0", waits=True)
 
 
 @power(
@@ -1253,7 +1253,7 @@ def m3084a2(c: Cast) -> None:
         c.dazed(until=When.EONT, on=ev.target)
         c.prone(on=ev.target)
 
-    c.watch(Hit, press, until=When.ENCOUNTER, on=me, once=True, label="m3084a2")
+    c.watch(Hit, press, until=When.ENCOUNTER, on=me, once=True, label="m3084a2", waits=True)
 
 
 _M3084_BLOOD = "the m3084 bloodies an enemy or drops one to 0 hit points or fewer"
@@ -1605,18 +1605,16 @@ def m4710a2(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one prone creature",
+        conditions=frozenset({Condition.PRONE}),
+    ),
     attack=Attack(vs=FORT, printed=11),
     damage=Damage("1d10", 9),
     requires=_somebody_is(Condition.PRONE),
     requires_text="the target must be prone",
 )
 def m4710a3(c: Cast) -> None:
-    """The printed restriction is per target and `Target` cannot say it, so
-    `requires` carries the half about the board and the body checks the one
-    actually aimed at."""
-    if not c.is_(Condition.PRONE):
-        return
     if c.strike():
         c.hit()
         c.temp_hp(10, on=c.me)

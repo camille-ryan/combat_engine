@@ -95,7 +95,7 @@ def p3881(c: Cast) -> None:
         if ev.target == v:
             c.prone(on=v)
 
-    c.watch(Hit, flop, until=When.SAVE_ENDS, on=victim)
+    c.watch(Hit, flop, until=When.SAVE_ENDS, on=victim, waits=True)
 
 
 @power(
@@ -371,19 +371,21 @@ def p5454(c: Cast) -> None:
     attack=Attack(WIS, vs=FORT),
 )
 def p5555(c: Cast) -> None:
-    """"Before or after the attack" is taken before it, and the spirit is
-    moved when there is one to move."""
-    if c.first:
+    """The spirit is moved when there is one to move."""
+
+    def go() -> None:
         if c.companion() is not None:
             c.move_companion(c.speed_of())
         else:
             c.slide(c.speed_of(), on=c.me)
-    if c.strike():
-        c.damage("2d6", c.wis_mod, dtype=DamageType.FIRE)
-        c.slide(max(1, c.wis_mod))
-    else:
-        c.half_damage("2d6", c.wis_mod, dtype=DamageType.FIRE)
-        c.slide(1)
+
+    with c.either_side("move the spirit", go):
+        if c.strike():
+            c.damage("2d6", c.wis_mod, dtype=DamageType.FIRE)
+            c.slide(max(1, c.wis_mod))
+        else:
+            c.half_damage("2d6", c.wis_mod, dtype=DamageType.FIRE)
+            c.slide(1)
 
 
 @power(

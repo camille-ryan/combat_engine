@@ -1748,7 +1748,7 @@ def m5960a2(c: Cast) -> None:
 def m5972a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        if c.may("slide the target 1 square"):
+        if c.may("slide the target 1 square", on=c.target):
             c.slide(1)
 
 
@@ -2099,7 +2099,8 @@ def m5985a6(c: Cast) -> None:
 def m5988a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        if c.may("push the target 1 square") and c.size_of(on=c.target) in NO_BIGGER_THAN_MEDIUM:
+        if (c.may("push the target 1 square", on=c.target)
+                and c.size_of(on=c.target) in NO_BIGGER_THAN_MEDIUM):
             c.push(1)
 
 
@@ -2296,7 +2297,7 @@ def m6026a0(c: Cast) -> None:
 def m6026a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        if c.may("slide the target 1 square"):
+        if c.may("slide the target 1 square", on=c.target):
             c.slide(1)
 
 
@@ -2531,7 +2532,7 @@ def m6233a1(c: Cast) -> None:
         c.slide(2)
         c.prone()
     else:
-        if c.may("push the target 1 square"):
+        if c.may("push the target 1 square", on=c.target):
             c.push(1)
 
 
@@ -2548,7 +2549,7 @@ def m6233a1(c: Cast) -> None:
 def m6233a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        if c.may("knock the target prone instead of sliding it"):
+        if c.may("knock the target prone instead of sliding it", on=c.target):
             c.prone()
         else:
             c.slide(3)
@@ -2712,7 +2713,7 @@ def m6640a3(c: Cast) -> None:
     offers first."""
     if c.strike():
         c.hit()
-        if c.may("slide the target 1 square"):
+        if c.may("slide the target 1 square", on=c.target):
             c.slide(1)
             if c.may("shift into the vacated square", who=c.me):
                 c.shift(1)

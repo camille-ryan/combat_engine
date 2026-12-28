@@ -496,7 +496,7 @@ def f3172(c: Cast) -> None:
             if c.restore_use(RACIAL, on=me):
                 c.use_power(RACIAL)
 
-        c.watch(DamageApplied, felled, until=When.EONT, on=me, label=c.ref)
+        c.watch(DamageApplied, felled, until=When.EONT, on=me, label=c.ref, waits=True)
 
     c.watch(PowerUsed, aimed, until=When.ENCOUNTER, on=me, label=c.ref)
 

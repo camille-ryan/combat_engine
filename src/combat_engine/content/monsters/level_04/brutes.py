@@ -52,6 +52,7 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
+    Target,
     UpTo,
     Usage,
     When,
@@ -1051,24 +1052,19 @@ def m199a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d8", 4, half_on_miss=True),
     requires=_has_hold,
     requires_text="the m199 must have a creature grabbed",
 )
 def m199a1(c: Cast) -> None:
-    """The printed target is the creature in its jaws, which no `Target` can
-    say, so the header takes one enemy and the body aims at whoever is
-    actually being held.
-
-    "Begins its turn" is the Requirement read as an entry condition rather
+    """"Begins its turn" is the Requirement read as an entry condition rather
     than as a trigger: the row is a standard action on the card, and a
     creature that is still holding something at the top of its turn is
     exactly the creature this gate lets through.
     """
-    held = _holding(c)
-    victim = c.target if c.target in held else next(iter(sorted(held)), None)
+    victim = c.target
     if victim is None:
         return
     if c.strike(on=victim):

@@ -506,7 +506,7 @@ def i3225p1(c: Cast) -> None:
 def i838x1(c: Cast) -> None:
     """`c.initiative` during arming moves the order itself, which is what
     the number is for."""
-    c.initiative(1, on=c.me)
+    c.initiative(1, on=c.me, kind="item")
 
 
 @power("i838p1", level=4, cls=ITEM, usage=DAILY, action=FREE,
@@ -1322,7 +1322,7 @@ def i1449p1(c: Cast) -> None:
 def i1538x1(c: Cast) -> None:
     """Traits arm before the order is read back, so the allies move too."""
     for who in [c.me, *c.within(5, side="ally")]:
-        c.initiative(1, on=who)
+        c.initiative(1, on=who, kind="item")
 
 
 @power("i1810x1", level=9, cls=ITEM, action=ActionType.NONE,

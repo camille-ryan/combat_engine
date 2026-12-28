@@ -1713,7 +1713,7 @@ def m3227a1(c: Cast) -> None:
         spent["round"] = c.world.round
         c.basic(on=ev.target, who=me)
 
-    c.watch(Hit, charged, until=When.ENCOUNTER, on=me, label=ref)
+    c.watch(Hit, charged, until=When.ENCOUNTER, on=me, label=ref, waits=True)
 
 
 @power(

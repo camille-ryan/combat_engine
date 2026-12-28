@@ -411,7 +411,7 @@ def p10754(c: Cast) -> None:
     if not c.strike():
         return
     c.damage(c.w(2), c.dex_mod)
-    moved = c.slide(1) if c.may("slide it a square", who=c.me) else 0
+    moved = c.slide(1) if c.may("slide it a square", on=c.target, who=c.me) else 0
     seen = sorted(a for a in c.allies() if c.can_see(a))
     if moved and seen:
         friend = c.choose(seen, "who the opening is for")

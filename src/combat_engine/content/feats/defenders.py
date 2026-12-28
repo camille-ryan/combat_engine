@@ -34,7 +34,7 @@ from combat_engine.engine.basic import MELEE
 from combat_engine.engine.components import Powers
 from combat_engine.engine.dsl import get
 from combat_engine.engine.events import PowerResolved
-from combat_engine.engine.query import holding
+from combat_engine.engine.query import holding, struck_with
 
 
 def _my_ranged_hit(world, me: int, ev: Any) -> bool:  # noqa: ANN001
@@ -222,7 +222,9 @@ def f1827(c: Cast) -> None:
     rather than a content one. Any row triggered on any use or
     resolution by its own caster has this shape.
     """
-    if not (holding(c.world, c.me, "hammer") or holding(c.world, c.me, "mace")):
+    if not any(roll.weapon and struck_with(
+            c.world, c.me, {"power": c.trigger.power, "weapon": roll.weapon},
+            "hammer", "mace") for roll in c.trigger.rolls):
         return
     for foe in c.trigger.targets:
         if c.is_(Condition.SLOWED, on=foe) or c.is_(Condition.IMMOBILIZED, on=foe):
@@ -335,13 +337,21 @@ def f1985(c: Cast) -> None:
     The spear is asked **inside** the gate, not at arming time: a weapon
     can change hands mid-fight, and a `requires=` on a trait is refused
     once and never re-armed. "An attack that you make with a spear" is the
-    *triggering* attack's weapon, which no context carries -- this file's
-    standing approximation is what is in hand when the clause is read.
+    *triggering* attack, so the last blow landed is asked. One made through
+    an implement may be made through the spear, so there holding it is enough.
     """
-    c.bonus(
-        "reach", 1, on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("power") in FLURRIES and c.wielding("spear"),
-    )
+    def with_a_spear(ctx: dict[str, Any]) -> bool:
+        if ctx.get("power") not in FLURRIES:
+            return False
+        blow = next((e for e in reversed(c.world.bus.log)
+                     if isinstance(e, Hit) and e.attacker == c.me), None)
+        if blow is None:
+            return False
+        if blow.ctx.get("implement"):
+            return c.wielding("spear")
+        return struck_with(c.world, c.me, blow, "spear")
+
+    c.bonus("reach", 1, on=c.me, until=When.ENCOUNTER, when=with_a_spear)
 
 
 @power("f2589", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

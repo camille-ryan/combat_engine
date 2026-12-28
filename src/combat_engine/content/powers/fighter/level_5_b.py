@@ -562,7 +562,7 @@ def p9365(c: Cast) -> None:
         c.bonus(AC, 2, on=me, until=When.SONT, kind="power")
         c.bonus(REF, 2, on=me, until=When.SONT, kind="power")
 
-    held = c.watch(Hit, payout, until=When.ENCOUNTER, on=me, label=c.ref)
+    held = c.watch(Hit, payout, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
     stance.on_end.append(lambda: c.world.effects.end(held, "stance ended"))
 
 
@@ -632,7 +632,7 @@ def p9996(c: Cast) -> None:
 
     watching = c.world.bus.on(Hit, note, owner=me)
     try:
-        if c.can_charge(victim) and c.may("charge after it"):
+        if c.can_charge(victim) and c.may("charge after it", on=victim):
             c.charge_at(victim)
     finally:
         c.world.bus.off(watching)

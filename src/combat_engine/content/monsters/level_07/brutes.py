@@ -61,6 +61,7 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
+    Target,
     UpTo,
     Usage,
     When,
@@ -249,18 +250,15 @@ def m105a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=CloseBurst(3),
-    target=EACH_ENEMY,
+    target=Target(
+        "enemy", 99, everyone=True, label="each enemy in the burst that is not deafened",
+        conditions_without=frozenset({Condition.DEAFENED}),
+    ),
     keywords=[Keyword.FEAR],
     attack=Attack(vs=WILL, printed=8),
 )
 def m105a1(c: Cast) -> None:
-    """A burst with no damage line at all: the whole of it is the penalty.
-
-    "Deafened creatures are immune" is a per-target exemption no `Target` can
-    say, so the body drops them before the roll rather than after it.
-    """
-    if c.target is None or c.is_(Condition.DEAFENED):
-        return
+    """A burst with no damage line at all: the whole of it is the penalty."""
     if c.strike():
         c.penalty("attack", 2, until=When.EONT)
 

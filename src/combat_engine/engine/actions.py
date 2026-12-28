@@ -48,6 +48,7 @@ from .query import (
     can_act,
     distance_between,
     enemies,
+    hand_for_a_grab,
     is_,
     team,
 )
@@ -1028,11 +1029,8 @@ def _searching(world: World, encounter: Encounter, actor: int) -> list[Action]:
     * and the searcher has line of effect to it, so a trap behind a wall or
       in another room is not findable from here.
 
-    The passive half is deliberately *not* consulted: a trap already visible
-    to the party's passive Perception is on the wire, so searching for it
-    would be an action with no effect. That is the `found` and `sprung`
-    tests' job, and `_noticed` is a render-time question this layer should
-    not be asking.
+    A trap the party sees without looking is `found` already: `traps.notice`,
+    as each turn begins. #2301.
     """
     from .components import Trap
     from .query import line_of_effect
@@ -3459,7 +3457,9 @@ def _wielding(world: World, encounter: Encounter, actor: int) -> list[Action]:
         if w.ref in held or w.end_of:
             continue
         cost = price(w)
-        if not gear.room_for(w):
+        # A free swap is worth more than a second weapon in a light shield's hand. #2106.
+        both = gear.draw_swaps and cost == gear.draw_cost and not gear.draw_half
+        if not gear.room_for(w) or (both and gear.only_to_hold(w)):
             if gear.swapped_for(w) is None:
                 continue
             if not (gear.draw_swaps and cheap and not gear.draw_half):
@@ -4194,12 +4194,14 @@ def _manoeuvres(world: World, encounter: Encounter, actor: int) -> list[Action]:
 
     grab_reach = 1 + _stretched(world, actor, "melee", {"as_": "grab"},
                                 printed=1)
+    grabs = standard and hand_for_a_grab(world, actor)
     for foe in enemies(world, actor):
         if not alive(world, foe) or distance_between(world, actor, foe) > 1:
             continue
         if standard:
             out.append(Action(kind="bull_rush", cost=ActionType.STANDARD,
                               targets=(foe,)))
+        if grabs:
             out.append(Action(kind="grab", cost=ActionType.STANDARD,
                               targets=(foe,)))
         for what in ("aid_attack", "aid_defence"):
@@ -4219,7 +4221,7 @@ def _manoeuvres(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # ones already offered -- rewriting the loop's gate reordered bull
     # rush and grab for every adjacent foe in the game, which is a
     # fixture change for a clause two rows print.
-    if standard and grab_reach > 1:
+    if grabs and grab_reach > 1:
         for foe in enemies(world, actor):
             if not alive(world, foe):
                 continue
@@ -5666,7 +5668,8 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
             return False
         taken = gear.weapons[action.subject]
         half = False
-        if gear.room_for(taken):
+        both = gear.draw_swaps and not gear.draw_half and action.cost == gear.draw_cost
+        if gear.room_for(taken) and not (both and gear.only_to_hold(taken)):
             # "Draw a weapon and then draw another": the first is half of one use.
             half = gear.draw_swaps and not gear.draw_half \
                 and action.cost == gear.draw_cost

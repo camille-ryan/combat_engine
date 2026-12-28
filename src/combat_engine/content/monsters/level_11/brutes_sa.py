@@ -1145,7 +1145,7 @@ def m2074a5(c: Cast) -> None:
         finally:
             swinging["now"] = False
 
-    c.watch(Hit, again, until=When.ENCOUNTER, on=me, label=ref)
+    c.watch(Hit, again, until=When.ENCOUNTER, on=me, label=ref, waits=True)
 
 
 # ==========================================================================

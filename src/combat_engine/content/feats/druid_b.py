@@ -248,7 +248,7 @@ def f2186(c: Cast) -> None:
         if ev.actor == foe:
             c.shift(1, to=ev.from_)
 
-    c.watch(Moved, follow, until=When.EOT, on=c.me, once=True, label=c.ref)
+    c.watch(Moved, follow, until=When.EOT, on=c.me, once=True, label=c.ref, waits=True)
 
 
 # -- answering what happens to you ------------------------------------------

@@ -517,7 +517,7 @@ def m4608a2(c: Cast) -> None:
         if ev.attacker == me and bool(getattr(ev.result, "advantage", False)):
             c.prone(on=ev.target)
 
-    c.watch(Hit, proned, until=When.ENCOUNTER, on=me, label=f"{c.ref} trip")
+    c.watch(Hit, proned, until=When.ENCOUNTER, on=me, label=f"{c.ref} trip", waits=True)
 
 
 # ==========================================================================

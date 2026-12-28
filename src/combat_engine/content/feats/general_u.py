@@ -519,7 +519,7 @@ def f3429(c: Cast) -> None:
         c.rolls_with(ref, CHA)
 
     def fell(ev: Dropped) -> None:
-        if not by_me(c.world, c.me, ev) or not cursed_by_me(c.world, c.me, ev):
+        if not by_me(c.world, c.me, ev):
             return
         for foe in _cursed(c):
             if c.may("fall prone", who=foe):
@@ -527,7 +527,8 @@ def f3429(c: Cast) -> None:
             else:
                 c.weakened(on=foe, until=When.SONT)
 
-    c.watch(Dropped, fell, until=When.ENCOUNTER, on=c.me)
+    c.watch(Dropped, fell, until=When.ENCOUNTER, on=c.me,
+            waits=lambda ev: cursed_by_me(c.world, c.me, ev))
 
 
 # -- the three `f1028` riders -----------------------------------------------
@@ -582,7 +583,7 @@ def f3432(c: Cast) -> None:
         elif here == "stars":
             c.save()
 
-    c.watch(Hit, pay, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, pay, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power("f3434", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -613,7 +614,7 @@ def f3434(c: Cast) -> None:
         last[0] = c.world.round
         c.shift(1)
 
-    c.watch(Hit, shift_away, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, shift_away, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power("f3435", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1195,7 +1196,7 @@ def f3454b(c: Cast) -> None:
             c.slide(3, on=foe)
 
     c.watch(DamageApplied, ends, until=When.SONT, on=c.me, once=True,
-            label=f"{c.ref} blindness ends")
+            label=f"{c.ref} blindness ends", waits=True)
 
 
 # -- the shadow race --------------------------------------------------------

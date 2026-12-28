@@ -384,7 +384,7 @@ def p12733(c: Cast) -> None:
 def p12734(c: Cast) -> None:
     if c.strike():
         c.damage("1d6", c.int_mod, dtype=DamageType.COLD)
-        if c.may("slide it 1 square", who=c.me):
+        if c.may("slide it 1 square", on=c.target, who=c.me):
             c.slide(1)
 
 

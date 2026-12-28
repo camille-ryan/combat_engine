@@ -195,7 +195,7 @@ def p11160(c: Cast) -> None:
         hold = When.EOTNT
 
     def recall(ev: TurnEnd) -> None:
-        if ev.actor == victim and c.may("teleport it back", who=c.me):
+        if ev.actor == victim and c.may("teleport it back", on=victim, who=c.me):
             teleport_beside(c, victim, c.me)
 
     c.watch(TurnEnd, recall, until=hold, on=victim, action=ActionType.FREE)

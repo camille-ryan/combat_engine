@@ -321,7 +321,7 @@ def p12851(c: Cast) -> None:
         who = ev.actor
         if who in (me, victim) or who not in c.enemies():
             return
-        if adjacent(c.world, who, victim) and c.may("shove it along", who=me):
+        if adjacent(c.world, who, victim) and c.may("shove it along", on=who, who=me):
             c.slide(1, on=who)
 
     c.watch(MoveEnd, shove, until=When.EONT, on=me, label=c.ref, action=ActionType.OPPORTUNITY)

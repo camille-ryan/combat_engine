@@ -1828,7 +1828,7 @@ def m4160a8(c: Cast) -> None:
         if ev.attacker == who and ev.target == me:
             c.teleport(6)
 
-    c.watch(Miss, slipped, until=When.EOT, on=me, once=True, label=f"{c.ref} slipped")
+    c.watch(Miss, slipped, until=When.EOT, on=me, once=True, label=f"{c.ref} slipped", waits=True)
 
 
 # ==========================================================================

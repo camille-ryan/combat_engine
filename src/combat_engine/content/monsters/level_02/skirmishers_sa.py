@@ -1414,7 +1414,7 @@ def m1957a1(c: Cast) -> None:
         if ev.attacker == me and _had_advantage(ev):
             c.prone(on=ev.target)
 
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 # --------------------------------------------------------------------------
@@ -1722,7 +1722,7 @@ def m3329a1(c: Cast) -> None:
         c.damage("1d8", on=ev.target, detail=c.ref)
         c.prone(on=ev.target)
 
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(
@@ -3376,12 +3376,11 @@ def m6608a3(c: Cast) -> None:
         foe = getattr(ev, "attacker", None)
         if ev.target != me or foe is None or foe in struck:
             return
-        if distance_between(c.world, me, foe) > 1:
-            return
         struck.add(foe)
         c.use_power("m6608a2", on=foe, spend=False)
 
-    watch = c.watch(Hit, answer, until=When.EOT, on=me, label=f"{c.ref} wake")
+    watch = c.watch(Hit, answer, until=When.EOT, on=me, label=f"{c.ref} wake",
+                    waits=lambda ev: distance_between(c.world, me, ev.attacker) <= 1)
     for foe in c.overrun():
         if foe in struck:
             continue

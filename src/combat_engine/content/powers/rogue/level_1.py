@@ -822,4 +822,4 @@ def p1495(c: Cast) -> None:
         if ev.attacker == c.me and ev.target == victim:
             c.slide(1, on=victim)
 
-    c.watch(Hit, nudge, until=When.ENCOUNTER, label=f"{c.ref} nudge")
+    c.watch(Hit, nudge, until=When.ENCOUNTER, label=f"{c.ref} nudge", waits=True)

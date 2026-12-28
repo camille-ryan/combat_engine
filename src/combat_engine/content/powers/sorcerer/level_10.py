@@ -139,7 +139,7 @@ def p11834(c: Cast) -> None:
                 "attack", 2, on=me, until=When.EONT, once=True,
                 when=lambda ctx, foe=ev.target: ctx.get("target") == foe, kind="power")
 
-    c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label=f"{c.ref} rebounds")
+    c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label=f"{c.ref} rebounds", waits=True)
 
 
 @power(

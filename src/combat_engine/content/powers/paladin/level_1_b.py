@@ -189,7 +189,7 @@ def p11048(c: Cast) -> None:
         if c.push(1, on=victim) and vacated is not None:
             c.shift(1, to=vacated)
 
-    c.watch(Hit, follow, until=When.ENCOUNTER, on=me, label=f"{c.ref} follow")
+    c.watch(Hit, follow, until=When.ENCOUNTER, on=me, label=f"{c.ref} follow", waits=True)
 
 
 @power(

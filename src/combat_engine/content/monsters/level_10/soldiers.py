@@ -117,6 +117,7 @@ from combat_engine.engine import (
     Size,
     Square,
     Stats,
+    Target,
     UpTo,
     Usage,
     When,
@@ -457,7 +458,7 @@ def m153a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one bloodied creature", bloodied=True),
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("2d10", 5),
@@ -465,12 +466,7 @@ def m153a0(c: Cast) -> None:
     requires_text="the target must be bloodied",
 )
 def m153a1(c: Cast) -> None:
-    """"Target must be bloodied" is narrower than any `Target` can say, so
-    the Requirement carries whether there is one at all and the body picks
-    from the ones there are -- rather than letting `_auto_targets` choose
-    whoever is nearest and miss the point of the row."""
-    hurt = sorted(foe for foe in c.enemies() if c.bloodied(foe) and c.distance(foe) <= 1)
-    victim = c.choose(hurt, "m153a1: which bloodied enemy") if hurt else None
+    victim = c.target
     if victim is None:
         return
     if not c.strike(on=victim):
@@ -663,7 +659,7 @@ def m1578a2(c: Cast) -> None:
         c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
                     label=down, on_end=[get_up])
 
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
 
 
 # ==========================================================================

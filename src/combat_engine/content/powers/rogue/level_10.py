@@ -339,7 +339,7 @@ def p12726(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    if c.may("shove it a square", who=c.me):
+    if c.may("shove it a square", on=c.target, who=c.me):
         c.slide(1)
     _beside(c, victim, 2)
     c.grants_advantage()

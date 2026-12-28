@@ -981,7 +981,7 @@ def f2106b(c: Cast) -> None:
         if ev.target == foe and ev.amount > 0 and not held.ended:
             c.prone(on=foe)
 
-    c.watch(DamageApplied, topple, on=c.me, until=When.EONT, once=True)
+    c.watch(DamageApplied, topple, on=c.me, until=When.EONT, once=True, waits=True)
 
 
 _granted("f2107", "f2107b", swap=Swap(6, utility=True))
@@ -1063,7 +1063,7 @@ def f2108b(c: Cast) -> None:
         ):
             c.prone(on=foe)
 
-    c.watch(Hit, follow_up, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, follow_up, on=me, until=When.ENCOUNTER, waits=True)
 
 
 # **The light is an *action* the feat grants, and that is why it is not a

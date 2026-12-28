@@ -254,7 +254,7 @@ def p11602(c: Cast) -> None:
         else:
             c.flat(4, on=foe)
 
-    c.watch(Hit, cash_in, until=When.EONT, once=True, label=c.ref)
+    c.watch(Hit, cash_in, until=When.EONT, once=True, label=c.ref, waits=True)
 
 
 @power(
@@ -794,7 +794,7 @@ def p4547(c: Cast) -> None:
 
     sub = c.world.bus.on(OpportunityWindow, tally, owner=c.me)
     try:
-        if c.may("close on it first", who=c.me):
+        if c.may("close on it first", on=foe, who=c.me):
             c.run_at(foe)
     finally:
         c.world.bus.off(sub)

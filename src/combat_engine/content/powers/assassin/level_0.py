@@ -718,6 +718,7 @@ def p15912(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=REF),
+    requires=_wielding("w3750"),
     requires_text="must use a kusari-gama",
 )
 def p15913(c: Cast) -> None:

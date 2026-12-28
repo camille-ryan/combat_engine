@@ -15,7 +15,6 @@ from combat_engine.engine import (
     AT_WILL,
     DAILY,
     EACH_CREATURE,
-    EACH_ENEMY,
     EACH_OTHER,
     ENCOUNTER,
     FORT,
@@ -67,7 +66,7 @@ def p1167(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=AreaBurst(1, within=10),
-    target=EACH_ENEMY,
+    target=EACH_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.AREA, Keyword.FIRE, Keyword.EVOCATION],
     attack=Attack(INT, vs=REF),
 )

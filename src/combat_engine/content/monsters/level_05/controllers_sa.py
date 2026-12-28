@@ -3207,7 +3207,7 @@ def m821a5(c: Cast) -> None:
         finally:
             c.trigger = was
 
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
 
 
 # ==========================================================================

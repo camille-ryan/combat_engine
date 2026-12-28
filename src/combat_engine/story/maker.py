@@ -130,7 +130,8 @@ class Question:
 
 
 #: A mage's lists of two for the book, of which one is ready.
-BOOKS = frozenset(f"cf:wizard-mage-f{n}" for n in (9, 10, *range(13, 20)))
+BOOKS = frozenset(f"cf:wizard-mage-f{n}" for n in (9, 10, *range(13, 20))) | {
+    *chargen.SPELLBOOK}
 
 
 #: The two ways to come by ability scores. #2347.
@@ -445,6 +446,12 @@ FEAT_ASKS = {
     "x7_935f10": "Which kind of weapon do you hit harder with?",
     "x7_936f10": "Which skill gets better?",
     "x7_989f5": "Which skill do you get better at?",
+    # On an ancestry's own power, and on what is worn. #2441.
+    "p1448": "Which kind of damage does your breath deal?",
+    "i2775x1": "Which kind of creature does it work on?",
+    "i2899x1": "Which spell is in the book?",
+    "i2900x1": "Which spell is in the book?",
+    "i1392p1": "Which power is in the armor?",
 }
 
 
@@ -527,6 +534,27 @@ def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
     return out
 
 
+def ask_items(answer: Answerer, blocks: Iterable[str], leg: str, key: str) -> set[str]:
+    """What the hero's own items leave open, as the records a sheet keeps. #2441."""
+    records: set[str] = set()
+    for ref in chargen.item_asks(blocks):
+        usual = sorted(r[len(f"option:{ref}:"):]
+                       for r in chargen.item_choices([ref], leg, key))
+        if len(chargen.options_for(ref)) <= len(usual):
+            records |= {f"option:{ref}:{took}" for took in usual}
+            continue
+        picked: list[str] = []
+        for nth in range(len(usual)):
+            options = [Option(ref=o) for o in chargen.options_for(ref) if o not in picked]
+            many = f" ({nth + 1} of {len(usual)})" if len(usual) > 1 else ""
+            question = Question(
+                key="opens", kind=ref, prompt=FEAT_ASKS[ref] + many, options=options,
+                default=_index_of(options, next((o for o in usual if o not in picked), "")))
+            picked.append(options[answer(question)].ref)
+        records |= {f"option:{ref}:{took}" for took in picked}
+    return records
+
+
 def ask_skills(answer: Answerer, cls: str, race: str, chassis: str,
                dealt: Iterable[str], learned: tuple[str, ...] = ()) -> frozenset[str]:
     """The skills a hero is trained in before any feat: given, and picked. `learned` is
@@ -567,17 +595,21 @@ def ask_skills(answer: Answerer, cls: str, race: str, chassis: str,
     return frozenset(granted | set(picked) | extra)
 
 
-def ask_forks(answer: Answerer, forks: list[chargen.Fork]) -> set[str]:
-    """The choices a class prints inside itself, as the records a sheet keeps. #2008."""
+def ask_forks(answer: Answerer, forks: list[chargen.Fork],
+              held: Iterable[str] = ()) -> set[str]:
+    """The choices a class prints inside itself, as the records a sheet keeps. #2008.
+
+    `held` is what the sheet has already."""
     records: set[str] = set()
+    written: set[str] = set()
     for fork in forks:
         powers = all(ref.startswith("p") for ref in fork.offers)
         picked: list[str] = []
         many = len(fork.dealt)
         for nth in range(many):
-            left = [Option(ref=ref) for ref in fork.offers if ref not in picked]
-            usual = next(ref for ref in fork.dealt if ref not in picked) \
-                if set(fork.dealt) - set(picked) else left[0].ref
+            left = [Option(ref=ref) for ref in fork.offers if ref not in {*picked, *written}]
+            usual = next((ref for ref in fork.dealt if ref not in {*picked, *written}),
+                         left[0].ref)
             of = f" ({nth + 1} of {many})" if many > 1 else ""
             question = Question(
                 key="known" if powers else "fork", kind=fork.ref,
@@ -585,11 +617,20 @@ def ask_forks(answer: Answerer, forks: list[chargen.Fork]) -> set[str]:
                 options=left, default=_index_of(left, usual),
                 many=many > 1, usual=fork.dealt)
             picked.append(left[answer(question)].ref)
+        if fork.ref in chargen.SPELLBOOK:
+            written |= {*picked}
         records |= {f"option:{fork.ref}:{ref}" for ref in picked}
         if fork.ref not in BOOKS:
             continue
         # Two go in the book and one is ready. A dealt mage readies the first by ref.
         both = [Option(ref=ref) for ref in sorted(picked)]
+        if fork.ref in chargen.SPELLBOOK:
+            # Never two of one level on the same day. #2498.
+            ready = chargen.book_ready({*held, *records})
+            taken = {chargen.power_level(r) for at, r in ready.items() if at != fork.ref}
+            both = [o for o in both if chargen.power_level(o.ref) not in taken]
+            if len(both) < 2:
+                continue
         question = Question(key="ready", kind=fork.ref, options=both,
                             prompt="Which one do you have ready?")
         ready = both[answer(question)].ref
@@ -1004,6 +1045,8 @@ def interview(
             choose=_pick_the_item,
         )
     ]
+    records |= ask_items(answer, [p for k in kit for p in k["powers"]], build.name,
+                         f"{seed}:{cls}:build-option")
     picked = sorted(forks(tuple(records)) | records
                     | chargen.deal_fork(race, taken, f"{seed}:{cls}", leg, also))
     return Sheet(
@@ -1217,7 +1260,7 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
     up = chargen.advance(who, seed=seed, power=power, feat=feat, trade=ask_trades(answer))
     # What the class lets a hero of this level choose: a stance, a school, two spells.
     gained = chargen.forks_gained(up, who.powers, seed)
-    inside = ask_forks(answer, gained)
+    inside = ask_forks(answer, gained, records)
     up = chargen.replace(up, powers=chargen.picks_instead(up.powers, gained, inside))
     records = set(up.choices_pinned) | inside
     new = [f for f in up.feats if f not in sheet.feats]

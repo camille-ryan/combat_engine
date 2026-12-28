@@ -293,7 +293,7 @@ def p5273(c: Cast) -> None:
         far = 1
 
     def lead(ev: TurnStart) -> None:
-        if not ev.ghost and ev.actor == victim and c.may("walk it", who=c.me):
+        if not ev.ghost and ev.actor == victim and c.may("walk it", on=victim, who=c.me):
             c.slide(far, on=victim)
 
     c.watch(

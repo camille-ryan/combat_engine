@@ -293,7 +293,7 @@ def p9411(c: Cast) -> None:
             if ev.target == victim and "ongoing" in ev.detail:
                 c.prone(on=victim)
 
-        c.watch(DamageApplied, tipped, until=When.ENCOUNTER)
+        c.watch(DamageApplied, tipped, until=When.ENCOUNTER, waits=True)
     else:
         c.half_damage(c.w(2), c.dex_mod)
 

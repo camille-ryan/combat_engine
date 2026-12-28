@@ -678,7 +678,7 @@ def m5003a1(c: Cast) -> None:
         return
     c.hit(on=victim)
     left = c.speed_of() - distance(start, c.here)
-    if left <= 0 or not c.may("carry it off", who=c.me):
+    if left <= 0 or not c.may("carry it off", on=victim, who=c.me):
         return
     c.no_provoke(from_=victim, until=When.EOT)
     moved = c.move(left)

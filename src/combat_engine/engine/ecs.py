@@ -297,6 +297,9 @@ class World:
         self.decider: Callable[[int, str, list[Any], str], Any] | None = None
         #: What the "trigger" question being asked right now is about.
         self.asking: Asking | None = None
+        #: Whom the "may" question being asked right now is about: "slide it 1
+        #: square?" None when it is about the asker, or nobody. #2264.
+        self.about: int | None = None
 
     # -- choices -------------------------------------------------------------
 

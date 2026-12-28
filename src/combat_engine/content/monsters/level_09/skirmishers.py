@@ -1703,7 +1703,7 @@ def m5018a5(c: Cast) -> None:
     """One or the other, never both: the printed line offers a choice."""
     if not c.strike():
         return
-    if c.may("knock it down rather than drag it"):
+    if c.may("knock it down rather than drag it", on=c.target):
         c.prone()
     else:
         c.slide(3)

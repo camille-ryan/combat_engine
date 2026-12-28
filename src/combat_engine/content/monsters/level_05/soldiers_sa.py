@@ -600,21 +600,23 @@ def m1110a3(c: Cast) -> None:
     if _armed(c, label):
         return
 
+    def lookable(ev: Hit) -> bool:
+        foe = ev.attacker
+        return (
+            me not in (foe, ev.target)
+            and c.world.relations.holds(Relation.MARKED_BY, me, foe)
+            and distance_between(c.world, me, foe) <= 10
+        )
+
     def looked_away(ev: Hit) -> None:
         foe = ev.attacker
-        if foe == me or ev.target == me:
-            return
-        if not c.world.relations.holds(Relation.MARKED_BY, me, foe):
-            return
-        if distance_between(c.world, me, foe) > 10:
-            return
         sq = _free_square_beside(c, foe)
         if sq is None:
             return
         c.teleport(10, to=sq)
         c.basic(on=foe, window="aegis")
 
-    c.watch(Hit, looked_away, until=When.ENCOUNTER, on=me, label=label)
+    c.watch(Hit, looked_away, until=When.ENCOUNTER, on=me, label=label, waits=lookable)
 
 
 @power(

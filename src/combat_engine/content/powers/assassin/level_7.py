@@ -214,7 +214,7 @@ def p9434(c: Cast) -> None:
 
         def again(ev: Hit) -> None:
             if (ev.target == c.me and victim in c.enemies()
-                    and c.may("lay another shroud on it")):
+                    and c.may("lay another shroud on it", on=victim)):
                 c.shroud(on=victim, cap=SHROUD_MAX)
 
         c.watch(Hit, again, until=When.EONT, on=c.me, label=c.ref)

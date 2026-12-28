@@ -199,7 +199,7 @@ def p3517(c: Cast) -> None:
     c.damage("2d8", c.wis_mod)
 
     def drift(ev: MoveEnd) -> None:
-        if ev.actor == victim and c.may("slide it 2 squares", who=c.me):
+        if ev.actor == victim and c.may("slide it 2 squares", on=victim, who=c.me):
             c.slide(2, on=victim)
 
     c.watch(

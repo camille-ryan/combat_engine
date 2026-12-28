@@ -211,6 +211,7 @@ def m4258a1(c: Cast) -> None:
 
     c.watch(
         Miss, missed, until=When.ENCOUNTER, on=me, label=f"{c.ref} evade", action=ActionType.FREE,
+        waits=True,
     )
 
 
@@ -256,7 +257,7 @@ def m5588a0(c: Cast) -> None:
         if mate is not None:
             c.basic(on=mate)
 
-    c.watch(Bloodied, bloodied, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Bloodied, bloodied, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(

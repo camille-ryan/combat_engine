@@ -108,6 +108,7 @@ from combat_engine.engine import (
     Miss,
     Powers,
     Ranged,
+    Target,
     TurnEnd,
     TurnStart,
     Usage,
@@ -121,7 +122,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import EffectApplied, ZoneExited
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import adjacent, has_combat_advantage
+from combat_engine.engine.query import adjacent
 from combat_engine.engine.triggers import Trigger, about_me, both, targets_me
 from combat_engine.engine.zones import Zone
 
@@ -418,7 +419,7 @@ _M290_MATE_BLED = "a creature adjacent to the m290 is first bloodied"
     recharge=0,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature granting combat advantage to it", grants_ca=True),
     keywords=[Keyword.HEALING],
     attack=Attack(vs=FORT, printed=13),
     damage=Damage("2d12", 8, kind=LIMITED),
@@ -426,11 +427,7 @@ _M290_MATE_BLED = "a creature adjacent to the m290 is first bloodied"
     requires_text="the m290 must have combat advantage against the target",
 )
 def m290a4(c: Cast) -> None:
-    """The printed Requirement names the target and `requires` is handed only
-    `(world, eid)`, so the gate asks whether there is anybody it has the drop
-    on and the aim is narrowed here.
-
-    The printed recharge is a sentence on top of the die the database files,
+    """The printed recharge is a sentence on top of the die the database files,
     and the two only ever agree to make the row available sooner. The forty-
     six is a printed number rather than a surge: no healing surge is named,
     and a monster spends one only where a row says so.
@@ -438,15 +435,6 @@ def m290a4(c: Cast) -> None:
     me = c.me
     _recharge_on(c, Bloodied, lambda ev: adjacent(c.world, me, ev.actor))
     victim = c.target
-    if victim is None or not has_combat_advantage(c.world, me, victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in sorted(c.enemies())
-                if c.adjacent(foe) and has_combat_advantage(c.world, me, foe)
-            ],
-            "m290a4: which creature",
-        )
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -796,7 +784,7 @@ _M2920_BIT = "the m2920 hits with its m2920a0 attack"
     recharge=0,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature granting combat advantage to it", grants_ca=True),
     keywords=[Keyword.POISON],
     attack=Attack(vs=AC, printed=16),
     damage=Damage("1d8", kind=LIMITED),
@@ -804,26 +792,13 @@ _M2920_BIT = "the m2920 hits with its m2920a0 attack"
     requires_text="the m2920 must have combat advantage against the target",
 )
 def m2920a1(c: Cast) -> None:
-    """The printed Requirement names the target and `requires` is handed only
-    `(world, eid)`, so the gate asks whether there is anybody it has the drop
-    on and the aim is narrowed here.
-
-    "Save ends both" is one effect carrying the burn and the penalty
+    """"Save ends both" is one effect carrying the burn and the penalty
     together: applied separately the victim rolls twice and can shake off
     half of a thing the card prints as one.
     """
     me = c.me
     _recharge_on(c, Hit, lambda ev: ev.attacker == me and ev.power == "m2920a0")
     victim = c.target
-    if victim is None or not has_combat_advantage(c.world, me, victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in sorted(c.enemies())
-                if c.adjacent(foe) and has_combat_advantage(c.world, me, foe)
-            ],
-            "m2920a1: which creature",
-        )
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)

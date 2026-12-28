@@ -402,7 +402,7 @@ def f2795(c: Cast) -> None:
 
 FLURRY = ("p7448", "p11207", "p13123", "p16131", "p16132")
 
-_USED_FLURRY = "you use your class's level 0 feature row"
+_USED_FLURRY = "you make the free attack your class gives you after a hit"
 
 
 #: The racial free action `f3326` pairs the flurry with.
@@ -727,7 +727,7 @@ def f3320(c: Cast) -> None:
 
 @power("f3326", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       trigger="you use p6189 or your class's level 0 feature row",
+       trigger="you use p6189, or make the free attack your class gives you after a hit",
        on=Trigger(PowerUsed, _used_paired, "you use one of the pair"))
 def f3326(c: Cast) -> None:
     """Both halves have to fire off **one** hit, and the event says which

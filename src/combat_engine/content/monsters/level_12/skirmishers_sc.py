@@ -161,6 +161,7 @@ from combat_engine.engine import (
 from combat_engine.engine.dsl import get
 from combat_engine.engine.grid import spread
 from combat_engine.engine.monster_math import LIMITED
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.query import (
     alive,
     distance_between,
@@ -4637,7 +4638,7 @@ def m6192a5(c: Cast) -> None:
     """Standing up is ordinarily a move action; the whole content of this card
     is that this creature does it for a minor one, so the row *is* the
     standing rather than a grant of it."""
-    c.cure(Condition.PRONE, on=c.me)
+    get_up(c.world, c.me)
 
 
 @power(
@@ -4760,13 +4761,13 @@ def m6610a3(c: Cast) -> None:
             getattr(ev, "target", None) != me
             or foe is None
             or foe in answered
-            or distance_between(c.world, me, foe) > 2
         ):
             return
         answered.add(foe)
         c.use_power("m6610a2", on=foe)
 
-    watch = c.watch(Hit, hit_me, until=When.EOT, on=me, label=f"{c.ref} answer")
+    watch = c.watch(Hit, hit_me, until=When.EOT, on=me, label=f"{c.ref} answer",
+                    waits=lambda ev: distance_between(c.world, me, ev.attacker) <= 2)
     try:
         through = _through_them(c, c.speed_of(), kind="walk")
     finally:

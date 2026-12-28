@@ -167,14 +167,15 @@ def p10056(c: Cast) -> None:
     def step(ev: Hit) -> None:
         if ev.attacker == me or ev.attacker not in c.allies():
             return
-        if ev.target not in c.enemies() or not adjacent(c.world, me, ev.target):
+        if ev.target not in c.enemies():
             return
         if c.may("shift with the blow", who=me):
             c.shift(2)
 
     held_by(
         c, stance,
-        c.watch(Hit, step, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage"),
+        c.watch(Hit, step, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage",
+                waits=lambda ev: adjacent(c.world, me, ev.target)),
     )
 
 
@@ -466,7 +467,8 @@ def p4936(c: Cast) -> None:
     held_by(
         c, stance,
         c.watch(
-            DamageApplied, again, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage"
+            DamageApplied, again, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage",
+            waits=True,
         ),
     )
 

@@ -110,7 +110,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Conjuration
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.grid import STEPS
-from combat_engine.engine.query import squares
+from combat_engine.engine.query import squares, struck_with
 
 ITEM = "item"
 
@@ -2337,7 +2337,7 @@ def i3471x1(c: Cast) -> None:
     victim = c.target
     if not c.ammunition():
         return
-    if c.wielding("bow") or c.wielding("crossbow"):
+    if struck_with(c.world, c.me, c.trigger, "bow", "crossbow"):
         burn = c.ongoing(5, DamageType.POISON)
         c.aftereffect(
             burn, lambda: c.flat(5, dtype=DamageType.POISON, on=victim)

@@ -43,7 +43,6 @@ from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
 from combat_engine.content.monsters.level_02.soldiers_sa import _ref_of
 from combat_engine.content.monsters.level_03.brutes_sa import _enemy_closed_on_me
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
-from combat_engine.content.monsters.level_04.lurkers_sa import _hit_me_since_my_turn
 from combat_engine.content.monsters.level_05.artillery_sa import (
     _bloodied_edge,
     _one_save_for_both,
@@ -52,6 +51,7 @@ from combat_engine.content.monsters.level_05.lurkers_sa import (
     _DISLIKED_ROLL,
     _disliked_my_roll,
 )
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1397,21 +1397,7 @@ def m4120a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4120a4(c: Cast) -> None:
-    """**Asked at the moment of the swing, not when the minor action is spent.**
-    The window runs from this creature's last turn to its next attack, so a set
-    taken here is already wrong if anybody hits it in between -- and returning
-    early on an empty set means the row does nothing at all when it is used
-    before being hit, which is when a monster usually spends a minor.
-    `level_04/lurkers_sa.py`'s `m915a4` settled this shape."""
-    me = c.me
-    c.bonus(
-        "attack", 1, kind="power", on=me, until=When.ENCOUNTER, once=True,
-        when=lambda ctx: ctx.get("target") in _hit_me_since_my_turn(c),
-    )
-    c.bonus(
-        "damage", 5, on=me, until=When.ENCOUNTER, once=True,
-        when=lambda ctx: ctx.get("target") in _hit_me_since_my_turn(c),
-    )
+    pay_back(c, 5)
 
 
 # ==========================================================================

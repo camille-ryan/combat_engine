@@ -341,7 +341,7 @@ def p5218(c: Cast) -> None:
     def cut(ev: TurnStart) -> None:
         if ev.ghost or ev.actor not in c.enemies() or not c.adjacent(ev.actor):
             return
-        if not c.may("cut at it with the off hand", who=me):
+        if not c.may("cut at it with the off hand", on=ev.actor, who=me):
             return
         c.damage(
             c.w(1, hand="off"),

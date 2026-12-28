@@ -440,7 +440,7 @@ def executioner_finish(c: Cast) -> None:
             ceiling = 30
         if not _finishable(c, ev.target, ceiling):
             return
-        if c.may("finish it off"):
+        if c.may("finish it off", on=ev.target):
             c.kill(on=ev.target)
 
     c.watch(Hit, finish, until=When.ENCOUNTER, on=me, label=c.ref)

@@ -952,8 +952,8 @@ class Trap:
     #: the DC is not a function of level, so a formula would be wrong by
     #: ten either way on the number that decides what a player is shown.
     perception_dc: int | None = None
-    #: Somebody has found it by **looking**, as against noticing it in
-    #: passing. One bit for the whole party, not one per character: a trap
+    #: Somebody has found it by **looking**, or noticed it in passing as a turn
+    #: began (`traps.notice`, #2301). One bit for the whole party, not one per character: a trap
     #: is found by the party, which is the position `render._noticed`
     #: already takes for the passive half ("one of them noticing is the
     #: party noticing").
@@ -986,6 +986,8 @@ class Trap:
     #: only for a block printing exactly one, with the measurement in its
     #: own docstring. `#1367`.
     rider: tuple[int, str] = (0, "")
+    #: The card says a miss does half damage. #2249.
+    half_on_a_miss: bool = False
     #: **The printed Secondary Attack the primary's hit causes**, as
     #: `(bonus, defence)`, or `(0, "")` for a block that prints none.
     #: `#1709`.
@@ -1404,6 +1406,8 @@ class Companion:
 
     owner: int = 0
     ref: str = ""
+    #: Beside the one a class gives, and not instead of it: a theme's animal. #2118.
+    apart: bool = False
     #: Dismissed companions leave the board; the owner can call them back.
     kind: str = "spirit"
     #: The round its owner last spent an action on it. Every summon block
@@ -1548,6 +1552,9 @@ class Initiative:
     #: as even.
     natural: int = 0
     scale: str = "pc"
+    #: The largest bonus of each printed kind on this check: two of one kind do not
+    #: add. Emptied when the check is rolled. #2120.
+    kinds: dict[str, int] = field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------
@@ -1766,7 +1773,12 @@ class Mod:
         return any(self.when({**ctx, **alt})
                    for alt in ctx.get("arena_alt") or ())
 
-    def amount(self) -> int:
+    def amount(self, *, most: bool = False) -> int:
+        """`most` is a critical hit: extra dice from a power or a feature are maxed too."""
+        if most and self.dice:
+            return self.value + sum(
+                int(n or 1) * int(rest.partition("+")[0]) + int(rest.partition("+")[2] or 0)
+                for n, _, rest in (d.partition("d") for d in self.dice))
         return self.value + (self.roll() if self.roll is not None else 0)
 
 
@@ -1887,13 +1899,14 @@ class Mods:
         character who had earned both deal one of them.
         """
         ctx = ctx or {}
+        most = what == "damage" and bool(ctx.get("crit"))
         out: dict[tuple[DamageType, ...], int] = {}
         best: dict[tuple[tuple[DamageType, ...], str], int] = {}
         worst: dict[tuple[tuple[DamageType, ...], str], int] = {}
         for m in self.items:
             if m.what != what or not m.applies(ctx):
                 continue
-            value = m.amount()
+            value = m.amount(most=most)
             if value < 0:
                 key = (m.dtype, m.label)
                 worst[key] = min(worst.get(key, 0), value)
@@ -3947,6 +3960,11 @@ class Gear:
         if len(arms) < 2:
             return None
         return next((w for w in arms if w.ref == self.shield_hand), arms[-1])
+
+    def only_to_hold(self, weapon: Weapon) -> bool:
+        """Would drawing this put it in a light shield's hand, where it can't attack?"""
+        return self.shield == 1 and self._shield_hand([weapon, *self.held]) and any(
+            not w.handless and not w.end_of for w in self.held)
 
     @property
     def swingable(self) -> list[Weapon]:

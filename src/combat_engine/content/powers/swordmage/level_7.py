@@ -86,7 +86,7 @@ def p12219(c: Cast) -> None:
     if c.strike():
         c.damage("2d6", c.int_mod, dtype=DamageType.FORCE)
         spot = beside(c)
-        if spot is not None and c.may("drag it in", who=c.me):
+        if spot is not None and c.may("drag it in", on=c.target, who=c.me):
             c.teleport(c.distance() + 1, who=c.target, to=spot)
 
 

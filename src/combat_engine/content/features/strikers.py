@@ -122,7 +122,7 @@ QUARRY_DICE = "1d6"
 def _forgo_f2428(c: Cast, on: int) -> bool:
     """"Forgo one die of that damage to slow the target."""
     if not c.feat("f2428") or not c.may(
-            "forgo a die of the rider to slow it"):
+            "forgo a die of the rider to slow it", on=on):
         return False
     with c.credit("f2428"):
         c.slowed(on=on, until=When.EONT)
@@ -132,7 +132,7 @@ def _forgo_f2428(c: Cast, on: int) -> bool:
 def _forgo_f2467(c: Cast, on: int) -> bool:
     """"Forgo one die of that damage to push that enemy 1 square."""
     if not c.feat("f2467") or not c.may(
-            "forgo a die of the rider to push it 1"):
+            "forgo a die of the rider to push it 1", on=on):
         return False
     with c.credit("f2467"):
         c.push(1, on=on)
@@ -143,7 +143,7 @@ def _forgo_f952(c: Cast, on: int) -> bool:
     """"Forgo rolling 1 die of that damage to impose a -2 penalty to the
     target's attack rolls."""
     if not c.feat("f952") or not c.may(
-            "forgo a die of the rider for -2 to its attacks"):
+            "forgo a die of the rider for -2 to its attacks", on=on):
         return False
     with c.credit("f952"):
         c.penalty("attack", 2, on=on, until=When.EONT)

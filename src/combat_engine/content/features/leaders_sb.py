@@ -160,13 +160,12 @@ def bard_virtue(c: Cast) -> None:
             who = ev.target
             if ev.attacker not in c.enemies() or who == me:
                 return
-            if who not in c.within(reach, side="ally"):
-                return
             if not c.may("slide the ally a square", who=me) or not once_this_round():
                 return
             c.slide(1, on=who)
 
-        c.watch(Miss, on_miss, until=When.ENCOUNTER, on=me, label="cf:bard-f1")
+        c.watch(Miss, on_miss, until=When.ENCOUNTER, on=me, label="cf:bard-f1",
+                waits=lambda ev: ev.target in c.within(reach, side="ally"))
         return
 
     if not c.build("f1s2"):

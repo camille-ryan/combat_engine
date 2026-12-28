@@ -31,6 +31,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from . import settle as settle_
 from .components import Gear, Health, Mod, Mods, Position, Stats
 from .components import turn_window as _turn_window
 from .durations import Effect, When
@@ -535,6 +536,8 @@ class Cast:
     #: Consumed, not read, so a body with two roll sites stages only its
     #: first and the second rolls normally. `#1314`.
     staged: AttackResult | None = None
+    #: Whether this use's printed step came before its attack: `either_side`. #2281.
+    _stepped: bool = False
     #: This use's attack id, assigned lazily by `_this_attack` and shared
     #: by every target. `0` until the first swing.
     _attack_id: int = 0
@@ -9294,7 +9297,7 @@ class Cast:
             out.append(ref)
         return sorted(out)
 
-    def initiative(self, amount: int, *, on: int | None = None) -> int:
+    def initiative(self, amount: int, *, on: int | None = None, kind: str = "") -> int:
         """"Each target gains a +10 bonus to his or her initiative check."
 
         Returns the creature's new initiative count. Follows `c.target`,
@@ -9308,11 +9311,21 @@ class Cast:
         not the event. So this moves the creature in the order, and during
         the opening rolls `Encounter._roll_initiative` reads the component
         back after every announcement.
+
+        `kind` is the word the card prints before "bonus": of two alike only the
+        larger counts. A bonus with no word adds to everything. #2120.
         """
+        from .components import Initiative
+
         who = self._who(on)
         encounter = getattr(self.world, "encounter", None)
         if who is None or encounter is None:
             return 0
+        if kind and amount > 0:
+            init = self.world.get(who, Initiative) or self.world.add(who, Initiative())
+            had = init.kinds.get(kind, 0)
+            init.kinds[kind] = max(had, amount)
+            amount = max(0, amount - had)
         total = encounter.adjust_initiative(who, amount)
         # **Announced here and not in `adjust_initiative`, because `by` is
         # the point.** The encounter method knows the creature and the
@@ -11049,25 +11062,14 @@ class Cast:
         Strength attack against Reflex with no weapon modifiers, and a hit
         grabs. #501, #510.
 
-        "You must have at least one hand free to make a grab attempt", which
-        is read off `Gear` -- a creature with both hands full cannot try,
-        unless something has laid `"grab_handless"` on it. `i2393x1`
-        prints exactly that waiver and this is its only reader.
+        It wants a free hand: `query.hand_for_a_grab`.
         """
+        from .query import hand_for_a_grab
+
         who = self._who(on)
         if who is None or not self._manoeuvrable(who):
             return False
-        # **"You do not need a free hand to make a grab attack"** --
-        # `i2393x1`, which is the one card that waives this. A modifier
-        # key rather than `c.waive`: that verb's vocabulary is four words
-        # and raises on anything else, deliberately, so widening it for
-        # one clause would spend the closed set a gate depends on.
-        # Read exactly here, which is the only place the hand is tested.
-        # #1491.
-        mods = self.world.get(self.me, Mods)
-        handless = mods is not None and mods.total("grab_handless", {}) > 0
-        gear = self.world.get(self.me, Gear)
-        if not handless and gear is not None and len(gear.in_hand) >= 2:
+        if not hand_for_a_grab(self.world, self.me):
             return False
         if not self.attack(self.str_, Defense.REF, on=who, as_="grab"):
             return False
@@ -16770,6 +16772,19 @@ class Cast:
         far = row.reach_of(0).size if row is not None and row.reach else 1
         return distance_between(self.world, runner, victim) <= max(1, far)
 
+    def most_trampled(self, ends: Iterable[Square]) -> list[Square]:
+        """These places to end a trample, the line over the most enemies first."""
+        from .movement import _line
+        from .query import enemies as _foes
+        from .query import squares as _sq
+
+        theirs = {s: f for f in _foes(self.world, self.me) for s in _sq(self.world, f)}
+
+        def crossed(dest: Square) -> int:
+            return len({theirs[s] for s in _line(self.here, dest) if s in theirs})
+
+        return sorted(ends, key=lambda d: (-crossed(d), d))
+
     def overrun(self, to: Square | None = None) -> list[int]:
         """Trample: walk through whoever is in the way, and say who that was.
 
@@ -16787,21 +16802,10 @@ class Cast:
             # the lowest-sorted square on the board. So a bare `c.overrun()`
             # reliably walked away from everybody and trampled nobody, which
             # is exactly what a wrong row looks like.
-            from .movement import _line
-            from .query import enemies as _foes
-            from .query import squares as _sq
-
             here = reachable(self.world, self.me, self.speed_of())
             if not here:
                 return []
-            theirs = {s: f for f in _foes(self.world, self.me) for s in _sq(self.world, f)}
-
-            def crossed(dest: Square) -> int:
-                path = _line(self.here, dest)
-                return len({theirs[s] for s in path if s in theirs})
-
-            ranked = sorted(here, key=lambda d: (-crossed(d), d))
-            to = self.world.decide(self.me, "overrun", ranked, "trample to")
+            to = self.world.decide(self.me, "overrun", self.most_trampled(here), "trample to")
         return trample(self.world, self.me, to)
 
     def charge_through(
@@ -16958,6 +16962,7 @@ class Cast:
         ]
         if not mine:
             return None
+        mine.sort(key=lambda eid: self.world.need(eid, Companion).apart)
         if which is not None and 0 <= which < len(mine):
             return mine[which]
         return mine[0]
@@ -17022,6 +17027,8 @@ class Cast:
         # again" into a dismiss-and-respawn.
         want = "beast" if ref.startswith("comp:") and kind == "spirit" else kind
         standing = None if second else self.companion()
+        if standing is not None and self.world.need(standing, Companion).apart:
+            standing = None
         if standing is not None:
             mine = self.world.get(standing, Companion)
             # **Both halves, and `ref` alone was not enough.** The comment
@@ -22013,12 +22020,18 @@ class Cast:
         label: str = "",
         late: bool = False,
         action: ActionType | None = None,
+        waits: bool | Callable[[Any], Any] = False,
     ) -> Effect:
         """Arm a trigger that expires with a duration.
 
         `action` is what the card makes the caster spend on it: "you can slide it 1
         square as a free action". Nothing happens while they can't, out cold or stunned
         say. #2395.
+
+        `waits` is for an act of its own set off by a hit: a step, a shove, an attack.
+        `fn` runs once the hit is over, `engine/settle.py`. Give it a question instead of
+        `True` and that is asked when it happens: who was adjacent, marked or cursed then.
+        A number that changes the hit itself must not wait. #2456.
 
         "Whenever an ally within 5 squares is hit, ..." is this plus an `if`
         in `fn`. The subscription is owned by the effect, so when the duration
@@ -22039,8 +22052,22 @@ class Cast:
         # hit, and only its own re-entry is the bug. One flag per `watch`,
         # which is what the four latches each were.
         running: list[int] = []
+        used: list[bool] = []
 
         def fire(ev: Any) -> None:
+            if waits is False:
+                return act(ev)
+            if running or (holder and holder[0].suspended):
+                return
+            if waits is not True and not waits(ev):
+                return
+            blow = settle_.waits(self.world, ev, self.me) if window is Window.AFTER else None
+            if blow is None:
+                return act(ev)
+            blow.waiting.append(
+                (ev, lambda: None if used or ev.cancelled else act(ev)))
+
+        def act(ev: Any) -> None:
             # **A suspended effect's watcher does nothing.** Suspension lifts
             # installed state by itself, but a verb built out of `watch` holds
             # no installed state at all -- its whole effect is this handler --
@@ -22099,6 +22126,7 @@ class Cast:
                 or (was is not None and dict(ev.__dict__) != was)
             )
             if once and holder and did:
+                used.append(True)
                 self.world.effects.end(holder[0], "used")
 
         # **`late` puts this handler after every ordinary one in its
@@ -24111,8 +24139,13 @@ class Cast:
         who: int | None = None,
         default: bool = True,
         worth_it: Callable[[], bool] | None = None,
+        on: int | None = None,
     ) -> bool:
         """Ask whether an optional clause happens. `c.may("spend a surge")`.
+
+        `on` is whom the words are about, for the page to name and light. Give it
+        wherever they say "it", "them" or "the target" of a creature: the target is
+        not guessed, since "it" may be a roll, a surge or somebody else. #2264.
 
         Asked of the creature it is about rather than the caster: a heal
         says the *target* can spend the surge, and whose surge it is decides
@@ -24152,7 +24185,30 @@ class Cast:
                 return default
         yes, no = f"yes, {what}", f"no, do not {what}"
         pool = [yes, no] if default else [no, yes]
-        return self.world.decide(asker, "may", pool, what) == yes
+        before, self.world.about = self.world.about, on if on != asker else None
+        try:
+            return self.world.decide(asker, "may", pool, what) == yes
+        finally:
+            self.world.about = before
+
+    @contextmanager
+    def either_side(self, what: str, step: Callable[[], Any], *,
+                    early: bool = True) -> Iterator[None]:
+        """"Before or after the attack, you shift 1 square." #2281.
+
+        `with c.either_side("shift 1 square", lambda: c.shift(1)):` round the attack.
+        Whoever plays `me` is asked once a use which side it is, and `step` runs on
+        that side: before the first target's roll, or once the last one is done.
+        `early` is the answer when nobody chooses.
+        """
+        if self.first:
+            self._stepped = self.may(
+                f"{what} before the attack, not after it", who=self.me, default=early)
+            if self._stepped:
+                step()
+        yield
+        if self.last and not self._stepped:
+            step()
 
     def missing(self, on: int | None = None) -> int:
         """How many hit points this creature is down. 0 when untouched."""
@@ -26397,7 +26453,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         and the row and the attacker are free beside it.
         """
         return {"power": self.ref, "attacker": self.me,
-                "target": self.target if on is None else on}
+                "target": self.target if on is None else on,
+                "weapon": self._swung_weapon()}
 
     def _reroll_pick(self, on: int | None = None) -> tuple[int, int]:
         """The floor and the number of dice for the **pick-one** shape.

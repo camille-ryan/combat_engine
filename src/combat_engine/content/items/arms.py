@@ -99,6 +99,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Gear as _Gear
 from combat_engine.engine.components import Powers as _Powers
 from combat_engine.engine.dsl import PROVOKING_KINDS
+from combat_engine.engine.query import struck_with
 
 ITEM = "item"
 
@@ -1587,12 +1588,8 @@ def i3036p1(c: Cast) -> None:
 @power("i783x1", level=6, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i783x1(c: Cast) -> None:
-    """The damage context carries no weapon, so the group is asked of what
-    the wearer is holding when the trait arms and the bonus is then gated
-    on the attack being a ranged one."""
-    if c.held(what="bow") or c.held(what="crossbow"):
-        c.bonus("damage", 2, on=c.me, until=When.ENCOUNTER, kind="item",
-                when=_reach_is("ranged"))
+    c.bonus("damage", 2, on=c.me, until=When.ENCOUNTER, kind="item",
+            when=lambda ctx: struck_with(c.world, c.me, ctx, "bow", "crossbow"))
 
 
 @power("i783p1", level=6, cls=ITEM, usage=DAILY, action=MINOR,
@@ -1787,17 +1784,10 @@ def i788p1(c: Cast) -> None:
 @power("i1501x1", level=8, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i1501x1(c: Cast) -> None:
-    """Hammer is a printed group the weapon table carries and `chargen`
-    now deals, so the gate is real. An always-on Property is armed once
-    and watches from there; the group is read off what is in hand,
-    because `Hit` names the power and not the weapon."""
     me = c.me
 
     def landed(ev: Hit) -> None:
-        gear = c.world.get(me, _Gear)
-        if ev.attacker != me or gear is None:
-            return
-        if any(w.group == "hammer" for w in gear.held):
+        if ev.attacker == me and struck_with(c.world, me, ev, "hammer"):
             for where in (AC, FORT, REF, WILL):
                 c.bonus(where, 1, on=me, until=When.SONT)
 

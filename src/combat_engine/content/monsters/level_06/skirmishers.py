@@ -105,6 +105,7 @@ from combat_engine.engine import (
     Ranged,
     Relation,
     Square,
+    Target,
     Usage,
     When,
     Window,
@@ -132,7 +133,6 @@ from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     distance_between,
     flanked_by,
-    has_combat_advantage,
 )
 from combat_engine.engine.triggers import (
     Trigger,
@@ -666,7 +666,11 @@ def m297a1(c: Cast) -> None:
     recharge=3,
     action=STANDARD,
     reach=Ranged(10),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1,
+        label="one creature taking ongoing poison damage, or in its aura",
+        fits=lambda world, eid, foe: _its_prey(Cast(world=world, me=eid, ref="m297a2"), foe),
+    ),
     keywords=[Keyword.CHARM],
     attack=Attack(vs=WILL, printed=9),
     requires=_poisoned_or_guarded,
@@ -676,30 +680,12 @@ def m297a2(c: Cast) -> None:
     """Only into a creature already carrying poison -- or standing in the
     ground this thing is set over, which is m297a0's waiver.
 
-    The printed restriction is per target and the header's `target` field
-    cannot say so: `requires` carries the half about the board, and the
-    aim is narrowed here. Narrowed rather than refused -- a target line
-    names the pool a power may be aimed into, so a caller handing it a
-    creature the line does not allow is picking from the wrong list, and
-    the pick is made again through the decider instead.
-
     "Save ends both" is one effect with two conditions and exactly one
     saving throw; applied separately the victim would get two against a
     thing the card says is one.
     """
     victim = c.target
-    if not _its_prey(c, victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in c.enemies()
-                if _its_prey(c, foe) and c.can_see(foe) and c.distance(foe) <= 10
-            ],
-            "m297a2: which creature",
-        )
-    if victim is None:
-        return
-    if c.strike(on=victim):
+    if c.strike():
         c.condition(
             Condition.DAZED, Condition.SLOWED, until=When.SAVE_ENDS, on=victim
         )
@@ -1702,7 +1688,7 @@ def m102a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature granting combat advantage to it", grants_ca=True),
     attack=Attack(vs=REF, printed=9),
     damage=Damage("2d8", 5),
     requires=_has_advantage,
@@ -1710,10 +1696,6 @@ def m102a0(c: Cast) -> None:
 )
 def m102a1(c: Cast) -> None:
     """A hold that has to be paid for every turn to keep.
-
-    The printed restriction is per target and the header's `target` field
-    cannot say so: `requires` carries the half about the board, and the aim
-    is narrowed here rather than refused, for the reason m297a2 gives.
 
     The grab is applied on a `When.SUSTAIN` clock rather than through
     `c.grab`, whose hold runs to the end of the fight: "Sustain Standard"
@@ -1723,15 +1705,6 @@ def m102a1(c: Cast) -> None:
     clock refreshing on its own would have dropped.
     """
     victim = c.target
-    if victim is None or not has_combat_advantage(c.world, c.me, victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in c.enemies()
-                if c.adjacent(foe) and has_combat_advantage(c.world, c.me, foe)
-            ],
-            "m102a1: which creature",
-        )
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)

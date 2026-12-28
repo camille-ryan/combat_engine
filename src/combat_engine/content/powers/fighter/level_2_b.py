@@ -239,7 +239,7 @@ def p4318(c: Cast) -> None:
 
     riders = [
         c.bonus(AC, 2, on=me, until=When.ENCOUNTER, kind="power"),
-        c.watch(Miss, sidestep, until=When.ENCOUNTER, on=me, label=c.ref),
+        c.watch(Miss, sidestep, until=When.ENCOUNTER, on=me, label=c.ref, waits=True),
     ]
     for rider in riders:
         if rider is not None:
@@ -485,7 +485,7 @@ def p10483(c: Cast) -> None:
     where = beside_me(c, who)
     if walked and where is not None:
         c.slide(walked, on=who, to=where)
-    if c.may("let go and put it down hard", who=c.me):
+    if c.may("let go and put it down hard", on=who, who=c.me):
         release(c, who)
         c.prone(on=who)
 

@@ -431,7 +431,7 @@ def p2121(c: Cast) -> None:
     def at_dusk(ev: TurnEnd) -> None:
         if ev.ghost or ev.actor != victim or held.ended:
             return
-        if swung.get("round") == c.world.round or not c.may("answer it", who=me):
+        if swung.get("round") == c.world.round or not c.may("answer it", on=victim, who=me):
             return
         if adjacent(c.world, me, victim):
             c.basic(on=victim)

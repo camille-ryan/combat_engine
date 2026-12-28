@@ -132,6 +132,7 @@ from combat_engine.engine import (
     Ranged,
     Size,
     Square,
+    Target,
     Trigger,
     TurnEnd,
     TurnStart,
@@ -1504,24 +1505,15 @@ def m2055a1(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one bloodied creature", bloodied=True),
     attack=Attack(vs=AC, printed=18),
     damage=Damage("2d12", 6),
 )
 def m2055a2(c: Cast) -> None:
-    """"Targets a bloodied creature" is a restriction `Target` cannot carry,
-    so the row is redirected rather than thrown away: somebody else in reach
-    may qualify where the chooser's pick does not.
-
-    The heavier line is a second expression and not a second header, so it is
+    """The heavier line is a second expression and not a second header, so it is
     rolled here: 3d12 and a weakening against a creature already held fast.
     """
     victim = c.target
-    if victim is None or not c.bloodied(on=victim):
-        victim = next(
-            (foe for foe in sorted(c.enemies()) if c.bloodied(on=foe) and c.adjacent(foe)),
-            None,
-        )
     if victim is None:
         return
     held = c.is_(Condition.IMMOBILIZED, on=victim)
@@ -3826,35 +3818,20 @@ def m6018a2(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature grabbed by somebody else",
+        fits=lambda world, eid, foe: any(
+            holder != eid for holder in world.relations.sources(Relation.GRABBED_BY, foe)
+        ),
+    ),
     attack=Attack(vs=AC, printed=18),
     damage=Damage("4d10", 10, kind=LIMITED, half_on_miss=True),
 )
 def m6018a3(c: Cast) -> None:
-    """"One creature grabbed by a creature other than this one" is a
-    restriction `Target` cannot carry, so the row is redirected rather than
-    thrown away -- returning would throw it away while somebody in reach
-    qualifies."""
-    def held_by_another(who: int) -> bool:
-        holders = c.world.relations.sources(Relation.GRABBED_BY, who)
-        return any(holder != c.me for holder in holders)
-
-    victim = c.target
-    if victim is None or not held_by_another(victim):
-        victim = next(
-            (
-                foe
-                for foe in sorted(c.enemies())
-                if held_by_another(foe) and c.adjacent(foe)
-            ),
-            None,
-        )
-    if victim is None:
-        return
-    if c.strike(on=victim):
-        c.hit(on=victim)
+    if c.strike():
+        c.hit()
     else:
-        c.hit(on=victim, half=True)
+        c.hit(half=True)
 
 
 @power(

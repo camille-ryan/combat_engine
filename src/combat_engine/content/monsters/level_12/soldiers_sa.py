@@ -57,7 +57,6 @@ from typing import Any
 
 from combat_engine.content.monsters.forms import _shapechange, _shapes
 from combat_engine.content.monsters.level_01.brutes_sa import _step_toward
-from combat_engine.content.monsters.level_03.lurkers_sa import _restricted_to
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
 from combat_engine.content.monsters.level_08.brutes import (
     SMALL_ENOUGH,
@@ -68,6 +67,7 @@ from combat_engine.content.monsters.level_08.brutes import (
     _melee_ctx,
 )
 from combat_engine.content.monsters.level_09.brutes import _volley
+from combat_engine.content.monsters.payback import hit_me_since_my_turn, pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -113,6 +113,7 @@ from combat_engine.engine import (
     Relation,
     RelationSet,
     Size,
+    Target,
     TempHP,
     TurnEnd,
     TurnStart,
@@ -288,24 +289,6 @@ def _slide_to_my_side(c: Cast, victim: int, squares_: int) -> None:
         c.slide(squares_, on=victim, to=spots[0])
     else:
         c.slide(squares_, on=victim)
-
-
-def _hit_me_since_my_turn(c: Cast) -> set[int]:
-    """Who has hit me since my last turn ended.
-
-    Asked *inside* the gate, when the swing happens, and never snapshotted
-    when the action is spent: a monster spends a minor action before being
-    hit as often as after, and a set taken early is stale the moment
-    anybody lands a blow.
-    """
-    me = c.me
-    seen: set[int] = set()
-    for past in reversed(c.world.bus.log):
-        if isinstance(past, TurnEnd) and past.actor == me and not past.ghost:
-            break
-        if isinstance(past, Hit) and past.target == me:
-            seen.add(past.attacker)
-    return seen
 
 
 def _tally(c: Cast, refs: tuple[str, ...], victim: int) -> int:
@@ -681,15 +664,12 @@ def m1154a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has marked", relation=Relation.MARKED_BY),
     attack=Attack(vs=AC, printed=19),
     damage=Damage("2d6", 7),
 )
 def m1154a1(c: Cast) -> None:
-    """"Marked targets only" is a target line no `Target` can say, so the aim
-    is narrowed here -- and redirected rather than thrown away where somebody
-    else in reach qualifies."""
-    victim = _restricted_to(c, 1, c.marked)
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -1773,20 +1753,20 @@ def m1617a0(c: Cast) -> None:
     recharge=5,
     action=STANDARD,
     reach=Ranged(5),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one immobilized creature",
+        conditions=frozenset({Condition.IMMOBILIZED}),
+    ),
     keywords=[Keyword.HEALING, Keyword.NECROTIC],
     attack=Attack(vs=FORT, printed=17),
     damage=Damage("3d6", 5, dtype=DamageType.NECROTIC, kind=LIMITED),
 )
 def m1617a1(c: Cast) -> None:
-    """"Affects an immobilized target only" is a target line no `Target` can
-    say, so the aim is narrowed here.
-
-    The card spells the healing's beneficiary as another stat block's id; the
+    """The card spells the healing's beneficiary as another stat block's id; the
     creature every other sentence plainly means is this one, which is how the
     same mistake was read at m695a1.
     """
-    victim = _restricted_to(c, 5, lambda who: c.is_(Condition.IMMOBILIZED, on=who))
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -1929,25 +1909,22 @@ def m1879a0(c: Cast) -> None:
     action=MINOR,
     once_per_round=True,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one dazed, immobilized or stunned creature",
+        conditions=frozenset({Condition.DAZED, Condition.IMMOBILIZED, Condition.STUNNED}),
+    ),
     attack=Attack(vs=AC, printed=19),
     damage=Damage("1d10", 8),
 )
 def m1879a1(c: Cast) -> None:
     """A ladder, and "instead" means the old rung comes off first.
 
-    The target line -- dazed, immobilized or stunned -- is one no `Target`
-    can say, so the aim is narrowed here. Leaving the old condition standing
+    Leaving the old condition standing
     would hand the victim two saving throws against one printed step.
     """
 
-    def held(who: int) -> bool:
-        return any(
-            c.is_(cond, on=who)
-            for cond in (Condition.DAZED, Condition.IMMOBILIZED, Condition.STUNNED)
-        )
+    victim = c.target
 
-    victim = _restricted_to(c, 1, held)
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -2013,7 +1990,7 @@ def m2093a1(c: Cast) -> None:
     recharge=4,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one enemy it has marked", relation=Relation.MARKED_BY),
     keywords=[Keyword.PSYCHIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=19),
     damage=Damage("1d8", 8, dtype=DamageType.PSYCHIC, kind=LIMITED),
@@ -2024,7 +2001,7 @@ def m2093a2(c: Cast) -> None:
     The neighbour's ten runs on the same clock as the victim's: both are one
     printed "save ends both", so the watch is ended when the burn is.
     """
-    victim = _restricted_to(c, 1, c.marked)
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -2397,15 +2374,14 @@ def _grab_that_binds(
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(2),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature, or whoever it has grabbed", only_grabbed=True),
     attack=Attack(vs=AC, printed=19),
     damage=Damage("2d6", 8),
 )
 def m2530a0(c: Cast) -> None:
     """While it holds somebody this is the only melee attack it has, and only
     against the one it holds. That clause is on `m2530a1`'s card."""
-    held = c.grabbing()
-    victim = _restricted_to(c, 2, lambda foe: not held or foe in held)
+    victim = c.target
     if victim is not None and c.strike(on=victim):
         c.hit(on=victim)
 
@@ -2426,7 +2402,7 @@ def m2530a1(c: Cast) -> None:
         victim is not None
         and _volley(c, "m2530a0", victim)
         and alive(c.world, victim)
-        and c.may("take hold of it", who=c.me)
+        and c.may("take hold of it", on=victim, who=c.me)
     ):
         _grab_that_binds(c, victim, 10, "m2530a1")
 
@@ -3085,27 +3061,7 @@ def m3815a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3815a3(c: Cast) -> None:
-    """The window the card leaves open is asked inside the gate.
-
-    "An enemy that hit it since its last turn" must be read when the swing
-    happens: taken when the minor action is spent it is stale the moment
-    anybody lands a blow, and returning on an empty set would make the row
-    do nothing at all when used *before* being hit -- which is when a
-    monster usually spends a minor action.
-
-    "+1 power bonus" is typed; the five extra damage prints no type word and
-    so is untyped.
-    """
-    me = c.me
-
-    def struck_me(ctx: dict[str, Any]) -> bool:
-        victim = ctx.get("target")
-        return victim is not None and victim in _hit_me_since_my_turn(c)
-
-    c.bonus(
-        "attack", 1, on=me, kind="power", until=When.EONT, once=True, when=struck_me
-    )
-    c.bonus("damage", 5, on=me, until=When.EONT, once=True, when=struck_me)
+    pay_back(c, 5)
 
 
 # ==========================================================================
@@ -3181,12 +3137,12 @@ def m3932a2(c: Cast) -> None:
     the one-way version does not exist.
     """
     me = c.me
-    victim = _restricted_to(
-        c, 3, lambda who: c.size_of(on=who) in SMALL_ENOUGH
-    )
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
+    if c.size_of(on=victim) not in SMALL_ENOUGH:
+        return
     c.grab(on=victim)
     hold = c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS, on=victim)
 
@@ -3872,7 +3828,7 @@ def _nothing_restrained(world: World, eid: int) -> bool:
     action=MINOR,
     once_per_round=True,
     reach=Melee(3),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     attack=Attack(vs=FORT, printed=15),
     damage=Damage("2d8", 5),
     requires=_nothing_restrained,
@@ -3893,8 +3849,7 @@ def m5124a4(c: Cast) -> None:
     The damage, the restraint and the burn are exact.
     """
     me = c.me
-    held = _holding(c.world, me)
-    victim = c.target if c.target in held else next(iter(sorted(held)), None)
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -4398,7 +4353,7 @@ def m5528a4(c: Cast) -> None:
 
     def struck_me(ctx: dict[str, Any]) -> bool:
         victim = ctx.get("target")
-        return victim is not None and victim in _hit_me_since_my_turn(c)
+        return victim is not None and victim in hit_me_since_my_turn(c)
 
     held = [
         c.bonus("attack", 1, on=me, kind="power", until=When.EONT, when=struck_me),
@@ -4444,7 +4399,7 @@ def m5640a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    if c.me not in _M5640_NO_PULL(c.world) and c.may("pull the target 1 square"):
+    if c.me not in _M5640_NO_PULL(c.world) and c.may("pull the target 1 square", on=c.target):
         c.pull(1)
 
 

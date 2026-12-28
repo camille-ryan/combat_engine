@@ -77,6 +77,7 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _step_beside,
     _while_bloodied,
 )
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -127,7 +128,6 @@ from combat_engine.engine.events import (
     Moved,
     OpportunityWindow,
     PowerUsed,
-    TurnEnd,
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED
@@ -268,25 +268,6 @@ def _ally_beside_the_target(c: Cast) -> Callable[[dict[str, Any]], bool]:
         return victim is not None and _crowd_around(c, victim, least=1)
 
     return gate
-
-
-def _hit_me_since_my_turn(c: Cast) -> set[int]:
-    """Who has landed one on this creature since its last turn ended.
-
-    From the end of that turn and not from its latest `TurnStart`: asked on its
-    own turn, that one is this turn's, and nobody has hit it yet.
-
-    Nothing records it, and the log is the only place the swings are. Read
-    backwards and stopped at this creature's own turn, which is the window the
-    card names.
-    """
-    out: set[int] = set()
-    for ev in reversed(c.world.bus.log):
-        if isinstance(ev, TurnEnd) and ev.actor == c.me and not ev.ghost:
-            break
-        if isinstance(ev, Hit) and ev.target == c.me:
-            out.add(ev.attacker)
-    return out
 
 
 def _dying_in_reach(world: World, eid: int) -> bool:
@@ -1276,6 +1257,7 @@ def m3214a1(c: Cast) -> None:
 
     c.watch(
         Hit, bite, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} coated",
+        waits=True,
     )
 
 
@@ -1595,12 +1577,13 @@ def m3536a1(c: Cast) -> None:
     def bowl_over(ev: Hit) -> None:
         if ev.attacker != me or ev.power != "m3536a0":
             return
-        if not getattr(ev, "charge", False) or c.height(on=me) <= 0:
+        if not getattr(ev, "charge", False):
             return
         c.flat(c.roll("1d8"), on=ev.target)
         c.push(2, on=ev.target)
 
-    c.watch(Hit, bowl_over, until=When.ENCOUNTER, on=me, label=f"{c.ref} dive")
+    c.watch(Hit, bowl_over, until=When.ENCOUNTER, on=me, label=f"{c.ref} dive",
+            waits=lambda ev: c.height(on=me) > 0)
 
 
 @power(
@@ -3551,21 +3534,7 @@ def m970a2(c: Cast) -> None:
     target=SELF,
 )
 def m970a3(c: Cast) -> None:
-    """"An enemy that hit it since its last turn" is a set nothing records, so
-    the log is read back to its own turn.
-
-    Asked **at the moment of the swing** rather than when the minor action is
-    spent: the window the card names runs from its last turn to its next
-    attack, and a set snapshotted now is already wrong if something hits it in
-    between. Both modifiers are `once=True` -- the card buys one attack roll,
-    and the extra damage rides that same swing.
-    """
-
-    def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("target") in _hit_me_since_my_turn(c)
-
-    c.bonus("attack", 1, on=c.me, until=When.ENCOUNTER, kind="power", once=True, when=gate)
-    c.bonus("damage", 2, on=c.me, until=When.ENCOUNTER, once=True, when=gate)
+    pay_back(c, 2)
 
 
 # --------------------------------------------------------------------------

@@ -274,7 +274,7 @@ def m1094a1(c: Cast) -> None:
         if ev.attacker == c.me and ev.result is not None and ev.result.advantage:
             c.prone(on=ev.target)
 
-    c.watch(Hit, drop, until=When.ENCOUNTER, on=c.me, label=c.ref)
+    c.watch(Hit, drop, until=When.ENCOUNTER, on=c.me, label=c.ref, waits=True)
 
 
 @power("m1094a2", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -690,7 +690,7 @@ def m1166a7(c: Cast) -> None:
                 c.ongoing(5, on=ev.target)
                 c.slowed(on=ev.target, until=When.SAVE_ENDS)
 
-    c.watch(Hit, secondary, until=When.ENCOUNTER, on=c.me, once=True, label=c.ref)
+    c.watch(Hit, secondary, until=When.ENCOUNTER, on=c.me, once=True, label=c.ref, waits=True)
 
 
 @power("m1166a8", level=7, usage=ENCOUNTER, action=MINOR, reach=PERSONAL, target=NO_TARGET)
@@ -1359,8 +1359,8 @@ def m3231a1(c: Cast) -> None:
         if ev.attacker == c.me and getattr(ev, "charge", False):
             c.shift(2)
 
-    c.watch(Hit, after, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} land")
-    c.watch(Miss, after, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} land miss")
+    c.watch(Hit, after, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} land", waits=True)
+    c.watch(Miss, after, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} land miss", waits=True)
 
 
 @power("m3231a2", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)

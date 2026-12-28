@@ -1359,9 +1359,9 @@ def p14178(c: Cast) -> None:
     the creatures in the order instead."""
     if c.is_(Condition.SURPRISED, on=c.me):
         return
-    c.initiative(5, on=c.me)
+    c.initiative(5, on=c.me, kind="power")
     for ally in c.allies():
-        c.initiative(5, on=ally)
+        c.initiative(5, on=ally, kind="power")
 
 
 # -- x7_887: the shadow ------------------------------------------------------
