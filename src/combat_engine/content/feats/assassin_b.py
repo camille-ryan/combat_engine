@@ -66,6 +66,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.dsl import get
 from combat_engine.engine.events import SkillCheck, ZoneExited
+from combat_engine.engine.triggers import beside_me, both
 from combat_engine.engine.zones import Zone
 
 #: The class's own shroud power and its shade form, both named by ref in
@@ -369,13 +370,10 @@ def f1801(c: Cast) -> None:
 @power("f1805", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an adjacent creature with an illusion power",
-       on=Trigger(Hit, _my_illusion_encounter, "you hit with an illusion"))
+       on=Trigger(Hit, both(_my_illusion_encounter, beside_me),
+                  "you hit an adjacent creature with an illusion"))
 def f1805(c: Cast) -> None:
-    """The adjacency is asked after the blow rather than in the
-    predicate, because a predicate gets no `Cast` and adjacency is a
-    board question."""
-    if c.adjacent(to=c.trigger.target):
-        c.shift(1)
+    c.shift(1)
 
 
 @power("f1806", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

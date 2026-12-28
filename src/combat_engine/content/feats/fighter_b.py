@@ -70,6 +70,7 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.grid import distance, neighbours
 from combat_engine.engine.query import allies, can_act, enemies, squares, swung
+from combat_engine.engine.triggers import both, struck_unbloodied
 from combat_engine.engine.types import Forced, Relation
 
 from .styles import among, hit_with_one_of, used_one_of
@@ -599,18 +600,11 @@ def f1322(c: Cast) -> None:
 @power("f1311", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an unbloodied enemy with an associated power",
-       on=Trigger(Hit, hit_with_one_of("p917", "p1758", "p1063"),
-                  "you hit with an associated power"))
+       on=Trigger(Hit, both(hit_with_one_of("p917", "p1758", "p1063"), struck_unbloodied),
+                  "you hit an unbloodied enemy with an associated power"))
 def f1311(c: Cast) -> None:
-    """A shift after hitting something still at full strength.
-
-    "Unbloodied" is asked after the blow landed, which is the only
-    reading that makes sense: a hit that bloodies the target leaves it
-    bloodied, and the printed line is about picking on the healthy.
-    """
-    if not _holding(c, "heavy blade"):
-        return
-    if not c.bloodied(on=c.trigger.target):
+    """A shift after the attack. A hit that bloodies was still on somebody unbloodied."""
+    if _holding(c, "heavy blade"):
         c.shift(2)
 
 
@@ -629,8 +623,8 @@ def f1319(c: Cast) -> None:
 @power("f1321", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an unbloodied enemy with an associated power",
-       on=Trigger(Hit, hit_with_one_of("p4541", "p10592", "p997"),
-                  "you hit with an associated power"))
+       on=Trigger(Hit, both(hit_with_one_of("p4541", "p10592", "p997"), struck_unbloodied),
+                  "you hit an unbloodied enemy with an associated power"))
 def f1321(c: Cast) -> None:
     """Punishes an unbloodied target for walking away.
 
@@ -648,8 +642,6 @@ def f1321(c: Cast) -> None:
     if not _grip(c, "axe", hands=1):
         return
     foe = c.trigger.target
-    if c.bloodied(on=foe):
-        return
     hurt = c.con_mod
     walked = [0]
 

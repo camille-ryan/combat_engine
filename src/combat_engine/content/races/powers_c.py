@@ -87,6 +87,7 @@ from combat_engine.engine.cast import (
 )
 from combat_engine.engine.query import bloodied, line_of_effect, squares, unseen_by
 from combat_engine.engine.skills import modifier
+from combat_engine.engine.triggers import struck_bloodied
 
 if TYPE_CHECKING:
     from combat_engine.engine import World
@@ -1138,14 +1139,10 @@ def p6186(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING],
     trigger="you hit a bloodied enemy with an attack",
-    on=Trigger(Hit, by_me, "you hit an enemy"),
+    on=Trigger(Hit, both(by_me, struck_bloodied), "you hit a bloodied enemy"),
 )
 def p16385(c: Cast) -> None:
-    """`Hit` announces before the damage, so the victim being bloodied is
-    read as the card means it -- bloodied when you hit it, not after."""
-    ev = c.trigger
-    if ev is None or not c.bloodied(on=ev.target):
-        return
+    """Bloodied when you hit it, not after."""
     c.surge(on=c.me)
     c.save(on=c.me, bonus=2)
 

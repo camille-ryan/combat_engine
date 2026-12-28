@@ -48,7 +48,7 @@ from .events import (
     SavingThrow,
     SkillCheck,
 )
-from .query import alive, can_act, unused_by
+from .query import adjacent, alive, bloodied, can_act, unused_by
 from .relations import IMPLIES
 from .types import ActionType, Condition, Keyword, Window
 
@@ -736,6 +736,43 @@ def targets_me(world: World, me: int, ev: Event) -> bool:
 
 def by_me(world: World, me: int, ev: Event) -> bool:
     return getattr(ev, "attacker", getattr(ev, "source", None)) == me
+
+
+# An answer to a hit waits until the hit is finished (`settle`), and by then the damage is
+# done and the push made. So what the card says of the moment of the hit is asked here, in
+# the trigger, and not in the row's body. #2493.
+
+
+def _other(me: int, ev: Event) -> int | None:
+    """The other party to an attack: whom I attacked, or who attacked me."""
+    struck = getattr(ev, "target", None)
+    return getattr(ev, "attacker", None) if struck == me else struck
+
+
+def struck_bloodied(world: World, me: int, ev: Event) -> bool:
+    """"You hit a **bloodied** enemy"."""
+    struck = getattr(ev, "target", None)
+    return struck is not None and bloodied(world, struck)
+
+
+def struck_unbloodied(world: World, me: int, ev: Event) -> bool:
+    """"You hit an **unbloodied** enemy": also when this very blow bloodies it."""
+    return not struck_bloodied(world, me, ev)
+
+
+def beside_me(world: World, me: int, ev: Event) -> bool:
+    """"You hit an **adjacent** enemy", or an adjacent enemy hits you."""
+    other = _other(me, ev)
+    return other is not None and adjacent(world, me, other)
+
+
+def under_my(ref: str) -> Callable[[World, int, Event], bool]:
+    """"While you are under the effect of your <ref>"."""
+
+    def check(world: World, me: int, ev: Event) -> bool:
+        return any(one.source == me and ref in one.label for one in world.effects.of(me))
+
+    return check
 
 
 def by_action_point(world: World, me: int, ev: Event) -> bool:

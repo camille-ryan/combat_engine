@@ -124,6 +124,7 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.triggers import beside_me
 from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
 from combat_engine.weapons import melee as melee_weapons
@@ -887,15 +888,13 @@ def i1473x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="an enemy adjacent to you scores a critical hit against you",
-    on=Trigger(Hit, _crit_on_me, "an enemy crits you"),
+    on=Trigger(Hit, both(_crit_on_me, beside_me), "an enemy beside you crits you"),
 )
 def i1473p1(c: Cast) -> None:
     """"This weapon's critical damage dice, including the property" is
     exactly the `crit_damage` modifier the column and the row above both
     write into, so it is read rather than rebuilt."""
-    foe = c.target
-    if foe is not None and c.adjacent(foe):
-        c.flat(c.total("crit_damage"), on=foe)
+    c.flat(c.total("crit_damage"), on=c.trigger.attacker)
 
 
 @power(
@@ -1950,15 +1949,14 @@ def i3147p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit an adjacent enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i3154p1"), "you hit an adjacent enemy with this weapon"),
+    on=Trigger(Hit, both(by_this("i3154p1"), beside_me),
+               "you hit an adjacent enemy with this weapon"),
 )
 def i3154p1(c: Cast) -> None:
     """The destination is named by the card, so it is worked out rather
     than left to the mover's own decider, which would happily pick a square
     nowhere near the enemy."""
-    foe = c.target
-    if foe is None or not c.adjacent(foe):
-        return
+    foe = c.trigger.target
     spots = [s for s in _free_beside(c, foe) if s != c.here]
     if spots:
         c.teleport(2, to=c.choose(spots, "where you reappear"))

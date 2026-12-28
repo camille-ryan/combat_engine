@@ -75018,6 +75018,119 @@ def two_builds_with_one_option_share_its_riders(out: Result) -> None:
              f"{len(heard)} of {len(rows)} asked: {heard}")
 
 
+def what_a_card_asks_of_the_hit_is_asked_at_the_hit(out: Result) -> None:
+    """"You hit a bloodied enemy": not one your damage then bloodied. #2493.
+
+    Each row twice: what the card names is so at the hit and gone by the end of it, and
+    the other way round. It answers the first and not the second.
+    """
+    from collections.abc import Callable
+    from unittest.mock import patch
+
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, settle
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied, Hit, Miss, PowerUsed
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Condition, DamageType, Defense, Team
+
+    AC = Defense.AC
+    Turn = Callable[[World, int, int, bool], None]
+
+    def hurt(world: World, me: int, foe: int, on: bool) -> None:
+        body = world.need(foe, Health)
+        body.hp = body.max_hp // 3 if on else body.max_hp
+
+    def whole(world: World, me: int, foe: int, on: bool) -> None:
+        hurt(world, me, foe, not on)
+
+    def close(world: World, me: int, foe: int, on: bool) -> None:
+        place(world, foe, (7, 6) if on else (12, 6))
+
+    def slow(world: World, me: int, foe: int, on: bool) -> None:
+        if on:
+            Cast(world=world, me=me, ref="drivers:x").condition(
+                Condition.SLOWED, on=foe, until=When.ENCOUNTER)
+        else:
+            for one in world.effects.of(foe):
+                world.effects.end(one)
+
+    def marked(world: World, me: int, foe: int, on: bool) -> None:
+        if on:
+            Cast(world=world, me=me, ref="drivers:x").mark(on=foe, until=When.ENCOUNTER)
+        else:
+            for one in world.effects.of(foe):
+                world.effects.end(one)
+
+    def under(ref: str) -> Turn:
+        def turn(world: World, me: int, foe: int, on: bool) -> None:
+            if on:
+                Cast(world=world, me=me, ref=ref).bonus(AC, 2, on=me, until=When.ENCOUNTER)
+            else:
+                for one in world.effects.of(me):
+                    if ref in one.label:
+                        world.effects.end(one)
+        return turn
+
+    def answers(ref: str, power: str, turn: Turn, at_the_hit: bool, *, on_me: bool = False,
+                miss: bool = False, stays: bool = False) -> bool:
+        world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        me = dummy.spawn(world, 10, (6, 6), team=Team.PC)
+        foe = dummy.spawn(world, 10, (7, 6), team=Team.ENEMY)
+        world.need(me, Powers).known.append(ref)
+        if ref == "p16538":
+            dummy.spawn(world, 10, (7, 7), team=Team.PC)
+        world.encounter = enc = Encounter(world)
+        enc.start()
+        world.turn = foe if on_me else me
+        turn(world, me, foe, at_the_hit)
+        a, b = (foe, me) if on_me else (me, foe)
+        blow = settle.begin(world, a, (b,), many=False)
+        blow.open = True
+        ev = Miss(a, b, power) if miss else Hit(a, b, power, critical=True)
+        ev.vs = AC  # ty: ignore[unresolved-attribute]
+        world.bus.emit(ev)
+        if not (stays and at_the_hit):
+            turn(world, me, foe, not at_the_hit)
+        settle.play(blow)
+        settle.end(world, blow)
+        return any(isinstance(e, PowerUsed) and e.power == ref for e in world.bus.log)
+
+    for ref, power, turn, more in (
+            ("f1311", "p917", whole, {}), ("f1321", "p4541", whole, {}),
+            ("f2080", "mba", hurt, {}), ("f2287", "mba", hurt, {}),
+            ("f2404", "mba", marked, {}), ("f3528", "mba", slow, {}),
+            ("f1859", "mba", under("p2484"), {"on_me": True}),
+            ("f3299", "mba", under("p2475"), {"on_me": True, "miss": True}),
+            # An answer has to reach its foe when it comes, so these stay beside them.
+            ("i1473p1", "mba", close, {"on_me": True, "stays": True}),
+            ("i3185p1", "mba", close, {"stays": True}),
+            ("i3432p1", "mba", close, {"stays": True}), ("i998p1", "mba", whole, {}),
+            ("p16385", "mba", hurt, {}), ("p16538", "p16535b", close, {})):
+        got = [answers(ref, power, turn, so, **more) for so in (True, False)]
+        out.that(got == [True, False], f"**{ref} asks at the hit, not after it**", f"{got}")
+
+    # "Shifts 1 square (or 4 squares if the attack bloodies the m5009)"
+    far = []
+    for start in (1.0, 0.4):
+        world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        it = loader.spawn(world, "m5009", (6, 6), team=Team.ENEMY)
+        foe = dummy.spawn(world, 10, (7, 6), team=Team.PC)
+        world.encounter = enc = Encounter(world)
+        enc.start()
+        world.turn = foe
+        body = world.need(it, Health)
+        body.hp = int(body.max_hp * start)
+        loss = body.hp - body.max_hp // 2 if start == 1.0 else 1
+        body.hp -= loss
+        world.rng.loaded = 10
+        with patch.object(Cast, "shift", lambda self, n, **k: far.append(n)):
+            world.bus.emit(DamageApplied(foe, it, loss, DamageType.UNTYPED, 0, body.hp, "mba"))
+    out.that(far == [4, 1],
+             "**m5009a4 goes 4 squares for the blow that bloodies it only**", f"{far}")
+
+
 def a_monsters_note_said_it_could_not(out: Result) -> None:
     """Clauses the engine can do and an old note on the row said it can't. #2388."""
     from combat_engine.content import dummy, loader
@@ -221160,6 +221273,8 @@ DRIVERS = {
                      "a cloud or fire a monster leaves as it dies stays"),
     "shared_option": (two_builds_with_one_option_share_its_riders,
                       "two builds that are one printed option share its riders"),
+    "asked_at_the_hit": (what_a_card_asks_of_the_hit_is_asked_at_the_hit,
+                         "what a card asks of the hit is asked at the hit"),
     "monster_notes": (a_monsters_note_said_it_could_not,
                       "clauses an old note on a monster's row said could not be written"),
     "grab_numbers": (a_grab_is_as_strong_as_its_card,

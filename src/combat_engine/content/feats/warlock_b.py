@@ -77,6 +77,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Health, Position
 from combat_engine.engine.events import Bloodied
 from combat_engine.engine.grid import spread
+from combat_engine.engine.triggers import both, struck_bloodied
 
 #: The class feature that lays the curse, and the name its extra damage
 #: reads its bonus under. `extra_damage` pays
@@ -562,14 +563,10 @@ def f1153(c: Cast) -> None:
 @power("f2080", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit a bloodied enemy under your curse",
-       on=Trigger(Hit, _hit_by_me, "you hit with an attack"))
+       on=Trigger(Hit, both(_hit_by_me, struck_bloodied), "you hit a bloodied enemy"))
 def f2080(c: Cast) -> None:
-    """Both halves of the condition are board questions, so they are
-    asked after the blow rather than in the predicate -- a predicate is
-    handed no `Cast` and neither `c.cursed` nor `c.bloodied` is a field
-    on the event."""
     foe = c.trigger.target
-    if _cursed(c, foe) and c.bloodied(foe):
+    if _cursed(c, foe):
         _next_save(c, foe, -2)
 
 

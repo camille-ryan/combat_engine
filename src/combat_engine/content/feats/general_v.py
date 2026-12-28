@@ -1466,18 +1466,13 @@ def f3527(c: Cast) -> None:
 @power("f3528", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit a slowed or immobilized target",
-       on=Trigger(Hit, by_me, "you hit a creature"))
+       on=Trigger(Hit, lambda w, me, ev: by_me(w, me, ev) and (
+           is_(w, ev.target, Condition.SLOWED) or is_(w, ev.target, Condition.IMMOBILIZED)
+       ), "you hit a slowed or immobilized target"))
 def f3528(c: Cast) -> None:
-    """The condition is asked in the body rather than in the predicate, so
-    that the printed "you can" is offered only when there is something to
-    offer -- a predicate answering it would be the same question a beat
-    earlier and reads no better."""
-    foe = c.trigger.target
-    slowed = is_(c.world, foe, Condition.SLOWED)
-    if (slowed or is_(c.world, foe, Condition.IMMOBILIZED)) and c.may(
-        "knock the target prone", who=c.me
-    ):
-        c.prone(on=foe)
+    """Slowed when it is hit: a hit that slows does not count."""
+    if c.may("knock the target prone", who=c.me):
+        c.prone(on=c.trigger.target)
 
 
 # -- the elemental aspect band ----------------------------------------------

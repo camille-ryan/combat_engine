@@ -1650,7 +1650,8 @@ def m5009a4(c: Cast) -> None:
     `Bloodied`, which is exactly where this question has an answer. An
     attack that lands and deals nothing at all is the one case the two
     readings differ on."""
-    c.shift(4 if c.bloodied(on=c.me) else 1)
+    ev, half = c.trigger, c.world.need(c.me, Health).max_hp // 2
+    c.shift(4 if ev.hp <= half < ev.hp + ev.amount - ev.absorbed else 1)
 
 
 _M5009_LANDED = "the m5009 hits with m5009a0 or m5009a1"

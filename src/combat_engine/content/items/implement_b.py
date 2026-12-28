@@ -185,6 +185,7 @@ from combat_engine.engine.events import PowerResolved
 from combat_engine.engine.grid import distance
 from combat_engine.engine.query import charging, creatures, squares
 from combat_engine.engine.query import spared_count as _spared_count
+from combat_engine.engine.triggers import beside_me, struck_unbloodied
 from combat_engine.engine.zones import Zone
 
 ITEM = "item"
@@ -1298,15 +1299,10 @@ def i998x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you hit an unbloodied enemy",
-    on=Trigger(Hit, by_me, "you hit an enemy"),
+    on=Trigger(Hit, both(by_me, struck_unbloodied), "you hit an unbloodied enemy"),
 )
 def i998p1(c: Cast) -> None:
-    """`Hit` fires before the damage, so "unbloodied" is still true of a
-    creature this very blow is about to bloody -- which is the printed
-    reading."""
-    foe = _struck(c)
-    if foe is None or c.bloodied(on=foe):
-        return
+    """Also when this very blow bloodies it."""
     c.shift(max(1, c.con_mod))
 
 
@@ -4478,11 +4474,11 @@ def i3184p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an adjacent creature with an attack using this staff",
-    on=Trigger(Hit, by_me, "you hit with this staff"),
+    on=Trigger(Hit, both(by_me, beside_me), "you hit somebody adjacent with this staff"),
 )
 def i3185p1(c: Cast) -> None:
     foe = _struck(c)
-    if foe is None or not c.adjacent(to=foe):
+    if foe is None:
         return
     c.push(1, on=foe)
     c.prone(on=foe)
@@ -4610,7 +4606,7 @@ def i3432x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD],
     trigger="you hit an adjacent enemy with an attack using this ki focus",
-    on=Trigger(Hit, by_me, "you hit with this ki focus"),
+    on=Trigger(Hit, both(by_me, beside_me), "you hit an adjacent enemy"),
 )
 def i3432p1(c: Cast) -> None:
     """"Until it takes damage" is `c.cure` on a damage watch; the extra
@@ -4619,7 +4615,7 @@ def i3432p1(c: Cast) -> None:
     action to end this effect" is `c.endable`, and it is the target who is
     offered the drop because the hold sits on the target."""
     foe = _struck(c)
-    if foe is None or not c.adjacent(to=foe):
+    if foe is None:
         return
     c.endable(
         c.immobilized(on=foe, until=When.ENCOUNTER), ActionType.STANDARD

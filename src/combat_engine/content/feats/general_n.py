@@ -130,7 +130,7 @@ from combat_engine.engine.query import (
     team,
 )
 from combat_engine.engine.skills import SKILLS
-from combat_engine.engine.triggers import familiar_dropped
+from combat_engine.engine.triggers import by_me, familiar_dropped, struck_bloodied
 
 #: A racial power or trait the benefit names in prose rather than by ref.
 RACIAL = ("c.on_racial_power()",)
@@ -665,15 +665,10 @@ def f2255(c: Cast) -> None:
 @power("f2287", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit a bloodied foe",
-       on=Trigger(Hit, lambda w, me, ev: ev.attacker == me,
-                  "you hit an enemy"))
+       on=Trigger(Hit, both(by_me, struck_bloodied), "you hit a bloodied foe"))
 def f2287(c: Cast) -> None:
-    """Bloodied is asked in the body rather than the predicate: the blow
-    that bloodies is the one this is printed for, and `Hit` fires before
-    the damage lands."""
+    """The foe is bloodied when it is hit: the blow that bloodies does not count."""
     foe = c.trigger.target
-    if not c.bloodied(on=foe):
-        return
     me = c.me
     c.penalty("attack", 2, on=foe, until=When.EONT,
               when=lambda ctx: ctx.get("target") == me)

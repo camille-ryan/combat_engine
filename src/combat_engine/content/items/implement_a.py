@@ -154,6 +154,8 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.components import Companion
+from combat_engine.engine.query import adjacent
 
 ITEM = "item"
 
@@ -433,6 +435,12 @@ def _is_row(ref: str):  # noqa: ANN202
     return gate
 
 
+def _beside_my_companion(world: World, me: int, ev: Hit) -> bool:
+    """Somebody with no companion on the board is not held to it."""
+    mine = [e for e in world.having(Companion) if world.need(e, Companion).owner == me]
+    return not mine or adjacent(world, mine[0], ev.target)
+
+
 HIT_BY_ME = Trigger(Hit, by_me, "you hit an enemy with this implement")
 #: For extra damage on that same hit, which cannot wait until it is over.
 HARDER_HIT = replace(HIT_BY_ME, at_once=True)
@@ -593,7 +601,7 @@ def i1583x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING, Keyword.SPIRIT],
     trigger="you hit an enemy adjacent to your spirit companion",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, both(by_me, _beside_my_companion), "you hit an enemy beside your companion"),
 )
 def i1583p1(c: Cast) -> None:
     """The adjacency gate is only applied when there *is* a companion on the
@@ -601,9 +609,6 @@ def i1583p1(c: Cast) -> None:
     limitation rather than a creature the row should refuse."""
     foe = _struck(c)
     if foe is None:
-        return
-    mine = c.companion()
-    if mine is not None and not c.adjacent_to(mine, foe):
         return
     c.surge(on=c.me)
     mates = [a for a in c.within(2, of=foe, side="ally") if a != c.me]

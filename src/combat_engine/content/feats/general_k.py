@@ -112,6 +112,7 @@ from combat_engine.engine.query import (
     enemies,
     team,
 )
+from combat_engine.engine.triggers import under_my
 
 #: A racial power or trait the benefit names in prose rather than by ref.
 RACIAL = ("c.on_racial_power()",)
@@ -435,20 +436,15 @@ def f1849(c: Cast) -> None:
        on=Trigger(Hit, lambda w, me, ev: (
            ev.target == me and ev.attacker != me
            and getattr(ev, "vs", None) in (AC, REF)
+           and under_my("p2484")(w, me, ev)
        ), "an enemy hits you against AC or Reflex"))
 def f1859(c: Cast) -> None:
-    """"While you're under the effect of p2484" is askable --
-    `c.suffering` with `include_self` finds a hold this caster laid on
-    itself.
-
-    Which defence the attack went against **is** askable: `resolve.attack`
+    """Which defence the attack went against **is** askable: `resolve.attack`
     hangs `vs` on the `Hit` as a plain attribute, the way it hangs
     `opportunity` and `charge`, so it is read with `getattr`. This row
     carried `DamageApplied.vs` and that event genuinely has none -- so the
     question is asked of the `Hit` instead, which is also where "with an
     attack" is true and a fall or an ongoing burn is not."""
-    if c.me not in c.suffering("p2484", include_self=True):
-        return
     c.shift(1)
 
 
