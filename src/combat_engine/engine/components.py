@@ -397,6 +397,9 @@ class Leash:
 @dataclass
 class Movement:
     speed: int = 6
+    #: What the adventure says of this creature and doors. None: `query.works_doors`
+    #: goes by what it is. #2309.
+    opens_doors: bool | None = None
     #: **True while this creature is in the middle of a charge.** A charge is
     #: a walk and then a swing, and three rows ask about the creature *doing*
     #: it rather than about the attack: "while charging, it gains +4 to all

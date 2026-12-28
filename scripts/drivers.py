@@ -171152,6 +171152,67 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
              f"{ends_at}")
 
 
+def an_animal_cannot_open_a_door(out: Result) -> None:
+    """Asked whether animals should open doors in a fight, Camille: *"no, they shouldn't. If
+    the doors have a break dc they can try that"*. #2309."""
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import break_dc, can_open, legal, perform
+    from combat_engine.engine.components import Movement
+    from combat_engine.engine.types import ActionType, Team
+
+    wall = {(7, y) for y in range(12)} - {(7, 5)}
+    every = ("door", "force_door", "open_lock")
+
+    def board(ref: str, says: bool | None = None, **how: Any) -> tuple[Any, Any, int, Any]:
+        w = World(bus=Bus(), grid=Grid(15, 12, blocking=set(wall)), rng=Rng(1))
+        who = loader.spawn(w, ref, (6, 5), team=Team.ENEMY)
+        loader.spawn(w, "m1007", (12, 5), team=Team.PC)
+        w.need(who, Movement).opens_doors = says
+        door = w.grid.hang([(7, 5)], **how)
+        enc = Encounter(w)
+        enc.start()
+        while w.turn != who:
+            enc.advance()
+        return w, enc, who, door
+
+    def offers(ref: str, says: bool | None = None, **how: Any) -> list[str]:
+        w, enc, who, _ = board(ref, says, **how)
+        return sorted({a.kind for a in legal(w, enc, who) if a.kind in every})
+
+    # A beast, and a mindless creature with hands.
+    for ref in ("m15", "m145", "m5499"):
+        out.that(not offers(ref), f"**{ref} can't open a plain shut door**", str(offers(ref)))
+        for how in ({"locked": 1}, {"barred": True}):
+            out.that(not offers(ref, **how), f"{ref}: nor pick or break one {how} with no number",
+                     str(offers(ref, **how)))
+        out.that(offers(ref, breaks=18) == ["force_door"] == offers(ref, breaks=18, locked=5),
+                 f"**{ref} may break one the page gives a number for**",
+                 f"{offers(ref, breaks=18)} {offers(ref, breaks=18, locked=5)}")
+        out.that(offers(ref, stuck=12) == ["force_door"], f"{ref} may shove a stuck one")
+        out.that(offers(ref, says=True) == ["door"], f"{ref}: the adventure says it opens doors")
+        out.that(not offers(ref, shut=False), f"{ref} doesn't shut one either")
+    for ref in ("m1007", "m328"):
+        out.that(offers(ref) == ["door"] == offers(ref, breaks=18),
+                 f"THE CONTROL: {ref} opens one by hand, so it breaks nothing",
+                 f"{offers(ref)} {offers(ref, breaks=18)}")
+    out.that(not offers("m1007", says=False), "the adventure says that one can't")
+
+    for need, gives in ((1, True), (99, False)):
+        w, enc, who, door = board("m15", breaks=need)
+        out.that(not can_open(w, who, door) and break_dc(w, who, door) == need,
+                 "what the AI asks says the same", f"{break_dc(w, who, door)}")
+        blow = next(a for a in legal(w, enc, who) if a.kind == "force_door")
+        out.that(blow.cost is ActionType.STANDARD, "breaking it is a standard action")
+        perform(w, enc, who, blow)
+        out.that(door.broken is gives and w.grid.passable((7, 5)) is gives,
+                 f"**against Strength {need} it {'breaks' if gives else 'holds'}**")
+    w, _, who, door = board("m15")
+    out.that(not can_open(w, who, door) and break_dc(w, who, door) == 0, "no number, no try")
+    w, _, who, _ = board("m15", shut=False)
+    out.that(w.grid.passable((7, 5)), "an open door lets it through")
+
+
 def a_door_opens_and_shuts(out: Result) -> None:
     """A plain door, at the printed costs. #2300, #1936.
 
@@ -223926,6 +223987,10 @@ DRIVERS = {
     "one_guard_one_blow": (
         a_guard_is_against_one_attack,
         "a bonus against the attack is met by that attack and no other (#2514)",
+    ),
+    "animals_and_doors": (
+        an_animal_cannot_open_a_door,
+        "an animal can't open a door, and may break one with a printed DC (#2309)",
     ),
     "staff_zone_squares": (
         a_staff_adds_squares_to_a_zone,

@@ -327,6 +327,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - `unused`, asked of something this creature just did.
 - `query.willing_mount(world: 'World', rider: 'int', mount: 'int') -> 'bool'`
   - Would this creature let that one ride it? The second printed rule:
+- `query.works_doors(world: 'World', eid: 'int') -> 'bool'`
+  - Can this creature work a latch, a bar or a lock at all? #2309.
 
 ## what has already happened
 

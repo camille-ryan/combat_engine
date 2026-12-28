@@ -1815,7 +1815,7 @@ READERS: dict[str, list[str]] = {
         "can_act", "can_answer", "can_charge", "can_move", "can_react", "can_shift", "can_run",
         "can_walk", "free_swings", "may_attack", "refusals",
         "can_wield",
-        "granted_actions", "hand_for_a_grab", "held_by", "holding", "holds_somebody",
+        "granted_actions", "hand_for_a_grab", "works_doors", "held_by", "holding", "holds_somebody",
         # Beside `holding`, which answers what is in the hand. These say which
         # of it made an attack, and a punch is made with none of it. #1953.
         "swung", "swung_by", "unused", "unused_by",
