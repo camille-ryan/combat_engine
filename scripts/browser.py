@@ -1003,11 +1003,11 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
     """A fight on a map of its own: rocks are rocks, and brush is walked into. #2297."""
     base = page.url.split("/story.html")[0]
     rows = ["##############",
-            "#pbpb.......A#",
+            "#pbpb..ww.c.A#",
             "#bpbpb......A#",
             "#pbbbb...oo..#",
             "#bbbbb...oo..#",
-            "#......z.....#",
+            "#......z.P.S.#",
             "#........#####",
             "##############"]
     under = ["g" * 14] * 5 + ["r" * 14] * 3
@@ -1024,6 +1024,10 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                 "map": {"rows": rows, "key": {
                     "A": "zz first", "o": {"is": "solid", "what": "boulders"},
                     "z": {"is": "solid", "what": "zz lump"},
+                    "P": {"is": "solid", "what": "pillar"},
+                    "S": {"is": "solid", "what": "statue"},
+                    "w": {"is": "open", "what": "low wall", "cover": "past"},
+                    "c": {"is": "open", "what": "crates", "cover": "past"},
                     "b": {"is": "rough", "what": "underbrush", "cover": "both", "dim": True}},
                     "floor": {"rows": under, "key": {"g": "grass", "r": "road"}}}}]}))
         made = _begun(page, base, {
@@ -1080,6 +1084,9 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
                    and many == len(at("b")),
                    "rocks and brush stand on the table, and a word it doesn't know too",
                    now["land"])
+        check.that(now["unknown"] == "zz lump" and "low wall:2" in now["land"],
+                   "a pillar, a statue, a low wall and crates have a shape of their own",
+                   f"{now['unknown']} | {now['land']}")
         check.that(set(now["bricks"].split()) == at("#") and now["rough"] == "",
                    "a rock is no brick wall, and brush no loose stones",
                    f"{now['bricks'][:80]} | {now['rough'][:80]}")
@@ -1103,8 +1110,10 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
         def standing() -> set[str]:
             return {f"{x},{y}" for a in board()["actors"] for x, y in a["squares"]}
 
-        check.that(set(_table(page)["pressed"].split()) == at("b") & standing(),
-                   "brush is up where nobody stands", _table(page)["pressed"])
+        lies = at("b") | at("w") | at("c")
+
+        check.that(set(_table(page)["pressed"].split()) == lies & standing(),
+                   "brush, crates and a low wall are up where nobody stands", _table(page)["pressed"])
         reach = {",".join(map(str, o["dest"])) for o in board()["options"]
                  if o["kind"] == "move"} & at("b")
         page.locator('#bar .bar-icon[aria-label="Move"]').click()
@@ -1113,7 +1122,7 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
             page.mouse.click(*spot[:2])
         went = bool(spot) and _became(
             page, lambda: spot[2] in standing() and spot[2] in _table(page)["pressed"].split())
-        check.that(went and set(_table(page)["pressed"].split()) == at("b") & standing(),
+        check.that(went and set(_table(page)["pressed"].split()) == lies & standing(),
                    "and pressed down where somebody walks into it",
                    f"{spot} {_table(page)['pressed']} of {sorted(reach)[:6]}")
         page.locator("#tabletop").uncheck()

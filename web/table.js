@@ -1008,17 +1008,22 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const wooden = new Set((board.doors || []).flatMap((d) => d.squares.map(String)));
     const solid = new Set((board.blocking || []).map(String).filter((k) => !wooden.has(k)));
     grown = [];
+    const unknown = new Set();
     for (const thing of land) {
+      const same = new Set(thing.squares.map(String));
       for (const sq of thing.squares) {
+        const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => same.has(`${sq[0] + a},${sq[1] + b}`));
         const { x, z } = squaresToWorld([sq]);
         const shut = solid.has(String(sq));
-        const { model, high, low } = makeLand(THREE, thing.label, dice(seedOf(`${thing.label}${sq}`)));
+        const { model, high, low, known } = makeLand(THREE, thing.label, dice(seedOf(`${thing.label}${sq}`)), beside);
         model.position.set(x, 0, z);
         model.traverse((o) => Object.assign(o.userData, { thing, ...(shut && o.isMesh && { wall: String(sq) }) }));
         ground.add(model);
+        if (!known) unknown.add(thing.label);
         grown.push({ model, at: String(sq), high, low, shut });
       }
     }
+    host.dataset.unknown = [...unknown].join(", ");
     host.dataset.land = land.map((t) => `${t.label}:${t.squares.length}`).join(" ");
     const bricks = (board.blocking || []).filter((sq) => !drawn.has(String(sq)) && !wooden.has(String(sq)));
     host.dataset.bricks = bricks.map(String).sort().join(" ");
