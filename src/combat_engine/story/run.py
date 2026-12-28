@@ -126,6 +126,7 @@ from . import grip as grip_mod
 from . import quake as quake_mod
 from . import table as table_mod
 from . import thrown as thrown_mod
+from . import town as town_mod
 from . import unaware as unaware_mod
 from . import unquiet as unquiet_mod
 from . import xp as xp_mod
@@ -6010,7 +6011,8 @@ def _broken(campaign: Campaign, module: Module, here: Scene, made: Step, *,
         kept = campaign.unquiet.setdefault(str(i), {})
         while True:
             event, got = unquiet_mod.throw(
-                table, kept, here.id, night=night, been=campaign.visited,
+                table, kept, here.id, night=night,
+                been=[*campaign.visited, campaign.scene],
                 seed=seed_for(campaign, here, "unquiet"))
             if event is None:
                 break
@@ -6247,8 +6249,42 @@ def ways_on(campaign: Campaign, module: Module) -> tuple[doors_mod.Door, ...]:
     """
     if not campaign.fork or campaign.put_off or campaign.finished:
         return ()
-    return doors_mod.ways(module.scenes, module.scenes[campaign.fork],
-                          campaign.visited, _unfound(campaign, module))
+    return module.ways(module.scenes[campaign.fork], campaign.visited,
+                       _unfound(campaign, module))
+
+
+def town_map(campaign: Campaign, module: Module) -> dict[str, Any] | None:
+    """The party's own map of a town, or None while they have none. #1795.
+
+    What they found out at a place is noted at it: the same words they were told.
+    """
+    town = module.town
+    if town is None or (town.given_in or town.opens) not in campaign.visited:
+        return None
+    notes: dict[str, list[str]] = {}
+    for place in town.places:
+        for item in (f for s in place.scenes for f in module.scenes[s].finds):
+            held = campaign.told.find(item.about)
+            if held and item.says in [f.text for f in held.facts]:
+                notes.setdefault(place.id, []).append(item.says)
+    here = campaign.visited[-1] if campaign.fork else campaign.scene
+    return town_mod.shown(town, campaign.visited, ways_on(campaign, module),
+                          "" if campaign.bound else here, notes)
+
+
+def _on_the_way(campaign: Campaign, module: Module, made: Step) -> None:
+    """In a town, one of its `roaming` fights may find the party as it goes. #1795."""
+    town = module.town
+    place = town.of(campaign.scene) if town and town.open(campaign.visited) else None
+    if town is None or place is None or not campaign.party.sheets:
+        return
+    dice = _stream(campaign, module.scenes[campaign.scene], f"way:{len(campaign.visited)}")
+    about = [s for s in town.roaming if s not in campaign.visited]
+    if about and dice.random() < town_mod.MEETS:
+        campaign.bound = campaign.scene
+        campaign.scene = made.next_id = dice.choice(about)
+        made.say(f"On the way to {place.name}: {campaign.scene}.", "note",
+                 f"You are on your way to {place.name}, and don't get there yet.")
 
 
 def take(campaign: Campaign, module: Module, to: str = "", *,
@@ -6268,6 +6304,7 @@ def take(campaign: Campaign, module: Module, to: str = "", *,
         campaign.scene = made.next_id = to or ways[0].to
         campaign.fork = ""
         cross_chapter(campaign, module, left, made, owe)
+        _on_the_way(campaign, module, made)
         _dealers(campaign, module, made)
     return made
 
@@ -6603,6 +6640,10 @@ def step(
         # And the party goes on as it was. #2029.
         made.next_id, campaign.put_off = campaign.put_off, ""
         free = False
+    elif campaign.bound:
+        # What found the party on its way through town is over.
+        made.next_id, campaign.bound = campaign.bound, ""
+        free = False
     elif made.next_id:
         # A roleplay scene left through an affordance's `leads_to`, which the
         # module wrote and the model could not have chosen.
@@ -6643,8 +6684,7 @@ def step(
     if timed:
         made.next_id = timed
     elif (later or whither is not None) and free and not choice \
-            and len(doors_mod.ways(
-                module.scenes, scene, campaign.visited, hidden)) > 1:
+            and len(module.ways(scene, campaign.visited, hidden)) > 1:
         # The book's own way stands until somebody says another. #2180.
         campaign.fork = scene.id
     # **A wiped party ends the campaign, and it did not.** `finished` is
@@ -6681,6 +6721,8 @@ def step(
     if not broke_a_rest and not campaign.fork:
         cross_chapter(campaign, module, scene, made, owe)
     campaign.scene = made.next_id
+    if free and not timed and not campaign.fork:
+        _on_the_way(campaign, module, made)
     # **Say why it ended, not just that it did.** `finished` is `not scene`,
     # so a module played out and a party wiped out were the same answer --
     # which is the half of `#1230` the crash fix left open, and what
@@ -6736,6 +6778,10 @@ def _ran(campaign: Campaign, module: Module, scene: Scene, made: Step, *,
         campaign.left.append(scene.id)
     campaign.camps.append([len(campaign.visited), 2])
     made.next_id = scene.id
+    if campaign.bound:
+        # Away from what found them in the town, and on to where they were going.
+        made.next_id = campaign.scene = campaign.bound
+        campaign.bound, ask = "", False
     if broke:
         # > "should you be able to run from an ambush during a rest? [...] I'd allow it,
         # > with the rest lost" -- "yes" -- Camille, 2026-12-26
@@ -6758,8 +6804,8 @@ def _ran(campaign: Campaign, module: Module, scene: Scene, made: Step, *,
         away_mod.trail_lost(campaign, scene, dice, made)
     if campaign.ended:
         made.next_id = ""
-    elif ask and campaign.visited and len(doors_mod.ways(
-            module.scenes, module.scenes[campaign.visited[-1]], campaign.visited,
+    elif ask and campaign.visited and len(module.ways(
+            module.scenes[campaign.visited[-1]], campaign.visited,
             _unfound(campaign, module))) > 1:
         campaign.fork = campaign.visited[-1]
     return _onward(campaign, module, scene, made, whither, record=record, owe=owe)

@@ -175693,6 +175693,207 @@ def a_saved_hero_is_put_right_and_the_player_told(out: Result) -> None:
     out.that(save.from_dict(clean).changed == [], "CONTROL: nobody else is told anything")
 
 
+def a_towns_places_are_read_off_its_key(out: Result) -> None:
+    """`places.listed`: a numbered list of places, as a book prints it. #1795."""
+    from combat_engine.story.places import listed
+
+    def got(*pages: str) -> list[list[tuple[int, str, str, int]]]:
+        return [[(p.number, p.name, p.other, p.page) for p in one]
+                for one in listed(dict(enumerate(pages, 4)))]
+    one = ("The town lies on a hill. It has 12 Towers and 3. no more.\n"
+           "1. RUSTY GATE\n(NORTH GATE)\nTwo guards sleep here.\n1. Knock on it.\n"
+           "2 More sleep behind the wall\n"
+           "2. T he Mill\nIt grinds.\n")
+    two = ("3. Reeds and\nRushes\nA shop.\nS. Fish Steps\nSlippery.\n"
+           "Z. Bell Tower\nIt rings.\n7. Long Barn\nFull of hay.\n")
+    town = [(1, "RUSTY GATE", "NORTH GATE", 4), (2, "The Mill", "", 4),
+            (3, "Reeds and Rushes", "", 5)]
+    clean = two.replace("S.", "4.").replace("Z.", "5.").replace("7.", "6.")
+    out.that(got(one, clean) == [[*town, (4, "Fish Steps", "", 5), (5, "Bell Tower", "", 5),
+                                  (6, "Long Barn", "", 5)]],
+             "every place, by its number, over two pages", str(got(one, clean)))
+    scan = two.replace("S.", "4.").replace("Z.", "Z2.").replace("7.", "6.")
+    out.that([p[0] for p in got(one, scan)[0]] == [1, 2, 3, 4, 6],
+             "one heading lost to the scan doesn't end the list", str(got(one, scan)))
+    sevens = one + "3. Barn\nHay.\n4. Well\nWet.\n5. Yard\nMud.\n6. Hall\nCold.\nZ. Shed\nDark.\n"
+    out.that(got(sevens)[0][-1] == (7, "Shed", "", 4), "a 7 the scan read as a Z is a 7",
+             str(got(sevens)))
+    first = listed({4: sevens})[0][0]
+    out.that(first.text
+             == "Two guards sleep here.\n1. Knock on it.\n2 More sleep behind the wall",
+             "each has the text under it, and a numbered step in it is no place", first.text)
+    out.that(len(got(one, "A drawing.", clean)[0]) == 6, "a picture may stand between")
+    out.that(got(one, "A drawing.", "And talk.", clean) == [] == got(one),
+             "too few in a row is not a town, nor are two halves far apart",
+             str(got(one, "A drawing.", "And talk.", clean)))
+    table = sevens + "8. Go to the Barn\n9. Go to the Well\n10. Go to the Hall\nAll 100 gold.\n"
+    out.that([p[0] for p in got(table)[0]] == [1, 2, 3, 4, 5, 6, 7],
+             "the rows of a table after it are not places", str(got(table)))
+    foes = "".join(f"{n}. Grey Hound Level {n} Brute\nBites.\n" for n in range(1, 8))
+    out.that(got(foes) == [], "nor are creatures", str(got(foes)))
+
+
+def a_town_is_explored_in_any_order(out: Result) -> None:
+    """`Module.town`: places picked by the party, and what finds it on the way. #1795."""
+    import copy
+    import json
+    from pathlib import Path
+    from random import Random
+    from unittest.mock import patch
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, save
+    from combat_engine.story import town as town_mod
+
+    def scene(sid: str, kind: str = "roleplay", *on: str) -> dict:
+        return {"id": sid, "kind": kind, "name": sid, "sets": f"Here is {sid}.", "exits": [*on],
+                **({"foes": [{"count": 1, "name": "zz", "role": "brute", "level": 1,
+                              "rank": "minion"}]} if kind == "combat" else {})}
+    ROAD = ("inn", "gate", "hut", "cat", "yard", "well", "bell", "road")
+    FIGHTS = ("cat", "dog")
+    scenes = [scene(s, "combat" if s in FIGHTS else "roleplay", *ROAD[n + 1:n + 2])
+              for n, s in enumerate(ROAD)]
+    scenes.insert(4, scene("dog", "combat", "yard"))
+    scenes[3]["exits"] = ["dog"]
+    TOWN = {"name": "Ford", "opens": "gate", "out": "road", "out_says": "Leave.",
+            "needs": ["bell"], "roaming": [*FIGHTS], "places": [
+                {"id": "1", "name": "the row", "looks": "Low roofs.", "scenes": ["hut", "yard"]},
+                {"id": "2", "name": "the well", "looks": "A well.", "scenes": ["well"]},
+                {"id": "3", "name": "the tower", "looks": "A tower.", "scenes": ["bell"],
+                 "told_by": ["well", "yard"], "at": [0.5, 0.25]},
+                {"id": "4", "name": "the pond", "looks": "A pond."}],
+            "picture": "ford.jpg", "size": [400, 300]}
+
+    def raw(**more: Any) -> dict:
+        return copy.deepcopy({"id": "probeT", "party_level": 1, "party_size": 4, "start": "inn",
+                              "scenes": scenes, "town": {**TOWN, **more}})
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(said, Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+    book = mod.parse(raw(), Path("<driver>"))
+    town = book.town
+    assert town is not None
+
+    def walk(pick: Any, seed: int, meets: float) -> tuple[Any, list[list[str]], list[str]]:
+        campaign, offered, said = run.begin(book, seed=seed), [], []
+
+        def whither(ways: Any) -> str:
+            offered.append([d.to for d in ways])
+            return pick(ways).to
+        with patch.object(town_mod, "MEETS", meets):
+            for _ in range(20):
+                if campaign.finished:
+                    break
+                # Written down and read again between any two scenes.
+                campaign = save.from_dict(json.loads(json.dumps(save.to_dict(campaign))))
+                step = run.step(campaign, book, record=False, god=True, whither=whither)
+                said += [ln.shown for ln in step.lines]
+        return campaign, offered, said
+
+    calm, offered, _ = walk(lambda ways: ways[0], 1, 0)
+    out.that(calm.visited == ["inn", "gate", "hut", "yard", "well", "bell", "road"],
+             "taking the first each time is the book's own order, and nothing roams by itself",
+             str(calm.visited))
+    out.that(offered[:3] == [["hut", "well"], ["yard", "well"], ["well", "bell"]],
+             "every place with something left is offered, and one is heard of first",
+             str(offered))
+    far, offered, _ = walk(lambda ways: next(
+        d for want in ("road", "bell", "well") for d in ways if d.to == want), 1, 0)
+    out.that(far.visited == ["inn", "gate", "well", "bell", "road"] and far.ended == "module",
+             "once they have what they need they can leave, with places never seen",
+             f"{far.visited} {offered}")
+    out.that({*offered[-1]} == {"hut", "road"}, "and need not", str(offered))
+    busy, _, said = walk(lambda ways: ways[0], 1, 1)
+    out.that(sorted(busy.visited) == sorted(s["id"] for s in scenes)
+             and all(busy.visited[busy.visited.index(f) + 1] in {"hut", "yard", "well", "bell"}
+                     for f in FIGHTS) and not busy.bound,
+             "a fight on the way comes once, and then they get where they were going",
+             str(busy.visited))
+    # A night there, broken by one that roams. It then doesn't find them on the way too.
+    night = raw(roaming=["dog"])
+    night["town"]["places"][0]["scenes"] = ["hut", "cat", "yard"]
+    night["unquiet"] = [{"where": ["gate", "hut", "cat", "yard"], "night": True, "events": [
+        {"least": 2, "says": "Something growls.", "scene": "dog"}]}]
+    broken = mod.parse(night, Path("<driver>"))
+    ends = []
+    for n in range(12):
+        campaign = run.begin(broken, seed=n)
+        with patch.object(town_mod, "MEETS", n % 2):
+            while not campaign.finished:
+                run.step(campaign, broken, record=False, god=True)
+                if not campaign.finished:
+                    run.rest(campaign, broken, night=True)
+        ends.append((campaign.visited.count("dog"), campaign.visited[-1], len(campaign.visited)))
+    out.that({*ends} == {(1, "road", 9)},
+             "met at night or met on the way: once, and the party gets to the end", str(ends))
+    out.that(sum("don't get there yet" in x for x in said) == 2 and not any(
+        "cat" in x or "dog" in x for x in said if "get there yet" in x),
+        "and the player is told so, and not by what", str([x for x in said if "yet" in x]))
+    met = [len({*walk(Random(n).choice, n, 1 / 3)[0].visited} & {*FIGHTS}) for n in range(24)]
+    out.that({0, 1} <= {*met}, "now and then, by the dice", str(met))
+
+    shown = town_mod.shown(town, ["inn", "gate", "well"], town.ways(
+        book.scenes, book.scene("well"), ["inn", "gate", "well"]), "well", {"2": ["It is deep."]})
+    by = {p["id"]: p for p in shown["places"]}
+    out.that((shown["here"], [by[i]["option"] for i in "1234"], [by[i]["been"] for i in "1234"],
+              by["2"]["notes"], by["3"]["at"])
+             == ("2", [1, None, 0, None], [False, True, False, False], ["It is deep."], (.5, .25)),
+             "the map says where they are, have been and can go", str(shown))
+    # What a page asks for, as the campaign goes.
+    said = raw(given_in="inn")
+    said["scenes"][6] = {**scene("well", "combat", "bell"), "finds": [
+        {"about": "the bell", "says": "The bell is cracked."}]}
+    known = mod.parse(said, Path("<driver>"))
+    campaign, seen = run.begin(known, seed=1), []
+    with patch.object(town_mod, "MEETS", 0):
+        while not campaign.finished:
+            seen.append(run.town_map(campaign, known))
+            run.step(campaign, known, record=False, god=True, later=True)
+            if campaign.fork:
+                seen.append(run.town_map(campaign, known))
+                run.take(campaign, known)
+    here = ["-" if m is None else m["here"] for m in seen]
+    out.that(here[0] == "-" and here[1:4] == ["", "", "1"]
+             and here[-1] == "" and "3" in here,
+             "the map is there from when it was given, and says where they are", str(here))
+    noted = [m["places"][1]["notes"] for m in seen if m]
+    out.that(noted[0] == [] and noted[-1] == ["The bell is cracked."],
+             "and what they found out at a place is noted at it", str(noted))
+    early = town_mod.shown(town, ["inn", "gate"], book.ways(book.scene("gate"), ["inn", "gate"]),
+                           "gate", {})
+    told = json.dumps(early)
+    out.that("bell" not in told and "yard" not in told and "hut" not in told
+             and early["places"][2]["why"] == early["places"][3]["why"] != "",
+             "and nothing of what waits there: a place they know nothing of looks like one "
+             "with nothing in it", told)
+
+    out.that(not refused(raw()), "CONTROL: this town is taken", refused(raw()))
+    loose = raw()
+    for one in loose["scenes"][2:-1]:
+        one["exits"] = []
+    out.that(not refused(loose), "and its places need no road from one to the next",
+             refused(loose))
+    places = TOWN["places"]
+    bad = {"a place nobody hears of": raw(places=[
+               *places[:2], {**places[2], "told_by": ["bell"]}]),
+           "a scene in two places": raw(places=[*places, {**places[1], "id": "9"}]),
+           "no such scene": raw(needs=["nowhere"]),
+           "somebody to talk with roams": raw(roaming=["hut"], places=[
+               {**places[0], "scenes": ["yard"]}, *places[1:]]),
+           "two of one id": raw(places=[*places, places[3]]),
+           "a picture somewhere else": raw(picture="../x.jpg"),
+           "a picture and no size": raw(size=None),
+           "off the picture": raw(places=[{**places[0], "at": [2, 0]}, *places[1:]]),
+           "no words for leaving": raw(out_says=""),
+           "a word it does not know": raw(colour="red")}
+    out.that(all(refused(b) for b in bad.values()), "and what makes no sense is refused",
+             f"let through: {[k for k, b in bad.items() if not refused(b)]}")
+
+
 def a_foe_starts_on_its_mount(out: Result) -> None:
     """`rides`: in the mount's space, on the rider's count, in a turn of its own. #2392."""
     import copy
@@ -214946,6 +215147,14 @@ DRIVERS = {
     "saved_hero_mended": (
         a_saved_hero_is_put_right_and_the_player_told,
         "a hero saved with a feature no book has is put right, and the player told once (#2400)",
+    ),
+    "town_key": (
+        a_towns_places_are_read_off_its_key,
+        "a town's numbered places are read off the pages that list them (#1795)",
+    ),
+    "town_explored": (
+        a_town_is_explored_in_any_order,
+        "a town's places are picked by the party, and a fight may find it on the way (#1795)",
     ),
     "starts_mounted": (
         a_foe_starts_on_its_mount,

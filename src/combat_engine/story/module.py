@@ -95,6 +95,8 @@ from .sway import Sway
 from .sway import read as read_sway
 from .thrown import Thrown
 from .thrown import read as read_thrown
+from .town import Town
+from .town import read as read_town
 from .unquiet import Unquiet
 from .unquiet import read as read_unquiet
 
@@ -2345,6 +2347,8 @@ class Module:
     timeline: tuple[Timed, ...] = ()
     #: What may break a rest, and where. `unquiet.py`.
     unquiet: tuple[Unquiet, ...] = ()
+    #: The town this book is, and not a road. `town.py`.
+    town: Town | None = None
     #: What has to be reached in time. `deadline.py`.
     deadlines: tuple[Deadline, ...] = ()
 
@@ -2372,8 +2376,15 @@ class Module:
         """
         if chose and chose in scene.exits:
             return chose
-        open_ = doors_mod.ways(self.scenes, scene, been, hidden)
+        open_ = self.ways(scene, been, hidden)
         return open_[0].to if open_ else ""
+
+    def ways(self, scene: Scene, been: Sequence[str],
+             hidden: Set[tuple[str, str]] = frozenset()) -> tuple[doors_mod.Door, ...]:
+        """Every way on from here, the book's own first."""
+        if self.town and self.town.open([*been, scene.id]):
+            return self.town.ways(self.scenes, scene, been)
+        return doors_mod.ways(self.scenes, scene, been, hidden)
 
 
 def _as_objective(raw: Any, where: str,
@@ -4793,13 +4804,15 @@ def parse(raw: dict, path: Path) -> Module:
     deadlines = tuple(
         d for i, r in enumerate(raw.get("deadlines", ()) or ())
         if (d := read_deadline(r, f"deadline {i + 1}", scenes, problems)))
+    town = read_town(raw.get("town"), scenes, problems)
     broken = [e.scene for t in unquiet for e in t.events if e.scene]
     for named in {*broken, *(s for t in unquiet for s in (*t.where, *t.after)),
                   *(a.before for t in unquiet for e in t.events if e.sells
                     for a in e.sells.answers if a.before)}:
         if named not in scenes:
             problems.append(f"unquiet: {named!r} is not a scene")
-        elif named in broken and scenes[named].exits:
+        elif named in broken and scenes[named].exits and not (
+                town and named in town.roaming):
             problems.append(f"scene {named!r}: breaks a rest, so it has no "
                             "exits: the party goes on as it was")
     for named in {to for t in unquiet for e in t.events if e.calls
@@ -4857,6 +4870,8 @@ def parse(raw: dict, path: Path) -> Module:
     if start in scenes:
         roots = [start, *(t.scene for t in timeline if t.scene in scenes),
                  *(s for s in broken if s in scenes)]
+        if town:
+            roots += [*town.roaming, town.out, *(s for p in town.places for s in p.scenes)]
         seen, stack = set(roots), list(roots)
         while stack:
             here = scenes[stack.pop()]
@@ -5014,7 +5029,7 @@ def parse(raw: dict, path: Path) -> Module:
         cast=cast_list,
         quests=quests,
         timeline=timeline,
-        unquiet=unquiet, deadlines=deadlines,
+        unquiet=unquiet, deadlines=deadlines, town=town,
     )
 
 
