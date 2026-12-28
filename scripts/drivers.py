@@ -111611,7 +111611,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     from combat_engine.api.wire import Wire
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Grid, World
-    from combat_engine.engine.components import Health
+    from combat_engine.engine.components import Health, Trap
     from combat_engine.engine.events import (
         ActionSpent,
         Boosted,
@@ -111629,6 +111629,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
         Rerolled,
         SavingThrow,
         TempHP,
+        TurnEnd,
         TurnStart,
     )
     from combat_engine.engine.resolve import deal_damage
@@ -111645,8 +111646,8 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
 
     def told(*events: Any) -> list[str]:
         telling = render.Telling()
-        spans = [telling.add(e) for e in events] + [telling.close()]
-        return [t for span in spans if (t := render.narrate_span(page, *span))]
+        return [t for e in [*events, None] if (t := telling.tell(
+            page, telling.close() if e is None else telling.add(e)))]
 
     def used(who: int, what: str) -> Any:
         return PowerUsed(actor=who, power=what, targets=[])
@@ -111723,6 +111724,25 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
                   over(hero, watch)) for by in (None, went)]
     out.that(lines == [[], [f"{she} uses {wire.power(watch)}"]],
              "a trait is told when something sets it off, not when it is switched on", str(lines))
+    # What cuts in may have nothing to say, and then nothing came between. #2496.
+    unsaid = [used(hero, watch), over(hero, watch)]
+    lines = [told(begun, hurts(7), *unsaid, hurts(3), *unsaid, hurts(1), over(foe, blow)),
+             told(begun, *between, hurts(7), *unsaid, hurts(3), *between, hurts(1))]
+    out.that(lines == [
+        [f"{he} uses {shot}, {she} takes 7", f"{she} takes 3", f"{she} takes 1"],
+        [f"{he} uses {shot}", f"{she} uses {wire.power(answer)}",
+         f"{he} goes on with {shot}, {she} takes 7", f"{she} takes 3",
+         f"{she} uses {wire.power(answer)}", f"{he} goes on with {shot}, {she} takes 1"]],
+             "a power is said to go on only after a line about something else", str(lines))
+    snare = world.spawn(Trap(ref="trap1"))
+    lines = [told(TurnStart(actor=who, round=1), TurnEnd(actor=who, round=1))
+             for who in (snare, foe)]
+    acted = told(TurnStart(actor=snare, round=1), used(snare, blow), hurts(2),
+                 over(snare, blow), TurnEnd(actor=snare, round=1))
+    out.that(len(lines[0]) == len(lines[1]) == 1 and lines[0][0].endswith(", and it does nothing")
+             and lines[1] == [f"{wire.possessive(foe)} turn"]
+             and not any("nothing" in line for line in acted),
+             "a trap whose turn passes is said to do nothing", f"{lines} {acted}")
     lines = [told(replace(hurts(5), detail=f"e1[ongoing 5, save ends, ongoing 5 {kind}]"))
              for kind in ("fire", "untyped")]
     out.that(lines == [[f"{she} takes 5 from ongoing {what}"] for what in ("fire", "damage")],

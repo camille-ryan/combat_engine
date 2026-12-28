@@ -396,13 +396,12 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
 
     def sentence(done: tuple[list, render.Whose | None]) -> str | None:
         """One finished span as one readable line."""
-        span, within = done
-        text = render.narrate_span(session, span, within)
+        text = telling.tell(session, done)
         if not text:
             return None
         payload = {
             "round": at,
-            "seq": span[-1].seq + 1,
+            "seq": done[0][-1].seq + 1,
             "text": text,
         }
         return f"event: narration\ndata: {json.dumps(payload)}\n\n"
@@ -416,6 +415,7 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
         while said < len(session.told) and session.told[said][0] <= upto:
             out += [f for f in [sentence(telling.close())] if f]
             _, text, *about = session.told[said]
+            telling.cut()
             payload = {"n": said, "text": text, "about": about[0] if about else None}
             out.append(f"event: told\ndata: {json.dumps(payload)}\n\n")
             said += 1

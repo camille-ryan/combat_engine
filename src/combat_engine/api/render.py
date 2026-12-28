@@ -36,7 +36,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.actions import legal
 from combat_engine.engine.basic import MELEE, RANGED
-from combat_engine.engine.components import Movement
+from combat_engine.engine.components import Movement, Trap
 from combat_engine.engine.dsl import (
     aim_points,
     area_of,
@@ -60,6 +60,8 @@ from combat_engine.engine.events import (
     Rerolled,
     SavingThrow,
     TrapSprung,
+    TurnEnd,
+    TurnStart,
 )
 from combat_engine.engine.movement import risk_along, swim_dc
 from combat_engine.engine.query import (
@@ -1860,6 +1862,22 @@ class Telling:
         self._blows: list[Whose] = []
         #: The power the sentence in hand goes on with, when it does not begin with one.
         self._within: Whose | None = None
+        #: Whose power the last line shown was about.
+        self._shown: Whose | None = None
+
+    def tell(self, session: Session, done: tuple[list[Event], Whose | None]) -> str:
+        """A sentence that is over, in words. It says whose power goes on only where a line
+        about something else was shown since: what cut in may have had nothing to say."""
+        span, within = done
+        text = narrate_span(session, span, None if within == self._shown else within)
+        if text:
+            self._shown = next(((e.actor, e.power) for e in span if isinstance(e, PowerUsed)),
+                               within)
+        return text
+
+    def cut(self) -> None:
+        """The story said something in between."""
+        self._shown = None
 
     def close(self) -> tuple[list[Event], Whose | None]:
         """The sentence in hand, which is over."""
@@ -2231,6 +2249,11 @@ def narrate_span(session: Session, events: list[Event],
         lines[at[who]] = (f"{_name(session, who)} takes {amount or 'no damage'}"
                           + (f" from {floor}" if floor else "") + (f" ({why})" if why else ""))
     lines = _ends_once(lines)
+    # A turn it had no use for, and not one that went wrong. #2497.
+    if len(lines) == 1 and isinstance(events[0], TurnStart) and any(
+            isinstance(e, TurnEnd) and e.actor == events[0].actor for e in events) and (
+            session.world.get(events[0].actor, Trap) is not None):
+        lines[0] += ", and it does nothing"
     if lines and within is not None:
         whose, which = _name(session, within[0]), wire.power(within[1])
         # A class's own rule can have no printed name, and its ref is no word to read.
