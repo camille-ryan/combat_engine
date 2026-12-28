@@ -258,6 +258,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Does `attacker` have combat advantage against `target`.
 - `query.shield_bonus(world: 'World', eid: 'int') -> 'int'`
   - What this creature's shield adds to AC and Reflex. 0 for none.
+- `query.struck_with(world: 'World', eid: 'int', by: 'Any', *words: 'str', hands: 'int' = 0, prop: 'str' = '', implement: 'bool' = False) -> 'bool'`
+  - Was this attack made with a weapon of one of those groups?
 - `query.takes_half(world: 'World', eid: 'int', dtypes: 'frozenset[DamageType]' = frozenset(), ctx: 'dict[str, Any] | None' = None) -> 'bool'`
   - Insubstantial: everything that reaches this creature is halved.
 
@@ -289,6 +291,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Those of `foes` who may swing at `mover` as it walks out of their reach. #2366.
 - `query.granted_actions(world: 'World', eid: 'int') -> 'dict[tuple[str, str], int]'`
   - Things this creature may do for a different action than usual.
+- `query.hand_for_a_grab(world: 'World', eid: 'int') -> 'bool'`
+  - "You must have at least one hand free to make a grab attempt." #1969.
 - `query.held_by(world: 'World', eid: 'int') -> 'list[int]'`
   - Everyone holding this creature in a grab. `holds_somebody`'s mirror.
 - `query.holding(world: 'World', eid: 'int', what: 'str' = '') -> 'list[Any]'`
