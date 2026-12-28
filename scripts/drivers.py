@@ -214669,6 +214669,11 @@ def each_domain_has_its_own_power(out: Result) -> None:
             REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
         got = [r for r in known if (row := get(r)) is not None and row.level == 3]
         out.that(got == [own], f"the domain at {n} holds its own level 3 power", str(got))
+        # The list for a level we don't play is one short, and raised for the last domain.
+        for fork in (0, 1, 3, 5, 6, 8, 9, 10, 11, 12):
+            ref = f"cf:cleric-warpriest-f{fork}"
+            REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
+        out.that(True, f"and every one of its features can be dealt, at {n}")
 
 
 def a_card_says_who_is_in_the_area(out: Result) -> None:

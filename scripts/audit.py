@@ -240,6 +240,9 @@ SOMETIMES: dict[str, tuple[str, str]] = {
 
 
 KNOWN_SILENT = {
+    # The board arms all nine of a cleric's domains at once.
+    "p14277": "steps 1 square and strikes, and a domain carries this hero 4 squares "
+              "off, where the blow is rightly refused. Proved by `drivers.effect_on_a_miss`",
     # **Two rows whose clause needs a TRAP ENTITY on the board, which
     # `board()` cannot stage.** It dresses terrain -- `_wants_terrain`
     # reads the spec and sets `world.terrain` -- and has no equivalent for
@@ -1954,16 +1957,8 @@ KNOWN_SILENT = {
     # the entry says no more than that.
     "m1155a2": "needs a target state the board never applies. Driven: it "
                "dominates",
-    "m115876a4": "needs a target state the board never applies. Driven: it "
-                 "damages",
     "m115876a5": "needs a target state the board never applies. Driven: it "
                  "emits ForcedMove and pulls",
-    "m2348a1": "needs a target state the board never applies. Driven: damage "
-               "and daze",
-    "m5815a3": "needs a target state the board never applies. Driven: it "
-               "damages",
-    "m2347a1": "needs a target state the board never applies. Driven: it "
-               "damages",
     "m2550a5": "needs a target state the board never applies. Driven: it emits "
                "Healed",
     "m3313a3": "needs a target state the board never applies. Driven: it emits "

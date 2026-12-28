@@ -37,7 +37,7 @@ do, exactly:
 
 Nine forks numbered 0-8, so **option index is domain index** there. The two
 numbered 0-7 leave out the **fourth** domain, not the last: `_F3` puts its
-power back, and `-f12` is past the levels we play. #2107.
+power back. `-f12` is past the levels we play and is left short. #2107.
 
 ## Where it still stops
 
@@ -108,7 +108,8 @@ def _domain(c: Cast) -> int:
 def _fork(ref: str, options: tuple[str, ...], what: str) -> Any:
     """One of the nine parents that read `-f1`'s answer.
 
-    **The index is the domain index**, in the order of `DOMAINS`.
+    **The index is the domain index**, in the order of `DOMAINS`. `-f12` alone has
+    one option too few, all of them `defect=`, so the last domain gets none there.
     """
 
     @power(
@@ -122,7 +123,8 @@ def _fork(ref: str, options: tuple[str, ...], what: str) -> Any:
         keywords=[Keyword.DIVINE],
     )
     def row(c: Cast) -> None:
-        c.grant_row(options[_domain(c)], on=c.me, until=When.ENCOUNTER)
+        for took in options[_domain(c):][:1]:
+            c.grant_row(took, on=c.me, until=When.ENCOUNTER)
 
     row.__name__ = "warpriest_fork_" + ref.rsplit("-f", 1)[-1]
     row.__doc__ = (
