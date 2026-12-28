@@ -207938,8 +207938,8 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
                             "none")},
         8: {"Lancers": (200, "standard", "attacks", "Lancers leap out",
                         "starts")},
-        9: {"reavers": (2, "standard", "if", "hold the bridge", ""),
-            "Mourners": (3, "standard", "attacks", "fall on the party",
+        9: {"reavers": (10, "standard", "if", "hold the bridge", ""),
+            "Mourners": (9, "standard", "attacks", "fall on the party",
                          "starts")},
     }
     odds = {6: ("badly outmatched", "hard"), 1: ("an evil fate", "hard")}
@@ -208093,6 +208093,10 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
              and foes["Vorlan"]["rank"] == "solo",
              "a group called elite is standard, a solo with a crew is an "
              "elite, and a solo alone stays one")
+    out.that([(foes[n]["count"], foes[n]["rank"]) for n in ("Lancers", "reavers", "Mourners")]
+             == [(200, "minion"), (10, "minion"), (9, "standard")],
+             "two or more for each hero are a crowd of minions, and one fewer is not",
+             f"{[foes[n] for n in ('Lancers', 'reavers', 'Mourners')]}")
     out.that(foes["pit crew"]["count"] == gist.HORDE
              and foes["shades"]["count"] == 5,
              "too many to count is a horde, and one for each hero is as many "
