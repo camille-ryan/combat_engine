@@ -303,6 +303,7 @@ def main() -> int:
         _check_party(page, check, problems)
 
         _check_hero(server.base, browser, check)
+        _check_gifts(server.base, browser, check)
         _check_languages(server.base, browser, check)
         _check_god(server.base, browser, check)
         _check_beast(server.base, browser, check)
@@ -2896,6 +2897,63 @@ def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
 
 
 MINI_NOW = "document.querySelector('#hero-mini canvas').toDataURL()"
+
+
+def _check_gifts(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """The Powers step shows what comes along with the other picks. #2442."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    sent: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+    page.on("request", lambda r: sent.append(r.url) if "/api/hero" in r.url else None)
+
+    def ready() -> None:
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    def step(title: str) -> None:
+        page.locator("#steps button", has_text=re.compile(rf"^{title}(\d+ to pick)?$")).click()
+
+    def pick(ref: str) -> None:
+        page.locator(f".pick[data-ref='{ref}']").first.click()
+        ready()
+
+    def gifts() -> dict[str, str]:
+        return {g.get_attribute("data-ref") or "": g.locator(".gift-by").inner_text()
+                for g in page.locator(".gift").all()}
+
+    page.goto(f"{base}/hero.html?seed=3")
+    page.locator(".pick[data-ref=warlock]").wait_for()
+    pick("warlock")
+    step("Build")
+    elsewhere = page.locator(".gift").count()
+    pick("original")
+    pick("infernal")
+    step("Powers")
+    infernal = gifts()
+    step("Build")
+    pick("fey")
+    step("Powers")
+    fey = gifts()
+    check.that({"p1333", "p1458", "p2095"} <= set(infernal)
+               and {"p1333", "p1456", "p2094"} <= set(fey)
+               and not {"p1458", "p2095"} & set(fey) and not elsewhere,
+               "the Powers step shows what a warlock's pact brings, and another pact's own",
+               f"{infernal} {fey} {elsewhere}")
+    whole = page.locator(".gift[data-ref=p1456]")
+    check.that(all(fey.values()) and whole.locator(".band.usage-at-will").count() == 1
+               and "Target" in whole.inner_text(),
+               "each is a whole card, and says what it comes with",
+               whole.inner_text()[:300])
+    asked = {e.get_attribute("data-ref") for e in page.locator(".pick").all()}
+    before = len(sent)
+    whole.click()
+    page.wait_for_timeout(300)
+    check.that(len(sent) == before and not asked & set(fey)
+               and page.locator("button.gift, .gift button").count() == 0,
+               "there is nothing to press on one, and none is on a list to pick from",
+               f"{sent[before:]} {asked & set(fey)}")
+    check.that(not wrong, "no script errors with the powers that come along", str(wrong[:2]))
+    page.close()
 
 
 def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001

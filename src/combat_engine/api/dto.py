@@ -732,6 +732,14 @@ class HeroPowerDTO(BaseModel):
     text: str = ""
 
 
+class HeroGivenDTO(HeroPowerDTO):
+    """A power the hero has without picking it, and what gives it. #2442."""
+
+    ref: str
+    facts: str = ""
+    by: str = ""
+
+
 class HeroOptionDTO(BaseModel):
     """One thing a player could pick while making a hero. #1950."""
 
@@ -842,6 +850,8 @@ class HeroStepDTO(BaseModel):
     title: str
     note: str = ""
     link: HeroLinkDTO | None = None
+    #: On the Powers step, what comes with the picks made elsewhere. #2442.
+    given: list[HeroGivenDTO] = Field(default_factory=list)
     buying: HeroBuyDTO | None = None
     groups: list[HeroGroupDTO] = Field(default_factory=list)
 

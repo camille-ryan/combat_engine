@@ -174739,6 +174739,93 @@ def an_aspect_slows_what_starts_beside_it(out: Result) -> None:
     out.that(not beside and not away, "without the aspect, the same augment slows nobody")
 
 
+def the_page_shows_the_powers_that_come_along(out: Result) -> None:
+    """The Powers step shows each power the hero has without picking it. #2442.
+
+    What they have is taken off a started fight. A power that only a suggested ancestry,
+    theme or feat brings may be left out, until the player takes the suggestion.
+    """
+    from combat_engine import chargen
+    from combat_engine.api import hero
+    from combat_engine.api.session import Session
+    from combat_engine.engine.components import Ident, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import ActionType
+    from combat_engine.story import Party
+
+    def used(ref: str) -> bool:
+        """A power on a card of its own: no feature, no weapon's, and not the plain attacks."""
+        row = REGISTRY.get(ref)
+        return (row is not None and ref[0] not in "iw" and ref not in ("mba", "rba")
+                and (row.action is not ActionType.NONE
+                     or (ref.startswith("p") and row.on is not None)))
+
+    def page(answers: dict[str, str]) -> tuple[Any, set[str], dict[str, str]]:
+        draft = hero.draft(1, 3, "", answers, Party())
+        slots = [s for x in draft.steps for g in x.groups for s in g.slots]
+        [step] = [x for x in draft.steps if x.key == "power"]
+        elsewhere = [x.key for x in draft.steps if x.given and x.key != "power"]
+        assert not elsewhere, elsewhere
+        return slots, {s.picked or s.suggested for s in slots}, {
+            p.ref: p.by for p in step.given}
+
+    def fights(answers: dict[str, str]) -> set[str]:
+        """What they have in each of two fights. A bladesinger's book is dealt anew
+        in every one, so what is only in one of them can't be promised. #2466."""
+        sheet = hero.made(1, 3, Party(), answers, "A")[0]
+        seen: list[set[str]] = []
+        for seed in (4, 5):
+            party = Party()
+            party.sheets.append(sheet)
+            world = Session.create(party=party, seed=seed).world
+            [me] = [e for e, i in world.each(Ident) if i.ref.startswith("c:")]
+            seen.append({r for r in world.need(me, Powers).all if used(r)})
+        return seen[0] & seen[1]
+
+    kinds: list[dict[str, str]] = []
+    for cls in sorted(chargen.CLASSES):
+        slots, _, _ = page({"class:0": cls})
+        ways = [o.ref for s in slots if s.id == "chassis:0" for o in s.options if not o.closed]
+        kinds += [{"class:0": cls, "chassis:0": k} for k in ways] or [{"class:0": cls}]
+    short, extra, twice, unsaid = {}, {}, {}, {}
+    for answers in kinds:
+        # Every suggestion taken, so nothing may be left out.
+        for _ in range(5):
+            slots, picks, given = page(answers)
+            full = {s.id: s.picked or s.suggested for s in slots if s.picked or s.suggested}
+            if full == answers:
+                break
+            answers = full
+        key, has = (answers["class:0"], answers.get("chassis:0", "")), fights(answers)
+        for found, what in ((short, has - picks - set(given)), (extra, set(given) - has),
+                            (twice, set(given) & picks),
+                            (unsaid, {r for r, by in given.items() if not by})):
+            if what:
+                found[key] = sorted(what)
+    out.that(len(kinds) > 40 and not short,
+             f"every power a hero has in a fight is picked or shown ({len(kinds)} kinds)",
+             f"{len(kinds)} {dict(list(short.items())[:6])}")
+    out.that(not extra, "none is shown that the hero does not have", str(extra)[:300])
+    out.that(not twice, "none is shown that the player is asked for", str(twice)[:300])
+    out.that(not unsaid, "each says what it comes with", str(unsaid)[:300])
+
+    fey = {"class:0": "warlock", "chassis:0": "original", "build:0": "fey"}
+    _, _, given = page(fey)
+    out.that({"p1333", "p1456", "p2094"} <= set(given),
+             "a first-book warlock sees the two at-wills and the boon of their pact",
+             str(given))
+    own = {r: line.powers for r, line in chargen.RACES.items()
+           if any(used(p) for p in line.powers)}
+    [guess] = [s.suggested for s in page({"class:0": "wizard"})[0] if s.id == "race:0"]
+    race = guess if guess in own else sorted(own)[0]
+    before, after = (page(a)[2] for a in (
+        {"class:0": "wizard"}, {"class:0": "wizard", "race:0": race}))
+    mine = [p for p in own[race] if used(p)]
+    out.that(not set(mine) & set(before) and all(
+        after.get(p) == "From your ancestry" for p in mine),
+        "an ancestry's power waits until the ancestry is picked", f"{race} {mine} {after}")
+
+
 def a_card_shows_the_powers_it_gives(out: Result) -> None:
     """A feat or a build shows each power it hands over, in full. #2346.
 
@@ -220800,6 +220887,10 @@ DRIVERS = {
     "aspect_slows": (
         an_aspect_slows_what_starts_beside_it,
         "an aspect's lent augment slows an enemy that starts its turn close by (#2316)",
+    ),
+    "given_powers": (
+        the_page_shows_the_powers_that_come_along,
+        "the Powers step shows the powers a hero has without picking them (#2442)",
     ),
     "feat_cards": (
         a_card_shows_the_powers_it_gives,

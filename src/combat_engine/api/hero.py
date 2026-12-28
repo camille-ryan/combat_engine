@@ -21,9 +21,12 @@ from combat_engine import chargen
 from combat_engine.chargen import choices, languages, themes
 from combat_engine.chargen.languages import SPOKEN
 from combat_engine.db import game, localisation
-from combat_engine.engine.components import Gear, Health, Skills
+from combat_engine.engine import Bus, Encounter, Grid, World
+from combat_engine.engine.basic import MELEE, RANGED
+from combat_engine.engine.components import Gear, Health, Powers, Skills
 from combat_engine.engine.dsl import REGISTRY, get
 from combat_engine.engine.query import defence, speed
+from combat_engine.engine.rng import Rng
 from combat_engine.engine.skills import SKILLS
 from combat_engine.engine.types import Ability, ActionType, Defense
 from combat_engine.ratings import UNRATED, rating
@@ -1189,6 +1192,66 @@ def _link(key: str, sheet: Sheet, settled: dict[str, str], slots: list[dto.HeroS
     return None
 
 
+def _is_card(ref: str) -> bool:
+    """A power with a card of its own: not a feature, a weapon's, or a plain attack."""
+    row = get(ref)
+    return row is not None and ref not in (MELEE, RANGED) and ref[0] not in "iw" and (
+        row.action is not ActionType.NONE or (ref[0] == "p" and row.on is not None))
+
+
+def _carried(sheet: Sheet, seed: int) -> list[str]:
+    """The powers this hero has when a fight begins."""
+    world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+    me = chargen.spawn(world, sheet.character, (3, 3))
+    Encounter(world).start()
+    return list(world.need(me, Powers).all)
+
+
+def _given(sheet: Sheet, slots: list[dto.HeroSlotDTO], settled: dict[str, str],
+           wire: Wire) -> list[dto.HeroGivenDTO]:
+    """The powers this hero has and is not asked for, by what gives each. #2442.
+
+    Read off the hero as they would stand in a fight, so none is missed and none is told of
+    that they don't have. Where it comes from is only a label. What comes with a suggestion
+    nobody has taken is left out, but for the kind and the build, which the step's own lists
+    go by too.
+    """
+    asked = {s.picked or s.suggested for s in slots}
+    # Two boards: what only one of them has was dealt by its dice, and nobody can say
+    # beforehand which it will be. A bladesinger's book is. #2466.
+    one, two = (_carried(sheet, seed) for seed in (0, 1))
+    held = [ref for ref in one if ref in two and ref not in asked and _is_card(ref)]
+    sure = set(settled.values())
+    line = chargen.RACES.get(sheet.race)
+
+    def titled(ref: str) -> str:
+        return _title(wire.build(sheet.cls, ref)) if wire.show_names else ref
+
+    kind = f"From your kind of {sheet.cls}: {titled(sheet.chassis)}"
+    inside = [s.picked or s.suggested for s in slots
+              if s.id.split(":")[0] in ("fork", "opens") or s.picked in chargen.CHOICE_POWERS]
+    sources: list[tuple[str, Iterable[str]]] = [
+        ("From your ancestry" if sheet.race in sure else "",
+         [*(line.powers if line else ()), *(r for r in held if r.startswith("rt:"))]),
+        ("From your theme" if sheet.theme in sure else "", themes.gives(sheet.theme, sheet.level)),
+        *((f"From a feat: {wire.power(f)}" if f in sure else "", feat_powers(f))
+          for f in sheet.feats),
+        (f"Every {sheet.cls} has it", starting.of_class(sheet.cls)),
+        (kind, starting.of_kind(sheet.cls, sheet.chassis) if sheet.chassis else ()),
+        *((f"From {_title(wire.power(r))}", _brings(r)) for r in inside),
+        (f"From your build: {titled(sheet.build)}",
+         starting.of_build(sheet.cls, sheet.build, sheet.chassis) if sheet.build else ()),
+    ]
+    by = {}
+    for label, refs in sources:
+        for ref in refs:
+            by.setdefault(ref, label)
+    return [dto.HeroGivenDTO(ref=ref, name=wire.power(ref), usage=_usage(ref),
+                             facts=_power(ref)[0], text=_printed(ref), by=label)
+            for ref in dict.fromkeys(held)
+            if (label := by.get(ref, "From your class and what you chose in it"))]
+
+
 def draft(level: int, seed: int, group: str, answers: dict[str, str],
           party: Party | None = None, taken: tuple[str, ...] = ()) -> dto.HeroDraftDTO:
     """`party` is who the hero would join, where that is not a saved group."""
@@ -1286,6 +1349,8 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
         if key == "theme":
             for kind, more in own.items():
                 steps[-1].groups += _groups(kind, more, questions, wire)
+    next(s for s in steps if s.key == "power").given = _given(
+        sheet, [s for x in steps for g in x.groups for s in g.slots], settled, wire)
 
     buying = None
     if picked.get("way:0") == maker.BOUGHT:
