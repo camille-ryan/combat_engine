@@ -372,6 +372,8 @@ WHENS = {
     #: Everybody of this name has had a turn, or is dead. They come in right
     #: behind the last of those and stay there in the order. #2297.
     "acted": str,
+    #: A hero has come onto a square of this letter of the map. #2435.
+    "reached": str,
 }
 
 
@@ -2578,6 +2580,11 @@ def _as_when(
             problems.append(f"{where}: when acted takes a foe's name, got {value!r}")
             return None
         return word, value.strip()
+    if word == "reached":
+        if not isinstance(value, str):
+            problems.append(f"{where}: when reached takes a letter of the map, got {value!r}")
+            return None
+        return word, value
     if WHENS[word] is str:
         if not isinstance(value, str) or not _REF_SHAPED.match(value):
             problems.append(
@@ -3986,6 +3993,11 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         for f in foes],
         DIFFICULT_LABELS.__contains__, problems,
         [(t.name, t.count) for t in armed]) if raw.get("map") else None
+    for f in foes:
+        if f.when and f.when[0] == "reached" and (not raw.get("map") or (plan and not set(
+                plan.at(str(f.when[1]))) - plan.shut)):
+            problems.append(f"{where}: {f.name} comes when somebody has reached {f.when[1]!r}, "
+                            "and the map has no such letter to walk on")
     if raw.get("map"):
         if kind != "combat":
             problems.append(f"{where}: a {kind} scene has a map, and only a "

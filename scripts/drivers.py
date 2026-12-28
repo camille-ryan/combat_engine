@@ -158345,6 +158345,85 @@ def a_page_has_its_own_ending_for_a_party_that_dies(out: Result) -> None:
              "a scene with no fight in it cannot carry one", refused[-160:])
 
 
+def a_foe_waits_until_somebody_reaches_its_place(out: Result) -> None:
+    """The page has them come up out of the water when a hero is on the bridge. #2435."""
+    import copy
+    from pathlib import Path
+
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.components import Ident
+    from combat_engine.engine.events import EnterSquare
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    ROWS = ["################", "#pp....B....N..#", "#pp....B....N..#", "#p.....B....N.Q#",
+            "################"]
+    KEY = {"N": "zz grunt", "B": {"is": "open", "what": "old planks"},
+           "Q": {"is": "solid", "what": "a pillar"}}
+    HERE = {"name": "zz grunt", "count": 3, "role": "brute", "level": 1, "words": ["goblin"]}
+
+    def raw(letter: Any = "B", **more: Any) -> dict:
+        late = {**HERE, "count": 2, "name": "zz diver", "says": "Two climb out of the water.",
+                "when": {"reached": letter}}
+        return {"id": "probeR", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A bridge.",
+            "foes": [HERE, late], "map": {"rows": ROWS, "key": KEY}, **more}]}
+
+    def refused(said: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(said), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    out.that(not refused(raw()), "a line of foes may wait for a letter of the map", refused(raw()))
+    for letter, what in (("Z", "one that isn't on it"), ("Q", "one nobody can walk on"),
+                         ("BB", "two letters"), (3, "a number")):
+        out.that("reached" in refused(raw(letter)), f"and not for {what}",
+                 refused(raw(letter))[:120])
+    bare = raw()
+    del bare["scenes"][0]["map"]
+    out.that("reached" in refused(bare), "nor without a map", refused(bare)[:120])
+
+    planks = {(7, y) for y in (1, 2, 3)}
+
+    def fought(said: dict, seed: int) -> list[str]:
+        """Who came onto the planks and when the others came in, in that order."""
+        was, real, log = Encounter.start, run.reinforce, []
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            world = self.world
+
+            def onto(ev: EnterSquare) -> None:
+                if ev.square in planks:
+                    hero = world.need(ev.actor, Ident).ref.startswith("c:")
+                    log.append("hero" if hero else "foe")
+            world.bus.on(EnterSquare, onto)
+            return was(self, *a, **k)
+
+        def more(world: Any, *a: Any, **k: Any) -> Any:
+            before = len(run._enemy_eids(world))
+            got = real(world, *a, **k)
+            if len(run._enemy_eids(world)) > before:
+                log.append("came")
+            return got
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        Encounter.start, run.reinforce = begun, more  # ty: ignore[invalid-assignment]
+        try:
+            run.step(run.begin(book, seed=seed), book, record=False)
+        finally:
+            Encounter.start, run.reinforce = was, real
+        return log
+    logs = [fought(raw(), seed) for seed in range(1, 9)]
+    came = [x for x in logs if "came" in x]
+    out.that(bool(came) and all("hero" in x[:x.index("came")] for x in came),
+             "they come in after a hero has come there, and not before", str(logs))
+    out.that(all("came" in x for x in logs if "hero" in x) and all(
+        x.count("came") <= 1 for x in logs), "every time one does, and once", str(logs))
+    out.that(any("foe" in x[:x.index("hero") if "hero" in x else None] for x in logs),
+             "CONTROL: and a foe on that place brings nobody", str(logs))
+
+
 def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
     """Some foes are not there until something happens. #2015.
 
@@ -167888,7 +167967,8 @@ def a_trap_stands_where_the_map_has_it(out: Result) -> None:
         world.bus.emit(RoundStart(round=1)) if not list(world.each(Trap)) else None
         shots: list[int] = []
         hero = next(e for e in creatures(world) if world.need(e, Side).team is Team.PC)
-        with patch.object(floors.traps, "go_off", lambda w, e, who=None, **k: shots.append(who)):
+        with patch.object(floors.traps, "go_off",
+                          lambda w, e, who=None, **k: shots.append(who or 0)):
             for _ in range(2):
                 world.bus.emit(EnterSquare(actor=hero, square=(3, 2)))
         seen["shots"], seen["hero"] = shots, hero
@@ -172505,7 +172585,8 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
     with patch.object(Encounter, "start", begun), patch.object(run, "_obstacle_try", tries):
         step = run.step(campaign, book, record=False)
     out.that(saw["gate"] == G, "the gate stands on its own squares", f"{saw['gate']}")
-    out.that(not G & set(book.scene("f").map.near("zz foe")),
+    drawn = book.scene("f").map
+    out.that(drawn is not None and not G & set(drawn.near("zz foe")),
              "and nobody is ever put down in it")
     out.that(saw["cover"] == [True, True, False, False, False],
              "whoever is shot at through it has cover, and nobody else does: not round it, "
@@ -172817,7 +172898,7 @@ def foes_notice_a_fight_by_the_books_numbers(out: Result) -> None:
             ([(4, 4), (4, 5)], True, 20, 0, 25, False, None),
             ([(4, 7)], True, 0, 16, plain.breaks, False, None),
             ([(7, 7)], True, 0, 0, shut_.breaks, True, Team.ENEMY)]
-    out.that(got["doors"] == want, "a door on the map has the page's numbers, and squares that "  # ty: ignore[unsupported-operator]
+    out.that(got["doors"] == want, "a door on the map has the page's numbers, and squares that "
              "touch are one door", f"{got['doors']}")
     bad = [{"locked": 0}, {"locked": True}, {"stuck": 99}, {"open": False}, {"colour": 1},
            {"open": True, "locked": 20}]
@@ -172953,7 +173034,7 @@ def a_foe_line_names_its_letter_on_the_map(out: Result) -> None:
                 came.append(new)
             return got
         book = mod.parse(copy.deepcopy(said), Path("<driver>"))
-        Encounter.start, run.reinforce = begun, more
+        Encounter.start, run.reinforce = begun, more  # ty: ignore[invalid-assignment]
         try:
             run.step(run.begin(book, seed=seed), book, record=False)
         finally:
@@ -173293,14 +173374,14 @@ def what_the_party_knows_of_a_name(out: Result) -> None:
             foe("Vessa the Pale"), foe("Karn, troll"), foe("Orm")]}]}
     book = mod.parse(raw, Path("<driver>"))
     canon = graph.Graph()
+    place = canon.add(graph.Entity(id="the-mill", name="the mill", kind="place"))
     for text, common, after in (
             ("The mill turns by itself.", True, False), ("The miller is a wight.", False, False),
             ("It burned down in the end.", True, True), ("The PCs find a key here.", True, False),
             ("Its wheel is oak.", True, False), ("It is old.", True, False),
             ("It is by the river.", True, False)):
         canon.remember("the mill", text, where="p1", kind="place", source="page")
-        canon.find("the mill").facts[-1] = replace(
-            canon.find("the mill").facts[-1], common=common, after=after)
+        place.facts[-1] = replace(place.facts[-1], common=common, after=after)
 
     def ask(name: str, seed: int = 1, die: int | None = None) -> lore.Known:
         campaign = run.begin(book, seed=1)
@@ -173329,31 +173410,36 @@ def what_the_party_knows_of_a_name(out: Result) -> None:
     out.that(ask("the inn") == lore.Known(), "CONTROL: nothing is known of what nobody told")
 
     sure, never = ask("marsh wights", die=60), ask("marsh wights", die=-60)
-    out.that(sure.says == ("A kind of natural animate undead.", "Resists: cold 5.",
-                           "Vulnerable: radiant 5.", "Immune: poison."),
-             "a hard roll tells its kind and what it shrugs off, of one or of several",
+    out.that(sure.rolls[0].says == ("A kind of natural animate undead.", "Resists: cold 5.",
+                                    "Vulnerable: radiant 5.", "Immune: poison.")
+             and not sure.says and not mill.rolls,
+             "a hard roll tells its kind and what it shrugs off, of one or of several, and what "
+             "it told stands with the roll",
              str(sure))
     need = dc(kind["level"], "moderate")
-    out.that(not never.says and not never.rolls[0].won and never.rolls[0].dc == need,
-             "a failed one tells nothing, and says so", str(never))
-    top = ask("marsh wights", die=1).rolls[0].total - 1
+    out.that(never == lore.Known(), "a failed one is not even mentioned: that it was made would "
+             "say what sort of name it is", str(never))
+    top = sure.rolls[0].total - 60
     fair = ask("marsh wights", die=need - top)
-    out.that(fair.says == sure.says[:1] and fair.rolls[0].won,
+    out.that(ask("marsh wights", die=need - top - 1) == lore.Known(), "one short is short")
+    out.that(fair.rolls[0].says == sure.rolls[0].says[:1] and fair.rolls[0].dc == need,
              "at the moderate number it tells the kind alone", str(fair))
     wolves = ask("wolves", die=60)
-    out.that(wolves.says[:1] == sure.says[:1], "wolves are a kind of wolf", str(wolves))
+    out.that(wolves.rolls[0].says == sure.rolls[0].says, "wolves are a kind of wolf", str(wolves))
     marsh = ask("marsh", die=60)
     out.that(marsh == lore.Known(), "a word two unlike sorts share tells nothing", str(marsh))
     hidden = {n: ask(n, die=60) for n in ("Wight Lord", "Karn", "Vessa the Pale", "Orm")}
     out.that(all(k == lore.Known() for k in hidden.values()),
              "nobody who is somebody is given away: a boss, one with a name, one to talk to",
              str(hidden))
+    def total(name: str, seed: int) -> int:
+        got = ask(name, seed=seed).rolls
+        return got[0].total if got else 0
     out.that(ask("marsh wights") == ask("marsh wight") and len({
-        ask("marsh wights", seed=s).rolls[0].total for s in range(1, 9)}) > 2,
+        total("marsh wights", s) for s in range(1, 9)}) > 2,
         "the die is kept for the whole story, and another story has another")
-    pairs = [(ask("marsh wight", seed=s).rolls[0], ask("tall wolf", seed=s).rolls[0])
-             for s in range(1, 9)]
-    out.that(any(a.total != b.total for a, b in pairs), "each kind has a die of its own")
+    pairs = [(total("marsh wight", s), total("tall wolf", s)) for s in range(1, 9)]
+    out.that(any(a != b for a, b in pairs), "each kind has a die of its own")
     table = run.table_mod.lay(run.begin(book, seed=1).party)
     out.that(top == max(table.modifier(slot, skill) for slot in range(len(table.eids))
                         for skill in ("nature", "religion")),
@@ -174532,6 +174618,11 @@ def every_example_of_the_importers_second_page_loads(out: Result) -> None:
                 scene["foes"] = [{**foes[0], "count": 1, "name": "a cat", **put}]
                 scene["map"] = {"rows": ["#####", "#p.c#", "#...#", "#...#", "#####"],
                                 "key": {"c": "a cat"}}
+                if "when" in put:       # and somebody has to be there from the start
+                    other = {**foes[0], "count": 1}
+                    scene["foes"].append(other)
+                    scene["map"]["rows"][3] = "#..d#"
+                    scene["map"]["key"]["d"] = other["name"]
         elif on == "ally":
             scene["allies"] = [{**mates[0], **put}]
         elif on == "trap":
@@ -209644,6 +209735,10 @@ DRIVERS = {
     "needs_a_bringer": (
         a_late_foe_needs_somebody_to_bring_it,
         "a late foe needs somebody to bring it (#2018)",
+    ),
+    "waits_for_a_step": (
+        a_foe_waits_until_somebody_reaches_its_place,
+        "foes on a drawn map can wait until a hero reaches a place (#2435)",
     ),
     "waits_for": (
         a_foe_waits_for_what_the_page_says_brings_it,

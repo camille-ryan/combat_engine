@@ -304,6 +304,9 @@ EXTRAS = (
           "`bloodied_heroes`, `roll` (a d20, this or higher), or `acted`: these others have "
           "all had a turn, and it goes right after them from then on.",
           {"when": {"bloodied_heroes": 2}}),
+    Extra("foe", "On a drawn map: it comes in once a hero has come onto a square of this "
+          "letter. Any ground will do. For plain floor, give it a letter that `is` open.",
+          {"when": {"reached": "c"}, "spot": "c"}),
     Extra("foe", "It only comes if somebody else is up to let it in.",
           {"at": 3, "needs": {"the miller": 1}}),
     Extra("foe", "The page's own hit points. `hurt` is what it has left as it comes in, and "

@@ -63,6 +63,7 @@ from combat_engine.engine.ecs import World
 from combat_engine.engine.events import (
     AttackRolled,
     DoorMoved,
+    EnterSquare,
     Event,
     Hit,
     InitiativeRolled,
@@ -1294,6 +1295,20 @@ def _fight(
         if due := [i for i, ref in waiting("hit_by") if ref == ev.power]:
             call(due, f"{ev.power} hitting")
 
+    #: The marked squares a hero has come onto. #2435.
+    trod: set[Any] = set()
+
+    def stepped(ev: EnterSquare) -> None:
+        who = world.get(ev.actor, Ident)
+        if who is not None and who.ref.startswith("c:"):
+            trod.add(ev.square)
+
+    def reached(_: Event) -> None:
+        """Asked once the move is over, so nobody comes in under their feet."""
+        if plan is not None and (them := [
+                i for i, letter in waiting("reached") if trod & {*plan.at(letter)}]):
+            call(them, "somebody reaching their place")
+
     def turned(ev: TurnEnd) -> None:
         """Those that are a state of the board, asked as each turn ends."""
         acted.add(ev.actor)
@@ -1428,6 +1443,10 @@ def _fight(
         world.bus.on(TurnEnd, turned, late=True)
         world.bus.on(TurnEnd, no_pause, late=True)
         world.bus.on(Hit, struck, late=True)
+        if waiting("reached"):
+            world.bus.on(EnterSquare, stepped)
+            world.bus.on(MoveEnd, reached, late=True)
+            world.bus.on(TurnEnd, reached, late=True)
         if waits:
             world.bus.on(MoveEnd, seen, late=True)
             world.bus.on(DoorMoved, seen, late=True)
