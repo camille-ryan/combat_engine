@@ -116,6 +116,7 @@ from combat_engine.engine import (
     Usage,
     When,
     Window,
+    both,
     power,
 )
 from combat_engine.engine.components import Initiative, Movement, Powers
@@ -150,6 +151,7 @@ from combat_engine.engine.triggers import (
     by_melee,
     by_power,
     by_ranged,
+    unseen_by_it,
 )
 from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
@@ -479,7 +481,7 @@ def m1077a1(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.TELEPORTATION],
     trigger="it attacks from invisibility and hits",
-    on=Trigger(Hit, by_me, "it attacks from invisibility and hits"),
+    on=Trigger(Hit, both(by_me, unseen_by_it), "it attacks from invisibility and hits"),
 )
 def m1077a2(c: Cast) -> None:
     """Asked at the `Hit`, which is still inside the window where it is true.
@@ -490,9 +492,6 @@ def m1077a2(c: Cast) -> None:
     settles the same question in `AttackDeclared` instead, which is also
     correct and is one event earlier than it has to be.
     """
-    ev = c.trigger
-    if ev is None or not c.is_hidden(from_=ev.target):
-        return
     c.teleport(6)
 
 

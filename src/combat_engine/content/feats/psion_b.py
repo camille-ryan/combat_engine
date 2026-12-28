@@ -61,6 +61,7 @@ from combat_engine.engine.query import (
     has_combat_advantage,
     team,
 )
+from combat_engine.engine.triggers import both, unseen_by_it
 from combat_engine.engine.zones import Zone
 
 SEND_THOUGHTS = "p8225"
@@ -350,14 +351,13 @@ def f3294(c: Cast) -> None:
 @power("f3324", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy you are hidden from with a psion power",
-       on=Trigger(Hit, _psionic_hit, "a psion hit"))
+       on=Trigger(Hit, both(_psionic_hit, unseen_by_it),
+                  "you hit an enemy you are hidden from"))
 def f3324(c: Cast) -> None:
     """Hiding is broken by attacking, and `resolve.attack` clears it
     *after* the `Hit` goes out -- so asked here the relation still holds,
     and asked a moment later it would be false every time."""
-    foe = c.trigger.target
-    if c.is_hidden(from_=foe):
-        c.slide(2, on=foe)
+    c.slide(2, on=c.trigger.target)
 
 
 # -- the ones with nothing to hang on --------------------------------------

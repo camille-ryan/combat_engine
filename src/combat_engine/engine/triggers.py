@@ -48,7 +48,7 @@ from .events import (
     SavingThrow,
     SkillCheck,
 )
-from .query import adjacent, alive, bloodied, can_act, unused_by
+from .query import adjacent, alive, bloodied, can_act, hidden_from, unused_by
 from .relations import IMPLIES
 from .types import ActionType, Condition, Keyword, Window
 
@@ -764,6 +764,12 @@ def beside_me(world: World, me: int, ev: Event) -> bool:
     """"You hit an **adjacent** enemy", or an adjacent enemy hits you."""
     other = _other(me, ev)
     return other is not None and adjacent(world, me, other)
+
+
+def unseen_by_it(world: World, me: int, ev: Event) -> bool:
+    """"You hit an enemy you are **hidden** from": the attack then gives you away."""
+    struck = getattr(ev, "target", None)
+    return struck is not None and struck in hidden_from(world, me)
 
 
 def under_my(ref: str) -> Callable[[World, int, Event], bool]:

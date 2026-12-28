@@ -126,6 +126,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.dsl import keywords_of
 from combat_engine.engine.events import WeaponHeld
+from combat_engine.engine.query import is_
 
 ITEM = "item"
 
@@ -1256,7 +1257,9 @@ def i1953x1(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     trigger="you hit an insubstantial enemy with an attack using this orb",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, lambda w, me, ev: (
+        by_me(w, me, ev) and is_(w, ev.target, Condition.INSUBSTANTIAL)
+    ), "you hit an insubstantial enemy with this orb"),
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1953p1(c: Cast) -> None:

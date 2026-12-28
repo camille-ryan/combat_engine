@@ -75033,7 +75033,7 @@ def what_a_card_asks_of_the_hit_is_asked_at_the_hit(out: Result) -> None:
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import DamageApplied, Hit, Miss, PowerUsed
     from combat_engine.engine.movement import place
-    from combat_engine.engine.types import Condition, DamageType, Defense, Team
+    from combat_engine.engine.types import Condition, DamageType, Defense, Relation, Team
 
     AC = Defense.AC
     Turn = Callable[[World, int, int, bool], None]
@@ -75062,6 +75062,34 @@ def what_a_card_asks_of_the_hit_is_asked_at_the_hit(out: Result) -> None:
         else:
             for one in world.effects.of(foe):
                 world.effects.end(one)
+
+    def cursed(world: World, me: int, foe: int, on: bool) -> None:
+        body = world.need(foe, Health)
+        body.hp = body.max_hp // 3
+        if on:
+            Cast(world=world, me=me, ref="drivers:x").curse(on=foe)
+        else:
+            world.relations.clear_source(Relation.CURSED_BY, me, "it is dead")
+
+    def unseen(world: World, me: int, foe: int, on: bool) -> None:
+        if on:
+            Cast(world=world, me=me, ref="drivers:x").invisible(on=me, until=When.ENCOUNTER)
+        else:
+            for one in world.effects.of(me):
+                world.effects.end(one)
+            world.relations.clear_source(Relation.HIDDEN_FROM, me, "attacked")
+
+    def held(*, burn: bool) -> Turn:
+        def turn(world: World, me: int, foe: int, on: bool) -> None:
+            if not on:
+                for one in world.effects.of(foe):
+                    world.effects.end(one)
+            elif burn:
+                Cast(world=world, me=me, ref="drivers:x").ongoing(5, on=foe)
+            else:
+                Cast(world=world, me=me, ref="drivers:x").insubstantial(
+                    on=foe, until=When.ENCOUNTER)
+        return turn
 
     def under(ref: str) -> Turn:
         def turn(world: World, me: int, foe: int, on: bool) -> None:
@@ -75099,7 +75127,7 @@ def what_a_card_asks_of_the_hit_is_asked_at_the_hit(out: Result) -> None:
 
     for ref, power, turn, more in (
             ("f1311", "p917", whole, {}), ("f1321", "p4541", whole, {}),
-            ("f2080", "mba", hurt, {}), ("f2287", "mba", hurt, {}),
+            ("f2287", "mba", hurt, {}),
             ("f2404", "mba", marked, {}), ("f3528", "mba", slow, {}),
             ("f1859", "mba", under("p2484"), {"on_me": True}),
             ("f3299", "mba", under("p2475"), {"on_me": True, "miss": True}),
@@ -75107,9 +75135,31 @@ def what_a_card_asks_of_the_hit_is_asked_at_the_hit(out: Result) -> None:
             ("i1473p1", "mba", close, {"on_me": True, "stays": True}),
             ("i3185p1", "mba", close, {"stays": True}),
             ("i3432p1", "mba", close, {"stays": True}), ("i998p1", "mba", whole, {}),
-            ("p16385", "mba", hurt, {}), ("p16538", "p16535b", close, {})):
+            ("p16385", "mba", hurt, {}), ("p16538", "p16535b", close, {}),
+            ("f2080", "mba", cursed, {}), ("f2761", "mba", cursed, {}),
+            ("f2763", "mba", cursed, {}), ("f3324", "p11269", unseen, {}),
+            ("m1077a2", "mba", unseen, {}), ("i1953p1", "mba", held(burn=False), {})):
         got = [answers(ref, power, turn, so, **more) for so in (True, False)]
         out.that(got == [True, False], f"**{ref} asks at the hit, not after it**", f"{got}")
+
+    # And with a real blow that kills: the dead lose the curse before the answer comes.
+    world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+    me = dummy.spawn(world, 10, (6, 6), team=Team.PC)
+    foe = dummy.spawn(world, 10, (7, 6), team=Team.ENEMY)
+    dummy.spawn(world, 10, (16, 9), team=Team.ENEMY)
+    world.need(me, Powers).known.append("f2763")
+    world.encounter = enc = Encounter(world)
+    enc.start()
+    world.turn = me
+    c = Cast(world=world, me=me, ref="drivers:x")
+    c.curse(on=foe)
+    world.need(foe, Health).hp = 1
+    world.rng.loaded = 20
+    c.basic(on=foe)
+    out.that(world.need(foe, Health).hp <= 0 and not c.cursed(on=foe) and any(
+        isinstance(e, PowerUsed) and e.power == "f2763" for e in world.bus.log),
+        "**a crit that kills the cursed foe still pays f2763**",
+        f"hp {world.need(foe, Health).hp}, cursed {c.cursed(on=foe)}")
 
     # "Shifts 1 square (or 4 squares if the attack bloodies the m5009)"
     far = []

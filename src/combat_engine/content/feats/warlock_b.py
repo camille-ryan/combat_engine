@@ -130,9 +130,12 @@ def _shadow_concealed(c: Cast) -> bool:
     also arms two watches, and those are effects with the ref as their
     whole label and last the encounter.
     """
+    return _shadowed(c.world, c.me)
+
+
+def _shadowed(world: Any, me: int) -> bool:
     return any(
-        eff.label.startswith(f"{SHADOW} concealment")
-        for eff in c.world.effects.of(c.me)
+        eff.label.startswith(f"{SHADOW} concealment") for eff in world.effects.of(me)
     )
 
 
@@ -563,33 +566,30 @@ def f1153(c: Cast) -> None:
 @power("f2080", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit a bloodied enemy under your curse",
-       on=Trigger(Hit, both(_hit_by_me, struck_bloodied), "you hit a bloodied enemy"))
+       on=Trigger(Hit, both(_hit_by_me, struck_bloodied, cursed_by_me),
+                  "you hit a bloodied enemy under your curse"))
 def f2080(c: Cast) -> None:
-    foe = c.trigger.target
-    if _cursed(c, foe):
-        _next_save(c, foe, -2)
+    _next_save(c, c.trigger.target, -2)
 
 
 @power("f2761", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you score a critical hit against the target of your curse",
-       on=Trigger(Hit, _crit_by_me, "you score a critical hit"))
+       on=Trigger(Hit, both(_crit_by_me, cursed_by_me), "you crit a foe you cursed"))
 def f2761(c: Cast) -> None:
     """`Hit.critical` is a declared field, so the crit is in the
     predicate and only the curse is left for the body."""
-    foe = c.trigger.target
-    if _cursed(c, foe):
-        c.teleport(3, who=foe)
+    c.teleport(3, who=c.trigger.target)
 
 
 @power("f2763", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you score a critical hit against the target of your curse",
-       on=Trigger(Hit, _crit_by_me, "you score a critical hit"))
+       on=Trigger(Hit, both(_crit_by_me, cursed_by_me), "you crit a foe you cursed"))
 def f2763(c: Cast) -> None:
-    """f2761's sibling: the warlock goes rather than the target."""
-    if _cursed(c, c.trigger.target):
-        c.teleport(4, who=c.me)
+    """f2761's sibling: the warlock goes rather than the target. A foe that dies of the
+    crit loses the curse at once, so the curse is asked in the trigger."""
+    c.teleport(4, who=c.me)
 
 
 @power("f2079", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -698,7 +698,9 @@ def f2082(c: Cast) -> None:
 @power("f2291", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="an enemy hits you with a melee attack",
-       on=Trigger(Hit, _melee_hit_on_me, "an enemy hits you in melee"))
+       on=Trigger(Hit, lambda w, me, ev: (
+           _melee_hit_on_me(w, me, ev) and _shadowed(w, me)
+       ), "an enemy hits you in melee"))
 def f2291(c: Cast) -> None:
     """The reprisal for being caught in the dark.
 
@@ -707,8 +709,7 @@ def f2291(c: Cast) -> None:
     it is still standing when this runs, because the feature grants it
     until the end of the warlock's next turn.
     """
-    if _shadow_concealed(c):
-        c.grants_advantage(on=c.trigger.attacker, until=When.EONT)
+    c.grants_advantage(on=c.trigger.attacker, until=When.EONT)
 
 
 # -- the pact boon: four rows and one hole ----------------------------------

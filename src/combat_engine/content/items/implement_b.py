@@ -2993,7 +2993,8 @@ def i2339x1(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit a cursed target with an arcane power using this rod",
     on=Trigger(
-        Hit, both(by_me, by_keyword(Keyword.ARCANE)), "you hit with an arcane power"
+        Hit, both(by_me, by_keyword(Keyword.ARCANE), cursed_by_me),
+        "you hit a cursed target with an arcane power"
     ),
 )
 def i2339p1(c: Cast) -> None:
@@ -3025,7 +3026,7 @@ def i2339p1(c: Cast) -> None:
     `c.add_target` only reaches a power already running underneath this
     one."""
     foe = _struck(c)
-    if foe is None or not c.cursed(on=foe):
+    if foe is None:
         return
     c.cast_from(foe, on=c.me, until=When.EONT, rows=("p1448",), blast=True)
     # **"The attack also targets the affected creature."** `pending=` is

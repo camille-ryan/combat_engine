@@ -1097,7 +1097,7 @@ def i2320p1(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     trigger="you hit a cursed enemy with an attack power using this rod",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, both(by_me, cursed_by_me), "you hit a cursed enemy with this implement"),
     requires=on_leg("vestige"),
     requires_text="needs the pact that prints primary vestiges",
 )
@@ -1127,9 +1127,6 @@ def i2341p1(c: Cast) -> None:
     `HIT_BY_ME` is the file's shape for the printed "using this rod" and a
     second predicate would be a second place to keep the implement test.
     """
-    foe = c.target
-    if foe is None or not c.cursed(on=foe):
-        return
     c.bargain(*c.vestiges(primary=True))
 
 

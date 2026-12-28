@@ -506,6 +506,11 @@ def _free_beside(c: Cast, who: int) -> list[Any]:
     return [s for s in spread({here}, 1) if s != here and not c.in_squares([s])]
 
 
+def _burning(world: World, me: int, ev: Any) -> bool:
+    """Already, that is: not from this very hit."""
+    return any(e.ongoing is not None for e in world.effects.of(ev.target))
+
+
 def _raise_ongoing(c: Cast, who: int, extra: int) -> bool:
     """Lift the worst burn standing on a creature by `extra`.
 
@@ -4838,7 +4843,8 @@ def i2855x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy that is taking ongoing damage",
-    on=Trigger(Hit, by_this("i2866p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, both(by_this("i2866p1"), _burning),
+               "you hit an enemy that is taking ongoing damage"),
 )
 def i2866p1(c: Cast) -> None:
     """"Increase it by 5" is written by reading what is standing and laying
