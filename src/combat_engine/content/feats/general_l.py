@@ -3378,10 +3378,8 @@ def f2607(c: Cast) -> None:
     `#583` again -- carried, costing nothing, doing nothing, with this row
     auditing green for the whole life of the fight.
 
-    The combat-advantage half watches the bull rush land.
-    `cast.bull_rush` resolves as an attack labelled `bull_rush`, so the
-    watch reads `ev.power` rather than guessing from the shape, and
-    `When.SOTNT` is the printed *"until the start of your next turn"*.
+    The combat-advantage half is for that bull rush and no other. `ev.as_` is what
+    names one: `ev.power` is the manoeuvre's own ref.
     """
     from combat_engine.engine.types import ActionType as _AT
 
@@ -3390,7 +3388,7 @@ def f2607(c: Cast) -> None:
                    until=When.ENCOUNTER)
 
     def shoved(ev: Hit) -> None:
-        if ev.attacker == me and ev.power == "bull_rush":
+        if ev.attacker == me and ev.as_ == "bull_rush" and ev.opportunity:
             c.grants_advantage(on=ev.target, to=me, until=When.SOTNT)
 
     c.watch(Hit, shoved, until=When.ENCOUNTER, on=me, label=c.ref)

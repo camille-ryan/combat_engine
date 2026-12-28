@@ -221,9 +221,11 @@ def f6(c: Cast) -> None:
 @power("f9", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f9(c: Cast) -> None:
-    """The damage context carries `charge`. The bull rush half is dropped --
-    the engine has no bull rush action to put a bonus on."""
+    """Both halves are for a charge: the blow's damage, and the roll of a bull rush
+    that ends one. #2371."""
     c.bonus("damage", 2, on=c.me, until=When.ENCOUNTER, when=_charging)
+    c.bonus("attack", 2, on=c.me, until=When.ENCOUNTER,
+            when=lambda ctx: _charging(ctx) and ctx.get("as_") == "bull_rush")
 
 
 @power("f19", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

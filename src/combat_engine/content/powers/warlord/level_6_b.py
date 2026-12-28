@@ -67,6 +67,7 @@ from combat_engine.engine import (
     Trigger,
     When,
     World,
+    by_bull_rush,
     by_melee,
     power,
 )
@@ -87,7 +88,7 @@ _THE_WORD = "p1590"
 
 _ADJACENT_ALLY_STRUCK = "an attack hits an adjacent ally"
 _I_HIT_IN_MELEE_OR_AT_RANGE = "you hit an enemy with a martial melee or ranged attack"
-_ALLY_SWINGS = "an ally within 10 squares makes a basic attack or a charge"
+_ALLY_SWINGS = "an ally within 10 squares makes a basic attack, a bull rush or a charge"
 _I_USE_THE_WORD = f"you use {_THE_WORD} on an ally"
 
 
@@ -162,11 +163,7 @@ def _i_hit_with_a_weapon(world: World, me: int, ev: Event) -> bool:
 
 
 def _ally_swings_within(radius: int) -> Callable[[World, int, Event], bool]:
-    """An ally's basic attack or charge, within range.
-
-    A bull rush is the third thing the printed line names and the engine has
-    no such action, so the sentence is two thirds of itself here.
-    """
+    """An ally's basic attack, charge or bull rush, within range."""
 
     def check(world: World, me: int, ev: Event) -> bool:
         who = getattr(ev, "attacker", None)
@@ -174,7 +171,7 @@ def _ally_swings_within(radius: int) -> Callable[[World, int, Event], bool]:
             return False
         if distance_between(world, me, who) > radius:
             return False
-        if getattr(ev, "charge", False):
+        if getattr(ev, "charge", False) or by_bull_rush(world, me, ev):
             return True
         known = world.get(who, Powers)
         basic = known.basic if known else MELEE

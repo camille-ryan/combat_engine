@@ -3189,7 +3189,7 @@ def _charges(world: World, encounter: Encounter, actor: int) -> list[Action]:
       least one square" was what this docstring claimed and the code allowed;
     * **every square of the movement must bring you closer to the target.**
 
-    Then a melee basic attack, or a row that may replace one, at +1.
+    Then a melee basic attack, or a row that may replace one, or a bull rush, at +1.
 
     **Both were missing and it was a free bonus rather than a real choice.**
     Measured over sixteen fights before the fix: of 2,112 charges offered,
@@ -3207,7 +3207,8 @@ def _charges(world: World, encounter: Encounter, actor: int) -> list[Action]:
     target are the same decision, and the shortest legal one is what anybody
     would take.
     """
-    from .charge import runs
+    from .cast import Cast
+    from .charge import SHOVE, runs, swings
 
     known = world.get(actor, Powers)
     if known is None or not known.basic:
@@ -3216,9 +3217,16 @@ def _charges(world: World, encounter: Encounter, actor: int) -> list[Action]:
             and encounter.can_spend(actor, ActionType.MOVE)):
         return []
     # One option per blow and foe, so the policy scores a swap against the plain swing.
-    return [Action(kind="charge", cost=ActionType.STANDARD, ref=r.ref, targets=(r.foe,),
-                   dest=r.dest, path=r.path)
-            for r in runs(world, actor)]
+    # The shove is asked with them, since the ways there are the dear part. It is the
+    # bull rush of the menu with a run before it: a foe is beside you or it isn't. #2371.
+    shover = Cast(world=world, me=actor, ref="manoeuvre:bull_rush")
+    out: list[Action] = []
+    for r in runs(world, actor, blows=[*swings(world, actor), SHOVE]):
+        if r.ref != SHOVE or shover._manoeuvrable(r.foe):
+            out.append(Action(
+                kind="charge" if r.ref != SHOVE else "bull_rush", cost=ActionType.STANDARD,
+                ref=r.ref, targets=(r.foe,), dest=r.dest, path=r.path))
+    return out
 
 
 def _releasing(world: World, encounter: Encounter, actor: int) -> list[Action]:
@@ -4257,6 +4265,13 @@ def _charge_arrived(
     )
 
 
+def _charge_ends_the_turn(world: World, actor: int) -> None:
+    """But "the charge does not end its turn": m3091a3."""
+    budget = world.get(actor, Budget)
+    if budget is not None and _mods(world, actor, "charge_on", {}) <= 0:
+        budget.standard = budget.move = budget.minor = 0
+
+
 def perform(world: World, encounter: Encounter, actor: int, action: Action) -> bool:
     """Spend the action and carry it out. False if it was not available."""
     encounter.acting += 1
@@ -4715,10 +4730,7 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
             # the walk, so an opportunity attack on the way in resolves normally.
             encounter.spend(actor, ActionType.MOVE)
             hit = arrived and blow(world, actor, action.ref, list(action.targets), spend=True)
-        budget = world.get(actor, Budget)
-        # "The charge does not end its turn": m3091a3.
-        if budget is not None and _mods(world, actor, "charge_on", {}) <= 0:
-            budget.standard = budget.move = budget.minor = 0
+        _charge_ends_the_turn(world, actor)
         return hit
 
     if action.kind == "teleport":
@@ -4979,7 +4991,18 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
             return False
         foe = action.targets[0]
         cast = Cast(world=world, me=actor, ref=f"manoeuvre:{action.kind}",
-                    targets=[foe], target=foe)
+                    targets=[foe], target=foe,
+                    opportunity=action.cost is ActionType.OPPORTUNITY)
+        if action.kind == "bull_rush" and action.path:
+            from .charge import charging, go
+
+            with charging(world, actor):
+                arrived = go(world, actor, action)
+                encounter.spend(actor, ActionType.MOVE)
+                cast.charge = True
+                pushed = arrived and cast.bull_rush(on=foe)
+            _charge_ends_the_turn(world, actor)
+            return pushed
         if action.kind == "bull_rush":
             return cast.bull_rush(on=foe)
         if action.kind == "grab":

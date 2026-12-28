@@ -75941,6 +75941,101 @@ def a_card_that_charges_keeps_the_rules_of_a_charge(out: Result) -> None:
              f"{well} {bloody}")
 
 
+def a_charge_can_end_in_a_bull_rush(out: Result) -> None:
+    """*"When you charge, you gain a +2 bonus to damage and a +2 bonus to bull rush
+    attempts"* -- `f9`, and the book's charge ends in a basic attack or a bull rush.
+    #2371.
+
+    With the two rows that ask for a bull rush by name: `p4565` answers an ally's, and
+    `f2607`'s opening comes from the one made as an opportunity attack.
+    """
+    from combat_engine import chargen
+    from combat_engine.chargen import Character
+    from combat_engine.content import loader  # noqa: F401
+    from combat_engine.engine import Bus, Grid, Rng, World, actions, dummy
+    from combat_engine.engine.actions import Action
+    from combat_engine.engine.components import Budget, Position, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import AttackDeclared, AttackRolled
+    from combat_engine.engine.query import has_combat_advantage
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, Size, Team
+
+    def scene(*feats: str, away: int = 5, size: Size = Size.MEDIUM,
+              ) -> tuple[World, int, int, Encounter]:
+        world = World(Grid(16, 12), Rng(3), Bus())
+        me = chargen.spawn(world, Character("fighter", 6, [], feats=list(feats)), (2, 6))
+        foe = dummy.spawn(world, 1, (2 + away, 6), team=Team.ENEMY)
+        world.need(foe, Position).size = size
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        world.turn = me
+        world.need(me, Budget).refresh()
+        world.rng.loaded = 19
+        return world, me, foe, enc
+
+    def shoves(world: World, me: int, enc: Encounter) -> list[Action]:
+        return [a for a in actions.legal(world, enc, me) if a.kind == "bull_rush"]
+
+    def charges(world: World, me: int, enc: Encounter) -> list[Action]:
+        return [a for a in actions.legal(world, enc, me) if a.kind == "charge"]
+
+    world, me, foe, enc = scene()
+    found = shoves(world, me, enc)
+    out.that(len(found) == 1 and bool(found[0].path),
+             "**a foe down the line can be charged and shoved**", f"{found}")
+    if not found:
+        return
+    actions.perform(world, enc, me, found[0])
+    rolls = [e for e in world.bus.log if isinstance(e, AttackRolled) and e.attacker == me]
+    out.that(len(rolls) == 1 and rolls[0].as_ == "bull_rush" and rolls[0].charge,
+             "and it rolls one bull rush, as a charge", f"{rolls}")
+    spots = world.need(foe, Position).square, world.need(me, Position).square
+    out.that(spots == ((8, 6), (7, 6)), "the foe goes back one and the hero follows", f"{spots}")
+    left = world.need(me, Budget)
+    out.that((left.standard, left.move, left.minor) == (0, 0, 0), "and the turn is over",
+             f"{left}")
+
+    said = [e for e in world.bus.log if isinstance(e, AttackDeclared) and e.attacker == me]
+    friend = chargen.spawn(world, Character("warlord", 6, []), (6, 9))
+    answers = REGISTRY["p4565"].on
+    out.that(bool(said) and answers is not None and answers.when is not None
+             and answers.when(world, friend, said[-1]), "**p4565 answers an ally's bull rush**")
+
+    world, me, foe, enc = scene(away=2)
+    out.that(not shoves(world, me, enc), "no run of one square")
+    world, me, foe, enc = scene(away=1)
+    out.that([a.path for a in shoves(world, me, enc)] == [()],
+             "beside a foe there is the plain bull rush and no run")
+    world, me, foe, enc = scene(size=Size.HUGE)
+    out.that(not shoves(world, me, enc) and bool(charges(world, me, enc)),
+             "one too big to shove can only be struck")
+    world, me, foe, enc = scene()
+    known = world.need(me, Powers)
+    known.forbidden = type(known.forbidden)({*known.forbidden, *(
+        a.ref for a in charges(world, me, enc))})
+    out.that(not charges(world, me, enc) and len(shoves(world, me, enc)) == 1,
+             "**one barred from its basic attack can still charge and shove**")
+
+    def total(away: int, *feats: str) -> int:
+        world, me, _, enc = scene(*feats, away=away)
+        actions.perform(world, enc, me, shoves(world, me, enc)[0])
+        return next(e.total for e in world.bus.log
+                    if isinstance(e, AttackRolled) and e.attacker == me)
+
+    got = [total(5, "f9") - total(5), total(1, "f9") - total(1), total(5) - total(1)]
+    out.that(got == [2, 0, 1], "**f9 adds 2 to the one that ends a charge, and a charge adds 1**",
+             f"{got}")
+
+    def open_to(cost: ActionType) -> bool:
+        world, me, foe, enc = scene("f2607", away=1)
+        actions.perform(world, enc, me, Action(kind="bull_rush", cost=cost, targets=(foe,)))
+        return has_combat_advantage(world, me, foe)
+
+    out.that((open_to(ActionType.OPPORTUNITY), open_to(ActionType.STANDARD)) == (True, False),
+             "**f2607's opening is for the bull rush made as an opportunity attack**")
+
+
 def a_charge_offers_what_its_cards_allow(out: Result) -> None:
     """"When charging, you can use this power in place of a melee basic attack." #2382.
 
@@ -222009,6 +222104,10 @@ DRIVERS = {
     "magic_goes_on": (
         a_magic_arm_goes_on_the_arm_its_page_names,
         "a magic item goes only on the kind of arm its page names (#2218)",
+    ),
+    "charge_shoves": (
+        a_charge_can_end_in_a_bull_rush,
+        "a charge may end in a bull rush, and the rows that name one hear it (#2371)",
     ),
     "skill_swap": (
         a_human_swaps_the_bonus_at_will,

@@ -1362,6 +1362,7 @@ def attack(
     announced.branch = branch
     announced.opportunity = opportunity
     announced.charge = charge
+    announced.as_ = as_
     announced.granted_by = granted_by
     announced.granted_via = granted_via
     announced.action_point = bought

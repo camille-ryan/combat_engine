@@ -18,10 +18,13 @@ from .ecs import World
 from .grid import Square, distance, spread
 from .types import Condition
 
+#: The `ref` of a charge that ends in a bull rush, which is nobody's row. #2371.
+SHOVE = ""
+
 
 @dataclass(frozen=True)
 class Run:
-    """One charge that can be made: the blow, at whom, and the way there."""
+    """One charge that can be made: the blow or `SHOVE`, at whom, and the way there."""
 
     ref: str
     foe: int
