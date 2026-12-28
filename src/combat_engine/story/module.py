@@ -3984,15 +3984,15 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # A rider needs no square: it is on its mount's.
         (f.name, f.count, f.at <= 1 and f.when is None and not f.rides, f.spot)
         for f in foes],
-        DIFFICULT_LABELS.__contains__, problems) if raw.get("map") else None
+        DIFFICULT_LABELS.__contains__, problems,
+        [(t.name, t.count) for t in armed]) if raw.get("map") else None
     if raw.get("map"):
         if kind != "combat":
             problems.append(f"{where}: a {kind} scene has a map, and only a "
                             "combat scene builds a board")
         # These are put down by our own words for a room, not by square. Until
         # they can be drawn too, a map with one would lie about where it is.
-        if extra := [k for k in ("room", "solid", "features",
-                                 "traps") if raw.get(k)]:
+        if extra := [k for k in ("room", "solid", "features") if raw.get(k)]:
             problems.append(f"{where}: {', '.join(extra)} can't go on a map yet")
         if any(f.stands for f in foes):
             problems.append(f"{where}: with a map, the letters say who stands "

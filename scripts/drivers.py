@@ -167716,6 +167716,171 @@ def the_page_is_sent_the_board_and_no_more(out: Result) -> None:
              "and every one on the board is", f"{sorted(now.obscuring)}")
 
 
+def a_trap_stands_where_the_map_has_it(out: Result) -> None:
+    """A trap's letter, its plates, a rider with none, and where water ends. #2297."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.content.terrain import named_trap
+    from combat_engine.db import game
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.components import Initiative, Position, Side, Trap
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import EnterSquare, RoundStart
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import creatures
+    from combat_engine.engine.types import Team
+    from combat_engine.story import danger, field_encounter, floors, run, xp
+    from combat_engine.story import module as mod
+
+    def ref_of(when: str) -> tuple[str, str]:
+        for ref, name in game().execute(
+                f"SELECT ref, ref FROM trap WHERE attack IS NOT NULL AND damage IS NOT NULL "
+                f"AND wakes = 0 AND level < 5 AND {when} ORDER BY level, ref"):
+            if (row := named_trap(ref)) and row["attack"]:
+                return ref, name
+        return "", ""
+    turning = ref_of("initiative IS NOT NULL AND shape = 'ranged'")[0]
+    once = ref_of("initiative IS NULL AND shape IS NULL")[0]
+    rows = ["############",
+            "#p.t.......#",
+            "#p.t.......#",
+            "#p.t....F..#",
+            "#p.t......u#",
+            "#p.t.......#",
+            "####T##T####"]
+    key = {"F": "zz foe", "T": {"trap": turning, "wall": True}, "t": {"sets_off": turning},
+           "u": {"trap": once}}
+    traps = [{"name": turning}, {"name": once}]
+
+    def book(rows: list[str] = rows, key: dict = key, traps: list = traps,
+             foes: tuple = (), **more: Any) -> dict:
+        return {"id": "probeT", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "foes": [{"count": 1, "name": "zz foe", "role": "brute", "level": 1}, *foes],
+            "traps": traps, "map": {"rows": rows, "key": key}, **more}]}
+
+    def refused(**said: Any) -> str:
+        try:
+            mod.parse(book(**said), Path("<driver>"))
+        except mod.ModuleError as why:
+            return str(why)
+        return ""
+    out.that(not refused(), "a map may have a trap", refused())
+    for what, said, word in (
+            ("a trap nobody listed", {"traps": traps[:1]}, "no trap here is called that"),
+            ("a trap with no letter", {"key": {k: v for k, v in key.items() if k != "u"},
+             "rows": [r.replace("u", ".") for r in rows]}, "it has 0 squares"),
+            ("three of them on two squares", {"traps": [{"name": turning, "count": 3},
+                                                        traps[1]]}, "it has 2 squares"),
+            ("a trap with a word we don't know", {"key": {**key, "u": {
+                "trap": once, "what": "slab"}}}, "with 'wall'")):
+        out.that(word in refused(**said), f"refused: {what}", refused(**said))
+
+    def fought(raw: dict, act: Any) -> tuple[Any, Any]:
+        """The board as the first round begins, and what came of the step."""
+        seen: dict[str, Any] = {}
+        real = Encounter.start
+
+        def start(self: Any, *a: Any, **k: Any) -> Any:
+            got = real(self, *a, **k)
+            if self.world.grid.width == len(raw["scenes"][0]["map"]["rows"][0]) and not seen:
+                seen["w"] = self.world
+                act(self.world, seen)
+            return got
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "module.json"
+            path.write_text(json.dumps(raw))
+            book_ = mod.load(path)
+            campaign = run.begin(book_, seed=3)
+            campaign.control = ["ai"] * 5
+            with patch.object(Encounter, "start", start):
+                return seen, run.step(campaign, book_, record=False)
+
+    def look(world: Any, seen: dict) -> None:
+        world.bus.emit(RoundStart(round=1)) if not list(world.each(Trap)) else None
+        seen["at"] = {(t.ref, world.need(e, Position).square) for e, t in world.each(Trap)}
+        shooters = [e for e, t in world.each(Trap) if t.ref == turning]
+        lone = next(e for e, t in world.each(Trap) if t.ref == once)
+        seen["asleep"] = [world.get(e, Initiative) is None for e in shooters]
+        seen["shut"] = {(4, 6), (7, 6)} <= set(world.grid.blocking)
+        hero = next(e for e in creatures(world) if world.need(e, Side).team is Team.PC)
+        place(world, hero, (3, 3))
+        world.bus.emit(EnterSquare(actor=hero, square=(3, 3)))
+        seen["awake"] = [world.get(e, Initiative) is not None for e in shooters]
+        seen["lone"] = world.need(lone, Trap).sprung
+    seen, step = fought(book(), look)
+    out.that(seen["at"] == {(turning, (4, 6)), (turning, (7, 6)), (once, (10, 4))},
+             "each stands on its letters, and nowhere else", str(seen["at"]))
+    out.that(seen["shut"], "one in the wall is not walked on")
+    out.that(all(seen["asleep"]) and all(seen["awake"]) and not seen["lone"],
+             "a step on a plate wakes all of its own, and not the other", str(seen))
+    out.that(sorted(step.armed) == sorted([turning, once]),
+             "two bodies of one trap are paid for once",
+             f"{step.armed} {xp.for_traps(step.armed)}")
+
+    plate = {**key, "t": {"sets_off": once}}
+
+    def tread(world: Any, seen: dict) -> None:
+        world.bus.emit(RoundStart(round=1)) if not list(world.each(Trap)) else None
+        shots: list[int] = []
+        hero = next(e for e in creatures(world) if world.need(e, Side).team is Team.PC)
+        with patch.object(floors.traps, "go_off", lambda w, e, who=None, **k: shots.append(who)):
+            for _ in range(2):
+                world.bus.emit(EnterSquare(actor=hero, square=(3, 2)))
+        seen["shots"], seen["hero"] = shots, hero
+    seen, _ = fought(book(key=plate), tread)
+    out.that(seen["shots"] == [seen["hero"]],
+             "one that goes off once does so at whoever trod there, once", str(seen))
+
+    # A rider without a letter takes nobody's place, and one whose mount can't carry it
+    # stands beside that.
+    yard = ["############", "#p......A..#", "#p.........#", "#p...B..A..#", "#p.........#",
+            "#p.........#", "############"]
+    for strong in (True, False):
+        spots: dict[str, Any] = {}
+
+        def saw(world: Any, seen: dict) -> None:
+            foes = [e for e in creatures(world) if world.need(e, Side).team is Team.ENEMY]
+            seen["at"] = [world.need(e, Position).square for e in sorted(foes)]
+        lines = [{"count": 1, "name": "Lead", "rides": "Boar", "role": "brute", "level": 1},
+                 {"count": 1, "name": "Boar", "role": "brute", "level": 1},
+                 {"count": 2, "name": "Archer", "role": "brute", "level": 1}]
+        raw = book(yard, {"A": "Archer", "B": "Boar"}, [])
+        raw["scenes"][0] |= {"foes": lines, "traps": []}
+        with patch.object(run, "may_ride", lambda *a, ok=strong: ok):
+            spots, _ = fought(raw, saw)
+        lead, boar, *archers = spots["at"]
+        gap = max(abs(lead[0] - boar[0]), abs(lead[1] - boar[1]))
+        out.that(boar == (5, 3) and sorted(archers) == [(8, 1), (8, 3)]
+                 and (gap == 0 if strong else gap == 1),
+                 "a rider with no letter is on its mount" if strong else
+                 "or beside it, where it can't be carried", str(spots))
+
+    # The water: a bridge across it, and its lower end.
+    river = frozenset((x, y) for x in range(1, 11) for y in (1, 2) if x != 6)
+    for toward, start, over in (("east", (4, 1), False), ("east", (9, 1), True),
+                                ("west", (8, 1), False), ("west", (2, 1), True)):
+        said: list[str] = []
+        thing = danger.read({
+            "name": "the river", "says": "It runs fast.", "when": ["start"],
+            "position": "north", "toward": toward, "drift": 3, "damage": "1d4",
+            "falls": "2d10"}, "probe", said)
+        if thing is None:
+            out.that(False, "the river reads", str(said))
+            return
+        world = field_encounter(5, 1, scaling="full", enemies=[]).world
+        zone = world.zones.create(0, "the river", river, When.ENCOUNTER)
+        everybody = sorted(creatures(world))
+        for n, eid in enumerate(everybody):
+            place(world, eid, start if not n else (1 + 2 * n, 9))
+        got = danger._carry(world, thing, zone, everybody[0], river)
+        out.that(got is over, f"carried {toward} from {start}: "
+                 + ("over the falls" if over else "against the bridge, and no further"))
+
+
 def the_page_is_told_a_fights_own_map(out: Result) -> None:
     """What the map has reaches the page once, patch by patch, with what it does. #2297."""
     import json
@@ -213076,6 +213241,11 @@ DRIVERS = {
     "battle_map": (
         a_fight_on_the_pages_own_map,
         "a fight is fought on the map its page draws, letter for letter (#2297)",
+    ),
+    "map_traps": (
+        a_trap_stands_where_the_map_has_it,
+        "a trap and its plates stand on the page's map, a rider on its mount, and water"
+        " goes over only at its end (#2297)",
     ),
     "map_told": (
         the_page_is_told_a_fights_own_map,

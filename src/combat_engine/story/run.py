@@ -134,7 +134,7 @@ from . import xp as xp_mod
 from .aid import Aiding
 from .battlemap import Plan
 from .beat import asks_to_rest
-from .cast_list import biggest, resolve
+from .cast_list import biggest, find_trap, resolve
 from .challenge import Chooser, in_combat_pick, open_challenge
 from .challenge import attempt as challenge_attempt
 from .challenge import play as play_challenge
@@ -962,10 +962,10 @@ def _fight(
             # Nobody starts where the bars are.
             [] if room.kind == "gated" else ways_through(room))]
     if plan:
+        # A rider with no letter has its place on its mount.
         over = plan.stand(world, [(eid, f.name, f.spot) for eid, f in zip(
-            _enemy_eids(world), dressed.flavours, strict=False)])
-        # A rider's place is on its mount.
-        over -= sum(bool(f.rides) and not plan.spots(f.name) for f in dressed.flavours)
+            _enemy_eids(world), dressed.flavours, strict=False)
+            if not f.rides or plan.spots(f.name)])
         step.notes.append(
             f"{scene.id}: fought on "
             + ("a floor we made up" if plan.made else "the page's own map")
@@ -987,6 +987,10 @@ def _fight(
     pairs, afoot = mount_up(world, [*zip(
         _enemy_eids(world), dressed.flavours, strict=False)])
     step.notes += [f"{scene.id}: {said}" for said in afoot]
+    if plan:
+        plan.stand(world, [(eid, f.rides, "") for eid, f in zip(
+            _enemy_eids(world), dressed.flavours, strict=False)
+            if f.rides and eid not in pairs and not plan.spots(f.name)])
     if room.kind in WALLED:
         step.notes.append(
             f"{scene.id}: a wall crosses this room; where it stands is ours, "
@@ -1028,7 +1032,11 @@ def _fight(
         written.attach(world)
         step.transcript = str(written.path)
 
-    if dressed.armed:
+    if dressed.armed and plan and not plan.made:
+        floors_mod.arm_drawn(world, plan, [
+            (spec, ref) for spec in scene.traps
+            if (ref := find_trap(spec.name)) in dressed.armed], board_seed)
+    elif dressed.armed:
         lay_named(world, dressed.armed, board_seed, awake=frozenset(dressed.awake),
                   spares=frozenset(dressed.spares))
 
@@ -1676,7 +1684,10 @@ def _fight(
     step.enemies = dressed.refs[:own]
     step.traps = len(list(world.each(Trap)))
     # Off the board: one that found no free square is not there to be paid for.
-    if dressed.armed:
+    if dressed.armed and plan and not plan.made:
+        # One trap may be four crossbows, and it is paid for once.
+        step.armed = [*dressed.armed]
+    elif dressed.armed:
         step.armed = [world.need(e, Ident).ref for e, _ in world.each(Trap)]
     step.room = (world.grid.width, world.grid.height)
     if step.leaving is not None:

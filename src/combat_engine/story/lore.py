@@ -87,7 +87,8 @@ def _creature(ref: str) -> dict[str, Any]:
     words = [w for part in json.loads(row[1] or "[]")
              if (w := part.strip("(), ").lower()) and w not in _SIZES]
     return {"level": int(row[0]), "words": list(dict.fromkeys(words)),
-            "resist": json.loads(row[2] or "{}"), "vulnerable": json.loads(row[3] or "{}"), "immune": json.loads(row[4] or "[]")}
+            "resist": json.loads(row[2] or "{}"),
+            "vulnerable": json.loads(row[3] or "{}"), "immune": json.loads(row[4] or "[]")}
 
 
 def _kinds(module: Module, name: str) -> list[dict[str, Any]]:

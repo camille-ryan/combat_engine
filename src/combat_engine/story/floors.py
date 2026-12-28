@@ -16,15 +16,16 @@ from dataclasses import replace
 from random import Random
 from typing import TYPE_CHECKING, Any
 
-from combat_engine.content.terrain import arm
-from combat_engine.engine import World
+from combat_engine.content.terrain import arm, named_trap
+from combat_engine.engine import World, traps
 from combat_engine.engine.cast import DIFFICULT_LABELS
-from combat_engine.engine.events import RoundStart
+from combat_engine.engine.components import Trap
+from combat_engine.engine.events import EnterSquare, RoundStart
 
 from . import battlemap
 
 if TYPE_CHECKING:
-    from .module import Module, Scene
+    from .module import Module, Scene, TrapSpec
 
 Square = tuple[int, int]
 
@@ -294,7 +295,47 @@ def laid(module: Module) -> Module:
     return replace(module, scenes=scenes)
 
 
-def lay(plan: battlemap.Plan, seed: int, level: int, traps: int | None,
+def arm_drawn(world: World, plan: battlemap.Plan, lines: Iterable[tuple[TrapSpec, str]],
+              seed: int) -> None:
+    """The page's own traps where the map has them, from the first round. #2297."""
+    pick = Random(f"{seed}:drawn traps")
+
+    def one(spec: TrapSpec, ref: str) -> None:
+        row = named_trap(ref)
+        if row is None:
+            return
+        made = [arm(world, sq, level=row["level"] or 1, pick=pick, printed=row)
+                for sq in plan.of_trap(spec.name)]
+        for eid in made:
+            if spec.spares_foes:
+                traps.spare_foes(world, eid)
+            if spec.awake:
+                traps.wake(world, eid)
+        plate = frozenset(plan.of_trap(spec.name, plates=True))
+
+        def stepped(ev: EnterSquare) -> None:
+            if ev.square not in plate:
+                return
+            for eid in made:
+                trap = world.get(eid, Trap)
+                if (trap is None or trap.sprung or traps.suppressed(world, eid)
+                        or not traps.sets_off(world, eid, ev.actor)):
+                    continue
+                if trap.initiative is None:
+                    trap.sprung = True
+                    traps.go_off(world, eid, ev.actor)
+                else:
+                    traps.wake(world, eid)
+        if plate:
+            world.bus.on(EnterSquare, stepped)
+
+    def later(_: RoundStart) -> None:
+        for spec, ref in lines:
+            one(spec, ref)
+    world.bus.on(RoundStart, later, once=True)
+
+
+def lay(plan: battlemap.Plan, seed: int, level: int, afford: int | None,
         ) -> Callable[[World], None]:
     """That floor, with the traps an undrawn one always had: none to two, and no more than
     the fight has left to pay for."""
@@ -304,7 +345,7 @@ def lay(plan: battlemap.Plan, seed: int, level: int, traps: int | None,
         pick = Random(f"{seed}:traps")
         clear = {sq for sq in plan.at(battlemap.FLOOR) if 4 <= sq[0] < plan.width - 4}
         chosen = pick.sample(sorted(clear), min(
-            2 if traps is None else traps, pick.choice((0, 1, 1, 2))))
+            2 if afford is None else afford, pick.choice((0, 1, 1, 2))))
 
         def later(_: RoundStart) -> None:
             for sq in chosen:
