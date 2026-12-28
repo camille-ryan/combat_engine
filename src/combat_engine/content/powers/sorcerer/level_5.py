@@ -383,7 +383,7 @@ def p5848(c: Cast) -> None:
 
     The element is chosen once for the whole power and read again on the
     second target -- the body runs once per target and a second `c.choose`
-    would ask a player the same question twice. `_IN_FLIGHT` keeps a row out
+    would ask a player the same question twice. `world.in_flight` keeps a row out
     of its own re-entry, so a single slot is enough to carry it.
 
     "Slowed and cannot shift (save ends both)" is one `c.condition` call so

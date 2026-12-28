@@ -31532,7 +31532,7 @@ def a_grant_of_combat_advantage_can_be_copied(out: Result) -> None:
     Two things made it unanswerable. `c.grants_advantage` writes the
     `GRANTS_CA_TO` bucket `_has_combat_advantage` reads, so a gate asking
     "does this enemy already grant to a member" reads the copy it is
-    deciding whether to lay; and `query._IN_FLIGHT` answers False for a
+    deciding whether to lay; and `world.weighing_advantage` answers False for a
     pair already being asked, so the answer depended on **which member
     asked first**.
 
@@ -31642,14 +31642,14 @@ def a_grant_of_combat_advantage_can_be_copied(out: Result) -> None:
     world.zones.refresh()
 
     # **Order-independence**, asked in both directions on one board:
-    # `_IN_FLIGHT` answers False for a pair already being asked, so a
+    # `world.weighing_advantage` answers False for a pair already being asked, so a
     # design that depended on who asked first would disagree with itself.
     forward = [query.has_combat_advantage(world, w, foe) for w in members]
     backward = [query.has_combat_advantage(world, w, foe)
                 for w in reversed(members)]
     out.that(forward == list(reversed(backward)),
              "**and the answer does not depend on who asks first** --"
-             " `_IN_FLIGHT` answers False for a pair already being asked,"
+             " `world.weighing_advantage` answers False for a pair already being asked,"
              " so a gate that read the bucket it writes would give one"
              " answer forwards and another backwards",
              f"{forward} vs {list(reversed(backward))}")
@@ -39492,6 +39492,170 @@ def damage_forgone_for_a_rider(out: Result) -> None:
                    + tuple(getattr(f993, "dropped", ()) or ()))
         out.that("c.pre_empt(damage_of=)" not in waiting,
                  "and f993 no longer waits on the symbol", f"{waiting}")
+
+
+def one_waiting_fight_leaves_the_others_alone(out: Result) -> None:
+    """A fight stopped half way to ask a player changes no other fight. #2470.
+
+    Creature numbers start over in every world, so a guard kept for the whole
+    program and keyed by number is held against every other fight's creature of
+    that number. Four were: the rows running, the uses running, the pairs whose
+    combat advantage is being worked out, and who is falling.
+
+    Each is staged by opening the second fight from inside the first, which is
+    what a question does. Each also asks the first fight itself, where the guard
+    has to hold still.
+    """
+    from combat_engine.api.session import SESSIONS, Session
+    from combat_engine.content.powers.wizard.second_card import _resolving
+    from combat_engine.engine import (
+        AT_WILL,
+        FREE,
+        NO_TARGET,
+        PERSONAL,
+        Trigger,
+        falling,
+        power,
+        use,
+    )
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position, Powers
+    from combat_engine.engine.dsl import REGISTRY, running_below
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Fell, PowerUsed
+    from combat_engine.engine.query import enemies, has_combat_advantage
+
+    first, me, _ = _board("f3319", 1)
+    second, also, _ = _board("f3319", 1)
+    foe = sorted(enemies(first, me))[0]
+    out.that(me == also and foe in enemies(second, me),
+             "the board: two fights whose creatures have the same numbers", f"{me} {also} {foe}")
+
+    # -- a row, and the use around another use ------------------------------
+    seen: dict[str, Any] = {}
+    ref = "drivers:2470"
+
+    def body(c: Cast) -> None:
+        if c.world is second:
+            seen["around"] = running_below(c)
+            return
+        seen["again"] = use(first, me, ref)
+        seen["nested"] = running_below(Cast(world=first, me=me, ref="drivers:in"))
+        seen["other"] = use(second, me, ref)
+        seen["laid"] = second.effects._laid_where(me, me)[0]
+        seen["back half"] = [_resolving(ref)(w, me) for w in (first, second)]
+        seen["here"] = first.effects._laid_where(me, me)[0]
+
+    for world in (first, second):
+        world.need(me, Powers).known.append(ref)
+    power(ref, cls="drivers", level=1, usage=AT_WILL, action=FREE, reach=PERSONAL,
+          target=NO_TARGET)(body)
+    try:
+        use(first, me, ref)
+    finally:
+        REGISTRY.pop(ref, None)
+    out.that(seen.get("other") is True,
+             "a power being used in one fight can be used in another by the creature"
+             " of the same number", f"{seen}")
+    out.that(seen.get("again") is False, "and still not inside itself in its own fight", f"{seen}")
+    out.that("around" in seen and seen["around"] is None and seen["laid"] is None,
+             "the other fight's power is not inside this one, and what is laid there"
+             " is not laid by it", f"{seen}")
+    out.that(seen.get("nested") is not None and seen.get("here") is not None,
+             "and in its own fight both are still told", f"{seen}")
+    out.that(seen.get("back half") == [True, False],
+             "the back half of a power is open only in the fight that power runs in", f"{seen}")
+    out.that(not first.in_flight and not first.running,
+             "nothing is held once it is over", f"{first.in_flight} {first.running}")
+
+    # -- a power that answers something --------------------------------------
+    answered: list[str] = []
+    ref = "drivers:2470b"
+
+    def answers(c: Cast) -> None:
+        answered.append("first" if c.world is first else "second")
+        if c.world is first and len(answered) < 5:
+            first.bus.emit(Fell(actor=me, squares=1, from_=0))
+            second.bus.emit(Fell(actor=me, squares=1, from_=0))
+
+    asks: list[str] = []
+
+    def says(_who: int, kind: str, options: list[Any], _prompt: str) -> Any:
+        asks.append(kind)
+        return options[0]
+
+    for world in (first, second):
+        world.need(me, Powers).known.append(ref)
+        world.decider = says
+    power(ref, cls="drivers", level=1, usage=AT_WILL, action=FREE, reach=PERSONAL,
+          target=NO_TARGET,
+          on=Trigger(Fell, lambda _w, who, ev: ev.actor == who, "you fall"))(answers)
+    try:
+        first.bus.emit(Fell(actor=me, squares=1, from_=0))
+    finally:
+        REGISTRY.pop(ref, None)
+    out.that(answered == ["first", "second"] and asks == ["trigger"] * 2,
+             "a power that answers something is asked about, and does so, once in each"
+             " fight", f"{answered} {asks}")
+
+    # -- combat advantage ---------------------------------------------------
+    Cast(world=second, me=me, ref="drivers:ca").grants_advantage(on=foe, until=When.ENCOUNTER)
+    out.that(has_combat_advantage(second, me, foe), "the premise: the second fight's foe"
+             " grants combat advantage", "")
+    asked: list[tuple[bool, bool]] = []
+
+    def gate(_ctx: Any) -> bool:
+        asked.append((has_combat_advantage(second, me, foe),
+                      has_combat_advantage(first, me, foe)))
+        return True
+
+    Cast(world=first, me=me, ref="drivers:ca").gains_advantage(
+        on=me, until=When.ENCOUNTER, when=gate)
+    has_combat_advantage(first, me, foe)
+    out.that(bool(asked) and all(there for there, _ in asked),
+             "combat advantage asked about in one fight is still there in another", f"{asked}")
+    out.that(bool(asked) and not any(here for _, here in asked),
+             "and the same question inside itself still answers no", f"{asked}")
+
+    # -- a fall -------------------------------------------------------------
+    for world in (first, second):
+        world.need(me, Position).height = 3
+    fell: list[tuple[int, int]] = []
+
+    def falls(ev: Fell) -> None:
+        falling.drop(first, me, 2)
+        falling.drop(second, me)
+        fell.append((sum(isinstance(e, Fell) for e in first.bus.log),
+                     sum(isinstance(e, Fell) for e in second.bus.log)))
+
+    first.bus.on(Fell, falls)
+    falling.drop(first, me)
+    out.that(bool(fell) and second.need(me, Position).height == 0
+             and any(isinstance(e, Fell) for e in second.bus.log),
+             "a creature falling in one fight does not hold up the other's", f"{fell}")
+    out.that(len(fell) == 1, "and it still does not fall twice in its own", f"{fell}")
+
+    # -- as the page has it: three fights alike, the first left at a question -
+    party = ["ranger", "rogue", "cleric", "fighter"]
+    fights: list[Session] = []
+    try:
+        fights = [Session.create(seed=4, level=3, pcs=party) for _ in range(3)]
+        at = next((i for i, o in enumerate(fights[0].options()) if o.kind == "charge"), None)
+        out.that(at is not None, "the first hero to act can charge", "")
+        if at is None:
+            return
+        starts = [len(f.world.bus.log) for f in fights]
+        for fight in fights:
+            fight.act(at)
+        used = [[(e.actor, e.power) for e in f.world.bus.log[n:] if isinstance(e, PowerUsed)]
+                for f, n in zip(fights, starts, strict=True)]
+        out.that(fights[0].gate.busy, "it stops at a question about its hit", f"{used[0]}")
+        out.that(bool(used[0]) and used[0] == used[1] == used[2]
+                 and all(f.gate.busy for f in fights),
+                 "and the two fights after it strike, and are asked, just the same", f"{used}")
+    finally:
+        for fight in fights:
+            SESSIONS.pop(fight.id, None)
 
 
 def a_levitation_that_drifts(out: Result) -> None:
@@ -79254,7 +79418,7 @@ def moving_an_attack_onto_somebody_else(out: Result) -> None:
 
     `c.drop_target` lands here too, as the mirror of `c.add_target`. It
     does not finish `f3319`: both reach the power running *below* through
-    `dsl.running_below`, and `dsl.use` pushes onto `_RUNNING` **after** it
+    `dsl.running_below`, and `dsl.use` pushes onto `world.running` **after** it
     announces `PowerUsed` -- the only moment between the targets being
     chosen and the list being walked. Probed, asserted, and that is why
     that row's symbol moved rather than its marker coming off.
@@ -79372,17 +79536,16 @@ def moving_an_attack_onto_somebody_else(out: Result) -> None:
     world, me, _ = _posed("f3319", 1)
     foes = sorted(enemies(world, me))
     host = Cast(world=world, me=me, ref="drivers:host", targets=list(foes[:2]))
-    from combat_engine.engine import dsl as _dsl
-    _dsl._RUNNING.append(host)
+    world.running.append(host)
     try:
         nested = Cast(world=world, me=me, ref="drivers:nested")
-        _dsl._RUNNING.append(nested)
+        world.running.append(nested)
         try:
             inner(nested)
         finally:
-            _dsl._RUNNING.pop()
+            world.running.pop()
     finally:
-        _dsl._RUNNING.pop()
+        world.running.pop()
     out.that(taken.get("reached") is True and taken.get("dropped") is True
              and foes[0] not in (taken.get("left") or []),
              "and inside a walk it takes the named creature off the list the"
@@ -188332,8 +188495,8 @@ def teleporting_an_ally_buys_the_bard_a_free_step(out: Result) -> None:
     author, which is why the row was marked `c.moved_by_me()`.
     `movement.teleport` emits them **synchronously inside the body that
     called it**, so the use that did the teleporting is still on
-    `dsl._RUNNING` when the watcher runs. So this rule stages the outer use
-    the way `dsl.use` does -- a `Cast` pushed onto `_RUNNING` around the
+    `world.running` when the watcher runs. So this rule stages the outer use
+    the way `dsl.use` does -- a `Cast` pushed onto `world.running` around the
     call -- which `moving_an_attack_onto_somebody_else` already does for
     `c.drop_target`. Testing `running_below` directly would prove the
     fall-through and not the row.
@@ -188377,7 +188540,6 @@ def teleporting_an_ally_buys_the_bard_a_free_step(out: Result) -> None:
     moved on, the slide finds nowhere to go and emits nothing, which reads
     as the clause being dead.
     """
-    from combat_engine.engine import dsl as _dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -188411,12 +188573,12 @@ def teleporting_an_ally_buys_the_bard_a_free_step(out: Result) -> None:
         outer = Cast(world=world, me=me if by is None else by, ref=ref)
         mark = len(world.bus.log)
         if running:
-            _dsl._RUNNING.append(outer)
+            world.running.append(outer)
         try:
             outer.teleport(1, who=who)
         finally:
             if running:
-                _dsl._RUNNING.pop()
+                world.running.pop()
         return sum(1 for e in world.bus.log[mark:]
                    if isinstance(e, MoveEnd) and e.actor == me
                    and e.kind_ == "teleport")
@@ -214701,6 +214863,9 @@ DRIVERS = {
     "decline_counter": (two_feats_decline_the_counter_p653_arms,
                         "two feats replace the counter-attack p653 arms,"
                         " offered from inside the closure that takes it"),
+    "two_fights": (one_waiting_fight_leaves_the_others_alone,
+                   "a fight stopped at a question changes no other fight, though"
+                   " their creatures have the same numbers"),
     "bridge_fall": (a_bridge_puts_an_already_prone_creature_over_the_side,
                     "a span puts an already-prone creature over the side,"
                     " and the fall is as deep as the map records"),

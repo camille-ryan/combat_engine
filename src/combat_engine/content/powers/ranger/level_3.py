@@ -259,7 +259,7 @@ def p978(c: Cast) -> None:
 def p10609(c: Cast) -> None:
     """The run and the swing, rather than `c.charge_at`: the printed line
     replaces the charge's melee basic with *this* attack, and `c.charge_at`
-    would use the row it is already inside -- which `_IN_FLIGHT` refuses.
+    would use the row it is already inside -- which `world.in_flight` refuses.
 
     So the swing carries the charge's +1 by hand and not the `charge` flag,
     which means a rider elsewhere reading "when it charges" will not see

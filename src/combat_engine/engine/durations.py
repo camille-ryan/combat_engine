@@ -1089,10 +1089,10 @@ class Effects:
     def _laid_where(self, owner: int, source: int) -> tuple[Any, frozenset[int]]:
         """The use this is laid by, if one is running, and the zones it is
         laid in. `Cast.dispel` tells two zones of one power apart by them."""
-        from .dsl import _RUNNING
         from .zones import Zone
 
-        use = _RUNNING[-1] if _RUNNING and _RUNNING[-1].me == source else None
+        running = self.world.running
+        use = running[-1] if running and running[-1].me == source else None
         here = squares(self.world, owner)
         return use, frozenset(
             z for z, zone in self.world.each(Zone) if zone.squares & here)

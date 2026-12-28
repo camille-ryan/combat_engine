@@ -3785,31 +3785,13 @@ def flanked_by(
     return False
 
 
-#: Pairs whose combat advantage is being resolved right now.
-#:
-#: `has_combat_advantage` reads a `gains_ca_when` modifier, so a row printing
-#: "gains combat advantage while an ally has it" asks this function again from
-#: inside its own gate -- and two creatures each carrying that clause is a
-#: cycle, not deep recursion. Reproduced with two copies of one level-10
-#: creature and a single call: `RecursionError`.
-#:
-#: **False for a pair already in flight is the right answer, not merely the
-#: safe one.** "An ally has combat advantage" means independently of me; a
-#: cycle has no independent answer, so there is nothing truthful to return.
-#:
-#: Lived in `content/monsters/level_10/soldiers_sa.py` as a local
-#: `_RESOLVING_CA` -- the right call for a content wave, but it guarded two
-#: rows and the next row of the shape would crash again. #376.
-_IN_FLIGHT: set[tuple[int, int]] = set()
-
-
 def has_combat_advantage(
     world: World, attacker: int, target: int, power: str = "",
     hand: str = "", mode: str = "", weapon: str = "",
 ) -> bool:
     """Does `attacker` have combat advantage against `target`.
 
-    **`_IN_FLIGHT` is what makes a card that COPIES a grant askable**, and
+    **`world.weighing_advantage` is what makes a card that COPIES a grant askable**, and
     it was already here. `p16112` prints *"when one enemy in the aura
     grants combat advantage to you or an ally, that enemy grants it to you
     and each ally"*, and its marker's note said the question could not be
@@ -3833,14 +3815,29 @@ def has_combat_advantage(
     wearing a different hat. `drivers.copied_advantage` asserts the
     order-independence directly instead, by asking in both directions.
     """
-    if (attacker, target) in _IN_FLIGHT:
+    # Pairs whose combat advantage is being resolved right now.
+    #
+    # `has_combat_advantage` reads a `gains_ca_when` modifier, so a row printing
+    # "gains combat advantage while an ally has it" asks this function again from
+    # inside its own gate -- and two creatures each carrying that clause is a
+    # cycle, not deep recursion. Reproduced with two copies of one level-10
+    # creature and a single call: `RecursionError`.
+    #
+    # **False for a pair already in flight is the right answer, not merely the
+    # safe one.** "An ally has combat advantage" means independently of me; a
+    # cycle has no independent answer, so there is nothing truthful to return.
+    #
+    # Lived in `content/monsters/level_10/soldiers_sa.py` as a local
+    # `_RESOLVING_CA` -- the right call for a content wave, but it guarded two
+    # rows and the next row of the shape would crash again. #376.
+    if (attacker, target) in world.weighing_advantage:
         return False
-    _IN_FLIGHT.add((attacker, target))
+    world.weighing_advantage.add((attacker, target))
     try:
         return _has_combat_advantage(world, attacker, target, power, hand,
                                      mode, weapon)
     finally:
-        _IN_FLIGHT.discard((attacker, target))
+        world.weighing_advantage.discard((attacker, target))
 
 
 def _has_combat_advantage(

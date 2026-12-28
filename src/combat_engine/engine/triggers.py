@@ -490,7 +490,7 @@ class Triggers:
         0 unless it says otherwise, so this reads as before for all but
         the handful that do.
         """
-        from combat_engine.engine.dsl import _IN_FLIGHT, REGISTRY, get, usable
+        from combat_engine.engine.dsl import REGISTRY, get, usable
 
         known = self.world.get(eid, Powers)
         could = _could_answer(REGISTRY.changed, type(ev), window)
@@ -533,7 +533,7 @@ class Triggers:
             # whichever one actually happened -- and the first that matches
             # decides the branch, which is the order they are declared in.
             t = answered[0]
-            if (eid, ref) in _IN_FLIGHT:
+            if (eid, ref) in self.world.in_flight:
                 continue
             if t.branch and not p.can_branch(self.world, eid, t.branch):
                 continue
