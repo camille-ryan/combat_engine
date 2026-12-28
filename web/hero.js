@@ -705,6 +705,7 @@ function drawHero() {
   for (const line of state.draft.warnings) warn.append(div("warning", line));
   $("hero-skills").textContent = certain("Trained in", hero.skills, hero.unpicked);
   $("hero-god").textContent = hero.god ? `Follows ${hero.god}` : "";
+  $("hero-beast").textContent = hero.beast ? `Goes with ${hero.beast}` : "";
   $("hero-speaks").textContent = certain("Speaks", hero.speaks, hero.unspoken);
   $("skills").hidden = !state.draft.skills.length;
   drawSkillList($("skills-list"), state.draft.skills);

@@ -80,12 +80,12 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
-from . import hero_names, naming, warming, whose
+from . import beasts, hero_names, naming, warming, whose
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
 from .skilled import Skilled, beside, spent
-from .wire import names_enabled, printed_name, printed_rules
+from .wire import Wire, names_enabled, printed_name, printed_rules
 
 
 @dataclass
@@ -462,7 +462,9 @@ def what(sheet: tavern.Sheet) -> str:
     """Such as "an elf ranger", or the class alone with names off."""
     folk = tavern.race_word(sheet.race) if names_enabled() else ""
     said = f"{folk} {sheet.cls}".strip()
-    return f"{'an' if said[0] in 'aeiou' else 'a'} {said}"
+    beast = beasts.of(sheet, Wire(show_names=names_enabled()))
+    return (f"{'an' if said[0] in 'aeiou' else 'a'} {said}"
+            + (f" with {beast}" if beast else ""))
 
 
 def rising(story: Story) -> int | None:
@@ -1377,6 +1379,7 @@ def _heroes(campaign: Campaign) -> list[dict[str, Any]]:
                    and sheet.surges >= sheet.max_surges > 0 else sheet.surges),
         "surges_max": sheet.max_surges,
         "items": sum(sheet.carried.values()),
+        "beast": beasts.of(sheet, Wire(show_names=names_enabled())),
         "dead": sheet.down,
         # Raised from the dead, and not over it. #2201.
         "weak": bool(sheet.weak),

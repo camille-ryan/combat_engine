@@ -858,6 +858,8 @@ class HeroSheetDTO(BaseModel):
     unspoken: int = 0
     #: The god they follow, once it is picked. #2345.
     god: str = ""
+    #: What goes with them, such as "a wolf", once it is picked. #2440.
+    beast: str = ""
     holds: str = ""
     belt: str = ""
 

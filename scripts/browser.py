@@ -305,6 +305,7 @@ def main() -> int:
         _check_hero(server.base, browser, check)
         _check_languages(server.base, browser, check)
         _check_god(server.base, browser, check)
+        _check_beast(server.base, browser, check)
         _check_buying(server.base, browser, check)
         _check_full_bars(server.base, browser, check)
         _check_from_start(server.base, browser, check)
@@ -3485,6 +3486,37 @@ def _check_god(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.close()
 
 
+def _check_beast(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A ranger with a beast picks which, by its numbers, and the sheet names it. #2440."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+
+    def pick(ref: str) -> None:
+        page.locator(f".pick[data-ref='{ref}']").first.click()
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    page.goto(f"{base}/hero.html?seed=3")
+    page.wait_for_selector(".pick", timeout=30000)
+    page.wait_for_function("!document.body.classList.contains('busy')")
+    pick("ranger")
+    page.locator("#steps button", has_text="Build").first.click()
+    pick("original")
+    pick("companion")
+    cards = page.locator(".pick[data-ref^='comp:']")
+    said = cards.all_inner_texts()
+    line = page.locator("#hero-beast")
+    check.that(len(said) > 8 and all("hit points" in s and "Speed" in s and "Attack +" in s
+                                     for s in said) and line.inner_text() == "",
+               "the build step lists the beasts, each with its numbers", str(said[:2]))
+    pick("comp:8")
+    check.that(_became(page, lambda: line.inner_text().startswith("Goes with a "))
+               and page.locator(".pick[data-ref='comp:8'][aria-pressed=true]").count() == 1,
+               "and the one picked is on the hero's sheet", line.inner_text())
+    check.that(not wrong, "picking a beast raised no error", str(wrong[:2]))
+    page.close()
+
+
 def _check_skills(page, check: Checks) -> None:  # noqa: ANN001
     """A challenge's list of skills, closed by default; pressing one starts a line. #2402."""
     where, says = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/say$")
@@ -4494,9 +4526,9 @@ def _check_animation(page, check: Checks) -> None:  # noqa: ANN001
 
 
 ANIM_SEED = 4
-#: Its opening turn throws two damage dice for one blow, which a fight of single dice
-#: cannot show going wrong.
-DICE_SEED = 41
+#: Its second turn throws two damage dice for one blow, which a fight of single dice
+#: cannot show going wrong. The first is played with the dice off.
+DICE_SEED = 46
 #: A trap goes off in its first turns: an attack with no mini behind it.
 SPRUNG_SEED = 2
 

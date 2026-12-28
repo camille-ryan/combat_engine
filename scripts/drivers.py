@@ -173522,6 +173522,83 @@ def the_player_picks_a_god(out: Result) -> None:
                  f"{god} {sheet.worships} {up.hero.god} {card.closed}")
 
 
+def the_page_asks_for_a_beast(out: Result) -> None:
+    """The hero page asks a beast ranger which beast, with its numbers, and a feat for
+    another kind is shut and not missing. #2440."""
+    from combat_engine import chargen
+    from combat_engine.api import beasts, hero
+    from combat_engine.api import story as wire
+    from combat_engine.api.wire import Wire
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Defenses, Health
+    from combat_engine.engine.types import Team
+
+    base = {"class:0": "ranger", "chassis:0": "original", "build:0": "companion"}
+
+    def seen(level: int = 1, **more: str) -> tuple[Any, dict[str, Any]]:
+        made = hero.draft(level, 3, "", base | {
+            beasts.SLOT if k == "beast" else f"{k}:0": v for k, v in more.items()})
+        return made, {s.id: (step.key, s) for step in made.steps for g in step.groups
+                      for s in g.slots}
+
+    plain, slots = seen()
+    step, slot = slots.get(beasts.SLOT, ("", None))
+    cards = {o.ref: o for o in slot.options} if slot else {}
+    out.that(step == "build" and set(cards) == set(chargen.options_for(chargen.BEAST_CHOICE))
+             and all(o.label and o.facts and not o.closed for o in cards.values())
+             and plain.hero.beast == "",
+             "**the build step asks which beast, and nobody has one before it is picked**",
+             f"{step} {len(cards)} {plain.hero.beast!r}")
+    _, others = seen(build="two-blade")
+    out.that(beasts.SLOT not in others, "CONTROL: another ranger isn't asked", str([*others]))
+
+    # The numbers told are the ones it has in a fight.
+    wrong = []
+    third = {o.ref: o for o in seen(3)[1][beasts.SLOT][1].options}
+    for ref, card in third.items():
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        eid = loader.spawn_companion(world, ref, (5, 5), level=3, team=Team.PC)
+        block = loader.companion(ref)
+        printed = [f"{world.need(eid, Health).max_hp} hit points", f"Speed {block.speed}",
+                   f"Attack +{3 + block.attack}", f"{block.damage}+", "Good at "]
+        printed += [f"{name} {n - 1 + 3}" for name, n in zip(
+            ("Armor", "Fortitude", "Reflex", "Will"),
+            world.need(eid, Defenses).values.values(), strict=False)]
+        if missing := [p for p in printed if p not in card.facts]:
+            wrong.append((ref, missing, card.facts))
+    out.that(len(third) == len(cards) > 0 and not wrong,
+             "**its card tells the numbers it has in a fight, and its skills**", str(wrong[:2]))
+
+    made, slots = seen(beast="comp:1")
+    feats = {o.ref: o for o in slots["feat:0"][1].options}
+    names = Wire(show_names=True)
+    out.that(made.hero.beast.endswith(names.power("comp:1").lower())
+             and made.answers.get(beasts.SLOT) == "comp:1", "the one picked is on the sheet",
+             made.hero.beast)
+    out.that({"f2402", "f2447"} <= set(feats) and not feats["f2447"].closed
+             and feats["f2402"].closed
+             and feats["f2402"].fixes[0].answers == {beasts.SLOT: "comp:6"}
+             and names.power("comp:6").lower() in feats["f2402"].why,
+             "**a feat for another beast is shut, says which, and one press takes that beast**",
+             str(feats.get("f2402"))[:300])
+
+    sheet = hero._run(1, 3, hero.Party(), base | {beasts.SLOT: "comp:1"})[0]
+    up = hero.level_draft(sheet, "Wren", 3, {})
+    shut = {o.ref: o for s in up.steps if s.key == "feat" for g in s.groups
+            for slot in g.slots for o in slot.options}
+    out.that(up.hero.beast == made.hero.beast and {"f2402", "f2447"} <= set(shut)
+             and shut["f2402"].closed
+             and not shut["f2402"].fixes and not shut["f2447"].closed,
+             "at a new level it is the same beast, and no button swaps it",
+             f"{up.hero.beast} {shut.get('f2402')}"[:300])
+    lone = hero._run(1, 3, hero.Party(), base | {"build:0": "two-blade"})[0]
+    out.that(wire.what(sheet).endswith(f" with {made.hero.beast}")
+             and " with " not in wire.what(lone),
+             "a saved hero is told of with it, and one without it is not",
+             f"{wire.what(sheet)} / {wire.what(lone)}")
+
+
 def names_are_marked(out: Result) -> None:
     """The DM's text comes with the names in it, and gives nothing away. #2357."""
     import json
@@ -218963,6 +219040,10 @@ DRIVERS = {
     "starting_powers": (
         a_class_card_says_what_it_starts_with,
         "a class's card has the powers everybody of that class starts with (#2362)",
+    ),
+    "beast_page": (
+        the_page_asks_for_a_beast,
+        "the hero page asks which beast, with the numbers it fights with (#2440)",
     ),
     "god_asked": (
         the_player_picks_a_god,
