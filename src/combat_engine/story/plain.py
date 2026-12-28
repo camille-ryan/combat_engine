@@ -32,8 +32,10 @@ _NOTE = re.compile(
 #: "5 goblin cutters 3 grey oozes": who is there, as the page lists them.
 _UNITS = r"(?!(?:feet|foot|and|or|to|by|miles?|yards?|years?|days?|hours?|minutes?|gp|sp)\b)"
 _ROSTER = re.compile(
-    rf"^(?:[A-Z][\w'\u2019 -]*, [a-z][a-z' -]* )?(?:\d+ {_UNITS}[a-z][a-z' -]*(?:\([A-Z]\) ?)?)+"
-    r"(?=[A-Z]|$)")
+    rf"^(?:[A-Z][\w'\u2019 -]*, [a-z][a-z' -]* )?"
+    rf"(?:\d+ {_UNITS}[a-z](?:(?!you\b)[a-z' -])*(?:\([A-Z]\) ?)?)+(?=[A-Z]|you\b|$)")
+#: Said of the heroes, with nobody else named yet.
+_THEY = re.compile(r"^They (?=(?:see|notice|spot|hear|find|come|enter|arrive|reach)\b)")
 #: Cut off in the middle.
 _CUT = re.compile(r"\b(?:should|and|or|the|an?|of|to|with|by|that|which|is|are)\W*$")
 _TO_FIGHT = re.compile(
@@ -59,7 +61,7 @@ def seen(text: str) -> str:
         kept = []
         for one in re.split(r"(?<=[.!?])\s+", block.strip()):
             one = sight.to_you(_ROSTER.sub("", one)) if one else ""
-            bare = _LABEL.sub("", one)
+            bare = _LABEL.sub("", one if out or kept else _THEY.sub("You ", one))
             if bare and not (a_note(one) or _CUT.search(bare)):
                 kept.append(bare)
         if kept:

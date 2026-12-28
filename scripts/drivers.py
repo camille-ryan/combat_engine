@@ -200017,6 +200017,11 @@ def an_imported_scene_reads_out_no_rules(out: Result) -> None:
              "a list, a label and the word for the party go, and the rest is read out",
              plain.seen(mixed))
 
+    late = plain.seen("Orla, bell ringer 2 old dogs you come in as you like. They see a bell.")
+    out.that((late, plain.seen("They see a bell. They see a dog."))
+             == ("You come in as you like. They see a bell.", "You see a bell. They see a dog."),
+             "nor a list with no stop after it, and the first to see is the party", late)
+
     def person(name: str, wants: str = "peace", *knows: str) -> dict:
         return {"name": name, "wants": wants, **({"knows": list(knows)} if knows else {})}
     orla = person("Orla", "peace", "The bell fell last spring.", "1d8 + 2 damage.",
