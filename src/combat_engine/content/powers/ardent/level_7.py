@@ -149,7 +149,7 @@ def p10288(c: Cast) -> None:
             c.shift(1)
             c.shift(1, who=ally)
 
-    c.watch(Hit, landed, until=When.EOT, once=True)
+    c.watch(Hit, landed, until=When.EOT, once=True, waits=True)
     c.grant_attack(ally, on=victim, damage_bonus=extra)
 
 
@@ -164,7 +164,7 @@ def p10288(c: Cast) -> None:
     keywords=[*PSIONIC_WEAPON, Keyword.AUGMENTABLE],
     attack=Attack(CHA, vs=AC),
     augments=(
-        Augment(1, charges=True),
+        Augment(1, moves_first=("charge", 0)),
         Augment(2),
     ),
     #: *"When charging, you can use this power unaugmented in place of a
@@ -176,7 +176,7 @@ def p10288(c: Cast) -> None:
     #: errata settles it: it rewrites the **Augment 1** section to the
     #: shift-then-charge Effect, so the Special that sits above that
     #: heading belongs to the base card. Augment 1 charges by its own
-    #: `charges=True` instead. #1298.
+    #: `moves_first=` instead. #1298.
     instead_of_basic="charge",
     basic_at=(0,),
 )
@@ -186,13 +186,13 @@ def p11104(c: Cast) -> None:
 
     Augment 1 makes the row itself a charge, and whether a row charges is a
     header field -- read *before* the body, to decide whether the target is
-    in reach at all. So it is declared as one: `charges=True` on the
-    augment, which is measured only when that form is the one being used. A
-    body could not have said it. The shift is the body's half, and it
+    in reach at all. So it is declared as one, on the augment, which is measured
+    only when that form is the one being used. It offers whoever could be charged
+    from here, not from where the shift may end. The shift is the body's half, and it
     happens before the run, which is the order the card prints.""" 
     spent = augment(c, 1, 2)
     if spent == 1 and c.first and c.target is not None:
-        c.shift(1)
+        c.shift(1, toward=c.target)
         if not c.run_in(c.target):
             return
     victim = c.target

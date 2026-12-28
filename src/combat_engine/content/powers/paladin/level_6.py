@@ -234,7 +234,7 @@ def p13822(c: Cast) -> None:
         if ev.attacker == me and ev.target != me and _melee_at_will(ev.power):
             c.push(max(0, c.cha_mod), on=ev.target)
 
-    c.watch(Hit, shove, until=When.ENCOUNTER, on=me, label=f"{c.ref} shove")
+    c.watch(Hit, shove, until=When.ENCOUNTER, on=me, label=f"{c.ref} shove", waits=True)
 
 
 @power(

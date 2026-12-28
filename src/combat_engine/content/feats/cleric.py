@@ -254,4 +254,4 @@ def f1089(c: Cast) -> None:
                 when=_p146_damage)
         c.push(c.cha_mod, on=ev.target)
 
-    c.watch(Miss, missed, until=When.ENCOUNTER)
+    c.watch(Miss, missed, until=When.ENCOUNTER, waits=False)

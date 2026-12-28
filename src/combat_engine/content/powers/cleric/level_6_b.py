@@ -102,17 +102,16 @@ def p10089(c: Cast) -> None:
     keywords=[Keyword.DIVINE, Keyword.RADIANT, Keyword.ZONE],
 )
 def p12612(c: Cast) -> None:
-    """The light is the whole of the row here: the +5 to two skill checks
-    has nowhere to go.
-
-    The burn answers the declaration, which is what "when any enemy in the
+    """The burn answers the declaration, which is what "when any enemy in the
     zone makes an attack" reads -- an enemy that steps out and swings from
     outside pays nothing, and one that swings and then leaves has already
     paid.
     """
+    for skill in ("insight", "perception"):
+        c.bonus(f"skill:{skill}", 5, until=When.EONT, kind="power")
     if not c.first:
         return
-    zone = c.zone(c.area(), label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    zone = c.zone(c.area(), label=c.ref, until=When.SUSTAIN, sustain=MINOR, lit=True)
 
     def glare(ev: AttackDeclared) -> None:
         if ev.attacker in c.world.zones.occupants(zone) and ev.attacker in c.enemies():

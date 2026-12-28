@@ -105,7 +105,6 @@ from combat_engine.engine import (
     use,
 )
 from combat_engine.engine.events import (
-    AttackDeclared,
     Bloodied,
     DamageRolled,
     Dropped,
@@ -251,7 +250,7 @@ def m179a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.teleport(3, who=victim)
-    elif c.may("teleport it 1 square", who=c.me):
+    elif c.may("teleport it 1 square", on=victim, who=c.me):
         c.teleport(1, who=victim)
 
 
@@ -784,7 +783,7 @@ def m346a0(c: Cast) -> None:
     """"Can push" is a real choice, and it is the m346's."""
     if c.strike():
         c.hit()
-        if c.may("push it 1 square", who=c.me):
+        if c.may("push it 1 square", on=c.target, who=c.me):
             c.push(1)
 
 
@@ -1218,7 +1217,7 @@ def m4796a4(c: Cast) -> None:
     c.reroll_attack()
 
 
-_M4796_AIMED_AT = "a melee or a ranged attack is aimed at the m4796"
+_M4796_AIMED_AT = "a melee or a ranged attack hits the m4796"
 
 
 @power(
@@ -1231,7 +1230,7 @@ _M4796_AIMED_AT = "a melee or a ranged attack is aimed at the m4796"
     target=NO_TARGET,
     trigger=_M4796_AIMED_AT,
     on=Trigger(
-        AttackDeclared,
+        Hit,
         when=both(targets_me, either(by_melee, by_ranged)),
         text=_M4796_AIMED_AT,
     ),
@@ -1239,11 +1238,8 @@ _M4796_AIMED_AT = "a melee or a ranged attack is aimed at the m4796"
         "when first bloodied"),
 )
 def m4796a5(c: Cast) -> None:
-    """The printed trigger reads "hits", and `c.redirect` only works on the
-    declaration: after the die is down there is a result that would have to
-    be thrown out and rolled again against another creature's defences. So
-    the declaration is the window, which is the one the printed effect
-    actually needs.
+    """"Instead hits", so the roll stands and isn't judged again against the
+    ally that takes it.
 
     The spec line prints a recharge die and the printed sentence says it
     comes back when the m4796 is first bloodied; both are honoured.
@@ -1337,7 +1333,7 @@ def _pull_of(c: Cast) -> None:
             return
         if ev.actor not in c.world.zones.occupants(ring):
             return
-        if c.may("slide it 3 squares", who=me):
+        if c.may("slide it 3 squares", on=ev.actor, who=me):
             c.slide(3, on=ev.actor)
 
     held.effect.subs.append(c.world.bus.on(TurnEnd, tug, owner=me))

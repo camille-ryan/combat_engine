@@ -655,7 +655,7 @@ def f1452b(c: Cast) -> None:
         c.on_attack(turn_on_itself, by=foe, until=When.EOTNT, once=True,
                     label="f1452b")
 
-    c.watch(Hit, on_hit, on=me, until=When.EOT, label="f1452b")
+    c.watch(Hit, on_hit, on=me, until=When.EOT, label="f1452b", waits=True)
 
 
 _granted("f1454", "f1454b")

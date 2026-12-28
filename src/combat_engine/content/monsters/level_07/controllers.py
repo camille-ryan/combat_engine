@@ -50,7 +50,6 @@ from typing import Any
 from combat_engine.engine import (
     AC,
     AT_WILL,
-    EACH_CREATURE,
     EACH_ENEMY,
     EACH_OTHER,
     ENCOUNTER,
@@ -84,6 +83,7 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
+    Target,
     Usage,
     When,
     Window,
@@ -784,7 +784,10 @@ def m3007a2(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=AreaBurst(3, 10),
-    target=EACH_CREATURE,
+    target=Target(
+        "any", 99, everyone=True, label="each hexed creature in the burst",
+        fits=lambda world, eid, foe: _hexed_by(world, foe, eid),
+    ),
     keywords=[Keyword.CHARM, Keyword.IMPLEMENT, Keyword.AREA],
     attack=Attack(vs=WILL, printed=11),
     damage=Damage("1d10", 3, kind=LIMITED),
@@ -792,12 +795,6 @@ def m3007a2(c: Cast) -> None:
     requires_text="one of the m3007's enemies must be hexed",
 )
 def m3007a3(c: Cast) -> None:
-    """The printed target line is "hexed creatures", which `Target` cannot
-    carry -- it holds a side and a count and no condition -- so an unhexed
-    creature in the burst is simply not attacked."""
-    victim = c.target
-    if victim is None or not _hexed_by(c.world, victim, c.me):
-        return
     if c.strike():
         c.hit()
         c.slide(3)

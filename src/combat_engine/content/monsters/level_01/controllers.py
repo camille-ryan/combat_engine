@@ -280,6 +280,7 @@ def m2978a3(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=6),
     damage=Damage(bonus=4, kind=MINION),
+    moves_first=("shift", 1),
 )
 def m414a0(c: Cast) -> None:
     """The printed Effect line moves it before the attack, not after."""
@@ -299,6 +300,7 @@ def m414a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=6),
     damage=Damage(bonus=3, kind=MINION),
+    moves_first=("shift", 1),
 )
 def m414a1(c: Cast) -> None:
     if c.first:

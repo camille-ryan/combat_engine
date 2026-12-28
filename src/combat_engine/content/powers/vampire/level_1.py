@@ -97,7 +97,7 @@ def p13852(c: Cast) -> None:
     """
     if c.strike():
         c.damage("2d10" if c.level >= 21 else "1d10", c.dex_mod)
-        if c.may("push it a square", who=c.me):
+        if c.may("push it a square", on=c.target, who=c.me):
             c.push(1)
 
 

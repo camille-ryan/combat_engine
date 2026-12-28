@@ -172,6 +172,7 @@ def p12296(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(WIS, vs=AC),
+    moves_first=("shift", lambda c: 2 + c.dex_mod if c.build("pursuit") else 3),
 )
 def p2943(c: Cast) -> None:
     if c.first:
@@ -199,7 +200,7 @@ def p3517(c: Cast) -> None:
     c.damage("2d8", c.wis_mod)
 
     def drift(ev: MoveEnd) -> None:
-        if ev.actor == victim and c.may("slide it 2 squares", who=c.me):
+        if ev.actor == victim and c.may("slide it 2 squares", on=victim, who=c.me):
             c.slide(2, on=victim)
 
     c.watch(

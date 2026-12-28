@@ -244,7 +244,7 @@ def p4834(c: Cast) -> None:
     # `on=c.me` explicitly: `c.initiative` follows `c.target` because
     # every other row printing it hands the bonus to a list, and this
     # card says "**you** gain a +5 power bonus to your initiative".
-    c.initiative(5, on=c.me)
+    c.initiative(5, on=c.me, kind="power")
     c.bonus("attack", 2, on=c.me, until=When.ENCOUNTER, kind="power", once=True)
 
 

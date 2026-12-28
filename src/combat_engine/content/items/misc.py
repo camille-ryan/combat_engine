@@ -147,6 +147,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Defences, Powers
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.movement import overrun
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.query import concealment_of, unseen_by
 from combat_engine.engine.types import Cover
 
@@ -911,7 +912,7 @@ def _i1066_instinct(c: Cast, who: int) -> None:
 
 
 @power("i1066p1", level=3, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(10), target=NO_TARGET, keywords=[Keyword.SUMMONING],
+       reach=Ranged(10), no_provoke=True, target=NO_TARGET, keywords=[Keyword.SUMMONING],
        summon=Summon(
            per_defence={"ac": 2, "fort": 2}, speed=0, modes={"fly": 6},
            # *"your highest ability +4 vs. AC; 1d8 + your highest ability
@@ -1052,7 +1053,7 @@ def i1217x1(c: Cast) -> None:
 
 
 @power("i1217p1", level=3, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(5), target=ONE_ALLY, keywords=[Keyword.HEALING])
+       reach=Ranged(5), no_provoke=True, target=ONE_ALLY, keywords=[Keyword.HEALING])
 def i1217p1(c: Cast) -> None:
     if c.may("spend a healing surge"):
         c.surge()
@@ -1141,7 +1142,7 @@ def i1697x1(c: Cast) -> None:
        trigger="you are knocked prone from an attack",
        on=Trigger(ConditionApplied, _prone_on_me, "you are knocked prone"))
 def i1697p1(c: Cast) -> None:
-    c.cure(Condition.PRONE, on=c.me)
+    get_up(c.world, c.me)
     c.surge(on=c.me)
 
 
@@ -1384,7 +1385,7 @@ def i2026p1(c: Cast) -> None:
 
 
 @power("i2026p2", level=3, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(5), target=ONE_ALLY, keywords=[Keyword.HEALING])
+       reach=Ranged(5), no_provoke=True, target=ONE_ALLY, keywords=[Keyword.HEALING])
 def i2026p2(c: Cast) -> None:
     if c.may("spend a healing surge"):
         c.surge()
@@ -1480,7 +1481,7 @@ def i2858p1(c: Cast) -> None:
 
 
 @power("i2864p1", level=3, cls=ITEM, usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(10), target=ONE_CREATURE)
+       reach=Ranged(10), no_provoke=True, target=ONE_CREATURE)
 def i2864p1(c: Cast) -> None:
     """A mark, and one damage die rerolled against whoever carries it.
 
@@ -2141,7 +2142,7 @@ def i3336p1(c: Cast) -> None:
 
 
 @power("i3364p1", level=4, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(5), target=Target(side="other", count=1,
+       reach=Ranged(5), no_provoke=True, target=Target(side="other", count=1,
                                       max_size=Size.TINY),
        requires=_something_tiny, requires_text="a Tiny beast within 5 squares",
        keywords=[Keyword.POLYMORPH])
@@ -2496,7 +2497,7 @@ def i1701x1(c: Cast) -> None:
        on=Trigger(SurgeSpent, about_me, "you spend a healing surge"))
 def i1701p1(c: Cast) -> None:
     if c.is_(Condition.PRONE, on=c.me):
-        c.cure(Condition.PRONE, on=c.me)
+        get_up(c.world, c.me)
 
 
 @power("i1701p2", level=5, cls=ITEM, usage=DAILY, action=FREE,
@@ -3703,7 +3704,7 @@ def i3386p1(c: Cast) -> None:
         c.immobilized(on=ev.target, until=When.EONT)
         c.shift(1)
 
-    c.watch(Hit, landed, until=When.EOT, once=True)
+    c.watch(Hit, landed, until=When.EOT, once=True, waits=True)
 
 
 @power("i3401x1", level=8, cls=ITEM, action=ActionType.NONE,
@@ -3822,11 +3823,9 @@ def i1021p1(c: Cast) -> None:
 @power("i1716x1", level=9, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i1716x1(c: Cast) -> None:
-    """`c.initiative` adds to the check itself; it takes no `kind`, so the
-    item type the card prints is not carried."""
-    c.initiative(1, on=c.me)
+    c.initiative(1, on=c.me, kind="item")
     for friend in c.within(5, side="team"):
-        c.initiative(1, on=friend)
+        c.initiative(1, on=friend, kind="item")
 
 
 @power("i2173x1", level=9, cls=ITEM, action=ActionType.NONE,
@@ -3884,7 +3883,7 @@ def i2968p1(c: Cast) -> None:
 @power("i3067x1", level=9, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i3067x1(c: Cast) -> None:
-    c.initiative(1, on=c.me)
+    c.initiative(1, on=c.me, kind="item")
     _skills(c, 1, "perception")
 
 
@@ -3957,7 +3956,7 @@ def i3400x1(c: Cast) -> None:
 
 
 @power("i3400p1", level=9, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(5), target=ONE_ALLY)
+       reach=Ranged(5), no_provoke=True, target=ONE_ALLY)
 def i3400p1(c: Cast) -> None:
     """The vulnerability and the resistance are exact, and the extra die
     is necrotic like the attacks it rides on."""

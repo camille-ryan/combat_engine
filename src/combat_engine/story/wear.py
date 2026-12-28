@@ -74,7 +74,7 @@ def refusal(sheet: Sheet, ref: str, gear: Gear | None = None) -> str:
         arm = (gear.implement if row["slot"] == "implement" else
                gear.off if ref in chargen.OFF_HAND_ONLY else gear.main)
         fits = (row["enh_to"] == "attack_damage" and arm is not None
-                and chargen._fits_base(row["base"], arm, gear.armour))
+                and chargen.goes_on(row, arm, gear.armour, who.cls))
         return "" if fits else "This hero fights with something else."
     if row["slot"] == "arms":
         kind = {1: "light shield", 2: "heavy shield"}.get(gear.shield, "")

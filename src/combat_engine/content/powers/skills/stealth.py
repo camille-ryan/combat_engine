@@ -13,7 +13,6 @@ set up is **refused** instead of firing and doing nothing.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from combat_engine.engine import (
@@ -22,7 +21,6 @@ from combat_engine.engine import (
     INTERRUPT,
     MINOR,
     MOVE,
-    ONE_CREATURE,
     PERSONAL,
     REACTION,
     SELF,
@@ -32,6 +30,7 @@ from combat_engine.engine import (
     Condition,
     Cover,
     Relation,
+    Target,
     Trigger,
     When,
     both,
@@ -96,22 +95,6 @@ def _missed_me_from_shelter(world: World, me: int, ev: Any) -> bool:
     if not (by_melee(world, me, ev) or by_ranged(world, me, ev)):
         return False
     return sheltered_from(world, me, foe)
-
-
-def _restricted_to(c: Cast, reach: int, test: Callable[[int], bool]) -> int | None:
-    """The target the printed line allows, where `Target` cannot say it.
-
-    `Target` filters on side, count and size and not on what a creature can
-    see or stand behind, so the chooser may hand this row somebody its own
-    target line forbids. Re-aimed rather than thrown away, which is the
-    settled answer across the tree.
-    """
-    foe = c.target
-    if foe is not None and test(foe) and c.distance(foe) <= reach:
-        return foe
-    return next(
-        (f for f in c.enemies() if test(f) and c.distance(f) <= reach), None
-    )
 
 
 def _shields_me(c: Cast, shooter: int, body: int) -> bool:
@@ -239,7 +222,12 @@ def p9339(c: Cast) -> None:
     usage=AT_WILL,
     action=MOVE,
     reach=CloseBurst(20),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1,
+        label="one creature you can see and have cover or concealment against",
+        sheltered_from=True,
+        fits=lambda world, eid, foe: Cast(world=world, me=eid, ref="p11594").can_see(foe),
+    ),
 )
 def p11594(c: Cast) -> None:
     """`c.arm_trigger` rather than `c.watch`, because the printed clause is
@@ -255,9 +243,7 @@ def p11594(c: Cast) -> None:
     Being left with cover is then asked at the end of the move, where the
     card asks it. Driven: the armed reaction fires on the target's move and
     the hide lands."""
-    victim = _restricted_to(
-        c, 20, lambda f: c.can_see(f) and sheltered_from(c.world, c.me, f)
-    )
+    victim = c.target
     if victim is None:
         return
     spent = {"once": False}

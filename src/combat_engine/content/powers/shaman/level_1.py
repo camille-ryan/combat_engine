@@ -399,14 +399,16 @@ def p12868(c: Cast) -> None:
     requires_text="your spirit companion must be present",
 )
 def p3778(c: Cast) -> None:
-    """The Perception half of the printed bonus is a skill check and has
-    nowhere to go."""
     if not c.strike(from_=c.companion()):
         return
     c.damage("2d8" if c.level >= 21 else "1d8", c.wis_mod)
     for mate in friends(c, with_me=True):
         c.bonus(
             "attack", 1, on=mate, until=When.EONT, kind="untyped",
+            when=lambda ctx, w=mate: beside_spirit(c, w),
+        )
+        c.bonus(
+            "skill:perception", 5, on=mate, until=When.EONT, kind="untyped",
             when=lambda ctx, w=mate: beside_spirit(c, w),
         )
 
@@ -694,12 +696,10 @@ def p5451(c: Cast) -> None:
     requires_text="your spirit companion must be present",
 )
 def p5510(c: Cast) -> None:
-    """Flanking with the spirit has no verb -- `c.cannot_be_flanked` is the
-    only thing the engine says about flanking -- so that clause is left
-    out."""
     plus = c.int_mod // 2 if c.bloodied() else 0
     if c.strike(from_=c.companion(), plus=plus):
         c.damage("2d10" if c.level >= 21 else "1d10", c.wis_mod)
+        c.can_flank(on=c.companion(), until=When.EONT)
 
 
 @power(

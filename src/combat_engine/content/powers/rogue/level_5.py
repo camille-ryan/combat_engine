@@ -201,7 +201,7 @@ def _step_closer(c: Cast, victim: int) -> None:
     room = sorted(
         sq for sq in c.world.reachable_squares(c.me, 1) if _gap(c, victim, sq) < gap
     )
-    if room and c.may("step after it", who=c.me):
+    if room and c.may("step after it", on=victim, who=c.me):
         c.shift(to=room[0])
 
 

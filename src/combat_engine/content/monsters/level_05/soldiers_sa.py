@@ -600,21 +600,23 @@ def m1110a3(c: Cast) -> None:
     if _armed(c, label):
         return
 
+    def lookable(ev: Hit) -> bool:
+        foe = ev.attacker
+        return (
+            me not in (foe, ev.target)
+            and c.world.relations.holds(Relation.MARKED_BY, me, foe)
+            and distance_between(c.world, me, foe) <= 10
+        )
+
     def looked_away(ev: Hit) -> None:
         foe = ev.attacker
-        if foe == me or ev.target == me:
-            return
-        if not c.world.relations.holds(Relation.MARKED_BY, me, foe):
-            return
-        if distance_between(c.world, me, foe) > 10:
-            return
         sq = _free_square_beside(c, foe)
         if sq is None:
             return
         c.teleport(10, to=sq)
         c.basic(on=foe, window="aegis")
 
-    c.watch(Hit, looked_away, until=When.ENCOUNTER, on=me, label=label)
+    c.watch(Hit, looked_away, until=When.ENCOUNTER, on=me, label=label, waits=lookable)
 
 
 @power(
@@ -754,7 +756,8 @@ def m1138a1(c: Cast) -> None:
     if not landed:
         return
     c.shift(1)
-    second = next((f for f in c.enemies() if f != victim and c.distance(f) <= 2), None)
+    second = c.whom([f for f in c.enemies() if f != victim and c.distance(f) <= 2],
+                    "who to attack next", to="swing")
     if second is not None and c.attack(c.world.scaling.trim(12, c.level), AC, on=second):
         c.damage("4d4", 7, on=second)
 
@@ -1501,13 +1504,10 @@ def m3306a0(c: Cast) -> None:
         c.hit()
         c.mark(until=When.EONT)
         victim = c.target
-        mate = next(
-            (
-                a for a in c.allies()
-                if a != c.me and victim is not None and c.adjacent_to(a, victim)
-            ),
-            None,
-        )
+        mate = c.whom(
+            [a for a in c.allies()
+             if a != c.me and victim is not None and c.adjacent_to(a, victim)],
+            "who is healed", to="heal")
         if mate is not None:
             c.heal(3, on=mate)
 
@@ -1528,13 +1528,10 @@ def m3306a1(c: Cast) -> None:
         c.hit()
         c.mark(until=When.EONT)
         victim = c.target
-        mate = next(
-            (
-                a for a in c.allies()
-                if a != c.me and victim is not None and c.adjacent_to(a, victim)
-            ),
-            None,
-        )
+        mate = c.whom(
+            [a for a in c.allies()
+             if a != c.me and victim is not None and c.adjacent_to(a, victim)],
+            "who is healed", to="heal")
         if mate is not None:
             c.heal(3, on=mate)
 
@@ -1884,9 +1881,7 @@ def m3638a2(c: Cast) -> None:
 def m3638a3(c: Cast) -> None:
     """The printed Requirement naming its own broadsword is not a gate
     (#366)."""
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
 
 
 # ==========================================================================
@@ -2224,9 +2219,7 @@ def m4740a3(c: Cast) -> None:
     spawned = c.summon("m4742", at=sq)
     if not spawned:
         return
-    foe = next((f for f in c.enemies() if distance_between(c.world, spawned, f) <= 10), None)
-    if foe is not None:
-        c.basic(who=spawned, on=foe)
+    c.grant_basic(spawned)
     c.extra_turn(at=spawned)
 
 
@@ -2848,13 +2841,10 @@ def m6040a1(c: Cast) -> None:
     first in the body, so the ally can step into reach of the swing that
     follows."""
     victim = c.target
-    mate = next(
-        (
-            a for a in c.allies()
-            if a != c.me and (c.adjacent(a) or (victim is not None and c.adjacent_to(a, victim)))
-        ),
-        None,
-    )
+    mate = c.whom(
+        [a for a in c.allies()
+         if a != c.me and (c.adjacent(a) or (victim is not None and c.adjacent_to(a, victim)))],
+        "who steps", to="aid")
     if mate is not None:
         c.shift(1, who=mate)
     if c.strike():

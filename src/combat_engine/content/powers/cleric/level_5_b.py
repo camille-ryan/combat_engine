@@ -239,7 +239,7 @@ def p12610(c: Cast) -> None:
         spot = c.choose(room, "where the ally shifts to") if room else None
         if spot is not None:
             c.shift(2, who=friend, to=spot)
-        if c.adjacent_to(victim, friend) and c.may("swing at the target", who=friend):
+        if c.adjacent_to(victim, friend) and c.may("swing at the target", on=victim, who=friend):
             c.grant_attack(friend, on=victim)
 
 

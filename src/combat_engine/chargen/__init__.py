@@ -15,7 +15,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, partial
 from random import Random
 from typing import Any, NamedTuple, cast
 
@@ -2526,11 +2526,7 @@ class RaceLine:
     #: **lowest** standing limit rather than the sum -- so `f3788` raising
     #: this to 2 has to displace the 1 rather than add to it. #1508.
     altitude: int
-    #: The printed word -- "Normal", "Low-light", "Darkvision". **Carried,
-    #: not applied.** This engine keeps no light level and no senses, so
-    #: `c.darkvision()` and `c.low_light()` are symbols several rows in the
-    #: tree are already waiting on. The word is here so the day one lands
-    #: there is somewhere to read it from.
+    #: The printed word -- "Normal", "Low-light", "Darkvision". `_born_sight` lays it.
     vision: str
     #: The +2s the page always gives.
     fixed: tuple[Ability, ...]
@@ -2594,12 +2590,12 @@ class RaceLine:
     #: pair (a bare `r1` -- "replaces the normal racial ability score
     #: bonuses for r1"), and a granted power (`p1448`).
     #:
-    #: **Carried, not applied.** Nothing drops the named piece yet, which is
-    #: why a variant is kept out of the *deal* below: with its own 21 traits
-    #: undeclared, a dealt variant would wear its parent's traits under
-    #: another name. `#813` is the issue that writes them, and this field is
-    #: what it reads. #896.
+    #: `traits` drops a named trait; the second pass of `_races_from_the_book`
+    #: has already swapped the scores, the skills and the power. #896, #1979.
     replaces: tuple[str, ...] = ()
+    #: The race whose printed skill training this one has: its parent's, or
+    #: `""` where that is one of the things replaced. #1979.
+    trains_as: str = ""
 
     @property
     def traits(self) -> list[str]:
@@ -2609,13 +2605,17 @@ class RaceLine:
         from the registry: a list beside the rows goes stale the moment one
         lands. A racial trait is `rt:<race>-<what it does>`, and the dash is
         part of the prefix so that `r1` does not collect `r10`'s.
+
+        A variant has its parent's too, less the ones its own replace. #1979.
         """
         # Imported for the side effect: this is what registers the rows.
         import combat_engine.content
         from combat_engine.engine.dsl import REGISTRY
 
-        return sorted(r for r in _trait_refs(len(REGISTRY))
-                      if r.startswith(f"rt:{self.ref}-"))
+        rows = _trait_refs(len(REGISTRY))
+        kin = [r for r in rows if self.parent and r.startswith(f"rt:{self.parent}-")
+               and r not in self.replaces]
+        return sorted([*kin, *(r for r in rows if r.startswith(f"rt:{self.ref}-"))])
 
     @property
     def manifestations(self) -> list[str]:
@@ -2949,13 +2949,56 @@ def _racial_powers(spec: str, carded: list[str]) -> tuple[str, ...]:
 
 def _variant_powers(row: Mapping[str, Any], cards: Mapping[str, list[str]],
                     stock: RaceLine) -> tuple[str, ...]:
-    """A variant's own racial powers, falling back to the race it varies.
+    """A variant's own racial powers, else its parent's less any it replaces.
 
-    The same expression the `powers=` field uses, named so that the fork
-    derivation beside it cannot read a different answer. See #914 for why
-    two readings of this question is the shape that goes wrong.
+    Two variants replace the parent's power with a trait, so they have none. #1979.
     """
-    return tuple(cards.get(row["ref"], ())) or stock.powers
+    _kin, swapped = _variant_of(row["ref"])
+    return tuple(cards.get(row["ref"], ())) or tuple(
+        p for p in stock.powers if p not in swapped)
+
+
+#: "a +2 bonus to Insight checks and Streetwise checks", on a variant's page.
+_SWAP_SKILLS = re.compile(r"You gain a \+(\d+) bonus to ([A-Z][a-z]+) checks"
+                          r"(?: and ([A-Z][a-z]+) checks)?")
+#: "replaces the normal r3 skill bonuses to Arcana and History".
+_LOST_SKILLS = re.compile(r"replaces the normal r\d+ skill bonus(?:es)? to "
+                          r"([A-Z][a-z]+)(?: and ([A-Z][a-z]+))?")
+#: "a +2 bonus to your Dexterity and Charisma ability scores".
+_SWAP_SCORES = re.compile(r"\+2 bonus to your ([A-Z][a-z]+) and ([A-Z][a-z]+) ability scores")
+
+
+def _swapped_sheet(spec: str, stock: RaceLine) -> dict[str, Any]:
+    """The skill bonuses and ability scores a variant prints in place of its parent's. #1979."""
+    out: dict[str, Any] = {}
+    gained = _SWAP_SKILLS.search(spec)
+    lost = _LOST_SKILLS.search(spec)
+    if gained and lost:
+        gone = {s.lower() for s in lost.groups() if s}
+        out["skills"] = (
+            *(pair for pair in stock.skills if pair[0] not in gone),
+            *((s.lower(), int(gained.group(1))) for s in gained.groups()[1:] if s))
+    if scores := _SWAP_SCORES.search(spec):
+        out["fixed"] = tuple(Ability(a[:3].lower()) for a in scores.groups())
+        out["choices"] = ()
+    return out
+
+
+def _training_from(kin: str, swapped: tuple[str, ...]) -> str:
+    """`kin`, unless the trait of its that trains a skill is one of those replaced."""
+    from combat_engine.db import game
+
+    gone = any(
+        "gain training" in (row["spec"] or "")
+        for ref in swapped
+        for row in game().execute("SELECT spec FROM racial_trait WHERE ref = ?", (ref,)))
+    return "" if gone else kin
+
+
+def _training_ref(race: str) -> str:
+    """The race whose `trains` columns to read for this one. #1979."""
+    line = RACES.get(race)
+    return line.trains_as if line is not None and line.parent else race
 
 
 def _fork_members(spec: str, powers: tuple[str, ...]) -> tuple[str, ...]:
@@ -3121,6 +3164,8 @@ def _races_from_the_book() -> dict[str, RaceLine]:
             continue
         out[row["ref"]] = replace(
             stock, ref=row["ref"], parent=kin, replaces=swapped,
+            trains_as=_training_from(kin, swapped),
+            **_swapped_sheet(row["spec"] or "", stock),
             # **Its own movement modes on top of the parent's**, which is
             # the only place two of them appear: `r67` and `r68` print *"a
             # flight speed of 6 squares (altitude limit 1)"* on their own
@@ -3143,35 +3188,16 @@ def _races_from_the_book() -> dict[str, RaceLine]:
                 if (alt := _ALTITUDE.search(row["spec"] or ""))
                 else stock.altitude
             ),
-            # **Its own racial powers, not the parent's.** The power table
-            # keys on the race, so a variant that prints one has it; one
-            # that prints none inherits nothing here on purpose -- the
-            # clause that would hand it the parent's is a `replaces` entry
-            # and belongs to the reader #813 writes.
-            powers=tuple(cards.get(row["ref"], ())) or stock.powers,
+            powers=_variant_powers(row, cards, stock),
             # **Its own fork, and the parent's only where the parent's
             # heading is what offers it.** `replace()` used to carry
             # `one_of` straight down as a flag, which made `r67` claim a
             # choice it does not print.
             #
-            # The two variants of `r1` are the whole argument for not just
-            # re-deriving, either. Neither prints a choice phrase -- the
-            # heading is on the parent's block -- so a plain re-derivation
-            # takes the fork off **both**, and `r68` really does have one:
-            # it prints *two* racial powers, and two alternatives under an
-            # inherited heading is a choice. `r67` prints one, which is a
-            # replacement and not a fork.
-            #
-            # So: its own block first, then the parent's fork-ness over its
-            # own powers, and only when there is more than one to choose
-            # between. #914.
-            one_of=_fork_members(row["spec"] or "", _variant_powers(
-                row, cards, stock,
-            )) or (
-                _variant_powers(row, cards, stock)
-                if stock.one_of and len(_variant_powers(row, cards, stock)) > 1
-                else ()
-            ),
+            # `r68` prints two powers and no choice: *"You gain the p16655
+            # **and** p16656 powers."* It was read as a fork until #1979.
+            one_of=_fork_members(
+                row["spec"] or "", _variant_powers(row, cards, stock)),
         )
     return out
 
@@ -3384,19 +3410,9 @@ def deal_race(rng: Random, cls: str = "", build: Build | None = None,
     `rt:r47-t1`'s printed *"Select a race other than r47"*. See the note
     at the sample below for why it is not a filter applied afterwards.
     """
-    # **Variants are selectable and not dealt**, which is what keeps this
-    # change from moving every sheet in the game. A variant's own 21 traits
-    # are undeclared (`#813`), so a dealt one would wear its **parent's**
-    # traits under another name -- wrong in a way no instrument would
-    # report, because the row that should have replaced them does not
-    # exist to be missing.
-    #
-    # Right on the merits rather than convenient: a race whose every trait
-    # is unwritten is not a race a dealer should hand out. When `#813`
-    # writes them and something reads `RaceLine.replaces`, dropping this
-    # filter is a one-line change -- and it belongs in a commit with
-    # nothing else in it, for the reason `DEAL_RACES` records below: it
-    # moves every number on every sheet and all seven fixtures with them.
+    # **Variants are selectable and not dealt.** Their traits are written now
+    # (#1979), so dropping this filter is one line -- and a commit of its own,
+    # since it moves every sheet and all the fixtures with them.
     pool = sorted(r for r, line in RACES.items()
                   if not line.parent and r != other_than)
     if not pool:
@@ -4135,6 +4151,12 @@ class Character:
         """
         leg = self.chosen
         out = {leg.name} - {""}
+        # Two legs that are one printed option answer to each other's name, so no row
+        # has to ask for both. #2485.
+        for arm, legs in OPTION_PACT.items():
+            if (not isinstance(legs, str) and leg.name in legs
+                    and arm.startswith(f"cf:{self.cls}")):
+                out.update(legs)
         # **The ability the class attacks with**, for a row whose printed
         # line is "Primary ability vs. AC" rather than a named one. A theme
         # does not know which class took it, so `dsl.Pick.PRIMARY` reads
@@ -4147,7 +4169,12 @@ class Character:
         if leg.companion:
             out.add(f"beast:{leg.companion}")
         if self.race:
-            out.add(f"race:{self.race}")
+            # A variant counts as its parent wherever a card asks; its own ref
+            # rides beside it. #1979.
+            kin = RACES[self.race].parent if self.race in RACES else ""
+            out.add(f"race:{kin or self.race}")
+            if kin:
+                out.add(f"variant:{self.race}")
         # **The second race, under its own key.** #1029. `race2:<ref>`
         # rather than a second `race:<ref>`, because a reader asking "is
         # this character an r3" and a reader asking "which race did the
@@ -4262,8 +4289,8 @@ PAGE_GAINS: dict[tuple[str, str], tuple[tuple[int, ...], ...]] = {
     ("druid", "sentinel"): ((1,), (), (1, 5, 9), (2, 6, 10)),
     ("paladin", "cavalier"): ((), (), (5, 9), (6, 10)),
     ("warlock", "hexblade"): ((), (), (1, 5), (2, 6, 10)),
-    # Its encounter attacks work as its dailies. `EXTRA_GAINS` has the later two.
-    ("wizard", "bladesinger"): ((), (1,), (), (2, 6, 10)),
+    # Its attacks come out of its book, one ready for each two it writes. `SPELLBOOK`.
+    ("wizard", "bladesinger"): ((), (), (), (2, 6, 10)),
     ("warlock", "binder"): ((), (), (), ()),
     ("assassin", "executioner"): ((), (), (), ()),
     ("paladin", "blackguard"): ((), (), (), ()),
@@ -4282,6 +4309,40 @@ PAGE_GAINS: dict[tuple[str, str], tuple[tuple[int, ...], ...]] = {
 #: How many of a hero's at-wills must work in beast form, fewest and most:
 #: *"at least one of those powers, and no more than two."*
 BEAST_SHARE: dict[tuple[str, str], tuple[int, int]] = {("druid", ""): (1, 2)}
+
+#: The feature that gives a druid beast form. The later kinds print another in its place.
+WILD_SHAPE = "cf:druid-f3"
+
+
+#: The rows that print *"you gain one of the following powers of your choice"* for a kind
+#: whose table gives a pick at that level. It is one pick: `loadout` deals it off this
+#: list, and a player sees the list first. The row used to hand over a second. #2445.
+PICKED_BY_LEVEL = frozenset({
+    *(f"cf:cleric-warpriest-f{n}" for n in range(13, 19)),
+    *(f"cf:druid-sentinel-f{n}" for n in range(14, 21)),
+    *(f"cf:fighter-knight-f{n}" for n in (23, 24, 25)),
+    *(f"cf:fighter-slayer-f{n}" for n in (19, 20, 22)),
+    *(f"cf:paladin-cavalier-f{n}" for n in range(18, 22)),
+    *(f"cf:ranger-hunter-f{n}" for n in (21, 22, 23)),
+    *(f"cf:ranger-scout-f{n}" for n in (18, 19, 20)),
+    *(f"cf:rogue-thief-f{n}" for n in (23, 24, 25)),
+    *(f"cf:warlock-hexblade-f{n}" for n in range(11, 16)),
+})
+
+
+def page_lists(held: Iterable[str]) -> dict[tuple[int, Usage | None], frozenset[str]]:
+    """The powers each of those rows prints, by level and by how often they are used. A
+    utility goes by level alone, as in `loadout`."""
+    from combat_engine.engine.dsl import get
+
+    out = {}
+    for ref in PICKED_BY_LEVEL.intersection(held):
+        offers = options_for(ref)
+        if (row := get(offers[0])) is not None:
+            usage = None if row.level in UTILITY_GAINS else row.usage
+            out[row.level, usage] = frozenset(offers)
+    return out
+
 
 #: **Gains a class feature takes away**, keyed by the feature's ref.
 #:
@@ -4360,8 +4421,6 @@ EXTRA_GAINS: dict[str, tuple[tuple[Usage | None, int, int], ...]] = {
     "cf:psion-f1": ((Usage.AT_WILL, 3, 3),),
     # *"Two 1st-level daily attack powers"*, and its body caps the use.
     "cf:bard-skald-f1": ((Usage.DAILY, 1, 1),),
-    "cf:wizard-bladesinger-f3": (
-        (Usage.ENCOUNTER, 5, 3), (Usage.ENCOUNTER, 9, 7)),
     "cf:warlock-binder-f6": ((None, 2, 2),),
     "cf:assassin-executioner-f6": ((None, 2, 2),),
     # **The same printed sentence a third time**, word for word with the
@@ -4665,6 +4724,11 @@ def loadout(
     # handed it twice, so `Powers.known` carried the ref twice over. The
     # bard and the ardent are the two.
     out += sorted(p.ref for p in mine if _is_class_heal(p) and p.ref not in out)
+    if cls == "druid" and WILD_SHAPE not in out:
+        # Two later kinds have no such feature, so no shape and nothing that needs one.
+        out = [ref for ref in out if ref != "p5032"]
+        mine = [p for p in mine if _Kw.BEAST_FORM not in (p.keywords or ())]
+    listed = page_lists(out)
 
     # **Only what this leg's own gear can make.** A slot this leaves short
     # stays short: `drivers.a_dealt_hero_can_make_its_powers` counts them. #1943.
@@ -4735,6 +4799,10 @@ def loadout(
         printed = here
         here = [p for p in here if makes(p.ref)]
         on_leg = [p for p in here if build is not None and _fits(p, build)]
+        # *"One of the following powers of your choice"*: the page's own list first, and
+        # the rest of the class after it. #2445.
+        if page := frozenset() if ceiling else listed.get((at, usage), frozenset()):
+            on_leg = [p for p in here if p.ref in page] or on_leg
         pool = sorted(p.ref for p in (on_leg or here) if p.ref not in out)
         spare = sorted(p.ref for p in here if p.ref not in out and p.ref not in pool)
         chosen = _best_of(pool, count, cls, build, pick)
@@ -5110,7 +5178,7 @@ _ATOM_KEYS = frozenset({
     "leg", "level", "multiclass", "paragon_multiclass", "race", "ref",
     "role", "shield_prof",
     "size",
-    "skill", "source", "term", "weapon", "weapon_prof",
+    "skill", "source", "term", "trait", "weapon", "weapon_prof",
 })
 
 
@@ -5284,6 +5352,14 @@ def beast_said(who: Character | None) -> tuple[str, ...]:
     return tuple(c for c in (*who.line_options, *who.choices_pinned) if c.startswith(want))[:1]
 
 
+def manifest_said(who: Character | None) -> tuple[str, ...]:
+    """The records of what this character took of its race's "choose one"."""
+    if who is None:
+        return ()
+    return tuple(c for c in (*who.line_options, *who.choices_pinned)
+                 if c.startswith(f"manifest:{who.race}:"))
+
+
 def beast_of(who: Character) -> str:
     """This character's beast category, by `comp:` ref, or `""`.
 
@@ -5373,7 +5449,8 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
         # `race2` is `""` for every character but a revenant, and `""`
         # never equals a prerequisite's named ref, so this costs nothing
         # for the other 45 races.
-        return node["race"] in (who.race, who.race2)
+        kin = RACES[who.race].parent if who.race in RACES else ""
+        return node["race"] in (who.race, who.race2, kin or who.race)
     if "background" in node:
         # **Eleven printed prerequisites name a region**, and the
         # background table holds all 817 of them keyed `x6_`. `#1537`.
@@ -5681,6 +5758,10 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
     # unconditionally would deal every one of them to characters that do
     # not qualify. A wrongly dealt feat fires its clauses. So this grows
     # a kind at a time, each slice with its own negative control. #1537.
+    if "trait" in node:
+        # One leg of a race's "choose one". Nobody said: it is not ruled out.
+        took = manifest_said(who)
+        return not took or f"manifest:{who.race}:{node['trait']}" in took
     if "term" in node:
         stands_for = TERM_MEANS.get(str(node["term"]))
         return meets(stands_for, who, powers) if stands_for else False
@@ -6485,9 +6566,8 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     # enters the hand -- this dict's own `racial` note says so and it is
     # still true: a dealt `r7` character carries no `rt:` ref at all,
     # measured. So `q119` pairs on the RACE, which every human has
-    # unconditionally: the trait it names is granted outright rather than
-    # chosen.
-    "q119": {"race": "r7"},         # rt:r7-t4, granted to every human
+    # unless it took the other leg of its choice. #1614.
+    "q119": {"all": [{"race": "r7"}, {"trait": "rt:r7-t4"}]},
     "q72": {"race": "r67"},         # p16654, an r67 racial power
     # -- themes, via each theme's own level-0 row -------------------------
     #
@@ -8651,6 +8731,12 @@ def _build_options(taken: list[str], rng: Random | None = None,
             if rest.startswith(f"{fork}:"):
                 was.setdefault(fork, []).append(rest[len(fork) + 1:])
                 break
+    # A rung of the book may not repeat another's, so they are drawn together. The stream is
+    # the one they had when each fight drew them; a sheet from before that is kept has one
+    # draw of its own from now on. #2466.
+    book = _spellbook_picks(
+        taken, Random(f"{leg}:spellbook" if pinned else
+                      f"{key.removesuffix('build-option')}{leg}:spellbook"), was)
     return {
         f"option:{ref}:{took}"
         # **Each fork once, however many copies of its ref `taken`
@@ -8679,7 +8765,9 @@ def _build_options(taken: list[str], rng: Random | None = None,
         # `replay` is green either way and is no evidence here -- its
         # no-party path builds each character with no `build=`, so it is
         # blind to the draw. `scripts/CLAUDE.md` has the measurement.
-        for ref in dict.fromkeys(taken) if ref in BUILD_OPTIONS
+        for ref in dict.fromkeys(taken) if ref in BUILD_OPTIONS and ref not in SPELLBOOK
+        # Asked as a power of that level. An old sheet keeps the one it was given.
+        and (ref not in PICKED_BY_LEVEL or ref in was)
         # **The pinned answer short-circuits the draw**, which is why it
         # is a call and not a filter over the result: not drawing is the
         # point, since the draw is what the fight's seed was deciding.
@@ -8710,7 +8798,19 @@ def _build_options(taken: list[str], rng: Random | None = None,
             # own text shows by naming the fork instead of a level.
             extra=sum(1 for adder, fork in EXTRA_PICKS.items()
                       if fork == ref and adder in held)))
-    }
+    } | {f"option:{ref}:{got}" for ref, two in book.items() for got in two}
+
+
+def item_asks(blocks: Iterable[str]) -> list[str]:
+    """Those that print a choice made when the item is made or got: *"choose angel, demon,
+    devil, dragon, or giant."* #2441."""
+    return [ref for ref in dict.fromkeys(blocks) if ref in BUILD_OPTIONS]
+
+
+def item_choices(blocks: Iterable[str], leg: str, key: str,
+                 pinned: tuple[str, ...] = ()) -> set[str]:
+    """The records for what is worn. Apart from the hand's: the kit is dealt after it."""
+    return _build_options(item_asks(blocks), None, leg, key=key or f"{leg}:item", pinned=pinned)
 
 
 def _topped_up(ref: str, pinned: list[str], hand: list[str]) -> list[str]:
@@ -8937,7 +9037,6 @@ def class_forks(cls: str, level: int, build: Build, chassis: str, race: str,
     from combat_engine.engine.dsl import get
 
     hand = dealt_hand(seed, cls, level, build, chassis, race)
-    by_level = any(PAGE_GAINS.get((cls, chassis), (ATTACK_GAINS,)))
     rows = [get(ref) for ref in hand]
     held = [ref for ref, row in zip(hand, rows, strict=True)
             if ref.startswith("cf:") and row is not None]
@@ -8950,8 +9049,7 @@ def class_forks(cls: str, level: int, build: Build, chassis: str, race: str,
     for ref in dict.fromkeys([*held, SECOND_PRAYER]):
         took = dealt.get(ref, [])
         offers = _open_to(ref, build.name, hand)
-        gained = [row is not None and row.level > 0 for row in map(get, offers)]
-        if len(offers) > len(took) > 0 and not (by_level and all(gained)):
+        if len(offers) > len(took) > 0 and ref not in PICKED_BY_LEVEL:
             out.append(Fork(ref, tuple(offers), tuple(took)))
 
     def when(fork: Fork) -> tuple[int, int]:
@@ -8971,8 +9069,25 @@ def forks_gained(up: Character, before: Iterable[str], seed: int | str) -> list[
     `before` is the hand the level started with.
     """
     out = []
+    pinned = {ref: [option_value(c) for c in up.choices_pinned if c.startswith(f"option:{ref}:")]
+              for ref in SPELLBOOK}
+    had = _spellbook_picks(before, Random(f"{up.chosen.name}:spellbook"), pinned)
+    found: dict[str, list[str]] = {}
     for fork in class_forks(up.cls, up.level, up.chosen, up.chassis, up.race, seed):
         said = [o for o in fork.offers if f"option:{fork.ref}:{o}" in up.choices_pinned]
+        if fork.ref in SPELLBOOK:
+            # *"Two NEW"* powers: what another rung wrote is not offered again. One that a
+            # hero from before the book was kept is asked for now, with the two it has
+            # been using as the usual answer. #2466.
+            if len(said) < 2:
+                other = {o for ref, refs in (pinned | found).items() if ref != fork.ref
+                         for o in refs}
+                left = tuple(o for o in fork.offers if o not in other)
+                usual = [o for o in had.get(fork.ref, fork.dealt) if o in left]
+                usual += [o for o in left if o not in usual][:2 - len(usual)]
+                found[fork.ref] = usual
+                out.append(Fork(fork.ref, left, tuple(usual)))
+            continue
         held = said or [o for o in fork.offers if o in before]
         need = len(fork.dealt) - len(held)
         if need <= 0:
@@ -8990,6 +9105,8 @@ def picks_instead(powers: list[str], forks: list[Fork], records: Iterable[str]) 
     took = {option_value(r) for r in records}
     out = list(powers)
     for fork in forks:
+        if fork.ref in SPELLBOOK:
+            continue  # in the book, and never in the hand
         for gone in (o for o in fork.dealt if o not in took):
             lost = {gone, *CHOICE_POWERS.get(gone, ())}
             out = [p for p in out if p not in lost]
@@ -9759,8 +9876,8 @@ def _stock_quiver(gear: Gear | None) -> None:
 DEALT_CONSUMABLES = 2
 
 
-#: How many vials of a known poison an executioner walks in having
-#: prepared, by the recipe rungs it holds.
+#: The recipe rungs, each of which has an executioner walk in with one
+#: more vial of a poison it knows.
 #:
 #: The other half of the card `BUILD_OPTIONS["cf:assassin-executioner-f3"]`
 #: deals the recipes for. Each rung prints both halves in one breath --
@@ -9774,20 +9891,20 @@ DEALT_CONSUMABLES = 2
 #: ammunition counted out and its potions bought. That is Camille's
 #: ruling on `#520` applied one item over: a dealt character carries the
 #: consumables its own sheet says it would have.
-POISON_VIALS: dict[str, int] = {
-    "cf:assassin-executioner-f3": 1,
-    "cf:assassin-executioner-f9": 1,
-    "cf:assassin-executioner-f13": 1,
-}
+POISON_VIALS: tuple[str, ...] = (
+    "cf:assassin-executioner-f3",
+    "cf:assassin-executioner-f9",
+    "cf:assassin-executioner-f13",
+)
 
 
-def _stock_vials(gear: Gear | None, powers: Powers | None,
-                 held: set[str], knows: list[str], rng: Random) -> list[str]:
-    """One vial per poison rung held, of a recipe this character knows.
+def brewed(held: set[str], records: Iterable[str]) -> dict[str, str]:
+    """One vial per poison rung held, by rung, of a recipe this character knows.
 
-    Returns what it added, so the caller can say so. Adds nothing when
-    the character holds no rung or knows no recipe -- both of which are
-    every character that is not an executioner.
+    What the sheet says is ready, and a draw for a rung nobody has chosen for, which
+    goes by the recipes known and so is the same in every fight. Empty
+    when the character holds no rung or knows no recipe -- both of which are
+    every character that is not an executioner. #2111.
 
     **Drawn rather than taken in order**, so a character holding two
     recipes and two rungs is not always carrying two of the first one.
@@ -9795,14 +9912,18 @@ def _stock_vials(gear: Gear | None, powers: Powers | None,
     not how many *different* ones, and two of the same poison is a legal
     and sometimes sensible preparation.
     """
-    if gear is None or not knows:
-        return []
-    vials = sum(n for ref, n in POISON_VIALS.items() if ref in held)
-    made = [rng.choice(knows) for _ in range(vials)]
-    if made:
-        gear.carried.extend(made)
-        _offer_carried(gear, powers, made)
-    return made
+    records = set(records)
+    start = "option:cf:assassin-executioner-f3:"
+    knows = sorted(c[len(start):] for c in records if c.startswith(start))
+    if not knows:
+        return {}
+    rng = Random(":".join(knows))
+    out: dict[str, str] = {}
+    for rung in POISON_VIALS:
+        if rung in held:
+            drawn = rng.choice(knows)
+            out[rung] = next((r for r in knows if f"ready:{rung}:{r}" in records), drawn)
+    return out
 
 
 #: The book a bladesinger writes into rungs, and the level each caps its pick at.
@@ -9811,11 +9932,10 @@ def _stock_vials(gear: Gear | None, powers: Powers | None,
 #: spellbook"* with a level ceiling and the clause this table's other
 #: half is about: *"the two function as daily attack powers for you"*.
 #:
-#: **Not a `BUILD_OPTIONS` entry**, and the difference is the point: the
-#: other forks name a printed list of a handful, and this names a whole
-#: class's encounter attack powers at or below a level -- 20, 38 and 58
-#: of them. There is nothing to transcribe. The pool is a query and the
-#: ceiling is the only thing the card adds to it.
+#: **A `BUILD_OPTIONS` entry that is a function**, `_book_pool`: the pool is a whole
+#: class's encounter attacks at or below a level, and the ceiling is the only thing the
+#: card adds to it. Its picks are drawn apart from the other choices, since no two rungs
+#: may write the same one, and a sheet keeps them like any other choice. #2466.
 #: **Seven rungs, not three, and the four added are paragon and epic.**
 #: `-f17`, `-f19`, `-f22` and `-f23` print the identical sentence with
 #: ceilings of 13, 17, 23 and 27, and all four carried
@@ -9845,42 +9965,72 @@ SPELLBOOK: dict[str, int] = {
 }
 
 
-def _spellbook_picks(held: set[str], level: int,
-                     rng: Random) -> dict[str, list[str]]:
-    """Two wizard encounter attack powers per rung held, by rung.
+def _book_pool(ref: str) -> tuple[str, ...]:
+    """What one rung of the book may be written from: the class's encounter attacks up to
+    its ceiling, those that can be used."""
+    from combat_engine.db import game
+    from combat_engine.engine.dsl import get
+
+    return tuple(sorted(
+        r for r, in game().execute(
+            "select ref from power where class='Wizard' "
+            "and usage='encounter' and kind='Attack' "
+            "and level>0 and level<=?", (SPELLBOOK[ref],))
+        if (row := get(r)) is not None and not row.unfinished))
+
+
+BUILD_OPTIONS |= {_rung: partial(_book_pool, _rung) for _rung in SPELLBOOK}
+OPTION_PICKS |= dict.fromkeys(SPELLBOOK, 2)
+
+
+def power_level(ref: str) -> int:
+    from combat_engine.engine.dsl import get
+
+    row = get(ref)
+    return row.level if row is not None else 0
+
+
+def book_ready(records: Iterable[str]) -> dict[str, str]:
+    """Which spell of each rung is ready, by rung: the player's (`ready:`), or the first.
+
+    Its page prints how many a day: one at 1st level, two at 5th and three from 9th on.
+    And *"you cannot prepare more than one attack power ... of any given level on the
+    same day"*, so a rung whose two are of a level that is taken has none. #2498.
+    """
+    records = set(records)
+    out: dict[str, str] = {}
+    for rung in SPELLBOOK:
+        wrote = sorted(c[len(f"option:{rung}:"):] for c in records
+                       if c.startswith(f"option:{rung}:"))
+        taken = {power_level(ref) for ref in out.values()}
+        free = [ref for ref in wrote if power_level(ref) not in taken]
+        if free and len(out) < 3:
+            out[rung] = next((r for r in free if f"ready:{rung}:{r}" in records), free[0])
+    return out
+
+
+def _spellbook_picks(held: Iterable[str], rng: Random,
+                     said: Mapping[str, Sequence[str]]) -> dict[str, list[str]]:
+    """Two wizard encounter attack powers per rung held, by rung. `said` is the player's.
 
     **Distinct across the whole spellbook**, not merely within a rung:
     the later cards say *"two NEW wizard encounter attack powers"*, so a
     rung may not hand over one an earlier rung already wrote in. Drawn
     lowest rung first so the ceilings nest the way the levels do.
-
-    A rung the character has not reached contributes nothing, which is
-    what keeps this a property of the hand rather than of the level.
     """
-    import combat_engine.content
-    from combat_engine.db import game
-    from combat_engine.engine.dsl import REGISTRY
-
-    db = game()
     out: dict[str, list[str]] = {}
-    taken: set[str] = set()
-    for ref, cap in sorted(SPELLBOOK.items(), key=lambda kv: kv[1]):
-        if ref not in held:
-            continue
-        pool = sorted(
-            r for r, in db.execute(
-                "select ref from power where class='Wizard' "
-                "and usage='encounter' and kind='Attack' "
-                "and level>0 and level<=?", (cap,))
-            # Written and usable, so the spellbook cannot be filled with
-            # a row that would be refused the moment it was reached for.
-            if r in REGISTRY and not REGISTRY[r].unfinished
-            and r not in taken)
-        if len(pool) < 2:
-            continue
-        got = sorted(rng.sample(pool, 2))
-        taken.update(got)
-        out[ref] = got
+    taken = {r for refs in said.values() for r in refs}
+    for ref in sorted(set(held) & set(SPELLBOOK), key=lambda r: SPELLBOOK[r]):
+        got = list(said.get(ref, ()))[:2]
+        pool = [r for r in _book_pool(ref) if r not in taken]
+        # Of the best level it may: two of one level are never ready on the same day.
+        best = [r for r in pool if power_level(r) == SPELLBOOK[ref]]
+        pool = best if len(best) >= 2 else pool
+        if len(got) < 2 <= len(got) + len(pool):
+            got += rng.sample(pool, 2 - len(got))
+            taken.update(got)
+        if got:
+            out[ref] = sorted(got)
     return out
 
 
@@ -10213,24 +10363,42 @@ def deal_fork(race: str, feats: Iterable[str], key: str, chosen: str = "",
 
 def power_buys(powers: list[str], feats: Iterable[str], level: int, build: Build,
                key: str, *, record: set[str] | None = None,
-               choose: Callable[[str, str, list[str], str], str] | None = None) -> list[str]:
+               choose: Callable[[str, str, list[str], str], str] | None = None,
+               skills: Iterable[str] = (), cls: str = "",
+               race: str = "") -> list[str]:
     """The hand with what its feats buy outright: "choose one attack power, you gain it".
 
     `loadout` deals this for a hero with no hand yet. A sheet's hand is dealt before its
     feats, so without this such a feat gave a party's hero nothing. #2448.
+
+    `skills` is what the hero is trained in, for the two that teach a skill power.
+    #1614.
     """
     from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Keyword
 
-    out = list(powers)
+    out, feats = list(powers), list(feats)
+    opened = {s.lower() for s in skills}
+    for ref in feats:
+        if wider := getattr(REGISTRY.get(ref), "skill_powers", None):
+            opened |= {s.lower() for s in wider.as_trained}
     for ref in feats:
         grant = getattr(REGISTRY.get(ref), "power_choice", None)
-        if grant is None or grant.extra <= 0 or level < grant.at:
+        taught = getattr(REGISTRY.get(ref), "skill_powers", None)
+        if grant is not None and grant.extra > 0 and level >= grant.at:
+            word, words = class_word(grant.cls), {class_word(grant.cls)}
+            refused: frozenset[str] = frozenset()
+        elif taught is not None and taught.extra > 0 and opened:
+            word, words = cls, opened
+            refused = _refused_by_prereq(cls, level, build.name, race, opened)
+        else:
             continue
-        word = class_word(grant.cls)
         offer = sorted(
             p.ref for p in REGISTRY.values()
-            if p.cls == word and 0 < p.level <= level and p.attack is not None
-            and p.ref not in out and re.fullmatch(r"p\d+", p.ref)
+            if p.cls.lower() in words and 0 < p.level <= level
+            and (p.attack is None) is (grant is None)
+            and p.ref not in out and p.ref not in refused and re.fullmatch(r"p\d+", p.ref)
+            and (WILD_SHAPE in out or Keyword.BEAST_FORM not in (p.keywords or ()))
             and not (p.todo or p.obsolete or p.declined or p.defect))
         if not offer:
             continue
@@ -11506,7 +11674,7 @@ def treasure(who: Character, rng: Random, *,
                 "ORDER BY i.ref",
                 (enh_to, plus, rung),
             )
-            if _fits_base(row["base"], arm, who.line.armour)
+            if goes_on(row, arm, who.line.armour, who.cls)
             and _has_trait(who, row["requires_trait"])
         ]
         if not pool:
@@ -11697,6 +11865,36 @@ def _shapes(arm: Weapon) -> set[str]:
     if not arm.ranged and arm.reach < 2:
         said.add("any melee except reach weapon")
     return said
+
+
+#: What an item of no weapon or implement kind is cast through by, off its page: *"Bards
+#: can use this item as an implement for bard powers."* In anybody else's hands it is no
+#: magic arm at all. #2218.
+CAST_BY: dict[str, str] = {
+    **dict.fromkeys(("i1107", "i1328", "i1768", "i2996", "i2998", "i3557"), "bard"),
+    "i2843": "wizard",
+}
+
+#: The one implement whose kinds are on its Requirement line, so its `base` is empty.
+_REQUIRES: dict[str, str] = {"i2002": '["orb", "rod", "staff", "wand"]'}
+
+
+def goes_on(row: Any, arm: Weapon | None, armour: str, cls: str) -> bool:
+    """May this magic item be the magic on that arm, or on that armour? #2218.
+
+    `_fits_base` takes an empty line for "anything", and "any" weapon for any arm. So
+    a rogue's dagger was a magic orb, and a holy symbol a magic sword.
+    """
+    base = _REQUIRES.get(row["ref"], row["base"])
+    if arm is not None:
+        cast = arm.group == "implement"
+        if row["slot"] == "wondrous":
+            return cast and CAST_BY.get(row["ref"]) == class_word(cls)
+        if row["slot"] == "ammunition":
+            return False
+        if row["slot"] == "weapon" and cast and '"any"' in base:
+            return False
+    return _fits_base(base, arm, armour)
 
 
 def _fits_base(printed: str, arm: Weapon | None, armour: str) -> bool:
@@ -12880,7 +13078,7 @@ def _race_skills(race: str) -> frozenset[str]:
     if not race:
         return frozenset()
     got = game().execute(
-        "SELECT trains FROM race WHERE ref = ?", (race,)).fetchone()
+        "SELECT trains FROM race WHERE ref = ?", (_training_ref(race),)).fetchone()
     if got is None or not got["trains"]:
         return frozenset()
     return frozenset(s for s in got["trains"].split(",") if s)
@@ -12920,7 +13118,7 @@ def _plus_race(db: sqlite3.Connection, cls: str, race: str,
         return already
     got = db.execute(
         "SELECT trains, trains_choice, trains_from FROM race WHERE ref = ?",
-        (race,),
+        (_training_ref(race),),
     ).fetchone()
     if got is None:
         return already
@@ -12955,7 +13153,8 @@ def race_skill_pool(cls: str, race: str, chassis: str = "", learned: Iterable[st
     from combat_engine.db import game
 
     got = game().execute(
-        "SELECT trains_choice, trains_from FROM race WHERE ref = ?", (race,)).fetchone()
+        "SELECT trains_choice, trains_from FROM race WHERE ref = ?",
+        (_training_ref(race),)).fetchone()
     if got is None:
         return ()
     if got["trains_from"]:
@@ -12977,6 +13176,15 @@ def _is_small(who: Character) -> bool:
     """
     line = RACES.get(getattr(who, "race", "") or "")
     return line is not None and str(line.size.value).strip().lower() == "small"
+
+
+def _born_sight(printed: str) -> list[Any]:
+    """What a race's page says it sees in the dark: `query.sees_in`. #2144."""
+    from combat_engine.engine.components import Mod
+    from combat_engine.engine.query import UNLIMITED_SENSE
+
+    sense = {"low": "low_light", "dar": "darkvision"}.get(printed.lower()[:3])
+    return [Mod(what=sense, value=UNLIMITED_SENSE, label="race")] if sense else []
 
 
 def spawn(world: World, who: Character, square: tuple[int, int], *,
@@ -13484,7 +13692,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # a build option rewrites the class's own grant and a feat then widens
     # from there, so a later feat granting the proficiency back wins.
     line = narrowed_line(line, took_options)
-    opened_armour, opened_shield = armour_opened([*feats, *waived])
+    opened_armour, opened_shield = armour_opened([*feats, *waived, *racial])
     carried_shield = _shield_for(
         _with_shield(line, who.arms, opened_shield), carried,
         build.free_hand, opened_shield > 0 or LIGHT_SHIELD in who.arms,
@@ -13524,7 +13732,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
             + background_benefit(who.background).bonus.get("initiative", 0)
         ),
         Conditions(),
-        Mods(),
+        Mods(_born_sight(race.vision) if race is not None else []),
         Budget(),
         # Every character can make a ranged basic attack if it is holding
         # something to make it with; `can_branch` refuses the row to anyone
@@ -13778,35 +13986,34 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         pinned=who.carried,
     )
     # **The executioner's prepared vials**, which are the other half of
-    # the card its recipes come from -- see `POISON_VIALS`. Its own keyed
-    # stream, like every dealer here, so counting out vials cannot move
-    # the dice the fight is about to roll.
-    _stock_vials(
-        world.get(eid, Gear),
-        world.get(eid, Powers),
-        set(powers) | set(feats),
-        [c[len("option:cf:assassin-executioner-f3:"):] for c in sorted(took_options)
-         if c.startswith("option:cf:assassin-executioner-f3:")],
-        Random(f"{world.rng.seed}:{who.cls}:{build.name}:vials"),
-    )
+    # the card its recipes come from -- see `POISON_VIALS`.
+    vials = brewed({*powers, *feats}, {*took_options, *pins})
+    if vials and (_gear := world.get(eid, Gear)) is not None:
+        _gear.carried.extend(vials.values())
+        _offer_carried(_gear, world.get(eid, Powers), list(vials.values()))
     # **The three book rungs**, both halves of each card together:
     # the powers go into the hand and into `Powers.as_daily`, so a short
     # rest does not give them back. Dealing them without the second half
     # would hand the character encounter powers where its own card gives
     # it dailies -- stronger than print, and silent. `SPELLBOOK`.
     #
-    # Its own keyed stream, like every dealer here.
-    _book = _spellbook_picks(
-        set(powers) | set(feats), who.level,
-        Random(f"{world.rng.seed}:{who.cls}:{build.name}:spellbook"),
-    )
-    if _book:
+    # `_build_options` chose them, or the player did.
+    _book = {ref: [c[len(f"option:{ref}:"):] for c in took_options
+                   if c.startswith(f"option:{ref}:")] for ref in SPELLBOOK}
+    if any(_book.values()):
+        from combat_engine.engine.dsl import get
+
         _known = world.get(eid, Powers)
         if _known is not None:
-            for _got in sorted({r for v in _book.values() for r in v}):
-                if _got not in _known.known:
-                    _known.known.append(_got)
-                _known.as_daily.add(_got)
+            _ready = set(book_ready([*took_options, *pins]).values())
+            _wrote = sorted({r for v in _book.values() for r in v})
+            _known.as_daily.update(_wrote)
+            _known.known += [r for r in _wrote if r in _ready and r not in _known.known]
+            # The rest waits in the book. It holds none of the class's own dailies, which
+            # this kind never learns. #2498.
+            _known.owned = [r for r in _wrote if r not in _ready] + [
+                r for r in _known.owned
+                if (row := get(r)) is not None and row.usage is not Usage.DAILY]
     # A racial skill bonus is a sheet number and not a thing that happens
     # in a fight, so it is laid straight into `Mods` where the armour
     # penalty and the enhancement bonus already live -- `engine/skills.py`
@@ -13906,6 +14113,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # refreshed every item daily and made `story._wear`'s `spent` filter drop
     # every item spend as belonging to a row the character no longer held.
     # #1101.
+    worn: tuple[str, ...] = ()
     for magic in (who.gear or treasure(
             who, Random(f"{world.rng.seed}:{who.ref}:{who.level}:gear"),
             implement=_specialty_of(took_options))):
@@ -13916,6 +14124,13 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # is why `i3037x1`'s clause was unreachable. #1492.
         equip(world, eid, magic,
               onto="off" if magic.ref in OFF_HAND_ONLY else "")
+        worn += magic.powers
+    if asks := [ref for ref in item_asks(worn) if ref not in {*powers, *feats}]:
+        # Off the sheet if it is there. One found since is settled by who wears it and not
+        # by the fight, so it stays what it is. #2441.
+        world.need(eid, BuildState).choices.update(item_choices(
+            asks, build.name, "" if pins else f"{world.rng.seed}:{who.cls}:build-option",
+            pins))
     place(world, eid, square)
     return eid
 

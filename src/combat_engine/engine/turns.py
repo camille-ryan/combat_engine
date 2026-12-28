@@ -433,6 +433,7 @@ class Encounter:
         for eid in order:
             init = self.world.get(eid, Initiative) or self.world.add(eid, Initiative())
             init.natural = self.world.rng.d20().total
+            init.kinds.clear()
             init.rolled = (
                 init.natural
                 + init.bonus
@@ -527,6 +528,7 @@ class Encounter:
 
         init = self.world.get(eid, Initiative) or self.world.add(eid, Initiative())
         init.natural = self.world.rng.d20().total
+        init.kinds.clear()
         init.rolled = (
             init.natural
             + init.bonus
@@ -593,6 +595,7 @@ class Encounter:
             init.rolled = theirs.rolled
         else:
             init.natural = self.world.rng.d20().total
+            init.kinds.clear()
             init.rolled = (
                 init.natural
                 + init.bonus
@@ -657,6 +660,9 @@ class Encounter:
         # "Once per turn" is a turn's worth either way. #725.
         if gear is not None and gear.load_cost is not None and gear.loads_left >= 0:
             gear.loads_left = gear.load_allowance
+        from .traps import notice
+
+        notice(self.world)
         self.world.bus.emit(TurnStart(actor=eid, round=self.world.round))
 
     def end_turn(self) -> None:

@@ -294,11 +294,9 @@ def p14235(c: Cast) -> None:
     attack=Attack(WIS, vs=AC),
 )
 def p14236(c: Cast) -> None:
-    """Concealment is not a state the engine holds -- only hiding is, and the
-    target is not hidden -- so the Effect line is a note. See the report."""
     if c.strike():
-        c.damage(c.w(2), c.wis_mod, dtype=DamageType.FIRE)
-    c.note(f"{c.ref}: {c.target} cannot benefit from concealment until the end of your next turn")
+        c.damage(c.w(2), c.wis_mod, dtypes=(DamageType.FIRE, DamageType.RADIANT))
+    c.no_conceal(on=c.target, total=True, until=When.EONT)
 
 
 @power(

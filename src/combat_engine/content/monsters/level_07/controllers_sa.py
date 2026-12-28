@@ -668,12 +668,12 @@ def m1815a4(c: Cast) -> None:
         foe = ev.target
         if foe is None or not c.strike(on=foe):
             return
-        if c.may("knock the target prone instead of sliding it", who=me):
+        if c.may("knock the target prone instead of sliding it", on=foe, who=me):
             c.prone(on=foe)
         else:
             c.slide(3, on=foe)
 
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 # ==========================================================================
@@ -782,18 +782,19 @@ def m1831a3(c: Cast) -> None:
     once_per_round=True,
     action=MINOR,
     reach=Ranged(10),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature hit by m1831a2 or m1831a3 this turn",
+        fits=lambda world, _eid, foe: _m1831_struck(world, foe),
+    ),
     attack=Attack(vs=FORT, printed=13),
     requires=lambda world, eid: any(_m1831_struck(world, foe) for foe in enemies(world, eid)),
     requires_text="targets a creature hit by m1831a2 or m1831a3 this turn",
 )
 def m1831a4(c: Cast) -> None:
     victim = c.target
-    if victim is None or not _m1831_struck(c.world, victim):
-        victim = next((f for f in c.enemies() if _m1831_struck(c.world, f)), None)
     if victim is None or not c.strike(on=victim):
         return
-    if c.may("knock the target prone instead of sliding it", who=c.me):
+    if c.may("knock the target prone instead of sliding it", on=victim, who=c.me):
         c.prone(on=victim)
     else:
         c.slide(3, on=victim)
@@ -1115,10 +1116,10 @@ def m2776a3(c: Cast) -> None:
     me = c.me
 
     def rider(ev: Hit) -> None:
-        if ev.attacker == me and flanked_by(c.world, ev.target, me):
-            c.prone(on=ev.target)
+        c.prone(on=ev.target)
 
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref,
+            waits=lambda ev: ev.attacker == me and flanked_by(c.world, ev.target, me))
 
 
 # ==========================================================================
@@ -2165,7 +2166,8 @@ def m3774a2(c: Cast) -> None:
     for _ in range(3):
         victim = c.target if c.adjacent(c.target) else None
         if victim is None:
-            victim = next((f for f in c.enemies() if c.adjacent(f)), None)
+            victim = c.whom([f for f in c.enemies() if c.adjacent(f)],
+                            "who to attack", to="swing")
         if victim is None:
             return
         c.basic(on=victim)
@@ -2441,7 +2443,8 @@ def m3987a1(c: Cast) -> None:
     c.use_power("m3987a0", on=c.target)
     victim = c.target if c.adjacent(c.target) else None
     if victim is None:
-        victim = next((f for f in c.enemies() if c.adjacent(f)), None)
+        victim = c.whom([f for f in c.enemies() if c.adjacent(f)],
+                        "who to attack", to="swing")
     if victim is not None:
         c.use_power("m3987a0", on=victim)
 
@@ -3354,7 +3357,7 @@ def m5461a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.slide(3)
-    elif c.may("slide the target 1 square", who=c.me):
+    elif c.may("slide the target 1 square", on=c.target, who=c.me):
         c.slide(1)
 
 
@@ -3995,7 +3998,7 @@ def m5833a0(c: Cast) -> None:
 def m5833a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-    if c.may("slide the target 1 square", who=c.me):
+    if c.may("slide the target 1 square", on=c.target, who=c.me):
         c.slide(1)
 
 
@@ -4459,15 +4462,13 @@ def m5936a2(c: Cast) -> None:
     recharge=0,
     action=MINOR,
     reach=Ranged(5),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one dazed creature", conditions=frozenset({Condition.DAZED})),
     keywords=[Keyword.CHARM, Keyword.RANGED],
     attack=Attack(vs=WILL, printed=10),
     recharge_while=_nobody_dominated_by("m5936a3"),
 )
 def m5936a3(c: Cast) -> None:
     victim = c.target
-    if victim is None or not c.is_(Condition.DAZED, on=victim):
-        victim = next((f for f in c.enemies() if c.is_(Condition.DAZED, on=f)), None)
     if victim is None or not c.strike(on=victim):
         return
     c.condition(Condition.DOMINATED, until=When.SAVE_ENDS, on=victim)
@@ -4657,7 +4658,7 @@ def m6108a1(c: Cast) -> None:
 def m6108a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-    if c.may("slide the target 1 square", who=c.me):
+    if c.may("slide the target 1 square", on=c.target, who=c.me):
         c.slide(1)
 
 
@@ -4733,15 +4734,13 @@ def m6108a5(c: Cast) -> None:
     recharge=0,
     action=MINOR,
     reach=Ranged(10),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one dazed creature", conditions=frozenset({Condition.DAZED})),
     keywords=[Keyword.CHARM, Keyword.RANGED],
     attack=Attack(vs=WILL, printed=10),
     recharge_while=_nobody_dominated_by("m6108a6"),
 )
 def m6108a6(c: Cast) -> None:
     victim = c.target
-    if victim is None or not c.is_(Condition.DAZED, on=victim):
-        victim = next((f for f in c.enemies() if c.is_(Condition.DAZED, on=f)), None)
     if victim is None or not c.strike(on=victim):
         return
     c.condition(Condition.DOMINATED, until=When.SAVE_ENDS, on=victim)
@@ -4795,7 +4794,7 @@ def m6427a1(c: Cast) -> None:
 )
 def m6427a2(c: Cast) -> None:
     pool = [a for a in c.allies() if c.can_see(a)]
-    mate = c.choose(pool, f"{c.ref}: which ally") if pool else None
+    mate = c.whom(pool, "which ally attacks", to="aid")
     if mate is None:
         return
     foe = min(
@@ -4804,8 +4803,7 @@ def m6427a2(c: Cast) -> None:
     if foe is None:
         return
     c.run_at(foe, who=mate)
-    c.bonus("attack", 2, on=mate, kind="power", once=True, until=When.EOT)
-    c.basic(who=mate, on=foe)
+    c.grant_basic(mate, attack_bonus=2)
 
 
 @power(

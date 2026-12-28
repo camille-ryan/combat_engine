@@ -16,6 +16,7 @@ from combat_engine.content.powers.cards import active
 from combat_engine.engine import (
     AC,
     DAILY,
+    DEX,
     FREE,
     ONE_CREATURE,
     REF,
@@ -53,14 +54,13 @@ def _close_on(c: Cast, far: int, victim: int) -> bool:
     reach=MeleeOrRanged(1, 10, by_weapon=True),
     target=ONE_CREATURE,
     keywords=[Keyword.MARTIAL, Keyword.WEAPON],
-    attack=Attack(STR, vs=REF),
+    attack=Attack((STR, DEX), vs=REF),
     requires=active("p11603"),
     requires_text="the p11603 power must be active",
 )
 def p11603b(c: Cast) -> None:
     """The ally is the caster here, so `c.w` reads its weapon and
-    `c.attack_mod` the ability its build attacks with -- which is how
-    "Strength or Dexterity" comes out right with one line in the header.
+    `c.attack_mod` the ability it attacks with, the better of the two.
 
     The shift is an Effect and happens whether the swing lands or not. It is
     aimed at the creature about to be hit rather than handed to the decider,
@@ -86,14 +86,13 @@ def p11603b(c: Cast) -> None:
     reach=MeleeOrRanged(1, 10, by_weapon=True),
     target=ONE_CREATURE,
     keywords=[Keyword.MARTIAL, Keyword.WEAPON],
-    attack=Attack(STR, vs=AC),
+    attack=Attack((STR, DEX), vs=AC),
     requires=active("p11614"),
     requires_text="the p11614 power must be active",
 )
 def p11614b(c: Cast) -> None:
     """The ally is the caster, so `c.w` reads its weapon and `c.attack_mod`
-    the ability the branch it took attacks with -- which is how "Strength or
-    Dexterity" comes out right without the header naming both.
+    whichever of the two abilities it attacks with.
 
     The Requirement is read off the ally, not off the warlord, so the parent
     puts a hold of its own name on each target before handing the swing over.

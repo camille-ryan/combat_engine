@@ -35,7 +35,6 @@ from combat_engine.content.monsters.level_02.soldiers_sa import (
     _marked_foe_looks_away,
 )
 from combat_engine.content.monsters.level_03.brutes_sa import (
-    _press,
     _while_bloodied,
 )
 from combat_engine.engine import (
@@ -651,16 +650,12 @@ def m6490a2(c: Cast) -> None:
     when nothing is. `c.charge_at(who=)` hands over the move and the flag, which
     `c.grant_attack` does not."""
     c.move(c.speed_of())
-    near = _press(c)
-    if near:
-        c.basic(on=near[0])
-    mate = next((a for a in c.within(5, side="ally") if a != c.me), None)
+    c.grant_basic(c.me)
+    mate = c.whom([a for a in c.within(5, side="ally") if a != c.me],
+                  "who attacks as well", to="aid")
     if mate is None:
         return
-    reachable = [foe for foe in c.enemies() if c.adjacent_to(foe, mate)]
-    if reachable:
-        c.basic(who=mate, on=reachable[0])
-    else:
+    if c.grant_basic(mate) is None:
         c.charge_one(mate)
 
 

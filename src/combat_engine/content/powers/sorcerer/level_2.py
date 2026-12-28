@@ -36,6 +36,7 @@ from combat_engine.engine import (
     CloseBurst,
     Condition,
     DamageType,
+    Effect,
     Event,
     Hit,
     Keyword,
@@ -50,7 +51,16 @@ from combat_engine.engine import (
     hits_me,
     power,
 )
-from combat_engine.engine.events import DamageApplied, Miss, PowerUsed
+from combat_engine.engine.events import (
+    AttackRolled,
+    DamageApplied,
+    Miss,
+    PowerUsed,
+    ZoneEntered,
+    ZoneExited,
+)
+from combat_engine.engine.triggers import would_hit_me
+from combat_engine.engine.types import Light
 
 from . import has_familiar
 from .dice import face_of
@@ -232,14 +242,29 @@ def p16237(c: Cast) -> None:
     keywords=[Keyword.ARCANE, Keyword.ZONE, Keyword.ELEMENTAL],
 )
 def p16239(c: Cast) -> None:
-    """"One extra square for each square of movement **toward you**" is laid
-    as plain difficult terrain: a zone charges the same for every direction
-    and nothing reads which way a step was going. The lightly obscured half
-    is concealment and is not modelled.
-    """
+    """The extra square is charged to whoever is in the zone, for as long as it is."""
     area = c.area()
-    if area:
-        c.zone(area, label=c.ref, until=When.EONT, difficult=True)
+    if not area:
+        return
+    mist = c.zone(area, label=c.ref, until=When.EONT, obscured=Light.DIM)
+    held: dict[int, Effect | None] = {}
+
+    def wade(who: int) -> None:
+        if who != c.me and who not in held:
+            held[who] = c.movement_tax(1, toward=c.me, on=who, until=When.EONT)
+
+    def entered(ev: ZoneEntered) -> None:
+        if ev.zone == mist:
+            wade(ev.actor)
+
+    def left(ev: ZoneExited) -> None:
+        if ev.zone == mist and (tax := held.pop(ev.actor, None)) is not None:
+            c.world.effects.end(tax, "stepped out")
+
+    for who in c.world.zones.occupants(mist):
+        wade(who)
+    c.watch(ZoneEntered, entered, until=When.EONT)
+    c.watch(ZoneExited, left, until=When.EONT)
 
 
 def _land_or_fall(c: Cast, who: int) -> None:
@@ -377,7 +402,7 @@ def p3207(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.ARCANE, Keyword.FIRE],
     trigger=_HIT_BY_ANYTHING,
-    on=Trigger(AttackDeclared, when=both(hits_me), text=_HIT_BY_ANYTHING),
+    on=Trigger(AttackRolled, when=both(hits_me, would_hit_me), text=_HIT_BY_ANYTHING),
 )
 def p3741(c: Cast) -> None:
     """Declared on the announcement rather than on the landing: an interrupt
@@ -423,10 +448,7 @@ def p5268(c: Cast) -> None:
     requires_text="your familiar must be in its active mode",
 )
 def p12468(c: Cast) -> None:
-    """A familiar is a `Companion`. Active and passive modes are not modelled at
-    all, so the Requirement is read as having one on the board.
-
-    "Against any creature adjacent to your familiar" gates on the attack
+    """"Against any creature adjacent to your familiar" gates on the attack
     context's `target`, which it carries -- it is the damage side that is thin."""
     fam = c.companion()
     if fam is None:

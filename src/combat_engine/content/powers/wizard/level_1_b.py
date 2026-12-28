@@ -384,7 +384,7 @@ def p12733(c: Cast) -> None:
 def p12734(c: Cast) -> None:
     if c.strike():
         c.damage("1d6", c.int_mod, dtype=DamageType.COLD)
-        if c.may("slide it 1 square", who=c.me):
+        if c.may("slide it 1 square", on=c.target, who=c.me):
             c.slide(1)
 
 
@@ -554,8 +554,8 @@ def p13742(c: Cast) -> None:
     """The shape is the whole row: no damage on either line, and the hit and
     the miss differ only in how long it lasts.
 
-    `Condition.SHAPED` is "no standard actions" and the daze is the rest of
-    "the only actions it can take are to move its speed or shift".
+    "The only actions it can take are to move its speed or shift" is a list of
+    what is left, so `c.only_action` says it. It goes when the shape does.
     """
     victim = c.target
     if victim is None:
@@ -566,6 +566,9 @@ def p13742(c: Cast) -> None:
     )
     if held is None:
         return
+    only = c.only_action("move", "shift", on=victim)
+    if only is not None:
+        held.on_end.append(lambda: c.world.effects.end(only, "the shape ended"))
 
     def broken(ev: DamageApplied) -> None:
         if ev.target == victim and ev.amount > 0:

@@ -152,7 +152,7 @@ from combat_engine.engine import (
 from combat_engine.engine.dsl import get
 from combat_engine.engine.events import PowerUsed, ZoneExited
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import adjacent, has_combat_advantage, unseen_by
+from combat_engine.engine.query import adjacent, unseen_by
 from combat_engine.engine.triggers import Trigger, about_me, both, targets_me, would_hit_me
 from combat_engine.engine.zones import Zone
 
@@ -674,7 +674,7 @@ _M2252_MATE_BLED = "a creature adjacent to the m2252 becomes bloodied"
     recharge=0,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature granting combat advantage to it", grants_ca=True),
     keywords=[Keyword.HEALING],
     attack=Attack(vs=FORT, printed=13),
     damage=Damage("2d12", 8, kind=LIMITED),
@@ -682,11 +682,7 @@ _M2252_MATE_BLED = "a creature adjacent to the m2252 becomes bloodied"
     requires_text="the m2252 must have combat advantage against the target",
 )
 def m2252a4(c: Cast) -> None:
-    """The printed Requirement names the target and `requires` is handed only
-    `(world, eid)`, so the gate asks whether there is anybody it has the drop
-    on and the aim is narrowed here.
-
-    The printed recharge is a sentence on top of the die the database files,
+    """The printed recharge is a sentence on top of the die the database files,
     and the two only ever agree to make the row available sooner. The forty-
     six is a printed number rather than a surge: no healing surge is named,
     and a monster spends one only where a row says so.
@@ -694,15 +690,6 @@ def m2252a4(c: Cast) -> None:
     me = c.me
     _recharge_on(c, Bloodied, lambda ev: adjacent(c.world, me, ev.actor))
     victim = c.target
-    if victim is None or not has_combat_advantage(c.world, me, victim):
-        victim = c.choose(
-            [
-                foe
-                for foe in sorted(c.enemies())
-                if c.adjacent(foe) and has_combat_advantage(c.world, me, foe)
-            ],
-            "m2252a4: which creature",
-        )
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)

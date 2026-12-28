@@ -405,10 +405,6 @@ def p14276(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p14300(c: Cast) -> None:
-    """The weapon clause asks for a category `Gear` does not record -- no
-    weapon carries it, so `c.wielding` answers no to every character there
-    is and the extra die is inert until it does. See the report.
-    """
     if c.strike():
         c.damage(c.w(1), c.str_mod)
         if c.wielding("simple"):
@@ -529,7 +525,7 @@ def p7086(c: Cast) -> None:
         if ev.target == foe and ev.attacker in friends:
             c.prone(on=foe)
 
-    c.watch(Hit, floored, until=When.EONT, on=c.me, label=f"{c.ref} {foe}")
+    c.watch(Hit, floored, until=When.EONT, on=c.me, label=f"{c.ref} {foe}", waits=True)
 
 
 @power(

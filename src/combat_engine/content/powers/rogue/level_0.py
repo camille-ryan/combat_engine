@@ -30,6 +30,7 @@ from combat_engine.engine.query import (
     flanked_by,
     has_combat_advantage,
     squares,
+    struck_with,
 )
 from combat_engine.engine.types import ActionType
 
@@ -83,10 +84,7 @@ def p12710(c: Cast) -> None:
         # exactly this moment -- the feat declared its own
         # `Trigger(Hit, ...)` against `p12710`, which has no attack line
         # and so never emits one. `#1409`.
-        held = c.world.get(c.me, Gear)
-        staff = held is not None and any(
-            w.group == "staff" for w in held.held)
-        if staff and c.feat("f3499"):
+        if c.feat("f3499") and struck_with(c.world, c.me, ev, "staff"):
             with c.credit("f3499"):
                 c.dazed(on=victim, until=When.EONT)
 
@@ -272,10 +270,10 @@ def p12719(c: Cast) -> None:
     c.shift(2)
 
     def trip(ev: Hit) -> None:
-        if ev.attacker == c.me and ev.power == MELEE and c.may("knock it prone"):
+        if ev.attacker == c.me and ev.power == MELEE and c.may("knock it prone", on=ev.target):
             c.prone(on=ev.target)
 
-    c.watch(Hit, trip, until=When.EOT, once=True)
+    c.watch(Hit, trip, until=When.EOT, once=True, waits=True)
 
 
 @power(

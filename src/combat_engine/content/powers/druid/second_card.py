@@ -265,15 +265,15 @@ def p10848b(c: Cast) -> None:
     attack=Attack(WIS, vs=REF),
     requires=in_form("p10850"),
     requires_text="the p10850 power must be active",
+    moves_first=("shift", lambda c: max(1, c.speed_of() // 2)),
 )
 def p10850b(c: Cast) -> None:
-    """"At any point during this movement" cannot be placed -- the shift is
-    one jump and the target was chosen before the body ran -- so the swing is
-    taken at the start of the move, which is the point that keeps it in
-    reach. The shift is an Effect and happens either way."""
-    if c.strike():
-        c.damage("2d10", c.wis_mod)
-    c.shift(max(1, c.speed_of() // 2))
+    """"At any point during this movement" is before it or after it: one shift is one
+    jump, and its middle is not a place to stop."""
+    far = max(1, c.speed_of() // 2)
+    with c.either_side(f"shift {far} squares", lambda: c.shift(far), early=False):
+        if c.strike():
+            c.damage("2d10", c.wis_mod)
 
 
 @power(
@@ -288,6 +288,7 @@ def p10850b(c: Cast) -> None:
     attack=Attack(WIS, vs=FORT),
     requires=in_form("p10852"),
     requires_text="the p10852 power must be active",
+    moves_first=("move", lambda c: max(1, c.speed_of() // 2)),
 )
 def p10852b(c: Cast) -> None:
     """The printed Requirement names this card's own ref rather than its

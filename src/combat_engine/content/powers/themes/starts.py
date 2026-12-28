@@ -229,6 +229,7 @@ def _call_beast(c: Cast, hp: int = 0) -> None:
         ref, kind="beast", damage=dice, second=c.companion() is not None)
     if not pet:
         return
+    c.world.need(pet, Companion).apart = True
     c.world.need(pet, Powers).basic = "x7_915f0a"
     stats = c.world.need(pet, Stats)
     stats.scores.update(zip(
@@ -570,12 +571,9 @@ def x7_1008f0(c: Cast) -> None:
 @power("x7_1009f0", level=0, cls="x7_1009", usage=ENCOUNTER,
        action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def x7_1009f0(c: Cast) -> None:
-    """`c.initiative` carries no bonus type, so this adds to another power bonus
-    where the two should not stack.
-
-    The move comes as the first turn of the fight begins, before that creature
+    """The move comes as the first turn of the fight begins, before that creature
     has done anything: only then is the whole order known."""
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="power")
 
     def first(ev: TurnStart) -> None:
         c.end_effect(watching)

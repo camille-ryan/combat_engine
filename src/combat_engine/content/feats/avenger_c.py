@@ -326,7 +326,7 @@ def f2925(c: Cast) -> None:
         )
         c.move(2, who=me)
 
-    c.watch(Hit, on_hit, until=When.ENCOUNTER, on=me, label=f"{c.ref} riders")
+    c.watch(Hit, on_hit, until=When.ENCOUNTER, on=me, label=f"{c.ref} riders", waits=True)
     c.bonus("skill:athletics", 2, on=me, until=When.ENCOUNTER, kind="feat")
 
 

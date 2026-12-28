@@ -406,7 +406,8 @@ def m212a1(c: Cast) -> None:
         if victim is not None:
             c.basic(on=victim)
 
-    c.watch(DamageApplied, answer, until=When.ENCOUNTER, on=me, label=c.ref, action=ActionType.FREE)
+    c.watch(DamageApplied, answer, until=When.ENCOUNTER, on=me, label=c.ref, action=ActionType.FREE,
+            waits=True)
 
 
 @power(

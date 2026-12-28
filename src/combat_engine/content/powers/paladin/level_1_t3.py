@@ -12,6 +12,7 @@ from combat_engine.engine import (
     ANY_CREATURE,
     DAILY,
     MINOR,
+    WIS,
     Cast,
     Condition,
     Keyword,
@@ -38,17 +39,12 @@ REMOVABLE = (
     reach=Melee(1),
     target=ANY_CREATURE,
     keywords=[Keyword.DIVINE],
+    day_uses=WIS,
     once_per_round=True,
 )
 def p7240(c: Cast) -> None:
     """Only a condition the target actually has is offered, so the choice is
-    never between six things five of which do nothing.
-
-    The printed Special is a per-day count equal to the paladin's Wisdom
-    modifier. `uses` in the header is a constant and there is no expression
-    for it, so the row carries `once_per_round=True` -- the half of the
-    Special that is a rule rather than a number -- and is otherwise a daily.
-    """
+    never between six things five of which do nothing."""
     standing = [k for k in REMOVABLE if c.is_(k)]
     if not standing:
         return

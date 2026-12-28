@@ -84,4 +84,4 @@ def p7150(c: Cast) -> None:
         if ev.target == victim and scared(c.world, c.me, ev):
             c.push(1, on=victim)
 
-    c.watch(Hit, shove, until=When.EONT, on=c.me, label=f"{c.ref} rout")
+    c.watch(Hit, shove, until=When.EONT, on=c.me, label=f"{c.ref} rout", waits=True)

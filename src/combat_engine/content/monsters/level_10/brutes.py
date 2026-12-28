@@ -114,6 +114,7 @@ from combat_engine.engine.events import MoveStart, TurnEnd
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import alive, distance_between
 from combat_engine.engine.triggers import Trigger, about_me
+from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
 
 #: The label m3450a0's ring is filed under, and what m3450a4 and m3450a6
@@ -441,9 +442,7 @@ def m3069a3(c: Cast) -> None:
                     for kind, source, _target in eff.relations
                 ):
                     c.world.effects.end(eff, c.ref)
-        near = sorted(foe for foe in c.enemies() if c.adjacent(foe))
-        if near:
-            use(c.world, me, "m3069a0", targets=[near[0]], spend=False)
+        c.use_on_a_foe("m3069a0", spend=False)
 
     c.watch(TurnStart, frenzy, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -994,15 +993,11 @@ def m4983a1(c: Cast) -> None:
 
     Not `c.burns`, which bites on entering and at the start of a turn: the
     printed toll is at the *end* of a turn, so the watch is written out.
-
-    Lightly obscured is not written. `blocks_sight` is the only thing a zone
-    has and it is total concealment, which is two steps heavier than the
-    printed line. See the report.
     """
     here = c.area()
     if not here:
         return
-    zid = c.zone(here, until=When.ENCOUNTER)
+    zid = c.zone(here, until=When.ENCOUNTER, obscured=Light.DIM)
 
     def linger(ev: TurnEnd) -> None:
         if ev.ghost:
@@ -1011,7 +1006,6 @@ def m4983a1(c: Cast) -> None:
             c.flat(10, dtype=DamageType.POISON, on=ev.actor)
 
     c.watch(TurnEnd, linger, until=When.ENCOUNTER, on=c.me, label=c.ref)
-    c.note("m4983a1: the cloud is lightly obscured")
 
 
 # ==========================================================================

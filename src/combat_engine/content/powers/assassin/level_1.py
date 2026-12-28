@@ -76,7 +76,8 @@ def p9404(c: Cast) -> None:
     """"Melee weapon +2 reach" is written as a reach of 3 -- the header takes
     a number, not a weapon-relative offset. No ability modifier on the damage,
     as printed."""
-    if c.strike(ignore_cover=True):
+    c.ignore_cover(on=c.me, cover_only=True, until=When.EOT, once=True)
+    if c.strike():
         c.damage(c.w())
 
 
@@ -292,7 +293,7 @@ def p9411(c: Cast) -> None:
             if ev.target == victim and "ongoing" in ev.detail:
                 c.prone(on=victim)
 
-        c.watch(DamageApplied, tipped, until=When.ENCOUNTER)
+        c.watch(DamageApplied, tipped, until=When.ENCOUNTER, waits=True)
     else:
         c.half_damage(c.w(2), c.dex_mod)
 

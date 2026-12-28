@@ -468,7 +468,7 @@ def f1834(c: Cast) -> None:
         spent.append(1)
         c.push(1, on=ev.target)
 
-    c.watch(Hit, landed, until=When.EOT, on=me, label=c.ref)
+    c.watch(Hit, landed, until=When.EOT, on=me, label=c.ref, waits=True)
 
 
 @power("f1878", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

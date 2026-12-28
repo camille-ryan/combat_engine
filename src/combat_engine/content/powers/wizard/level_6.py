@@ -535,19 +535,13 @@ def p16283(c: Cast) -> None:
     keywords=[Keyword.ARCANE, Keyword.CONJURATION],
 )
 def p16284(c: Cast) -> None:
-    """Two of the three printed sentences are what a conjuration *is*: it
-    stands in an unoccupied square, occupies it, and lasts until the end of
-    your next turn.
-
-    The third has no expression. A power's origin is the caster's own position
-    and nothing can point it somewhere else, so casting from the double's
-    square is the clause this row loses.
-    """
     where = c.choose(_free_near(c, c.here, 10), f"{c.ref}: where the double stands")
     if where is None:
         return
-    if c.conjure(where, label=c.ref, until=When.EONT):
-        c.note(f"{c.ref}: your attacks may also originate from the double's square")
+    double = c.conjure(where, label=c.ref, until=When.EONT, sustain=None)
+    if double:
+        c.cast_from(double, optional=True, melee=True, blast=True, burst=True,
+                    only=(("wizard",),), until=When.EONT)
 
 
 @power(

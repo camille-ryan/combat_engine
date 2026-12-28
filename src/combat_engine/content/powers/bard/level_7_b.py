@@ -139,7 +139,7 @@ def p3082(c: Cast) -> None:
         if row.reach_of(getattr(ev, "branch", 0)).kind in ("ranged", "area_burst"):
             c.pull(1, on=victim)
 
-    c.watch(Hit, reel, until=When.EONT, on=c.me, label="p3082")
+    c.watch(Hit, reel, until=When.EONT, on=c.me, label="p3082", waits=True)
 
 
 @power(

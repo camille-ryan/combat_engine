@@ -458,7 +458,7 @@ def m115842a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if not c.grabbing():
-            c.grab()
+            c.grab(dc=18)
 
 
 _M115842_DOWN = "a non-fire attack reduces it to 0 hit points"
@@ -2329,9 +2329,7 @@ def m5529a4(c: Cast) -> None:
         for eff in list(c.world.effects.of(who)):
             if eff.owner == me and "grab" in eff.label:
                 c.world.effects.end(eff, "the grab ends")
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.use_power("m5529a1", on=foe)
+    c.use_on_a_foe("m5529a1")
 
 
 # ==========================================================================
@@ -2360,7 +2358,7 @@ def _m5578_grapple(c: Cast, victim: int) -> None:
 def m5578a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=18)
 
 
 @power(
@@ -3002,7 +3000,7 @@ def m5997a4(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
+    c.grab(dc=18)
     c.ongoing(5, DamageType.NECROTIC, until=When.ENCOUNTER)
     me = c.me
 
@@ -3029,9 +3027,7 @@ def m5997a5(c: Cast) -> None:
     c.use_power("m5997a3", on=victim)
     if choice == "twice":
         c.use_power("m5997a3", on=victim)
-    other = next((f for f in c.enemies() if f != victim), None)
-    if other is not None:
-        c.use_power("m5997a4", on=other)
+    c.use_on_a_foe("m5997a4", apart=[victim])
 
 
 @power(
@@ -3201,7 +3197,7 @@ def m6117a3(c: Cast) -> None:
     element = _M6117_ELEMENT(c.world).get(c.me, DamageType.FIRE)
     if c.strike():
         c.damage("2d12", 6, dtype=element)
-        c.grab()
+        c.grab(dc=18)
         amount = 10 if victim is not None and c.bloodied(on=victim) else 5
         c.ongoing(amount, element, until=When.ENCOUNTER)
 
@@ -3377,7 +3373,7 @@ def m6284a0(c: Cast) -> None:
             return
         c.grant_basic(ev.actor)
 
-    c.watch(Dropped, granted, until=When.ENCOUNTER, on=me, label=f"{c.ref} rally")
+    c.watch(Dropped, granted, until=When.ENCOUNTER, on=me, label=f"{c.ref} rally", waits=False)
 
 
 @power(

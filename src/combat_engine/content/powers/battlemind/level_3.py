@@ -249,7 +249,8 @@ def p13040(c: Cast) -> None:
         if ev.source is not None and ev.source in c.enemies() and not c.adjacent(ev.source):
             c.teleport(2)
 
-    c.watch(DamageApplied, blink, until=When.SONT, on=c.me, action=ActionType.IMMEDIATE_REACTION)
+    c.watch(DamageApplied, blink, until=When.SONT, on=c.me, action=ActionType.IMMEDIATE_REACTION,
+            waits=True)
 
 
 @power(

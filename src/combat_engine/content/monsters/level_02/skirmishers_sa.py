@@ -55,7 +55,6 @@ from combat_engine.content.monsters.level_01.skirmishers_sa import (
     _foe_beside,
     _foe_moved_within,
     _i_rolled_one,
-    _moved_far,
     _vanish_until_it_swings,
     _while_bloodied,
 )
@@ -596,9 +595,7 @@ def m1134a2(c: Cast) -> None:
     """A swing and nine points back. The Requirement is a gate rather than a
     body check: a row that looks and returns is an action the policy spent on
     nothing."""
-    foe = next(iter(_adjacent_foes(c, 1)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
     c.heal(9, on=c.me)
 
 
@@ -809,19 +806,9 @@ def m1139a5(c: Cast) -> None:
 
 
 def _ran_and_swung(c: Cast, far: int, dice: str) -> None:
-    """Extra damage on melee attacks for ending a move a long way off.
-
-    The window is "until the start of its next turn", which is measured
-    against the creature carrying it, so `When.SONT` says it exactly.
-    """
-    me = c.me
-
-    def pay() -> None:
-        c.bonus(
-            "damage", 0, dice=dice, on=me, until=When.SONT, when=_melee_only,
-        )
-
-    _moved_far(c, me, far, pay)
+    """Extra damage on melee attacks for ending a move a long way off."""
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice=dice, on=c.me, until=When.SONT, when=_melee_only), far=far)
 
 
 @power(
@@ -1414,7 +1401,7 @@ def m1957a1(c: Cast) -> None:
         if ev.attacker == me and _had_advantage(ev):
             c.prone(on=ev.target)
 
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 # --------------------------------------------------------------------------
@@ -1672,7 +1659,7 @@ _M3325_DOWN = "it drops to 0 hit points"
 def m3325a3(c: Cast) -> None:
     """One last swing. `about_me` is right here because `Dropped` names its
     subject `actor`, which is the only field that predicate reads."""
-    foe = next(iter(_adjacent_foes(c, 1)), None)
+    foe = c.whom(_adjacent_foes(c, 1), "who to attack", to="swing")
     if foe is not None:
         c.basic(on=foe)
 
@@ -1722,7 +1709,7 @@ def m3329a1(c: Cast) -> None:
         c.damage("1d8", on=ev.target, detail=c.ref)
         c.prone(on=ev.target)
 
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(
@@ -1894,9 +1881,7 @@ _M3538_DOWN = "it drops to 0 hit points"
     on=Trigger(Dropped, about_me, _M3538_DOWN),
 )
 def m3538a4(c: Cast) -> None:
-    foe = next(iter(_adjacent_foes(c, 1)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me)
 
 
 # --------------------------------------------------------------------------
@@ -2182,6 +2167,7 @@ def m4683a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),
     damage=Damage("1d12", 3),
+    moves_first=("shift", 1),
 )
 def m4683a1(c: Cast) -> None:
     c.shift(1)
@@ -2906,11 +2892,7 @@ def m5753a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6027a0(c: Cast) -> None:
-    """Hard to see for having covered ground, measured against where the turn
-    began -- which is only knowable at the start of that turn, so the square
-    is recorded then and read back as the turn closes."""
-    me = c.me
-    _moved_far(c, me, 3, lambda: c.conceal(on=me, until=When.SONT))
+    c.after_moving(lambda: c.conceal(on=c.me, until=When.SONT), far=3, since_turn=True)
 
 
 @power(
@@ -3086,6 +3068,7 @@ def m6396a3(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=7),
     damage=Damage("2d4", 5),
+    moves_first=("shift", 1),
 )
 def m6511a0(c: Cast) -> None:
     """The step is an Effect line and is taken whether or not the bite lands.
@@ -3095,7 +3078,7 @@ def m6511a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if not c.grabbing():
-            c.grab()
+            c.grab(dc=13)
 
 
 @power(
@@ -3376,12 +3359,11 @@ def m6608a3(c: Cast) -> None:
         foe = getattr(ev, "attacker", None)
         if ev.target != me or foe is None or foe in struck:
             return
-        if distance_between(c.world, me, foe) > 1:
-            return
         struck.add(foe)
         c.use_power("m6608a2", on=foe, spend=False)
 
-    watch = c.watch(Hit, answer, until=When.EOT, on=me, label=f"{c.ref} wake")
+    watch = c.watch(Hit, answer, until=When.EOT, on=me, label=f"{c.ref} wake",
+                    waits=lambda ev: distance_between(c.world, me, ev.attacker) <= 1)
     for foe in c.overrun():
         if foe in struck:
             continue
@@ -3520,6 +3502,7 @@ def m6629a3(c: Cast) -> None:
     keywords=[Keyword.POISON],
     attack=Attack(vs=AC, printed=7),
     damage=Damage("1d8", 4),
+    moves_first=("shift", 1),
 )
 def m6659a0(c: Cast) -> None:
     """Both steps are Effect lines and are taken whether or not the bite

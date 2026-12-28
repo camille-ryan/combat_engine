@@ -59,6 +59,7 @@ BEAST_FORM = "you must be in beast form"
     attack=Attack(WIS, vs=REF),
     requires=in_beast_form,
     requires_text=BEAST_FORM,
+    moves_first=("shift", 2),
 )
 def p12835(c: Cast) -> None:
     """The shift is an Effect printed before the attack, so it happens

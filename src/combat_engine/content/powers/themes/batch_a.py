@@ -533,6 +533,7 @@ def p15898(c: Cast) -> None:
     usage=ENCOUNTER,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[*SHADOW, Keyword.COLD, Keyword.NECROTIC],
     trigger="you hit an enemy with a melee or ranged attack using your weapon",
@@ -555,6 +556,7 @@ def p15899(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[*SHADOW, Keyword.COLD, Keyword.NECROTIC],
     trigger="you hit an enemy with a melee or ranged attack using your weapon",
@@ -1078,6 +1080,7 @@ def p15922(c: Cast) -> None:
     usage=ENCOUNTER,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[*PRIMAL, Keyword.THUNDER],
     trigger="you hit an enemy with an at-will ranged attack",
@@ -1552,7 +1555,7 @@ def p16448(c: Cast) -> None:
     who = c.target
     if who is None:
         return
-    c.initiative(2, on=who)
+    c.initiative(2, on=who, kind="power")
     for defence in (AC, FORT, REF, WILL):
         c.bonus(defence, 2, on=who, until=When.EONT, kind="power")
 

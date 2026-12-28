@@ -736,7 +736,7 @@ def i1376x1(c: Cast) -> None:
         if ev.attacker == c.me and ev.critical and c.may("shift 1", who=c.me):
             c.shift(1)
 
-    c.watch(Hit, on_crit, until=When.ENCOUNTER)
+    c.watch(Hit, on_crit, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -845,6 +845,7 @@ def i1505x1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(5),
+    no_provoke=True,
     target=ONE_ALLY,
 )
 def i1505p1(c: Cast) -> None:
@@ -890,6 +891,7 @@ def i1561x1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(5),
+    no_provoke=True,
     target=ONE_ALLY,
     keywords=[Keyword.HEALING],
 )
@@ -1456,7 +1458,7 @@ def i2125x1(c: Cast) -> None:
     initiative where the printed rule says the larger wins. Nothing reads
     an `"initiative"` modifier, so a typed `c.bonus` would be worse: it
     would be silently ignored rather than slightly too generous."""
-    c.initiative(c.enhancement, on=c.me)
+    c.initiative(c.enhancement, on=c.me, kind="item")
 
 
 @power(
@@ -1574,7 +1576,7 @@ def i2657x1(c: Cast) -> None:
         if by_this("i2657x1")(c.world, c.me, ev) and ev.critical:
             c.prone(on=ev.target)
 
-    c.watch(Hit, on_crit, until=When.ENCOUNTER)
+    c.watch(Hit, on_crit, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -2112,6 +2114,7 @@ def i1120x1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
 )
 def i1139p1(c: Cast) -> None:

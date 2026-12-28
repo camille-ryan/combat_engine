@@ -96,6 +96,7 @@ from combat_engine.engine.grid import spread
 from combat_engine.engine.query import (
     distance_between,
     has_combat_advantage,
+    struck_with,
     team,
 )
 from combat_engine.engine.resolve import MARK_PENALTY as MARK_KEY
@@ -1402,8 +1403,8 @@ def f1395(c: Cast) -> None:
         if ev.attacker == me and getattr(ev, "opportunity", False):
             c.shift(1)
 
-    c.watch(Hit, on_swing, on=me, until=When.ENCOUNTER)
-    c.watch(Miss, on_swing, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, on_swing, on=me, until=When.ENCOUNTER, waits=True)
+    c.watch(Miss, on_swing, on=me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f1396", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1477,7 +1478,7 @@ def f1397(c: Cast) -> None:
         if Keyword.THUNDER in words or Keyword.LIGHTNING in words:
             c.slide(1, on=ev.target)
 
-    c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f1398", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1547,7 +1548,8 @@ def f1402(c: Cast) -> None:
     c.watch(TurnStart, on_turn, on=me, until=When.ENCOUNTER)
     c.bonus(
         "attack", 1, on=me, until=When.ENCOUNTER, kind="feat",
-        when=lambda ctx: not moved["yes"] and _wielding(c, "axe", "hammer"),
+        when=lambda ctx: not moved["yes"] and struck_with(
+            c.world, me, ctx, "axe", "hammer"),
     )
 
 

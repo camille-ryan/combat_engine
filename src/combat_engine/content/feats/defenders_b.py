@@ -184,10 +184,8 @@ def f1142(c: Cast) -> None:
     the two never both apply. `stacks=False` buckets them under this
     row's ref so +1 and +3 pick the larger rather than adding.
 
-    "Add the bonus to the resistance" is the second half, and a gated
-    `c.resist` is exactly an addition: given a `when=` it lays a modifier
-    that `resolve.damage` reads on top of the flat number
-    `rt:r35-t1` wrote, rather than competing with it. So
+    "Add the bonus to the resistance" is the second half, which is
+    `c.resist(more=True)`: it goes on top of the number `rt:r35-t1` wrote. So
     the amount handed over is the field's own worth and the trait's
     number never has to be known -- and the two readings bucket under one
     kind, so +1 and +3 pick the larger here too.
@@ -207,7 +205,7 @@ def f1142(c: Cast) -> None:
                 when=out_cold(size))
         for dtype in (DamageType.NECROTIC, DamageType.RADIANT):
             c.resist(size, dtype, on=me, until=When.ENCOUNTER,
-                     when=wielded(size))
+                     when=wielded(size), more=True)
 
 
 @power("f1143", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -404,7 +402,7 @@ def f2795(c: Cast) -> None:
 
 FLURRY = ("p7448", "p11207", "p13123", "p16131", "p16132")
 
-_USED_FLURRY = "you use your class's level 0 feature row"
+_USED_FLURRY = "you make the free attack your class gives you after a hit"
 
 
 #: The racial free action `f3326` pairs the flurry with.
@@ -729,7 +727,7 @@ def f3320(c: Cast) -> None:
 
 @power("f3326", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       trigger="you use p6189 or your class's level 0 feature row",
+       trigger="you use p6189, or make the free attack your class gives you after a hit",
        on=Trigger(PowerUsed, _used_paired, "you use one of the pair"))
 def f3326(c: Cast) -> None:
     """Both halves have to fire off **one** hit, and the event says which

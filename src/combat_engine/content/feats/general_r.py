@@ -726,7 +726,7 @@ def f3565(c: Cast) -> None:
     me = c.me
 
     def holding(ctx: dict[str, Any]) -> bool:
-        return _wielding(c, "w:holy-symbol")
+        return bool(ctx.get("implement")) and _wielding(c, "w:holy-symbol")
 
     def not_granted(ctx: dict[str, Any]) -> bool:
         """True while nothing has explicitly granted this attacker the
@@ -1808,7 +1808,7 @@ def f3603(c: Cast) -> None:
             return
         if landed.get(ev.power) != ev.target:
             return
-        if not c.may("knock the target prone instead of sliding it"):
+        if not c.may("knock the target prone instead of sliding it", on=ev.target):
             return
         del landed[ev.power]
         ev.cancel("knocked prone instead")
@@ -2179,8 +2179,10 @@ def f3615(c: Cast) -> None:
     _NAMED_ARMS = ("w3663", "w3662", "w3630")
 
     def one_handed(ctx: dict[str, Any]) -> bool:
+        if ctx.get("weapon") == "":
+            return False  # a spell
         arm = swung(c.world, me, ctx)
-        return (arm is not None and not arm.two_handed) or _wielding(c, *_NAMED_ARMS)
+        return arm is not None and (not arm.two_handed or arm.ref in _NAMED_ARMS)
 
     c.bonus(
         "damage", 0, dice="1d8", on=me, until=When.ENCOUNTER, once=True,

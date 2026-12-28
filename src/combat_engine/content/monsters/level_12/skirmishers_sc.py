@@ -161,6 +161,7 @@ from combat_engine.engine import (
 from combat_engine.engine.dsl import get
 from combat_engine.engine.grid import spread
 from combat_engine.engine.monster_math import LIMITED
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.query import (
     alive,
     distance_between,
@@ -1075,15 +1076,16 @@ def m1908a5(c: Cast) -> None:
     keywords=[Keyword.NECROTIC, Keyword.WEAPON],
     attack=Attack(vs=REF, printed=15),
     damage=Damage("3d4", 6),
+    moves_first=("shift", 2),
 )
 def m2007a0(c: Cast) -> None:
     """"Before or after the attack" is settled towards after: the step picks
     its own destination and one taken first can carry the creature out of
     reach of the target the row was handed."""
-    if c.strike():
-        c.hit()
-        c.ongoing(5, DamageType.NECROTIC)
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
+            c.ongoing(5, DamageType.NECROTIC)
 
 
 @power(
@@ -1097,15 +1099,16 @@ def m2007a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=15),
     damage=Damage("5d4", 8, kind=LIMITED),
+    moves_first=("shift", 2),
 )
 def m2007a1(c: Cast) -> None:
     """"Knocked prone and slowed (save ends)" is two clocks, not one: prone
     lasts until the creature stands and the save is the slow's."""
-    if c.strike():
-        c.hit()
-        c.prone()
-        c.slowed(until=When.SAVE_ENDS)
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
+            c.prone()
+            c.slowed(until=When.SAVE_ENDS)
 
 
 # ==========================================================================
@@ -1447,13 +1450,14 @@ def m2257a0(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16),
     damage=Damage("3d8", 4, kind=LIMITED),
+    moves_first=("shift", 3),
 )
 def m2257a1(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-        c.damage("1d6", dtype=DamageType.PSYCHIC)
-        c.dazed(until=When.EONT)
-    c.shift(3)
+    with c.either_side("shift 3 squares", lambda: c.shift(3), early=False):
+        if c.strike():
+            c.hit()
+            c.damage("1d6", dtype=DamageType.PSYCHIC)
+            c.dazed(until=When.EONT)
 
 
 @power(
@@ -2516,9 +2520,7 @@ def m3201a2(c: Cast) -> None:
             and world.relations.holds(Relation.MARKED_BY, ally, int(foe))
         ),
     )
-    near = sorted(foe for foe in c.enemies() if distance_between(world, ally, foe) <= 1)
-    if near:
-        c.basic(who=ally, on=near[0])
+    c.grant_basic(ally, melee=True)
 
 
 @power(
@@ -2971,7 +2973,7 @@ def m4310a1(c: Cast) -> None:
                 )
             if not near:
                 break
-            foe = c.choose(near, f"{c.ref}: which enemy") or near[0]
+            foe = c.whom(near, "which enemy", to="swing") or near[0]
             struck.add(foe)
             c.basic(on=foe)
     finally:
@@ -4446,11 +4448,12 @@ def m6000a1(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC],
     attack=Attack(vs=WILL, printed=15),
     damage=Damage("3d6", 10, dtype=DamageType.PSYCHIC),
+    moves_first=("shift", 2),
 )
 def m6000a2(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -4637,7 +4640,7 @@ def m6192a5(c: Cast) -> None:
     """Standing up is ordinarily a move action; the whole content of this card
     is that this creature does it for a minor one, so the row *is* the
     standing rather than a grant of it."""
-    c.cure(Condition.PRONE, on=c.me)
+    get_up(c.world, c.me)
 
 
 @power(
@@ -4760,13 +4763,13 @@ def m6610a3(c: Cast) -> None:
             getattr(ev, "target", None) != me
             or foe is None
             or foe in answered
-            or distance_between(c.world, me, foe) > 2
         ):
             return
         answered.add(foe)
         c.use_power("m6610a2", on=foe)
 
-    watch = c.watch(Hit, hit_me, until=When.EOT, on=me, label=f"{c.ref} answer")
+    watch = c.watch(Hit, hit_me, until=When.EOT, on=me, label=f"{c.ref} answer",
+                    waits=lambda ev: distance_between(c.world, me, ev.attacker) <= 2)
     try:
         through = _through_them(c, c.speed_of(), kind="walk")
     finally:

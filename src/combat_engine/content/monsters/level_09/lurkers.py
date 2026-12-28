@@ -78,6 +78,7 @@ from combat_engine.engine import (
     Melee,
     Ranged,
     Relation,
+    Target,
     Usage,
     When,
     World,
@@ -285,7 +286,7 @@ def _has_quarry(world: World, eid: int) -> bool:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(2),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="its quarry", relation=Relation.QUARRY_OF),
     keywords=[Keyword.COLD, Keyword.THUNDER],
     attack=Attack(vs=AC, printed=14),
     damage=Damage("2d12", 5, dtype=DamageType.COLD),
@@ -293,16 +294,12 @@ def _has_quarry(world: World, eid: int) -> bool:
     requires_text="the m2938 must have a quarry",
 )
 def m2938a1(c: Cast) -> None:
-    """The printed target is its quarry, which no `Target` can say, so the
-    header takes one enemy and the body aims at whoever it is hunting.
-
-    The quarry is released on a hit, which is what the relation carrying it
+    """The quarry is released on a hit, which is what the relation carrying it
     ending means -- the hold is `c.quarry`'s and ending it is how a row says
     "no longer designated".
     """
     me = c.me
-    hunted = [foe for foe in sorted(c.enemies()) if _hunting(c.world, me, foe)]
-    victim = c.target if c.target in hunted else next(iter(hunted), None)
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)

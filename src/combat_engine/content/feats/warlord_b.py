@@ -527,7 +527,7 @@ def f2333(c: Cast) -> None:
             c.shift(1)
 
     c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER,
-            label=f"{c.ref} associated hit")
+            label=f"{c.ref} associated hit", waits=True)
     c.watch(Moved, stepped_away, on=me, until=When.ENCOUNTER,
             label=f"{c.ref} shift away",
         action=ActionType.IMMEDIATE_REACTION,
@@ -607,7 +607,7 @@ def f1312(c: Cast) -> None:
         if _holding(c, "heavy blade"):
             c.shift(1)
 
-    c.watch(Miss, on_miss, on=c.me, until=When.ENCOUNTER)
+    c.watch(Miss, on_miss, on=c.me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f2070", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

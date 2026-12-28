@@ -152,23 +152,36 @@ def p12511(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.ARCANE, Keyword.TELEPORTATION],
     trigger="you hit an enemy within 5 squares of you with a basic attack using a weapon",
-    on=Trigger(Hit, _my_basic_hit, "you hit an enemy with a basic attack"),
+    on=Trigger(Hit, _my_basic_hit, "you hit an enemy with a basic attack",
+               at_once=True),
 )
 def p14451(c: Cast) -> None:
+    """The extra dice are on the blow itself, so they are laid at once; the two who
+    travel do so when it is over. #2040."""
     foe = getattr(c.trigger, "target", None)
     if foe is None:
         return
-    c.damage(c.w(), on=foe)
-    here = square_of(c, foe)
-    spot = free_near(c, here)
-    if spot is not None:
-        c.teleport(20, to=spot)
-    mates = [a for a in c.within(5, side="ally") if a != c.me]
-    pick = c.choose(mates, "which ally teleports in", optional=True)
-    if pick is not None:
-        second = free_near(c, here)
-        if second is not None:
-            c.teleport(20, who=pick, to=second)
+    blow_by = c.trigger.power
+    c.bonus("damage", 0, dice=c.w(), on=c.me, until=When.EOT, once=True,
+            when=lambda ctx: ctx.get("target") == foe and ctx.get("power") == blow_by)
+
+    def arrive() -> None:
+        here = square_of(c, foe)
+        spot = free_near(c, here)
+        if spot is not None:
+            c.teleport(20, to=spot)
+        mates = [a for a in c.within(5, side="ally") if a != c.me]
+        pick = c.choose(mates, "which ally teleports in", optional=True)
+        if pick is not None:
+            second = free_near(c, here)
+            if second is not None:
+                c.teleport(20, who=pick, to=second)
+
+    blow = settle.waits(c.world, c.trigger, c.me)
+    if blow is None:
+        arrive()
+    else:
+        blow.waiting.append((c.trigger, arrive))
 
 
 @power(

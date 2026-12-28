@@ -336,10 +336,10 @@ def p12247(c: Cast) -> None:
         if health is None:
             return
         half = health.max_hp // 2
-        if health.hp <= half < health.hp + ev.amount:
+        if ev.hp <= half < ev.hp + ev.amount:
             c.prone(on=victim)
 
-    c.watch(DamageApplied, echo, until=When.SAVE_ENDS, on=victim, label=c.ref)
+    c.watch(DamageApplied, echo, until=When.SAVE_ENDS, on=victim, label=c.ref, waits=True)
 
 
 @power(
@@ -1034,7 +1034,7 @@ def p14196(c: Cast) -> None:
 def p14197(c: Cast) -> None:
     """"Stand up or move" is one or the other and standing is only ever the
     answer when the fight opened with you down."""
-    c.initiative(4, on=c.me)
+    c.initiative(4, on=c.me, kind="power")
     if c.is_(Condition.PRONE, on=c.me):
         c.grant_action("stand", FREE, on=c.me)
     else:
@@ -1091,7 +1091,7 @@ def p14149(c: Cast) -> None:
         if hurt.target == c.me:
             c.basic(on=foe)
 
-    c.watch(DamageApplied, riposte, until=When.EOT, once=True)
+    c.watch(DamageApplied, riposte, until=When.EOT, once=True, waits=True)
 
 
 @power(
@@ -1559,7 +1559,7 @@ def p16005(c: Cast) -> None:
     # nobody left to cow.
     if isinstance(c.trigger, Bloodied):
         beaten = getattr(c.trigger, "actor", None)
-        if beaten is not None and c.may("force it to surrender"):
+        if beaten is not None and c.may("force it to surrender", on=beaten):
             c.surrender(on=beaten)
 
 
@@ -1761,10 +1761,9 @@ def p16083(c: Cast) -> None:
     **The two halves are a flat resist and a gated one, which is not
     arithmetic on one number.** `Defences.resist` is a flat value per type
     and resistances of a type do not stack -- the larger applies -- so
-    `c.resist(2)` twice would still shrug off 2. `resolve.damage` reads the
-    gated form through `_mods` *after* the flat one and **adds** it, so the
-    pair comes to 2 normally and 4 while bloodied. Measured on a board: 10
-    damage lands as 8 and as 6.
+    `c.resist(2)` twice would still shrug off 2. "This resistance increases"
+    is `more=True`, which adds, so the pair comes to 2 normally and 4 while
+    bloodied. Measured on a board: 10 damage lands as 8 and as 6.
 
     The condition is read off the creature at the moment the damage is
     totalled rather than from the context, which carries no such key --
@@ -1777,10 +1776,8 @@ def p16083(c: Cast) -> None:
     than quoting its own. `p16083` is the one that could be quoted.
     """
     c.resist(2, until=When.ENCOUNTER, on=c.me)
-    # The printed "increases by 2", which is a second gated resist rather
-    # than a larger flat one -- see the docstring.
     c.resist(
-        2, until=When.ENCOUNTER, on=c.me,
+        2, until=When.ENCOUNTER, on=c.me, more=True,
         when=lambda ctx: c.bloodied(on=c.me),
     )
 
@@ -2128,11 +2125,12 @@ def p16444(c: Cast) -> None:
             c.grants_advantage(on=one, until=When.SAVE_ENDS, to="team")
 
     def topple(ev: Hit) -> None:
-        if ev.target in caught and query.grants_ca(c.world, ev.target):
+        if ev.target in caught:
             c.prone(on=ev.target)
 
     c.watch(ZoneEntered, sprung, until=When.ENCOUNTER, once=True)
-    c.watch(Hit, topple, until=When.ENCOUNTER)
+    c.watch(Hit, topple, until=When.ENCOUNTER,
+            waits=lambda ev: query.grants_ca(c.world, ev.target))
 
 
 def _trap_went_off_near(world: Any, me: int, ev: Any) -> bool:
@@ -2374,7 +2372,7 @@ def p16632(c: Cast) -> None:
         c.grants_advantage(on=ev.target, until=When.EONT, to="team")
         c.push(1, on=ev.target)
 
-    c.watch(Hit, struck, until=When.STANCE)
+    c.watch(Hit, struck, until=When.STANCE, waits=True)
 
 
 @power(

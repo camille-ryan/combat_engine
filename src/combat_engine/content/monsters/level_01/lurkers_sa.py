@@ -322,7 +322,7 @@ def m5752a1(c: Cast) -> None:
     c.hit()
     if c.grabbing():
         return
-    held = c.grab()
+    held = c.grab(dc=12)
     burn = c.ongoing(5, until=When.ENCOUNTER)
     if held is not None and burn is not None:
         held.on_end.append(lambda: c.world.effects.end(burn, c.ref))

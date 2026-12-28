@@ -346,7 +346,7 @@ def druid_aspect_thick(c: Cast) -> None:
             return False
         return in_beast_form(world, me) and out_of_heavy_armour(c)
 
-    c.resist(c.con_mod, until=When.ENCOUNTER, on=me, when=softened)
+    c.resist(c.con_mod, until=When.ENCOUNTER, on=me, when=softened, more=True)
 
 
 #: The four elements the last aspect sharpens. Read off the row's keywords,

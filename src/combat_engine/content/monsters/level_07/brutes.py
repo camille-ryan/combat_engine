@@ -61,6 +61,7 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
+    Target,
     UpTo,
     Usage,
     When,
@@ -83,7 +84,6 @@ from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     alive,
     bloodied,
-    creatures,
     distance_between,
     enemies,
     flanked_by,
@@ -250,18 +250,15 @@ def m105a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=CloseBurst(3),
-    target=EACH_ENEMY,
+    target=Target(
+        "enemy", 99, everyone=True, label="each enemy in the burst that is not deafened",
+        conditions_without=frozenset({Condition.DEAFENED}),
+    ),
     keywords=[Keyword.FEAR],
     attack=Attack(vs=WILL, printed=8),
 )
 def m105a1(c: Cast) -> None:
-    """A burst with no damage line at all: the whole of it is the penalty.
-
-    "Deafened creatures are immune" is a per-target exemption no `Target` can
-    say, so the body drops them before the roll rather than after it.
-    """
-    if c.target is None or c.is_(Condition.DEAFENED):
-        return
+    """A burst with no damage line at all: the whole of it is the penalty."""
     if c.strike():
         c.penalty("attack", 2, until=When.EONT)
 
@@ -329,35 +326,16 @@ def m105a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m105a4(c: Cast) -> None:
-    """An aura 1, with the opening held per occupant.
+    """An aura 1, with the opening held per enemy inside it. "All other creatures"
+    is everybody but the m105 itself, and only their melee attacks."""
 
-    "All other creatures" is wider than any argument `c.grants_advantage`
-    takes -- it offers the caster, one named ally, or the caster's side --
-    so the relation is laid by hand, once per beneficiary, on the one hold
-    that ends when the enemy walks out of reach. The m105 itself is left
-    out, which is what "other" means here.
+    def a_melee_swing(ctx: dict[str, Any]) -> bool:
+        row = get(str(ctx.get("power") or ""))
+        return (ctx.get("attacker") != c.me and row is not None
+                and row.reach.kind == "melee")
 
-    The printed qualifier "when making melee attacks" has nowhere to go:
-    `GRANTS_CA_TO` is a fact about two creatures and `has_combat_advantage`
-    is not told what is being swung. See the report.
-    """
-    me = c.me
-
-    def hold(who: int) -> Effect | None:
-        others = [
-            e for e in creatures(c.world) if e not in (me, who) and alive(c.world, e)
-        ]
-        if not others:
-            return None
-        return c.world.effects.apply(
-            who,
-            me,
-            When.ENCOUNTER,
-            label=f"{c.ref} opening",
-            relations=[(Relation.GRANTS_CA_TO, who, b) for b in others],
-        )
-
-    _aura(c, 1, lambda who: who in c.enemies(), hold)
+    _aura(c, 1, lambda who: who in c.enemies(), lambda who: c.grants_advantage(
+        on=who, to="all", until=When.ENCOUNTER, when=a_melee_swing))
 
 
 # -- m252 -------------------------------------------------------------------
@@ -759,9 +737,7 @@ def m2997a1(c: Cast) -> None:
     standing next to it is the one that gets the answer -- the creature that
     drew the blood need not be in reach, or even alive.
     """
-    who = next(iter(sorted(c.within(1, side="enemy"))), None)
-    if who is not None:
-        use(c.world, c.me, "m2997a0", targets=[who], spend=False)
+    c.use_on_a_foe("m2997a0", spend=False)
 
 
 @power(
@@ -976,7 +952,8 @@ def m3104a0(c: Cast) -> None:
     if not c.strike():
         return
     _crit_line(c, "1d8", 14)
-    other = next((f for f in sorted(c.within(1, side="enemy")) if f != c.target), None)
+    other = c.whom([f for f in c.within(1, side="enemy") if f != c.target],
+                   "who else is hurt", to="harm", hp=4)
     if other is not None:
         c.flat(4, on=other)
 

@@ -837,6 +837,7 @@ class Party:
             deal_theme,
             dealt_hand,
             feats_for,
+            item_choices,
             keep_swapped,
             languages,
             power_buys,
@@ -949,7 +950,9 @@ class Party:
             taken = list((feats or {}).get(key, [])) or feats_for(
                 key, level, build,
                 Random(f"{seed}:{key}:{build.name}:feats"), list(hand), race,
-                skills=learnt, like=Character(key, level, chassis=chassis, choices_pinned=goes),
+                skills=learnt, like=Character(
+                    key, level, chassis=chassis, race=race,
+                    choices_pinned=(*goes, *deal_fork(race, (), f"{seed}:{key}"))),
             )
             # The same swap `spawn` makes, and it has to happen here too: a feat
             # that hands over a card takes one back, so a hand pinned before the
@@ -958,7 +961,8 @@ class Party:
             traded: set[str] = set()
             kept = keep_swapped(
                 list(hand), power_swap(list(hand), list(taken), record=traded), traded)
-            kept = power_buys(kept, taken, level, build, f"{seed}:{key}", record=traded)
+            kept = power_buys(kept, taken, level, build, f"{seed}:{key}", record=traded,
+                              skills=learnt, cls=key, race=race)
             # **The kit, dealt here for the same reason the hand is.** It was
             # dealt inside `spawn` off `world.rng.seed` -- the fight's seed --
             # so a party walked into every encounter wearing different things:
@@ -1023,7 +1027,10 @@ class Party:
             # second copy of the fork walk, and `BUILD_OPTIONS`,
             # `EXTRA_PICKS` and `options_for`'s `held` are all its to know.
             # Its own stream, keyed the way the other four are. #1727.
-            picked = sorted(traded | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
+            picked = sorted(traded | item_choices(
+                [p for k in kit for p in k["powers"]], build.name,
+                f"{seed}:{key}:build-option",
+            ) | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
                 [*taken, *kept], None, build.name,
                 key=f"{seed}:{key}:build-option",
                 usable=superiors_for(key, build, race, feats=taken)))

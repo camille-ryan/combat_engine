@@ -21,6 +21,7 @@ from combat_engine.engine import (
     distance,
     spread,
 )
+from combat_engine.engine.components import Gear
 from combat_engine.engine.events import ZoneExited
 from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.movement import walk
@@ -101,6 +102,33 @@ def ends_when_apart(c: Cast, held: Effect | None, victim: int) -> None:
             c.world.effects.end(held, "no longer adjacent")
 
     held.subs.append(c.world.bus.on(MoveEnd, strayed, owner=me))
+
+
+def changes_grip(c: Cast) -> None:
+    """"You may sheathe a weapon and draw a different one" before the blow."""
+    gear = c.world.get(c.me, Gear)
+    held = gear.main if gear is not None else None
+    if gear is None or held is None:
+        return
+    others = [w.ref for w in gear.weapons
+              if w.ref in gear.stowed and not w.end_of and w.ranged is None
+              and w.group != "implement" and gear.swapped_for(w) is held]
+    if not others:
+        return
+    # What is in hand comes first, so nobody changes weapon without meaning to.
+    taken = c.choose([held.ref, *others], f"{c.ref}: which weapon to swing")
+    if taken is not None and taken != held.ref and c.stow(held.ref):
+        c.draw(taken)
+
+
+def shift_beside(c: Cast, steps: int, who: int) -> bool:
+    """"You can shift up to `steps` squares to a square adjacent to the target"."""
+    near = spread(squares_of(c.world, who), 1)
+    here = squares_of(c.world, c.me)
+    options = sorted(sq for sq in c.world.reachable_squares(c.me, steps)
+                     if sq in near and sq not in here)
+    where = c.choose(options, f"{c.ref}: where to end up", optional=True) if options else None
+    return where is not None and c.shift(steps, to=where)
 
 
 def stand(c: Cast, who: int) -> bool:

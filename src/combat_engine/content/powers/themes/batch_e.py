@@ -679,7 +679,8 @@ def p13435(c: Cast) -> None:
         spent.append(turn)
         c.shift(1)
 
-    c.watch(AdjacencyGained, sidestep, until=When.STANCE, on=c.me, action=ActionType.FREE)
+    c.watch(AdjacencyGained, sidestep, until=When.STANCE, on=c.me, action=ActionType.FREE,
+            waits=True)
 
 
 @power(
