@@ -255,6 +255,10 @@ _FOR_ME = re.compile(
     r"|^(?!keep).*\b(?:while|as|so|when|and) (?:I'?m|I'?ll|I|we)\b"
     r"|\b(?:behind|beside|with) (?:me|us)\b",
     re.I)
+#: "watch the door while we talk": what the player is at then is no try of their own.
+_AS_WE_TALK = re.compile(
+    r"[,\s]+(?:while|as|when) (?:I|we)(?:'m|'re| am| are)? (?:talk|speak|chat|listen|wait|eat|"
+    r"rest|sleep)(?:ing)?\b", re.I)
 #: "while I'm talking to him, see if you can ...": theirs is what comes after.
 _MEANWHILE = re.compile(
     r"^(?:while|when|as) (?:I'?m|I|we)\b.*?(?:,\s*|\s(?=(?:see if )?you\b|see if\b))", re.I)
@@ -368,8 +372,12 @@ def asked_of(line: str, party: Mapping[int, Collection[str]], *,
                     "break" if first in ("get", "make", "take", "bring", "put", "set",
                                          "offer", "keep", "use") else "",
                     first.removesuffix("ies") + "y"}
+            # "I ask Asel to stay close to him": nothing to try, and still for them to do.
+            sent = crowd and kind in (9, 11) and re.search(
+                r"\bto\s+$", said[:found.start("deed")], re.I)
             if (not first or (kind != 9 and _WHICH_ONE.match(deed))
-                    or (_NO_DEED.match(deed) and not about) or _FOR_ME.search(deed)
+                    or (_NO_DEED.match(deed) and not about and not sent)
+                    or _FOR_ME.search(_AS_WE_TALK.sub("", deed))
                     or (loose and not to_them and not bare & _ORDERS
                         and not skill_named(deed) and not re.search(
                         r"\btr(?:y|ies|ying)(?: to)?\s+$", said[:found.start("deed")], re.I))

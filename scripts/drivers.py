@@ -145278,6 +145278,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
                  "I climb up after Mira", "Mira told me about the stone", "Well done, Tolly.",
                  "I want to search the desk before Tolly does", "Is Mira all right?",
                  "the wizard in the tower lied to us", "Mira knows the way",
+                 "I ask Tolly to hold the rope while I climb", "I tell Mira to wait here",
                  "Tolly makes me laugh",
                  "let us all sneak past", "I pick the lock"):
         got = heard.asked_of(line, party)
@@ -145290,6 +145291,11 @@ def whoever_is_asked_rolls(out: Result) -> None:
                               ("can one of you watch the door?", False, True),
                               ("can one of you watch the door?", True, False),
                               ("Tolly, watch the door", True, False),
+                              ("I ask one of my friends to watch the door while we talk",
+                               True, True),
+                              ("I ask one of my friends to stay close to the old man",
+                               True, True),
+                              ("I ask Tolly to stay close to the old man", True, False),
                               ("I ask my friends to keep an eye on him", True, False)):
         got = heard.asked_of(line, party, crowd=crowd)
         out.that(got is not None and got.one == want,
@@ -145309,7 +145315,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
     sent: list[str] = []
 
     def play(module: Any, typed: str | list[str], names: tuple[str, ...] = ("Tolly", "Mira"),
-             own: bool | None = None) -> tuple[Any, list[str], Any]:
+             own: bool | None = None, aloud: bool = False) -> tuple[Any, list[str], Any]:
         camp = run_mod.begin(module, seed=2)
         camp.control = ["human"] + ["ai"] * (len(camp.party.sheets) - 1)
         camp.personas = [save_mod.Persona(name=n) for n in ("Sten", *names)]
@@ -145330,7 +145336,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
             step = run_mod.step(
                 camp, module, record=False, director=Of(roles=llm.ROLES),
                 ask_human=lambda _a, _s: (
-                    "", lines.pop(0) if lines else "goes on",
+                    *(("", lines.pop(0) if lines else "goes on")[::-1 if aloud else 1]),
                     *(() if own is None else (own,))))
         return step, prompts, table_mod.lay(camp.party, seed=1)
 
@@ -145438,6 +145444,13 @@ def whoever_is_asked_rolls(out: Result) -> None:
     told = {p.partition("has just asked ")[2].partition(":")[0] for p in prompts
             if "has just asked " in p}
     out.that(len(told) == 3, "and each of them is told what was asked", f"{told}")
+    step, _, _ = play(yard(2), ["can one of us have a look at what she is reading?",
+                                "who sent you here?"], aloud=True)
+    ours, hers = step.played.beats
+    out.that("On my way." in ours.reaction and not any(i.wondered for i in ours.intents)
+             and any(i.wondered for i in hers.intents),
+             "a question put to one of the party is theirs to answer, and one put to who is "
+             "there is still hers", f"{ours.reaction[:90]} | {[i.wondered for i in hers.intents]}")
     step, _, _ = play(talk, "Orsa, climb the wall", names=("Orsa", "Mira"))
     got = [r.slot for r in step.played.beats[0].rulings if r.affordance != "none"]
     out.that(got != [1], "a name somebody of the scene has is theirs", f"{got}")

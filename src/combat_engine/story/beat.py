@@ -3938,7 +3938,8 @@ def one_beat(
     for n, intent in enumerate(beat.intents):
         said = (_not_resting(intent.speech) if intent.slot in playing.resting
                 else intent.speech)
-        asks = "" if intent.played else reported(said)
+        # What a companion is asked is not for the people here to answer. #2433.
+        asks = "" if intent.played or playing.asked_to else reported(said)
         if asks:
             beat.intents[n] = director.settle(
                 playing, replace(intent, asks=asks, wondered=asks),
