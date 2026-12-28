@@ -36632,12 +36632,12 @@ def boon_offered_where_it_is_paid(out: Result) -> None:
     noticed: the registering rows were written, their markers said so in
     prose, and every row involved audited green.
 
-    **`cf:warlock-f1` is the one worth driving**, because it is three of
-    the seven pacts on its own and because its payout lives inside a
-    watcher it installed itself. That makes `Cast.variant` 0 for ever, so
-    `c.instead_of`'s fast path would return the printed payout **without
-    ever asking** -- a trade that silently never happens. `instead_of_now`
-    is the reader for that shape and the assertion below is what tells the
+    **`cf:warlock-f1` is the one worth driving**, because its payout, the dark
+    pact's, lives inside a watcher it installed itself. The infernal and fey
+    ones were beside it until #2442 made them rows: `page_at_wills` has those.
+    That makes `Cast.variant` 0 for ever, so `c.instead_of`'s fast path would return the
+    printed payout **without ever asking** -- a trade that silently never happens.
+    `instead_of_now` is the reader for that shape and the assertion below is what tells the
     two apart.
 
     Three things measured, and the second is the one that fails on a
@@ -36661,26 +36661,30 @@ def boon_offered_where_it_is_paid(out: Result) -> None:
     as `cf:warlock-f1c10`, which has shipped. Said out loud rather than
     counted as covered. #641.
     """
+    from combat_engine import chargen
     from combat_engine.content import loader  # noqa: F401
     from combat_engine.content.features.warlock import BOON, BOONS
+    from combat_engine.content.powers.warlock.pacts import TALLY
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Build, Health, Powers
+    from combat_engine.engine.components import Build, Powers
     from combat_engine.engine.events import Dropped
     from combat_engine.engine.query import enemies
     from combat_engine.engine.turns import arm_traits
     from combat_engine.engine.types import Relation
 
     REF = "cf:warlock-f1"
+    LEGS = chargen.CHASSIS_LEGS["warlock"]["original"]
+
+    def tally(world: Any, me: int) -> int:
+        return sum(TALLY in e.label for e in world.effects.of(me))
 
     def play(register: bool, take: bool) -> tuple[int, int]:
-        """(temp hp the printed payout gave, times the substitute ran)."""
+        """(how far the printed payout raised its tally, times the substitute ran)."""
         world, me, _ = _board(seed=1)
         known = world.get(me, Powers) or world.add(me, Powers())
         known.known = list((*tuple(known.known), REF))
         held = world.get(me, Build) or world.add(me, Build())
-        # The infernal leg, whose payout is temporary hit points -- the one
-        # of the three with a number to read rather than a position change.
-        held.choices = set((*tuple(held.choices), "infernal"))
+        held.choices = {*(c for c in held.choices if c not in LEGS), "dark"}
         arm_traits(world, me)
 
         ran: list[int] = []
@@ -36694,13 +36698,9 @@ def boon_offered_where_it_is_paid(out: Result) -> None:
 
         foe = sorted(enemies(world, me))[0]
         world.relations.set(Relation.CURSED_BY, me, foe)
-        # **Measured across the drop, not read afterwards.** The board
-        # hands out temporary hit points of its own before any body runs,
-        # so an absolute reading here would be a number the payout never
-        # produced.
-        before = world.need(me, Health).temp
+        before = tally(world, me)
         world.bus.emit(Dropped(actor=foe))
-        return world.need(me, Health).temp - before, len(ran)
+        return tally(world, me) - before, len(ran)
 
     out.that(REF in BOONS and "p16254" in BOONS,
              "`warlock.BOONS` lists both payouts that were opened -- the"
@@ -36709,20 +36709,20 @@ def boon_offered_where_it_is_paid(out: Result) -> None:
     printed_only, ran_only = play(register=False, take=False)
     out.that(printed_only > 0 and ran_only == 0,
              "with nothing registered the printed payout pays in full"
-             f" (+{printed_only} temporary hit points), so a green trade"
+             f" (+{printed_only} to the tally), so a green trade"
              " below is not the boon quietly failing")
 
     traded, ran_traded = play(register=True, take=True)
     out.that(ran_traded == 1 and traded == 0,
              "a registered clause is taken at the payout and the printed"
              f" benefit does not also arrive (clause ran {ran_traded}x,"
-             f" temporary hit points +{traded})")
+             f" tally +{traded})")
 
     declined, ran_declined = play(register=True, take=False)
     out.that(ran_declined == 0 and declined == printed_only,
              "and declining leaves the card as printed -- every one of"
-             f" these says 'you can' (clause ran {ran_declined}x, temporary"
-             f" hit points +{declined} against +{printed_only})")
+             f" these says 'you can' (clause ran {ran_declined}x, tally"
+             f" +{declined} against +{printed_only})")
 
 
 def lent_augments(out: Result) -> None:
@@ -94362,10 +94362,13 @@ def a_hero_is_dealt_as_many_powers_as_its_page_gives(out: Result) -> None:
         ("psion", "original"): (3, 7, 9),
         # *"You do not gain a daily attack power at level 5, 9"*.
         ("druid", "protector"): (4, 8, 9),
+        # *"You begin with three at-will attack powers."*
+        ("druid", "original"): (5, 10, 12),
     }
     # Named powers, which a kind's own page hands it and nobody picks. A
     # first-book class counts the ones its option names among its picks.
-    # `p1455` is a heal and `p7240` stands in for a feature. #1923.
+    # `p1455` is a heal and `p7240` stands in for a feature. #1923. The last
+    # four are pact boons, which come beside a warlock's two at-wills. #2442.
     said = [(ref, set(re.findall(r"\bp\d+\b", " ".join(
                 re.findall(r"(?i)you gain the [^.]*", spec or "")))))
             for ref, spec in game().execute(
@@ -94374,7 +94377,7 @@ def a_hero_is_dealt_as_many_powers_as_its_page_gives(out: Result) -> None:
 
     def given_to(cls: str, chassis: str) -> set[str]:
         page = "cf:vampire-" if cls == "vampire" else f"cf:{cls}-{chassis}-"
-        return {"p1455", "p7240"}.union(
+        return {"p1455", "p7240", "p2094", "p2095", "p4311", "p16254"}.union(
             *(ps for ref, ps in said if ref.startswith(page)))
 
     def numbered(ref: str, given: set[str]) -> bool:
@@ -107360,6 +107363,182 @@ def a_class_asks_for_the_choices_inside_it(out: Result) -> None:
     again, has, undone = tricks({**first, f"known:{fork}:1": shown[0]})
     out.that(shown[0] in again and len(set(again)) == 2 and set(again) == has and not undone,
              "and a suggestion steps aside for a pick", f"{again}, {has}, {undone}")
+
+
+def a_page_fixes_an_at_will(out: Result) -> None:
+    """Three classes whose page sets how many at-wills are picked. #2442.
+
+    A first-book warlock picks none: *"You gain this power as well as another at-will
+    power as determined by your"* pact. A shaman's spirit gives one and it picks one. A
+    druid has three, *"at least one of those powers, and no more than two"* for beasts.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.content.features.warlock import BOON
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import PowerUsed, TempHP
+    from combat_engine.engine.types import Keyword, Usage
+    from combat_engine.story import Party, maker
+
+    pacts = {"infernal": ("p1458", "p2095"), "fey": ("p1456", "p2094"),
+             "dark": ("p3403", "p4311"), "elemental": ("p16256", "p16254"),
+             "sorcerer-king": ("p12887",), "star": ("p1457", "cf:warlock-f1c10"),
+             "vestige": ("cf:warlock-f1c11", "cf:warlock-f1c12")}
+    spirits = {"elemental": "p12866", "protector": "p6521", "stalker": "p5510",
+               "watcher": "p9734", "world speaker": "p9736"}
+
+    def made(cls: str, build: str, race: str = "r1", first: Any = None, borrow: int = 0,
+             ) -> tuple[Any, list[maker.Question]]:
+        asked: list[maker.Question] = []
+
+        def answer(q: maker.Question) -> int:
+            asked.append(q)
+            refs = [o.ref for o in q.options]
+            want = {"chassis": "original", "build": build, "race": race,
+                    "trait": "rt:r7-t4"}.get(q.key, "")
+            if want in refs:
+                q.meant = True
+                return refs.index(want)
+            if q.key == "borrow":
+                q.meant = True
+                return borrow
+            if q.kind == "at-will" and first is not None:
+                return next((n for n, r in enumerate(refs) if first(r)), q.default)
+            return q.default
+
+        return maker.interview(answer, cls=cls, level=1, seed=3, show=None).character, asked
+
+    def at_wills(refs: Any) -> set[str]:
+        return {r for r in refs if (p := get(r)) is not None and p.level == 1
+                and p.usage is Usage.AT_WILL and r[0] != "f" and not r.endswith("b")}
+
+    def fight(who: Any) -> tuple[Any, int, int]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, who, (6, 5))
+        foe = loader.spawn(world, "m75", (9, 5), team=Team.ENEMY)
+        Encounter(world).start()
+        world.turn = me
+        return world, me, foe
+
+    def slots(asked: list[maker.Question]) -> list[maker.Question]:
+        return [q for q in asked if q.key == "power" and q.kind == "at-will"]
+
+    wrong = {}
+    for pact, own in pacts.items():
+        who, asked = made("warlock", pact)
+        world, me, _ = fight(who)
+        held = at_wills(world.need(me, Powers).known)
+        want = {"p1333", *own}
+        if slots(asked) or at_wills(who.powers) != want or held != want:
+            wrong[pact] = (len(slots(asked)), at_wills(who.powers), held)
+    out.that(not wrong, "**a warlock picks no at-will and has p1333, its pact's and its boon**",
+             f"{wrong}")
+    wrong = {}
+    for spirit, own in spirits.items():
+        who, asked = made("shaman", spirit)
+        world, me, _ = fight(who)
+        held = at_wills(world.need(me, Powers).known)
+        offered = {o.ref for q in slots(asked) for o in q.options}
+        if (len(slots(asked)) != 1 or own not in who.powers or len(held) != 2
+                or offered & set(spirits.values())):
+            wrong[spirit] = (len(slots(asked)), held, offered)
+    out.that(not wrong, "**a shaman has its spirit's at-will and picks one that is no spirit's**",
+             f"{wrong}")
+
+    def beast(ref: str) -> bool:
+        return Keyword.BEAST_FORM in get(ref).keywords
+
+    got = {}
+    for how, first in (("as dealt", None), ("all beasts", beast),
+                       ("no beasts", lambda r: not beast(r))):
+        who, asked = made("druid", "f1s0", first=first)
+        mine = at_wills(who.powers)
+        got[how] = (len(slots(asked)), len(mine), sum(map(beast, mine)))
+    out.that(all(n == 3 and k == 3 for n, k, _ in got.values()),
+             "**a first-book druid picks three at-wills**", f"{got}")
+    out.that((got["all beasts"][2], got["no beasts"][2]) == (2, 1) and 1 <= got["as dealt"][2] <= 2,
+             "**one or two of them for beast form, whatever is picked**", f"{got}")
+
+    for cls, build, never in (
+            ("warlock", "fey", {"p1333", "p1456", "p13634", "p13877", "p13902"}),
+            ("shaman", "watcher", set(spirits.values()))):
+        who, asked = made(cls, build, race="r7")
+        offer = {o.ref for q in asked if q.key == "borrow" for o in q.options}
+        world, me, _ = fight(who)
+        extra = next(r for r in who.choices_pinned if r.startswith("option:rt:r7-t4:"))
+        held = at_wills(world.need(me, Powers).known)
+        out.that(len(offer) > 3 and not offer & never and extra.rpartition(":")[2] in held,
+                 f"**a human {cls}'s extra at-will is a real pick, and none it has already**",
+                 f"{sorted(offer)} {held}")
+    who, asked = made("shaman", "watcher", race="r7", first=lambda r: r == "p3778")
+    out.that(len(at_wills(who.powers)) == 2 and "p3778" not in who.powers,
+             "and the same power is not learned twice", f"{who.powers}")
+
+    party = Party.of(["warlock"], 1, seed=4).sheets[0].character
+    kind = chargen.chassis_of("warlock", party.chassis)
+    dealt = chargen.dealt_hand(4, "warlock", 1, chargen.build_of("warlock", "fey"),
+                               who_chassis="original")
+    out.that(at_wills(dealt) == {"p1333", "p1456", "p2094"},
+             "the dealer gives the same", f"{kind} {at_wills(dealt)}")
+
+    def felled(who: Any) -> tuple[Any, int, list[Any]]:
+        world, me, foe = fight(who)
+        c = Cast(world=world, me=me, ref="drivers:g")
+        c.curse(on=foe)
+        since = len(world.bus.log)
+        c.flat(world.need(foe, Health).hp + 1, on=foe)
+        return world, me, world.bus.log[since:]
+
+    who, _ = made("warlock", "infernal")
+    who = replace(who, feats=[])
+    world, me, log = felled(who)
+    used = [e.power for e in log if isinstance(e, PowerUsed) and e.actor == me]
+    out.that(used.count("p2095") == 1 and world.need(me, Health).temp == who.level,
+             "**the infernal boon pays once, as a power that is used**",
+             f"{used} {world.need(me, Health).temp}")
+    world, me, log = felled(replace(who, feats=["f291"]))
+    out.that(world.need(me, Health).temp == who.level + 3,
+             "**so f291, which waits for it, pays too**", f"{world.need(me, Health).temp}")
+    world, me, foe = fight(replace(who, feats=[]))
+    ran: list[int] = []
+    c = Cast(world=world, me=me, ref="drivers:g")
+    c.pre_empt("p2095", BOON, lambda using: ran.append(1))
+    world.decider = lambda actor, kind, options, prompt="": (
+        "p2095#1" if "p2095#1" in options else options[0])
+    c.curse(on=foe)
+    c.flat(world.need(foe, Health).hp + 1, on=foe)
+    out.that(len(ran) == 1 and not world.need(me, Health).temp,
+             "and a card that trades a pact boon away can trade it",
+             f"{ran} {world.need(me, Health).temp}")
+    who, _ = made("warlock", "fey")
+    world, me, log = felled(replace(who, feats=[]))
+    hops = [e for e in log if isinstance(e, PowerUsed) and e.power == "p2094"]
+    out.that(len(hops) == 1, "the fey boon is used once", f"{hops}")
+
+    # A hero saved before this picked two, and one could be another pact's boon.
+    who, _ = made("warlock", "infernal")
+    old = replace(who, feats=[], powers=[
+        *(p for p in who.powers if p not in ("p1333", "p1458", "p2095")), "p2094"])
+    world, me, log = felled(old)
+    held = at_wills(world.need(me, Powers).known)
+    grants = [e for e in log if isinstance(e, TempHP)]
+    out.that(held == {"p1333", "p1458", "p2095"} and len(grants) == 1,
+             "**a saved warlock keeps its own pact's and is paid once**", f"{held} {grants}")
+    up, _ = made("warlock", "fey")
+    kinds: list[str] = []
+
+    def pick(slot: chargen.PowerSlot) -> str:
+        kinds.append(slot.kind)
+        return slot.dealt
+
+    up = chargen.advance(replace(up, level=2), seed=3, power=pick)
+    out.that(up.level == 3 and "at-will" not in kinds
+             and at_wills(up.powers) == {"p1333", "p1456", "p2094"},
+             "and a new level brings no at-will", f"{kinds} {at_wills(up.powers)}")
 
 
 def a_beast_is_asked_for_and_kept(out: Result) -> None:
@@ -207730,6 +207909,11 @@ DRIVERS = {
     "feat_skills": (
         a_feat_that_asks_for_a_skill_goes_to_somebody_with_it,
         "a feat that needs a trained skill is judged by the hero's own skills (#2087)",
+    ),
+    "page_at_wills": (
+        a_page_fixes_an_at_will,
+        "a warlock picks no at-will, a shaman one, a druid three, and the boon pays once"
+        " (#2442)",
     ),
     "which_beast": (
         a_beast_is_asked_for_and_kept,

@@ -869,10 +869,8 @@ def warlock_nearest(c: Cast) -> None:
 def warlock_blast(c: Cast) -> None:
     """Every warlock knows `p1333`, whatever else it drew.
 
-    `chargen.loadout` samples two at-wills out of a pool of dozens, so a
-    warlock built here usually does not have the one its own page says it
-    always has. `c.grant_row` is that sentence, and it is a no-op for a
-    warlock that drew it anyway.
+    A hero made since #2442 has it on the sheet (`chargen.CHOICE_POWERS`), where
+    `c.grant_row` does nothing. A hero saved before that gets it here.
 
     The other printed half is that `p1333` **counts as a ranged basic
     attack**, so anything granting one may use it. That was left out on the
@@ -903,19 +901,10 @@ def warlock_blast(c: Cast) -> None:
 def warlock_pact(c: Cast) -> None:
     """What the bargain pays out when a cursed enemy goes down.
 
-    `chargen.BUILDS["warlock"]` carries the two legs the first book prints
-    and this pays each of them: one takes vitality off the fallen, the other
-    slips away. The at-will each pact also grants is a power row of its own
-    and belongs to `chargen`, not here.
-
-    A third leg pays here too. Its boon is a tally raised by exactly this
-    trigger and spent by `p4311`, and the raising has to live where the
-    other payouts do -- the row that spends it is an immediate interrupt
-    and cannot also be armed on a creature dropping. The fourth leg's boon
-    *is* a row (`p16254`), triggered on the same drop, so it is not here.
-
-    The later books print four more pacts and there is no leg to ask about
-    for any of them, and nothing is invented for them here.
+    Only the dark pact pays here. Its boon is a tally raised by exactly this
+    trigger and spent by `p4311`, an immediate interrupt that cannot also be
+    armed on a creature dropping. Every other pact's boon is a row of its own,
+    triggered on the same drop and given by the pact's own feature. #2442.
 
     `Dropped` is announced before `_die` clears anything, so the curse is
     still on the creature when this reads it. Sides are compared directly
@@ -923,9 +912,7 @@ def warlock_pact(c: Cast) -> None:
     the creature this is about has just died.
     """
     me = c.me
-    infernal = c.build("infernal")
-    dark = c.build("dark")
-    if not infernal and not dark and not c.build("fey"):
+    if not c.build("dark"):
         return
 
     def on_drop(ev: Dropped) -> None:

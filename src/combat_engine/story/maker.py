@@ -218,12 +218,14 @@ def ask_arms(answer: Answerer, line: chargen.ClassLine, build: chargen.Build,
 BORROWS = {"rt:r7-t4": "its own class", "rt:r6-t3": "another class"}
 
 
-def borrowable(trait: str, cls: str) -> list[str]:
+def borrowable(trait: str, cls: str, chassis: str = "", build: str = "") -> list[str]:
     """The level 1 at-will attack powers a racial trait may borrow."""
     from combat_engine.engine import AT_WILL
     from combat_engine.engine.dsl import REGISTRY
 
     own = trait == "rt:r7-t4"
+    if own:
+        return chargen.spare_at_wills(chargen.class_word(cls), chassis, build)
     word = chargen.class_word(cls)
     return sorted(
         ref for ref, p in REGISTRY.items()
@@ -233,7 +235,7 @@ def borrowable(trait: str, cls: str) -> list[str]:
 
 
 def ask_people(answer: Answerer, cls: str, build: chargen.Build,
-               race: str, key: str) -> tuple[str, set[str], str]:
+               race: str, key: str, chassis: str = "") -> tuple[str, set[str], str]:
     """What a race leaves to the player: its own +2, and one trait of several. #1950.
 
     `(ability, records, trait)`. The first two are empty where nobody answered: a
@@ -260,7 +262,8 @@ def ask_people(answer: Answerer, cls: str, build: chargen.Build,
         leg = ask("trait", "Which of these does your ancestry give you?", list(line.fork),
                   dealt) or dealt
         if leg in BORROWS:
-            own = ask("borrow", f"Which power from {BORROWS[leg]}?", borrowable(leg, cls))
+            own = ask("borrow", f"Which power from {BORROWS[leg]}?",
+                      borrowable(leg, cls, chassis, build.name))
             if own:
                 records.add(f"option:{leg}:{own}")
     return up, records, leg
@@ -634,7 +637,7 @@ def interview(
             Random(f"{seed}:{cls}:build"), cls, chassis, race)
     beast = beast or which_beast()
 
-    race_up, records, leg = ask_people(answer, cls, build, race, f"{seed}:{cls}")
+    race_up, records, leg = ask_people(answer, cls, build, race, f"{seed}:{cls}", chassis)
     records |= beast
     # Dealt on its own key, so asking moves no other draw. #1156, #1762.
     history = ask_background(
@@ -670,7 +673,10 @@ def interview(
 
     def _pick_the_power(slot: chargen.PowerSlot) -> str:
         # All of them, best first, with what suits this build ahead of the rest.
-        found = ranking.power_options(list(slot.offers), cls, build)
+        # What the ancestry already gave is not learned twice. #2442.
+        have = {r.rpartition(":")[2] for r in records if r.startswith(f"option:{leg}:")}
+        left = [r for r in slot.offers if r not in have] or list(slot.offers)
+        found = ranking.power_options(left, cls, build)
         options = _ranked(
             sorted(found, key=lambda c: c.ref not in slot.suits), limit=len(found))
         if not slot.dealt:

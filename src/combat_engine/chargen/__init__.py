@@ -4245,7 +4245,18 @@ PAGE_GAINS: dict[tuple[str, str], tuple[tuple[int, ...], ...]] = {
     ("vampire", ""): ((), (), (), ()),
     # Its own rows hold the lists it picks from: `mage_ladder._printed_list`.
     ("wizard", "mage"): ((), (), (), ()),
+    # *"You gain this power as well as another at-will power as determined by
+    # your"* pact, so it picks none. #2442.
+    ("warlock", ""): ((), (1, 3, 7), (1, 5, 9), (2, 6, 10)),
+    # Its spirit gives one: *"you choose a second at-will attack power as normal."*
+    ("shaman", ""): ((1,), (1, 3, 7), (1, 5, 9), (2, 6, 10)),
+    # *"You begin with three at-will attack powers."* See `BEAST_SHARE`.
+    ("druid", ""): ((1, 1, 1), (1, 3, 7), (1, 5, 9), (2, 6, 10)),
 }
+
+#: How many of a hero's at-wills must work in beast form, fewest and most:
+#: *"at least one of those powers, and no more than two."*
+BEAST_SHARE: dict[tuple[str, str], tuple[int, int]] = {("druid", ""): (1, 2)}
 
 #: **Gains a class feature takes away**, keyed by the feature's ref.
 #:
@@ -4599,6 +4610,7 @@ def loadout(
         # Her coven hands one of these over beside her pick, never as it. #1923.
         mine = [p for p in mine if p.ref not in {"p14542", "p14543"}]
     belongs = _chassis_map()
+    handed = handed_over()
     # **And a named chassis REPLACES the class-wide ladder rather than
     # adding to it**, which `in ("", chassis)` above does not say.
     # Camille's ruling on `#1136`:
@@ -4693,12 +4705,24 @@ def loadout(
                 bought_extra.append(True)
         # `build` is guaranteed by the branch this sits in; spelled so
         # `ty` can see it rather than left for a reader to re-derive.
+        if usage is not None:
+            here = [p for p in here if p.ref not in handed]
         printed = here
         here = [p for p in here if makes(p.ref)]
         on_leg = [p for p in here if build is not None and _fits(p, build)]
         pool = sorted(p.ref for p in (on_leg or here) if p.ref not in out)
         spare = sorted(p.ref for p in here if p.ref not in out and p.ref not in pool)
         chosen = _best_of(pool, count, cls, build, pick)
+        few, most = BEAST_SHARE.get((cls, chassis), (0, 0)) if usage is Usage.AT_WILL else (0, 0)
+        beasts = {p.ref for p in here if _Kw.BEAST_FORM in (p.keywords or ())}
+        if most:
+            # The best that keep to the page's share of beast powers.
+            ranked = [r for r in _best_of(pool, len(pool), cls, build, pick)]
+            ranked = [*chosen, *(r for r in ranked if r not in chosen), *spare]
+            tame = [r for r in ranked if r not in beasts]
+            wild = [r for r in ranked if r in beasts]
+            n = min(most, max(few, sum(1 for r in chosen if r in beasts)))
+            chosen = [*wild[:n], *tame[:count - n]]
         # A row not finished yet is refused in play, so nobody is offered one.
         offers = [r for r in (*pool, *spare)
                   if r in chosen or not REGISTRY[r].unfinished]
@@ -4721,7 +4745,14 @@ def loadout(
             picked: list[str] = []
             for nth in range(slots):
                 left = tuple(r for r in offers if r not in picked)
-                dealt = next((r for r in chosen if r not in picked), "")
+                if most:
+                    held_wild = sum(1 for r in picked if r in beasts)
+                    if held_wild >= most:
+                        left = tuple(r for r in left if r not in beasts)
+                    elif few - held_wild >= slots - nth:
+                        left = tuple(r for r in left if r in beasts)
+                dealt = next((r for r in (*chosen, *left)
+                              if r not in picked and r in left), "")
                 said = choose(PowerSlot(
                     usage.value if usage is not None else "utility", at,
                     left, suits, dealt, tuple(chosen), nth, slots))
@@ -9018,15 +9049,25 @@ CHOICE_POWERS: dict[str, tuple[str, ...]] = {
     "cf:ranger-hunter-f1": ("p13585", "p13586", "p13587"),
     "cf:seeker-f1s0": ("p9500",),
     "cf:seeker-f1s1": ("p11462",),
-    "cf:shaman-f0s0": ("p12865",),
-    "cf:shaman-f0s1": ("p5389",),
-    "cf:shaman-f0s2": ("p5388",),
-    "cf:shaman-f0s3": ("p9732",),
-    "cf:shaman-f0s4": ("p9733",),
+    "cf:shaman-f0s0": ("p12865", "p12866"),
+    "cf:shaman-f0s1": ("p5389", "p6521"),
+    "cf:shaman-f0s2": ("p5388", "p5510"),
+    "cf:shaman-f0s3": ("p9732", "p9734"),
+    "cf:shaman-f0s4": ("p9733", "p9736"),
     "cf:sorcerer-elementalist-f2s0": ("p16224",),
     "cf:sorcerer-elementalist-f2s1": ("p16225",),
     "cf:sorcerer-elementalist-f2s2": ("p16226",),
     "cf:sorcerer-elementalist-f2s3": ("p16227",),
+    # The one every first-book warlock has, then each pact's own at-will and
+    # boon. #2442.
+    "cf:warlock-f0": ("p1333",),
+    "cf:warlock-f1s0": ("p3403", "p4311"),
+    "cf:warlock-f1s1": ("p16256", "p16254"),
+    "cf:warlock-f1s2": ("p1456", "p2094"),
+    "cf:warlock-f1s3": ("p1458", "p2095"),
+    "cf:warlock-f1s4": ("p12887",),
+    "cf:warlock-f1s5": ("p1457", "cf:warlock-f1c10"),
+    "cf:warlock-f1s6": ("cf:warlock-f1c11", "cf:warlock-f1c12"),
     "cf:warlock-binder-f2s0": ("p16348", "p16349"),
     "cf:warlock-binder-f2s1": ("p13903",),
     "cf:warlock-binder-f2s2": ("p13912", "p13913"),
@@ -9043,6 +9084,38 @@ CHOICE_POWERS: dict[str, tuple[str, ...]] = {
     "cf:warlock-hexblade-f3s4": ("p13680", "p13681"),
     "cf:warlock-hexblade-f3s5": ("p13722", "p13723"),
 }
+
+def handed_over() -> frozenset[str]:
+    """Every power some feature or choice gives, so nobody picks one. #2442."""
+    return frozenset(p for brought in CHOICE_POWERS.values() for p in brought)
+
+
+def spare_at_wills(cls: str, chassis: str, build: str) -> list[str]:
+    """The level 1 at-will attacks a hero may take as one extra, by its page.
+
+    *"You know one extra 1st level at-will attack power from your class"*: not one
+    it has already, nor one printed for another kind of the class, nor one that
+    needs a companion of another kind. Another pact's is a power of the class. #2442.
+    """
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Usage
+
+    kind = chassis_of(cls, chassis)
+    kind = "" if kind == ORIGINAL else kind
+    has: set[str] = set()
+    for ref, brought in CHOICE_POWERS.items():
+        row = REGISTRY.get(ref)
+        if row is None or row.cls != cls:
+            continue
+        leg = leg_named_by(row)
+        if cls == "shaman" or (leg in ("", build) and _chassis_map().get(ref, "") == kind):
+            has |= set(brought)
+    return sorted(
+        r for r, p in REGISTRY.items()
+        if p.cls == cls and p.level == 1 and p.usage is Usage.AT_WILL
+        and p.attack is not None and not p.unfinished and r[1:].isdigit()
+        and r not in has and granted_to(r, cls, kind))
+
 
 #: What `loadout` never deals or draws. The third power of each blade is
 #: printed at 7th, and the six options that hand one over would all be dealt:

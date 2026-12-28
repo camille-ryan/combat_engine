@@ -158,6 +158,8 @@ BOON = "boon"
 #: a leg the character does not stand on never fires. #641, #1034.
 BOONS = (
     "cf:warlock-f1",
+    "p2094",
+    "p2095",
     "cf:warlock-f1s4",
     "cf:warlock-f1c10",
     "cf:warlock-f1c12",
@@ -195,10 +197,10 @@ def pay_boon(c: Cast) -> bool:
     **Why `c.use_power("cf:warlock-f1")` is not the answer**, which is the
     whole reason this exists: that row pays its three legs *inline, inside
     the watcher it installs*, so using it again installs a second watcher
-    and pays nothing. Both markers had measured that. Four of the five
-    refs in `BOONS` are rows and `c.use_power` does reach those; this
-    covers the one that is not, and dispatches to the rows for the rest so
-    that one call is true for every pact.
+    and pays nothing. Both markers had measured that. The other refs in
+    `BOONS` are rows and `c.use_power` does reach those; this covers the
+    one leg that is not, and dispatches to the rows for the rest so that
+    one call is true for every pact.
 
     **The `BOON` clause is offered here**, so a card trading the boon away
     gets its substitution whatever caused the payout. That offer used to
@@ -213,20 +215,10 @@ def pay_boon(c: Cast) -> bool:
     from combat_engine.content.powers.warlock.pacts import raise_tally
 
     me = c.me
-    infernal, dark, fey = c.build("infernal"), c.build("dark"), c.build("fey")
-
-    def payout() -> None:
-        if infernal:
-            c.temp_hp(c.level, on=me)
-        elif dark:
-            raise_tally(c)
-        else:
-            c.teleport(3, who=me)
-
-    if infernal or dark or fey:
-        c.instead_of_now(BOON, payout, on=me)
+    if c.build("dark"):
+        c.instead_of_now(BOON, lambda: raise_tally(c), on=me)
         return True
-    # The later pacts' boons are rows of their own, so the row is the
+    # The other pacts' boons are rows of their own, so the row is the
     # payout and offers `BOON` itself. `cf:warlock-f1` is skipped: it is
     # the one whose payout is the closure above.
     for ref in BOONS:
@@ -375,11 +367,13 @@ def warlock_f1s1(c: Cast) -> None:
     requires_text="needs the pact that prints it",
 )
 def warlock_f1s2(c: Cast) -> None:
-    """The at-will is granted; this leg's boon is one of the two
-    `cf:warlock-f1` pays off its own watch, so nothing is armed here."""
+    """The at-will and the boon are both rows. The boon was paid by
+    `cf:warlock-f1` with no row used, so `f293` and `f1358`, which wait for
+    "you use p2094", never paid. #2442."""
     if not c.build("fey"):
         return
     c.grant_row("p1456")
+    c.grant_row("p2094")
 
 
 @power(
@@ -395,11 +389,11 @@ def warlock_f1s2(c: Cast) -> None:
     requires_text="needs the pact that prints it",
 )
 def warlock_f1s3(c: Cast) -> None:
-    """As the leg above: the at-will is granted and the boon stays with
-    `cf:warlock-f1`."""
+    """As the leg above, for `f291` and `f2081`."""
     if not c.build("infernal"):
         return
     c.grant_row("p1458")
+    c.grant_row("p2095")
 
 
 @power(
