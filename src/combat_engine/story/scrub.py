@@ -48,6 +48,71 @@ _TO_FIGHT = re.compile(
     r"\bto (?:\w+ (?:and|or) )?(?:attack|kill|slay|ambush|destroy|eat|prevent|stop|grab)\b"
     r".*\b(?:heroes|intruders|characters|adventurers|party|PCs|enem(?:y|ies)|them|you)\b", re.I)
 
+#: "(Pl/F/7/N)": who somebody is, in the shorthand of a stat block.
+_CODE = re.compile(r"\s*[\[(][^()\[\]]*/[^()\[\]]*/[^()\[\]]*[\])]")
+#: "(the PCs' guild)", in the middle of what somebody says.
+_FOR_THE_DM = re.compile(r"\s*\([^()]*\b(?:N?PC|DM)[^()]*\)")
+#: "... before we did. \u2014 A Watchman": whose words a page prints beside a picture.
+_CREDIT = re.compile(
+    r"(?<=[.!?\"\u201d])\s*[\u2014\u2013]\s*(?:[A-Z]|an? )[^.!?\"\u201d]*$")
+#: Said to the one who runs the game.
+_ADVICE = re.compile(
+    r"\b(?:N?PC|DM)s?\b|\b(?:any|none|one|some) of you (?:are|is|has|have|belongs?)\b"
+    r"|\bassume (?:that )?(?:they|you)\b|\byou can (?:deal|roll|read|use)\b|\bremember that\b"
+    r"|\bcould be fun\b|\bbest thing for (?:them|you) to do\b|\bin no case\b"
+    r"|\bguaranteed to be\b|\bonly knows? (?:the most|just|what)\b|\bpoints? \d+[a-z]\b"
+    r"|\b(?:part|portion) of the (?:adventure|chapter)\b|\bfights? (?:until|to the death)\b"
+    r"|\bcovers? (?:his|her|their) retreat\b|\bwill soon (?:contact|meet|find) you\b", re.I)
+#: What comes out only of somebody who has no choice.
+_FORCED = re.compile(
+    r"\b[Ii]f [^,]*\b(?:captured|confronted|threatened|tortured|beaten|charmed|forced|"
+    r"interrogated)\b", re.I)
+#: Told of a talk, a line with one of these has something to tell in it.
+_TELLS = re.compile(
+    r"\b(?:tell|say|explain|add|ask|warn|state|claim|describe|know|remember|recall|think|"
+    r"believe|suspect|doubt|want|need|offer|promise|agree|sell|mention|reveal|confirm|report|admit|"
+    r"counsel|suggest|whisper|give|show|hope|fear|swear|recognize|advise|invite|pay|hire|seek|"
+    r"share|pass|let)(?:s|es|ing)?\b|\b(?:heard|told|said)\b", re.I)
+
+
+def _of_themselves(name: str, line: str) -> bool:
+    """Is it how this person behaves, and nothing they would say?
+
+    "She smiles at the guards and gives nothing away" stands on the page beside what
+    she knows. What they did once is a story of theirs, and what they are is an answer.
+    """
+    if re.search(r"[\"\u201c\u201d]", line) or _TELLS.search(line):
+        return False
+    names = "|".join(re.escape(w) for w in name.split() if len(w) > 3 and w[0].isupper())
+    does = re.match(
+        r"(?:(?:When|Once|While|As|If|Though|However|In|Of)\b[^,]*, )?(?:[Tt]he )?"
+        rf"(?:(?:{names or 'He'}|[Hh]e|[Ss]he)\b ?)+(?P<how>\W?(?:ll|s)\b)?,? ?"
+        r"(?:\w+ly |also |then |now |just )*(?P<verb>[\w'\u2019]+) ?(?P<next>\w*)", line)
+    if does is None:
+        return False
+    verb = does["verb"].replace("\u2019", "'").lower()
+    if does["how"] or verb == "is":
+        after = verb if does["how"] else does["next"]
+        return not re.match(r"(?:an?|the|from|one|willing|ready|here)$|\w+ing$", after)
+    return verb in ("will", "won't", "can", "can't", "doesn't", "isn't") or (
+        verb.endswith("s") and verb not in ("was", "has", "possesses"))
+
+
+def told(name: str, lines: list[str]) -> tuple[list[str], list[str]]:
+    """Of a person's lines, what they may tell, and what has to be got out of them."""
+    may, kept = [], []
+    for line in lines:
+        bare = _CREDIT.sub("", _FOR_THE_DM.sub("", _CODE.sub("", line))).strip()
+        big = [c.isupper() for c in bare if c.isalpha()]
+        if (not big or sum(big) > .7 * len(big) > 8 or re.match(r"[\u2014\u2013-]", bare)
+                or rules(bare) or _ASIDE.search(bare) or _ADVICE.search(bare)):
+            continue
+        if _FORCED.search(bare):
+            kept.append(bare)
+        elif not _of_themselves(name, bare):
+            may.append(bare)
+    return may, kept
+
 
 def rules(sentence: str) -> bool:
     """Is this sentence about the game?"""
@@ -99,19 +164,21 @@ def scrub(raw: dict[str, Any], say: Any = print) -> dict[str, Any]:
         shown = [x for s in scenes if s.get("_pages") == scene.get("_pages")
                  for x in re.split(r"(?<=[.!?])\s+", s.get("sets") or "")]
         for who in scene.get("npcs", ()):
+            may, kept = told(who["name"], who.get("knows", []))
+            if gone := len(who.get("knows", ())) - len(may):
+                say(f"{who['name'][:40]}: {gone} notes about them are not theirs to tell")
+            who["knows"] = may
+            who["hides"] = [*(who.get("hides") or ()), *kept]
             for key in ("knows", "hides"):
-                if key in who:
-                    who[key] = [x for x in who[key] if not (
-                        rules(x) or _ASIDE.search(x) or _alike(x, shown))]
-                    if not who[key]:
-                        del who[key]
+                who[key] = [x for x in who[key] if not (
+                    rules(x) or _ASIDE.search(x) or _alike(x, shown))]
+                if not who[key]:
+                    del who[key]
         if "npcs" in scene:
             scene["npcs"] = [n for n in scene["npcs"]
                              if n.get("knows") or not _TO_FIGHT.search(n.get("wants") or "")]
-        told = [[n, x] for n, x in scene.get("to_tell", ())
-                if not (rules(x) or _ASIDE.search(x))]
         if "to_tell" in scene:
-            scene["to_tell"] = told
+            scene["to_tell"] = [[n, x] for n, y in scene["to_tell"] for x in told(n, [y])[0]]
     for scene in list(scenes):
         # Met in the scene before, and here again with the same to say.
         for nxt in [at[i] for i in scene.get("exits", ()) if i in at]:
