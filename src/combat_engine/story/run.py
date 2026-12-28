@@ -121,6 +121,7 @@ from . import danger as danger_mod
 from . import deadline as deadline_mod
 from . import doors as doors_mod
 from . import falls as falls_mod
+from . import floors as floors_mod
 from . import formation as formation_mod
 from . import grip as grip_mod
 from . import quake as quake_mod
@@ -857,7 +858,8 @@ def _fight(
         # great hall were the same floor. #974.
         room=room,
         solid=pillars,
-        floor=plan.lay if plan else None,
+        floor=None if plan is None else floors_mod.lay(
+            plan, board_seed, module.party_level, dressed.traps) if plan.made else plan.lay,
     )
     world = fielded.world
     # **Anybody the floor stood up, said out loud.** Empty on an ordinary
@@ -961,13 +963,15 @@ def _fight(
         # A rider's place is on its mount.
         over -= sum(bool(f.rides) and not plan.spots(f.name) for f in dressed.flavours)
         step.notes.append(
-            f"{scene.id}: fought on the page's own map, {plan.width}x{plan.height}"
+            f"{scene.id}: fought on "
+            + ("a floor we made up" if plan.made else "the page's own map")
+            + f", {plan.width}x{plan.height}"
             + (f"; {over} have no square of their own on it" if over else ""))
     # Those of this place who haven't noticed yet come off again. #2297.
     waits = unaware_mod.split(world, [
         (eid, ref, flavour, world.need(eid, Position).square) for eid, ref, flavour in zip(
             _enemy_eids(world)[:own], dressed.refs, dressed.flavours, strict=False)],
-        unaware_mod.needed(scene)) if plan and scene.objective is None else {}
+        unaware_mod.needed(scene)) if plan and not plan.made and scene.objective is None else {}
     for eid in [_enemy_eids(world)[i] for i in waits]:
         world.despawn(eid)
     dressed.refs = [r for i, r in enumerate(dressed.refs) if i not in waits]
@@ -1073,7 +1077,7 @@ def _fight(
     if scene.dangers:
         for one in danger_mod.lay(world, scene.dangers, board_seed,
                                   danger_mod.ref_name(calls, world),
-                                  plan.at if plan else None):
+                                  plan.at if plan and not plan.made else None):
             step.dangers.append(world.need(one, Ident).ref.removeprefix("z:"))
             quench += [one] * any(d.quenched and d.name == step.dangers[-1]
                                   for d in scene.dangers)
@@ -1081,7 +1085,8 @@ def _fight(
             stands = step.dangers.count(danger.name)
             where = (f"Danger: {danger.name}, from under: {danger.follows}."
                      if danger.follows else
-                     f"Danger: {danger.name}, where the page has it." if plan else
+                     f"Danger: {danger.name}, where the page has it."
+                     if plan and not plan.made else
                      f"Danger: {danger.name} x{stands}. Where it is, is ours, "
                      "not the page's.")
             if stands and danger.hidden:
