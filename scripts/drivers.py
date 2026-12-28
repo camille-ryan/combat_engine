@@ -117774,6 +117774,24 @@ def a_question_gets_the_note_that_answers_it(out: Result) -> None:
                  and "not sorted" in hearsay.warn(loose.canon)
                  and not hearsay.warn(known.canon),
                  "a book nobody has sorted holds nothing back, and says so")
+        # -- asked about somebody who is in the room. #2433
+        two = Game()
+        two.playing.scene = replace(two.playing.scene, npcs=(
+            *two.playing.scene.npcs, replace(two.playing.scene.npcs[0], name="Brisa")))
+        for said, who in (("Halvard, where does Odrick lodge?", "Halvard"),
+                          ("And what about the other one, Brisa, is she with you?", "Halvard"),
+                          ("Brisa, where does Odrick sleep?", "Brisa"),
+                          ("And Halvard, is he with you?", "Brisa")):
+            made = two.ask(said, pick=lodges, reply=gate)
+            two.playing.beats.append(made)
+            out.that(made.intents[0].answered_by == who,
+                     f"\"{said}\" is for {who} to answer", made.intents[0].answered_by)
+        for said, reply in (("Halvard, what do you want?", '"Halvard wants an answer."'),
+                            ("Halvard, is he with you?", "\"No, he's not with me.\"")):
+            made = Game().ask(said, pick=lodges, reply=reply, own=True)
+            out.that(reply.strip('"') not in made.reaction and (
+                "That is me" in made.reaction or "he" not in reply.split()[1]),
+                     "and nobody answers about themselves as about somebody else", made.reaction)
         old = gr.Fact("It was Tuesday.", "page", where="before:p60")
         out.that(known.playing.may_say is not None
                  and known.playing.may_say(old),
@@ -142780,8 +142798,8 @@ def everybody_speaks_for_themselves(out: Result) -> None:
                     return {"who": has["who"]["enum"][0]}
                 return {"record_line": "", "verdict": bt._COMPARED[2]}
 
-            def spoken(*_a: Any, **_k: Any) -> str:
-                return self.retold
+            def spoken(_role: Any, messages: list[dict], *_a: Any, **_k: Any) -> str:
+                return self.retold or messages[-1]["content"].split("THE FACT: ")[-1]
 
             with patch.object(llm, "structured", canned), \
                     patch.object(llm, "chat", spoken):
@@ -142834,6 +142852,44 @@ def everybody_speaks_for_themselves(out: Result) -> None:
         out.that(len(talk.asked) == 2 and "LAST TIME IT WENT WRONG" in talk.asked[1]
                  and "Good day to you." in got and bad[2] not in got,
                  f"a line where somebody {what} is asked for again", got)
+    # -- asked about somebody, and somebody asked about themselves. #2433
+    for line, who in (("And what about Orsa, is she with you?", "Halvard"),
+                      ("Halvard, where is Orsa from?", "Halvard"),
+                      ("What do you know about Orsa?", "Halvard"),
+                      ("Tell us about Orsa.", "Halvard"),
+                      ("Orsa is quiet. I do not trust her.", "Halvard"),
+                      ("Orsa, sit down with us.", "Orsa"), ("Orsa! Come here.", "Orsa")):
+        talk = Talk([good, (who, "", "So it goes.")])
+        talk.says("Hello there.")
+        talk.says(line)
+        out.that(f"WHO ANSWERS: {who}" in talk.asked[-1] and talk.offered[-1] == [who],
+                 f"to \"{line}\" it is {who} who answers", str(talk.offered))
+    for line, bad in (
+            ("I hope all is well, Halvard.", "Keeping an eye on Halvard is no work for me."),
+            ("I hope all is well, Halvard.", "That is Halvard's own business."),
+            ("I heard about Halvard, and him being ill.", "No, he is not with me."),
+            ("I heard about Halvard, and him being ill.", "She's at the inn.")):
+        talk = Talk([("Halvard", "", bad), good])
+        got = talk.says(line)
+        out.that(bad not in got and "Good day" in got and len(talk.asked) == 2,
+                 f"nobody says \"{bad}\" of themselves", got)
+    for line, fine in (("Tell us your name.", "I am Halvard, and this is my mill."),
+                       ("Tell us your name.", "They call me Halvard round here."),
+                       ("Tell us your name.", "The road to Halvard Bridge is closed."),
+                       ("We came to see the smith.", "She went home an hour ago.")):
+        talk = Talk([("Halvard", "", fine), good])
+        got = talk.says(line)
+        out.that(fine in got and len(talk.asked) == 1, f"CONTROL: but \"{fine}\" may be said", got)
+    listed = scene(npcs=[{"name": "Halvard", "wants": "peace", "looks": "a tall miller",
+                          "knows": ["Orsa, Halvard, and the smith were driven from the mill"]}])
+    talk = Talk([good], listed, retold="")
+    got = talk.says("Hello.")
+    out.that("Orsa, I, and the smith were driven" in got,
+             "a note that has them in a list is told as theirs", got)
+    talk = Talk([good], listed, retold="Orsa, Halvard, and the smith were driven from the mill.")
+    got = talk.says("Hello.")
+    out.that("tells you this" in got, "and one that comes back with their name in it is not "
+             "put in their mouth", got)
     offer = "Ask around in the village if you like, they all know me."
     twice = Talk([("Halvard", "", offer), ("Halvard", "", offer), good])
     twice.says("Hello.")
