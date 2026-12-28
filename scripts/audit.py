@@ -14656,13 +14656,17 @@ def _caster_prints() -> dict[str, dict]:
             leg = _cg.deal_build(Random(f"{seed}:build"), cls,
                                  chassis=chassis)
             hand = sorted(_cg.dealt_hand(seed, cls, lvl, leg, who_chassis=chassis))
+            race = _cg.deal_race(Random(f"{seed}:race"))
+            god = _cg.deal_deity(Random(f"{seed}:deity"), cls)
             out[f"{cls}:{lvl}"] = {
                 "chassis": chassis,
                 "leg": leg.name,
-                "race": _cg.deal_race(Random(f"{seed}:race")),
-                "worships": _cg.deal_deity(Random(f"{seed}:deity"), cls),
+                "race": race,
+                "worships": god,
                 "background": _cg.deal_background(
-                    Random(f"{seed}:background")),
+                    Random(f"{seed}:background"),
+                    _cg.Character(cls=cls, level=lvl, chassis=chassis, race=race,
+                                  worships=god)),
                 "skills": sorted(_cg.class_training(
                     cls, "", Random(f"{seed}:skills"), chassis=chassis)),
                 "hand": hand,

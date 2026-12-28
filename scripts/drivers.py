@@ -96073,6 +96073,116 @@ def a_zone_offers_one_attack_a_round(out: Result) -> None:
              f"{twice} -> {later}")
 
 
+def a_background_asks_who_may_have_it(out: Result) -> None:
+    """The printed prerequisite of a background is read, and holds. #2421, #2419.
+
+    Read off the pages here by the importer's own code, onto a copy in memory,
+    so this says the same whether or not the database has the column yet.
+    """
+    import json as _json
+    import sqlite3
+    from random import Random
+
+    from combat_engine import chargen, db
+    from combat_engine.chargen import Character, background_lacks
+    from combat_engine.etl import feat as etl
+
+    copy = sqlite3.connect(":memory:")
+    db.game().backup(copy)
+    if "prereq" not in {row[1] for row in copy.execute("PRAGMA table_info(background)")}:
+        copy.execute("ALTER TABLE background ADD COLUMN prereq TEXT")
+    copy.execute("UPDATE background SET prereq = NULL")
+    pages = sqlite3.connect(f"file:{db.SOURCE}?mode=ro", uri=True)
+    pages.row_factory = sqlite3.Row
+    names = _json.loads(db.NAMES.read_text())
+    wrote = etl.background_needs(pages, copy, names)
+    needs = {ref: _json.loads(tree) for ref, tree in copy.execute(
+        "SELECT ref, prereq FROM background WHERE prereq IS NOT NULL")}
+    said = sum("rerequisite" in (text or "") for (text,) in pages.execute(
+        "SELECT PlainTxt FROM Background"))
+    out.that(wrote == said == len(needs) > 300,
+             "every page that prints a prerequisite has it as a tree",
+             f"{said} pages, {wrote} trees")
+    out.that(not [r for r, tree in needs.items() if "term" in _json.dumps(tree)],
+             "and no clause was left unread")
+    racial = [ref for (ref,) in copy.execute("SELECT ref FROM background WHERE kind='Racial'")]
+    other = [r for r in racial if not ('"race"' in _json.dumps(needs.get(r))
+                                       or '"ref"' in _json.dumps(needs.get(r)))]
+    out.that(len(racial) > 200 and other == ["x6_760"],
+             "every racial one asks for a race, or for the feat that makes one;"
+             " x6_760 prints a god and no more", f"{other}")
+
+    was = chargen._background_needs
+    chargen._background_needs = lambda: needs  # ty: ignore[invalid-assignment]
+    try:
+        def lacks(ref: str, **who: Any) -> tuple[str, ...]:
+            return background_lacks(ref, Character(**{"cls": "warlord", "level": 1, **who}))
+
+        # x6_707 is the one Camille was offered as a warlord.
+        out.that(lacks("x6_707") == ("class",) and lacks("x6_707", cls="sorcerer") == (),
+                 "x6_707 is a sorcerer's and not a warlord's", f"{lacks('x6_707')}")
+
+        def one(*kinds: str) -> str:
+            """The first whose tree asks for just these kinds, two races at least."""
+            for ref, tree in needs.items():
+                parts = tree["all"]
+                have = [next(iter(p.get("any", [p])[0])) for p in parts]
+                if have == list(kinds) and (kinds != ("race",) or "any" in parts[0]):
+                    return ref
+            raise LookupError(kinds)
+
+        either = one("race")
+        races = [n["race"] for n in needs[either]["all"][0]["any"]]
+        out.that(len(races) > 1 and all(lacks(either, race=r) == () for r in races)
+                 and lacks(either, race="r1") == ("race",),
+                 f"{either}: a line naming several races takes any of them", f"{races}")
+        both = one("race", "source")
+        race = needs[both]["all"][0].get("race") or needs[both]["all"][0]["any"][0]["race"]
+        out.that(lacks(both, race=race, cls="psion") == ()
+                 and lacks(both, race=race) == ("source",)
+                 and lacks(both, race="", cls="psion") == ("race",)
+                 and lacks(both) == ("race", "source"),
+                 f"{both}: a line naming a race and a power source wants both",
+                 f"{lacks(both)}")
+        god = one("deity")
+        ref = needs[god]["all"][0]["deity"]
+        out.that(lacks(god) == ("deity",) and lacks(god, worships=ref) == (),
+                 f"{god}: a follower's asks for that god", f"{lacks(god)}")
+        heir = one("ref")
+        out.that(lacks(heir) == ("feat",)
+                 and lacks(heir, feats=(needs[heir]["all"][0]["ref"],)) == (),
+                 f"{heir}: one asks for a feat", f"{lacks(heir)}")
+
+        picks = chargen.background_picks()
+        pool = {ref for ref, _ in chargen._background_pool()}
+        out.that(len(picks) == 817 and len(pool) == 302 and pool < set(picks),
+                 "a player may look at all 817, and dealing keeps its 302",
+                 f"{len(picks)}, {len(pool)}")
+        out.that(len(chargen.background_skills(racial[0])) > 0,
+                 "one that is never dealt still knows its skills", racial[0])
+
+        # Dealing: the same as ever where it fits, and never one that does not.
+        who = Character(cls="warlord", level=1, race="r7")
+        free = [chargen.deal_background(Random(n)) for n in range(400)]
+        fair = [chargen.deal_background(Random(n), who) for n in range(400)]
+        amiss = [r for r in free if background_lacks(r, who)]
+        out.that(len(amiss) > 40 and not [r for r in fair if background_lacks(r, who)],
+                 "nobody is dealt one they may not have",
+                 f"{len(amiss)} of 400 would have been amiss")
+        out.that(all(a == b for a, b in zip(free, fair, strict=True)
+                     if not background_lacks(a, who)),
+                 "and a seed that dealt a fitting one deals it still")
+
+    finally:
+        chargen._background_needs = was
+
+    # The database this machine has: whole, or built before the column was.
+    chargen._background_needs.cache_clear()
+    held = chargen._background_needs()
+    out.that(held in ({}, needs), "the built table holds the same trees, or has no column yet",
+             f"{len(held)} held")
+
+
 def nobody_drops_twice(out: Result) -> None:
     """A creature already at 0 or fewer does not drop again. #2414.
 
@@ -115899,8 +116009,8 @@ def a_party_keeps_its_training_between_fights(out: Result) -> None:
         seen: list[str] = []
         real = _cg.deal_background
 
-        def recorder(rng: _Random) -> str:
-            got = real(rng)
+        def recorder(rng: _Random, who: Any = None) -> str:
+            got = real(rng, who)
             seen.append(got)
             return got
 
@@ -205475,6 +205585,11 @@ DRIVERS = {
     "no_copied_feature": (
         a_hand_written_feature_does_not_double_a_printed_one,
         "no hero holds a hand-written copy of a printed feature (#2400, #2385)",
+    ),
+    "background_needs": (
+        a_background_asks_who_may_have_it,
+        "a background's printed prerequisite is read whole, and nobody is dealt"
+        " one they may not have (#2421)",
     ),
     "drops_once": (
         nobody_drops_twice,
