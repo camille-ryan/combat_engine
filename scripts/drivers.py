@@ -39522,7 +39522,7 @@ def one_waiting_fight_leaves_the_others_alone(out: Result) -> None:
     from combat_engine.engine.components import Position, Powers
     from combat_engine.engine.dsl import REGISTRY, running_below
     from combat_engine.engine.durations import When
-    from combat_engine.engine.events import Fell, PowerUsed
+    from combat_engine.engine.events import Fell, Miss, PowerUsed
     from combat_engine.engine.query import enemies, has_combat_advantage
 
     first, me, _ = _board("f3319", 1)
@@ -39616,6 +39616,18 @@ def one_waiting_fight_leaves_the_others_alone(out: Result) -> None:
              "combat advantage asked about in one fight is still there in another", f"{asked}")
     out.that(bool(asked) and not any(here for _, here in asked),
              "and the same question inside itself still answers no", f"{asked}")
+
+    # -- a trigger that asks what is running, set off by a bow and by nothing -
+    from combat_engine.content.powers.seeker.level_6 import _granted_by_the_feature
+
+    shot = Miss(attacker=me, target=foe, power="rba")
+    out.that(not _granted_by_the_feature(first, me, shot),
+             "**p12792 can hear a miss while no power is running**")
+    first.running.append(Cast(world=first, me=me, ref="p9501"))
+    out.that(_granted_by_the_feature(first, me, shot)
+             and not _granted_by_the_feature(second, me, shot),
+             "and answers only the shot p9501 gave, in its own fight")
+    first.running.pop()
 
     # -- a fall -------------------------------------------------------------
     for world in (first, second):
