@@ -2004,6 +2004,49 @@ def _finishes(world: Any, target: int, ref: str) -> float:
     return float(health.max_hp) if health is not None else 0.0
 
 
+def _finishers(world: Any, actor: int, foe: int) -> list[tuple[int, Any]]:
+    """The attacks our side still has that can end this foe for good, and whose. #2292."""
+    from combat_engine.engine.components import Powers
+
+    team = world.need(actor, Side).team
+    return [(who, p) for who, side in world.each(Side)
+            if side.team is team and alive(world, who) and not _is_down(world, who)
+            and (known := world.get(who, Powers)) is not None
+            for ref in known.known
+            if (p := get(ref)) is not None and p.action is not ActionType.NONE
+            and _is_attack(ref) and known.available(ref) and _finishes(world, foe, ref)]
+
+
+def kept_to_finish(world: Any, actor: int, action: Action) -> float:
+    """What using this attack now takes from the chance to end a foe that gets up. #2292.
+
+    Such a foe only stays down for a few kinds of damage. With several attacks of those
+    kinds left, the chance that one of them lands is one minus all of them missing. An
+    attack used early lowers that, and is charged the difference, in what the foe is
+    worth. With an at-will of the right kind there is always another try, so no charge.
+    """
+    row = get(action.ref) if action.ref else None
+    if row is None or row.usage is Usage.AT_WILL or world.get(actor, Side) is None:
+        return 0.0
+    cost = 0.0
+    for foe in foes(world, actor):
+        if not _undying(world, foe) or not _finishes(world, foe, action.ref):
+            continue
+        if foe in action.targets and (T.expected_vs(world, actor, action.ref, foe)
+                                      >= float(T.effective_hp(world, foe))):
+            continue  # this is what it was kept for
+        left = _finishers(world, actor, foe)
+        if any(p.usage is Usage.AT_WILL for _, p in left):
+            continue
+        miss = 1.0
+        for who, p in left:
+            if (who, p.ref) != (actor, action.ref):
+                miss *= 1.0 - (p.hit_chance(world, who, foe) or 0.0)
+        mine = row.hit_chance(world, actor, foe) or 0.0
+        cost += T.output(world, foe) * miss * mine
+    return cost
+
+
 def _aimed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
     """Who this would hit, and how much of its worth it does from here.
 
@@ -2167,6 +2210,8 @@ def doctrine_features(
             held = reserved(world, actor, removed + stance)
             if held:
                 f["reserve_cost"] = held
+        if kept := kept_to_finish(world, actor, action):
+            f["reserve_cost"] = f.get("reserve_cost", 0.0) + kept
 
     # -- position, at the square this action would leave us in ---------------
     dest = action.dest if action.dest is not None else here
