@@ -8488,7 +8488,8 @@ class Cast:
                 at["steps"] += 1
 
         def ended(ev: MoveEnd) -> None:
-            if (ev.actor != me or ev.kind_ == "forced" or (kinds and ev.kind_ not in kinds)
+            # A flyer put down at the end of its turn has no word for how.
+            if (ev.actor != me or not ev.kind_ or (kinds and ev.kind_ not in kinds)
                     or not (any_turn or self.turn_of() == me)
                     or (by_itself and any(who == me for who, _ in self.world.in_flight))):
                 return
