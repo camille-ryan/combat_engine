@@ -40,6 +40,7 @@ def _shield(world: World, eid: int) -> bool:
     attack=Attack(STR, vs=REF, plus=2),
     requires=_shield,
     requires_text="needs a shield",
+    instead_of_basic="charge",
 )
 def p289(c: Cast) -> None:
     if c.strike():

@@ -903,9 +903,7 @@ def m2043a2(c: Cast) -> None:
     mate = c.target
     if mate is None:
         return
-    foe = next(iter(c.enemies()), None)
-    if foe is not None:
-        c.charge_at(foe, who=mate)
+    c.charge_one(mate)
     _recharge_when_bloodied(c)
 
 
@@ -1081,16 +1079,15 @@ def m3539a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=14),
+    attack=Attack(vs=AC, printed=14, charge_in=True),
     damage=Damage("1d6", 5),
+    is_charge=True,
 )
 def m3539a1(c: Cast) -> None:
-    """"The m3539 charges and makes this in place of a melee basic attack" --
-    registered as its own charge-replacement basic."""
-    c.as_basic(c.ref)
-    if c.strike():
-        c.hit()
-        c.prone()
+    victim = c.target
+    if victim is not None and c.run_in(victim) and c.strike(on=victim):
+        c.hit(on=victim)
+        c.prone(on=victim)
 
 
 @power(
@@ -1133,7 +1130,7 @@ def m3539a2(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    charges=True,
+    is_charge=True,
     requires=_can_charge_somebody,
     requires_text="it needs somebody to charge",
 )
@@ -1145,8 +1142,8 @@ def m3539a3(c: Cast) -> None:
     victim = c.choose(_chargeable(c.world, c.me), "which enemy to charge")
     if victim is None:
         return
-    c.charge_at(victim, "m3539a1")
-    c.use_power("m3539a0", on=victim)
+    if c.charge_at(victim, "m3539a1"):
+        c.use_power("m3539a0", on=victim)
 
 
 @power(

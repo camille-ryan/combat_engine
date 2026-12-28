@@ -9036,6 +9036,8 @@ CHOICE_POWERS: dict[str, tuple[str, ...]] = {
     "cf:psion-f0s0": ("p13300", "p13301"),
     "cf:psion-f0s1": ("p11267", "p11268"),
     "cf:psion-f0s2": ("p8224", "p8225"),
+    # The three shots of the hunter, which every ranger was dealt. #2351.
+    "cf:ranger-hunter-f1": ("p13585", "p13586", "p13587"),
     "cf:seeker-f1s0": ("p9500",),
     "cf:seeker-f1s1": ("p11462",),
     "cf:shaman-f0s0": ("p12865",),
@@ -12191,8 +12193,9 @@ def lead_with(carried: list[Weapon], belt: Sequence[Weapon],
     basic = "rba" if arms and arms[0].ranged else BASIC
     rows = [get(basic), *(
         # A power the class page itself hands over is level 0, and counts where it
-        # says what to hold: a scout's needs two blades. The basic attacks do not.
-        p for ref in known if (p := get(ref)) is not None
+        # says what to hold: a scout's needs two blades. The basic attacks do not, nor a
+        # row whose roll is one. #2335.
+        p for ref in known if (p := get(ref)) is not None and not p.swings
         and ((p.level > 0 and p.attack is not None) or p.requires is not None))]
     waived = tuple(counts_as)
 

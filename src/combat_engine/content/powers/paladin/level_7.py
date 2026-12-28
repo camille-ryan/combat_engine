@@ -243,10 +243,9 @@ def p3256(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*DIVINE_WEAPON, Keyword.RADIANT],
     attack=Attack(CHA, vs=AC),
+    instead_of_basic="charge",
 )
 def p3699(c: Cast) -> None:
-    """The Special line -- this row in place of a melee basic attack when
-    charging -- has no header field; see the report."""
     if not c.strike():
         return
     c.damage(c.w(3), c.cha_mod, dtype=DamageType.RADIANT)

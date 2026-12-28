@@ -355,10 +355,9 @@ def p7251(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="*",
 )
 def p7252(c: Cast) -> None:
-    """The Special line -- this row in place of a melee basic attack -- has
-    no header field; see the report."""
     bonus, mod = _str_or_cha(c)
     if c.attack(bonus, AC):
         c.damage(c.w(2), mod)

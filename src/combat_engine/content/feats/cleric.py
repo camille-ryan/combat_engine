@@ -27,7 +27,6 @@ from combat_engine.engine import (
     ActionType,
     Cast,
     DamageType,
-    Health,
     Hit,
     Miss,
     PowerUsed,
@@ -84,15 +83,13 @@ def f1507(c: Cast) -> None:
        trigger="you use p1450 and the attack hits",
        on=Trigger(PowerUsed, _i_used("p1450"), "you use p1450"))
 def f1499(c: Cast) -> None:
-    """One ally within 5 spends a surge. Which ally is a choice the
-    scorer cannot weigh, so the most hurt one is taken -- that is what
-    the sentence is for."""
     near = [
         a for a in allies(c.world, c.me)
         if distance_between(c.world, c.me, a) <= 5
     ]
-    if near:
-        c.surge(on=min(near, key=lambda a: c.world.get(a, Health).hp))
+    mate = c.whom(near, "who may spend a healing surge", to="heal", optional=True)
+    if mate is not None:
+        c.surge(on=mate)
 
 
 @power("f1505", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -129,7 +126,7 @@ def f1498(c: Cast) -> None:
     own, so it carries the enemy's ref and cannot be gated on p1452.
     `PowerUsed` fires before the body -- before the reroll -- so a
     one-shot watcher armed here is on the attack the racial power was
-    answering. The ally is the most hurt one within 5, as f1499 picks."""
+    answering."""
     me = c.me
 
     def missed(ev: Any) -> None:
@@ -139,8 +136,9 @@ def f1498(c: Cast) -> None:
             a for a in allies(c.world, me)
             if distance_between(c.world, me, a) <= 5
         ]
-        if near:
-            c.surge(on=min(near, key=lambda a: c.world.get(a, Health).hp))
+        mate = c.whom(near, "who may spend a healing surge", to="heal", optional=True)
+        if mate is not None:
+            c.surge(on=mate)
 
     c.watch(Miss, missed, on=me, until=When.EOT, once=True)
 

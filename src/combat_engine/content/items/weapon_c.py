@@ -356,7 +356,7 @@ def i2886x1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
 )
 def i2886p1(c: Cast) -> None:
     """`charges=True` or the engine measures reach before the run and
@@ -366,7 +366,8 @@ def i2886p1(c: Cast) -> None:
     foe = c.target
     if foe is None:
         return
-    c.charge_at(foe)
+    if not c.charge_at(foe):
+        return
     first = c.landed
     c.basic(on=foe)
     if first and c.landed:
@@ -933,7 +934,7 @@ def i3411p3(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
 )
 def i3451p1(c: Cast) -> None:
     """The flight is granted for the turn and the charge then uses it:

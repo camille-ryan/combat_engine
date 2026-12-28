@@ -34,6 +34,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.components import Mod
 from combat_engine.engine.query import distance_between
 
 from ._spirit import by_hand, spirit_power, spirit_present
@@ -168,11 +169,7 @@ def p5401(c: Cast) -> None:
         mate = getattr(ev, "actor", None)
         if mate not in c.allies() or not c.adjacent_to(warlord, mate):
             return
-        foes = c.enemies()
-        if not foes:
-            return
-        victim = min(foes, key=lambda f: distance_between(c.world, mate, f))
-        c.basic(who=mate, on=victim)
+        c.grant_basic(mate)
 
     c.watch(TurnStart, rally, until=When.ENCOUNTER, on=c.me)
 
@@ -295,18 +292,21 @@ def p12532(c: Cast) -> None:
     requires_text="your spirit companion must be present",
 )
 def p12875(c: Cast) -> None:
-    """`c.form` is the caster's own shape and takes no `on=`, so the ally's
-    form is written out piece by piece. Ending it early as a minor action
-    has no verb. The burst round the ally is rolled by hand, since the
-    header's range is the spirit's."""
+    """One hold carries the whole form: the shaman sustains it, and the ally may end it.
+    The burst round the ally is rolled by hand, since the header's range is the
+    spirit's."""
     mate = c.target
     c.dismiss_companion()
     if mate is None:
         return
-    c.slowed(on=mate, until=When.EONT)
-    c.resist(5, on=mate, until=When.EONT)
-    if c.int_mod > 0:
-        c.bonus("damage", c.int_mod, on=mate, until=When.EONT, when=by_hand, kind="power")
+    shape = c.condition(
+        Condition.SLOWED, on=mate, until=When.SUSTAIN, sustain_cost=MINOR, drop_cost=MINOR,
+        label=c.ref, mods=[(mate, Mod(what="damage", value=c.int_mod, kind="power",
+                                      label=c.ref, when=by_hand))] if c.int_mod > 0 else (),
+    )
+    ward = c.resist(5, on=mate, until=When.ENCOUNTER) if shape is not None else None
+    if shape is not None and ward is not None:
+        shape.on_end.append(lambda: c.world.effects.end(ward, "the shape ended"))
     for foe in [f for f in c.enemies() if c.adjacent_to(f, mate)]:
         if c.strike(on=foe):
             c.damage("2d6", c.wis_mod, on=foe)

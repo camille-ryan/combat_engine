@@ -74,7 +74,6 @@ from combat_engine.engine import (
     Moved,
     MoveEnd,
     MoveStart,
-    OpportunityWindow,
     Pick,
     PowerUsed,
     Ranged,
@@ -905,13 +904,7 @@ def p12340(c: Cast) -> None:
 
     # **The Special, which is a trade: the refusal replaces the penalty.**
     # Returning above rather than laying both is the whole of "instead of".
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel(f"{c.ref}: cannot make opportunity attacks")
-
-    c.watch(OpportunityWindow, refuse, until=When.EONT,
-            window=Window.BEFORE, on=victim,
-            label=f"{c.ref} refuses openings")
+    c.no_openings(on=victim, until=When.EONT)
     c.no_immediate(on=victim, until=When.EONT, attacks=True)
 
 

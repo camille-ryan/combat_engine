@@ -14,23 +14,12 @@ MISFORTUNES = ("slowed", "psychic damage", "combat advantage")
 def _no_opportunities(c: Cast, victim: int, until: When) -> Effect | None:
     """"The target can't take opportunity actions."
 
-    Vetoed at the window rather than by taking a row away: an opportunity
-    attack is whichever row the creature uses, and `c.no_provoke` is the other
-    end of the same sentence -- it protects a mover, not this.
-
     **Returns the hold**, which it did not: `p5000`'s printed Aftereffect
     has to hang off this one's `on_end`, and a helper returning `None`
     gave it nothing to hang on. Every other caller ignores the value.
     """
 
-    def veto(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel("the target cannot take opportunity actions")
-
-    return c.watch(
-        OpportunityWindow, veto, until=until, window=Window.BEFORE, on=victim,
-        label=f"{c.ref} no opportunities",
-    )
+    return c.no_openings(on=victim, until=until, actions=True)
 
 
 @power(

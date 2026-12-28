@@ -106,7 +106,7 @@ from fractions import Fraction
 from typing import Any
 
 from .cast import Cast
-from .query import defence
+from .query import attack_rolls_twice, defence
 from .resolve import AttackResult, _mods, damage_ctx, situational_attack
 from .types import DamageType
 
@@ -171,8 +171,8 @@ def halved(dice: str | int, bonus: int) -> Fraction:
                Fraction(0))
 
 
-def faces(need: int, crit_range: int = 0,
-          crits: bool = True) -> list[tuple[Fraction, bool, bool, int]]:
+def faces(need: int, crit_range: int = 0, crits: bool = True,
+          twice: bool = False) -> list[tuple[Fraction, bool, bool, int]]:
     """(probability, hit, crit, a face) for one d20, by distinct outcome.
 
     `need` is the face the die must show for the total to reach the defence.
@@ -191,6 +191,9 @@ def faces(need: int, crit_range: int = 0,
 
     **A miss gives its highest face instead**, the one a bonus added afterwards can
     still save. `expected` tries that one first, and the rest apart if it was. #2101.
+
+    `twice` is two dice and the better one kept, for something standing that says so. Its
+    miss is a 1, so that no bonus is thought to save it. #2401.
     """
     floor = 20 - crit_range
     tally: dict[tuple[bool, bool], int] = {}
@@ -198,21 +201,21 @@ def faces(need: int, crit_range: int = 0,
     for nat in range(1, 21):
         crit = crits and nat >= floor and nat >= need
         hit = nat >= floor or (nat != 1 and nat >= need)
-        tally[(hit, crit)] = tally.get((hit, crit), 0) + 1
+        tally[(hit, crit)] = tally.get((hit, crit), 0) + (2 * nat - 1 if twice else 1)
         if hit:
             lowest.setdefault((hit, crit), nat)
         else:
-            lowest[(hit, crit)] = nat
-    return [(Fraction(n, 20), hit, crit, lowest[(hit, crit)])
+            lowest[(hit, crit)] = 1 if twice else nat
+    return [(Fraction(n, 400 if twice else 20), hit, crit, lowest[(hit, crit)])
             for (hit, crit), n in tally.items()]
 
 
 class _Rolled(Exception):
     """The body asked for an attack roll the dictated prefix does not cover."""
 
-    def __init__(self, need: int, crit_range: int) -> None:
+    def __init__(self, need: int, crit_range: int, twice: bool = False) -> None:
         super().__init__(need)
-        self.need, self.crit_range = need, crit_range
+        self.need, self.crit_range, self.twice = need, crit_range, twice
 
 
 def _standing(world: Any, me: int, what: str, ctx: dict[str, Any]) -> Fraction:
@@ -253,7 +256,7 @@ class Ledger(Cast):
     """
 
     def _setup(self, prefix: list[tuple[bool, bool, int]],
-               sums: dict[tuple, tuple[int, int]] | None = None) -> None:
+               sums: dict[tuple, tuple[int, int, bool]] | None = None) -> None:
         self._prefix = prefix
         self._sums = {} if sums is None else sums
         #: The lowest face a bonus still saves, when it made a hit of the last miss tried.
@@ -263,6 +266,8 @@ class Ledger(Cast):
         self.laid_burns: set[DamageType] = set()
         #: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
         self.lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
+        #: The same, for what it does to itself.
+        self.own: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
 
     def dictated(self, need: Any) -> tuple[bool, bool, int]:
         """The next roll's outcome, or `_Rolled` to have every one of them tried."""
@@ -299,7 +304,7 @@ class Ledger(Cast):
         # The same outcomes so far mean the same sum, so it is done once and kept.
         so_far = tuple(self._prefix[:self._at])
 
-        def sums() -> tuple[int, int]:
+        def sums() -> tuple[int, int, bool]:
             if so_far in self._sums:
                 return self._sums[so_far]
             ctx = self._ctx(who, vs)
@@ -315,12 +320,14 @@ class Ledger(Cast):
                 ca=bool(ctx["advantage"]), charge=self.charge,
                 branch=self.branch, among=tuple(self.targets) or (who,),
             )
-            self._sums[so_far] = against, total
-            return against, total
+            # A row that rolls twice by its own card gets nothing more from another's word.
+            twice = not keep and attack_rolls_twice(self.world, self.me, ctx)
+            self._sums[so_far] = against, total, twice
+            return self._sums[so_far]
 
-        def need() -> tuple[int, int]:
-            against, total = sums()
-            return against - total, self._crit_range()
+        def need() -> tuple[int, int, bool]:
+            against, total, twice = sums()
+            return against - total, self._crit_range(), twice
 
         # Rolled twice, it is two rolls to try, and the better or worse one counts. #2085.
         rolls = [self.dictated(need) for _ in range(2 if keep else 1)]
@@ -341,7 +348,7 @@ class Ledger(Cast):
             advantage=has_combat_advantage(self.world, self.me, who, self.ref),
         )
         # For a row that asks by how much, or rolls again and needs to know what hits.
-        against, total = sums()
+        against, total, _ = sums()
         self.result.target_defence, self.result.total = against, natural + total
         rolled = self._at
         for _ in range(3):
@@ -463,9 +470,8 @@ class Ledger(Cast):
 
     def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
                                            str | int]) -> None:
-        """Write a line down, unless it is a price this creature pays itself. #2013."""
-        if who != self.me:
-            self.lines.append(line)
+        """Write a line down; a price this creature pays itself goes apart. #2013, #2406."""
+        (self.lines if who != self.me else self.own).append(line)
 
     def damage(self, dice: str | int = 0, bonus: int = 0, *,
                on: int | None = None, **kw: Any) -> int:
@@ -628,7 +634,11 @@ class _Mean:
     def roll(self, expr: str | int) -> Any:
         from .rng import Roll
 
-        return Roll(expr=str(expr), dice=[round(mean(expr))], bonus=0)
+        # Exact: rounded, 5.5 went down as 6 and 4.5 as 4 in every swing a row makes
+        # through another. #2342.
+        got = mean(expr)
+        return Roll(expr=str(expr), bonus=0, dice=[
+            int(got) if got.denominator == 1 else got])  # ty: ignore[invalid-argument-type]
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._real, name)
@@ -640,14 +650,19 @@ def expected(world: Any, me: int, ref: str, target: int, *,
              burns: set[DamageType] | None = None,
              branch: int = 0,
              paths: list[tuple[float, int, int, float]] | None = None,
+             paid: list[float] | None = None,
+             given: tuple[int, list[float], list[float]] | None = None,
              again: Callable[[], object] | None = None) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
 
     `ticks` is how many turns ongoing damage lasts; 0 leaves it out. `burns` is
     filled with the kinds of ongoing damage any path leaves. `branch` is which half of
     a "Melee or Ranged" line is used. `paths` is filled with each way it can go: how
-    likely, how many rolls hit and missed, and the damage. `again` is called before each
-    path but the first, to put back anything of the caller's that a path used up.
+    likely, how many rolls hit and missed, and the damage. `paid` is filled with what the
+    creature loses by its own doing on each, times how likely that is; `given`, a creature
+    and two lists, with the hit points it gets back in the same way and the temporary ones.
+    `again` is called before each path but the first, to put back anything of the caller's
+    that a path used up.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -663,7 +678,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     """
     from combat_engine.engine.components import Budget, Health, Position, Powers
     from combat_engine.engine.dsl import get
-    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.events import DamageApplied, Healed, TempHP
     from combat_engine.engine.movement import place
 
     row = get(ref)
@@ -672,7 +687,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     body = row.body_of(branch) or row.body
     hurt = world.get(target, Health)
 
-    summed: dict[tuple, tuple[int, int]] = {}
+    summed: dict[tuple, tuple[int, int, bool]] = {}
 
     def once(prefix: list[tuple[bool, bool, int]]) -> tuple[Fraction | None, Any, int]:
         """One run of the body. Either a value, or the roll it asked for; and `_saved`.
@@ -688,6 +703,18 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         # points, and the Ledger's own `damage` records rather than calling
         # `deal_damage`, so nothing here is counted twice.
         foreign: list[int] = []
+        nonlocal cost, back, soak
+        mended: list[Healed] = []
+        soaks: list[int] = [0]
+        whole = world.get(given[0], Health) if given is not None else None
+        low = whole.hp if whole is not None else 0
+        heard = world.bus.on(
+            Healed, lambda ev: mended.append(ev) if ev.target == given[0] else None,
+        ) if given is not None else None
+        # They don't add up: the biggest gift is what is left.
+        soaked = world.bus.on(
+            TempHP, lambda ev: soaks.append(ev.amount) if ev.target == given[0] else None,
+        ) if given is not None else None
         sub = world.bus.on(
             DamageApplied,
             # Not what it does to itself: a price paid for hitting is not dealt.
@@ -713,15 +740,24 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 burns.update(c.laid_burns)
                 for e in left:
                     burns.update(e.ongoing_types or (e.ongoing[1],))
+            cost, back = worth(c.own, ticks), sum(ev.amount for ev in mended)
+            soak = max(soaks)
             return (worth(c.lines, ticks) + sum(foreign)
                     + ticks * sum(e.ongoing[0] for e in left)), None, c._saved
         finally:
             world.bus.off(sub)
+            if heard is not None:
+                world.bus.off(heard)
+            if soaked is not None:
+                world.bus.off(soaked)
+            if whole is not None:
+                whole.hp = low
             world.rng = was
             if hurt is not None and before is not None:
                 hurt.hp = before
     stood = {e: at.square for e in (me, target) if (at := world.get(e, Position))}
     live = set(world.effects.live)
+    cost, back, soak = Fraction(0), 0, 0
     uses = [deepcopy(had) for kind in (Powers, Budget)
             if (had := world.get(me, kind)) is not None]
 
@@ -743,6 +779,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             if again is not None:
                 again()
         value, rolled, low = once(prefix)
+        spent, got_back, got_soak = cost, back, soak  # before the misses below run the body again
         rest, share = Fraction(0), Fraction(1)
         if low:
             # Only the misses from `low` up were made hits. The others are tried apart.
@@ -750,6 +787,12 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             rest = far * walk([*prefix[:-1], (False, False, low - 1)], odds * far, saved)
             share, odds, saved = 1 - far, odds * (1 - far), saved + 1
         if rolled is None:
+            if paid is not None and spent:
+                paid.append(float(odds * spent))
+            if given is not None and got_back:
+                given[1].append(float(odds * got_back))
+            if given is not None and got_soak:
+                given[2].append(float(odds * got_soak))
             if paths is not None and value:
                 hits = sum(hit for hit, _, _ in prefix) + saved
                 paths.append((float(odds), hits, len(prefix) - hits, float(value)))
@@ -759,7 +802,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         return rest + share * sum(
             (p * walk([*prefix, (hit, crit, nat)], odds * p, saved)
              for p, hit, crit, nat in faces(
-                 rolled.need, rolled.crit_range, crits)),
+                 rolled.need, rolled.crit_range, crits, rolled.twice)),
             Fraction(0),
         )
 

@@ -341,11 +341,13 @@ def p11720(c: Cast) -> None:
 
 def _send_in(c: Cast, friend: int, barred: set[int | None]) -> None:
     foes = sorted(f for f in c.enemies() if f not in barred)
-    what = c.choose(["charge", "swing", "run"], "what that ally does") if foes else "run"
+    able = [f for f in c.chargeable(friend) if f in foes]
+    ways = [*(["charge"] if able else []), *(["swing"] if foes else []), "run"]
+    what = c.choose(ways, "what that ally does")
     if what == "run":
         c.move(c.speed_of(friend), who=friend)
         return
-    victim = c.choose(foes, "who that ally goes for")
+    victim = c.choose(able if what == "charge" else foes, "who that ally goes for")
     if victim is None:
         return
     barred.add(victim)
@@ -661,6 +663,7 @@ def p4542(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=FORT),
+    instead_of_basic="charge",
 )
 def p4543(c: Cast) -> None:
     if not c.strike():
@@ -886,11 +889,11 @@ def p6006(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p7389(c: Cast) -> None:
     """The damage context carries `charge` and `target`, which is the whole
-    of the printed gate. The Special line is a note about how the row may be
-    used and not a row that charges, so no `charges=True`.
+    of the printed gate.
     """
     if not c.strike():
         return

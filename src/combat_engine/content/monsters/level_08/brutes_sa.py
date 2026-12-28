@@ -1623,12 +1623,10 @@ _M3463_DAMAGED = "it is damaged by an attack"
     on=Trigger(DamageApplied, lambda w, me, ev: ev.target == me, _M3463_DAMAGED),
 )
 def m3463a1(c: Cast) -> None:
-    """"A random enemy within its reach" -- picked as the nearest, which is
-    the only ordering a board without a dice-for-targeting primitive can
-    give consistently."""
-    foe = next(iter(sorted(c.enemies(), key=lambda f: c.distance(f))), None)
-    if foe is not None and c.distance(foe) <= 2:
-        c.use_power("m3463a0", on=foe)
+    """`again`, for a blow that lands while its own slam is still being answered."""
+    near = c.in_reach_of("m3463a0")
+    if near:
+        c.use_power("m3463a0", on=c.world.rng.choice(near), again=True)
 
 
 @power(
@@ -1994,7 +1992,7 @@ _M5388_DOWN = "the m5388 drops to 0 hit points"
     damage=Damage("4d6", 6),
 )
 def m5388a3(c: Cast) -> None:
-    foe = next(iter(c.enemies()), None)
+    foe = c.whom((f for f in c.enemies() if c.adjacent(f)), "who to attack", to="swing")
     if foe is not None and c.strike(on=foe):
         c.hit(on=foe)
         c.prone(on=foe)
@@ -2352,9 +2350,7 @@ def m5778a0(c: Cast) -> None:
             return
         if ev.actor not in c.world.zones.occupants(ring):
             return
-        foe = next(iter(c.enemies()), None)
-        if foe is not None:
-            c.grant_attack(ev.actor, on=foe)
+        c.grant_basic(ev.actor, melee=True)
 
     c.watch(Dropped, retaliate, until=When.ENCOUNTER, on=me, label="m5778a0")
 
@@ -2650,9 +2646,8 @@ _M5982_ALLY_BLOODIED = "an ally within 10 squares of m5982 is first bloodied"
 )
 def m5982a2(c: Cast) -> None:
     mate = getattr(c.trigger, "actor", None)
-    foe = next(iter(c.enemies()), None)
-    if mate is not None and foe is not None:
-        c.grant_attack(mate, on=foe)
+    if mate is not None:
+        c.grant_basic(mate, melee=True)
 
 
 _M5982_DRAW = "m5982 rolls initiative or is first bloodied"

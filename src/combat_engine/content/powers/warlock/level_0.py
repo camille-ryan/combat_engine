@@ -174,6 +174,7 @@ def p13669(c: Cast) -> None:
     attack=Attack(CHA, vs=AC),
     requires=holding("w3740"),
     requires_text="you must use this power with your w3740",
+    basic="melee",
 )
 def p13670(c: Cast) -> None:
     victim = c.target
@@ -247,6 +248,7 @@ def p13679(c: Cast) -> None:
     attack=Attack(CHA, vs=AC),
     requires=holding("w3741"),
     requires_text="you must use this power with your w3741",
+    basic="melee",
 )
 def p13680(c: Cast) -> None:
     victim = c.target
@@ -342,6 +344,7 @@ def p13721(c: Cast) -> None:
     attack=Attack(CHA, vs=AC),
     requires=holding("w3742"),
     requires_text="you must use this power with your w3742",
+    basic="melee",
 )
 def p13722(c: Cast) -> None:
     victim = c.target
@@ -420,6 +423,7 @@ def p13724(c: Cast) -> None:
     attack=Attack(CHA, vs=REF),
     requires=holding("w3743"),
     requires_text="you must use this power with your w3743",
+    basic="melee",
 )
 def p13746(c: Cast) -> None:
     victim = c.target
@@ -584,6 +588,7 @@ def p13962(c: Cast) -> None:
     attack=Attack(CHA, vs=AC),
     requires=holding("w3744"),
     requires_text="you must use this power with your w3744",
+    basic="melee",
 )
 def p13963(c: Cast) -> None:
     if c.strike():
@@ -677,6 +682,7 @@ def p16257(c: Cast) -> None:
     attack=Attack(CHA, vs=AC),
     requires=holding("w3752"),
     requires_text="you must use this power with your w3752",
+    basic="melee",
 )
 def p16258(c: Cast) -> None:
     if c.strike():

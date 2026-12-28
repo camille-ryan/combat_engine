@@ -173,5 +173,7 @@ def p9501(c: Cast) -> None:
         f for f in c.within(ring, of=missed, side="enemy")
         if f != missed and c.can_see(f)
     ]
-    if foes:
-        c.grant_attack(c.me, on=foes[0], ref=RANGED, reentrant=_repeating(c))
+    foe = c.whom(foes, "who to shoot instead", to="swing",
+                 ways=dict.fromkeys(foes, (RANGED,)))
+    if foe is not None:
+        c.grant_attack(c.me, on=foe, ref=RANGED, reentrant=_repeating(c))

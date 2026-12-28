@@ -862,7 +862,8 @@ def m3254a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3254a2(c: Cast) -> None:
-    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda _ctx: c.charge)
+    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda ctx: (
+        ctx["first"] and ctx["move_kind"] == "charge"))
 
 
 @power(
@@ -1682,14 +1683,12 @@ def m5084a2(c: Cast) -> None:
     action=FREE,
     reach=PERSONAL,
     target=NO_TARGET,
+    is_charge=True,
     trigger="it hits an enemy",
     on=Trigger(Hit, by_me, "it hits an enemy"),
 )
 def m5084a3(c: Cast) -> None:
-    hit = getattr(c.trigger, "target", None)
-    foe = next((f for f in c.enemies() if f != hit), hit)
-    if foe is not None:
-        c.charge_at(foe)
+    c.charge_one()
 
 
 @power(
@@ -2041,13 +2040,15 @@ def m5597a3(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d10", 6),
     requires=_shapes("wolf", "hybrid"),
     requires_text="it must be in its beast or hybrid form",
 )
 def m5597a4(c: Cast) -> None:
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.prone()
@@ -2380,16 +2381,9 @@ def m5843a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5843a4(c: Cast) -> None:
-    foe1 = next(iter(c.enemies()), None)
-    if foe1 is None:
-        return
-    c.use_power("m5843a2", on=foe1)
+    first = c.use_on_a_foe("m5843a2")
     c.shift(3)
-    foe2 = next(
-        (f for f in c.enemies() if f != foe1 and distance_between(c.world, c.me, f) <= 10),
-        foe1,
-    )
-    c.use_power("m5843a3", on=foe2)
+    c.use_on_a_foe("m5843a3", apart=(first,))
 
 
 @power(
@@ -2947,11 +2941,8 @@ def m6121a5(c: Cast) -> None:
     if mate is None:
         return
     c.shift(1, who=mate)
-    foe = next((f for f in c.enemies() if distance_between(c.world, mate, f) <= 1), None)
-    if foe is not None:
-        c.basic(who=mate, on=foe)
-    else:
-        far = next(iter(c.enemies()), None)
+    if c.grant_basic(mate) is None:
+        far = c.whom(c.chargeable(mate), "who to charge", to="swing", by=mate, who=mate)
         if far is not None:
             c.charge_at(far, who=mate)
 
@@ -3101,7 +3092,8 @@ def m6476a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6495a0(c: Cast) -> None:
-    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda _ctx: c.charge)
+    c.no_provoke(on=c.me, until=When.ENCOUNTER, when=lambda ctx: (
+        ctx["first"] and ctx["move_kind"] == "charge"))
 
 
 @power(

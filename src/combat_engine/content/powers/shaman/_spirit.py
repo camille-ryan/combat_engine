@@ -183,21 +183,6 @@ def catches_spirit(c: Cast, ctx: dict[str, Any]) -> bool:
     return False
 
 
-def pick_foe(c: Cast, who: int | None) -> int | None:
-    """Who a granted basic attack swings at: somebody already in reach, or
-    else the nearest enemy."""
-    if who is None:
-        return None
-    foes = [f for f in c.enemies() if c.adjacent_to(f, who)] or c.enemies()
-    if not foes:
-        return None
-    # A creature off the board has no squares to measure from, and
-    # `distance_between` is empty-min rather than far away.
-    if not squares(c.world, who):
-        return foes[0]
-    return min(foes, key=lambda f: distance_between(c.world, who, f))
-
-
 def granted_hit(c: Cast, who: int, foe: int, **kw: Any) -> bool:
     """Did the swing somebody else was handed land? `c.grant_attack` reports
     that a row went off, not that it connected."""

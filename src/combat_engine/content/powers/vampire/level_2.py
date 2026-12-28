@@ -15,9 +15,7 @@ from combat_engine.engine import (
     Cast,
     CloseBlast,
     Keyword,
-    OpportunityWindow,
     When,
-    Window,
     power,
 )
 
@@ -37,9 +35,7 @@ from . import next_check
 def p13855(c: Cast) -> None:
     """Half of the first clause lands and half of it has no gate.
 
-    An opportunity attack is refused by cancelling `OpportunityWindow` before
-    it opens, which is what `wizard/level_3.py`'s `p12743` does for the same
-    printed sentence. Taking an *immediate* action is the half with nowhere
+    Taking an *immediate* action is the half with nowhere
     to say it: `query.can_react` reads `Rules.no_reactions`, which is
     reachable only through daze and stun, and both of those carry a great
     deal this card does not print. `p5857` and `p12743` each say so in their
@@ -69,18 +65,7 @@ def p13855(c: Cast) -> None:
     if victim is None:
         return
 
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel("cannot take opportunity actions")
-
-    c.watch(
-        OpportunityWindow,
-        refuse,
-        until=When.EONT,
-        window=Window.BEFORE,
-        on=victim,
-        label=f"{c.ref} refuses openings",
-    )
+    c.no_openings(on=victim, until=When.EONT)
     next_check(
         c, 4, "skill:bluff", "skill:diplomacy",
         until=When.ENCOUNTER, against=victim,

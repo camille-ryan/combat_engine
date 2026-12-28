@@ -1279,7 +1279,7 @@ def x7_1022f5(c: Cast) -> None:
 
 
 def _shaped(c: Cast, ref: str) -> bool:
-    return any(held.is_form and held.label == ref for held in c.world.effects.of(c.me))
+    return query.in_the_shape_of(ref)(c.world, c.me)
 
 
 _TALK = ("skill:bluff", "skill:diplomacy", "skill:intimidate")

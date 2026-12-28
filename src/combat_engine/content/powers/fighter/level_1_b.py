@@ -9,11 +9,8 @@ Four things recur across the whole fighter batch and are said once here.
 two-handed weapon", "a hand free" are `requires=` gates and live in
 `grips.py`.
 
-**"You can use this power in place of a melee basic attack"** -- when
-charging, or when making an opportunity attack -- has no header field.
-`Powers.opportunity` exists and nothing sets it, and a charge is built out
-of `Powers.basic`. Those rows are written as the standard actions they also
-are, and the missing field is in the report.
+**"You can use this power in place of a melee basic attack"** when charging is
+`instead_of_basic="charge"`, and the row is the standard action it also is.
 
 **A row whose printed Requirement *is* the charge** does carry it:
 `charges=True` so the reach is measured after the run, and the body raises
@@ -181,6 +178,7 @@ def p10332(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     requires=hand_free,
     requires_text="needs a hand free",
+    instead_on_leg={"opportunity": "brawling"},
 )
 def p10470(c: Cast) -> None:
     if c.strike():
@@ -221,6 +219,7 @@ def p10471(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p10472(c: Cast) -> None:
     if not c.strike():
@@ -379,6 +378,7 @@ def p10476(c: Cast) -> None:
     attack=Attack(STR, vs=FORT),
     requires=hand_free,
     requires_text="needs a hand free",
+    instead_of_basic="charge",
 )
 def p10477(c: Cast) -> None:
     if c.strike():
@@ -641,6 +641,8 @@ def p12846(c: Cast) -> None:
             a != me and distance_between(c.world, a, victim) <= 1
             for a in allies(c.world, me)
         ):
+            return
+        if not (adjacent(c.world, me, victim) or c.can_charge(victim)):
             return
         if not c.may("answer the approach", who=me):
             return

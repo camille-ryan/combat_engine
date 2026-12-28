@@ -2294,12 +2294,12 @@ def m3788a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=ONE_CREATURE,
+    instead_of_basic="charge",
 )
 def m3788a1(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.as_basic("m3788a1", until=When.ENCOUNTER, on=c.me)
     hits = 0
     for _ in range(2):
         c.use_power("m3788a0", on=victim)
@@ -4897,11 +4897,7 @@ def m6366a1(c: Cast) -> None:
     on=Trigger(Bloodied, about_me, "it is first bloodied"),
 )
 def m6366a2(c: Cast) -> None:
-    c.bonus("attack", 2, on=c.me, until=When.EOT, once=True)
-    c.bonus("damage", 2, on=c.me, until=When.EOT, once=True)
-    foe = min(c.enemies(), key=lambda f: c.distance(to=f), default=None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True, attack_bonus=2, damage_bonus=2)
 
 
 @power(

@@ -173,10 +173,9 @@ def p10334(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*MARTIAL_WEAPON, Keyword.INVIGORATING],
     attack=Attack(STR, vs=FORT),
+    instead_of_basic="charge",
 )
 def p10488(c: Cast) -> None:
-    """The Special line -- swinging this instead of a basic attack when
-    charging -- has no header field; see the report."""
     if not c.strike():
         return
     c.damage(c.w(2), c.str_mod)
@@ -496,10 +495,9 @@ def p4230(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=REF),
+    instead_of_basic="opportunity",
 )
 def p4320(c: Cast) -> None:
-    """The Special line -- swinging this instead of a basic attack when an
-    opportunity opens -- has no header field; see the report."""
     victim = c.target
     if not c.strike() or victim is None:
         return
@@ -520,7 +518,7 @@ def p4320(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
     requires_text="must charge with this in place of the basic attack",
-    charges=True,
+    is_charge=True,
 )
 def p4321(c: Cast) -> None:
     """A row whose printed Requirement *is* the charge, so the flag goes up
@@ -531,13 +529,8 @@ def p4321(c: Cast) -> None:
         return
     if c.wielding("shield"):
         c.no_provoke(until=When.EOT)
-    c.charge = True
-    try:
-        c.run_at(victim)
-        if c.strike(on=victim):
-            c.damage(c.w(2), c.str_mod, on=victim)
-    finally:
-        c.charge = False
+    if c.run_in(victim) and c.strike(on=victim):
+        c.damage(c.w(2), c.str_mod, on=victim)
 
 
 @power(

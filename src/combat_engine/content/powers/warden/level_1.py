@@ -160,11 +160,10 @@ def p13601(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p9965(c: Cast) -> None:
-    """The mark is an Effect, so it lands whether or not the swing does. The
-    Special -- usable in place of a melee basic attack when you charge -- is
-    a designation, not a charge: `charges=True` would say this row *is* one."""
+    """The mark is an Effect, so it lands whether or not the swing does."""
     c.mark(until=When.EONT)
     if c.strike():
         c.damage(c.w(), c.str_mod)

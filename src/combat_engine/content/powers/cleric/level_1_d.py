@@ -289,10 +289,9 @@ def p16418(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*DIVINE_WEAPON, Keyword.FEAR, Keyword.SHADOW],
     attack=Attack(WIS, vs=AC),
+    instead_of_basic="charge",
 )
 def p16419(c: Cast) -> None:
-    """The printed Special is a note about what the row may stand in for when
-    charging, not a row whose Effect is a charge: no `charges=True`."""
     if c.strike():
         c.damage(c.w(1), c.wis_mod)
         c.prone()

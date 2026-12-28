@@ -1501,8 +1501,9 @@ def f3215(c: Cast) -> None:
     if not c.is_quarry(struck):
         return
     others = [e for e in c.within(1, side="enemy") if e != struck]
-    if others:
-        c.flat(2, on=others[0])
+    foe = c.whom(others, "who else is hurt", to="harm", hp=2, optional=True)
+    if foe is not None:
+        c.flat(2, on=foe)
 
 
 @power("f3216", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1638,16 +1639,19 @@ def f3223b(c: Cast) -> None:
     how the rest of the tree writes it.
 
     Forgoing the secondary attack to slide 5 instead is offered as the
-    choice it is printed as."""
+    choice it is printed as, and the second is picked from where the shift ends."""
     best = _best_of_two(c)
-    others = [e for e in c.within(1, side="enemy") if e != c.target]
-    second = others[0] if others else None
-    forgo = second is None or not c.may("make the second attack")
+    others = [e for e in c.within(2, side="enemy") if e != c.target]
+    forgo = not others or not c.may("make the second attack")
     if c.strike(plus=best - c.attack_mod):
         c.damage(c.w(2), best)
         c.slide(5 if forgo else 1)
     c.shift(1)
-    if second is None or forgo:
+    if forgo:
+        return
+    second = c.whom([e for e in c.within(1, side="enemy") if e != c.target],
+                    "who to strike second", to="swing")
+    if second is None:
         return
     if c.strike(on=second, plus=best - c.attack_mod, hand="off"):
         c.damage(c.w(2, hand="off"), best, on=second)

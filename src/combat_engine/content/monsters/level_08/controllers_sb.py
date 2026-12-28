@@ -924,11 +924,19 @@ def m5554a4(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    mate = min((a for a in allies(c.world, victim) if a != victim), key=c.distance, default=None)
+    mates = [a for a in allies(c.world, victim) if a != victim]
+    beside = [a for a in mates if c.adjacent_to(victim, a)]
+    far = [a for a in mates if c.can_charge(a, victim)]
+    mate = min(far or beside, key=c.distance, default=None)
     if mate is None:
         return
-    c.no_provoke(on=victim, until=When.EOT)
+    if mate not in far:
+        c.basic(on=mate, who=victim)
+        return
+    waiver = c.no_provoke(on=victim, until=When.EOT)
     c.charge_at(mate, who=victim)
+    if waiver is not None:
+        c.world.effects.end(waiver, "the charge is over")
 
 
 # ==========================================================================

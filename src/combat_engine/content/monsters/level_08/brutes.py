@@ -1074,28 +1074,15 @@ def m3113a1(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=11),
     damage=Damage("2d6", 5, kind=LIMITED),
+    is_charge=True,
 )
 def m3113a2(c: Cast) -> None:
-    """A charge with its own attack line in place of the basic one.
-
-    `c.charge_at` is the card for a charge that ends in a melee basic attack;
-    it reaches that swing through `use`, which refuses to re-enter a row
-    already in flight -- and the row in flight here is this one. So the flag
-    is raised by hand, `c.run_at` walks the approach, and the declared line is
-    rolled. The flag is what puts `charge` on the attack events and in both
-    modifier contexts, which is what every charge rider reads.
-
-    The secondary is an Effect line, so it is made whether or not the charge
-    landed, and a second attack line's printed bonus is trimmed by hand the
-    way `Attack.bonus_for` trims the header's. The flag comes back down
-    first: the charge is the blow that stands in for the melee basic, and
-    leaving it up would pay every charge rider in the fight a second time.
+    """The second attack is an Effect line, so it is made whether or not the charge
+    landed. It is not the charge's own blow, so the flag comes down before it.
     """
     victim = c.target
-    if victim is None:
+    if victim is None or not c.run_in(victim):
         return
-    c.charge = True
-    c.run_at(victim)
     if c.strike(on=victim):
         c.hit(on=victim)
     c.charge = False
@@ -1412,24 +1399,17 @@ def m4883a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=14),
+    attack=Attack(vs=AC, printed=14, charge_in=True),
     damage=Damage("2d12", 5),
+    is_charge=True,
 )
 def m4883a2(c: Cast) -> None:
-    """A charge with its own attack line in place of the basic one; see
-    m3113a2 for why the flag is raised by hand rather than through
-    `c.charge_at`.
-
-    "Ongoing 5 until the grab ends" is a clock no duration names, so the burn
+    """"Ongoing 5 until the grab ends" is a clock no duration names, so the burn
     is hung on the encounter and tied to the hold: whatever ends the grab --
     a save, an escape, a death -- ends the damage with it.
     """
     victim = c.target
-    if victim is None:
-        return
-    c.charge = True
-    c.run_at(victim)
-    if not c.strike(on=victim):
+    if victim is None or not c.run_in(victim) or not c.strike(on=victim):
         return
     c.hit(on=victim)
     hold = c.grab(on=victim)

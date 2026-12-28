@@ -1274,11 +1274,13 @@ def m3762a0(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=14),
+    attack=Attack(vs=AC, printed=14, charge_in=True),
     damage=Damage("2d6", 5),
-    charges=True,
+    is_charge=True,
 )
 def m3762a1(c: Cast) -> None:
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.push(1)
@@ -1774,13 +1776,15 @@ def m4414a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=15),
+    attack=Attack(vs=AC, printed=15, charge_in=True),
     damage=Damage("2d8", 8, kind=LIMITED),
-    charges=True,
+    is_charge=True,
 )
 def m4414a2(c: Cast) -> None:
     c.ignores_difficult(on=c.me, until=When.EOT)
     c.no_provoke(on=c.me, until=When.EOT)
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
 
@@ -2348,7 +2352,10 @@ def m5702a3(c: Cast) -> None:
 )
 def m5702a4(c: Cast) -> None:
     _recharge_on(c, Bloodied, lambda ev: ev.actor == c.me)
+    safe = c.no_provoke(until=When.EOT, when=lambda ctx: ctx["to"] and not ctx["first"])
     c.jump(c.speed_of())
+    if safe is not None:
+        c.world.effects.end(safe, "it landed")
 
 
 # ==========================================================================

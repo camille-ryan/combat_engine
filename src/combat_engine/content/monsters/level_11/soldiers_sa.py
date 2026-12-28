@@ -76,7 +76,6 @@ from typing import Any
 from combat_engine.content.monsters.level_07.soldiers import _recharge_on
 from combat_engine.content.monsters.level_09.brutes import _put_beside
 from combat_engine.content.monsters.level_11.soldiers import (
-    _charge,
     _disliked_my_roll,
     _shifted_away_from_me,
     _step_beside,
@@ -1325,7 +1324,7 @@ def m2344a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
 )
 def m2344a1(c: Cast) -> None:
     """The printed Effect *is* a charge, so `charges=True`: without it the
@@ -1336,14 +1335,8 @@ def m2344a1(c: Cast) -> None:
     whatever this creature's basic attack is, which is m2344a0.
     """
     victim = c.target
-    if victim is None:
-        return
-
-    def blow() -> None:
-        if c.basic(on=victim) and c.landed:
-            c.flat(10, on=victim)
-
-    _charge(c, victim, blow)
+    if victim is not None and c.charge_at(victim) and c.landed:
+        c.flat(10, on=victim)
 
 
 @power(
@@ -2950,8 +2943,10 @@ def m5740a3(c: Cast) -> None:
         once["spent"] = 1
         if not alive(c.world, victim) or distance_between(c.world, me, victim) <= 1:
             return
-        c.no_provoke(on=me, until=When.EOT)
-        _charge(c, victim, lambda: c.basic(on=victim))
+        safe = c.no_provoke(on=me, until=When.EOT)
+        c.charge_at(victim)
+        if safe is not None:
+            c.world.effects.end(safe, "the charge is over")
 
     c.watch(TurnEnd, settled, until=When.EOTNT, on=victim, label=c.ref)
 

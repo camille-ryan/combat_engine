@@ -111,6 +111,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.charge import chargeable
 from combat_engine.engine.events import (
     AttackDeclared,
     AttackRolled,
@@ -134,8 +135,6 @@ from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.movement import walk
 from combat_engine.engine.query import (
     alive,
-    can_charge,
-    charging,
     distance_between,
     enemies,
     flanked_by,
@@ -381,46 +380,13 @@ def _in_and_out(
 def _chargeable(world: World, eid: int) -> list[int]:
     """Enemies this creature could charge from here, nearest first.
 
-    A charge covers 2 squares or more and ends beside its target, so somebody
-    nearer than 3 cannot be charged. The rows that use this pick their target
-    in the body: a melee header's own list stops at its reach, and
-    `charges=True` lengthens only the question of whether the row is offered.
+    The rows that use this pick their target in the body.
     """
-    if not can_charge(world, eid):
-        return []
-    far = [f for f in enemies(world, eid) if distance_between(world, eid, f) >= 3]
-    if not far:
-        return []
-    ends = set(world.reachable_paths(eid, speed(world, eid, {"charge": True}), kind="charge"))
-    return sorted(
-        (f for f in far if ends & spread(squares(world, f), 1)),
-        key=lambda f: (distance_between(world, eid, f), f),
-    )
+    return sorted(chargeable(world, eid), key=lambda f: (distance_between(world, eid, f), f))
 
 
 def _can_charge_somebody(world: World, eid: int) -> bool:
     return bool(_chargeable(world, eid))
-
-
-def _may_charge(world: World, eid: int) -> bool:
-    """For a row also filed as a charge's swing: by then the run is over."""
-    return charging(world, eid) or _can_charge_somebody(world, eid)
-
-
-def _run_down(c: Cast) -> int | None:
-    """Pick somebody to charge and run there. None when it never got there.
-
-    When the engine's own charge brought it here, the run is done and the
-    victim is the one it was sent at. Either way the swing after it is a
-    charge's, with the +1 and whatever else asks.
-    """
-    if c.charge:
-        return c.target
-    victim = c.choose(_chargeable(c.world, c.me), "which enemy to charge")
-    if victim is None or not c.run_at(victim, kind="charge"):
-        return None
-    c.charge = True
-    return victim
 
 
 def _swing_at(c: Cast, victim: int, printed: int, vs: Any) -> bool:

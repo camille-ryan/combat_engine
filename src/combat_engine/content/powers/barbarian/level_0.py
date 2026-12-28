@@ -109,15 +109,14 @@ def p15848(c: Cast) -> None:
     action=FREE,
     reach=PERSONAL,
     target=SELF,
+    is_charge=True,
     keywords=PRIMAL,
     trigger="your attack reduces an enemy to 0 hit points",
     on=DROPPED,
 )
 def p4809(c: Cast) -> None:
     fallen = getattr(c.trigger, "actor", None)
-    prey = [e for e in c.enemies() if e != fallen]
-    if prey:
-        c.charge_at(c.choose(prey, "who to run at"))
+    c.charge_one(among=[e for e in c.enemies() if e != fallen], optional=True)
 
 
 @power(

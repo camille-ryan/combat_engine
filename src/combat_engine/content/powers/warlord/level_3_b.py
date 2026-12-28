@@ -44,7 +44,6 @@ from combat_engine.engine import (
     Melee,
     MeleeOrRanged,
     Miss,
-    OpportunityWindow,
     Powers,
     PowerUsed,
     Ranged,
@@ -218,22 +217,8 @@ def p10921(c: Cast) -> None:
     foe = c.target
     me = c.me
 
-    def veto(ev: OpportunityWindow) -> None:
-        if ev.actor != foe:
-            return
-        if ev.provoker == me or (
-            ev.provoker in c.allies() and adjacent(c.world, ev.provoker, foe)
-        ):
-            ev.cancel(c.ref)
-
-    c.watch(
-        OpportunityWindow,
-        veto,
-        until=When.EONT,
-        window=Window.BEFORE,
-        on=me,
-        label=f"{c.ref} no provoke",
-    )
+    c.no_openings(on=foe, until=When.EONT, when=lambda ctx: ctx["provoker"] == me or (
+        ctx["provoker"] in c.allies() and adjacent(c.world, ctx["provoker"], foe)))
 
 
 @power(
@@ -474,12 +459,9 @@ def p11722(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p2327(c: Cast) -> None:
-    """The Special line is a note about how the row may be used -- in place
-    of a melee basic attack on a charge -- and not a row that charges, so it
-    carries no `charges` flag.
-    """
     if not c.strike():
         return
     c.damage(c.w(2), c.str_mod)
@@ -487,6 +469,9 @@ def p2327(c: Cast) -> None:
     friend = c.choose(pool, "who picks up the pace") if pool else None
     if friend is not None:
         c.bonus("speed", 2, on=friend, until=When.EONT, kind="power")
+        if c.build("tactical"):
+            c.no_provoke(on=friend, until=When.EONT,
+                         when=lambda ctx: ctx["move_kind"] == "charge")
 
 
 @power(
@@ -577,7 +562,7 @@ def p2538(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=FORT),
     requires_text="needs a charge",
-    charges=True,
+    is_charge=True,
 )
 def p2539(c: Cast) -> None:
     """A row whose printed Requirement *is* the charge.
@@ -589,8 +574,8 @@ def p2539(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.run_at(victim)
-    c.charge = True
+    if not c.run_in(victim):
+        return
     if c.strike():
         c.damage(c.w(1), c.str_mod)
         c.prone()

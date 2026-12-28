@@ -35,11 +35,6 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.gear import armed_with
-from combat_engine.content.monsters.level_02.skirmishers_sa import (
-    _may_charge,
-    _run_down,
-    _swing_at,
-)
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -1037,28 +1032,17 @@ def m4197a0(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=PERSONAL,
-    target=NO_TARGET,
+    reach=Melee(1),
+    target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
-    charges=True,
-    requires=_may_charge,
-    requires_text="it needs somebody to charge",
+    is_charge=True,
+    attack=Attack(vs=AC, printed=10, charge_in=True),
     damage=Damage("2d8", 5),
 )
 def m4197a1(c: Cast) -> None:
-    """A row whose printed Effect *is* the charge.
-
-    So the victim is picked here: a melee header offers only who is already
-    in reach. `_run_down` rather than `c.charge_at(c.ref)`: that one would
-    spend this very row again to make the swing, and the in-flight guard
-    refuses it. `c.as_basic(window="charge")` is filed so the engine's own
-    charge action offers it too.
-    """
-    if c.first:
-        c.as_basic(c.ref, window="charge", until=When.ENCOUNTER)
     c.ignores_difficult(on=c.me, until=When.EOT)
-    victim = _run_down(c)
-    if victim is not None and _swing_at(c, victim, 10, AC):
+    victim = c.target
+    if victim is not None and c.run_in(victim) and c.strike(on=victim):
         c.hit(on=victim)
         c.mark(until=When.EONT, on=victim)
 
@@ -1141,16 +1125,9 @@ def m4593a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
     damage=Damage("1d8", 4),
+    instead_of_basic=("charge", "aegis"),
 )
 def m4593a1(c: Cast) -> None:
-    """"She can use this in place of a melee basic attack when charging or
-    using m4593a4" is `c.as_basic`, filed with no window so both grants pick
-    it up. This creature has no trait row to arm it from, so it is filed on
-    first use -- which makes the substitution available from the second use
-    onward rather than the first, the one way this row differs from its
-    card."""
-    if c.first:
-        c.as_basic(c.ref, until=When.ENCOUNTER)
     if c.strike():
         c.hit()
         c.immobilized(until=When.EONT)
@@ -1241,7 +1218,7 @@ def m4593a4(c: Cast) -> None:
         spot = _free_square_beside(c, ev.attacker)
         if spot is not None:
             c.teleport(10, who=me, to=spot)
-        c.basic(on=ev.attacker)
+        c.basic(on=ev.attacker, window="aegis")
 
     c.arm_trigger(
         Hit, close_in, when=landed_elsewhere,
@@ -1990,26 +1967,18 @@ def m6032a5(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=PERSONAL,
-    target=NO_TARGET,
+    reach=Melee(1),
+    target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
-    charges=True,
-    requires=_may_charge,
-    requires_text="it needs somebody to charge",
+    is_charge=True,
+    attack=Attack(vs=AC, printed=7),
     damage=Damage("2d8", 2),
 )
 def m6032a6(c: Cast) -> None:
-    """The same shape as m4197a1: the victim is picked here, `_run_down` and
-    not `c.charge_at(c.ref)` -- which
-    would spend this row again to make its own swing -- and
-    `c.as_basic(window="charge")` filed so the engine's own charge action
-    offers it as the substitute the card describes."""
-    if c.first:
-        c.as_basic(c.ref, window="charge", until=When.ENCOUNTER)
-    victim = _run_down(c)
-    if victim is None:
+    victim = c.target
+    if victim is None or not c.run_in(victim):
         return
-    if _swing_at(c, victim, 7, AC):
+    if c.strike(on=victim):
         c.hit(on=victim)
     c.mark(until=When.EONT, on=victim)
 

@@ -171,21 +171,15 @@ def p1115(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    is_charge=True,
 )
 def p137(c: Cast) -> None:
-    """`c.charge` is the flag `use(..., charge=True)` would have set, and it
-    is what puts `charge` on the attack events and in both modifier contexts
-    -- which is what every charge rider reads.
-    """
     victim = c.target
     if victim is None:
         return
-    c.run_at(victim)
-    c.charge = True
-    if c.strike():
+    if c.run_in(victim) and c.strike():
         c.damage(c.w(3), c.str_mod)
     c.note(
         f"{c.ref}: for the rest of the encounter, an ally within 5 squares of where "
-        "you start a charge could charge the same creature as an immediate reaction "
-        "-- there is no way to make somebody else charge"
+        "you start a charge could charge the same creature as an immediate reaction"
     )

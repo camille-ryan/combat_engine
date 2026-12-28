@@ -83,6 +83,7 @@ def p10429(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*ARCANE_WEAPON, Keyword.THUNDER],
     attack=Attack(INT, vs=FORT),
+    instead_of_basic=("charge", "aegis"),
 )
 def p1729(c: Cast) -> None:
     if c.strike():
@@ -152,6 +153,8 @@ def p3336(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*ARCANE_WEAPON, Keyword.FIRE],
     attack=Attack(INT, vs=REF),
+    instead_of_basic="charge",
+    instead_on_leg={"opportunity": "assault"},
 )
 def p3910(c: Cast) -> None:
     if c.strike():

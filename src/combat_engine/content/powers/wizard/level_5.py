@@ -88,6 +88,7 @@ from combat_engine.engine.events import (
     ZoneEntered,
 )
 from combat_engine.engine.query import alive, has_combat_advantage, nearest_creature
+from combat_engine.engine.types import Size
 from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -478,15 +479,16 @@ def p12744(c: Cast) -> None:
 )
 def p14551(c: Cast) -> None:
     """A shape is `Condition.SHAPED` -- no standard action, so the only things
-    left are moving and shifting -- alongside the daze the row prints. Being
-    Tiny and the equipment coming with it are fiction the board has no use for.
+    left are moving and shifting -- alongside the daze the row prints. The
+    equipment coming with it is fiction the board has no use for.
     Any damage at all ends it, which is a watch hung on the same hold.
     """
     victim = c.target
     if victim is None:
         return
     until = When.SAVE_ENDS if c.strike() else When.EOTNT
-    held = c.condition(Condition.DAZED, Condition.SHAPED, until=until)
+    held = c.form(on=victim, conditions=(Condition.DAZED, Condition.SHAPED), until=until,
+                  revert=None, size=Size.TINY)
     if held is None:
         return
 

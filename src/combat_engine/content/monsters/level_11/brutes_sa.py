@@ -156,7 +156,7 @@ from combat_engine.engine.query import (
     flanked_by,
     team,
 )
-from combat_engine.engine.triggers import Trigger, about_me, by_me
+from combat_engine.engine.triggers import Trigger, about_me, both, by_me, can_be_charged
 
 #: What m1070a1's printed Requirement asks of whoever is in the saddle. A
 #: monster carries no feats, so the other half of that line is not tested.
@@ -676,14 +676,16 @@ def m1472a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=ONE_CREATURE,
-    charges=True,
-    attack=Attack(vs=AC, printed=15),
+    is_charge=True,
+    attack=Attack(vs=AC, printed=15, charge_in=True),
     damage=Damage("4d6", 6, kind=LIMITED),
 )
 def m1472a1(c: Cast) -> None:
     """The row *is* the charge, so `charges=True`: without it the engine
     measures reach before the run and refuses the row from exactly the
     distance a charge is for."""
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.prone()
@@ -1598,8 +1600,8 @@ def m3268a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
-    attack=Attack(vs=AC, printed=15),
+    is_charge=True,
+    attack=Attack(vs=AC, printed=15, charge_in=True),
     damage=Damage("2d6", 7),
 )
 def m3268a2(c: Cast) -> None:
@@ -1610,6 +1612,8 @@ def m3268a2(c: Cast) -> None:
     The basic attack names its victim, because `c.basic` without `on=` aims
     at the creature this row already hit.
     """
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.prone()
@@ -2078,7 +2082,7 @@ def m5120a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(3),
     target=ONE_CREATURE,
-    charges=True,
+    is_charge=True,
     attack=Attack(vs=AC, printed=16),
     damage=Damage("4d10", 9, kind=LIMITED),
 )
@@ -2086,6 +2090,8 @@ def m5120a3(c: Cast) -> None:
     """The printed Effect *is* a charge, so `charges=True` -- the row swings
     this line in place of a basic attack and is otherwise refused from every
     distance a charge is for."""
+    if c.target is None or not c.run_in(c.target):
+        return
     if c.strike():
         c.hit()
         c.prone()
@@ -2519,7 +2525,7 @@ def m5556a1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M5556_SHOT,
-    on=Trigger(Hit, when=_shot_at_me, text=_M5556_SHOT),
+    on=Trigger(Hit, when=both(_shot_at_me, can_be_charged()), text=_M5556_SHOT),
 )
 def m5556a2(c: Cast) -> None:
     """The run is at the creature that shot, which is read off the trigger

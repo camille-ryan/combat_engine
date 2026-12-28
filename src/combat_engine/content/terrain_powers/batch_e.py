@@ -168,8 +168,9 @@ def x2_144(c: Cast) -> None:
             sq for sq in region.squares
             if any(distance(sq, mine) <= 1 for mine in here)
         )
-        if beside:
-            c.slide(1, to=beside[0])
+        to = c.choose(beside, f"{c.ref}: where to slide it")
+        if to is not None:
+            c.slide(1, to=to)
     if not c.strike():
         return
     victim = c.target

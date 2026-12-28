@@ -78,10 +78,6 @@ def _beside(c: Cast, who: int) -> list[tuple[int, int]]:
     )
 
 
-def _nearest(c: Cast, spots: list[tuple[int, int]]) -> tuple[int, int]:
-    return min(spots, key=lambda sq: (distance(c.here, sq), sq))
-
-
 def _gap(c: Cast, who: int, sq: tuple[int, int]) -> int:
     """How far a square is from a creature, measured off its whole footprint."""
     return min(distance(sq, theirs) for theirs in squares_of(c.world, who))
@@ -370,9 +366,10 @@ def p7011(c: Cast) -> None:
         c.push(3)
         return
     c.damage("2d10", c.wis_mod, dtype=DamageType.RADIANT)
-    spots = _beside(c, c.me)
-    if spots:
-        c.pull(max(1, c.distance(victim)), on=victim, to=_nearest(c, spots))
+    spots = sorted(_beside(c, c.me), key=lambda sq: _gap(c, victim, sq))
+    to = c.choose(spots, f"{c.ref}: where to pull it")
+    if to is not None:
+        c.pull(max(1, c.distance(victim)), on=victim, to=to)
 
 
 @power(
@@ -396,8 +393,8 @@ def p7012(c: Cast) -> None:
     if c.strike():
         c.damage("2d8", c.wis_mod, dtype=DamageType.RADIANT)
         spots = _beside(c, c.me)
-        if spots:
-            dest = _nearest(c, spots)
+        dest = c.choose(spots, f"{c.ref}: where it lands")
+        if dest is not None:
             c.teleport(distance(c.here, dest), who=victim, to=dest)
 
     paid: dict[int, tuple[int, int | None]] = {}

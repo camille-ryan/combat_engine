@@ -761,16 +761,15 @@ def m2780a1(c: Cast) -> None:
 )
 def m2780a2(c: Cast) -> None:
     """Checked at the moment it drops: no living enemy already adjacent, and
-    then it runs at the nearest one and swings with a fire-boosted basic."""
+    then it charges the nearest one it can, with a fire-boosted basic."""
     me = c.me
     if any(distance_between(c.world, me, foe) <= 1 for foe in c.enemies()):
         return
-    foe = _nearest_enemy(c)
+    foe = min(c.chargeable(ignoring=Condition.UNCONSCIOUS), key=c.distance, default=None)
     if foe is None:
         return
     c.bonus("damage", 5, dtype=DamageType.FIRE, on=me, until=When.EONT, once=True)
-    c.charge_at(foe)
-    c.basic(on=foe)
+    c.charge_at(foe, ignoring=Condition.UNCONSCIOUS)
 
 
 # ==========================================================================
@@ -2797,7 +2796,10 @@ def m6114a4(c: Cast) -> None:
 )
 def m6114a5(c: Cast) -> None:
     _recharge_when_bloodied(c)
+    safe = c.no_provoke(until=When.EOT, when=lambda ctx: ctx["first"])
     c.move(9, at="burrow")
+    if safe is not None:
+        c.world.effects.end(safe, "the move ended")
 
 
 @power(

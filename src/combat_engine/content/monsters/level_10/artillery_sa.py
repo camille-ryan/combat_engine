@@ -800,11 +800,8 @@ def m3128a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3128a2(c: Cast) -> None:
-    victim = next(iter(c.enemies()), None)
-    if victim is None:
-        return
-    c.basic(on=victim)
-    c.basic(on=victim)
+    for _ in range(2):
+        c.grant_basic(c.me)
 
 
 @power(

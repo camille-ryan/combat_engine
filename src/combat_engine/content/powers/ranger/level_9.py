@@ -282,11 +282,9 @@ def p10633(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*MARTIAL_WEAPON, Keyword.RELIABLE],
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p10634(c: Cast) -> None:
-    """The Special line offers the row in place of a melee basic attack when
-    charging. There is no header field for what a row may be *used as*, so it
-    is declared as the standard action it also is."""
     if c.strike():
         c.damage(c.w(3), c.str_mod)
         c.immobilized(until=When.SAVE_ENDS)

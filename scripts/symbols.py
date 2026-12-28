@@ -92,7 +92,7 @@ CATEGORIES: dict[str, dict] = {
                 # which is what keeps both out of `cast_from`'s meaning.
                 "see_from", "see_from_as_well",
                 "disarm",
-                "flurry_of_blows", "grant_attack", "hit", "hit_becomes",
+                "flurry_of_blows", "grant_attack", "grant_basic", "hit", "hit_becomes",
                 "landed", "oversized", "keep_a_hand_free",
                 "provoke",
                 # Beside `provoke` and not beside `no_provoke`, because the
@@ -182,10 +182,10 @@ CATEGORIES: dict[str, dict] = {
             # `c.hide`/`c.unhide` went to `modifiers` for a duller reason:
             # both docstrings are about being seen, not about moving.
             ("voluntary -- the creature spends its own movement", [
-                "charge", "charge_at", "charge_through", "dismount",
+                "can_charge", "charge", "charge_at", "charge_one", "charge_through", "dismount",
                 "altitude_limit", "flee", "hover", "jump", "move",
                 "moving_as", "overrun",
-                "ride", "rise", "run_at", "running_start", "shift",
+                "ride", "rise", "run_at", "run_in", "running_start", "shift",
                 # **Beside `shift` because it is a shift's own trade**,
                 # not a second way to move: `f370` lets a granted shift
                 # be taken as a walk of the same distance +2, buying
@@ -775,6 +775,7 @@ CATEGORIES: dict[str, dict] = {
                 "gains_property", "loses_property",
                 "no_basic", "no_coup_de_grace",
                 "no_healing", "no_hide", "no_recharge", "no_immediate", "no_provoke",
+                "no_openings",
                 # Beside `no_healing` and not folded into it: one card
                 # bars the temporary pool and only DOCKS healing, so the
                 # two have to be sayable apart. #1360.
@@ -804,7 +805,8 @@ CATEGORIES: dict[str, dict] = {
             # the same split `c.size_of` already sits on -- `c.level` is
             # the caster's and is in that section.
             ("who and where", [
-                "adjacent", "adjacent_to", "allies", "beast", "can_flank",
+                "adjacent", "adjacent_to", "chargeable", "in_reach_of", "allies", "beast",
+                "can_flank",
                 "beast_kind",
                 "can_hear", "can_see", "carrying", "companion", "companions",
                 "conjurations", "distance", "enemies", "fallen", "familiar",
@@ -1143,7 +1145,7 @@ CATEGORIES: dict[str, dict] = {
                 # `c.destroy`'s armour branch is this verb backwards. #1341.
                 "grant_row", "recast", "spellbook", "store_row",
                 "stored_row", "use_stored",
-                "unspent", "use_power",
+                "unspent", "use_power", "use_on_a_foe",
                 "used",
             ]),
             ("changing what a row does", [
@@ -1152,7 +1154,7 @@ CATEGORIES: dict[str, dict] = {
                 "variant",
             ]),
             ("asking", ["choose", "choose_amount", "declare", "may",
-                        "note"]),
+                        "note", "whom"]),
         ],
     },
     "gates": {
@@ -1688,7 +1690,7 @@ READERS: dict[str, list[str]] = {
         # actions done with your hands read it -- `actions._disabling`
         # and `actions._touching`. #1597.
         "hand_squares",
-        "moved_this_action", "moving_as", "on_the_ground",
+        "moved_this_action", "moving_as", "openings_drawn", "on_the_ground",
         # **A question about a ROW, not a creature**, and it sits here
         # because the thing it is about is movement: "does using this
         # power let its user move". Read off the row's body as an `ast`
@@ -1787,7 +1789,8 @@ READERS: dict[str, list[str]] = {
         # author would look, and somebody writing either of those looks
         # here. #1233.
         "block_categories",
-        "attack_penalty", "can_flank", "deals_damage", "deals_half", "defence", "difficulty",
+        "attack_penalty", "attack_rolls_twice",
+        "can_flank", "deals_damage", "deals_half", "defence", "difficulty",
         "flanked_by", "flankers", "grants_ca", "grants_ca_beside",
         "has_combat_advantage",
         "shield_bonus", "takes_half",
@@ -1804,8 +1807,8 @@ READERS: dict[str, list[str]] = {
         # allowance has to compare against the set, where `action_barred`
         # only needs the bool. #1676.
         "barred_by",
-        "can_act", "can_charge", "can_move", "can_react", "can_shift", "can_run",
-        "can_walk",
+        "can_act", "can_answer", "can_charge", "can_move", "can_react", "can_shift", "can_run",
+        "can_walk", "free_swings", "may_attack", "refusals",
         "can_wield",
         "granted_actions", "held_by", "holding", "holds_somebody",
         # Beside `holding`, which answers what is in the hand. These say which
@@ -1820,7 +1823,7 @@ READERS: dict[str, list[str]] = {
     ],
     "what has already happened": [
         "attacked_since", "bloodied", "damaged_since", "dropped_since",
-        "hit_me_this_turn", "in_form", "granted_amount", "lingers",
+        "hit_me_this_turn", "in_form", "in_the_shape_of", "granted_amount", "lingers",
         "mimicking",
         "my_hits_this_turn", "my_misses_this_turn", "shaped",
         "area_struck_by",

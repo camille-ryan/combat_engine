@@ -141,6 +141,7 @@ def _unexpend(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
+    instead_on_leg={"opportunity": "hunter"},
 )
 def p10591(c: Cast) -> None:
     """Both branches roll Dexterity, so there is no second attack line to
@@ -161,10 +162,9 @@ def p10591(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    instead_of_basic="charge",
 )
 def p10592(c: Cast) -> None:
-    """The Special line -- usable in place of a melee basic when charging --
-    is a property of the charge action, not of this body."""
     if c.strike():
         c.damage(c.w(1), c.str_mod + c.wis_mod)
 
@@ -256,14 +256,13 @@ def p10596(c: Cast) -> None:
     charges=True,
 )
 def p10597(c: Cast) -> None:
-    """The printed exemption is the *first* square only; `c.no_provoke`
-    closes every opening for the whole walk, which is the reading
-    `level_5.py` settled on and is a square too generous."""
+    """The printed exemption is the first square only."""
     victim = c.target
     if victim is not None and not c.adjacent():
-        for foe in c.enemies():
-            c.no_provoke(from_=foe, until=When.EOT)
+        safe = c.no_provoke(until=When.EOT, when=lambda ctx: ctx["first"])
         c.run_at(victim)
+        if safe is not None:
+            c.world.effects.end(safe, "the move ended")
     if c.strike():
         c.damage(c.w(2), c.str_mod)
 

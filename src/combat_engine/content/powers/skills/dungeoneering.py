@@ -482,11 +482,6 @@ def p9313(c: Cast) -> None:
     make the swing **this character's**, so a rider on their attacks would
     pay out and a creature's defences against *traps* would not apply. The
     attack has to be the trap's, which is what `traps.fire` does.
-
-    The trap chooses nobody. The card names the geometry -- an enemy
-    adjacent to you -- and leaves which one to the table, so the first by id
-    is taken: aiming it is not an AI decision and `c.choose` would ask a
-    player to point somebody else's trap.
     """
     result = getattr(c.trigger, "result", None)
     if result is None:
@@ -502,11 +497,8 @@ def p9313(c: Cast) -> None:
     springer = getattr(c.trigger, "attacker", None)
     if springer is None:
         return
-    # "Against an enemy adjacent to you", and the trap chooses nobody: the
-    # printed line names the geometry and leaves which one to the table, so
-    # the first by id is taken rather than a scored pick -- this is not an
-    # AI decision and `c.choose` would ask a player to aim a trap.
+    # Their power, so theirs to say which enemy.
     beside = [foe for foe in c.enemies() if c.adjacent(foe)]
-    if not beside:
-        return
-    c.spring_trap(springer, on=beside[0])
+    foe = c.whom(beside, "who the trap strikes instead", to="harm")
+    if foe is not None:
+        c.spring_trap(springer, on=foe)

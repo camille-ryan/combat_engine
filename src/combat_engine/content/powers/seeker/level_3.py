@@ -215,6 +215,7 @@ def p9512(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.PRIMAL, Keyword.WEAPON, Keyword.COLD],
     attack=Attack(WIS, vs=FORT),
+    basic="ranged",
 )
 def p9513(c: Cast) -> None:
     if c.strike():

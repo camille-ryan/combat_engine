@@ -306,10 +306,7 @@ def m353a2(c: Cast) -> None:
     """
     if c.target is not None:
         use(c.world, c.me, "m353a1", targets=[c.target], spend=False)
-    near = sorted(c.enemies(), key=lambda foe: (c.distance(foe), foe))
-    victim = c.choose(near, "m353a2: which enemy it charges") if near else None
-    if victim is not None:
-        c.charge_at(victim)
+    c.charge_one()
 
 
 @power(

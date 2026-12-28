@@ -22,6 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.poisons import secondary_poison
+from combat_engine.content.powers.cards import frees_the_first_square
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -209,10 +210,10 @@ def p1505(c: Cast) -> None:
     usually leaves none of.
     """
     arena = c.declare("Arena Fighting", "f980", "f988")
-    # The Effect line -- moving away afterwards does not provoke from this
-    # target -- has nowhere to go yet, so only the attack is here.
     if c.strike():
         c.damage(c.w(1), c.str_mod)
+    if c.target is not None:
+        frees_the_first_square(c, (c.target,), from_=c.target)
     if arena == "f980":
         with c.credit("f980"):
             c.bonus("speed", 2, on=c.me, until=When.EOT)

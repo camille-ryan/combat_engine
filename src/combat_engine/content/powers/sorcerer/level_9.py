@@ -39,11 +39,10 @@ from combat_engine.engine import (
     TurnStart,
     UpTo,
     When,
-    Window,
     power,
 )
 from combat_engine.engine.components import Conjuration
-from combat_engine.engine.events import MoveEnd, OpportunityWindow
+from combat_engine.engine.events import MoveEnd
 from combat_engine.engine.query import distance_between
 
 from . import has_familiar, wild_even
@@ -412,10 +411,7 @@ def p5857(c: Cast) -> None:
     DAZED and STUNNED, each of which carries a great deal else"*, and
     `c.no_immediate` is the writer `#1285` landed for exactly that.
 
-    The two halves take two mechanisms, as they do everywhere in the tree:
-    `c.no_immediate` for the immediate actions, and a cancelled
-    `OpportunityWindow` for the opportunity ones -- which is what 33 other
-    cards printing the opportunity half do.
+    The two halves are `c.no_immediate` and `c.no_openings`.
 
     **One save ends both, which is why neither takes `When.SAVE_ENDS` of
     its own.** The printed clock is *"until the target saves against this
@@ -433,20 +429,11 @@ def p5857(c: Cast) -> None:
     if burn is None or victim is None:
         return
     held = c.no_immediate(on=victim, until=When.ENCOUNTER)
-
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel(f"{c.ref}: cannot take opportunity actions")
-
-    watching = c.watch(
-        OpportunityWindow, refuse, until=When.ENCOUNTER,
-        window=Window.BEFORE, on=victim, label=f"{c.ref} refuses openings",
-    )
+    c.no_openings(on=victim, held=burn, actions=True)
 
     def saved() -> None:
-        for eff in (held, watching):
-            if eff is not None and not eff.ended:
-                c.world.effects.end(eff, "saved")
+        if held is not None and not held.ended:
+            c.world.effects.end(held, "saved")
 
     burn.on_end.append(saved)
 

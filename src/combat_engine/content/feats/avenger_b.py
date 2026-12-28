@@ -796,8 +796,9 @@ def f2738(c: Cast) -> None:
     grant here does: the row hands out one bonus per firing."""
     me = c.me
     near = [a for a in allies(c.world, me) if a != me and c.can_see(a)]
-    if near:
-        c.bonus("attack", 1, on=near[0], until=When.EONT)
+    mate = c.whom(near, "who attacks better", to="aid")
+    if mate is not None:
+        c.bonus("attack", 1, on=mate, until=When.EONT)
 
 
 @power("f2739", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

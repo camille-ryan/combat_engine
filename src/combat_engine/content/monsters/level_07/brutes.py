@@ -67,7 +67,6 @@ from combat_engine.engine import (
     World,
     get,
     power,
-    spread,
 )
 from combat_engine.engine.dsl import use
 from combat_engine.engine.events import (
@@ -81,7 +80,6 @@ from combat_engine.engine.events import (
     ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.movement import walk
 from combat_engine.engine.query import (
     alive,
     bloodied,
@@ -89,7 +87,6 @@ from combat_engine.engine.query import (
     distance_between,
     enemies,
     flanked_by,
-    squares,
     team,
 )
 from combat_engine.engine.triggers import Trigger, about_me, by_charge, by_melee
@@ -216,28 +213,6 @@ def _bites(c: Cast, ring: int, dice: str, dtype: DamageType) -> None:
 
     c.watch(ZoneEntered, entered, until=When.ENCOUNTER, on=me, label=f"{c.ref} in")
     c.watch(TurnStart, began, until=When.ENCOUNTER, on=me, label=f"{c.ref} turn")
-
-
-def _run_at(c: Cast, victim: int) -> bool:
-    """Walk into reach of a named creature, the way a charge's move does.
-
-    `c.move` picks its own destination through the decider, which is right
-    for "it moves" and useless for "it charges that one" -- so the path is
-    chosen here, shortest first, exactly as `actions._charges` chooses one.
-    """
-    beside = spread(squares(c.world, victim), 1)
-    paths = c.world.reachable_paths(c.me, c.speed_of())
-    best = min(
-        (
-            (len(path), dest, path)
-            for dest, path in paths.items()
-            if dest in beside and path
-        ),
-        default=None,
-    )
-    if best is not None:
-        walk(c.world, c.me, list(best[2]))
-    return c.adjacent(victim)
 
 
 # ==========================================================================
@@ -1015,8 +990,9 @@ def m3104a0(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=11),
+    attack=Attack(vs=AC, printed=11, charge_in=True),
     damage=Damage("2d8", 9, kind=LIMITED),
+    is_charge=True,
 )
 def m3104a1(c: Cast) -> None:
     """A charge with its own attack line in place of the basic one.
@@ -1037,9 +1013,7 @@ def m3104a1(c: Cast) -> None:
         return
     _m3104_recharge(c)
     c.bonus(Defense.AC, 3, until=When.EOT, on=c.me)
-    c.charge = True
-    _run_at(c, victim)
-    if c.strike(on=victim):
+    if c.run_in(victim) and c.strike(on=victim):
         _crit_line(c, "2d8", 25)
 
 

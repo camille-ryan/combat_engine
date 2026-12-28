@@ -552,15 +552,12 @@ def m2826a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=FORT, printed=15),
     damage=Damage("2d10", 6, kind=LIMITED),
+    instead_of_basic="charge",
 )
 def m2826a2(c: Cast) -> None:
     """The printed recharge sits on top of the die the database files, and
     `Bloodied` is emitted on the crossing and nowhere else, so "first" needs
     no guard of its own.
-
-    The Special is noted rather than written: what a charge swings with is
-    `Powers.basic`, and there is no second slot for a row a charge may reach
-    for instead.
     """
     me = c.me
     _recharge_on(c, Bloodied, lambda ev: ev.actor == me)
@@ -570,7 +567,6 @@ def m2826a2(c: Cast) -> None:
             c.damage("1d10")
         c.push(2)
         c.prone()
-    c.note("m2826a2: when charging, it may swing this in place of a melee basic attack")
 
 
 @power(
@@ -1281,8 +1277,9 @@ def m4949a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=18),
+    attack=Attack(vs=AC, printed=18, charge_in=True),
     damage=Damage("2d10", 10),
+    is_charge=True,
 )
 def m4949a2(c: Cast) -> None:
     """The row *is* the charge, so the flag goes up by hand and the header

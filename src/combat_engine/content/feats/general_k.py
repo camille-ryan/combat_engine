@@ -83,7 +83,6 @@ from combat_engine.engine import (
     Melee,
     Miss,
     Moved,
-    OpportunityWindow,
     PowerResolved,
     PowerUsed,
     Ranged,
@@ -1141,12 +1140,7 @@ def f2029(c: Cast) -> None:
     is the shape `f2024` and `f2041` already carry in this family."""
     victim = c.trigger.target
 
-    def refuse(ev: OpportunityWindow) -> None:
-        if ev.actor == victim:
-            ev.cancel(f"{c.ref}: cannot make opportunity attacks")
-
-    c.watch(OpportunityWindow, refuse, until=When.EONT, window=Window.BEFORE,
-            on=victim, label=f"{c.ref} refuses openings")
+    c.no_openings(on=victim, until=When.EONT)
     # And the immediate half, which `attacks=True` is for: a bare
     # `c.no_immediate` would also deny the non-attack immediates this card
     # never mentions, which is what three other rows record as the reason
@@ -1965,20 +1959,20 @@ def f1762b(c: Cast) -> None:
     def if_it_moves(ev: Any) -> None:
         if ev.actor != victim:
             return
-        near = _near_allies(c, 5)
-        if near:
-            c.shift(1, who=near[0])
+        mate = c.whom(_near_allies(c, 5), "who may shift", to="guard", optional=True)
+        if mate is not None:
+            c.shift(1, who=mate)
 
     def if_it_attacks(ev: Any) -> None:
         if ev.attacker != victim:
             return
-        near = _near_allies(c, 5)
-        if not near:
+        mate = c.whom(_near_allies(c, 5), "who strikes back better", to="aid")
+        if mate is None:
             return
         aimed = lambda ctx: ctx.get("target") == victim  # noqa: E731
-        c.bonus("attack", 2, on=near[0], until=When.EONT, kind="power",
+        c.bonus("attack", 2, on=mate, until=When.EONT, kind="power",
                 when=aimed)
-        c.bonus("damage", 2, on=near[0], until=When.EONT, kind="power",
+        c.bonus("damage", 2, on=mate, until=When.EONT, kind="power",
                 when=aimed)
 
     c.watch(Moved, if_it_moves, on=c.me, until=When.EONT, once=True)

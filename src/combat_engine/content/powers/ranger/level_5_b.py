@@ -139,7 +139,7 @@ def _melee_row(ref: str) -> bool:
     target=ONE_CREATURE,
     keywords=[*MARTIAL_WEAPON, Keyword.BEAST],
     attack=Attack(STR, vs=AC),
-    charges=True,
+    is_charge=True,
 )
 def p10156(c: Cast) -> None:
     """The square the target is pushed out of is read before the push.
@@ -193,8 +193,8 @@ def p10156(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.run_at(victim)
-    c.charge = True
+    if not c.run_in(victim):
+        return
     if not c.strike():
         return
     c.damage(c.w(2), c.str_mod)
@@ -204,7 +204,7 @@ def p10156(c: Cast) -> None:
     pet = c.companion()
     if pet is None:
         return
-    prey = sorted(f for f in c.enemies() if f != victim)
+    prey = sorted(f for f in c.chargeable(pet) if f != victim)
     mark = c.choose(prey, f"{c.ref}: who the beast runs at") if prey else None
     if mark is None:
         return
@@ -265,7 +265,7 @@ def p10615(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[*MARTIAL_WEAPON, Keyword.BEAST],
     attack=Attack(STR, vs=AC),
-    charges=True,
+    is_charge=True,
 )
 def p10616(c: Cast) -> None:
     """Naming the quarry is an Effect line, so it happens before the run and
@@ -275,8 +275,8 @@ def p10616(c: Cast) -> None:
     if victim is None:
         return
     c.quarry(on=victim)
-    c.run_at(victim)
-    c.charge = True
+    if not c.run_in(victim):
+        return
     if c.strike():
         c.damage(c.w(2), c.str_mod)
     else:

@@ -29,10 +29,17 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from combat_engine.engine.actions import Action, door_odds, legal, perform
 from combat_engine.engine.components import Gear, Health, Side
-from combat_engine.engine.dsl import get, keywords_of
+from combat_engine.engine.dsl import get, keywords_of, leaves_an_opening, not_refused, provokes_for
 from combat_engine.engine.events import DamageApplied, Event, OpportunityWindow, PowerUsed
 from combat_engine.engine.grid import distance
-from combat_engine.engine.query import alive, distance_between, enemies, speed
+from combat_engine.engine.query import (
+    alive,
+    can_answer,
+    distance_between,
+    enemies,
+    free_swings,
+    speed,
+)
 from combat_engine.engine.types import ActionType, Keyword, Team, Usage
 
 if TYPE_CHECKING:
@@ -356,8 +363,10 @@ def features(
         # a free attack. Without this a wizard happily stands in melee and
         # fires across the room all fight.
         f["provokes_now"] = float(
-            p.provokes_on(action.branch)
-            and any(_adjacent(world, actor, e) for e in enemies(world, actor))
+            provokes_for(world, actor, p, action.branch, action.augment)
+            and bool(beside := [e for e in enemies(world, actor)
+                                if _adjacent(world, actor, e) and can_answer(world, e)])
+            and bool(not_refused(world, actor, p.ref, beside))
         )
         # **Avoidably**, which is the distinction a flat penalty cannot draw.
         # A ranged attack from inside melee is sometimes the only play -- pinned,
@@ -538,12 +547,14 @@ def features(
                 world, actor, declared):
             f["swaps_stance"] = float(world.effects.stance_of(actor) is not None)
 
-    from .around import detours, opens_up
+    from .around import detours, gates_against, opens_up
+    from .doctrine import NO_OPENING, provoked
     from .doctrine import foes as standing
 
     foes = standing(world, actor)
     if foes:
-        far = {e: detours(world, actor, e) for e in foes}
+        gates = gates_against(world, actor)
+        far = {e: detours(world, actor, e, gates) for e in foes}
         here = _square(world, actor)
         f["nearest_enemy"] = float(min(
             distance_between(world, actor, e) + far[e].get(here, 0) for e in foes))
@@ -565,8 +576,8 @@ def features(
     # a creature provokes: walking out of an enemy's reach. Measured over 24
     # fights, every one of the party's move-provocations had a shift available
     # and a shift does not provoke. See #258.
-    if action.kind in _WALKS and action.dest is not None:
-        f["provokes_now"] = float(_would_provoke(world, actor, action.dest))
+    if action.kind not in NO_OPENING and action.dest is not None:
+        f["provokes_now"] = float(bool(provoked(world, actor, action)))
     # Stepping out of reach so the *next* action does not provoke. A shift is
     # free of provocation itself, so for a creature whose attacks would provoke
     # from where it stands, this is the move that pays for itself -- and nothing
@@ -584,9 +595,6 @@ def features(
 _AT_DOORS = ("door", "force_door", "open_lock")
 
 
-#: Movement that provokes. `movement._SAFE` is the complement and a shift is in
-#: it, which is the whole reason stepping out first works.
-_WALKS = ("move", "run", "charge")
 _SAFE_STEPS = ("shift",)
 
 
@@ -626,27 +634,6 @@ def _in_reach(world: World, actor: int, where) -> bool:  # noqa: ANN001
     return False
 
 
-def _would_provoke(world: World, actor: int, dest) -> bool:  # noqa: ANN001
-    """Would walking to `dest` leave an enemy's reach?
-
-    The same question `movement.step` asks before opening the window: a creature
-    provokes when it *was* in reach and is not once it arrives. Asked per enemy,
-    because leaving one reach while staying in another still provokes from the
-    one left.
-    """
-    from combat_engine.engine.grid import distance
-
-    here = _square(world, actor)
-    for foe in enemies(world, actor):
-        if not alive(world, foe):
-            continue
-        reach = _reach_of(world, foe)
-        there = _square(world, foe)
-        if distance(here, there) <= reach and distance(dest, there) > reach:
-            return True
-    return False
-
-
 def _attacks_would_provoke(world: World, actor: int) -> bool:
     """Does this creature have an attack that provokes from where it stands?
 
@@ -666,7 +653,8 @@ def _attacks_would_provoke(world: World, actor: int) -> bool:
 
     for ref in swings(world, actor):
         declared = get(ref)
-        if declared is not None and declared.provokes:
+        if (declared is not None and declared.provokes
+                and leaves_an_opening(world, actor, declared)):
             return True
     return False
 

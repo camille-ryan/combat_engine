@@ -896,15 +896,15 @@ def i1312x1(c: Cast) -> None:
     `cost` is the printed minor action; drinking and using are collapsed
     into that one spend, since the elixir is drunk to be used.
 
-    "Level + 5" is the character's level, and the blast is aimed at the
-    nearest enemy -- `c.area()` reads the row's own reach and this row is
+    "Level + 5" is the character's level, and the blast is aimed at
+    an enemy the player picks -- `c.area()` reads the row's own reach and this row is
     the property, not the power."""
     def swallow(spender: int) -> None:
         from combat_engine.engine import Position
         from combat_engine.engine.grid import blast
 
-        foes = sorted(c.enemies(), key=lambda f: c.distance(f))
-        spot = c.world.get(foes[0], Position) if foes else None
+        foe = c.whom(c.within(3, side="enemy"), "who to aim it at", to="harm")
+        spot = c.world.get(foe, Position) if foe is not None else None
         if spot is None:
             return
         area = blast({c.here}, 3, spot.square)
@@ -3745,9 +3745,7 @@ def i583x1(c: Cast) -> None:
     def bled(ev: Bloodied) -> None:
         if ev.actor != c.me:
             return
-        near = c.within(1, side="enemy") or c.enemies()
-        if near:
-            c.basic(on=near[0])
+        c.grant_basic(c.me)
 
     c.watch(Bloodied, bled, until=When.ENCOUNTER, once=True)
 

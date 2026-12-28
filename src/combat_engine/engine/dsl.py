@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from functools import cache
@@ -29,6 +29,7 @@ from .query import action_barred as _barred
 from .query import (
     alive,
     allies,
+    attack_rolls_twice,
     can_act,
     # **Added to the existing module-level import, not a local one.**
     # `query` is already imported here at module scope, so this costs no
@@ -42,6 +43,7 @@ from .query import (
     line_of_effect,
     my_hits_this_turn,
     my_misses_this_turn,
+    on_build,
     own_squares,
     scenery,
     squares,
@@ -65,6 +67,7 @@ from .types import Relation as _Relation
 
 if TYPE_CHECKING:
     from .ecs import World
+    from .events import OpportunityWindow
 
 Body = Callable[[Cast], None]
 
@@ -296,7 +299,8 @@ class Range:
             "ranged": f"Ranged {self.size}",
             "close_burst": f"Close burst {self.size}",
             "close_blast": f"Close blast {self.size}",
-            "area_burst": f"Area burst {self.size} within {self.within}",
+            "area_burst": (f"Ranged weapon, burst {self.size}" if self.by_weapon
+                           else f"Area burst {self.size} within {self.within}"),
             "wall": f"Area wall {self.size} within {self.within}",
             "personal": "Personal",
         }[self.kind]
@@ -386,8 +390,9 @@ def CloseBlast(n: int, *, from_: str = "") -> Range:
     return Range("close_blast", n, from_=from_)
 
 
-def AreaBurst(n: int, within: int) -> Range:
-    return Range("area_burst", n, within)
+def AreaBurst(n: int, within: int, *, by_weapon: bool = False) -> Range:
+    """`by_weapon`: the square may be as far off as the weapon in hand shoots. #2335."""
+    return Range("area_burst", n, within, by_weapon=by_weapon)
 
 
 def Wall(n: int, within: int) -> Range:
@@ -1409,6 +1414,9 @@ class Attack:
     plus: int = 0
     #: A monster's finished attack bonus, level included, as printed.
     printed: int | None = None
+    #: The printed total already has a charge's +1 in it, so charging with this line
+    #: adds no more. A stat block shows it by printing one over its basic attack. #2389.
+    charge_in: bool = False
     #: **The level of whoever uses it, plus this.** `#1105`. The printed
     #: line is `Attack: Level + 3 vs. Reflex`, which is neither of the two
     #: above:
@@ -1444,6 +1452,11 @@ class Attack:
     #: `c.strike` moves only the square the swing is measured from, so a row
     #: written with it looked finished and rolled the ranger.
     by: str = ""
+    #: "Ignoring the penalty imposed by partial cover and partial concealment", and the
+    #: most that superior cover or total concealment may still cost. 0 is a row that
+    #: prints no such thing. In the header so that the roll and the chance shown
+    #: beforehand read the same line. #2336.
+    past: int = 0
 
     def bonus_for(self, world: World, actor: int, ref: str = "", branch: int = 0) -> int:
         """The bonus to roll with, under whatever scaling is in force.
@@ -1943,6 +1956,10 @@ class Power:
     #: be caught -- measuring the melee reach before the run refused every
     #: such row in exactly the situation it exists for.
     charges: bool = False
+    #: The printed effect is a charge and nothing comes before it: "you charge an enemy".
+    #: So it may be aimed only at somebody who can be charged now, and with nobody it is
+    #: not offered. `charges` alone is "moves first, then swings". #2389.
+    is_charge: bool = False
     #: This row reaches at range but is not *fired*: it hurls something off
     #: the weapon in hand. The ranged gate below asks for a bow, which is
     #: right for an arrow and wrong for a paladin throwing radiance five
@@ -1990,7 +2007,21 @@ class Power:
     #: distinction: a row swung *in place of* a basic attack is not one, so
     #: it must not pick up a basic-attack modifier. Only `basic_options`
     #: reads it, which is the offer and nothing else.
-    instead_of_basic: str = ""
+    #:
+    #: **Several windows are a tuple.** Four cards name the charge and the swing their
+    #: aegis gives, which is the window `"aegis"`, and no other. #2382.
+    instead_of_basic: str | tuple[str, ...] = ""
+    #: The same line printed for one build only, as window -> build: "Brawler Style: when
+    #: making an opportunity attack, ...". Beside the line above, not instead. #2428.
+    instead_on_leg: Mapping[str, str] = field(default_factory=dict)
+    #: What the card adds to a charge made with this row, as `(world, who) -> number`:
+    #: squares to the run, and AC against the opportunity attacks it draws. Both are asked
+    #: before the row's body runs, which is why they are here. #2382.
+    charge_run: Callable[[World, int], int] | None = None
+    charge_ac: Callable[[World, int], int] | None = None
+    #: *"Movement during a charge doesn't provoke"*, for a charge that ends in this row,
+    #: while this is true of its user. #2412.
+    charge_safe: Callable[[World, int], bool] | None = None
     #: **Which augment spends the two declarations above hold for.** `()` is
     #: every form, which is the great majority.
     #:
@@ -2195,6 +2226,12 @@ class Power:
     #: Set on the few rows whose printed text says they do not provoke,
     #: despite being ranged or area.
     no_provoke: bool = False
+    #: `"ranged"` for a row whose whole attack is "you make a ranged basic attack". The
+    #: header says who is aimed at and from where; the roll is that of whatever basic
+    #: attack the creature has, and the body makes it with `c.basic`. The chance to hit
+    #: is then asked of that attack, `Attack.plus` on top, and the one opening the use
+    #: leaves is that attack's: `c.basic` leaves no second. #2335.
+    swings: str = ""
     #: **This row may be used by a creature that cannot act**, because its
     #: own card says so. *"If you are inside a creature that has swallowed
     #: you, and you release the seed"* -- `i3578p1`, and being swallowed
@@ -2972,13 +3009,20 @@ class Power:
                 return self.hit_chance(world, actor, target, branch, augment, weapon)
         from combat_engine.engine.resolve import forecast_ctx, situational_attack
 
+        row, flat = self, 0
+        if self.swings:
+            row, flat = swung(world, actor, self), line.plus
+            line, branch, augment = row.attack_of(0) or line, 0, 0
         # The roll adds up the situation with the same call, so a mark, a prone
         # attacker and "+1 while you hold a staff" are in both. #2173.
-        ctx = forecast_ctx(world, actor, target, self, line.vs, branch, augment)
-        bonus = line.bonus_for(world, actor, self.ref, branch) + situational_attack(
-            world, actor, target, self.ref, ctx, ca=ctx["advantage"], branch=branch)
+        ctx = forecast_ctx(world, actor, target, row, line.vs, branch, augment)
+        if row is not self:
+            ctx |= {"granted_by": actor, "granted_via": self.ref}
+        bonus = flat + line.bonus_for(world, actor, row.ref, branch) + situational_attack(
+            world, actor, target, row.ref, ctx, ca=ctx["advantage"], branch=branch)
         need = defence(world, target, line.vs, ctx) - bonus
-        return min(0.95, max(0.05, (21 - need) / 20))
+        got = min(0.95, max(0.05, (21 - need) / 20))
+        return 1 - (1 - got) ** 2 if attack_rolls_twice(world, actor, ctx) else got
 
     def __str__(self) -> str:
         return f"{self.ref} ({self.usage.value}, {self.action.value}, {self.reach})"
@@ -3114,9 +3158,14 @@ def power(
     requires: Callable[[World, int], bool] | None = None,
     requires_text: str = "",
     charges: bool = False,
+    is_charge: bool = False,
     thrown_by_hand: bool = False,
     basic: str = "",
-    instead_of_basic: str = "",
+    instead_of_basic: str | tuple[str, ...] = "",
+    instead_on_leg: Mapping[str, str] | None = None,
+    charge_run: Callable[[World, int], int] | None = None,
+    charge_ac: Callable[[World, int], int] | None = None,
+    charge_safe: Callable[[World, int], bool] | None = None,
     #: Which augment spends the two above hold for. See `Power.basic_at`:
     #: all nine rows printing either line are augmentable, so leaving this
     #: off is a declaration about every form. #1298.
@@ -3140,6 +3189,7 @@ def power(
     once_per_turn: bool = False,
     group: str = "",
     no_provoke: bool = False,
+    swings: str = "",
     despite_cannot_act: bool = False,
     centred_on: str = "",
     out_of_combat: bool = False,
@@ -3426,10 +3476,15 @@ def power(
             damage_alt=damage_alt,
             requires=requires,
             requires_text=requires_text,
-        charges=charges,
+        charges=charges or is_charge,
+        is_charge=is_charge,
         thrown_by_hand=thrown_by_hand,
         basic=basic,
             instead_of_basic=instead_of_basic,
+            instead_on_leg=dict(instead_on_leg or {}),
+            charge_run=charge_run,
+            charge_ac=charge_ac,
+            charge_safe=charge_safe,
             basic_at=tuple(basic_at),
             reads_parity=reads_parity,
             requires_alt=requires_alt,
@@ -3448,6 +3503,7 @@ def power(
             once_per_turn=once_per_turn,
             group=group,
             no_provoke=no_provoke,
+            swings=swings,
             despite_cannot_act=despite_cannot_act,
             centred_on=centred_on,
             out_of_combat=out_of_combat,
@@ -3834,6 +3890,16 @@ def _reach_of(
 PROVOKING_KINDS = ("ranged", "area_burst", "wall")
 
 
+def swung(world: World, actor: int, p: Power) -> Power:
+    """The basic attack a `swings=` row makes, as this creature has it."""
+    known = world.get(actor, Powers)
+    if p.swings == "ranged":
+        ref = (known.ranged if known else "") or "rba"
+    else:
+        ref = (known.basic if known else "") or "mba"
+    return REGISTRY.get(ref, p)
+
+
 def provokes_for(
     world: World, actor: int, p: Power, branch: int = 0, augment: int = 0
 ) -> bool:
@@ -3854,6 +3920,70 @@ def provokes_for(
     return not p.no_provoke and reach_of(
         world, actor, p, branch, augment
     ).kind in PROVOKING_KINDS
+
+
+def _opening(world: World, actor: int, ref: str, foe: int) -> OpportunityWindow:
+    """The window that using `ref` opens for `foe`. Not announced here."""
+    from .components import Gear as _Gear
+    from .events import OpportunityWindow
+
+    # `by` is the ranged power being used, so a card can tell this from a move. #880.
+    window = OpportunityWindow(
+        actor=foe, provoker=actor, why=f"{ref} is a ranged power"
+    )
+    window.by = ref  # ty: ignore[missing-attribute]
+    # **And WHICH magic item was in hand**, which two rows ask for. A **set** of item
+    # refs, because the engine has no notion of which implement a power went through:
+    # the weapon of record is decided when the attack rolls, later than this. So it is
+    # wider than print by one case, a character holding two (`i1949p1`, `i3085p2`).
+    #
+    # Attached rather than declared: `Event.wire` ships declared fields, and this class
+    # is in committed fixtures.
+    arms = world.get(actor, _Gear)
+    window.through = frozenset(  # ty: ignore[missing-attribute]
+        w.item for w in (arms.held if arms is not None else ()) if w.item
+    )
+    return window
+
+
+def leaves_an_opening(
+    world: World, actor: int, p: Power, branch: int = 0, augment: int = 0,
+    foe: int | None = None,
+) -> bool:
+    """Would using this row here give `foe` a free attack? Asked before it is used. #2361.
+
+    The range of `provokes_for`, less whatever `c.no_provoke` or `c.no_openings` calls
+    off. Without a `foe` it is about anybody beside the actor who has an answer left, or
+    somebody unknown if nobody is there.
+    **It doesn't say `foe` is near enough or able**: that is the asker's to know.
+    """
+    if not provokes_for(world, actor, p, branch, augment):
+        return False
+    if foe is not None:
+        who = [foe]
+    else:
+        from .grid import spread
+        from .query import can_answer
+        from .query import squares as occupies
+
+        near = spread(occupies(world, actor), 1)
+        who = [f for f in enemies(world, actor) if occupies(world, f) & near]
+        who = [f for f in who if can_answer(world, f)] if who else [0]
+    return bool(not_refused(world, actor, p.ref, who))
+
+
+def not_refused(world: World, actor: int, ref: str, foes: list[int]) -> list[int]:
+    """Those of `foes` whose free attack at a shot with `ref` nothing calls off. #2350.
+
+    `leaves_an_opening` without the range, for a caller who has asked `provokes_for`.
+    """
+    from .query import refusals
+
+    said = refusals(world)
+    if not said:
+        return foes
+    return [f for f in foes
+            if not any(refuses(_opening(world, actor, ref, f)) for refuses in said)]
 
 
 #: The `Range.kind` words that describe an **area**, as against a single
@@ -4370,6 +4500,9 @@ def _stretched(
     if mods is None or not mods.items:
         return 0
     ctx = ctx or {}
+    row = REGISTRY.get(ctx.get("power", ""))
+    if row is not None and row.swings and kind == "area_burst":
+        return 0  # Several shots at a square, and not an area power to widen.
     keys = {
         "melee": "reach",
         "ranged": "range",
@@ -4418,6 +4551,9 @@ def within_of(
     stretch missing from it would light up a square the action then
     declined.
     """
+    if r.by_weapon:
+        return _reach_of(world, actor, Range("ranged", r.within, by_weapon=True),
+                         (ctx or {}).get("power", ""))
     return max(0, r.within + _stretched(world, actor, "within", ctx,
                                         printed=r.within))
 
@@ -4869,6 +5005,14 @@ def basics_of(
     return tuple(dict.fromkeys(r for r in out if r))
 
 
+def _stands_in(world: World, actor: int, p: Power, window: str) -> bool:
+    """Does this row's own card let it stand in for a basic attack in this window?"""
+    says = p.instead_of_basic
+    windows = {w for w in ((says,) if isinstance(says, str) else says) if w}
+    windows |= {w for w, leg in p.instead_on_leg.items() if on_build(world, actor, leg)}
+    return window in windows or ("*" in windows and window != "ranged")
+
+
 def basic_options(world: World, actor: int, window: str, own: str = "") -> list[str]:
     """What may be swung where the game *grants* a basic attack.
 
@@ -4942,9 +5086,7 @@ def basic_options(world: World, actor: int, window: str, own: str = "") -> list[
         ref
         for ref in known.all
         if (row := get(ref)) is not None
-        and row.instead_of_basic
-        and row.instead_of_basic in (window, "*")
-        and not (window == "ranged" and row.instead_of_basic == "*")
+        and _stands_in(world, actor, row, window)
         and basic_form(world, actor, row) is not None
     ]
     for ref in dict.fromkeys(
@@ -4961,8 +5103,12 @@ def basic_options(world: World, actor: int, window: str, own: str = "") -> list[
         # EXISTS, and a body handing the use back runs after the swing is
         # chosen. `spent_ok` waives the usage limits alone, so everything
         # else on that list still refuses. `c.as_basic(spent=True)`.
+        #
+        # **And a charge has its target already, at the far end of the run.** Asked for
+        # somebody in reach, it was offered only to a creature with a foe beside it. #2382.
         if p is None or not usable(
             world, actor, p, spent_ok=ref in known.instead_when_spent,
+            aimed=window == "charge",
         )[0]:
             continue
         (free if p.usage is Usage.AT_WILL else costly).append(ref)
@@ -5182,6 +5328,11 @@ def candidates(
     # so the print says "area burst" while this creature is holding a
     # close burst, and `aimed` came out True for a row that needs no
     # origin at all. #894.
+    if p.is_charge:
+        from .charge import chargeable
+
+        return [c for c in chargeable(world, actor, pool) if targetable(world, c)]
+
     reach = reach_of(world, actor, p, branch, augment)
     aimed = origin is not None and reach.kind in ("area_burst", "close_blast")
     if aimed and origin not in aim_points(world, actor, p, augment, source):
@@ -5991,6 +6142,14 @@ def usable(
     # which `use`'s explicit-target arm has enforced per target since #381. The
     # callers that do the offering -- `actions.legal`, the trigger dispatcher --
     # name no targets and so keep the scan and its greyed-card reason. #429.
+    if p.is_charge and not aimed:
+        from .charge import can_charge_somebody
+
+        whom = (can_charge_somebody(world, actor) if p.target_of(augment).side == "self"
+                else candidates(world, actor, p, None, 0, augment))
+        aimed = p.target_of(augment).side == "self"
+        if not whom:
+            return False, _no_targets(world, actor, p)
     if p.is_attack_at(augment) and not aimed and not any(
         _can_land(world, actor, p, b, augment) for b in open_branches
     ):
@@ -6015,6 +6174,8 @@ def _can_land(world: World, actor: int, p: Power, branch: int = 0, augment: int 
             candidates(world, actor, p, aim, branch, augment)
             for aim in aim_points(world, actor, p, augment)
         )
+    if p.is_charge:
+        return bool(candidates(world, actor, p, None, branch, augment))
     if p.charges_of(augment):
         # A charge covers ground first, so the question is whether anybody
         # is within reach *after* the run. Asking about the printed melee
@@ -6498,6 +6659,10 @@ def _within_reach(
         for field in ("mover", "actor", "who", "target"):
             if getattr(trigger, field, None) == target:
                 return True
+    if p.is_charge:
+        from .charge import chargeable
+
+        return target in chargeable(world, actor, [target])
     from .query import distance_between
 
     far = _reach_of(world, actor, r, p.ref)
@@ -6542,6 +6707,8 @@ def _no_targets(world: World, actor: int, p: Power) -> str:
     """
     from .query import distance_between, is_, line_of_effect, speed
 
+    if p.is_charge:
+        return "There is nobody you can charge"
     aim = p.target
     pool = list(_pool_for(world, actor, aim.side, aim))
     if aim.objects and aim.side != "object":
@@ -6865,23 +7032,26 @@ def use(
     # `else`, so an explicitly-aimed area gets the same window as an
     # auto-aimed one: a body that passes its own targets has still not
     # settled the *squares*, and `area_of` is what reads the sparing.
-    if p.reach_of(branch, augment).kind in AREA_OR_CLOSE:
+    if p.reach_of(branch, augment).kind in AREA_OR_CLOSE and not p.swings:
         from .events import Targeting
         world.bus.emit(Targeting(actor=actor, power=ref, branch=branch,
                                  augment=augment))
 
+    # A shot of a `swings=` row: aimed, and its opening left, when that row was used.
+    lent = REGISTRY.get(granted_via) if granted_by == actor else None
+    begun = lent is not None and bool(lent.swings)
     if targets is not None:
         chosen = [
             t
             for t in targets
-            if _within_reach(world, actor, p, t, branch, augment,
+            if begun or (_within_reach(world, actor, p, t, branch, augment,
                              trigger=trigger, charge=charge, reached=reached)
             # **The same predicate `candidates()` uses, for the same reason the
             # reach test is here.** A header saying "one creature grabbed by it"
             # is a restriction on what may be struck, not advice to whoever
             # aims: without this a body passing an explicit target connected
             # with anybody, while the offered list refused all but the victim.
-            and _stands_right(world, actor, p.target, t, p.ref)
+            and _stands_right(world, actor, p.target, t, p.ref))
         ]
         if targets and not chosen:
             return False
@@ -6983,8 +7153,8 @@ def use(
         if guarded:
             _IN_FLIGHT.discard((actor, ref))
 
-    if provokes_for(world, actor, p, branch, augment) and not _survive_provoking(
-        world, actor, ref
+    if not begun and provokes_for(world, actor, p, branch, augment) and not _survive_provoking(
+        world, actor, swung(world, actor, p).ref if p.swings else ref
     ):
         # Stopped before it went off -- stunned by an interrupt, or killed.
         # The power is *not* spent: the action was lost, not used.
@@ -7280,7 +7450,6 @@ def _survive_provoking(world: World, actor: int, ref: str) -> bool:
     stops the power rather than merely hurting them on the way.
     """
     from .components import Position
-    from .events import OpportunityWindow
     from .grid import spread
     from .query import can_act
     from .query import squares as occupies
@@ -7303,44 +7472,10 @@ def _survive_provoking(world: World, actor: int, ref: str) -> bool:
     for foe in sorted(watching):
         pos = world.get(foe, Position)
         if pos is not None and pos.squares & reach:
-            # `by` is the ranged power being used, and the window is parked
-            # on the world for the duration of the emit so `resolve.attack`
-            # can carry it into the attack context. Four of #880's five rows
-            # narrow on exactly this -- "an opportunity attack you provoke
-            # when using a ranged or an area power" -- which `opportunity`
-            # alone cannot tell from a move.
-            window = OpportunityWindow(
-                actor=foe, provoker=actor, why=f"{ref} is a ranged power"
-            )
-            window.by = ref  # ty: ignore[missing-attribute]
-            # **And WHICH magic item was in hand**, which two rows ask
-            # for: *"opportunity attacks provoked by making a ranged
-            # attack with this weapon"* and *"an enemy hits you with an
-            # opportunity attack when you use a sorcerer ranged or area
-            # attack power through this dagger"*.
-            #
-            # A **set** of item refs and not one, because the engine has
-            # no notion of which implement a power went through -- the
-            # weapon of record is a parameter to `resolve.attack`,
-            # decided when the attack rolls, which is strictly later
-            # than this moment. So this says "in hand when the window
-            # opened", a row asks whether its own item is among them,
-            # and the reading is exact for a character holding one magic
-            # implement and wider than print by one case for a character
-            # holding two. That is the same hole `i1949p1` and `i3085p2`
-            # record, and it is a gap in the engine rather than in those
-            # rows.
-            #
-            # Attached rather than declared, for the reason `by` above
-            # is: this class is in 31 committed fixtures and
-            # `Event.wire` ships declared fields.
-            from .components import Gear as _Gear
-
-            arms = world.get(actor, _Gear)
-            window.through = frozenset(  # ty: ignore[missing-attribute]
-                w.item for w in (arms.held if arms is not None else ())
-                if w.item
-            )
+            # Parked on the world for the emit, so `resolve.attack` can carry it into
+            # the attack context: "an opportunity attack you provoke when using a
+            # ranged or an area power" is printed on four of #880's five rows.
+            window = _opening(world, actor, ref, foe)
             # Saved and restored rather than cleared, because windows nest
             # -- see `movement.step`, where the same plant found it.
             prior = world.provocation

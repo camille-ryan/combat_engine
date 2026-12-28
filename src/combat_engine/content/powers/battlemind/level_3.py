@@ -30,10 +30,12 @@ from combat_engine.engine import (
     distance,
     get,
     power,
+    query,
+    spread,
 )
 from combat_engine.engine.events import AdjacencyGained
 
-from . import PSIONIC_WEAPON, shift_beside, teleport_beside
+from . import PSIONIC_WEAPON, teleport_beside
 
 
 @power(
@@ -299,8 +301,7 @@ def p13041(c: Cast) -> None:
 )
 def p13042(c: Cast) -> None:
     """Augment 1 lengthens the step to your speed. Augment 2 replaces it with
-    a charge at somebody else; the charge's own move not provoking is the one
-    part left out, since `c.charge_at` walks the ordinary way."""
+    a charge at somebody else that gives no openings."""
     spent = augment(c)
     victim = c.target
     if c.strike():
@@ -308,13 +309,17 @@ def p13042(c: Cast) -> None:
     if not c.last:
         return
     others = [e for e in c.enemies() if e != victim]
-    if not others:
-        return
-    prey = min(others, key=c.distance)
     if spent == 2:
-        c.charge_at(prey)
-    else:
-        shift_beside(c, c.speed_of() if spent else 2, prey)
+        safe = c.no_provoke(when=lambda ctx: ctx["move_kind"] == "charge")
+        c.charge_one(among=others)
+        if safe is not None:
+            c.world.effects.end(safe, "the charge is over")
+        return
+    far = c.speed_of() if spent else 2
+    near = spread(frozenset().union(*(query.squares(c.world, e) for e in others)), 1)
+    spots = [sq for sq in c.world.reachable_squares(c.me, far, kind="shift") if sq in near]
+    if spots:
+        c.shift(far, to=c.world.decide(c.me, "shift", spots, f"{c.ref}: shift {far}"))
 
 
 @power(
