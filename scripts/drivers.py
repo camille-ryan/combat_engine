@@ -183587,6 +183587,7 @@ def a_fight_on_the_pages_own_map(out: Result) -> None:
     from combat_engine.engine.grid import distance
     from combat_engine.engine.query import cover_between, light_concealment
     from combat_engine.engine.types import Cover
+    from combat_engine.engine.zones import Zone
     from combat_engine.story import module as mod
     from combat_engine.story import run
 
@@ -183695,6 +183696,16 @@ def a_fight_on_the_pages_own_map(out: Result) -> None:
         False, True, False, False, False],
              "and dim ground hides who is in it", f"{said}")
 
+    # -- a name of its own for slow ground ----------------------------------
+    steps = {**KEY, "b": {"is": "rough", "what": "steep steps", "slow": "uneven stone"}}
+    w, _ = board(raw(key=steps))
+    under = [z for _e, z in w.each(Zone) if z.squares & at("b")]
+    going, shown = {z.difficult for z in under}, {z.label for z in under}
+    out.that(slow(w) == at("b") | at(":") and going == {"uneven stone"}
+             and shown == {"steep steps"},
+             "steps are called steps, and are the uneven stone a card may speak of",
+             f"{going} {shown}")
+
     # -- behind a low thing, and on top of something ------------------------
     low = [*ROWS[:6], "#....s...#####", ROWS[7]]
     on = {**KEY, "s": {"is": "open", "what": "slab", "cover": "past"},
@@ -183764,6 +183775,10 @@ def a_fight_on_the_pages_own_map(out: Result) -> None:
         "no start for the party": raw(rows=[r.replace("p", ".") for r in ROWS]),
         "no way across": raw(rows=cut),
         "ground of no known sort": raw(key=key(b={"is": "rough", "what": "jelly"})),
+        "a slow word nobody knows": raw(key=key(
+            b={"is": "rough", "what": "steps", "slow": "jelly"})),
+        "a slow word on plain floor": raw(key=key(
+            n={"is": "open", "what": "steps", "slow": "stone"})),
         "cover in a boulder": raw(key=key(o={"is": "solid", "what": "x", "cover": "in"})),
         "a floor too small": {**raw(), "scenes": [{**raw()["scenes"][0], "map": {
             "rows": ROWS, "key": KEY, "floor": {"rows": ["gg"], "key": {"g": "grass"}}}}]},
