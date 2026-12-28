@@ -3777,46 +3777,93 @@ def _check_town_map(page, check: Checks) -> None:  # noqa: ANN001
 
 
 def _check_who_acts(page, check: Checks) -> None:  # noqa: ANN001
-    """With more than one hero of the player's own, the page says which is asked. #2444."""
-    where = re.compile(r"/api/story/[0-9a-f]+$")
-    held: dict = {}
+    """Each hero of the player's own has a bar to talk in, and one Send gives every line to
+    whom it is for. #2444. The story's answers are ours: it asks hero by hero, as the
+    game does, and sends a line back when told to."""
+    where = re.compile(r"/api/story/[0-9a-f]+(/say)?$")
+    names = ("Ash, rogue", "warlord", "Birch, wizard")
+    held: dict = {"kind": "say", "slot": 0, "theirs": (), "ways": [], "refuse": "", "said": [],
+                  "extra": []}
 
     def answer(route) -> None:  # noqa: ANN001
-        now = route.fetch().json()
-        kin = {**now["heroes"][0], "dead": False, "yours": True}
-        heroes = [{**kin, "name": name, "dead": name in held["dead"],
-                   "yours": name not in held["theirs"]}
-                  for name in ("Ash, rogue", "warlord", "Birch, wizard")]
+        if route.request.method == "POST":
+            sent = route.request.post_data_json
+            line = sent.get("line", "")
+            held["said"].append((held["slot"], line, sent.get("how", "")))
+            if line and line == held["refuse"]:
+                held["extra"].append({"kind": "note", "text": "That skill is used up."})
+            else:
+                held["slot"] = (held["slot"] + 1) % 3
+            now = json.loads(held["last"])
+        else:
+            now = route.fetch().json()
+            held["last"] = json.dumps(now)
+        kin = {**now["heroes"][0], "dead": False}
+        heroes = [{**kin, "name": n, "yours": n not in held["theirs"]} for n in names]
         route.fulfill(json={**now, "heroes": heroes, "over": False, "working": False,
+                            "lines": [*now["lines"], *held["extra"]],
                             "asking": {"kind": held["kind"], "slot": held["slot"],
                                        "prompt": "What has roots?", "options": held["ways"]}})
 
-    def seen(slot: int, kind: str = "say", ways: tuple = (), dead: tuple = (),
-             theirs: tuple = ()) -> tuple[str, list[str], str]:
-        held.update(slot=slot, kind=kind, ways=list(ways), dead=dead, theirs=theirs)
+    def fresh(**what: object) -> None:
+        held.update({"kind": "say", "slot": 0, "theirs": (), "ways": [], "said": [], **what})
         page.reload()
         page.locator("#asking").wait_for()
-        on = page.locator("#party-line .hero-acts[aria-current=true] b").all_inner_texts()
-        listen = page.locator("#listen")
-        return (page.locator("#asking-prompt").inner_text(), on,
-                listen.inner_text() if listen.is_visible() else "")
 
-    held.update(slot=0, kind="say", ways=[], dead=(), theirs=())
     page.route(where, answer)
-    got = [seen(0), seen(1), seen(2, ways=({"ref": "end"},))]
-    check.that(got == [
-        ("What does Ash the rogue do?", ["Ash, rogue (you)"], "Ash just listens"),
-        ("What does the warlord do?", ["Warlord (you)"], "The warlord just listens"),
-        ("You may end the scene here, or go on. What does Birch the wizard do?",
-         ["Birch, wizard (you)"], "Birch just listens")],
-        "with several heroes of one's own the page says whose turn it is, and marks them",
-        str(got))
-    alone = [seen(0, dead=("warlord", "Birch, wizard")),
-             seen(0, theirs=("warlord", "Birch, wizard"))]
-    check.that(alone == [("What would you like to do?", [], "Just listen")] * 2,
-               "with one, the words stay as they are", str(alone))
+    box = page.locator(".bar-of-hero input")
+    fresh()
+    labels = page.locator(".bar-of-hero label").all_inner_texts()
+    empty = page.locator("#send").inner_text()
+    check.that(labels == ["Ash, rogue", "Warlord", "Birch, wizard"] and empty != "Send"
+               and page.locator("#asking-prompt").inner_text() == "What do your heroes do?"
+               and not page.locator("#speech").is_visible()
+               and not page.locator("#listen").is_visible(),
+               "with several heroes of one's own each has a bar with their name",
+               f"{labels} {empty}")
+    box.nth(0).fill("Who goes there?")
+    page.locator(".bar-of-hero").nth(2).get_by_role("button", name="Do").click()
+    box.nth(2).fill("light a torch")
+    box.nth(2).press("Enter")
+    _became(page, lambda: len(held["said"]) == 3 and page.locator("#asking").is_visible())
+    page.wait_for_timeout(300)
+    check.that([s[:2] for s in held["said"]]
+               == [(0, "Who goes there?"), (1, ""), (2, "light a torch")]
+               and [box.nth(n).input_value() for n in range(3)] == ["", "", ""],
+               "one Send gives each line to its own hero, and an empty bar listens",
+               str(held["said"]))
+    fresh(refuse="pick the lock")
+    for n, line in enumerate(("Hello.", "pick the lock", "Goodbye.")):
+        box.nth(n).fill(line)
+    page.locator("#send").click()
+    why = page.locator(".bar-of-hero").nth(1).locator(".bar-why")
+    _became(page, lambda: why.is_visible())
+    kept = [box.nth(n).input_value() for n in range(3)]
+    check.that(why.is_visible() and why.inner_text() == "That skill is used up."
+               and kept == ["", "pick the lock", "Goodbye."] and box.nth(0).is_disabled()
+               and [s[0] for s in held["said"]] == [0, 1],
+               "a line sent back is in its bar with the reason, and the next ones wait",
+               f"{kept} {held['said']}")
+    box.nth(1).fill("knock")
+    page.locator("#send").click()
+    _became(page, lambda: len(held["said"]) == 4 and page.locator("#asking").is_visible())
+    page.wait_for_timeout(300)
+    check.that([s[:2] for s in held["said"]][2:] == [(1, "knock"), (2, "Goodbye.")]
+               and box.nth(0).is_enabled() and box.nth(2).input_value() == "",
+               "the next Send goes on from there, and asks nobody twice", str(held["said"]))
+    fresh(theirs=("warlord", "Birch, wizard"))
+    check.that(not page.locator("#bars").is_visible() and page.locator("#speech").is_visible()
+               and page.locator("#asking-prompt").inner_text() == "What would you like to do?"
+               and page.locator("#send").inner_text() == "Send",
+               "with one hero of one's own the page stays as it was")
+    fresh(kind="puzzle", slot=1)
+    on = page.locator("#party-line .hero-acts[aria-current=true] b").all_inner_texts()
+    check.that(on == ["Warlord (you)"] and page.locator("#speech").is_visible()
+               and not page.locator("#bars").is_visible(),
+               "a riddle is asked of one of them, who is marked", str(on))
     page.unroute(where)
     page.reload()
+    page.locator("#asking").wait_for()
 
 
 def _check_names(page, check: Checks) -> None:  # noqa: ANN001

@@ -1733,6 +1733,14 @@ body.tabletop:not(.replay-page) main {
 .how button[aria-pressed="true"] { opacity: 1; font-weight: 700; color: #14161b; background: var(--gold, #e8c46a); }
 .asking .heard { flex: 1 0 100%; margin: 0; font-size: 0.9rem; opacity: 0.85; white-space: pre-wrap; }
 .asking input { flex: 1; min-width: 12rem; padding: .4rem; }
+.bars { flex: 1 0 100%; display: grid; gap: .5rem; }
+.bars[hidden] { display: none; }
+.bar-of-hero { display: flex; flex-wrap: wrap; gap: .2rem .5rem; align-items: center; }
+.asking .bar-of-hero label { flex: 0 0 11rem; overflow-wrap: anywhere; font-weight: 600; }
+.bar-of-hero input:disabled { opacity: .5; }
+.bar-why, .asking .bar-of-hero .heard { flex: 1 0 100%; padding-left: 11.5rem; }
+.bar-why { color: #f0b66a; font-size: .9rem; }
+.bar-why:empty, .bar-of-hero .heard:empty { display: none; }
 .waiting { opacity: .6; font-style: italic; margin: .5rem 0; }
 .over { font-weight: bold; margin: .5rem 0; }
 .rests { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: .5rem; margin: .5rem 0; }

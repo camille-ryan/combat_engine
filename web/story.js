@@ -25,6 +25,7 @@
 import { openFind, openForSale, openGear, openShop } from "./gear.js";
 import { hideCard, showCardAbove } from "./card.js";
 import { bookName, div } from "./dom.js";
+import { createBars } from "./speak.js";
 import { drawHands, WHO, whoSays } from "./hands.js";
 import { dressed } from "./looks.js";
 import { paintMini } from "./minis.js";
@@ -37,6 +38,8 @@ const POLL_MS = 700;
 
 const state = {
   id: null,
+  now: null,     // the story as it last came
+  turn: 0,       // goes up with every answer, so that an older poll is known
   cards: {},      // what the party knows of each name in the lines
   shown: 0,      // how many lines are already on the page
   timer: null,
@@ -628,10 +631,10 @@ function drawShop(says, slot, waits) {
   $("shop").replaceChildren(...(says ? [b, line] : []), ...(waits ? [look, has] : []));
 }
 
-/** Which of the player's heroes a question is for: `{ slot, name, of }`, or null with only
- * one of them standing. #2444. */
+/** Which of the player's heroes a riddle is for: `{ slot, name, of }`, or null with only
+ * one of them standing. In a talk each has a bar of their own. #2444. */
 function whoActs(st) {
-  if (!["say", "puzzle"].includes(st.asking?.kind)) return null;
+  if (st.asking?.kind !== "puzzle") return null;
   const hero = st.heroes?.[st.asking.slot];
   if (!hero?.yours || st.heroes.filter((h) => h.yours && !h.dead).length < 2) return null;
   // "Ash, warlord", or the class alone for one nobody named.
@@ -657,6 +660,8 @@ function draw(st) {
     $("party-line").replaceChildren(...(st.heroes || []).map((hero, slot) =>
       heroChip(hero, st.dressing && !hero.dead && (() => openGear(st.id, slot)), leaves.get(slot))));
   }
+  state.now = st;
+  const talk = bars.draw(st);
   const acts = whoActs(st);
   [...$("party-line").children].forEach((chip, slot) => {
     const on = slot === acts?.slot;
@@ -689,17 +694,20 @@ function draw(st) {
     return line;
   }));
   const asking = Boolean(st.asking);
-  const typing = asking && ["say", "tell", "puzzle"].includes(st.asking.kind);
+  const typing = asking && talk !== "busy" && ["say", "tell", "puzzle"].includes(st.asking.kind);
   const mayEnd = typing && st.asking.options.length > 0;
   $("asking").hidden = !typing;
   // A puzzle is kept in sight: guesses and hints push it up the page. #2207.
   const puzzle = typing && st.asking.kind === "puzzle";
   const fresh = puzzle && (st.lines || []).at(-1)?.text.trim() === st.asking.prompt.trim();
   // A riddle and the inn want the words. Only in a scene is there anything to do.
-  $("how").hidden = !typing || st.asking.kind !== "say";
+  const several = talk === "open";
+  $("speech").hidden = several;
+  $("how").hidden = !typing || several || st.asking.kind !== "say";
   if ($("how").hidden) showHeard({ speech: "", doing: "" });
   $("speech").placeholder = puzzle ? "say it in your own words" : acts ? `say something as ${acts.name}, or describe what they do` : "say something, or describe what you do";
-  const what = acts ? `What does ${acts.name}${acts.of} do?` : "What would you like to do?";
+  const what = several ? "What do your heroes do?" : "What would you like to do?";
+  sends();
   $("asking-prompt").textContent = puzzle ? (!fresh ? st.asking.prompt : acts ? `What does ${acts.name}${acts.of} answer?` : "What is your answer?")
     : asking && st.asking.kind === "tell" ? st.asking.prompt : mayEnd ? `You may end the scene here, or go on. ${what}`
       : what;
@@ -708,8 +716,7 @@ function draw(st) {
   $("moment").hidden = !theirs.length;
   $("moment").textContent = `This is a moment for ${theirs.join(" and ")}. Speak first, or let them go on.`;
   // What the inn asks needs an answer. A talk goes on without one. #1776.
-  $("listen").hidden = !typing || st.asking.kind !== "say";
-  $("listen").textContent = acts ? `${capital(acts.name)} just listens` : "Just listen";
+  $("listen").hidden = !typing || several || st.asking.kind !== "say";
   // Said anywhere else, it goes to the people who are there. #2363.
   $("hint").hidden = !typing || st.asking.kind !== "say" || st.scene_kind !== "skill_challenge";
   $("give-up").hidden = $("tries").hidden = !puzzle;
@@ -741,12 +748,12 @@ function draw(st) {
   // is every default role, since the local 7B has no such phase.
   const thinking = st.phase === "thinking";
   const busy = st.working;
-  $("waiting").hidden = !(st.phase ? thinking : busy);
+  $("waiting").hidden = !(st.phase ? thinking : busy || talk === "busy");
   if (st.waking && busy) $("waiting").hidden = false;
   $("waiting").textContent = st.waking ? "The storyteller is getting ready\u2026"
     : thinking ? "thinking\u2026" : "working\u2026";
   // Whoever is on a button beside the box stays there.
-  if (typing && !$("asking").contains(document.activeElement)) $("speech").focus();
+  if (typing && !$("asking").contains(document.activeElement)) (several ? bars : $("speech")).focus();
 }
 
 // -- talking to the server -------------------------------------------------
@@ -765,9 +772,12 @@ async function call(path, body) {
 
 async function poll() {
   if (!state.id) return;
+  const at = state.turn;
   // Nobody answers in the middle of a restart. The next poll will.
   const res = await fetch(`/api/story/${state.id}`).catch(() => null);
-  if (res?.ok) draw(await res.json());
+  const st = res?.ok ? await res.json() : null;
+  // Asked before the player's last answer, it would show the old question again.
+  if (st && at === state.turn) draw(st);
 }
 
 function watch() {
@@ -842,8 +852,10 @@ async function resume(id) {
  * is grey by now, and would stay so.
  */
 async function go(what, body) {
+  state.turn += 1;
   try {
     const st = await call(`/api/story/${state.id}/${what}`, body);
+    state.turn += 1;
     $("refused").hidden = true;
     draw(st);
     return true;
@@ -909,6 +921,13 @@ async function playOn() {
 
 async function rest(night) {
   await go("rest", { night });
+}
+
+const bars = createBars($("bars"), { answer, again: () => draw(state.now), onType: wake, onChange: sends });
+
+/** With a bar for each hero, sending them all empty is a choice, and the button says so. */
+function sends() {
+  $("send").textContent = !$("bars").hidden && bars.silent() ? "Everybody just listens" : "Send";
 }
 
 /** What the player says their line is, `say` or `do`. Empty is for the server to read. #2352. */
@@ -988,7 +1007,7 @@ async function advance() {
 $("settings-open").addEventListener("click", showStart);
 $("settings-close").addEventListener("click", () => { $("settings").hidden = true; });
 $("start").addEventListener("click", () => { start(); });
-$("send").addEventListener("click", () => { send(); });
+$("send").addEventListener("click", () => { ($("bars").hidden ? { send } : bars).send(); });
 $("end-scene").addEventListener("click", () => { press({ pick: 0 }); });
 $("listen").addEventListener("click", () => { press({ speech: "", doing: "" }); });
 $("hint").addEventListener("click", () => { press({ line: $("hint").textContent, how: "" }); });
