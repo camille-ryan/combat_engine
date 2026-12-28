@@ -188,7 +188,7 @@ def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
         if scene["kind"] == "combat":
             # How they fight is often overleaf. Both must be foes here, so it can't mislead.
             over = page_text(_pages(scene)[-1] + 1) if _pages(scene) else ""
-            for line in mount_up(scene["foes"], f"{text}\n{over}"):
+            for line in mount_up(scene.get("foes") or [], f"{text}\n{over}"):
                 say(f"{scene['name']}: {line}")
         # Whoever provokes a fight isn't creeping up on it.
         if scene["kind"] == "combat" and not scene["id"].endswith("-if") and not any(

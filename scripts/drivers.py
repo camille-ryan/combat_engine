@@ -203780,7 +203780,7 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
         out.that((folder / "0002.txt").read_text() == bad, "the page itself isn't touched")
         # Words the books have learnt from their own bad scans, and a sloping g.
         words = Path(tmp) / "words"
-        words.write_text("lantern\nwithstand\nnumbers\n")
+        words.write_text("lantern\nwithstand\nnumbers\nfinger\nlinger\nladder\nmoat\n")
         (folder / "0004.txt").write_text(
             "We saw ofthe thing. " * 4 + "The bystand is by it with a stand. " * 70
             + "A growling and glimmering reflects. " * 11 + "She was young, off work. " * 70)
@@ -203800,19 +203800,31 @@ def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
         poor = Path(tmp) / "b" / "pages"
         poor.mkdir(parents=True)
         (poor / "0001.txt").write_text(
-            "The bel1 ran8 and we saw a growlina beast by a drellow, wi8h it. " * 40)
+            "The bel1 ran8 and we saw a growlina beast by a drellow, wi8h it. " * 40
+            + "A finger, a moat, a zither, we linger. " * 12 + "A ladder. " * 4)
         (poor / "0002.txt").write_text("A growlina drellow took the pa8e to room B12a, zorbling.")
+        (poor / "0003.txt").write_text("One finaer, a noat, a zithcr, a tinger, a laddcr.")
         clean = Path(tmp) / "c" / "pages"
         clean.mkdir(parents=True)
         (clean / "0001.txt").write_text("The page took us to a room we saw. " * 70)
         with patch.object(unscan, "ENGLISH", words):
             got = unscan.pages(Path(tmp), "b", 2, 2)[0]
+            few = unscan.pages(Path(tmp), "b", 3, 3)[0]
+            kept = unscan.scenes({"id": "b", "scenes": [{"id": "s", "sets": "One finaer.", "npcs": [
+                {"name": "Finaer", "knows": ["a finaer"], "hides": [], "wants": "a finaer"}]},
+                {"id": "t"}]}, Path(tmp))["scenes"]
             left = unscan.odd(got, Path(tmp), badly=unscan.badly(Path(tmp), "b"))
             calm = unscan.odd(got, Path(tmp), badly=unscan.badly(Path(tmp), "c"))
         unscan._shelf.cache_clear()
         unscan._book.cache_clear()
         out.that("growling drellow" in got and "the page to room B12a" in got,
                  "a slip made all through a bad scan is still a slip, and its own words stay", got)
+        out.that(few == "One finger, a noat, a zithcr, a tinger, a laddcr.",
+                 "one slip from one word the books often use, and that is a word at all", few)
+        out.that(kept[0]["sets"] == "One finger." and kept[0]["npcs"][0] == {
+            "name": "Finaer", "knows": ["a finger"], "hides": [], "wants": "a finger"}
+            and kept[1] == {"id": "t"}, "an answer kept from before is mended as it is read",
+            str(kept))
         out.that(left == ["zorbling"] and not calm,
                  "a small word nobody knows is named in a bad scan only", f"{left} {calm}")
 
