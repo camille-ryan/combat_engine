@@ -4503,8 +4503,9 @@ def i1711x1(c: Cast) -> None:
     spent on the next roll against the same creature."""
     count: dict[int, int] = {}
     holds: dict[int, Effect] = {}
-    # "Your next attack": a hit is heard before its own damage is rolled.
-    later: list[bool] = []
+    # "Your next attack": a hit is heard before its own damage is rolled, so each bonus
+    # knows how many attacks there had been when it was laid.
+    swung: list[int] = []
 
     def drop(keep: int | None) -> None:
         for who in list(holds):
@@ -4538,7 +4539,7 @@ def i1711x1(c: Cast) -> None:
         if not by_this("i1711x1")(c.world, c.me, ev):
             return
         drop(None)
-        later.clear()
+        foe, before = ev.target, len(swung)
         c.bonus(
             "damage",
             2,
@@ -4546,12 +4547,12 @@ def i1711x1(c: Cast) -> None:
             on=c.me,
             until=When.EONT,
             once=True,
-            when=with_this(c, lambda ctx, foe=ev.target: later and ctx.get("target") == foe),
+            when=with_this(c, lambda ctx: len(swung) > before and ctx.get("target") == foe),
         )
 
     def swings(ev: AttackDeclared) -> None:
         if ev.attacker == c.me:
-            later.append(True)
+            swung.append(ev.target)
 
     c.watch(AttackDeclared, swings, until=When.ENCOUNTER, window=Window.BEFORE)
     c.watch(Miss, on_miss, until=When.ENCOUNTER)
