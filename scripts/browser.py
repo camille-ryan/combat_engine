@@ -1183,7 +1183,7 @@ def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
         night = page.locator("#rests button", has_text="Sleep")
         moved = _became(page, lambda: night.count() == 1 and night.is_enabled())
         wrong = page.locator(".line", has_text="is not it").count()
-        full = page.locator("#party-line .hero-says").all_inner_texts()
+        full = page.locator("#party-line .hero-says:not(.hero-purse)").all_inner_texts()
         check.that(moved and wrong == 1 and tries.is_hidden(), "giving up ends it there",
                    f"{moved} {wrong}")
         check.that(full == ["unhurt, all healing surges"] * 4,
@@ -2132,7 +2132,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     want = ["5 of 30 hit points, 1 of 9 healing surges, 2 items, "
             "still weak from being dead: -1 to attack, to save and to use a skill", "dead",
             "unhurt, all healing surges"]
-    says = page.locator("#party-line .hero-says")
+    says = page.locator("#party-line .hero-says:not(.hero-purse)")
     check.that(_became(page, lambda: says.all_inner_texts()[:3] == want),
                "each hero's line says how they are in words", str(says.all_inner_texts()))
     page.unroute(where)
@@ -2541,7 +2541,7 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "the friend described and the one asked both come along", str(who))
     listed = buttons()
     away = page.locator(".hero-leave")
-    beside = page.locator(".hero .hero-says").all_inner_texts()
+    beside = page.locator(".hero .hero-says:not(.hero-purse)").all_inner_texts()
     check.that(away.count() == 2 and page.locator(".hero").first.locator(".hero-leave").count() == 0
                and not any("leave" in b or "end away" in b for b in listed)
                and beside[1].endswith("wizard") and len(beside[1].split()) > 2,
