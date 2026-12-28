@@ -179719,6 +179719,25 @@ def a_power_asks_when_the_player_wants_it_to(out: Result) -> None:
              == ["ask", "leave", "leave"] and asks.usual(ref, "attack.hit") == "ask",
              "a power that rolls again starts out quiet on a hit, and no other does")
 
+    # Whether it would stop the hit is the engine's to say, and has a line of its own.
+    raised = "p1443"
+
+    def line_of(turns: bool | None) -> str:
+        about = engine_asks(fight, raised)
+        about.turns = turns
+        with patch.object(fight.world, "asking", about, create=True):
+            return asks.asked(fight, about.event.target)[1]
+
+    now = [line_of(turns) for turns in (True, False, None)]
+    out.that(now[:2] == ["turn.yes", "turn.no"] and now[2].startswith("me."),
+             "a hit it would turn into a miss is one case, and one it wouldn't another", str(now))
+    out.that(asks.lines_of(raised, {}) == ["turn.yes", "turn.no"]
+             and not any(x.startswith("turn") for x in asks.lines_of(ref, {}))
+             and asks.lines_of(raised, {raised: {"me.well": "use"}})[-1] == "me.well"
+             and [asks.usual(raised, x) for x in ("turn.yes", "turn.no")] == ["ask", "ask"],
+             "only a power that can do so lists them, both ask, and what was said before stays",
+             str(asks.lines_of(raised, {})))
+
     mill = "scripts/fixtures/modules/sunken-mill.json"
     with tempfile.TemporaryDirectory() as folder, patch.dict(SESSIONS), patch.dict(
             wire.STORIES), patch.object(wire, "KEPT", Path(folder)):
