@@ -3732,7 +3732,7 @@ def m5709a3(c: Cast) -> None:
     allies = [a for a in c.allies() if c.adjacent(a)]
     mate = c.choose(sorted(allies), f"{c.ref}: which ally") if allies else None
     if mate is not None:
-        c.flat(10, on=mate)
+        c.flat(10, on=mate, unpreventable=True)
 
 
 # ==========================================================================
