@@ -123504,6 +123504,7 @@ def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
     # phase, and naming the host without naming such a model would ask a
     # plain model to prove something it cannot. #1333.
     import os
+    from dataclasses import replace
 
     where = os.environ.get("CE_REASONING_URL", "").strip()
     which = os.environ.get("CE_REASONING_MODEL", "").strip()
@@ -123545,9 +123546,10 @@ def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
     # The control, and it is the behaviour on every default role: a model
     # with no reasoning phase must report none, so the indicator never
     # appears rather than appearing for zero seconds.
-    plain = llm.ROLES["dm"]
+    # At the same address: the default one is this machine's own server. #2463.
+    plain = replace(llm.ROLES["dm"], base_url=where)
     if llm.reachable(plain):
-        out.skip("no local model for the no-reasoning control")
+        out.skip("no plain model there for the no-reasoning control")
         return
     flat: list[str] = []
     llm.stream(plain, [
