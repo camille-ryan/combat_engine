@@ -22127,7 +22127,7 @@ def a_rider_keyed_on_an_opportunity_attack(out: Result) -> None:
     Then the row arm, because the reader working is not the clause working.
     """
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Health
+    from combat_engine.engine.components import Health, Position
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import (
         AttackDeclared,
@@ -22190,9 +22190,14 @@ def a_rider_keyed_on_an_opportunity_attack(out: Result) -> None:
         if len(foes) < 2:
             return -1, -1
         c = Cast(world=world, me=me, ref="p10156")
-        pet = c.companion()
-        if pet is None:
-            return -1, -1
+        # A real beast: the board's own is a spirit, with no blow to charge with.
+        pet = c.call_companion("comp:1")
+        # The card has the ranger charge the target, so both need room to run, and
+        # nobody else stands where they would swing at either on the way. #2389.
+        (x, y), (px, py) = (world.need(e, Position).square for e in (me, pet))
+        spots = [(x + 5, y), (px, py + 4)] + [(20, 1 + i) for i in range(len(foes))]
+        for foe, spot in zip(foes, spots, strict=False):
+            world.need(foe, Position).square = spot
         world.bus.emit(TurnStart(actor=me, round=world.round))
         # The beast is aimed at an enemy that is NOT the primary target --
         # the card charges it at somebody else, and the row's pool says so.
@@ -132950,11 +132955,13 @@ def a_stand_in_offered_after_its_use_is_gone(out: Result) -> None:
              "and the feat has filed it as a stand-in for the opportunity"
              " window, which is the half that already worked",
              f"{known.instead.get('opportunity', ())}")
-    out.that(usable(world, me, row)[0],
+    # `aimed`, because only the use is in question. The card says "you charge", so on
+    # its own it is rightly refused with nobody but a foe beside you. #2389.
+    out.that(usable(world, me, row, aimed=True)[0],
              "premise: with the use handed back the power itself says yes"
              " -- the board had already spent it, so this control has to"
              " be made rather than found",
-             f"{usable(world, me, row)}")
+             f"{usable(world, me, row, aimed=True)}")
     world.get(me, Powers).instead_when_spent.discard(STAND_IN)
     out.that(STAND_IN in basic_options(world, me, "opportunity"),
              "and then it is offered with NO waiver in play -- the control"
@@ -132974,6 +132981,42 @@ def a_stand_in_offered_after_its_use_is_gone(out: Result) -> None:
              " the sentence: the option exists before the swing, so a"
              " hand-back after the swing could never have supplied it",
              f"{basic_options(w2, me2, 'opportunity')}")
+
+    # -- and it is really made, by whoever answers the window ---------------
+    from combat_engine.content import dummy
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.actions import perform
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import candidates
+    from combat_engine.engine.events import AttackDeclared, OpportunityWindow
+    from combat_engine.engine.query import squares
+    from combat_engine.policy import _opportunity_options
+
+    for spend in (False, True):
+        w6, me6, _ = armed(spend=spend)
+        spot = w6.need(me6, Position).square
+        taken = {sq for e in w6.entities if w6.get(e, Position) for sq in squares(w6, e)}
+        beside = next(sq for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                      if w6.grid.inside(sq := (spot[0] + dx, spot[1] + dy))
+                      and w6.grid.passable(sq) and sq not in taken)
+        foe = dummy.spawn(w6, level=1, square=beside)
+        fight = w6.encounter or Encounter(w6)
+        when = "a spent" if spend else "an unspent"
+        out.that(foe not in candidates(w6, me6, row),
+                 f"with no window open, {when} one cannot charge the foe beside the hero")
+        swung: list[Any] = []
+        w6.bus.on(AttackDeclared, swung.append)
+        w6.provocation = OpportunityWindow(actor=me6, provoker=foe, why="walking away")
+        try:
+            can = [a for a in _opportunity_options(w6, fight, me6, foe) if a.ref == STAND_IN]
+            for action in can:
+                perform(w6, fight, me6, action)
+        finally:
+            w6.provocation = None
+        out.that([(e.attacker, e.target) for e in swung] == [(me6, foe)]
+                 and w6.need(me6, Position).square == spot,
+                 f"with one open, {when} one is offered, strikes that foe, and nobody runs",
+                 f"{len(can)} offered, {[(e.attacker, e.target) for e in swung]}")
 
     # -- the negative control ----------------------------------------------
     w3, me3, _ = armed(waived=False)
