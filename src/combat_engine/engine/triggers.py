@@ -497,7 +497,10 @@ class Triggers:
                         (ev, partial(self._later, eid, ref, t, ev, window, aimed)))
                 elif self._able(eid, ref, t, ev):
                     now.append((ref, t))
-            for ref, t in now:
+            for n, (ref, t) in enumerate(now):
+                # The answer before it may have spent the action it needs. #2512.
+                if n and not self._able(eid, ref, t, ev):
+                    continue
                 self._ask(eid, ref, ev, t.branch, _wasted(
                     self.world, eid, ref, ev, window))
                 if ev.cancelled:

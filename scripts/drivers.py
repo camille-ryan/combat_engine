@@ -111428,6 +111428,21 @@ def an_answer_waits_until_the_hit_is_finished(out: Result) -> None:
         got = order("drv:one", "drv:on-hit")
         out.that(got == ["line a", "answer Hit a"], "a free action waits for the hit's line",
                  str(got))
+        for n in "12":
+            answer(f"drv:both{n}", Hit, targets_me, heard, at_once=True,
+                   action=ActionType.IMMEDIATE_REACTION)
+        world, me, foes = board("drv:one", theirs=["drv:both1", "drv:both2"])
+        asked: list[str] = []
+
+        def says_yes(_who: int, kind: str, options: list[Any], _prompt: str = "") -> Any:
+            if kind == "trigger":
+                asked.append(options[0])
+            return options[0]
+
+        world.decider = says_yes
+        use(world, me, "drv:one", targets=foes[:1])
+        out.that(asked == ["drv:both1"],
+                 "one with two answers and one action left is asked about one", str(asked))
         got = order("drv:one", theirs=["drv:struck"])
         out.that(got == ["line a", "answer Hit a"], "so does the victim's reaction", str(got))
         got = order("drv:one", "drv:on-hit-now")
