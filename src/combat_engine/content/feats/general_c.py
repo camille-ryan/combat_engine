@@ -217,10 +217,9 @@ def f723b(c: Cast) -> None:
 #: "The at-will shaman power **associated with that option**" is one
 #: particular row per option and not a free pick from the class's list, which
 #: is why `c.borrow_row` could not express it: that reads a set by class,
-#: level and usage, and this set is none of those. All eleven options are in
+#: level and usage, and this set is none of those. All ten options are in
 #: the index and every at-will they name is declared.
 _COMPANION_SPIRIT = {
-    "cf:shaman-f0c0": "p6515",
     "cf:shaman-f0c1": "p12866",
     "cf:shaman-f0c2": "p12865",
     "cf:shaman-f0c3": "p6521",
@@ -243,7 +242,8 @@ def f668(c: Cast) -> None:
     The hold was never the borrowing -- `c.grant_row` says that -- it was that
     two clauses named their powers in prose. Both have refs now: the daily is
     `p3775`, and the spirit's at-will is whichever of `_COMPANION_SPIRIT` the
-    chosen option names.
+    chosen option names. `p6515` is the spirit itself, which everybody gets, so it
+    is no option.
 
     The option goes to the decider, like any choice the sheet does not record.
     Both granted rows get `uses=1`: the card gives the at-will "as an
