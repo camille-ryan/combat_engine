@@ -220,12 +220,18 @@ class Asked:
 
     who: tuple[int, ...]
     deed: str
+    #: Put to one of the party, no matter which: "one of my friends". #2433.
+    one: bool = False
 
 
 _ANYBODY = (r"(?:(?:any|some)(?:one|body)(?: else)?(?: here)?|(?:any|some|either|one|both|all)"
             r"(?: two| three)? of (?:you|us|them)(?: two| three| all| lot| guys)?|"
             r"(?:the |you )(?:others|rest(?: of you)?)|you (?:two|three|guys|lot)|"
             r"(?:(?:one|any|some) of )?my (?:friends|companions)|the party)(?! and I\b)")
+#: One of the party, and nobody else who is listening.
+_ONE_OF_OURS = re.compile(
+    r"(?:one|any|some|either)(?:one|body)? of (?:us|(?P<you>you)|my (?:friends|companions))\b",
+    re.I)
 _PLEASE = (r"(?:(?:please|maybe|perhaps|try|tries|trying|attempt|go|goes|and|to|quickly|quietly|"
            r"just|also|ahead and|a go at|be so kind as to|be able to)\s+)*")
 _MODAL = r"(?:can|could|would|will|might|may|should)"
@@ -249,6 +255,10 @@ _FOR_ME = re.compile(
     r"|^(?!keep).*\b(?:while|as|so|when|and) (?:I'?m|I'?ll|I|we)\b"
     r"|\b(?:behind|beside|with) (?:me|us)\b",
     re.I)
+#: "watch the door while we talk": what the player is at then is no try of their own.
+_AS_WE_TALK = re.compile(
+    r"[,\s]+(?:while|as|when) (?:I|we)(?:'m|'re| am| are)? (?:talk|speak|chat|listen|wait|eat|"
+    r"rest|sleep)(?:ing)?\b", re.I)
 #: "while I'm talking to him, see if you can ...": theirs is what comes after.
 _MEANWHILE = re.compile(
     r"^(?:while|when|as) (?:I'?m|I|we)\b.*?(?:,\s*|\s(?=(?:see if )?you\b|see if\b))", re.I)
@@ -362,13 +372,19 @@ def asked_of(line: str, party: Mapping[int, Collection[str]], *,
                     "break" if first in ("get", "make", "take", "bring", "put", "set",
                                          "offer", "keep", "use") else "",
                     first.removesuffix("ies") + "y"}
+            # "I ask Asel to stay close to him": nothing to try, and still for them to do.
+            sent = crowd and kind in (9, 11) and re.search(
+                r"\bto\s+$", said[:found.start("deed")], re.I)
             if (not first or (kind != 9 and _WHICH_ONE.match(deed))
-                    or (_NO_DEED.match(deed) and not about) or _FOR_ME.search(deed)
+                    or (_NO_DEED.match(deed) and not about and not sent)
+                    or _FOR_ME.search(_AS_WE_TALK.sub("", deed))
                     or (loose and not to_them and not bare & _ORDERS
                         and not skill_named(deed) and not re.search(
                         r"\btr(?:y|ies|ying)(?: to)?\s+$", said[:found.start("deed")], re.I))
                     or (not named and crowd and _FOR_THE_ROOM.match(deed))):
                 continue
             slots = {s for w in named for s in called[w]} if named else set(party)
-            return Asked(tuple(sorted(slots)), deed)
+            ours = _ONE_OF_OURS.match(who)
+            return Asked(tuple(sorted(slots)), deed,
+                         ours is not None and not (crowd and ours["you"]))
     return None

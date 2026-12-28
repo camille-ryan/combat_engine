@@ -173,10 +173,18 @@ def _street(entity: Entity | None) -> list[str]:
             ][:MOST] if entity else []
 
 
+def _theirs(graph: Graph | None, name: str) -> Entity | None:
+    """Whoever goes by it as their own name. Said of "the old woman", a fact about somebody
+    she is called elsewhere tells who she is, and nothing marks which such ties are secret."""
+    held = graph.find(name) if graph else None
+    own = {*re.findall(r"\w+", _fold(held.name))} if held else set()
+    return held if {*re.findall(r"\w+", _fold(name))} <= own else None
+
+
 def card(module: Module, campaign: Campaign, name: str, canon: Graph | None = None) -> Known:
     """What the party knows of `name`, as it stands written in a line they have read."""
-    says = _street(canon.find(name) if canon else None)
-    held = campaign.told.find(name)
+    says = _street(_theirs(canon, name))
+    held = _theirs(campaign.told, name)
     for fact in held.facts if held else ():
         if fact.source == "earned":
             who = f" ({plain.listed([*fact.told_by])})" if fact.told_by else ""

@@ -316,8 +316,11 @@ def _packages(text: str) -> dict[str, str]:
 def models() -> str:
     """Where the desktop serves its models, from either machine. `""` for no idea.
 
-    ssh is asked, because only its config knows what `HOST` stands for.
+    ssh is asked, because only its config knows what `HOST` stands for. `CE_MODELS_URL`
+    says otherwise, for a day the desktop's main server is not the one to use. #2463.
     """
+    if said_so := os.environ.get("CE_MODELS_URL", "").strip():
+        return said_so.rstrip("/")
     if sys.platform != "darwin":
         return "http://127.0.0.1:11434"
     said = subprocess.run(["ssh", "-G", HOST], capture_output=True, text=True).stdout

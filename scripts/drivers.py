@@ -121946,6 +121946,16 @@ def a_question_gets_the_note_that_answers_it(out: Result) -> None:
             out.that(reply.strip('"') not in made.reaction and (
                 "That is me" in made.reaction or "he" not in reply.split()[1]),
                      "and nobody answers about themselves as about somebody else", made.reaction)
+        for reply, fine in (("No, Brisa is not with me.", False),
+                            ("She is not with us today.", False),
+                            ("Brisa? She came in with me.", True)):
+            two.playing.beats.clear()
+            made = two.ask("And Brisa, is she with you?", pick=lodges, reply=f'"{reply}"',
+                           own=True)
+            out.that((reply in made.reaction) == fine
+                     and ("Brisa is right here." in made.reaction) != fine,
+                     f"\"{reply}\" of somebody in the room is " + (
+                         "fine to say" if fine else "never said"), made.reaction)
         old = gr.Fact("It was Tuesday.", "page", where="before:p60")
         out.that(known.playing.may_say is not None
                  and known.playing.may_say(old),
@@ -125620,6 +125630,7 @@ def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
     # phase, and naming the host without naming such a model would ask a
     # plain model to prove something it cannot. #1333.
     import os
+    from dataclasses import replace
 
     where = os.environ.get("CE_REASONING_URL", "").strip()
     which = os.environ.get("CE_REASONING_MODEL", "").strip()
@@ -125661,9 +125672,10 @@ def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
     # The control, and it is the behaviour on every default role: a model
     # with no reasoning phase must report none, so the indicator never
     # appears rather than appearing for zero seconds.
-    plain = llm.ROLES["dm"]
+    # At the same address: the default one is this machine's own server. #2463.
+    plain = replace(llm.ROLES["dm"], base_url=where)
     if llm.reachable(plain):
-        out.skip("no local model for the no-reasoning control")
+        out.skip("no plain model there for the no-reasoning control")
         return
     flat: list[str] = []
     llm.stream(plain, [
@@ -147103,6 +147115,30 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              "news that comes back as something else is given as the page has it")
 
     # -- the companions
+    for own, heard in (("I am Hill Elf, a wizard of old.", "I am Mira, a wizard of old."),
+                       ("I'm Wizard.", "I'm Mira."),
+                       ("I am an elf, and proud of it.", "I am an elf, and proud of it."),
+                       ("I am Mira.", "I am Mira.")):
+        got = Talk([good], declares=(own, "")).says("Hello.")
+        out.that(f'Mira says, "{heard}"' in got,
+                 f"a companion who says \"{own}\" is heard to say \"{heard}\"", got)
+    for line, bad in (("Good day.", "Orsa is not here, I am sorry."),
+                      ("Good day.", "Orsa isn't with me."),
+                      ("We heard about Orsa.", "No, she is not here.")):
+        talk = Talk([good, ("Halvard", "", bad), good])
+        talk.says("Hello there.")
+        got = talk.says(line)
+        out.that(bad not in got and len(talk.asked) == 3,
+                 f"with Orsa in the room nobody says \"{bad}\"", f"{got} {len(talk.asked)}")
+    talk = Talk([good, ("Halvard", "", "No, she is not here.")])
+    talk.says("Hello there.")
+    got = talk.says("We came to see the smith.")
+    out.that("No, she is not here." in got, "CONTROL: but of somebody else they may", got)
+    talk = Talk([good], declares=("I am glad to be out of the rain.", ""))
+    talk.director.sorts = ()
+    got = talk.says("Hello.")
+    out.that('Mira says, "I am glad to be out of the rain."' in got,
+             "with no trades to look for, a line is as it was", got)
     pal = Talk([good], declares=("I nod slowly. We should look at the wheel.", ""))
     got = pal.says("Hello.")
     out.that(got.startswith('Mira says, "We should look at the wheel."'),
@@ -147406,6 +147442,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
                  "I climb up after Mira", "Mira told me about the stone", "Well done, Tolly.",
                  "I want to search the desk before Tolly does", "Is Mira all right?",
                  "the wizard in the tower lied to us", "Mira knows the way",
+                 "I ask Tolly to hold the rope while I climb", "I tell Mira to wait here",
                  "Tolly makes me laugh",
                  "let us all sneak past", "I pick the lock"):
         got = heard.asked_of(line, party)
@@ -147413,6 +147450,21 @@ def whoever_is_asked_rolls(out: Result) -> None:
     out.that(heard.asked_of("can anyone tell us who runs this?", party, crowd=True) is None
              and heard.asked_of("can anyone climb that?", party, crowd=True) is not None,
              "with people there, a question put to anybody is a question to them")
+    for line, crowd, want in (("I ask one of my friends to keep an eye on him", True, True),
+                              ("can one of us watch the door?", True, True),
+                              ("can one of you watch the door?", False, True),
+                              ("can one of you watch the door?", True, False),
+                              ("Tolly, watch the door", True, False),
+                              ("I ask one of my friends to watch the door while we talk",
+                               True, True),
+                              ("I ask one of my friends to stay close to the old man",
+                               True, True),
+                              ("I ask Tolly to stay close to the old man", True, False),
+                              ("I ask my friends to keep an eye on him", True, False)):
+        got = heard.asked_of(line, party, crowd=crowd)
+        out.that(got is not None and got.one == want,
+                 f"{'one of the party, no matter who' if want else 'not just any one'}: "
+                 f"{line}{', with people there' if crowd else ''}", f"{got}")
 
     class Of(bt.Director):
         """Matches by the word in the line. A companion left alone goes for stealth."""
@@ -147425,9 +147477,10 @@ def whoever_is_asked_rolls(out: Result) -> None:
 
     says = ["Tolly goes up the wall like a cat."]
     sent: list[str] = []
+    reply = ["On my way."]
 
     def play(module: Any, typed: str | list[str], names: tuple[str, ...] = ("Tolly", "Mira"),
-             own: bool | None = None) -> tuple[Any, list[str], Any]:
+             own: bool | None = None, aloud: bool = False) -> tuple[Any, list[str], Any]:
         camp = run_mod.begin(module, seed=2)
         camp.control = ["human"] + ["ai"] * (len(camp.party.sheets) - 1)
         camp.personas = [save_mod.Persona(name=n) for n in ("Sten", *names)]
@@ -147442,13 +147495,13 @@ def whoever_is_asked_rolls(out: Result) -> None:
                 sent.append(messages[-1]["content"])
                 return {"happens": says[0]}
             prompts.append(messages[-1]["content"])
-            return {"speech": "On my way.", "doing": ""}
+            return {"speech": reply[0], "doing": ""}
 
         with patch.object(llm, "structured", canned):
             step = run_mod.step(
                 camp, module, record=False, director=Of(roles=llm.ROLES),
                 ask_human=lambda _a, _s: (
-                    "", lines.pop(0) if lines else "goes on",
+                    *(("", lines.pop(0) if lines else "goes on")[::-1 if aloud else 1]),
                     *(() if own is None else (own,))))
         return step, prompts, table_mod.lay(camp.party, seed=1)
 
@@ -147516,14 +147569,18 @@ def whoever_is_asked_rolls(out: Result) -> None:
     out.that((first.slot, first.skill, first.rolled) == (2, "endurance", True),
              "a skill the page does not list is theirs to try as well", f"{first}")
 
-    talk = mod.parse({
-        "id": "pT", "party_level": 1, "party_size": 5, "start": "a", "scenes": [
-            {"id": "a", "kind": "roleplay", "name": "A", "sets": "A yard.", "max_beats": 1,
-             "npcs": [{"name": "Orsa Pell", "wants": "peace", "looks": "a woman"}],
-             "affordances": [
-                 {"id": "athletics", "what": "climb the wall", "skill": "athletics",
-                  "dc": 2, "win": "up", "lose": "down"}],
-             "exits": []}]}, Path("<driver>"))
+    def yard(beats: int) -> Any:
+        return mod.parse({
+            "id": "pT", "party_level": 1, "party_size": 5, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "name": "A", "sets": "A yard.",
+                 "max_beats": beats,
+                 "npcs": [{"name": "Orsa Pell", "wants": "peace", "looks": "a woman"}],
+                 "affordances": [
+                     {"id": "athletics", "what": "climb the wall", "skill": "athletics",
+                      "dc": 2, "win": "up", "lose": "down"}],
+                 "exits": []}]}, Path("<driver>"))
+
+    talk = yard(1)
     step, _, _ = play(talk, "Mira, climb the wall of the Old Mill")
     got = [r for r in step.played.beats[0].rulings if r.affordance != "none"]
     out.that([r.slot for r in got] == [2], "in a talk too", f"{got}")
@@ -147540,6 +147597,34 @@ def whoever_is_asked_rolls(out: Result) -> None:
              for x in ("mira, climb the wall", "orsa, climb the wall", "help me climb")]
     out.that(shown == [["Mira"], [], []], "and a page can show who it is before it is sent",
              f"{shown}")
+    # #2433: "one of my friends", and nothing to roll for. It was answered by nobody.
+    step, prompts, _ = play(yard(3), ["Tolly, keep an eye on her",
+                                      "I ask one of my friends to keep an eye on her",
+                                      "I ask one of my friends to keep an eye on her"])
+    who = [[i.slot for i in b.intents if i.played] for b in step.played.beats]
+    out.that(len(who) == 3 and who[0] == [1] and all(len(x) == 1 for x in who),
+             "a thing asked of one of the party is taken up by one of them", f"{who}")
+    out.that(len({x for b in who for x in b}) == 3,
+             "each time by somebody who hasn't been heard for longest", f"{who}")
+    told = {p.partition("has just asked ")[2].partition(":")[0] for p in prompts
+            if "has just asked " in p}
+    out.that(len(told) == 3, "and each of them is told what was asked", f"{told}")
+    reply[0] = "I keep a watchful eye on her, as you asked."
+    step, _, _ = play(yard(1), "Tolly, keep an eye on her")
+    out.that("Tolly nods, and sees to it." in step.played.beats[0].reaction,
+             "and is seen to do it, when what they said was no speech",
+             step.played.beats[0].reaction[:120])
+    step, _, _ = play(yard(1), "Tolly, climb the wall")
+    out.that("sees to it" not in step.played.beats[0].reaction,
+             "but not where a roll says how it went", step.played.beats[0].reaction[:120])
+    reply[0] = "On my way."
+    step, _, _ = play(yard(2), ["can one of us have a look at what she is reading?",
+                                "who sent you here?"], aloud=True)
+    ours, hers = step.played.beats
+    out.that("On my way." in ours.reaction and not any(i.wondered for i in ours.intents)
+             and any(i.wondered for i in hers.intents),
+             "a question put to one of the party is theirs to answer, and one put to who is "
+             "there is still hers", f"{ours.reaction[:90]} | {[i.wondered for i in hers.intents]}")
     step, _, _ = play(talk, "Orsa, climb the wall", names=("Orsa", "Mira"))
     got = [r.slot for r in step.played.beats[0].rulings if r.affordance != "none"]
     out.that(got != [1], "a name somebody of the scene has is theirs", f"{got}")
@@ -180123,9 +180208,20 @@ def what_the_party_knows_of_a_name(out: Result) -> None:
         canon.remember("the mill", text, where="p1", kind="place", source="page")
         place.facts[-1] = replace(place.facts[-1], common=common, after=after)
 
+    canon.add(graph.Entity(id="hild", name="Lady Hild Varr", kind="person",
+                           aliases=("the old woman", "Hild")))
+    canon.remember("Lady Hild Varr", "She owns the river.", where="p1", kind="person",
+                   source="page")
+    hild = canon.find("hild")
+    if hild is not None:
+        hild.facts[-1] = replace(hild.facts[-1], common=True)
+
     def ask(name: str, seed: int = 1, die: int | None = None) -> lore.Known:
         campaign = run.begin(book, seed=1)
         campaign.seed = seed
+        campaign.told.add(graph.Entity(id="hild", name="Lady Hild Varr", kind="person",
+                                       aliases=("the old woman", "Hild")))
+        campaign.told.remember("Lady Hild Varr", "She paid them.", where="a", source="earned")
         campaign.told.remember("the mill", "The key fits.", where="a", source="earned",
                                told_by=("Ann",))
         campaign.told.remember("the mill", "Somebody said so.", where="a", source="invented")
@@ -180148,6 +180244,11 @@ def what_the_party_knows_of_a_name(out: Result) -> None:
              "what the street says of a place, and what they found out there and who; not what "
              "the book hides, what comes after it, or words for the DM", str(mill))
     out.that(ask("the inn") == lore.Known(), "CONTROL: nothing is known of what nobody told")
+
+    out.that([ask(n).says for n in ("Lady Hild Varr", "Hild", "the old woman")] == [
+        ("She owns the river.", "She paid them.")] * 2 + [()],
+             "a name that is only another name of somebody tells nothing about who that is, "
+             "and a part of their own name tells it all", str(ask("the old woman")))
 
     sure, never = ask("marsh wights", die=60), ask("marsh wights", die=-60)
     out.that(sure.rolls[0].says == ("A kind of natural animate undead.", "Resists: cold 5.",

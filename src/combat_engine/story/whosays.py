@@ -235,6 +235,32 @@ def as_another(who: str, says: str, asked: str = "") -> bool:
         r"\s*(?:(?:no|yes|aye|oh|well)\b\W*)?(?:he|she)\b", says, re.I))
 
 
+def not_here(says: str, here: Iterable[str], asked: str = "") -> str:
+    """Whoever is in the room and this line says is not, or `""`. #2433.
+
+    "No, Tam is not with me," with Tam at the table. Or "No, he isn't," to a question
+    (`asked`) that names him.
+    """
+    gone = (r"(?:is|'s|\u2019s|are|'re|\u2019re)?\s*(?:not|isn't|isn\u2019t|aren't|aren\u2019t)"
+            r"\s+(?:in\s+)?(?:here|with\s+(?:me|us|you))\b")
+    for name in here:
+        first = re.escape(name.split()[0])
+        he = r"|he|she|they" if named_in(asked, [name]) else ""
+        if re.search(rf"\b(?:{re.escape(name)}|{first}{he})\s*{gone}", says, re.I):
+            return name
+    return ""
+
+
+def by_name(who: str, says: str, sorts: Iterable[str]) -> str:
+    """The line with their name where they gave what they are for one. #2433.
+
+    "I am Longtooth Shifter, a cleric" is no way to say who you are.
+    """
+    what = "|".join(re.escape(x.title()) for x in sorts)
+    return re.sub(rf"\b(I am|I'm|I\u2019m|[Mm]y name is) (?:[A-Z][\w-]+ )?(?:{what})\b",
+                  lambda m: f"{m[1]} {who.split()[0]}", says) if what else says
+
+
 def one_of_us(who: str, note: str) -> str:
     """A note that has the speaker in a list, with "I" in that place."""
     name = rf"(?:{re.escape(who)}|{re.escape(who.split()[0])})"
@@ -269,6 +295,7 @@ def wrong(who: str, does: str, says: str, *, knows: str, here: Iterable[str],
             return f"{who} knows about that, and said that they do not"
     if _MOVES.search(does):
         return f"{who} is already here and stays here"
+    here = list(here)
     others = [n for n in (*here, *party) if n != who]
     first = [re.escape(n.split()[0]) for n in others if n]
     if first and re.search(rf"\b(?:{'|'.join(first)}){_VERB}", does):
@@ -277,6 +304,8 @@ def wrong(who: str, does: str, says: str, *, knows: str, here: Iterable[str],
         return f"{who} spoke of themselves as somebody else"
     if as_another(who, says, " ".join(typed)):
         return f"{who} is the one who speaks, and says \"I\""
+    if gone := not_here(says, here, " ".join(typed)):
+        return f"{gone} is here"
     kinds = {s.lower() for s in sorts if s}
     for name, what in party.items():
         for called in _calls(line, name.split()[0]):
