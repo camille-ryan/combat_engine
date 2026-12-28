@@ -2541,7 +2541,7 @@ def m5889a1(c: Cast) -> None:
 def m5889a2(c: Cast) -> None:
     mate = c.target
     if mate is not None:
-        c.basic(who=mate)
+        c.grant_basic(mate)
 
 
 @power(

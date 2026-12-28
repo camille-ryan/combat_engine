@@ -1194,7 +1194,7 @@ def m2234a0(c: Cast) -> None:
     "m2234a1",
     level=8,
     usage=AT_WILL,
-    action=MINOR,
+    action=STANDARD,
     reach=Ranged(5),
     target=Target(side="ally", count=1),
 )
@@ -1203,11 +1203,10 @@ def m2234a1(c: Cast) -> None:
     if ally is None or not c.is_kind("undead", on=ally):
         return
     if c.choose(["basic attack", "move"], f"{c.ref}: what does it do") == "move":
-        c.bonus("speed", 2, on=ally, until=When.EOT)
-        c.extra_action(MOVE, on=ally)
+        c.move(c.speed_of(ally) + 2, who=ally)
     else:
         c.bonus("attack", 2, on=ally, until=When.EOT, once=True)
-        c.basic(who=ally)
+        c.grant_basic(ally)
 
 
 # ==========================================================================
@@ -2255,8 +2254,7 @@ def m3447a3(c: Cast) -> None:
     if ally is None:
         return
     c.slide(5, on=ally)
-    c.bonus("attack", 2, on=ally, until=When.EOT, once=True, kind="power")
-    c.basic(who=ally)
+    c.grant_basic(ally, melee=True, attack_bonus=2)
 
 
 @power(

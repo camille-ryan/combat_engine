@@ -1489,7 +1489,7 @@ def m6604a6(c: Cast) -> None:
     ally = c.target
     if ally is not None:
         c.shift(3, who=ally)
-        c.basic(who=ally)
+        c.grant_basic(ally)
 
 
 def _wearing_a_disguise(world: World, eid: int) -> bool:

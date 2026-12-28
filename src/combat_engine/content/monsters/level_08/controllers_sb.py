@@ -2935,8 +2935,8 @@ def m952a0(c: Cast) -> None:
     target=EACH_ALLY,
 )
 def m952a1(c: Cast) -> None:
-    if c.may("make a basic attack", who=c.target):
-        c.basic(who=c.target)
+    if c.target is not None:
+        c.grant_basic(c.target)
 
 
 @power(

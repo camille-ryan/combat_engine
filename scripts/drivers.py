@@ -12767,12 +12767,13 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
         )
 
     def staged() -> tuple[World, Cast, int]:
-        """A foe four squares back, so a run-up exists to be offered."""
+        """A foe four squares up, so a run-up exists to be offered. Not along the row:
+        the shared board has a pillar there."""
         world, caster, _ = _board("p15984", 1)
         hand = Cast(world=world, me=caster, ref="drivers:no_charge")
         foe = sorted(hand.enemies())[0]
         here = must(world.get(caster, Position), "Position").square
-        place(world, foe, (here[0] + 4, here[1]))
+        place(world, foe, (here[0], here[1] - 4))
         return world, hand, foe
 
     world, hand, foe = staged()
@@ -23101,6 +23102,7 @@ def an_initiative_bonus_moves_the_order(out: Result) -> None:
     world2.encounter = Encounter(world2)
     init = world2.get(me2, Initiative) or world2.add(me2, Initiative())
     init.rolled = 10
+    init.kinds.clear()  # another feature of this hero paid a power bonus already
     c = Cast(world=world2, me=me2, ref="p4834")
     REGISTRY["p4834"].body(c)
     after = must(world2.get(me2, Initiative), "the initiative").rolled
@@ -76030,6 +76032,66 @@ def a_card_that_charges_keeps_the_rules_of_a_charge(out: Result) -> None:
     out.that(bool(well) and not any(well) and all(bloody),
              "**m3547a1 gives openings on a charge until it is bloodied, and then none**",
              f"{well} {bloody}")
+
+
+def an_ally_lent_an_attack_swings_at_a_foe(out: Result) -> None:
+    """*"Each ally in the burst can make a basic attack"*: seven rows never said at whom,
+    and the ally hit itself. #2510."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.events import AttackDeclared, DamageApplied, Moved
+    from combat_engine.engine.query import team
+    from combat_engine.engine.types import ActionType, Team
+
+    def played(ref: str, move: bool = False) -> tuple[World, int, int, int]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = loader.spawn(world, ref.rsplit("a", 1)[0], (4, 6), team=Team.ENEMY)
+        ally = loader.spawn(world, "m1794" if ref != "m2234a1" else "m259", (6, 6),
+                            team=Team.ENEMY)
+        foe = dummy.spawn(world, 9, (7, 6), team=Team.PC)
+        for who in (me, ally, foe):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 500
+        world.encounter = Encounter(world)
+        world.encounter.start()
+        world.turn = me
+
+
+        def answer(_who: int, _kind: str, options: list[Any], _prompt: str = "") -> Any:
+            if move and "move" in options:
+                return "move"
+            if (6, 6) in options:  # a slide that leaves it beside the foe
+                return (6, 7) if (6, 7) in options else (6, 6)
+            return options[0]
+
+        world.decider = answer
+        world.rng.loaded = 15
+        world.bus.log.clear()
+        row = must(get(ref), ref)
+        use(world, me, ref, targets=[] if not row.target.side else [ally], spend=False)
+        return world, me, ally, foe
+
+    for ref in ("m952a1", "m5889a2", "m6604a6", "m2234a1", "m3447a3", "m6347a5", "m1794a1"):
+        world, _, ally, foe = played(ref)
+        swings = [e for e in world.bus.log if isinstance(e, AttackDeclared)]
+        wrong = [e for e in world.bus.log if isinstance(e, AttackDeclared | DamageApplied)
+                 and e.target != foe]
+        by = {e.attacker for e in swings}
+        mine = ref == "m1794a1"
+        out.that(bool(swings) and not wrong and (mine or by == {ally})
+                 and all(team(world, who) != team(world, foe) for who in by),
+                 f"{ref}: whoever is lent the attack swings at a foe, and at nobody else",
+                 f"{swings} {wrong}")
+
+    world, _, ally, _ = played("m2234a1", move=True)
+    gone = [e.actor for e in world.bus.log if isinstance(e, Moved)]
+    out.that(bool(gone) and set(gone) == {ally}, "m2234a1: or that ally moves, there and then",
+             str(gone))
+    out.that(must(get("m2234a1"), "m2234a1").action is ActionType.STANDARD,
+             "and it costs the standard action its card prints")
+    out.that(must(get("m1794a1"), "m1794a1").attack is None,
+             "m1794a1 makes no attack but the basic ones")
 
 
 def a_charge_can_end_in_a_bull_rush(out: Result) -> None:
@@ -222552,6 +222614,10 @@ DRIVERS = {
     "moves_first": (
         a_row_that_moves_first_is_aimed_after_its_move,
         "a power that moves you first is offered against foes it reaches after (#2280, #2431)",
+    ),
+    "lent_blows": (
+        an_ally_lent_an_attack_swings_at_a_foe,
+        "an ally lent an attack swings at a foe and not at itself (#2510)",
     ),
     "charge_shoves": (
         a_charge_can_end_in_a_bull_rush,

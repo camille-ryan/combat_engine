@@ -436,7 +436,8 @@ def p12668(c: Cast) -> None:
         return
     c.bonus("damage", 0, dice=c.w(3 if c.level >= 27 else 2 if c.level >= 17 else 1),
             on=c.me, until=When.EOT, once=True,
-            when=lambda ctx, foe=ev.target: ctx.get("target") == foe)
+            when=lambda ctx, foe=ev.target, blow=ev.power: (
+                ctx.get("target") == foe and ctx.get("power") == blow))
 
 
 @power(

@@ -2174,15 +2174,12 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
                 # The grant is for a character standing **in** it; one that
                 # has since left has nothing to move between.
                 continue
-            # `.keys()` because `reachable` answers square -> cost, and
-            # what is wanted here is the set of squares it priced.
-            inside = region.squares & reachable(
-                world, actor, speed(world, actor), kind="walk",
-            ).keys()
+            ways = reachable(world, actor, speed(world, actor), kind="walk")
+            inside = region.squares & ways.keys()
             for dest in sorted(inside - spot.squares):
                 out.append(Action(kind="move_in_zone", cost=cost,
                                   ref="move_in_zone", dest=dest,
-                                  path=(dest,)))
+                                  path=tuple(ways[dest])))
 
     # **Walking the companion, which nothing offered at all.** `f1336`
     # prints *"once per turn, you can move your familiar with a minor
@@ -2225,12 +2222,10 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
         # the grant's square count and is 1 by default, so a card naming
         # no distance must not shrink the move to one square.
         steps = max(far, speed(world, standing))
-        for dest in sorted(
-            reachable(world, standing, steps, kind="walk").keys()
-            - here.squares
-        ):
-            out.append(Action(kind="move_companion", cost=cost,
-                              targets=(standing,), dest=dest, path=(dest,)))
+        for dest, way in sorted(reachable(world, standing, steps, kind="walk").items()):
+            if dest not in here.squares:
+                out.append(Action(kind="move_companion", cost=cost,
+                                  targets=(standing,), dest=dest, path=tuple(way)))
 
     # **A granted move for the caster's own conjuration.** `#1396`. Three
     # rows print it and nothing offered it, so the thing stood where it
@@ -2260,13 +2255,10 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
             if spot is None:
                 continue
             steps = max(far, speed(world, subject))
-            for dest in sorted(
-                reachable(world, subject, steps, kind="walk").keys()
-                - spot.squares
-            ):
-                out.append(Action(kind="move_conjuration", cost=cost,
-                                  targets=(subject,), dest=dest,
-                                  path=(dest,)))
+            for dest, way in sorted(reachable(world, subject, steps, kind="walk").items()):
+                if dest not in spot.squares:
+                    out.append(Action(kind="move_conjuration", cost=cost,
+                                      targets=(subject,), dest=dest, path=tuple(way)))
 
     # **A granted close for the caster's own conjuration.** `#1396`. The
     # subject is found by `Conjuration.by == actor` for the reason the
@@ -3227,10 +3219,12 @@ def _charges(world: World, encounter: Encounter, actor: int) -> list[Action]:
     shover = Cast(world=world, me=actor, ref="manoeuvre:bull_rush")
     out: list[Action] = []
     for r in runs(world, actor, blows=[*swings(world, actor), SHOVE]):
-        if r.ref != SHOVE or shover._manoeuvrable(r.foe):
-            out.append(Action(
-                kind="charge" if r.ref != SHOVE else "bull_rush", cost=ActionType.STANDARD,
-                ref=r.ref, targets=(r.foe,), dest=r.dest, path=r.path))
+        if r.ref != SHOVE:
+            out.append(Action(kind="charge", cost=ActionType.STANDARD, ref=r.ref,
+                              targets=(r.foe,), dest=r.dest, path=r.path))
+        elif shover._manoeuvrable(r.foe):
+            out.append(Action(kind="bull_rush", cost=ActionType.STANDARD, ref=r.ref,
+                              targets=(r.foe,), dest=r.dest, path=r.path))
     return out
 
 
@@ -5169,7 +5163,7 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         standing = walker.companion()
         if standing is None or action.dest is None:
             return False
-        moved = _walk(world, standing, [action.dest])
+        moved = _walk(world, standing, list(action.path) or [action.dest])
         if moved:
             # **Spent only when it moved**, so a walk that was refused --
             # no room, a condition -- does not burn the turn's one use.
@@ -5187,7 +5181,7 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         subject = action.targets[0] if action.targets else None
         if subject is None or action.dest is None:
             return False
-        return bool(_walk_conj(world, subject, [action.dest]))
+        return bool(_walk_conj(world, subject, list(action.path) or [action.dest]))
 
     if action.kind == "close_conjuration":
         # **Through the hold rather than by despawning.** `Cast.conjure`
@@ -5625,7 +5619,7 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
             return False
         # A walk, so it provokes and pays for terrain -- see the offer's
         # note on which reading of the card this is.
-        return _walk(world, actor, [action.dest]) > 0
+        return _walk(world, actor, list(action.path) or [action.dest]) > 0
 
     if action.kind == "terrain":
         from .dsl import use as _use

@@ -71,6 +71,7 @@ from combat_engine.engine import (
     get,
     power,
 )
+from combat_engine.engine.components import Powers
 from combat_engine.engine.events import (
     AttackRolled,
     Bloodied,
@@ -720,7 +721,10 @@ def m6347a5(c: Cast) -> None:
     if mate is None:
         return
     c.shift(1, who=mate)
-    c.basic(who=mate)
+    known = c.world.get(mate, Powers)
+    ways = [ref for ref in (known.all if known else ()) if (p := get(ref)) is not None
+            and p.usage is AT_WILL and p.attack is not None and not p.triggers]
+    c.use_on_a_foe(*ways, who=mate)
 
 
 @power(

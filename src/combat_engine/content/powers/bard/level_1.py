@@ -161,8 +161,9 @@ def p14451(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is None:
         return
+    blow_by = c.trigger.power
     c.bonus("damage", 0, dice=c.w(), on=c.me, until=When.EOT, once=True,
-            when=lambda ctx: ctx.get("target") == foe)
+            when=lambda ctx: ctx.get("target") == foe and ctx.get("power") == blow_by)
 
     def arrive() -> None:
         here = square_of(c, foe)
