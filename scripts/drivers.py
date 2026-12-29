@@ -152225,10 +152225,23 @@ def everybody_speaks_for_themselves(out: Result) -> None:
         "a room that is not there": "A door at the end of the corridor stands open.",
         "a hero by name": "Mira looks at the wheel.",
         "a hero by trade": "The wizard looks at the wheel.",
-        "somebody speaking": 'A voice says, "Who is there?"'}.items():
+        "somebody speaking": 'A voice says, "Who is there?"',
+        "a find nobody was told of": "The wheel turns and a hidden lever is there.",
+        "magic nobody was told of": "The old wheel begins to glow.",
+        "how the dice went": "The narrowness of it all is plain to see."}.items():
         got, talk = happens(bad, wet)
         out.that(wet in got and bad not in got and len(talk.asked) == 2,
                  f"a reply with {what} is asked for again", got)
+    for what, fine in {
+        "that nothing was found": "You feel along the boards, but no hidden lever is there.",
+        "of something small": "The boards creak, and a frog looks at you."}.items():
+        got, talk = happens(fine, wet)
+        out.that(fine in got and len(talk.asked) == 1, f"CONTROL: it may tell {what}", got)
+    page = scene(npcs=[], affordances=[{"id": "look", "what": "look at the wheel",
+                 "win": "a hidden lever is under it", "lose": "it turns"}])
+    talk = Talk([{"happens": "Under the wheel you see a hidden lever."}], page)
+    out.that("hidden lever" in talk.says("I look about.") and len(talk.asked) == 1,
+             "CONTROL: what the page says is there may be found")
     got, talk = happens("A staircase leads up.", "A dark corridor opens.")
     out.that("staircase" not in got and "corridor" not in got,
              "and two wrong ones leave it out", got)
@@ -152246,6 +152259,9 @@ def everybody_speaks_for_themselves(out: Result) -> None:
                  + ("It works." if works else "It changes nothing."),
                  "what was done is told in the player's own words"
                  + (", whatever way it was matched to" if works else ""), got)
+        out.that(not any(x in talk.asked[0] for x in bt.MARGIN_SAID.values())
+                 and (not works or bt.NOW_TRUE + "- " in talk.asked[0]),
+                 "what a roll settled is told, and not how narrowly", talk.asked[0])
         out.that("way through" not in talk.asked[0] and (not what or what not in talk.asked[0]),
                  "and neither the list's words nor the tally goes with it", talk.asked[0])
         for sends in (["A staircase leads up.", "A dark corridor opens."], ["", ""]):
@@ -152653,7 +152669,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
                  and "does now: " not in p for p in prompts),
              "and is told what was asked of them", f"{prompts[-1:]}")
     out.that(any("TRIED:\nTolly, a companion, does this because the player asked: Tolly, "
-                 "climb the wall. It works." in x and "shows Tolly doing it" in x for x in sent),
+                 "climb the wall. It works, " in x and "shows Tolly doing it" in x for x in sent),
              "and whoever tells what happens is told who did it",
              sent[0][-400:] if sent else "")
     for own, slot in ((True, 0), (False, 1)):
@@ -152702,8 +152718,8 @@ def whoever_is_asked_rolls(out: Result) -> None:
     out.that(put == ['Tolly: "Tolly, climb the wall', 'Mira: "Mira, look for tracks'],
              "and each is told only their own part", f"{put}")
     out.that(any("Tolly, a companion, does this because the player asked: Tolly, climb the "
-                 "wall. It works." in x and "Mira, a companion, does this because the player "
-                 "asked: Mira, look for tracks. It works." in x
+                 "wall. It works, " in x and "Mira, a companion, does this because the player "
+                 "asked: Mira, look for tracks. It works, " in x
                  and "show Tolly and Mira each doing" in x for x in sent),
              "and whoever tells what happens is told of both", sent[0][-600:] if sent else "")
     step, _, _ = play(challenge(caps={"nature": 1}),
@@ -167035,6 +167051,115 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
     )
 
 
+def a_scanned_book_is_read_again_from_its_pictures(out: Result) -> None:
+    """**A scan with poor text is read again, and what is read out is marked.** #1791.
+
+    The layout is posed with lines as the reader reports them. The last part makes a small
+    PDF whose text is bad and whose picture is good, and sends it through the import.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import importer, sight
+    from combat_engine.story import pictures as pic
+
+    good = "The old mill stands by the pond and nobody has worked in it for years. " * 8
+    bad = "The o1d mi11 stands 8raspin8 by the p0nd and n0body has w0rked in it. " * 8
+    out.that(not pic.needed([good, good]) and pic.needed([good, bad]) and pic.needed(["", "3"]),
+             "a book is read again when its text is bad or missing, and else it is left alone")
+
+    def line(t: str, x: float, y: float, w: float = 0.38, h: float = 0.015,
+             ink: float = 0.0) -> pic.Line:
+        return pic.Line(t, x, y, w, h, ink)
+
+    left = [line(f"left {n}", 0.06, 0.2 + n / 50) for n in range(6)]
+    right = [line(f"right {n}", 0.52, 0.2 + n / 50) for n in range(6)]
+    page = pic.laid_out([
+        *right, *left, line("A TITLE", 0.06, 0.05, 0.8, 0.03),
+        line("RUNNING TITLE", 0.95, 0.1, 0.02, 0.3),
+        line("beside it", 0.3, 0.2 + 5 / 50, 0.1)])
+    out.that(page.splitlines() == ["A TITLE", *(f"left {n}" for n in range(5)),
+                                   "left 5 beside it", *(f"right {n}" for n in range(6))],
+             "one column is read and then the other, and the page's edge is left out", page)
+    split = pic.laid_out([*left, *right, line("A TITLE BETWEEN", 0.06, 0.25, 0.8, 0.01)])
+    out.that(split.index("right 1") < split.index("BETWEEN") < split.index("left 4"),
+             "a title across the page ends both columns above it", split)
+    one = [line(f"line {n}", 0.06, 0.2 + n / 50, 0.85) for n in range(6)]
+    after = [*one[::-1], line("and its end", 0.92, 0.2 + 5 / 50, 0.06)]
+    out.that(pic.laid_out(after).splitlines() == [*(a.t for a in one[:5]), "line 5 and its end"],
+             "a page with one column is read down", pic.laid_out(after))
+
+    def shown(*rows: tuple[str, float, float]) -> list[str]:
+        body = [line(f"Plain words {n}", 0.06, 0.6 + n / 50) for n in range(8)]
+        return pic.laid_out([*body, *(
+            line(t, 0.06, 0.1 + n / 50, h=h, ink=ink)
+            for n, (t, ink, h) in enumerate(rows))]).splitlines()[:len(rows)]
+
+    red, tall = 0.12, 0.024
+    out.that(shown(("Setup of", red, tall), ("the fight", red, tall), ("Read:", 0, 0.015),
+                   ("You see a mill", red, 0.015),
+                   ("and a pond.", red, 0.015), ("Then roll.", 0, 0.015))
+             == ["Setup of", "the fight", "Read:", "> You see a mill", "> and a pond.",
+                 "Then roll."],
+             "lines in coloured ink are marked as read out, and a heading is not")
+    out.that(shown(("Plain", 0, 0.015), ("One red line", red, 0.015), ("Plain", 0, 0.015))[1]
+             == "One red line", "one such line alone is not a text to read out")
+    out.that(shown(("You see a mill", red, 0.015), ("by a", 0.01, 0.015),
+                   ("dark pond.", red, 0.015))[1] == "> by a",
+             "a smudged line inside the text stays part of it")
+    out.that(shown(("You see a mill.", red, 0.015), ("When they go in, read:", 0, 0.015),
+                   ("It is dark.", red, 0.015))[1] == "When they go in, read:",
+             "but the DM's cue between two texts does not")
+
+    told = ("> The wheel turns slowly, and you see a lan-\n> tern burning behind the only "
+            "window that\n> still has its glass.")
+    out.that(sight.read_aloud(told).startswith("The wheel turns slowly, and you see a lantern"),
+             "the import finds a marked text, with a parted word whole", sight.read_aloud(told))
+    out.that(not sight.read_aloud("> You can tell the characters that there is more to be won "
+                                  "here,\n> if you think that your group would like to stay."),
+             "and leaves one that talks to the DM about the characters")
+    out.that(pic.boxed(told + "\nThen roll.\n> It is dark.") == [
+        "The wheel turns slowly, and you see a lantern burning behind the only window that "
+        "still has its glass.", "It is dark."], "each marked text is kept on its own")
+
+    def reads(pages: list[list[pic.Line]] | None) -> list[str] | None:
+        return pic.reread(Path("x.pdf"), [bad, bad], lambda _p: pages)
+
+    out.that(reads([one, []]) == [pic.laid_out(one), bad],
+             "a page the reader finds nothing on keeps what it had")
+    out.that(reads(None) is None and reads([one]) is None,
+             "with no reader, or one that misses a page, the book stays as it was")
+    out.that(pic.reread(Path("x.pdf"), [good, good], lambda _p: [one, one]) is None,
+             "a book with good text is never sent to the reader")
+
+    with tempfile.TemporaryDirectory() as folder:
+        pdf = Path(folder) / "scan.pdf"
+        show = [("The wheel of the old mill turns slowly", 700), ("and nobody is at home", 670)]
+        worse = "8raspin8 the w0rd " * 6
+        ink = "BT /F1 24 Tf " + " ".join(
+            f"1 0 0 1 60 {y} Tm ({t}) Tj" for t, y in show) + " 3 Tr " + " ".join(
+            f"1 0 0 1 60 {y} Tm ({worse}) Tj" for y in range(100, 400, 30)) + " ET"
+        parts = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+                 "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources"
+                 "<</Font<</F1 5 0 R>>>>>>", f"<</Length {len(ink)}>>stream\n{ink}\nendstream",
+                 "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+        body, starts = "%PDF-1.4\n", []
+        for n, part in enumerate(parts, 1):
+            starts.append(len(body))
+            body += f"{n} 0 obj{part}endobj\n"
+        body += ("xref\n0 6\n0000000000 65535 f \n"
+                 + "".join(f"{at:010d} 00000 n \n" for at in starts)
+                 + f"trailer<</Size 6/Root 1 0 R>>\nstartxref\n{len(body)}\n%%EOF")
+        pdf.write_text(body, encoding="latin-1")
+        if pic.read(pdf) is None:
+            out.skip("this machine has no program that reads pictures")
+            return
+        importer.extract(pdf, Path(folder))
+        got = (Path(folder) / "pages" / "0000.txt").read_text()
+        out.that("old mill turns slowly" in got and "8raspin8" not in got,
+                 "a scan dropped in is read off its picture, and not from its bad text", got)
+
+
 def a_companions_moment_has_something_in_it(out: Result) -> None:
     """Camille: *"“This is a moment for X character” should have some actual notable thing
     that they want to do."* What they want is asked first, and shown. #2355."""
@@ -167491,9 +167616,11 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
     is a number the model quotes back -- which is the rut the chapter is
     about.
     """
+    import json
+
     from combat_engine.engine.skills import CheckResult
     from combat_engine.story import beat as beat_mod
-    from combat_engine.story.module import Scene
+    from combat_engine.story.module import Affordance, Scene
 
     # -- the derivation, at both boundaries --------------------------------
     out.that(
@@ -167554,7 +167681,12 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
 
     scene = Scene(id="hall", kind="roleplay", name="Hall",
                   brief="A hall.", exits=())
-    playing = beat_mod.Playing(scene=scene)
+    playing = beat_mod.Playing(scene=scene, options=(
+        Affordance(id="read-friar", what="read the friar"),
+        Affordance(id="ask-around", what="ask around")))
+    did = [beat_mod.Intent(0, "Pike", "", "watch his hands"),
+           beat_mod.Intent(1, "Sela", "", "ask at the bank"),
+           beat_mod.Intent(2, "Durgan", "", "ask about the weather")]
     director = beat_mod.Director()
     was = beat_mod.llm.chat
     try:
@@ -167563,7 +167695,7 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
         # rather than its signature -- the same complaint the minion
         # driver's `is_minion` stub carries. Restored in the `finally`.
         beat_mod.llm.chat = catch  # ty: ignore[invalid-assignment]
-        director.react(playing, [], [close, wide, quiet])
+        director.react(playing, did, [close, wide, quiet])
     finally:
         beat_mod.llm.chat = was
     prompt = said.get("user", "")
@@ -167574,9 +167706,13 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
     # mid-dialogue. The margin is now prose, so a model that quotes it has
     # written a sentence rather than leaked a field. Asserted on the exact
     # phrases, so a silent change to either one still reddens here.
+    # Beside the deed since #2377, not after the fact: "the narrowness of your success is
+    # evident" is what came of asking for it there.
+    said_of = {n: next((ln for ln in prompt.splitlines() if ln.startswith(f"{n}: ")), "")
+               for n in ("Pike", "Sela", "Durgan")}
     out.that(
-        beat_mod.MARGIN_SAID["barely"] in prompt
-        and beat_mod.MARGIN_SAID["clearly"] in prompt,
+        said_of["Pike"].endswith(beat_mod.NARROWLY[True, "barely"] + ".")
+        and said_of["Sela"].endswith(beat_mod.NARROWLY[True, "clearly"] + "."),
         "a narrow ruling and a comfortable one reach the DM with different "
         "margins, so it has something to write the manner from",
         prompt[-400:] or "no prompt captured",
@@ -167592,12 +167728,10 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
     # is bracketed at all -- so it could no longer fail, which is the
     # check-that-cannot-fail shape `scripts/CLAUDE.md` refuses. The real
     # claim is that an unrolled ruling carries no margin in ANY form.
-    unrolled = next((ln for ln in prompt.splitlines()
-                     if "nobody minds" in ln), "")
+    unrolled = said_of["Durgan"]
     out.that(
         bool(unrolled)
-        and not any(phrase in unrolled
-                    for phrase in beat_mod.MARGIN_SAID.values()),
+        and not any(phrase in unrolled for phrase in beat_mod.NARROWLY.values()),
         "a ruling with no roll carries no margin, rather than being "
         "described as barely anything",
         f"{unrolled!r}",
@@ -167611,12 +167745,45 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
         "back, which is the rut the chapter names",
         f"{[frag for frag in ('total=', 'd20', '25', '13') if frag in prompt]}",
     )
+    lost = [beat_mod.Ruling(
+        slot=0, name="Pike", affordance="read-friar", skill="insight", dc=12,
+        roll=CheckResult(skill="insight", natural=n, bonus=2, total=n + 2, dc=12,
+                         success=False), won=False) for n in (9, 2)]
+    said_lost = []
+    try:
+        beat_mod.llm.chat = catch  # ty: ignore[invalid-assignment]
+        for one in lost:
+            director.react(playing, did[:1], [one])
+            said_lost.append(next((ln for ln in said["user"].splitlines()
+                                   if ln.startswith("Pike: ")), ""))
+    finally:
+        beat_mod.llm.chat = was
     out.that(
-        "The last clause of each line is" in " ".join(prompt.split())
-        and "how narrowly it went" in " ".join(prompt.split()),
-        "and the DM is told the last clause is a margin to write into the "
-        "picture rather than something anybody said",
-        prompt[-300:],
+        said_lost[0] != said_lost[1]
+        and said_lost[0].endswith(beat_mod.NARROWLY[False, "barely"] + ".")
+        and said_lost[1].endswith(beat_mod.NARROWLY[False, "nowhere near"] + "."),
+        "and a near miss is told apart from a bad one",
+        f"{said_lost}",
+    )
+    # A fact a roll won is not on the scene's own lists, and the reply may show it.
+    won = beat_mod.Ruling(slot=0, name="Pike", affordance="read-friar",
+                          fact="there is a hidden door behind him")
+    shows = "You watch his hands, and there is a hidden door behind him."
+    try:
+        beat_mod.llm.chat = lambda *_a, **_k: json.dumps(  # ty: ignore[invalid-assignment]
+            {"happens": shows})
+        got = director.react(playing, did[:1], [won])
+    finally:
+        beat_mod.llm.chat = was
+    out.that(shows in got,
+             "and a reply may show what a roll has just found", got)
+    facts = prompt.split(beat_mod.NOW_TRUE)[-1]
+    out.that(
+        "- he is holding something back" in facts
+        and not any(p in facts for p in (*beat_mod.NARROWLY.values(),
+                                         *beat_mod.MARGIN_SAID.values())),
+        "and what was found out is told apart from it, with no margin in it",
+        facts[:300],
     )
 
 
@@ -179431,6 +179598,33 @@ def a_trap_stands_where_the_map_has_it(out: Result) -> None:
         try:
             mod.parse(book(pool, {**wide, "o": {"trap": turning, **bad}},
                            [{"name": turning}]), Path("<driver>"))
+            refused = False
+        except Exception as err:
+            refused = "'o'" in str(err)
+        out.that(refused, f"a trap is refused with {bad}")
+
+    # One that is part of the stairs is hard going, as they are, and drawn with them.
+    flight = ["############", "#p...sosss.#", "#p...ssFss.#", "#p...sssss.#", "#p...ooooo.#",
+              "#p.........#", "############"]
+    steps = {"F": {"foe": "zz foe", "on": "s"}, "o": {"trap": turning, "on": "s"},
+             "s": {"is": "rough", "what": "stairs", "slow": "rubble", "up": "north"}}
+
+    def trodden(world: Any, seen: dict) -> None:
+        world.bus.emit(RoundStart(round=1)) if not list(world.each(Trap)) else None
+        hard = world.difficult()
+        seen["slow"] = [sq in hard for sq in ((5, 1), (6, 1), (7, 4), (10, 1))]
+        seen["traps"] = len(list(world.each(Trap)))
+    listed = [{"name": turning, "count": 6}]
+    seen, _ = fought(book(flight, steps, listed), trodden)
+    out.that(seen["slow"] == [True, True, True, False] and seen["traps"] == 6,
+             "a trap on the stairs is as hard going as the rest of them", str(seen))
+    plan = mod.parse(book(flight, steps, listed), Path("<driver>")).scenes["f"].map
+    out.that(dict(plan.things)["stairs"] >= {(5, 1), (6, 1), (7, 4)},
+             "and the picture has stairs there", str(plan.things))
+    for bad in ({"on": "z"}, {"on": "s", "wall": True}, {"on": "s", "slow": "ice"}):
+        try:
+            mod.parse(book(flight, {**steps, "o": {"trap": turning, **bad}}, listed),
+                      Path("<driver>"))
             refused = False
         except Exception as err:
             refused = "'o'" in str(err)
@@ -220054,7 +220248,7 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
 
 def an_import_places_the_quests_a_page_prints(out: Result) -> None:
     """A quest is offered on its own page and done on the last page that has it done. #2398."""
-    from combat_engine.story import quested
+    from combat_engine.story import printed, quested
 
     pages = {
         2: "The mayor waits.\nQUEST: FIND THE GILDED LAMP\n1st-Level Minor Quest (100 XP)\n"
@@ -220092,6 +220286,38 @@ def an_import_places_the_quests_a_page_prints(out: Result) -> None:
                              said.append)
         return got.get("quests", []), said
 
+    # What it pays. Our own words, in the ways the books put it.
+    def pays(page: str) -> list[int]:
+        return [q.coins for q in printed.quests(page)]
+
+    out.that(pays("Quest XP: 400 XP (major quest), and the miller gives a reward of 1,250 gp if "
+                  "the wheel turns. It cost 9 gp.") == [1250],
+             "**a quest pays the gold beside its XP**", "")
+    out.that(pays("Quest XP: 400 XP (major quest), and 15 gp for each hero.") == [75],
+             "so much each is for the whole party there too", "")
+    out.that(pays("Quest XP: 400 XP (major quest) for the wheel. In addition, the miller rewards "
+                  "them with 70 gp.") == [70]
+             and pays("Quest XP: 400 XP (major quest). The miller rewards his cat with 70 gp.")
+             == [0], "or in the sentence that adds to it, and no other after it", "")
+    out.that(pays("The miller offers 30 gp for a sack. He pays each of them 20 gp for the wheel. "
+                  "A room is 5 gp.\nQuest XP: 400 XP (major quest).") == [100],
+             "or what somebody offers just before: so much each is for the whole party", "")
+    out.that(pays("The miller offers 30 gp.\nQuest XP: 400 XP (major quest).\nThe stable lad "
+                  "waits.\nQuest XP: 100 XP (minor quest).") == [30, 0],
+             "and never what an earlier quest pays", "")
+    out.that(pays("A guide offers his help for 10 gp per day. A mug is 2 gp.\n"
+                  "Quest XP: 400 XP (major quest).") == [0],
+             "a day's hire and a price are no pay", "")
+    out.that(pays("The baker offers 90 gp.\nQUEST: TURN THE WHEEL\n1st-Level Major Quest (500 XP)\n"
+                  "The wheel is stuck. The miller pays 40 gp for it.\n"
+                  "QUEST: FEED THE CAT\n1st-Level Minor Quest "
+                  "(100 XP)\nThe miller pays 8 gp for it.") == [40, 8],
+             "a quest with a heading is told below it, as far as the next one", "")
+    rich = {**pages, 7: pages[7] + " The ferryman pays 60 gp to whoever does."}
+    got = quested.put_in({"scenes": scenes, "party_size": 5}, rich, model({6}),
+                         lambda _x: None).get("quests", [])
+    out.that([q.get("coins") for q in got] == [None, 60], "and the import puts it with the quest",
+             str(got))
     got, said = put({4, 6})
     lamp, fen = [*got, {}, {}][:2]
     out.that(lamp == {"id": "find-the-gilded-lamp", "kind": "minor", "xp": 100,
@@ -225630,6 +225856,10 @@ DRIVERS = {
     "moment_shown": (
         the_page_says_whose_moment_it_is,
         "the page says what a companion wants to do, while the player is asked (#1776, #2355)",
+    ),
+    "scan_reread": (
+        a_scanned_book_is_read_again_from_its_pictures,
+        "a scan with poor text is read again off its pictures (#1791)",
     ),
     "moment_notable": (
         a_companions_moment_has_something_in_it,

@@ -31,7 +31,8 @@ with `"wall": true` it is built into one, and nobody walks there. `{"sets_off": 
 slits"}` is floor that looks like any other and wakes all of them, and `{"sets_off":
 "bars"}` brings down the scene's `bars`, which are up until a hero steps there. With `"whole": true`
 its squares that touch are one trap, which strikes whoever is on any of them, once; and
-with `"slow": "ice"` they are hard going too. #2480.
+with `"slow": "ice"` they are hard going too. #2480. A trap that is part of the stairs, or
+of any other ground on the map, says so as a foe does: `"on": "b"`.
 
 A `floor` says what is underfoot, for the picture and for nothing else: one word,
 or rows and a key of its own, as `{"rows": ["ggrrrr", ...], "key": {"g": "grass",
@@ -113,7 +114,7 @@ class Plan:
     leaves: tuple[tuple[str, Leaf], ...] = ()
     #: Where the scene's `bars` stand.
     gate: frozenset[Square] = frozenset()
-    #: A foe's letter, to the letter of what it stands on.
+    #: A foe's or a trap's letter, to the letter of what it stands on.
     under: tuple[tuple[str, str], ...] = ()
     #: The letters a danger of the scene is at.
     harms: tuple[str, ...] = ()
@@ -149,8 +150,8 @@ class Plan:
         return len(self.rows)
 
     def at(self, letter: str) -> list[Square]:
-        """Its squares, top row first, and those of any foe who starts on it."""
-        here = {letter, *(foe for foe, on in self.under if on == letter)}
+        """Its squares, top row first, and those of any foe or trap that is on it."""
+        here = {letter, *(one for one, on in self.under if on == letter)}
         return [(x, y) for y, row in enumerate(self.rows)
                 for x, one in enumerate(row) if one in here]
 
@@ -436,19 +437,24 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
         elif isinstance(said, dict) and ("trap" in said or "sets_off" in said):
             where_of = str(said.get("trap", said.get("sets_off"))).lower()
             if (set(said) not in ({"trap"}, {"trap", "wall"}, {"trap", "whole"},
-                                  {"trap", "whole", "slow"}, {"sets_off"})
+                                  {"trap", "whole", "slow"}, {"sets_off"},
+                                  {"trap", "on"}, {"trap", "whole", "on"},
+                                  {"sets_off", "on"})
                     or said.get("wall", True) is not True
                     or said.get("whole", True) is not True):
                 wrong(f"{letter!r} is a 'trap', with 'wall' (true) if it is in one, or "
                       "'whole' (true) if all its squares are one trap, and then 'slow' "
-                      "if they are hard going, or it 'sets_off' one")
+                      "if they are hard going, or it 'sets_off' one; and one that isn't "
+                      "in a wall may be 'on' the letter of some ground")
             elif "slow" in said and not label(str(said["slow"])):
                 wrong(f"{letter!r}: {said['slow']!r} is no sort of rough ground we know")
-            elif where_of not in many_traps and said != {"sets_off": BARS}:
+            elif where_of not in many_traps and said.get("sets_off") != BARS:
                 wrong(f"{letter!r} is of {where_of!r}, and no trap here is called that")
             else:
                 (set_up if "trap" in said else plates).append((letter, where_of))
                 walled += [letter] * ("wall" in said)
+                if "on" in said:
+                    under.append((letter, str(said["on"])))
                 if "whole" in said:
                     whole.append((letter, str(said.get("slow", ""))))
         elif isinstance(said, dict) and set(said) == {"ally"}:
