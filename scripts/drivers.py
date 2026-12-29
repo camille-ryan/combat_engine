@@ -183018,15 +183018,14 @@ def a_climb_is_worth_where_it_ends(out: Result) -> None:
 
 def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
     """The AI scored a jump as if it went nowhere, and a fall as costing nothing. #2555."""
-    from dataclasses import replace
-
     from combat_engine import chargen
     from combat_engine.content import terrain
     from combat_engine.content.loader import spawn
     from combat_engine.engine import Bus, Grid, Rng, World
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Movement, Trap
+    from combat_engine.engine.components import Health, Movement, Position, Trap
+    from combat_engine.engine.movement import walk
     from combat_engine.engine.skills import modifier
     from combat_engine.engine.turns import Encounter
     from combat_engine.policy import doctrine as D
@@ -183061,12 +183060,11 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
     for gap in ("pit", "drop"):
         w, me, on, menu = board("fighter", gap)
         jump = worth(w, me, on["jump", (9, 6)])
-        if gap == "pit":
-            step = worth(w, me, on["move", (9, 6)])
-            out.that(jump > step, "over a pit, a jump is worth more than the walk through it",
-                     f"{jump:.2f}, {step:.2f}")
-        else:
-            out.that(("move", (9, 6)) not in on, "nobody walks off a drop that hurts", "")
+        # A walk ends at the bottom of a drop. #2360.
+        to = (9, 6) if gap == "pit" else over
+        step = worth(w, me, on["move", to])
+        out.that(jump > step, f"over a {gap}, a jump is worth more than the walk into it",
+                 f"{jump:.2f}, {step:.2f}")
         got = pol.act(w, w.encounter, me, menu)
         out.that(got.kind == "jump", f"**and a fighter past a {gap} jumps**", str(got))
     w, me, on, _ = board("wizard", "pit")
@@ -183082,12 +183080,25 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
              and each[0] < got < each[1],
              "**so a jump is worth its landings, each by its chance**", f"{got:.2f} of {each}")
     w, me, on, _ = board("fighter", "drop")
-    way = replace(on["jump", (9, 6)], path=((6, 6), (7, 6), (8, 6), (9, 6)))
+    out.that(("move", (9, 6)) not in on, "nobody walks on past a drop that hurts")
+    way = on["move", over]
     fell = D._falls(w, me, way.dest, way.path)
     out.that(abs(fell - T.risked(w, me, 11.0)) < 1e-9 and fell > 0,
-             "**four squares down is two dice, walked into on the way as well**", f"{fell:.2f}")
+             "**four squares down is two dice, and counted once**", f"{fell:.2f}")
     w.need(me, Movement).using = "fly"
     out.that(D._falls(w, me, way.dest, way.path) == 0, "and nothing to a flier")
+    for mode in ("climb", "fly"):
+        w, me, on, _ = board("fighter", "drop")
+        w.need(me, Movement).modes[mode] = 6
+        T.clear()
+        D.forget()
+        price = D._falls(w, me, over, way.path)
+        had = w.need(me, Health).hp
+        walk(w, me, list(way.path))
+        out.that(price == 0 and w.need(me, Health).hp == had
+                 and w.need(me, Position).square == over,
+                 f"**nor to one with a {mode} speed, who goes down there unhurt**",
+                 f"{price:.2f}, {had - w.need(me, Health).hp} lost")
     # -- an opening on the way: the foe reaches only squares it flies over -
     w, me, on, _ = board("fighter", "pit")
     w.grid.blocking.discard((8, 7))
