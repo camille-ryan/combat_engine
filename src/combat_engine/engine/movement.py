@@ -28,6 +28,7 @@ and `settle` puts anything still overlapping into the nearest square it fits.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .components import (
@@ -401,7 +402,8 @@ def step(
         big, foes = len(pos.squares) > 1, enemies(world, eid)
         gone = world.get(eid, Movement)
         first = gone is None or gone.went == 0
-        hops = mode == "fly" and not _takes_off(world, eid, from_)
+        hops = ((mode == "fly" and not _takes_off(world, eid, from_))
+                or (gone is not None and gone.leaping and _leaps_safely(world, eid)))
         for other in () if hops else sorted(watchers):
             # **`watchers` is side-agnostic and this line is the side test**, which is
             # why "your allies provoke opportunity attacks from you" is one condition
@@ -497,7 +499,9 @@ def step(
     # Whatever it stepped into, it now stands on the floor of. A square that
     # has been sunk has its floor below the rest of the board, so this is
     # where walking off a ledge becomes a fall -- see `engine/falling.py`.
-    if world.grid.floor(to) != 0 or pos.height != 0:
+    # Not while it is jumping over it. #2555.
+    if (world.grid.floor(to) != 0 or pos.height != 0) and not (
+            going is not None and going.passing and going.leaping):
         from .falling import ground
 
         ground(world, eid)
@@ -1306,8 +1310,12 @@ def walk(
     world: World, eid: int, path: list[Square], *, kind: str = "walk",
     mode: str | None = None,
     prefer: Callable[[list[Square]], list[Square]] | None = None,
+    leap: int = 0,
 ) -> int:
     """Walk a path one square at a time. Returns how many squares were covered.
+
+    The last `leap` squares are a jump: it passes over all of those but the one it
+    lands on. #2555.
 
     Difficult terrain costs an extra square, so the budget is spent here
     rather than checked by the caller.
@@ -1466,14 +1474,15 @@ def walk(
             # leaving, and by escaping a watcher's reach rather than per
             # square, so no per-step flag can carry it. `step` tests
             # `went_from` instead.
-            over = hops and n != last
+            jumps = leap > 0 and leg is path and n > last - leap
+            over = (hops or jumps) and n != last
             if mv is not None:
-                mv.passing = over
+                mv.passing, mv.leaping = over, jumps
             if _off_its_path(world, eid, sq) or _stopped(world, eid, kind, was) or not step(
                     world, eid, sq, kind=kind, mode=mode,
                     room=STOP if n == last else PASS):
                 if mv is not None:
-                    mv.passing = False
+                    mv.passing = mv.leaping = False
                 return False
             was = _still(world, eid, kind, was)
             # **The cost waiver is the one the exception narrows, and the
@@ -1544,7 +1553,7 @@ def walk(
     # hazard immune to it, which is the half of Camille's rule that keeps
     # the other half honest.
     if mv is not None:
-        mv.passing = False
+        mv.passing = mv.leaping = False
     pos = world.get(eid, Position)
     world.bus.emit(MoveEnd(actor=eid, at=pos.square if pos else (0, 0), kind_=kind))
     return spent
@@ -2504,6 +2513,91 @@ def _burns_on_entry(world: World, eid: int) -> list[frozenset[Square]]:
                or ("enter" in zone.harm.when and eid not in zone.harm.spares))
           and notices(world, eid, zid)),
     ]
+
+
+@dataclass(frozen=True)
+class Leap:
+    """One jump on offer: the whole way there, and what it takes. #2555."""
+
+    path: tuple[Square, ...]
+    #: How many squares at the end of `path` are the jump, the landing one included.
+    length: int
+    #: The Athletics check to land where it means to.
+    dc: int
+    #: What the check is divided by: 10, or 5 with a running start.
+    per: int
+
+
+def leaps(world: World, eid: int) -> dict[Square, Leap]:
+    """Where a jump gets this creature that a safe walk doesn't. #2555.
+
+    > *"Divide the Athletics check result by 10 (rounded down). This determines the number
+    > of squares the creature clears with the jump. The creature lands 1 square beyond the
+    > squares it clears."* And by 5 after moving at least 2 squares.
+
+    Every square of it is movement. Only over a danger it can see or a drop in the floor,
+    and in a straight line. Not over anybody: that takes a check of 40.
+    """
+    from .query import RUN_UP, speed
+    from .skills import modifier
+
+    pos, mv = world.get(eid, Position), world.get(eid, Movement)
+    if pos is None or mv is None or mode_of(world, eid, None) in OVERHEAD:
+        return {}
+    gaps = frozenset().union(*_burns_on_entry(world, eid)) | {
+        sq for sq in world.grid.elevation if world.grid.floor(sq) < pos.height}
+    if not gaps:
+        return {}
+    budget = speed(world, eid)
+    best = 20 + modifier(world, eid, "athletics", purpose="jump")
+    price, shut = world.crossing(eid, "walk"), world.barred(eid, "walk")
+
+    def unsafe(way: list[Square]) -> bool:
+        return any(standing_at(pos, sq) & gaps for sq in way)
+
+    ways = reachable(world, eid, budget)
+    paid = costs(world, eid, budget)
+    walked = {sq for sq, way in ways.items() if not unsafe(way)}
+    out: dict[Square, tuple[tuple[int, int, Square], Leap]] = {}
+    for off, way, cost in [(pos.square, [], 0),
+                           *((sq, ways[sq], paid[sq]) for sq in sorted(walked))]:
+        per = 5 if mv.run_up or len(way) >= RUN_UP else 10
+        for dx, dy in ((x, y) for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y):
+            line: list[Square] = []
+            at = off
+            for n in range(1, min(budget - cost, best // per + 1) + 1):
+                to = (off[0] + n * dx, off[1] + n * dy)
+                body, here = standing_at(pos, to), standing_at(pos, at)
+                if (not _clear(world, eid, body) or body & shut
+                        or cuts_corner(world, eid, here, body)
+                        or any(world.grid.floor(sq) > pos.height for sq in body)):
+                    break
+                line.append(to)
+                # Whatever a walk can't safely reach from here lies past a gap.
+                if not body & gaps and to not in walked and to != pos.square:
+                    spent = cost + n - 1 + price(at, to)
+                    dc = per * (n - 1)
+                    rank = (dc, spent, off)
+                    if spent <= budget and (to not in out or rank < out[to][0]):
+                        out[to] = rank, Leap((*way, *line), n, dc, per)
+                at = to
+    return {to: leap for to, (_, leap) in out.items()}
+
+
+def jump(world: World, eid: int, leap: Leap) -> bool:
+    """Run up and jump. A check that falls short comes down short. #2555."""
+    from .skills import check
+
+    got = check(world, eid, "athletics", leap.dc, purpose="jump").total
+    far = min(leap.length, max(0, got) // leap.per + 1)
+    before = len(leap.path) - leap.length
+    return walk(world, eid, list(leap.path[:before + far]), leap=far) > 0
+
+
+def _leaps_safely(world: World, eid: int) -> bool:
+    """Whether a card says that its jumps provoke nothing: `c.jumps_safely`."""
+    mods = world.get(eid, Mods)
+    return mods is not None and bool(mods.total("jump_safe"))
 
 
 def _straightest(start: Square, dest: Square, came: dict[Square, list[Square]]) -> list[Square]:

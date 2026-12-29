@@ -762,6 +762,8 @@ class Movement:
     #: flier standing in a hazard immune to it, which is the half of the
     #: rule that keeps the other half honest.
     passing: bool = False
+    #: In the middle of a jump, the landing step included. Set by `walk`. #2555.
+    leaping: bool = False
 
 
 @dataclass

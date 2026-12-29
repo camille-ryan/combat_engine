@@ -295,10 +295,10 @@ def m2988a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("actions.jump",),
 )
 def m2988a3(c: Cast) -> None:
-    """It has no jump to make: only a power can jump, and none of its own does. #2555."""
+    """The jump anybody can make as part of a move, with no opening given. #2555."""
+    c.jumps_safely(on=c.me)
 
 
 # ==========================================================================
