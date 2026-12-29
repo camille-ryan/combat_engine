@@ -186031,19 +186031,27 @@ def a_power_asks_when_the_player_wants_it_to(out: Result) -> None:
     from combat_engine.api import app, asks, render
     from combat_engine.api import story as wire
     from combat_engine.api.session import SESSIONS, Session
+    from combat_engine.engine.components import Powers
     from combat_engine.engine.events import PowerUsed
 
-    # Seed 26: the fourth hero hits with their first blow, and has a power for a hit.
     ref, line, pcs = "p12668", "attack.hit", ["ranger", "rogue", "cleric", "fighter"]
 
+    def opened(seed: int) -> tuple[Any, int | None]:
+        """A fight, and a charge its first hero can make if they have the power for a hit."""
+        fight = Session.create(seed=seed, level=3, pcs=pcs)
+        known = ref in fight.world.need(must(fight.current, "whose turn"), Powers).known
+        return fight, next((n for n, a in enumerate(fight.options())
+                            if known and a.kind == "charge"), None)
+
+    seed = next(n for n in range(1, 40) if opened(n)[1] is not None)
+
     def struck(said: str = "", where: str = line) -> tuple[Any, bool, int, Any]:
-        fight = Session.create(seed=26, level=3, pcs=pcs)
+        fight, blow = opened(seed)
         hero = must(fight.current, "whose turn")
         if said:
             asks.choose(fight, hero, ref, where, said)
-        policy = fight.policy
-        fight.act(fight.options().index(
-            policy.act(fight.world, fight.encounter, hero, fight.options())))
+        fight.world.rng.loaded = 18  # a hit, and no critical one
+        fight.act(must(blow, "a charge"))
         while fight.gate.question is not None and fight.gate.question.kind == "may":
             fight.gate.answer(len(fight.gate.question.options) - 1)  # a feat's, before the roll
         q = fight.gate.question

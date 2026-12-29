@@ -650,7 +650,7 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     page.check("#opt-scripted")
     page.uncheck("#opt-god")
     page.select_option("#opt-fights", "own")
-    page.fill("#opt-seed", "9")          # a start where nobody is asked before the hero is up
+    page.fill("#opt-seed", "7")
     page.select_option("#opt-heroes", "ready")
     page.click("#start")
     offer = page.locator("#choices button", has_text="Play the fight")
@@ -676,7 +676,16 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     offer.click()
     turn, bar = page.locator("#turn"), page.locator("#story-bar")
     ours = "Your turn \u2014 Fighter"
-    check.that(_became(page, lambda: turn.inner_text() == ours, 20000)
+    # A foe may go first, and then the hero's first word is an answer to it. With the
+    # hero last in the order, everybody else is played out before: some 40 seconds.
+    asks = page.locator(".pending-answer:visible:enabled, .bar-choice:visible:enabled")
+
+    def opened() -> bool:
+        if turn.inner_text() == "Fighter \u2014 your call" and asks.count():
+            asks.last.click()
+        return turn.inner_text() == ours
+
+    check.that(_became(page, opened, 90000)
                and bar.is_visible() and page.locator("#config").is_hidden(),
                "the board opens on the player's hero, and says it is a story's fight",
                turn.inner_text())
