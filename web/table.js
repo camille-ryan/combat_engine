@@ -1315,6 +1315,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     host.dataset.stands = String([...stands.values()].filter((s) => !s.still).length);
     host.dataset.foes = [...stands.values()].filter((s) => `#${s.health.material.color.getHexString()}` === SIDE.npc).map((s) => s.id).join(" ");
     host.dataset.apart = [...stands.values()].filter((s) => `#${s.health.material.color.getHexString()}` === SIDE.apart).map((s) => s.id).join(" ");
+    host.dataset.gone = [...stands.values()].filter((s) => s.gone).map((s) => s.id).join(" ");
     host.dataset.doorways = String(doorways);
     host.dataset.barriers = [...stands.values()].filter((s) => s.still && !s.down).map((s) => s.id).join(" ");
     host.dataset.down = String([...stands.values()].filter((s) => s.down).length);
@@ -1365,6 +1366,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       lay(s, countersFor(actor));
       const out = actor.dead || actor.hp <= 0;
       fade(s, out);
+      // Taken off the board: its base stays, and says where.
+      s.gone = !out && (actor.conditions || []).includes("removed");
+      if (s.card) s.card.visible = !s.gone;
       tipTo(s, out || (!s.still && (actor.conditions || []).includes("prone")), 0);
       s.glow.visible = Boolean(actor.is_current) && !out;
     }

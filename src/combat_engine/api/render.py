@@ -566,6 +566,10 @@ _HAS = {"darkvision": "sees in the dark", "unflankable": "cannot be flanked",
 _TIES = {Relation.GRANTS_CA_TO: "gives combat advantage to"}
 
 
+#: A condition whose own word reads wrong in a sentence.
+_READS = {"removed": "off the board"}
+
+
 def _bonus(mod: Mod) -> str:
     value, what = mod.value, mod.what
     if what in _HAS:
@@ -588,7 +592,7 @@ def _bonus(mod: Mod) -> str:
 
 def condition_dto(session: Session, effect) -> dto.ConditionDTO:  # noqa: ANN001
     wire = session.wire
-    bits = [c.value for c in effect.conditions]
+    bits = [_READS.get(c.value, c.value) for c in effect.conditions]
     if effect.ongoing:
         bits.append(f"ongoing {effect.ongoing[0]} {effect.ongoing[1].value}")
     bits += [said for _eid, mod in effect.mods if (said := _bonus(mod))]
@@ -2002,6 +2006,15 @@ def _moved(d: dict) -> str:
     """
     return _MOVE_VERB.get(d.get("kind_", "walk") or "walk", "moves to")
 
+def _worsened(session: Session, events: list[Event], end: dict) -> bool:
+    """Has this hold only made way for the next of the same thing, on a failed save? #2573."""
+    ref = end["what"].partition("[")[2].split(" ")[0]
+    return bool(ref) and any(
+        isinstance(e, ConditionApplied) and e.target == end["actor"] for e in events) and any(
+        isinstance(e, SavingThrow) and e.actor == end["actor"] and not e.saved for e in events
+    ) and any(one.label.split(" ")[0] == ref for one in session.world.effects.of(end["actor"]))
+
+
 def _put_back(events: list[Event], end: dict) -> bool:
     """Did a trap that missed put them back where they set out from? #2522."""
     steps = [e for e in events if isinstance(e, Moved) and e.actor == end["actor"]]
@@ -2246,7 +2259,8 @@ def narrate_span(session: Session, events: list[Event],
             lines.append(f"{_name(session, d['target'])} {verb} {d['amount']}{what}")
         elif kind == "ConditionApplied" and not (
                 d["target"] in {*wire.built, *fell} and d["condition"] in _FALLEN):
-            lines.append(f"{_name(session, d['target'])} is {d['condition']}")
+            word = _READS.get(d["condition"], d["condition"])
+            lines.append(f"{_name(session, d['target'])} is {word}")
         elif kind == "ForcedMove":
             floor = d["power"] if d["power"] in session.dangers else ""
             this = (d["target"], _FORCED[d["how"]], floor)
@@ -2296,6 +2310,7 @@ def narrate_span(session: Session, events: list[Event],
         # is told by the story, and as nothing that ends. #2434.
         elif (kind == "EffectExpired" and d["why"] not in ("died", "encounter over")
               and not _SLOW.search(d["what"])
+              and not _worsened(session, events, d)
               and not _effect_name(session, d["what"]).endswith(SHUT)):
             # One hold can be several effects, all ending at once under one name.
             who = _name(session, d["actor"])

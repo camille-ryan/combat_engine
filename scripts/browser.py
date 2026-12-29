@@ -310,6 +310,7 @@ def main() -> int:
         _check_buying(server.base, browser, check)
         _check_full_bars(server.base, browser, check)
         _check_endings(server.base, browser, check)
+        _check_gone(server.base, browser, check)
         _check_from_start(server.base, browser, check)
 
         _check_crowd(server.base, browser, check)
@@ -891,6 +892,39 @@ def _check_full_bars(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and sum(v > 0 for v in tight) == 2
                and all(v == 0 or v > 20 for v in bigger.values()),
                "and the icons are no smaller than that takes", f"{size} {bigger}")
+    page.close()
+
+
+def _check_gone(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """Somebody taken off the board leaves an empty base, and a faint square. #2573."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    who: list[str] = []
+
+    def dealt(route) -> None:  # noqa: ANN001
+        if route.request.method != "POST":
+            return route.continue_()
+        answer = route.fetch(post_data=json.dumps({"seed": 3, "level": 1, "pcs": ["fighter"] * 3}))
+        now = answer.json()
+        one = next(a for a in now["actors"] if a["side"] == "pc" and a["id"] != now["current"])
+        one["conditions"] = ["removed"]
+        who[:] = [one["id"]]
+        return route.fulfill(response=answer, json=now)
+
+    page.route("**/api/encounter", dealt)
+    page.goto(base)
+    page.locator("#bar .bar-icon").first.wait_for()
+    check.that(_became(page, lambda: _table(page).get("gone") == who[0], 20000),
+               "somebody off the board has no mini on their base",
+               f"{_table(page).get('gone')} {who}")
+    page.locator("#tabletop").uncheck()
+    faint = page.locator("#board .token.gone")
+    alone = _became(page, lambda: faint.evaluate_all("all => all.map(e => e.dataset.actor)") == who)
+    check.that(alone, "a faint square on the flat one", f"{faint.count()} {who}")
+    page.locator(f'#board .token[data-actor="{who[0]}"]').hover()
+    says = page.locator("#card")
+    told = _became(page, lambda: "off the board" in says.inner_text())
+    check.that(told and "removed" not in says.inner_text(),
+               "and the card says they are off the board", says.inner_text()[-120:])
     page.close()
 
 

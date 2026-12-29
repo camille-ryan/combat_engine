@@ -142877,6 +142877,52 @@ def an_effect_shows_its_dice(out: Result) -> None:
     out.that(said == "+2 to hit", "CONTROL: a plain bonus reads as it did", said)
 
 
+def what_a_trap_holds_is_told(out: Result) -> None:
+    """The log's words for a hold that turns worse, and for somebody taken away. #2573."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.api.wire import printed_name
+    from combat_engine.content import terrain
+    from combat_engine.db import game
+    from combat_engine.engine import Side, Team, traps
+    from combat_engine.engine.components import Position
+
+    WORSE, GONE = "t:392", "t:1107"
+
+    def hit(ref: str, save: int) -> tuple[str, str, Any]:
+        """The log of the hit and of the turn's end, with that die for the save."""
+        fight = Session.create(seed=3, level=1, pcs=["fighter"] * 2)
+        world, me = fight.world, fight.current
+        assert me is not None
+        world.decider = lambda _w, _k, options, _p="": options[0]
+        for foe in [e for e, side in world.each(Side) if side.team is Team.ENEMY][1:]:
+            world.despawn(foe)
+        row = dict(must(game().execute(
+            "SELECT * FROM trap WHERE ref = ?", (ref,)).fetchone(), ref))
+        x, y = world.need(me, Position).square
+        eid = terrain.arm(world, (x + 1, y), level=1, printed=row)
+        world.rng.loaded = 20
+        since = len(world.bus.log)
+        traps.fire(world, eid, me, why="drivers")
+        first = render.narrate_span(fight, list(world.bus.log)[since:])
+        card = "; ".join(e.text for e in render.actor_dto(fight, me).effects)
+        world.rng.loaded = save
+        since = len(world.bus.log)
+        fight.encounter.advance()
+        return first + " | " + card, render.narrate_span(
+            fight, list(world.bus.log)[since:]), fight
+
+    _, line, _ = hit(WORSE, 2)
+    out.that("is restrained" in line and "ends" not in line,
+             "a hold that turns worse has not ended", line)
+    _, line, _ = hit(WORSE, 19)
+    out.that(f"{printed_name(WORSE)}" in line and "restrained" not in line
+             and ("ends" in line or "saves" in line), "one that is saved against has", line)
+    said, _, _ = hit(GONE, 2)
+    out.that(said.count("off the board") == 2 and "removed" not in said,
+             "somebody taken away is off the board, in the log and on the card", said)
+
+
 def an_ending_says_what_it_ends(out: Result) -> None:
     """A button that ends an effect, or keeps one up, says which and on whom. #2572."""
     from combat_engine.api import render
@@ -228034,6 +228080,10 @@ DRIVERS = {
     "dice_told": (
         an_effect_shows_its_dice,
         "an effect that adds dice says which, and not +0 (#2383)",
+    ),
+    "hold_told": (
+        what_a_trap_holds_is_told,
+        "the log tells a hold that turns worse, and somebody taken off the board (#2573)",
     ),
     "ending_told": (
         an_ending_says_what_it_ends,

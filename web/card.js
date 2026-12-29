@@ -204,7 +204,7 @@ function effectsBlock(a, names) {
     if (e.name && !(e.text || e.name).includes(e.name)) row.appendChild(div("effect-from", e.name));
     box.appendChild(row);
   }
-  const loose = (a.conditions || []).filter((c) => !spoken.has(c));
+  const loose = (a.conditions || []).map((c) => (c === "removed" ? "off the board" : c)).filter((c) => !spoken.has(c));
   if (loose.length) {
     const chips = div("conds");
     for (const c of loose) chips.appendChild(div("cond", c));

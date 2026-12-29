@@ -251,6 +251,7 @@ export function renderBoard(s) {
     const token = div(`token side-${actor.side || "npc"}${actor.apart ? " apart" : ""}`);
     if (actor.is_current) token.classList.add("current");
     if (down) token.classList.add("dead");
+    else if ((actor.conditions || []).includes("removed")) token.classList.add("gone");
     if (actor.bloodied && !down) token.classList.add("bloodied");
     place(token, squaresRect(squares));
     token.dataset.actor = actor.id;

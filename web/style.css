@@ -543,6 +543,7 @@ main {
   border-color: var(--pc);
   background: rgba(94, 169, 255, 0.16);
 }
+.token.gone { border-style: dashed; opacity: 0.4; }
 .token.apart { border-color: var(--apart); background: rgba(185, 135, 255, 0.16); }
 .unit.apart { border-top-color: var(--apart); }
 .card-name.side-npc.apart { color: var(--apart); }
