@@ -32,6 +32,9 @@ FIRST = 3
 #: What a player may know of a place before they have been there.
 _LOOKS = 180
 
+#: About somebody named in a sentence that isn't told, or about a rulebook.
+_UNSEEN = re.compile(r"^(?:he|she|his|her)\b|\bhandbook\b", re.IGNORECASE)
+
 
 def _free(pages: Mapping[int, str], first: int, last: int) -> bool:
     for n in range(first - NEAR, last + NEAR + 1):
@@ -68,24 +71,36 @@ def _named(text: str) -> set[str]:
     return {x.upper() for x in _NUMBERED.findall(kept)}
 
 
-def _looks(text: str, names: Iterable[str]) -> str:
+def looks(text: str, names: Iterable[str]) -> str:
     """What can be seen from outside: nothing of who is there or what happens."""
     names = [n.lower() for n in names if len(n) > 3]
     out = ""
-    text = re.sub(r" ?\u00ad\s*", "", text)
+    text = re.sub(r" ?\u00ad\s*|(?<=[a-z])-\s+(?=[a-z])", "", text)
     for one in re.split(r"(?<=[.!?])\s+", " ".join(scrub.seen(text).split()))[:FIRST]:
         if _NUMBERED.search(one) or len(out) + len(one) > _LOOKS:
             break
-        if len(one) < 15 or any(n in one.lower() for n in names):
+        if len(one) < 15 or _UNSEEN.search(one) or any(n in one.lower() for n in names):
             continue
         out = f"{out} {one}".strip()
     return out
 
 
-def _title(name: str) -> str:
+def titled(name: str) -> str:
     small = {"of", "or", "the", "and", "in", "at", "to"}
     words = name.lower().split()
     return " ".join(w if n and w in small else w[:1].upper() + w[1:] for n, w in enumerate(words))
+
+
+def leads(at: Mapping[str, dict[str, Any]], one: str, two: str) -> None:
+    """Scene `two` comes after `one`, and after whatever is a turn of `one`."""
+    was = next(iter(at[one].get("exits", ())), "")
+    at[one]["exits"] = [two] if two else []
+    aside = at.get(f"{one}-if")
+    if aside and aside.get("exits") == [was]:
+        aside["exits"] = [two] if two else []
+    for act in at[one].get("affordances", ()):
+        if was and act.get("leads_to") == was:
+            act["leads_to"] = two
 
 
 def towned(raw: dict[str, Any], pages: Mapping[int, str], outline: Iterable[Mapping[str, Any]],
@@ -154,14 +169,7 @@ def towned(raw: dict[str, Any], pages: Mapping[int, str], outline: Iterable[Mapp
         way_in = outside.index(before[-1]) + 1
         whole = [*outside[:way_in], *order, *outside[way_in:]]
         for one, two in zip(whole, [*whole[1:], ""], strict=True):
-            was = next(iter(at[one].get("exits", ())), "")
-            at[one]["exits"] = [two] if two else []
-            aside = at.get(f"{one}-if")
-            if aside and aside.get("exits") == [was]:
-                aside["exits"] = [two] if two else []
-            for act in at[one].get("affordances", ()):
-                if was and act.get("leads_to") == was:
-                    act["leads_to"] = two
+            leads(at, one, two)
         raw["scenes"] = [s for s in raw["scenes"] if s["id"] not in gone]
         raw["start"] = whole[0]
         raw["town"] = {
@@ -171,8 +179,8 @@ def towned(raw: dict[str, Any], pages: Mapping[int, str], outline: Iterable[Mapp
             "needs": [parts[n][0] for n in housed],
             "places": [{
                 "id": str(place.number),
-                "name": _title(place.name) + (f" ({_title(place.other)})" if place.other else ""),
-                "looks": _looks(place.text, names) or "You know only where it is.",
+                "name": titled(place.name) + (f" ({titled(place.other)})" if place.other else ""),
+                "looks": looks(place.text, names) or "You know only where it is.",
                 "scenes": [parts[n][0] for n in mine],
                 "told_by": [parts[m][0] for m in sorted(told.get(k, ())) if m not in mine]}
                 for k, (place, mine) in enumerate(zip(listed, homes, strict=True))],

@@ -194112,6 +194112,169 @@ occur anywhere. Use them when you like.
              "with nothing changed in it")
 
 
+def each_is_at_the_place_that_names_them(out: Result) -> None:
+    """`settled.put_right`: people off one page, put where its numbered places have them. #2437."""
+    import copy
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, settled
+
+    KEY = """1. North Steps
+Wide steps go up to a wall. Captain Orvane passes here at noon.
+2. The Ladle
+A low house with a red ro-
+of. Bettrin runs it.
+Old Hask lives upstairs.
+3. Chandlery
+Candles hang in the window. She sells rope. The owner is Miss Quillory, whom Bettrin
+dislikes.
+4. Rope Walk
+A long shed, which Bettrin owns. A captain lives there. The path leads to Hask and his boat.
+5. Watch House
+Captain Orvane lives here with two dogs.
+Questions and Answers
+Tovrin has an answer to that."""
+    FOLK = [{"name": "Bettrin", "knows": ["The well is dry."]},
+            {"name": "Old Hask", "knows": ["It rained."]},
+            {"name": "Miss Quillory", "wants": "quiet"}]
+    MORE = [{"name": "Captain Orvane", "wants": "order"}, {"name": "Tovrin"},
+            {"name": "Bettrin", "knows": ["The well is dry.", "It was full once."],
+             "wants": "rain"}]
+
+    def raw(folk: Any = FOLK, more: Any = MORE, **pool: Any) -> dict:
+        def scene(sid: str, n: int, *on: str, **k: Any) -> dict:
+            return {"id": sid, "kind": "roleplay", "name": sid, "_pages": f"{n}-{n}",
+                    "sets": f"Here is {sid}.", "exits": [*on], **k}
+        return copy.deepcopy({"id": "probeP", "party_level": 1, "party_size": 4,
+                              "start": "road", "scenes": [
+            scene("road", 1, "about"), scene("about", 3, "one"),
+            scene("one", 3, "nap", npcs=folk, to_tell=[["Old Hask", "It rained."]], **pool),
+            {"id": "nap", "kind": "rest", "name": "nap", "_pages": "3-3", "exits": ["two"]},
+            scene("two", 4, "hill", npcs=more, to_tell=[["Tovrin", "a"], ["Captain Orvane", "b"]]),
+            scene("hill", 9)]})
+
+    def read(book: dict, key: str = KEY, at: int = 3) -> tuple[dict, str]:
+        said: list[str] = []
+        return settled.put_right(book, {1: "A road.", at: key}, said.append), " ".join(said)
+
+    def where(book: dict) -> dict[str, list[str]]:
+        return {s["name"]: [p["name"] for p in s["npcs"]] for s in book["scenes"] if s.get("npcs")}
+    made, _ = read(raw())
+    found = where(made)
+    out.that(found == {"two": ["Tovrin"], "The Ladle": ["Bettrin", "Old Hask"],
+                       "Chandlery": ["Miss Quillory"], "Watch House": ["Captain Orvane"]},
+             "each is at the place that is theirs, not at one they are only spoken of at, and "
+             "who has no place stays", str(found))
+    at = {s["name"]: s for s in made["scenes"]}
+    town = made.get("town")
+    if not town or "The Ladle" not in at:
+        out.that(False, "and it is a town to walk through", str(town))
+        return
+    ladle = at["The Ladle"]
+    out.that([p.get("knows") for p in ladle["npcs"]]
+             == [["The well is dry.", "It was full once."], ["It rained."]]
+             and ladle.get("to_tell") == [["Old Hask", "It rained."]]
+             and ladle["npcs"][0].get("wants") == "rain"
+             and at["two"]["to_tell"] == [["Tovrin", "a"]]
+             and at["Watch House"]["to_tell"] == [["Captain Orvane", "b"]],
+             "one person off two pages knows what both say, each thing once, and what "
+             "anybody tells goes along with them", str(ladle) + str(at["two"]))
+    out.that(ladle["sets"] == "A low house with a red roof."
+             and at["Chandlery"]["sets"] == "Candles hang in the window."
+             and at["Watch House"]["sets"] == "Watch House.",
+             "arriving, they see the place and hear of nobody by name",
+             ladle["sets"] + at["Chandlery"]["sets"])
+    out.that((town["opens"], town["out"]) == ("two", "hill") and not {"about", "nap"} & {*at},
+             "the page that only told of the places is gone, and the night among them",
+             f"{town['opens']} {town['out']} {[*at]}")
+    book = mod.parse(copy.deepcopy(made), Path("<driver>"))
+    homes = [s["id"] for s in made["scenes"] if s["id"].startswith("place-")]
+    trips = []
+    for pick in (0, -1):
+        campaign = run.begin(book, seed=1)
+        while not campaign.finished and len(campaign.visited) < 20:
+            run.step(campaign, book, record=False, god=True, whither=lambda w, n=pick: (
+                [d.to for d in w if d.to != "hill"] or ["hill"])[n])
+        trips.append(campaign.visited)
+    out.that(trips == [["road", "two", *homes, "hill"], ["road", "two", *homes[::-1], "hill"]],
+             "it plays, in whatever order the party likes, and nobody is missed", str(trips))
+    out.that("hill" in [d.to for d in book.ways(book.scene("two"), ["road"])],
+             "and they may leave without seeing any of it")
+
+    first = raw()
+    first["start"], first["scenes"] = "about", first["scenes"][1:]
+    first, _ = read(first)
+    out.that(first["start"] == "two", "a book that opens on that page opens after it",
+             first["start"])
+    asked = raw()
+    asked["quests"] = [{"id": "q", "kind": "minor", "xp": 10, "offered_by": "about",
+                        "done_when": "hill", "says": "x"}]
+    out.that("about" in [s["id"] for s in read(asked)[0]["scenes"]],
+             "a page with a quest on it stays")
+    slept = raw(more=MORE[:1] + MORE[2:])
+    slept["scenes"][0]["exits"] = ["night"]
+    slept["scenes"].append({"id": "night", "kind": "rest", "name": "night", "_pages": "2-2",
+                            "exits": ["about"]})
+    out.that(read(slept)[0]["town"]["opens"] == "road",
+             "a town is come to from a scene and not from a night's sleep")
+    house = KEY.replace("4. Rope Walk", "4. Hask's Walk")
+    out.that(where(read(raw(), house)[0]).get("Hask's Walk") == ["Old Hask"],
+             "a place with somebody's name on it is theirs")
+
+    # Told of here and met elsewhere.
+    AWAY = KEY.replace("Bettrin runs it.", "Bettrin runs it. See Encounter 4: Smoke.").replace(
+        "She sells rope.", "This shop is described in\nBook Two.")
+    fight = {"affordances": [{"id": "a", "what": "fight them all", "leads_to": "one-if"},
+                             {"id": "b", "what": "go on", "leads_to": "nap"}]}
+
+    def brawl(**k: Any) -> dict:
+        book = raw(**k, **fight)
+        book["scenes"][-1]["npcs"] = [{"name": "Quillory"}]
+        book["scenes"].append({
+            "id": "one-if", "kind": "combat", "name": "one", "_pages": "3-3", "sets": "x",
+            "exits": ["nap"], "foes": [{"count": 1, "name": "Bettrin", "role": "brute",
+                                        "level": 1, "rank": "minion"}]})
+        return book
+    gone, said = read(brawl(more=[]), AWAY)
+    one = next(s for s in gone["scenes"] if s["id"] == "one")
+    out.that(not one["npcs"] and not one["to_tell"] and "town" not in gone,
+             "whoever is met in a part of their own isn't here as well", str(one))
+    out.that([a["id"] for a in one["affordances"]] == ["b"]
+             and "one-if" not in [s["id"] for s in gone["scenes"]],
+             "nor is the choice to fight everybody the page names", str(one["affordances"]))
+    out.that(said.endswith("NOT READ YET: Bettrin, Old Hask"),
+             "and the import says who is in no other part it has read", said)
+    mod.parse(copy.deepcopy(gone), Path("<driver>"))
+
+    # Left alone.
+    quest = raw()
+    quest["quests"] = [{"id": "q", "kind": "minor", "xp": 10, "offered_by": "one",
+                        "done_when": "hill", "says": "x"}]
+    coming = [{**p, "comes": "comes in"} for p in FOLK]
+    crowd = [{"name": n} for n in ("goats", "Rats", "gulls")]
+    HERD = KEY.replace("Wide steps", "Goats pass. Rats pass. Gulls pass. Wide steps").replace(
+        "A low house", "Goats sleep. Rats live here. A low house").replace(
+        "A long shed", "Gulls live here. Rats sleep. A long shed").replace(
+        "Candles hang", "Goats live here. Candles hang")
+    ends = raw()
+    ends["scenes"] = ends["scenes"][:-1]
+    ends["scenes"][-1]["exits"] = []
+    no = {"a fight on that page": (brawl(), KEY, 3),
+          "a quest that hangs on it": (quest, KEY, 3),
+          "two places with somebody": (raw(more=[]), KEY, 3),
+          "people the page has come in": (raw(folk=coming), KEY, 3),
+          "a page far behind the list": (raw(), KEY, 0),
+          "no list": (raw(), "The Ladle is Bettrin's.", 3),
+          "sorts of things": (raw(folk=crowd, more=[]), HERD, 3),
+          "nothing after it": (ends, KEY, 3),
+          "a book with a town already": ({**raw(), "town": {"name": "x"}}, KEY, 3)}
+    for why, (book, key, page) in no.items():
+        was = copy.deepcopy(book)
+        now, _ = read(book, key, page)
+        out.that(now == was, f"CONTROL: {why}: nothing changes", str(where(now)))
+
+
 def a_beaten_party_is_whose_the_page_says(out: Result) -> None:
     """All down and some still dying: `beaten` on the page, or the story ends. #2394."""
     from pathlib import Path
@@ -237782,6 +237945,10 @@ DRIVERS = {
     "name_known": (
         what_the_party_knows_of_a_name,
         "what the party knows of a name, and by which roll (#2356)",
+    ),
+    "import_places": (
+        each_is_at_the_place_that_names_them,
+        "off one page of numbered places, each person is put at their own",
     ),
     "town_import": (
         a_road_becomes_a_town_where_the_book_says_so,
