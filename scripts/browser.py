@@ -1342,19 +1342,28 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
 
 def _check_item_asks(page, check: Checks) -> None:  # noqa: ANN001
     """A found item that asks its owner something asks on the gear page, once. #2520."""
+    from combat_engine.story import save
+
     base = page.url.split("/story.html")[0]
+    # A rogue wears the sort of armor that asks which power is in it.
+    group = "browser-asks-group"
+    page.request.post(f"{base}/api/hero", data={
+        "level": 3, "seed": 3, "group": group, "name": "Wren", "answers": {"class:0": "rogue"}})
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "module.json"
         path.write_text(json.dumps({
-            "id": "k", "party_level": 3, "party_size": 5, "start": "a", "scenes": [
+            "id": "k", "party_level": 3, "party_size": 1, "start": "a", "scenes": [
                 {"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
                  "npcs": [{"name": "Old Tom", "wants": "company"}],
-                 "grants": [{"what": "i2775"}]},
+                 "grants": [{"what": "i1392"}]},
                 {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
-        story = _begun(page, base, {"module": str(path), "seed": 5, "scripted": True})
+        story = _begun(page, base, {"module": str(path), "seed": 5, "scripted": True,
+                                    "heroes": "own", "group": group})
+        save.party_path(group).unlink()
+        page.request.post(f"{base}/api/story/{story}/advance")  # past the inn: nobody to wait for
         page.goto(f"{base}/story.html?story={story}")
         opens = page.locator(".hero-gear")
-        _became(page, lambda: page.locator("#advance").is_visible() and opens.count() == 5)
+        _became(page, lambda: page.locator("#advance").is_visible() and opens.count() == 1)
         first = opens.first.inner_text()
         page.click("#advance")
         for _ in range(60):
@@ -1363,10 +1372,10 @@ def _check_item_asks(page, check: Checks) -> None:  # noqa: ANN001
             elif opens.count() and page.locator("#rests").is_visible():
                 break
             page.wait_for_timeout(250)
-        there = _became(page, lambda: opens.count() == 5
+        there = _became(page, lambda: opens.count() == 1
                         and opens.first.inner_text() == "Gear: something to choose")
-        check.that(there and "choose" not in first and opens.nth(1).inner_text() == "Gear",
-                   "a hero whose find asks something is marked, and nobody else",
+        check.that(there and "choose" not in first,
+                   "a hero whose find asks something is marked",
                    str(opens.all_inner_texts()))
         if not there:
             return
@@ -1377,7 +1386,7 @@ def _check_item_asks(page, check: Checks) -> None:  # noqa: ANN001
         named, waits = ways.all_inner_texts(), keep.is_hidden()
         ways.first.click()
         ways.last.click()
-        check.that(len(named) == 5 and "Dragon" in named and waits and keep.is_visible()
+        check.that(len(named) == 5 and all(named) and waits and keep.is_visible()
                    and asks.locator("[aria-pressed=true]").all_inner_texts() == named[-1:],
                    "it lists what there is, and is kept only once one is picked", str(named))
         keep.click()

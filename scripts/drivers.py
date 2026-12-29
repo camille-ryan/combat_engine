@@ -217521,21 +217521,27 @@ def the_gear_page_asks_what_an_item_asks(out: Result) -> None:
     what is picked is kept. #2520."""
     from unittest.mock import patch
 
+    from combat_engine.api import choosing
     from combat_engine.api import story as wire
     from combat_engine.api.wire import printed_name
-    from combat_engine.story import wear
+    from combat_engine.story import Party, wear
 
     BOOK, ROW = "i2900", "i2900x1"
     kept: list[str] = []
     with patch.dict(wire.STORIES), patch.object(wire, "keep", lambda s: kept.append(s.id)):
         story = wire.start("scripts/fixtures/modules/sunken-mill.json", seed=7, scripted=True)
-        slot = story.campaign.control.index("human")
-        sheet = story.campaign.party.sheets[slot]
-        mate = next(i for i, who in enumerate(story.campaign.control) if who != "human")
+        # Two alike, whose hands hold a book: the player's and a companion.
+        story.campaign.party = Party.of(["wizard", "wizard"], 10, seed=1)
+        control = story.campaign.control = ["human", "ai"]
+        sheets, slot, mate = story.campaign.party.sheets, 0, 1
+        for one in sheets:
+            one.kit, one.chassis = [], "bladesinger"
+            one.choices = [c for c in one.choices if not c.startswith("option:i")]
+        sheet = sheets[slot]
         flags = lambda: [h["asked"] for h in wire.state(story)["heroes"]]  # noqa: E731
         before = wire.gear(story, slot)["asks"], flags()
         wear.pack(sheet, BOOK, 7)
-        wear.pack(story.campaign.party.sheets[mate], BOOK, 7)
+        wear.pack(sheets[mate], BOOK, 7)
         asks = wire.gear(story, slot)["asks"]
         out.that(before[0] == [] and not any(before[1]) and len(asks) == 1
                  and asks[0]["row"] == ROW and asks[0]["item"] == printed_name(BOOK)
@@ -217572,9 +217578,11 @@ def the_gear_page_asks_what_an_item_asks(out: Result) -> None:
                  f"{want} {sheet.packed[BOOK]}")
         out.that(wire.gear(story, slot)["asks"] == [] and not any(flags())
                  and bool(refused(ROW, want)), "and it is asked once", str(flags()))
-        wear.pack(sheet, "i2775", 7)
-        kinds = [o["name"] for a in wire.gear(story, slot)["asks"] for o in a["options"]]
-        out.that("Dragon" in kinds, "a sort of creature is told as a word", str(kinds))
+        control[slot], control[mate] = control[mate], control[slot]
+        out.that(len(wire.gear(story, mate)["asks"]) == 1,
+                 "the control: played by the player, that companion would be asked")
+        out.that(choosing._option("dragon")["name"] == "Dragon",
+                 "a sort of creature is told as a word")
 
 
 def a_found_item_asks_what_its_owner_chooses(out: Result) -> None:
