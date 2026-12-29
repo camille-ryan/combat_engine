@@ -1111,6 +1111,26 @@ def guards(world: Any, actor: int, action: Action) -> bool:
             and not running(world, actor, action.ref))
 
 
+def later_blows(world: Any, actor: int, action: Action) -> float:
+    """Hit points that a power on its user alone adds to the blows still to come. #1102.
+
+    An oil, a blessing on a weapon: nothing to see when it is used, and the AI had no price
+    for one. Counted for the rounds left, or once if the next hit uses it up.
+    """
+    p = get(action.ref) if action.ref else None
+    if (p is None or action.kind != "power" or p.attack is not None or p.body is None
+            or p.triggers or tuple(action.targets) not in ((), (actor,))
+            or is_stance(world, actor, action.ref) or is_shape(world, actor, action.ref)
+            or running(world, actor, action.ref)):
+        return 0.0
+    gain, stays = T.lifts(world, actor, action.ref)
+    if gain < WORTH_A_BOOST:
+        return 0.0
+    # Paid for with this turn's blow, it has one round less to pay it back.
+    rounds = T.rounds_left(world, actor) - (action.cost is ActionType.STANDARD)
+    return gain * (rounds if stays else min(1.0, rounds))
+
+
 def is_shape(world: Any, actor: int, ref: str) -> bool:
     """Does this row only change the user's own shape, as often as it likes? #2293."""
     p = get(ref) if ref else None
@@ -2446,6 +2466,8 @@ def doctrine_features(
     stance = stance_value(world, actor, action.ref)
     if not stance and guards(world, actor, action):
         stance = T.kept_off(world, actor, action.ref)
+    if not blind:
+        stance += later_blows(world, actor, action)
     if stance:
         f["stance_gain"] = stance
     if action.kind == "power" and is_shape(world, actor, action.ref):
@@ -3129,6 +3151,7 @@ class DoctrinePolicy:
             got["threat_conceded"] = conceded(world, actor, giving) if giving else 0.0
             for k, v in got.items():
                 f[k] = f.get(k, 0.0) + odds * v
+        f["is_jump"] = 1.0
         return f
 
     def weighed(
@@ -3311,6 +3334,8 @@ class DoctrinePolicy:
         if (f.get("inert_wastes_action") or f.get("inert_costs_turn")) and freed(
                 world, actor, action) > 0:
             f["inert_wastes_action"] = f["inert_costs_turn"] = 0.0
+        if f.get("inert_wastes_action") and later_blows(world, actor, action) > 0:
+            f["inert_wastes_action"] = f["inert_costs_turn"] = 0.0
         if _lets_it_act(world, encounter, actor, action):
             # Shut in it can do nothing at all. The flats for dropping something outweighed
             # a weak creature's attacks, and it never came out. #2543.
@@ -3404,8 +3429,8 @@ class DoctrinePolicy:
         """The power that makes this blow better, if there is one to use before it. #2288.
 
         A boost after the blow is worth nothing, and before it the blow always scores
-        more. So it is asked here and not scored. Dailies are left alone: one blow is
-        not enough to say what a day's use is worth.
+        more. So it is asked here and not scored. One blow is not enough to say what a
+        day's use is worth, so a daily only goes first if it would be used anyway.
         """
         if (not blow.ref or not blow.targets or blow.cost is not ActionType.STANDARD
                 or T.row_damage(world, actor, blow.ref) <= 0):
@@ -3413,7 +3438,10 @@ class DoctrinePolicy:
         found: list[tuple[float, str, Action]] = []
         for a in usable:
             p = get(a.ref) if a.ref else None
-            if (p is None or a.kind != "power" or p.usage is Usage.DAILY or p.attack is not None
+            if (p is None or a.kind != "power" or p.attack is not None
+                    or (p.usage is Usage.DAILY and not (
+                        later_blows(world, actor, a) > 0
+                        and self.score(world, encounter, actor, a) > 0))
                     or a.cost not in (ActionType.MINOR, ActionType.FREE)
                     # Free and never used up, it would be chosen for ever.
                     or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL
@@ -3436,6 +3464,9 @@ class DoctrinePolicy:
         if not found:
             return blow
         gain, _, boost = max(found, key=lambda one: one[:2])
+        # What goes on helping is worth more than this one blow gains. #1102.
+        if later_blows(world, actor, boost) > 0:
+            gain = max(gain, self.score(world, encounter, actor, boost))
         # There is one minor action, and somebody may need it more.
         if boost.cost is ActionType.MINOR and any(
                 self.score(world, encounter, actor, a) > gain for a in usable

@@ -1730,6 +1730,36 @@ def stance_gain(world: Any, eid: int, ref: str, blow: str = "",
     return store[key]
 
 
+def lifts(world: Any, eid: int, ref: str) -> tuple[float, bool]:
+    """What `ref`, once used, adds to each later blow of its user, and whether it goes on
+    doing so: oil on the blade for the fight, or a poison the next hit uses up. #1102.
+
+    Nothing for one that is over by the next turn. `boost_gain` sees to those.
+    """
+    store, key = memo(world, STANCES), (eid, ref, "lifts")
+    if key in store:
+        return store[key]
+    blow = _plain_blow(world, eid)
+    gain = stance_gain(world, eid, ref, blow) if blow else 0.0
+    stays = False
+    if gain > 0 and (made := _bench(world, eid)) is not None:
+        w, me, foe = made
+        _afresh(w, me, foe)
+        stood = set(w.effects.live)
+        try:
+            _expect(w, me, ref, foe)
+            laid = {i for i, e in w.effects.live.items()
+                    if i not in stood and e.when is When.ENCOUNTER}
+            gain = gain if laid else 0.0
+            _expect(w, me, blow, foe)
+            stays = bool(laid) and laid <= set(w.effects.live)
+        except Exception:
+            gain = 0.0
+        _afresh(w, me, foe)
+    store[key] = gain, stays
+    return store[key]
+
+
 def _guards_of(world: Any, eid: int) -> tuple[dict[Any, int], dict[Any, int]]:
     """Its defences, and what it takes off each kind of damage."""
     from combat_engine.engine.components import Defences

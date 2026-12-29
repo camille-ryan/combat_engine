@@ -279,6 +279,10 @@ def _standing(world: Any, me: int, what: str, ctx: dict[str, Any]) -> Fraction:
     return Fraction(sum(Mods(items=flat).split(what, {}).values()))
 
 
+#: The rows being run just now, the innermost last.
+_RUNNING: list[Ledger] = []
+
+
 class Ledger(Cast):
     """A `Cast` that dictates attack results and records damage unrolled.
 
@@ -553,9 +557,19 @@ class Ledger(Cast):
 
     def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
                                            str | int]) -> None:
-        """Write a line down, unless it is a price this creature pays itself. #2013."""
-        if who != self.me if self.only is None else who in self.only:
-            self.lines.append(line)
+        """Write a line down, unless it is a price this creature pays itself. #2013.
+
+        In the notes of the row being run. A row tried before it may still be answering its
+        hits, as an oil on the blade does, and wrote that in its own, which nobody read.
+        """
+        into = _RUNNING[-1] if _RUNNING and _RUNNING[-1].me == self.me else self
+        if who != into.me if into.only is None else who in into.only:
+            into.lines.append(line)
+            if into is not self:
+                from .events import Note
+
+                # `watch(once=True)` asks the log whether its answer did anything.
+                self.world.bus.emit(Note(text=f"{self.ref} answers"))
 
     def damage(self, dice: str | int = 0, bonus: int = 0, *,
                on: int | None = None, **kw: Any) -> int:
@@ -833,12 +847,14 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             world.rng = _Mean(was, c)
             one = settle.begin(world, me, [target] if row.target.count else (),
                                many_at_once(row, branch))
+            _RUNNING.append(c)
             try:
                 body(c)
                 settle.play(one)
             except _Rolled as r:
                 return None, r, c._saved
             finally:
+                _RUNNING.pop()
                 settle.end(world, one)
             # What this Ledger lays it only notes down. One left standing was laid by
             # another power, or by a rider. #2041.

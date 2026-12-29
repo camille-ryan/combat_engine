@@ -176751,6 +176751,74 @@ def a_price_of_two_swings_minds_the_target(out: Result) -> None:
              f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
 
 
+def what_helps_later_blows_is_paid_for(out: Result) -> None:
+    """An oil on the blade does nothing when it is used, and the AI had no price for it:
+    what it did to a hit was written in notes that nobody read. #1102."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.engine.types import ActionType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    pol = D.DoctrinePolicy()
+
+    def armed(ref: str) -> tuple[Any, int, Any, list[Any]]:
+        T.clear()
+        D.forget()
+        w = World(Grid(24, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("fighter", 1, []), (7, 7))
+        for at in ((8, 6), (8, 8)):
+            spawn(w, "m1007", at, team=Team.ENEMY)
+        known = w.need(me, Powers)
+        known.known = [r for r in (*known.known, ref) if not r.startswith("p") or r == ref]
+        enc = Encounter(w)
+        enc.start()
+        w.turn = me
+        mine = w.need(me, Budget)
+        mine.standard = mine.move = mine.minor = 1
+        menu = legal(w, enc, me)
+        return w, me, next(a for a in menu if a.ref == ref and a.available), menu
+
+    # 4 poison on every hit of the fight; 6 and dazed on the next hit only.
+    w, me, oil, menu = armed("i835p1")
+    blow = T._plain_blow(w, me)
+    odds = T._baseline_hit(w, me, blow)
+    gain, stays = T.lifts(w, me, "i835p1")
+    out.that(odds is not None and abs(gain - 4 * odds) < 0.01 and stays,
+             "**4 on each hit is worth 4 by the chance to hit**, and goes on",
+             f"{gain:.2f} at {odds}")
+    worth = D.later_blows(w, me, oil)
+    out.that(abs(worth - gain * T.rounds_left(w, me)) < 1e-9 and worth > gain,
+             "for each round left", f"{worth:.2f}")
+    free = [a for a in menu if a.ref == "i835p1" or a.cost is not ActionType.MINOR]
+    got = pol.act(w, w.encounter, me, free)
+    out.that(got.ref == "i835p1", "**it is used, and before the blow**", str(got))
+    w.need(me, Budget).minor = 0
+    w.need(me, Budget).move = 0
+    out.that(pol.act(w, w.encounter, me, [a for a in free if a.ref != "i835p1"]).ref == blow,
+             "control: without it, the blow is what it does")
+    w, me, once, _ = armed("i710p1")
+    gain, stays = T.lifts(w, me, "i710p1")
+    out.that(gain > 0 and not stays and D.later_blows(w, me, once) == gain,
+             "**one that the next hit uses up counts once**", f"{gain:.2f} {stays}")
+    w, me, _, _ = armed("i3299p1")
+    gain, stays = T.lifts(w, me, "i3299p1")
+    out.that(gain > 0 and not stays, "and so does one that only leaves a burn", f"{gain:.2f}")
+    # -- what it must leave alone ------------------------------------------
+    w, me, oil, _ = armed("i835p1")
+    before = T.row_damage(w, me, blow)
+    T.lifts(w, me, "i835p1")
+    T.memo(w, T.ROWS).clear()
+    out.that(T.row_damage(w, me, blow) == before,
+             "control: trying it changes no price of the blow itself", f"{before:.2f}")
+    w, me, still, _ = armed("i2728p1")
+    out.that(D.later_blows(w, me, still) == 0,
+             "control: one that only guards adds nothing to a blow")
+
+
 def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
     """The AI scored a jump as if it went nowhere, and a fall as costing nothing. #2555."""
     from combat_engine import chargen
@@ -194275,6 +194343,9 @@ UNPRICED_KINDS_OWED = frozenset(
         # through, so a teleport is preferred on where it lands rather
         # than on being a teleport.
         "teleport",
+        # Done, too: `doctrine.landings` scores a walk to each square it may land in,
+        # by its chance, and `jump_worth` checks it. #2555.
+        "jump",
         # **The one that is DONE rather than deferred**, and it should
         # not be read as debt. `doctrine.py:1739` prices a run as
         # `ca_conceded` plus a figure that scales with the attack
@@ -230347,6 +230418,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "later_blows": (
+        what_helps_later_blows_is_paid_for,
+        "a power that helps its user's later blows is worth that help (#1102)",
     ),
     "jump_worth": (
         a_jump_is_worth_where_it_comes_down,
