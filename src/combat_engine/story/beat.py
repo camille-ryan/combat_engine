@@ -3403,7 +3403,8 @@ class Director:
         after = ""
         first = cast[0].name
         if news := tell[first]:
-            news_told = whosays.own_words(first, news) or self._news(cast[0], news)
+            news_told = whosays.own_words(first, news) or (
+                "" if whosays.staged(news) else self._news(cast[0], news))
             if news_told:
                 does, says = kept.get(first, ("", ""))
                 kept[first] = does, f"{says} {news_told}".strip()

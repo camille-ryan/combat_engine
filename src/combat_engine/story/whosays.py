@@ -412,12 +412,23 @@ def own_words(who: str, note: str) -> str:
     return " ".join(x if x[-1] in ".!?" else x.rstrip(" ,") + "." for x in (hit[1], *more))
 
 
+#: The page speaking to the DM or to the players, and nobody in the scene.
+_TOLD = re.compile(
+    r"\b(?:he|she|they|the \w+) (?:\w+ly )?(?:introduces?|comments?|explains?|offers?|promises?)\b"
+    r"|\byou are (?:given|told|promised|offered|asked)\b", re.I)
+
+
+def staged(note: str) -> bool:
+    """Is it a direction, as "He introduces himself."? Then it is told and never said. #2577."""
+    return bool(_TOLD.search(note))
+
+
 def about_them(who: str, note: str) -> bool:
     """Does a page's sentence speak of them? Then nobody can tell it as news. #2577.
 
     "The innkeeper tells you this: The innkeeper owns the place."
     """
-    return bool(re.search(rf"\b{_name(who)}", note, re.I))
+    return staged(note) or bool(re.search(rf"\b{_name(who)}", note, re.I))
 
 
 def begins(who: str) -> str:

@@ -151832,6 +151832,17 @@ def everybody_speaks_for_themselves(out: Result) -> None:
                    retold="The weather is fine.").says("Hello.")
         out.that(got.endswith(want) and ("tells you" in want or "tells you" not in got),
                  f"a page's sentence is told as what it is: {note}", got)
+    for note, said in (
+            ("In either case, he introduces himself as a friend and offers a reward.", False),
+            ("You are given a drawing of the mill and promised a reward.", False),
+            ("A bad business, the miller comments, but the rules are the rules.", False),
+            ("He offers a reward for the lantern.", False),
+            ("The mill burnt down, and the miller lives in the barn.", True),
+            ("You are not to open the barn.", True)):
+        got = Talk([good], scene(npcs=[{"name": "Halvard", "wants": "peace", "knows": [note]}]),
+                   retold=note).says("Hello.")
+        out.that("tells you" not in got and got.endswith(note + '"' * said),
+                 f"a direction is told, and news is said: {note}", got)
     out.that([whosays.about_them(*x) for x in (
         ("Halvard Moss", "Halvard left."), ("one of the guards", "The guards sleep."),
         ("the old miller by the door", "This miller is ill."), ("Halvard Moss", "The moor."),
