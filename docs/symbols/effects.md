@@ -137,6 +137,8 @@ Things that persist on the board or on a creature, and the windows that fire whi
   - A `c.watch` that costs the watcher the action a trigger costs.
 - `c.cancel(self) -> 'bool'`
   - Stop the thing that triggered this.
+- `c.dismissable(self, who: 'int', cost: 'ActionType' = <ActionType.MINOR: 'minor'>) -> 'Effect | None'`
+  - The caster may send this creature away. *"Until you dismiss it as a minor action."*
 - `c.dispel(self, thing: 'int') -> 'bool'`
   - Destroy a zone or a conjuration, and unwind what it was holding.
 - `c.end_effect(self, effect: 'Effect | None' = None, *, on: 'int | None' = None, against: 'str' = '', save_ends: 'bool' = False, carrying: 'Condition | None' = None, why: 'str' = '') -> 'Effect | None'`
