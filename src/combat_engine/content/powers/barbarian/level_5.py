@@ -375,17 +375,11 @@ def p4943(c: Cast) -> None:
     me = c.me
     stance = enter(c)
 
-    def regenerate(ev: TurnStart) -> None:
-        if ev.actor == me and not ev.ghost and c.wounded(me):
-            c.heal(3, on=me)
-
     def rally(ev: Dropped) -> None:
         if ev.actor == me and c.may("spend a healing surge", who=me):
             c.surge(on=me)
 
-    healing = c.watch(
-        TurnStart, regenerate, until=When.ENCOUNTER, on=me, label=f"{c.ref} rage"
-    )
+    healing = c.regeneration(3, on=me, until=When.ENCOUNTER)
     rescue = c.watch(
         Dropped,
         rally,

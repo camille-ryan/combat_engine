@@ -17,7 +17,6 @@ from combat_engine.engine import (
     When,
     power,
 )
-from combat_engine.engine.events import TurnStart
 from combat_engine.engine.grid import distance
 from combat_engine.engine.movement import forced
 
@@ -91,11 +90,5 @@ def p1522(c: Cast) -> None:
     amount = 2 + c.con_mod
     stance = c.stance(label="p1522")
 
-    def regenerate(ev: TurnStart) -> None:
-        if ev.actor == me and not ev.ghost and c.bloodied(on=me):
-            c.heal(amount, on=me)
-
-    watching = c.watch(
-        TurnStart, regenerate, until=When.ENCOUNTER, on=me, label="p1522 regeneration"
-    )
+    watching = c.regeneration(amount, on=me, until=When.ENCOUNTER, while_bloodied=True)
     stance.on_end.append(lambda: c.world.effects.end(watching, "stance ended"))

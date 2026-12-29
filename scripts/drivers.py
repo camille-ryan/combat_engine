@@ -77765,8 +77765,9 @@ def the_fight_is_lost_once_all_are_down(out: Result) -> None:
     """
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
-    from combat_engine.engine.components import Conditions, Health, Summon
+    from combat_engine.engine.components import Conditions, Health, Powers, Summon
     from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnStart
     from combat_engine.engine.types import Condition, Team
 
     def scene(*hps: int) -> tuple[World, Encounter, list[int], int]:
@@ -77802,7 +77803,24 @@ def the_fight_is_lost_once_all_are_down(out: Result) -> None:
 
     world, encounter, ours, _foe = scene(-3, -7)
     Cast(world=world, me=ours[0], ref="drivers:lost").regeneration(5, until=When.ENCOUNTER)
-    out.that(not encounter.over, "**one who regenerates will be up, so it goes on**")
+    out.that(encounter.beaten, "**regeneration asks for 1 hit point, so it saves nobody** #2617")
+
+    # A card that does raise its owner from 0 as their turn starts.
+    world, encounter, ours, _foe = scene(-3, -7)
+    powers, health = world.need(ours[0], Powers), world.need(ours[0], Health)
+    powers.known, health.surges = [*powers.known, "i3131p1"], 1
+    out.that(not encounter.over, "**one with i3131p1 ready will be up, so it goes on**")
+    health.surges = 0
+    out.that(encounter.beaten, "**but not without a healing surge to spend on it**")
+    health.surges = 1
+    (world.get(ours[0], Conditions) or world.add(ours[0], Conditions())).counts = {
+        Condition.DYING: 1}
+    encounter.triggers.disarm()
+    encounter.triggers.arm()
+    world.bus.emit(TurnStart(actor=ours[0], round=world.round))
+    out.that(health.hp > 0, "and it does get them up", str(health.hp))
+    health.hp, health.surges = -3, 1
+    out.that(encounter.beaten, "**nor once it is spent**")
 
     world, encounter, ours, _foe = scene(-3, 12)
     out.that(not encounter.over, "THE CONTROL: somebody beside the party keeps it going")
@@ -77817,6 +77835,76 @@ def the_fight_is_lost_once_all_are_down(out: Result) -> None:
     world.need(foe, Health).hp = 0
     out.that(encounter.over and encounter.winner is Team.PC and not encounter.beaten,
              "**the last foe dead as the last hero falls is still a win**")
+
+
+def regeneration_asks_for_a_hit_point(out: Result) -> None:
+    """Whoever was down got their regeneration, and so got up again every turn. #2617.
+
+    The handbook gives it to somebody "with at least 1 hit point".
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Healed, TurnStart
+    from combat_engine.engine.types import Team
+
+    def scene(ref: str, cls: str) -> tuple[World, int, int, Cast]:
+        world = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(cls=cls, level=10, race="r7"), (5, 5))
+        mate = chargen.spawn(
+            world, chargen.Character(cls="fighter", level=10, race="r7"), (6, 5))
+        foe = loader.spawn(world, "m212", (5, 6), team=Team.ENEMY)
+        Encounter(world).start()
+        for eid in (me, mate, foe):
+            health = world.need(eid, Health)
+            health.max_hp = health.hp = 400
+        whose = mate if ref in ("p7888", "p12869") else me
+        world.rng.loaded = 15
+        cast = Cast(world=world, me=me, ref=ref,
+                    target=mate if whose == mate else foe, targets=[])
+        return world, me, whose, cast
+
+    def healed(world: World, eid: int, hp: int) -> int:
+        """What the start of a turn gives back to somebody at `hp`."""
+        health = world.need(eid, Health)
+        health.hp = hp
+        world.bus.emit(TurnStart(actor=eid, round=world.round))
+        return health.hp - hp
+
+    rows = {"p2938": "avenger", "p4943": "barbarian", "p7888": "cleric", "p929": "cleric",
+            "p1522": "fighter", "p12869": "shaman", "p3952": "swordmage",
+            "p5128": "warden", "p9846": "warden"}
+    for ref, cls in rows.items():
+        world, _me, whose, cast = scene(ref, cls)
+        must(dsl.get(ref), ref).body(cast)
+        healed(world, whose, 100)  # A bonus some heroes have once is spent on this.
+        up, one = healed(world, whose, 100), healed(world, whose, 1)
+        down = [healed(world, whose, hp) for hp in (0, -1, -90)]
+        out.that(up > 0 and one == up, f"THE CONTROL: {ref} heals somebody at 100, and at 1",
+                 f"{up} {one}")
+        out.that(down == [0, 0, 0], f"**and nobody at 0 or fewer** ({ref})", str(down))
+        again = healed(world, whose, 50)
+        out.that(again == up, f"and is there again once they are up ({ref})", str(again))
+
+    world, me, mate, cast = scene("p7888", "cleric")
+    must(dsl.get("p7888"), "p7888").body(cast)
+    cast.damage(250, on=me)
+    world.need(me, Health).hp = 400
+    out.that(healed(world, mate, 100) == 0,
+             "**p7888 is over once its cleric was bloodied, though they are hale again**")
+
+    # The one door the rest go through: a trait's, a monster's own line, a plain one.
+    world, me, _, _ = scene("drivers:regen", "fighter")
+    Cast(world=world, me=me, ref="drivers:regen").regeneration(5, until=When.ENCOUNTER)
+    told: list[Healed] = []
+    world.bus.on(Healed, told.append)
+    healed(world, me, 400)
+    out.that(not told, "**nobody hears of a healing at full hit points**", str(told))
+    got = [healed(world, me, hp) for hp in (400, 397, 1, 0, -1)]
+    out.that(got == [0, 3, 5, 0, 0], "the verb itself: never above the full, never from 0",
+             str(got))
 
 
 def whoever_is_inside_goes_along(out: Result) -> None:
@@ -188114,10 +188202,9 @@ def a_foe_leaves_a_beaten_party_alone(out: Result) -> None:
     """The foe that dropped the last hero went on hitting the fallen. #2394."""
     from combat_engine import chargen
     from combat_engine.content import loader
-    from combat_engine.engine import Bus, Cast, Rng, World
+    from combat_engine.engine import Bus, Rng, World
     from combat_engine.engine.actions import Action, legal
     from combat_engine.engine.components import Budget, Health, Powers
-    from combat_engine.engine.durations import When
     from combat_engine.engine.events import AttackRolled, Dropped
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.turns import Encounter
@@ -188164,7 +188251,8 @@ def a_foe_leaves_a_beaten_party_alone(out: Result) -> None:
     out.that(goes_on > 0, "THE CONTROL: with a hero still standing it goes on", f"{goes_on}")
 
     world, enc, pol, foe, ours = scene(3, -1, -2)
-    Cast(world=world, me=ours[1], ref="drivers:fallen").regeneration(5, until=When.ENCOUNTER)
+    # This card raises its owner as their turn starts; regeneration doesn't. #2617.
+    world.need(ours[1], Powers).known.append("i3131p1")
     # It would use this one first, to strike better.
     world.need(foe, Powers).note_use("m1000a2", world.round)
     offered = [a for a in legal(world, enc, foe) if a.available and set(a.targets) & set(ours)]
@@ -233733,6 +233821,8 @@ DRIVERS = {
         the_fight_is_lost_once_all_are_down,
         "every hero down ends the fight, the dying still dying (#2394)",
     ),
+    "regen_when_down": (regeneration_asks_for_a_hit_point,
+                        "regeneration does nothing for somebody at 0 hit points or fewer (#2617)"),
     "impossible_clauses": (a_clause_said_impossible_is_there,
                            "powers whose rows said the engine couldn't do a clause do it"),
     "own_limits": (a_card_keeps_its_own_limits,

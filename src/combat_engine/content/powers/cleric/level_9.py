@@ -148,18 +148,7 @@ def p929(c: Cast) -> None:
     """
     if c.first:
         me = c.me
-
-        def regenerate(ev: TurnStart) -> None:
-            if ev.actor == me and not ev.ghost and c.bloodied(on=me):
-                c.heal(5, on=me)
-
-        c.watch(
-            TurnStart,
-            regenerate,
-            until=When.ENCOUNTER,
-            on=me,
-            label=f"{c.ref} regeneration",
-        )
+        c.regeneration(5, on=me, until=When.ENCOUNTER, while_bloodied=True)
         for friend in sorted({me, *c.in_squares(c.area(), side="ally")}):
             c.bonus(AC, 2, on=friend, until=When.ENCOUNTER, kind="power")
     if c.target is None or c.me in hidden_from(c.world, c.target):

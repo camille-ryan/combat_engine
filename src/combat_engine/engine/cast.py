@@ -22182,6 +22182,9 @@ class Cast:
         `while_bloodied` is the commoner printed form of the two: a
         regenerating monster usually only does it while hurt.
 
+        **Nothing at 0 hit points or fewer.** The handbook gives it to somebody
+        "with at least 1 hit point", and no card says otherwise. #2617.
+
         `unless` reads *state* at the moment of the tick, and is the other
         printed shape -- "if it starts its turn on the ground, its
         regeneration does not function that turn". Distinct from
@@ -22299,11 +22302,15 @@ class Cast:
         def tick(ev: Any) -> None:
             if ev.actor != who or ev.ghost:
                 return
+            if self.world.need(who, Health).hp < 1:
+                return
             if while_bloodied and not self.bloodied(on=who):
                 return
             if unless is not None and unless():
                 return
             if (unless_struck_by or unless_damaged_by) and suppressed():
+                return
+            if not self.wounded(on=who):
                 return
             # **Read at the tick when it is a callable**, which is what
             # lets another row raise it. A number closed over here is

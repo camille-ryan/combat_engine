@@ -309,7 +309,8 @@ def p9846(c: Cast) -> None:
         return
 
     def regenerate(ev: TurnStart) -> None:
-        if ev.actor != c.me or not c.bloodied(c.me):
+        if (ev.actor != c.me or ev.ghost or not c.bloodied(c.me)
+                or c.world.need(c.me, Health).hp < 1):
             return
         beside = [
             a for a in c.within(1, side="ally") if a != c.me and c.bloodied(a)

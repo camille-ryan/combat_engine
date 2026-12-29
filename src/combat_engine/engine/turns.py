@@ -47,7 +47,7 @@ from .query import (
     surge_value,
     team,
 )
-from .types import DOWNGRADES, ActionType, Condition, Team, Usage
+from .types import DOWNGRADES, ActionType, Condition, Keyword, Team, Usage
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -757,9 +757,10 @@ class Encounter:
 
         The fight is lost, and what becomes of the dying is the story's. It used to go on
         until each was killed where they lay. An ally on their feet keeps it going, and so
-        does somebody down who regenerates: they will be up on their own turn. A twenty on
-        a death save is only a chance. Asleep or stunned isn't down: it ends by itself.
-        What a power summoned doesn't fight on alone. With no foe left, the party has won.
+        does somebody down with a card that raises them as their turn starts. Regeneration
+        doesn't: it asks for 1 hit point. #2617. A twenty on a death save is only a chance.
+        Asleep or stunned isn't down: it ends by itself. What a power summoned doesn't
+        fight on alone. With no foe left, the party has won.
         """
         up = [e for e in combatants(self.world) if alive(self.world, e)]
         ours = [e for e in up
@@ -767,8 +768,18 @@ class Encounter:
         foes = any(team(self.world, e) is Team.ENEMY for e in up)
         return foes and bool(ours) and not any(
             self.world.need(e, Health).hp > 0
-            or any(held.label.endswith("regeneration") for held in self.world.effects.of(e))
-            for e in ours)
+            or self._rises(e) for e in ours)
+
+    def _rises(self, eid: int) -> bool:
+        """Does this one, dying, hold a card ready that raises them as their turn starts?"""
+        from .dsl import get, usable
+
+        held = self.world.get(eid, Powers)
+        rows = [p for ref in (held.all if held else ()) if (p := get(ref)) is not None]
+        return self.world.need(eid, Health).surges > 0 and any(
+            Keyword.HEALING in p.keywords
+            and any(t.event is TurnStart for t in p.triggers)
+            and usable(self.world, eid, p, dying=True)[0] for p in rows)
 
     @property
     def over(self) -> bool:
