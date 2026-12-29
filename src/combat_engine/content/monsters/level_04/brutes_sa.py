@@ -116,7 +116,6 @@ from combat_engine.engine.events import (
     EffectApplied,
     Hit,
     Miss,
-    Moved,
     TurnEnd,
     ZoneEntered,
     ZoneExited,
@@ -268,12 +267,11 @@ def m1023a0(c: Cast) -> None:
     damage=Damage("2d6", 4),
 )
 def m1023a1(c: Cast) -> None:
-    """The move is the creature's own and the pull drags the held target along,
-    so both take the creature's speed."""
+    """Its own move, and the held creature comes with it. #2590."""
     if c.strike():
         c.hit()
-        c.move(c.speed_of())
-        c.pull(c.speed_of())
+        with c.hauling(only=c.target, quiet=False):
+            c.move(c.speed_of())
 
 
 @power(
@@ -285,21 +283,10 @@ def m1023a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1023a2(c: Cast) -> None:
-    """Three of the four clauses the engine already keeps: a grab here is a
-    relation nothing has to sustain and no condition ends. What is left to say
-    is the escape defence -- `escape.attempt` reads a `grab_defence` modifier,
-    which is the one hook for a printed number on top of a defence -- and the
-    drag when something else moves the creature."""
-    me = c.me
-    c.bonus("grab_defence", 5, on=me, until=When.ENCOUNTER)
-
-    def dragged(ev: Moved) -> None:
-        if ev.actor != me or getattr(ev, "kind_", "") not in ("push", "pull", "slide"):
-            return
-        for victim in list(c.world.relations.targets(Relation.GRABBED_BY, me)):
-            c.pull(10, on=victim)
-
-    c.watch(Moved, dragged, until=When.ENCOUNTER, on=me, label=f"{c.ref} drag")
+    """A grab here needs no sustaining and no condition ends it. What is left to say is the
+    escape defence, and that whoever it holds comes along when something shoves it. #2590."""
+    c.bonus("grab_defence", 5, on=c.me, until=When.ENCOUNTER)
+    c.hauls(kinds=("push", "pull", "slide"), quiet=False)
 
 
 # --------------------------------------------------------------------------

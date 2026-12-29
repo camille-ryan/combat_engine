@@ -1623,24 +1623,9 @@ def m1596a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1596a4(c: Cast) -> None:
-    """It walks and its prisoners come with it.
-
-    `Condition.GRABBED` stops the victim moving and asks nothing of the
-    grabber, so the prisoners do not follow of their own accord: they are
-    placed afterwards, which is the printed "at the end of its movement it
-    places the grabbed creatures in any squares adjacent to it". Each is
-    offered a square its own footprint fits in.
-    """
-    held = sorted(c.grabbing())
-    c.move(c.speed_of())
-    for who in held:
-        beside = [
-            sq
-            for sq in _free_square_within(c, c.me, 1, mover=who)
-            if sq not in squares(c.world, c.me)
-        ]
-        if beside:
-            c.slide(20, on=who, to=beside[0])
+    """It walks and its prisoners come with it, each to a free square beside it. #2590."""
+    with c.hauling(quiet=False):
+        c.move(c.speed_of())
 
 
 # ==========================================================================

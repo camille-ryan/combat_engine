@@ -334,8 +334,8 @@ def m6684a0(c: Cast) -> None:
 
     def sustained() -> None:
         c.flat(8, on=victim)
-        c.shift(1)
-        c.pull(1, on=victim)
+        with c.hauling(only=victim):
+            c.shift(1)
 
     held = c.effect(f"{c.ref} grip", until=When.SUSTAIN, on=c.me, sustain=ActionType.STANDARD)
     c.on_sustain(held, sustained)

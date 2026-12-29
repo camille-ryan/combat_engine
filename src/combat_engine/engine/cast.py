@@ -11379,6 +11379,46 @@ class Cast:
         return bool(self.attack(self.str_, Defense.FORT, on=who,
                                 as_="move_grabbed"))
 
+    def hauls(
+        self, *, only: int | None = None, until: When = When.ENCOUNTER,
+        when: Callable[[dict[str, Any]], bool] | None = None,
+        kinds: tuple[str, ...] = (), quiet: bool = True,
+    ) -> list[Effect]:
+        """*"When it moves, it pulls with it any creature grabbed by it."*
+
+        The hold doesn't end when a step takes it out of reach: the held creature is
+        brought beside it. `quiet` is that it gets no swing at that move, which most of
+        these cards print. `only` is one of several, and `when` is asked at each step
+        (`target`, `kind`). `kinds` is for a card that means another sort of moving: a
+        teleport, or being shoved. For a single move, see `hauling`. #2590.
+        """
+        me = self.me
+
+        def mine(who: int) -> bool:
+            return only in (None, who) and who in self.grabbing(of=me)
+
+        def asks(ctx: dict[str, Any]) -> bool:
+            willing = ctx["kind"] not in ("push", "pull", "slide", "teleport", "place")
+            return mine(ctx["target"]) and (ctx["kind"] in kinds if kinds else willing) \
+                and (when is None or when(ctx))
+
+        laid = [self.bonus("hauls", 1, on=me, until=until, when=asks)]
+        if quiet:
+            laid.append(self.no_provoke(on=me, until=until, when=lambda ctx: bool(
+                ctx["to"] and mine(ctx["actor"]))))
+        return [effect for effect in laid if effect is not None]
+
+    @contextmanager
+    def hauling(self, *, only: int | None = None, quiet: bool = True,
+                kinds: tuple[str, ...] = ()) -> Iterator[None]:
+        """`hauls` for the moves made inside the block. #2590."""
+        laid = self.hauls(only=only, until=When.EOT, quiet=quiet, kinds=kinds)
+        try:
+            yield
+        finally:
+            for effect in laid:
+                self.world.effects.end(effect, "it has stopped")
+
     def aid_attack(self, enemy: int, ally: int, *, until: When = When.EONT) -> Effect | None:
         """"That ally gains a +2 bonus to its next attack roll against the
         chosen enemy."

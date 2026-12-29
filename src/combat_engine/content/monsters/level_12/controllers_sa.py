@@ -6195,21 +6195,8 @@ def m5807a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5815a0(c: Cast) -> None:
-    """Whatever it holds comes along. Answered on `MoveEnd`, which is after the
-    move: the row is not trying to change where it went, only to drag the
-    captives after it. `c.pull` anchors on the caster by default, so the
-    distance asked for is the gap and the pull stops when it closes."""
-    me = c.me
-
-    def drag(ev: Any) -> None:
-        if getattr(ev, "actor", None) != me:
-            return
-        for caught in _holding(c.world, me):
-            gap = distance_between(c.world, me, caught)
-            if gap > 1:
-                c.pull(gap, on=caught)
-
-    c.watch(MoveEnd, drag, until=When.ENCOUNTER, on=me, label=c.ref)
+    """What it holds comes along when it moves. #2590."""
+    c.hauls(quiet=False)
 
 
 @power(

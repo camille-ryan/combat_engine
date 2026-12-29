@@ -1012,7 +1012,8 @@ def m1936a3(c: Cast) -> None:
     victim = next(iter(c.grabbing()), None)
     if victim is None:
         return
-    c.shift(3, share=True)
+    with c.hauling(only=victim):
+        c.shift(3)
     c.damage("2d6", 3, dtype=DamageType.NECROTIC, on=victim)
 
 
