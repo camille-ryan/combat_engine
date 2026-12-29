@@ -121617,6 +121617,61 @@ def the_page_is_told_who_rides_whom(out: Result) -> None:
     out.that({a.rides for a in render.state(session).actors} == {None},
              "and once it is off, no more", "")
 
+    # -- a hero on a horse goes by its legs: the horse's speed, jumps and dangers. #2598
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Ability, Team, skills
+    from combat_engine.engine.components import Movement, Side, Stats
+    from combat_engine.engine.movement import leaps
+
+    session = Session.create(seed=7)
+    world, wire = session.world, session.wire
+    grid, hero = world.grid, session.current
+    foe = next(e for e in sorted(creatures(world)) if not (wire.id(e) or "").startswith("pc"))
+    for e in creatures(world):
+        if e not in (hero, foe):
+            world.despawn(e)
+    grid.blocking.clear()
+    grid.lift(hero)
+    horse = spawn(world, "m280", (3, 3))
+    world.need(horse, Side).team = Team.PC
+    world.need(horse, Movement).speed = 9
+    world.need(horse, Stats).scores[Ability.STR] = 30
+    world.need(hero, Position).square = (3, 3)
+    world.relations.set(Relation.RIDDEN_BY, horse, hero)
+    # Beside the horse's far side, and two squares from who sits on it.
+    grid.lift(foe)
+    world.need(foe, Position).square = (5, 3)
+    grid.place(foe, frozenset({(5, 3)}))
+
+    def now() -> tuple[Any, Any]:
+        shown = render.state(session)
+        return shown.movement, next(a for a in shown.actors if a.id == wire.id(hero))
+
+    move, seen = now()
+    far = max(max(abs(x - 3), abs(y - 3)) for x, y in move.free + move.risky)
+    out.that(seen.speed == 9 and far > 6, "a rider's speed is the mount's, and so is its reach",
+             f"{seen.speed} {far}")
+    out.that("3,7" in move.warnings and "provokes" in move.warnings["3,7"],
+             "**a foe that only the horse is next to makes riding off risky**",
+             f"{len(move.warnings)} {move.warnings.get('3,7')}")
+    for x in range(grid.width):
+        grid.elevation[x, 6] = -4
+    move, _ = now()
+    odds = {k: j.says for k, j in move.jumps.items()}
+    offers = leaps(world, horse)
+    mine, its = (skills.modifier(world, e, "athletics", purpose="jump") for e in (hero, horse))
+    want = {f"{x},{y}": min(1.0, (21 - leap.dc + its) / 20) for (x, y), leap in offers.items()}
+    out.that(bool(odds) and mine != its and set(odds) == set(want) and all(
+        said.startswith("Sure" if want[k] >= 1 else f"{want[k]:.0%}")
+        for k, said in odds.items()), "and a jump is the horse's, at the horse's chance",
+        f"{mine} {its} {list(odds.items())[:2]} {list(want.items())[:2]}")
+    session.encounter.order.append(horse)
+    move, seen = now()
+    out.that(not (move.free or move.risky or move.run or move.shift)
+             and move.why_not.endswith("rides, and the mount moves on its own turn"),
+             "on a mount with a turn of its own nobody walks, and is told why",
+             f"{move.why_not} {len(move.free)}")
+
 
 def the_page_asks_before_a_heros_oil_is_used_up(out: Result) -> None:
     """In a hard fight the computer may use up what a companion bought. The player's own

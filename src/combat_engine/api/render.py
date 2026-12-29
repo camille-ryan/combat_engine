@@ -73,6 +73,7 @@ from combat_engine.engine.query import (
     creatures,
     defence,
     is_,
+    legs,
     mind,
     speed,
     squares,
@@ -552,7 +553,8 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         role=_monster_field(ident.ref, "role"),
         rank=rank_of(ident.ref),
         size=pos.size.value,
-        speed=_speed(world, eid),
+        # On a horse, the horse's. #2598.
+        speed=_speed(world, legs(world, eid) or eid),
         initiative_mod=(init.bonus if (init := world.get(eid, Initiative)) else 0),
         senses=_monster_field(ident.ref, "senses"),
         mtype=_monster_field(ident.ref, "kind"),
@@ -1552,6 +1554,12 @@ def _stuck(session: Session, actor: int) -> str:
     from combat_engine.engine.conditions import rules
     from combat_engine.engine.query import active
 
+    mover = legs(session.world, actor)
+    if mover is None:
+        return f"{_name(session, actor)} rides, and the mount moves on its own turn"
+    if mover != actor and Condition.PRONE in active(session.world, mover):
+        return f"{_name(session, mover)} is lying down"
+    actor = mover
     now = active(session.world, actor)
     if held := [c.value for c in now if rules(c).cannot_move]:
         return f"{_name(session, actor)} is {' and '.join(held)} and can't move"
@@ -1635,12 +1643,14 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
     rank = {"move": 3, "run": 2, "shift": 1}
     best: dict[str, int] = {}
     jumps: dict[str, dto.JumpDTO] = {}
-    over = leaps(world, actor) if any(a.kind == "jump" for a in options) else {}
-    springs = modifier(world, actor, "athletics", purpose="jump") if over else 0
+    # Whose feet they are: a rider goes by its mount's. #2598.
+    mover = legs(world, actor) or actor
+    over = leaps(world, mover) if any(a.kind == "jump" for a in options) else {}
+    springs = modifier(world, mover, "athletics", purpose="jump") if over else 0
     for action in options:
         if action.kind == "jump" and action.dest in over:
             lands = max(0.0, min(1.0, (21 - over[action.dest].dc + springs) / 20))
-            why = risk_along(world, actor, list(action.path), leap=over[action.dest].length)
+            why = risk_along(world, mover, list(action.path), leap=over[action.dest].length)
             sure = "Sure to land there" if lands >= 1 else (
                 f"{lands:.0%} to land there (Athletics), or it comes down short")
             jumps[f"{action.dest[0]},{action.dest[1]}"] = dto.JumpDTO(
@@ -1652,7 +1662,7 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
         square = tuple(action.dest)
         key = f"{square[0]},{square[1]}"
         path = list(action.path)
-        why = risk_along(world, actor, path)
+        why = risk_along(world, mover, path)
         if best.get(key, 0) < rank[action.kind]:
             best[key] = rank[action.kind]
             paths[key] = path
@@ -1669,12 +1679,12 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
         else:
             free.append(square)
 
-    mv = world.get(actor, Movement)
+    mv = world.get(mover, Movement)
     # Only whoever has rolled this round: asking is not to roll. See `_speed`.
     sank = (mv is not None and _wet(world) and not mv.modes.get("swim")
             and mv.swim_round == world.round and not mv.swim_squares)
     return dto.MovementDTO(
-        why_not=(f"{_name(session, actor)} could not swim this round" if sank
+        why_not=(f"{_name(session, mover)} could not swim this round" if sank
                  else _stuck(session, actor)),
         free=sorted(free),
         risky=sorted(risky),
