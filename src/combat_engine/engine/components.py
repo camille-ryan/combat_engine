@@ -929,9 +929,9 @@ class Defences:
 class Trap:
     """Marks an entity as a hazard rather than a creature.
 
-    A trap has a `Position` and attacks like anything else, but no `Health`
-    and no `Side` -- which is what keeps it out of `query.creatures`, so it
-    takes no turn, holds no initiative slot, and grants nobody cover. The
+    A trap has a `Position` and attacks like anything else, but no `Side`, and
+    `query.creatures` leaves it out, so it is nobody's foe and grants nobody cover. One
+    whose card says how to break it has `Health` as well (`traps.give_body`). The
     component exists mainly so a power can *ask*: several rows give a bonus
     to defences "against traps", and until something on the board could be
     one, that sentence had no subject.
@@ -974,9 +974,8 @@ class Trap:
     #: forgets it, and a party whose best passive is under the DC would
     #: have no way to find the trap at all. #959.
     #:
-    #: It does not override `perception_dc is None`. A block printing no DC
-    #: cannot be found in advance by either route -- otherwise the active
-    #: check would quietly undo the more careful of the two readings above.
+    #: A block printing no DC cannot be found in advance by either route, unless its
+    #: card says that anybody sees it: then it is found from the start. #2578.
     found: bool = False
     #: **The printed save-ends burn**, `(amount, type)`, or `(0, "")` for a
     #: block that prints none.
@@ -1045,6 +1044,8 @@ class Trap:
     #: The printed initiative of one that attacks turn after turn once it is set off,
     #: or `None` for one that goes off once and is spent.
     initiative: int | None = None
+    #: Its hit points are one square's, so one lying on several can't be broken whole.
+    each_square: bool = False
     #: A scene's word that its own monsters neither suffer this trap nor set it off.
     spares_foes: bool = False
 

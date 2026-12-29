@@ -282,16 +282,15 @@ def _noticed(world, trap) -> bool:  # noqa: ANN001
     remains a stored bit, which is the split that keeps each honest: the
     passive half cannot drift, and the rolled half cannot be forgotten.
 
-    The `None` guard stays **first** and governs both. A block printing no
-    DC is unfindable in advance by either route; letting a search beat it
-    would undo the more careful of the two decisions above.
+    A search never finds one that prints no DC. The engine marks it found where its
+    card says that anybody sees it, and once it has gone off. #2578.
     """
     from combat_engine.engine.skills import passive
 
-    if trap.perception_dc is None:
-        return False
     if trap.found:
         return True
+    if trap.perception_dc is None:
+        return False
     return any(
         passive(world, eid, "perception") >= trap.perception_dc
         for eid in creatures(world)
