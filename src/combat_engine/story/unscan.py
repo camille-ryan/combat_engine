@@ -15,6 +15,7 @@ from __future__ import annotations
 import functools
 import re
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,8 @@ COMMON = 3
 MEANT = 10
 #: Seen this often, it can be half of two words run together.
 OFTEN = 60
+#: A name used this many times as often as another is the right one of the two.
+SURE = 5
 ENGLISH = Path("/usr/share/dict/words")
 
 #: What a scanner reads, and what was printed.
@@ -213,6 +216,54 @@ def _named(word: str, ours: Counter[str]) -> str:
     near = [n for n, times in ours.items() if times >= 5 and len(n) == len(word) and sum(
         a != b for a, b in zip(n, word, strict=True)) == 1]
     return max(near, key=lambda n: ours[n], default="")
+
+
+def _slip(a: str, b: str) -> bool:
+    """One letter apart: another, one more, one fewer, or two next to each other swapped.
+
+    An ending is no slip: a guard and the guards, a woman and the women.
+    """
+    if a[0] != b[0] or min(len(a), len(b)) < 4:
+        return False
+    if len(a) == len(b):
+        off = [i for i in range(len(a)) if a[i] != b[i]]
+        if len(off) == 1:
+            return {a[-3:], b[-3:]} != {"man", "men"}
+        return len(off) == 2 and off[1] == off[0] + 1 and a[off[0]] == b[off[1]] and (
+            a[off[1]] == b[off[0]])
+    short, long = sorted((a, b), key=len)
+    return long != short + "s" and any(
+        long[:i] + long[i + 1:] == short for i in range(len(long)))
+
+
+def spelt(raw: dict[str, Any], root: Path, say: Callable[[str], None]) -> dict[str, Any]:
+    """One spelling for each person, the one their book uses far more often. #2586."""
+    folder = root / raw["id"] / "pages"
+    ours = _book(folder)[1]
+    small = _english(ENGLISH) | {w for f in folder.glob("*.txt") for w in re.findall(
+        r"\b[a-z]+\b", f.read_text(errors="replace"))}
+    right: dict[str, str] = {}
+    for word in sorted({w for s in raw["scenes"] for part in ("npcs", "foes")
+                        for who in s.get(part, ()) for w in names(who["name"])}):
+        if word.lower() in small:
+            continue
+        near = [n for n, times in ours.items()
+                if times >= SURE * max(ours[word], 1) and _slip(n, word)]
+        if len(near) == 1:
+            right[word] = near[0]
+            say(f"{word!r} is a slip for {near[0]!r}")
+    if not right:
+        return raw
+    slip = re.compile(rf"\b(?:{'|'.join(right)})\b")
+
+    def put(x: Any) -> Any:
+        if isinstance(x, list):
+            return [put(one) for one in x]
+        if isinstance(x, dict):
+            # What starts with a line is our own note of what the page had.
+            return {k: v if k.startswith("_") else put(v) for k, v in x.items()}
+        return slip.sub(lambda m: right[m[0]], x) if isinstance(x, str) else x
+    return {**raw, "scenes": put(raw["scenes"])}
 
 
 def unscan(text: str, known: Counter[str], *, badly: bool = False,

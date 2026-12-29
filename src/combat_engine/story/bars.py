@@ -1,8 +1,9 @@
 """Bars or a gate across the room, that hold one side back until they give. #2053.
 
-Nobody walks through while it stands. Both sides see and shoot through
-it, at -2. Where it stands is on the page's map, if the scene has one. Else it is
-ours: the middle of the room, with wall to either side.
+Nobody walks through while it stands. Both sides see and shoot through it, at -5, as
+the page has it for a portcullis or a grate; a `low` one is a railing, at -2. Where it
+stands is on the page's map, if the scene has one. Else it is ours: the middle of the
+room, with wall to either side.
 
 It is on the side of whoever it keeps safe, so only those it holds back can
 attack it. It takes no turn and does not decide who won.
@@ -60,6 +61,15 @@ class Bars:
     clear_beside: bool = False
     #: The foes who go between the bars as if they were not there: rats.
     slips: tuple[str, ...] = ()
+    #: A railing: seen over, not through.
+    low: bool = False
+
+
+@dataclass(frozen=True)
+class Shelter:
+    """On the thing itself: what it gives whoever is shot at across it."""
+
+    cover: Cover
 
 
 def read(raw: Any, where: str, foes: tuple[str, ...], problems: list[str]) -> Bars | None:
@@ -122,6 +132,8 @@ def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
                         when=lambda ctx: not thin(ctx["mover"]))]))
     world.grid.place(thing, frozenset(gap))
     bar, label = frozenset(gap), f"bars:{thing}"
+    gives = Cover.PARTIAL if bars.low else Cover.SUPERIOR
+    world.add(thing, Shelter(gives))
 
     def across(ctx: dict[str, Any]) -> bool:
         a, b = (world.get(ctx.get(k, 0), Position) for k in ("attacker", "target"))
@@ -134,7 +146,8 @@ def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
             return all(world.grid.cover(x, y, blockers=set(bar)) is not Cover.NONE
                        for x in a.squares for y in b.squares)
         # With the walls, or a line would slip between them and the bars.
-        return not any(world.grid.unobstructed(x, y, bar | world.grid.blocking)
+        return not any(world.grid.unobstructed(x, y, bar | world.grid.blocking,
+                                               world.grid.opaque)
                        for x in a.squares for y in b.squares)
 
     def cover(_ev: TurnStart | None = None) -> None:
@@ -143,7 +156,7 @@ def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
             mods = world.get(eid, Mods)
             if eid != thing and mods is not None and not any(
                     m.label == label for m in mods.items):
-                mods.items.append(Mod("cover", 2, label=label, when=across))
+                mods.items.append(Mod("cover", int(gives), label=label, when=across))
                 if thin(eid):
                     mods.items.append(Mod(
                         "may_enter", 1, label=label,

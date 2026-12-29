@@ -92,6 +92,10 @@ _LEARNT = re.compile(r"(?:understands?|realizes?|learns?|senses?|notices?|spots?
 _FAILS = re.compile(r"(?:use of|using) this skill (?:earns|counts as|is|causes|results in)"
                     r"\W+(?:a|an|1)[\w ]*failure", re.I)
 _CANCELS = re.compile(r"cancels? (?:1|one|a) failure", re.I)
+#: "A PC can gain a success with ...": it counts, whichever list it stands in.
+_SCORES = re.compile(r"\bgains? (?:a|one) success\b", re.I)
+#: A skill that shuts for good once somebody misses with it.
+_ONE_MISS = re.compile(r"first failure with this skill", re.I)
 _ALIKE = 0.6
 #: "Moderate DC", in a challenge for any level: the row says nothing, and the party's counts.
 BY_PARTY = -1
@@ -177,11 +181,11 @@ def read(text: str, over: str = "") -> dict[str, Any] | None:
     caps: dict[str, int] = {}
     primary: list[str] = []
     entries = _entries(body)
-    lost: set[str] = set()
+    lost: dict[str, str] = {}
     for m, said in entries:
         flat = " ".join(said.split())
         if _FAILS.search(flat):
-            lost.add(_skill(m["name"]))
+            lost[_skill(m["name"])] = _said(said)[1]
             continue
         if m.re is _OLDER:
             names = re.findall(_ONE, m["name"].lower())
@@ -205,19 +209,23 @@ def read(text: str, over: str = "") -> dict[str, Any] | None:
             if not skill or skill in rows:
                 continue
             rows[skill] = _row(skill, number, said, more)
-            if m.start() < half:
+            if _ONE_MISS.search(flat):
+                rows[skill]["misses"] = 1
+            if m.start() < half or _SCORES.search(flat):
                 primary.append(skill)
                 if cap:
                     caps[skill] = cap
             elif _CANCELS.search(flat):
                 rows[skill]["grants"] = "cancel"
     if not hard or not listed or any(r.get("dc") == 0 for r in rows.values()) or (
-            {*listed} - {*rows} - lost):
+            {*listed} - {*rows} - {*lost}):
         return None
     out: dict[str, Any] = {
         "complexity": hard, **({"failures": losses} if losses else {}),
         "primary": [rows[s] for s in primary],
         "secondary": [r for s, r in rows.items() if s not in primary]}
+    if fails := {s: told for s, told in lost.items() if s and s not in rows}:
+        out["fails"] = fails
     if level:
         out["level"] = level
     return {**out, "caps": caps} if caps else out

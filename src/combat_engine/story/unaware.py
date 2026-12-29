@@ -15,6 +15,7 @@ from combat_engine.engine.grid import Grid, distance, neighbours
 from combat_engine.engine.query import alive, squares
 from combat_engine.engine.skills import passive
 
+from .lines import crosses
 from .module import SEES, START, Scene
 from .reflavour import Reflavour, Wave
 
@@ -41,11 +42,21 @@ def to_hear(grid: Grid, ear: Iterable[Square], noise: Iterable[Square]) -> int:
     """
     ear, noise = set(ear), set(noise)
     shut = {sq for door in grid.doors for sq in door.squares}
+    # Walls on the lines between squares, and the doors in them.
+    walls = grid.opaque - {pair for door in grid.doors for pair in door.sides}
     seen, edge, doors = set(ear), set(ear), 0
     while edge and not seen & noise and doors * DOOR < WALL:
         behind: set[Square] = set()
         while edge:
-            step = {n for sq in edge for n in neighbours(sq)} - seen
+            step: set[Square] = set()
+            for sq in edge:
+                for n in neighbours(sq):
+                    if n in seen or crosses(walls, sq, n):
+                        continue
+                    if not crosses(grid.opaque, sq, n):
+                        step.add(n)
+                    elif grid.passable(n):
+                        behind.add(n)
             behind |= step & shut
             edge = {sq for sq in step if grid.passable(sq)}
             seen |= edge

@@ -118493,7 +118493,12 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
              and "Open: Thievery DC 22, 2 times in a row (standard action, next to it)" in twice,
              "or that it can be forced, what that takes, and where to stand",
              f"{forced} / {lever} / {twice}")
-    free = ["Does not block line of effect", "Can be attacked and broken"]
+    hard = "Provides superior cover to whoever is behind it"
+    free = ["Does not block line of effect", hard, "Can be attacked and broken"]
+    low, near = gate(replace(bars, low=True)), gate(replace(bars, clear_beside=True))
+    out.that(low[2] == "Provides partial cover to whoever is behind it"
+             and near[2] == f"{hard}, unless the attacker is next to it",
+             "and which cover it gives, and to whom not", f"{low} / {near}")
     out.that(said == ["Blocks movement for your side", *free, "Does not stop Rat Swarm"]
              and theirs == ["Blocks movement for your foes", *free],
              "a gate says whom it holds and what to do", f"{said} / {theirs}")
@@ -165991,6 +165996,30 @@ def a_typed_challenge_ends_by_its_tally(out: Result) -> None:
              f"{[str(a) for a in wild.challenge_tries]}")
     out.that(wild.challenge[0] + wild.challenge[1] == len(wild.challenge_tries),
              "and it counts like any other", f"{wild.challenge}")
+    # -- one the page says always fails ---------------------------------------
+    raw = two(2, 2, 5)
+    raw["scenes"][0]["fails"] = {"nature": "Nothing grows on it."}
+    sure = [play(raw | {"id": f"p{n}"}, ["survival", "survival", "endurance"])[0]
+            for n in range(6)]
+    out.that(all(s.challenge_tries[0].skill == "nature" and not s.challenge_tries[0].success
+                 and s.challenge[1] == 1 for s in sure),
+             "a skill the page says always fails does, whatever is rolled, and once",
+             f"{[str(s.challenge_tries[0]) for s in sure]}")
+    out.that([b.rulings[0].fact for b in sure[0].played.beats].count("Nothing grows on it.") == 1
+             and any("that can't work here" in (x.shown or str(x)) for x in sure[0].lines),
+             "and the player hears why", f"{[x.shown or str(x) for x in sure[0].lines][:8]}")
+    raw["scenes"][0] |= {"failures": 1}
+    last, asked = play(raw, "survival")
+    out.that(last.outcome == "lost" and asked == 1, "it can lose the challenge",
+             f"{last.outcome} after {asked}")
+    for bad, why in (({"athletics": ""}, "one it lists"), ({"zz": ""}, "no skill"),
+                     (["nature"], "a list")):
+        raw["scenes"][0]["fails"] = bad
+        try:
+            mod.parse(raw, Path("<driver>"))
+            out.that(False, f"{why} is refused there")
+        except mod.ModuleError:
+            out.that(True, f"{why} is refused there")
     # -- "what could I try?" ---------------------------------------------------
     raw = two(2, 12)
     raw["scenes"][0]["secondary"] = [{"skill": "insight", "what": "read it", "dc": 2}]
@@ -173761,6 +173790,9 @@ def a_kind_is_told_from_a_name(out: Result) -> None:
         "Zzcutters, old zzcutters and young zzcutters.",
         "A zzabus is here, a tired zzabus.",
         "Zzguardsmen came, a zzguardsmen hall, the zzguardsmen. One zzguardsman left.",
+        "Zzisle Zzkeepers stand here. The bald zzkeeper who sleeps is no help.",
+        "Zzada Zzcooper, Zzada Zzcooper, Zzada Zzcooper, Zzada Zzcooper. Ask the zzcooper.",
+        "Zzisle Zzdrover! Zzisle Zzdrover! Two zzdrovers of the isle came.",
     ]
     names = {
         "Zzwarden": "the Zzwarden",             # behind an article
@@ -173771,9 +173803,15 @@ def a_kind_is_told_from_a_name(out: Result) -> None:
         "a zzporter": "the zzporter",
         "The Zzwarden": "the Zzwarden",
         "the zzporter": "the zzporter",
+        "the zzporters": "one of the zzporters", "the zzabus": "the zzabus",
+        "the zzporter (and two others)": "the zzporter (and two others)",
         "one of the zzporters": "one of the zzporters",
         "Zzabus": "the zzabus", "Zzguardsmen": "one of the zzguardsmen",
         "Zzory": "Zzory", "Zzilla": "Zzilla", "Old Zzfar": "Old Zzfar",
+        "Zzisle Zzkeepers": "one of the Zzisle Zzkeepers",   # a heading's capitals
+        "Zzisle Zzdrover": "the Zzisle Zzdrover",            # small only as more than one
+        "Zzory, Zzkeeper": "Zzory, Zzkeeper",   # a name, and what they are
+        "Zzada Zzcooper": "Zzada Zzcooper",     # a surname that is a word as well
         "Zzunseen Zzilla": "Zzunseen Zzilla", "Zznobody": "Zznobody",
     }
     got = {n: kinds.called(n, " ".join(book)) for n in names}
@@ -175013,6 +175051,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
     for bad, why in (
         ({"when": {"smells": 1}}, "is not one of"),
         ({"when": {"fallen": 0}}, "takes a number"),
+        ({"when": {"left": 0}}, "takes a number"),
         ({"when": {"roll": 21}}, "takes a number"),
         ({"when": {"hit_by": "a loud word"}}, "takes a power's ref"),
         ({"when": {"fallen": 1, "roll": 10}}, "one word and its value"),
@@ -175043,6 +175082,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
             state = {
                 "round": world.round,
                 "down": sum(not alive(world, e) for e in foes_now),
+                "up": sum(alive(world, e) for e in foes_now),
                 "hurt": sum(1 for e, who in world.each(Ident)
                             if who.ref.startswith("c:") and hurt(world, e)),
                 "clear": encounter.winner is Team.PC,
@@ -175112,6 +175152,33 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         "the control: a different kind falling does not bring it. The party "
         "wins first, nobody comes, nobody is paid for, and it is still a win",
         f"{made.outcome}, {seen}, {made.arrived}")
+
+    # only so many of the others left, with those a round still brings
+    brought, others = [], [{**START, "count": 3}, {**late, "at": 3}]
+    for seed in range(1, 5):
+        made, seen = play([*others, {**late, "when": {"left": 1}}], seed=seed)
+        brought += [(s["up"], len(made.arrived), n) for n, s in enumerate(seen)
+                    if n == len(seen) - 1 and len(made.arrived) == 2]
+    out.that(
+        bool(brought) and all(b == (1, 2, 1) for b in brought),
+        "one that waits until one of the others is left comes then, and not before "
+        "those a round still brings have come and fallen", f"{brought}")
+    made, seen = play([{**START, "count": 3}, {**late, "when": {"left": 2}}])
+    out.that([s["up"] for s in seen] == [2], "until two are left, with two", f"{seen}")
+    up = run_mod.foes_up
+
+    def all_at_once(world: Any) -> int:
+        for e in run_mod._enemy_eids(world):
+            world.need(e, Health).hp = 0
+        return up(world)
+    run_mod.foes_up = all_at_once
+    try:
+        made, seen = play([{**START, "count": 3}, {**late, "when": {"left": 1}}])
+    finally:
+        run_mod.foes_up = up
+    out.that(made.outcome == "won" and not seen,
+             "and if the last of them fall together, nobody is left to bring it",
+             f"{made.outcome} {seen}")
 
     # two heroes bloodied
     hit, brought = 0, []
@@ -187418,6 +187485,20 @@ def a_printed_challenge_is_a_scene(out: Result) -> None:
     out.that(got.get("caps") == {"athletics": 1}, "as often as it says", str(got.get("caps")))
     out.that("intimidate" not in first and "intimidate" not in second,
              "a skill that only ever fails is not offered")
+    out.that(got.get("fails") == {"intimidate": ""}, "but it is written down that it does",
+             str(got.get("fails")))
+    scores = pc.read(later.replace(
+        "Use of this skill earns a failure.",
+        "Use of this skill earns a failure. Nothing frightens the miller.")
+        .replace("the miller is afraid.\n", "the miller is afraid, and they gain a success. Only "
+                 "one success can be had so.\nOn the first failure with this skill, he sulks.\n"))
+    scores = scores or {"primary": []}
+    out.that(scores.get("fails") == {"intimidate": "Nothing frightens the miller."},
+             "with the page's reason, and not the rule", str(scores.get("fails")))
+    asked = {r["skill"]: r for r in scores["primary"]}.get("insight", {})
+    out.that(asked.get("misses") == 1 and (scores.get("caps") or {}).get("insight") == 1,
+             "one that gains a success counts, in the second list too, and one failure can end it",
+             str(scores)[:600])
     out.that(first["athletics"]["what"].endswith("turns the wheel by hand")
              and first["athletics"]["win"] == "One of you turns the wheel by hand.",
              "what they try is the page's, and how it counts is not told", str(first))
@@ -195340,7 +195421,7 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
         def cover(a: tuple[int, int], b: tuple[int, int]) -> bool:
             w.need(hero, Position).square, w.need(foe, Position).square = a, b
             return cover_between(w, hero, foe, ctx={"attacker": hero, "target": foe}
-                                 ) is not Cover.NONE
+                                 ) is Cover.SUPERIOR
         saw["cover"] = [cover((3, 1), (9, 1)), cover((9, 1), (3, 1)), cover((3, 5), (9, 5)),
                         cover((3, 4), (10, 4)), cover((1, 1), (3, 1))]
         for e, sq in home.items():
@@ -195374,7 +195455,7 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
     out.that(drawn is not None and not G & set(drawn.near("zz foe")),
              "and nobody is ever put down in it")
     out.that(saw["cover"] == [True, True, False, False, False],
-             "whoever is shot at through it has cover, and nobody else does: not round it, "
+             "whoever is shot at through it has superior cover, nobody else does: not round it, "
              "and not two on one side", f"{saw['cover']}")
     out.that(saw["through"] == 0, "nobody walks through it while it stands")
     out.that(len(pulled) == 1 and pulled[0] <= 1
@@ -195472,8 +195553,28 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
                     if post[y][x] not in "#o")
     out.that(ring == [(around, True)], "a pillar that hurts can't be walked through, and "
              "reaches the open squares round it", f"{ring} {around}")
+    # -- ground that is slow, hides and hurts: a thicket of thorns
+    thorns: list[Any] = []
+
+    def grows(self: Any, *a: Any, **k: Any) -> Any:
+        w = self.world
+        if not thorns:
+            by = {z.label: z for _, z in w.each(Zone)}
+            thorns.extend((sorted(by["the pillar"].squares), sorted(by["thicket"].squares),
+                           bool(by["the pillar"].hindering), bool(by["thicket"].difficult),
+                           by["thicket"].blocks_sight, (4, 4) in w.grid.blocking))
+        return was(self, *a, **k)
+    bush = hot({"is": "rough", "what": "thicket", "slow": "debris", "hides": True,
+                "danger": True}, beside=0, size=0, when=["enter"])
+    with patch.object(Encounter, "start", grows):
+        run.step(run.begin(mod.parse(bush, Path("<driver>")), seed=2),
+                 mod.parse(bush, Path("<driver>")), record=False)
+    both = [(4, 4), (5, 4)]
+    out.that(thorns == [both, both, True, True, True, False],
+             "**a thicket is slow, hides and hurts on the same squares**, and can be walked "
+             "into", f"{thorns}")
     out.that(all(refused(b) for b in (
-        hot(beside=0), hot({"is": "open", "what": "pillar", "danger": True}),
+        hot(beside=0), hot({"is": "open", "what": "grass", "danger": False}, beside=0),
         hot({"is": "solid", "what": "pillar", "danger": False}),
         hot({"is": "solid", "what": "pillar"}))),
              "and it needs a reach, to be solid, and to be marked")
@@ -195984,7 +196085,7 @@ def a_cage_on_the_pages_map(out: Result) -> None:
             "#p...RR....#",
             "############"]
     KEY = {"E": "zz foe", "F": {"is": "fence", "what": "cage bars"},
-           "R": {"is": "fence", "what": "a railing"}}
+           "R": {"is": "fence", "what": "a railing", "low": True}}
 
     def raw(rows: Any = None, **key: Any) -> dict:
         return {"id": "probeF", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
@@ -196047,13 +196148,16 @@ def a_cage_on_the_pages_map(out: Result) -> None:
     out.that(saw["things"] == drawn and not saw["solid"],
              "each letter's squares stand as one thing, and none of them is wall",
              f"{saw['things']}")
-    cannot = ["Blocks movement", "Provides partial cover"]
-    out.that(saw["shown"] == [("a railing", sorted(drawn[1]), cannot),
-                              ("cage bars", sorted(drawn[0]), cannot)],
-             "the page is sent each, by the map's own word", f"{saw['shown']}")
-    out.that([(line, how is Cover.PARTIAL) for line, how in saw["seen"]]
-             == [(True, True), (True, True), (True, False)],
-             "whoever is shot at through either has cover, and past both nobody has",
+    out.that(saw["shown"] == [
+        ("a railing", sorted(drawn[1]), ["Blocks movement", "Provides partial cover"]),
+        ("cage bars", sorted(drawn[0]), [
+            "Blocks movement", "Provides superior cover to whoever is behind it"])],
+             "the page is sent each, by the map's own word and with the cover it gives",
+             f"{saw['shown']}")
+    out.that(saw["seen"] == [(True, Cover.SUPERIOR), (True, Cover.PARTIAL),
+                             (True, Cover.NONE)],
+             "**whoever is shot at through bars has superior cover, over a railing plain "
+             "cover**, and past both none",
              f"{saw['seen']}")
     out.that(saw["through"] == [False, False, True] * 2, "neither side can step into one",
              f"{saw['through']}")
@@ -196068,7 +196172,8 @@ def a_cage_on_the_pages_map(out: Result) -> None:
     caged[2] = "#pp..FEF...#"
     out.that(not refused(raw()) and all(refused(b) for b in (
         raw(F={"is": "fence"}), raw(F={"is": "fence", "what": " "}),
-        raw(F={"is": "fence", "what": "bars", "dim": True}), raw(rows=caged))),
+        raw(F={"is": "fence", "what": "bars", "dim": True}),
+        raw(F={"is": "fence", "what": "bars", "low": False}), raw(rows=caged))),
         "it has to say what it is and nothing more, and a foe shut in one is refused")
 
 
@@ -196386,6 +196491,166 @@ def a_hosted_model_is_asked_in_a_way_it_answers(out: Result) -> None:
     out.that(set(ended.values()) == {"NoModel"} and len(llm.USED) == before + 6,
              "half an answer is no answer, and is counted as paid for", str(ended))
     del llm.USED[before:]
+
+
+def a_wall_between_two_squares_of_a_map(out: Result) -> None:
+    """`lines` on a map: walls and fences between squares, as the page prints them. #2416."""
+    import copy
+    from pathlib import Path
+
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, Side, Team, World
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.types import Cover, Size
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+    from combat_engine.story.battlemap import _fits
+    from combat_engine.story.unaware import to_hear
+
+    # Two places for the party, in a room whose way out is at the bottom.
+    ROWS = ["############",
+            "#p.........#",
+            "#p.......A.#",
+            "#..........#",
+            "#..........#",
+            "#........A.#",
+            "#..........#",
+            "############"]
+    LINES = [{"from": [2, 1], "to": [2, 6], "is": "wall"},
+             {"from": [6, 3], "to": [4, 3], "is": "fence", "what": "cage bars"}]
+    WALL = {((1, y), (2, y)) for y in range(1, 6)}
+    FENCE = {((4, 2), (4, 3)), ((5, 2), (5, 3))}
+
+    def raw(lines: Any = LINES, rows: Any = None) -> dict:
+        drawn = {"rows": rows or ROWS, "key": {"A": "zz first"}}
+        if lines is not None:
+            drawn["lines"] = lines
+        return {"id": "probeL", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 2000, "foes": [{"count": 2, "name": "zz first", "role": "brute",
+                                  "level": 2}], "map": drawn}]}
+
+    def refused(**said: Any) -> str:
+        try:
+            mod.parse(copy.deepcopy(raw(**said)), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    out.that(not refused(), "the map is fine", refused())
+    book = mod.parse(raw(), Path("<driver>"))
+    campaign, seen = run.begin(book, seed=2), []
+    campaign.control = ["ai"] * 5
+    start = Encounter.start
+
+    def begun(self: Any, *a: Any, **k: Any) -> Any:
+        if not seen:
+            w = self.world
+            seen.extend((w, {w.need(e, Position).square for e, s in w.each(Side)
+                             if s.team is Team.PC}))
+        return start(self, *a, **k)
+    Encounter.start = begun
+    try:
+        step = run.step(campaign, book, record=False)
+    finally:
+        Encounter.start = start
+    edges = seen[0].grid.edges
+    out.that(set(edges) == WALL | FENCE, "**each run is on the board, one side of a square at a "
+             "time**, whichever end it is written from", f"{sorted(edges)}")
+    drawn = book.scene("f").map
+    kinds = {pair: (edge.kind, edge.what) for pair, edge in edges.items()}
+    out.that({kinds.get(e) for e in WALL} == {("wall", "")}
+             and {kinds.get(e) for e in FENCE} == {("fence", "cage bars")},
+             "a wall is a wall and a fence a fence", f"{kinds}")
+    out.that(len(seen[1]) == 5 and all(x == 1 for x, _ in seen[1]),
+             "**more heroes than places start on the party's side of a wall**", f"{seen[1]}")
+    out.that(step.outcome in ("won", "lost") and step.rounds < 40, "it is fought to an end",
+             f"{step.outcome} {step.rounds}")
+    bare = mod.parse(raw(lines=None), Path("<driver>")).scene("f").map
+    out.that(bare is not None and bare.lines is None and not bare.between((1, 1), (2, 1)),
+             "a map without any has none")
+    if drawn is not None:
+        out.that([drawn.between((1, 5), sq) for sq in ((2, 5), (2, 6), (1, 6), (2, 4))]
+                 == [True, True, False, True] and drawn.between((1, 6), (2, 5))
+                 and not drawn.between((1, 6), (2, 6)),
+                 "nobody steps through one, nor past the end of it from corner to corner")
+
+    # -- a door in the wall, and what is behind it ---------------------------------
+    HALL = ["###########", "#pp...#..A#", "#pp......A#", "#p....#...#", "###########"]
+    SPLIT = {"from": [5, 1], "to": [5, 2], "is": "wall"}, {"from": [5, 3], "to": [5, 4],
+                                                          "is": "wall"}
+    WAY = {"from": [5, 2], "to": [5, 3], "is": "door"}
+
+    def grid(**door: Any) -> Any:
+        w = World(Grid(11, 5), Rng(1), Bus())
+        plan = mod.parse(raw(rows=HALL, lines=[*SPLIT, {**WAY, **door}]),
+                         Path("<driver>")).scene("f").map
+        assert plan is not None
+        plan.lay(w)
+        return w, plan
+    w, plan = grid(locked=17, breaks=22, theirs=True)
+    hung = w.grid.doors
+    out.that([(d.sides, d.shut, d.lock, d.breaks, d.keys, d.kind) for d in hung]
+             == [({((4, 2), (5, 2))}, True, 17, 22, Team.ENEMY, "door")],
+             "**a door hangs in a wall between squares, with its page's numbers**", f"{hung}")
+    out.that(plan.between((4, 2), (5, 2), doors=True) and not plan.between((4, 2), (5, 2)),
+             "a door is a way through, but nobody of the party is put down behind one")
+    A, B = {(1, 2)}, {(9, 2)}
+    shut = to_hear(w.grid, A, B)
+    opened = to_hear(grid(open=True)[0].grid, A, B)
+    bars = to_hear(grid(**{"is": "portcullis"})[0].grid, A, B)
+    walled = World(Grid(11, 5), Rng(1), Bus())
+    for y in range(5):
+        walled.grid.draw((4, y), (5, y), "wall")
+    beside = to_hear(w.grid, {(4, 2)}, {(1, 2)})
+    out.that((opened, bars, shut, to_hear(walled.grid, A, B), beside) == (0, 0, 5, 10, 0),
+             "**a fight is harder to hear through a wall or a shut door on a line**, but not "
+             "through bars, nor from right beside the door",
+             f"{opened} {bars} {shut} {to_hear(walled.grid, A, B)} {beside}")
+    # A cage and a rail in the same place, shot over from the same square.
+    behind = {}
+    for sort in ("fence", "railing"):
+        board = World(Grid(11, 5), Rng(1), Bus())
+        only = mod.parse(raw(rows=HALL, lines=[{**WAY, "is": sort, "what": "iron rail"}]),
+                         Path("<driver>"))
+        plan = only.scene("f").map
+        assert plan is not None
+        plan.lay(board)
+        behind[sort] = (board.grid.cover((4, 2), (5, 2)), plan.between((4, 2), (5, 2)))
+    out.that(behind == {"fence": (Cover.SUPERIOR, True), "railing": (Cover.PARTIAL, True)},
+             "**a railing gives plain cover where bars give the best**, and nobody walks "
+             "through either", f"{behind}")
+    big = w.spawn(Position(square=(7, 2), size=Size.LARGE))
+    out.that(_fits(w, big, (2, 1)) and not _fits(w, big, (4, 1)),
+             "a big foe isn't put down across a line")
+
+    whole = {"from": [2, 1], "to": [2, 7], "is": "wall"}
+    pillars = [*ROWS[:4], *("##" + r[2:] for r in ROWS[4:7]), ROWS[7]]
+    for why, said, word in (
+            ("a wall with no way round", {"lines": [whole]}, "nobody can walk between"),
+            ("one whose only way round is past its corner",
+             {"lines": [{**whole, "to": [2, 4]}], "rows": pillars}, "nobody can walk between"),
+            ("a slanted one", {"lines": [{**whole, "to": [4, 7]}]}, "isn't straight"),
+            ("one of no length", {"lines": [{**whole, "to": [2, 1]}]}, "isn't straight"),
+            ("one along the map's edge", {"lines": [{**whole, "from": [0, 1], "to": [0, 7]}]},
+             "no squares on both its sides"),
+            ("one that runs off the map", {"lines": [{**whole, "to": [2, 9]}]},
+             "no squares on both its sides"),
+            ("one along the top", {"lines": [{**whole, "from": [2, 8], "to": [4, 8]}]},
+             "no squares on both its sides"),
+            ("one drawn twice", {"lines": [*LINES, {"from": [2, 4], "to": [2, 5],
+                                                    "is": "wall"}]}, "two lines stand"),
+            ("a door with a wall's word", {"lines": [{**whole, "is": "door", "high": 1}]},
+             "door's words"),
+            ("an open door that is locked", {"lines": [{**whole, "is": "door", "open": True,
+                                                        "locked": 9}]}, "door's words"),
+            ("a wall that is locked", {"lines": [{**whole, "locked": 9}]}, "one corner"),
+            ("a fence that says nothing", {"lines": [{**whole, "is": "fence"}]},
+             "'what' it is"),
+            ("a corner of one number", {"lines": [{**whole, "to": [2]}]}, "one corner"),
+            ("a word it doesn't know", {"lines": [{**whole, "high": 2}]}, "one corner"),
+            ("none at all", {"lines": []}, "a list of runs")):
+        got = refused(**said)
+        out.that(word in got, f"refused: {why}", got or "it was taken")
 
 
 def a_foe_line_names_its_letter_on_the_map(out: Result) -> None:
@@ -230073,6 +230338,10 @@ def nobody_tells_a_note_about_themselves(out: Result) -> None:
         "The bell is guaranteed to be heard.", "The guards only know the most common tales.",
         "Two stand by the arch (at points 1a and 1b).", "Orla will soon contact you.",
         "In this portion of the adventure, the bell rings.",
+        "Then Orla rings the bell at midnight.", "They can question the ringers about the bell.",
+        "They should try the well.", "The old ringer can\u2019t provide any help with the well.",
+        "The ringers cannot offer any help with the well.",
+        "The ringers talk of the well to those who ask specific questions.",
         "\u2014 A ringer, late at night", "WORDS ABOUT A BELL AND A WELL")
     left = [x for x in notes if scrub.told("Orla", [x])[0]]
     out.that(not left, "how they behave and what the DM is told are not theirs to tell", str(left))
@@ -230082,7 +230351,9 @@ def nobody_tells_a_note_about_themselves(out: Result) -> None:
         "She's from the coast.", "Orla possesses the old key.", "The bell weighs a ton.",
         "Tam smiles at the guards.", "\"She smiles at everybody,\" they say.",
         "If asked, she tells you that the bell is cracked.", "Orla doubts that it will hold.",
-        "The bell is cracked \u2014 a thief did it.")
+        "The bell is cracked \u2014 a thief did it.", "The well can't hold any more water.",
+        "Then Tam rings the bell.", "Then Orla rang it.", "They can hear it in the hills.",
+        "The bell (or the well/spring) is cracked.")
     lost = [x for x in news if scrub.told("Orla", [x]) != ([x], [])]
     out.that(not lost, "CONTROL: what they know, want, did and are stays, and so do others",
              str(lost))
@@ -230094,9 +230365,10 @@ def nobody_tells_a_note_about_themselves(out: Result) -> None:
     trimmed = scrub.told("Orla", [
         "One guard (Pl/F/3/N) saw it.", "One guard [Pl/F/3/N] saw it.",
         "I know your guild (the PCs' guild) well.", "It fell in spring. \u2014 A Ringer",
-        "It fell (so they say) in spring."])[0]
+        "It fell (so they say) in spring.", "Orla (Pl/bell/F5/Ringers, in fact, rang it."])[0]
     out.that(trimmed == ["One guard saw it.", "One guard saw it.", "I know your guild well.",
-                         "It fell in spring.", "It fell (so they say) in spring."],
+                         "It fell in spring.", "It fell (so they say) in spring.",
+                         "Orla, in fact, rang it."],
              "a code, a word to the DM and a credit go, and the rest of the line stays",
              str(trimmed))
     who = {"name": "Orla", "wants": "peace", "hides": ["The key is lost."],
@@ -230435,6 +230707,133 @@ def an_adventure_opens_where_its_book_says(out: Result) -> None:
     tams = [s["id"] for s in made["scenes"] for n in s.get("npcs", ()) if n["name"] == "Tam"]
     out.that(len(tams) == 1 and ids.index(tams[0]) == ids.index("fight") + 1,
              "two scenes off one page have its talk once, after the first fight", f"{tams} {ids}")
+
+
+def a_page_with_fighting_numbers_has_somebody_on_it(out: Result) -> None:
+    """A page mostly about something else, with an ambush and its numbers at the end. #1871.
+
+    The model is canned: it calls every page empty, and names the porters when asked who is
+    there. They attack, by every answer it gives.
+    """
+    from unittest.mock import patch
+
+    from combat_engine.story import gist, llm
+
+    LINE = "Porters (10): AC 5 (chain mail); MV 12; HD 3; hp 17 each; #AT 1."
+
+    def reads(page: str, there: str = "porters", nature: str = "human",
+              stance: str = "none") -> tuple[gist.Gist, int]:
+        asked: list[str] = []
+
+        def answer(_role: object, _messages: list[dict], schema: dict,
+                   *, tag: str = "") -> dict:
+            have = schema["properties"]
+            asked.append(next(iter(have)))
+            inner = have.get("beings", {}).get("items", {}).get("properties", {})
+            if "starts" in inner:
+                return {"beings": [{"name": there, "does": "They fall on the party.",
+                                    "starts": "attacks"}] if there else []}
+            if inner:
+                return {"beings": [{"name": there, "count": 10, "side": "foe",
+                                    "role": "soldier", "rank": "standard", "nature": nature,
+                                    "theme": ""}], "danger": "easy", "arrives_later": "",
+                        "goal": "", "special": ""}
+            return {"stance": stance, "quote": "", "trigger": "", "wants": "a purse",
+                    "doing": "", "hides": "", "cause": "", "page": "now", "clue": "",
+                    "night": "no", "hard": "normal",
+                    "answer": have.get("answer", {"enum": [""]})["enum"][0]}
+
+        with patch.object(llm, "structured", answer):
+            got = gist.reader(llm.Role(), 5)("The Forge", page)
+        assert got is not None
+        return got, len(asked)
+
+    def who(rows: list[dict]) -> list[str]:
+        return [f["name"] for f in rows]
+
+    got, _ = reads(f"The smith is dead. They fall on the party.\n{LINE}")
+    out.that(who(got.wary) == ["porters"] and [p["name"] for p in got.people] == ["porters"],
+             "whoever has fighting numbers is there, though the page is about something else",
+             f"{got}")
+    out.that(not got.foes, "and never starts it: the page as a whole says no such thing",
+             f"{got.foes}")
+    out.that(got.difficulty == "standard", "nor does it make them the hardest there is")
+    got, _ = reads("Rats.\nRats (10): THAC0 20; hp 1 each; MV 12; AC 7.", "rats", "beast")
+    out.that(who(got.foes) == ["rats"], "a pack of beasts does, and the numbers stand "
+             "either way round", f"{got}")
+    for page, what in (("The smith is dead.", "a page without numbers"),
+                       ("\n".join([LINE] * 5), "a table of everybody in the book"),
+                       ("Porter\nHP 60; Bloodied 30; AC 18", "a card of the fourth edition"),
+                       ("The trap has a THAC0 of 15. Its AC is good.", "a trap")):
+        got, times = reads(page)
+        out.that(got.stance == "none" and not got.wary and times == 2,
+                 f"{what} stays empty, and costs no more questions", f"{got} {times}")
+    got, _ = reads(LINE, there="")
+    out.that(got.stance == "none", "so does one where nobody turns up after all", got.stance)
+    got, _ = reads(LINE, stance="fight")
+    out.that(who(got.foes) == ["porters"], "and a page read as a fight is one, as before")
+
+
+def a_name_a_book_misspells_is_one_person(out: Result) -> None:
+    """Two spellings of one name, one of them a slip of the book's, make one person. #2586."""
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import unscan
+
+    def says(name: str, times: int) -> str:
+        return f"Then came {name} again. " * times
+
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp) / "a" / "pages"
+        folder.mkdir(parents=True)
+        (folder / "0001.txt").write_text(
+            says("Halvorn", 20) + says("Brelda", 10) + says("Orstin", 10) + says("Tamrick", 4)
+            + says("Wenlock", 9) + says("Quellis", 10) + says("Quillis", 10) + says("Vorles", 10)
+            + says("Mirdwoman", 10) + says("Lantern", 10) + says("Sorvik", 20))
+        (folder / "0002.txt").write_text(
+            says("Halvornn", 2) + says("Breda", 1) + says("Orsitn", 1) + says("Tamrik", 1)
+            + says("Wenlocke", 2) + says("Quallis", 1) + says("Vorless", 1) + says("Vorle", 1)
+            + says("Mirdwomen", 1) + says("Lanterm", 1) + "It hung a lanterm there. "
+            + says("Zorvik", 1) + says("Sorvak", 1) + says("Halvonr", 1))
+        everybody = ("Halvornn", "Breda", "Orsitn", "Tamrik", "Wenlocke", "Quallis", "Vorle",
+                     "Mirdwomen", "Lanterm", "Zorvik", "Old Sorvak")
+        raw = {"id": "a", "scenes": [
+            {"id": "yard", "_gist": [{"quote": "Halvornn is here."}],
+             "sets": "Halvornn waits by the well. Halvornns do not.",
+             "npcs": [{"name": n, "knows": [f"{n} has the key."]} for n in everybody],
+             "affordances": [{"what": "attack Halvornn", "leads_to": "yard-if"}]},
+            {"id": "yard-if", "foes": [{"name": "Halvonr", "count": 1}]}]}
+        said: list[str] = []
+        with patch.object(unscan, "ENGLISH", Path(tmp) / "no"):
+            unscan._book.cache_clear()
+            got = unscan.spelt(raw, Path(tmp), said.append)
+        unscan._book.cache_clear()
+    yard, fight = got["scenes"]
+    now = dict(zip(everybody, [n["name"] for n in yard["npcs"]], strict=True))
+    for slip, right in (("Halvornn", "Halvorn"), ("Breda", "Brelda"), ("Orsitn", "Orstin"),
+                        ("Old Sorvak", "Old Sorvik")):
+        out.that(now[slip] == right, f"a letter more, fewer, swapped or other: {slip}", now[slip])
+    out.that(now["Wenlocke"] == "Wenlocke", "a name used nearly as often stays", now["Wenlocke"])
+    out.that(now["Tamrik"] == "Tamrik", "so does one whose other spelling is rare too")
+    out.that(now["Quallis"] == "Quallis", "and one that could be either of two")
+    out.that(now["Vorle"] == "Vorle" and now["Mirdwomen"] == "Mirdwomen",
+             "one and many are no slip", f"{now['Vorle']} {now['Mirdwomen']}")
+    out.that(now["Lanterm"] == "Lanterm", "nor is a word the book also writes small")
+    out.that(now["Zorvik"] == "Zorvik", "nor a name that begins with another letter")
+    out.that(yard["sets"] == "Halvorn waits by the well. Halvornns do not."
+             and yard["npcs"][0]["knows"] == ["Halvorn has the key."]
+             and yard["affordances"][0]["what"] == "attack Halvorn"
+             and fight["foes"][0]["name"] == "Halvorn",
+             "it is put right wherever the scenes have it, and nowhere inside a longer word",
+             f"{yard['sets']} {fight}")
+    out.that(yard["_gist"][0]["quote"] == "Halvornn is here.", "what the page had is kept")
+    out.that(len(said) == 5 and "Halvornn" in str(said), "and each is said aloud", str(said))
+    out.that(raw["scenes"][0]["npcs"][0]["name"] == "Halvornn", "the import handed in is as it was")
+    script = Path("scripts/gist.py").read_text()
+    out.that(0 < script.find("unscan.spelt(") < script.find("kinds.put_right("),
+             "the import does it before it asks who has a name")
 
 
 def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
@@ -235504,6 +235903,14 @@ DRIVERS = {
     "import_size": (
         an_import_reads_how_big_a_foe_is,
         "a foe an import brings is as big as its card says (#2481)",
+    ),
+    "import_armed": (
+        a_page_with_fighting_numbers_has_somebody_on_it,
+        "a page that prints fighting numbers has somebody on it (#1871)",
+    ),
+    "import_spelling": (
+        a_name_a_book_misspells_is_one_person,
+        "a name a book misspells is one person (#2586)",
     ),
     "import_quotes": (
         an_imported_speech_keeps_its_quote_marks,
@@ -240970,6 +241377,10 @@ DRIVERS = {
     "waits_for_others": (
         some_foes_wait_for_others,
         "some foes act only once others have, and right after them (#2297)",
+    ),
+    "map_lines": (
+        a_wall_between_two_squares_of_a_map,
+        "walls and fences stand between two squares of a drawn map (#2416)",
     ),
     "battle_map": (
         a_fight_on_the_pages_own_map,
