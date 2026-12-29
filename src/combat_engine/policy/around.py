@@ -203,7 +203,9 @@ def detours(world: Any, actor: int, foe: int,
                 sq: more for sq, steps in found.items()
                 if (more := steps - max(_off(sq[0], goal[0], side),
                                         _off(sq[1], goal[1], side)))}
-            if max(got.values(), default=0) <= PILLAR:
+            # With a door in a wall on a line the way is never much longer, but the squares
+            # along that wall must still differ, or nobody walks to the door. #2416.
+            if max(got.values(), default=0) <= PILLAR and not (grid.edges or grid.elevation):
                 got = {}
             store["far", goal, side, ways, gates, whose] = got
     who[actor, foe] = got
