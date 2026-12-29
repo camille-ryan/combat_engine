@@ -915,6 +915,10 @@ class World:
         self._alive.append(eid)
         for c in components:
             self.add(eid, c)
+        if self.grid.elevation:
+            from .falling import set_on_floor
+
+            set_on_floor(self, eid)
         return eid
 
     def despawn(self, eid: int) -> None:
