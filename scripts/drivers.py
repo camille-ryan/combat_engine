@@ -141995,6 +141995,109 @@ def a_second_elemental_manifestation(out: Result) -> None:
              f"{REGISTRY[PICK].unfinished}")
 
 
+def a_summoned_creature_can_be_sent_away(out: Result) -> None:
+    """"It lasts until you dismiss it as a minor action": every summoning power, and the
+    cards that say so without the word. #2567."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Powers, Side
+    from combat_engine.engine.dsl import REGISTRY, get, usable
+    from combat_engine.engine.events import Dropped
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.types import Keyword, Team
+
+    def board(ref: str) -> tuple[Any, Any, int]:
+        w = World(bus=Bus(), grid=Grid(24, 16), rng=Rng(2))
+        if ref[0] == "m":
+            me = loader.spawn(w, ref.split("a")[0], (6, 6), team=Team.ENEMY)
+        else:
+            cls = must(get(ref), ref).cls
+            me = chargen.spawn(w, chargen.Character(
+                cls if cls in chargen.CLASSES else "fighter", 10, []), (6, 6))
+        chargen.spawn(w, chargen.Character("cleric", 10, []), (14, 6))
+        loader.spawn(w, "m1007", (16, 6), team=Team.ENEMY)
+        known = w.need(me, Powers)
+        if ref not in known.known:
+            known.known.append(ref)
+        enc = Encounter(w)
+        enc.start()
+        while w.turn != me:
+            enc.advance()
+        return w, enc, me
+
+    def standing(w: Any) -> set[int]:
+        return {e for e, _ in w.each(Side)}
+
+    def called(ref: str) -> tuple[Any, Any, int, set[int]]:
+        w, enc, me = board(ref)
+        if ref == "p13984":     # which creature goes by the wizard's school
+            w.need(me, Powers).known.append("cf:wizard-mage-f4s3")
+        before = standing(w)
+        must(get(ref), ref).body(Cast(world=w, me=me, ref=ref, origin=(7, 6)))
+        return w, enc, me, standing(w) - before
+
+    def away(w: Any, enc: Any, me: int, who: int) -> list[Any]:
+        return [a for a in legal(w, enc, me) if a.kind == "drop"
+                and (e := w.effects.live.get(a.subject)) is not None and e.owner == who]
+
+    rows = sorted(r for r, p in REGISTRY.items() if r[0] != "m"
+                  and Keyword.SUMMONING in p.keywords and p.action.value != "none"
+                  and not p.unfinished and r != "i2717p1")    # it lends a power, no more
+    rows += ["p13744", "i1662p1", "p6515"]
+    silent, wrong, sent = [], {}, 0
+    for ref in rows:
+        w, enc, me, made = called(ref)
+        if not made:
+            silent.append(ref)
+            continue
+        surges, fell = w.need(me, Health).surges, []
+        w.bus.on(Dropped, fell.append)
+        for who in sorted(made):
+            got = away(w, enc, me, who)
+            if [a.cost.value for a in got] != ["minor"]:
+                wrong[ref] = [a.cost.value for a in got]
+                continue
+            perform(w, enc, me, got[0])
+            enc.advance()
+            while w.turn != me:
+                enc.advance()
+            if who in standing(w) or fell or w.need(me, Health).surges != surges:
+                wrong[ref] = (who in standing(w), fell, w.need(me, Health).surges - surges)
+            sent += 1
+    out.that(sent > 45 and not wrong,
+             f"**{sent} summoned creatures go for a minor action, and it costs no surge**",
+             f"{wrong}")
+    out.that(not silent, "each of them was there to be sent away", f"{silent}")
+
+    w, enc, me, made = called("m3788a6")
+    costs = [[a.cost.value for a in away(w, enc, me, who)] for who in made]
+    out.that(costs == [["free"], ["free"]], "`m3788a6` sends either of its two away, free",
+             f"{costs}")
+    w, enc, me, made = called("p6515")
+    spirit, row = next(iter(made)), must(get("p6515"), "p6515")
+    w.need(me, Powers).used.clear()
+    before = usable(w, me, row)[0]
+    perform(w, enc, me, away(w, enc, me, spirit)[0])
+    out.that(not before and usable(w, me, row)[0],
+             "**a shaman may call the spirit somewhere else once it is sent away**", f"{before}")
+    w, enc, me, made = called("p4106")
+    beast = next(iter(made))
+    left = w.need(me, Health).surges
+    deal_damage(w, me, beast, 999)
+    out.that(not away(w, enc, me, beast) and w.need(me, Health).surges == left - 1,
+             "one that fell is not there to send away, and still costs its surge", "")
+    w, enc, me, made = called("i2714p1")
+    turned = next(iter(made))
+    Cast(world=w, me=me, ref="i2714p1").transform("m5584", on=turned, side=Team.ENEMY)
+    out.that(not away(w, enc, me, turned), "nor one that has turned on whoever called it", "")
+    w, enc, me = board("p6515")
+    pet = Cast(world=w, me=me, ref="drivers:pet").call_companion(kind="familiar")
+    out.that(bool(pet) and not away(w, enc, me, pet), "and a familiar was never summoned", "")
+
+
 def what_you_may_end_early_ends(out: Result) -> None:
     """"You can end this effect as a free action", offered at the printed cost and paid
     with what the card promises. Read off each card. #2507."""
@@ -225924,6 +226027,10 @@ DRIVERS = {
         a_second_elemental_manifestation,
         "`f604` deals a second elemental manifestation and `f1848` pays "
         "5 more for holding two (#914)",
+    ),
+    "sent_away": (
+        a_summoned_creature_can_be_sent_away,
+        "a summoned creature can be sent away as a minor action (#2567)",
     ),
     "ended_early": (
         what_you_may_end_early_ends,

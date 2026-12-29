@@ -17055,9 +17055,12 @@ class Cast:
 
     def summon(
         self, ref: str, at: Square | None = None, *, team: Team | None = None,
-        after: int | None = None,
+        after: int | None = None, dismiss: ActionType | None = None,
     ) -> int:
         """Put a creature on the board mid-fight and give it a turn.
+
+        A summoning power's creature can be sent away as a minor action. `dismiss=` is
+        for a card that says so without the keyword, or at another price.
 
         The two halves are equally necessary: `loader.spawn` alone makes an
         entity that is not in the initiative order, so it stands there and
@@ -17115,7 +17118,39 @@ class Cast:
         from .components import Summon
         self.world.add(made, Summon(by=self.me, ref=self.ref))
         self.world.bus.emit(Summoned(actor=self.me, summon=made, ref=self.ref))
+        self._may_be_sent_away(made, dismiss)
         return made
+
+    def _may_be_sent_away(self, made: int, cost: ActionType | None) -> None:
+        """What every summoning power allows, unless it is a monster's."""
+        from .dsl import get
+        from .types import Keyword
+
+        row = get(self.ref)
+        if cost is None and row is not None and Keyword.SUMMONING in row.keywords \
+                and not self.ref.startswith("m"):
+            cost = ActionType.MINOR
+        if cost is not None:
+            self.dismissable(made, cost)
+
+    def dismissable(self, who: int, cost: ActionType = ActionType.MINOR) -> Effect | None:
+        """The caster may send this creature away. *"Until you dismiss it as a minor action."*
+
+        It was not killed, so nothing that answers a fall answers this. #2567.
+        """
+        from .events import Despawned
+        from .query import team
+
+        me, ref = self.me, self.ref
+
+        def go() -> None:
+            self.world.bus.emit(Despawned(actor=who, by=ref, owner=me))
+            self.world.despawn(who)
+
+        held = self.effect(f"{ref} dismiss", until=When.ENCOUNTER, on=who)
+        self.endable(held, cost, then=go, by=me,
+                     when=lambda w, _who: team(w, who) is team(w, me))
+        return held
 
     # -- a second body you own ----------------------------------------------
 
@@ -17341,6 +17376,8 @@ class Cast:
         # sites in this file; it was simply never emitted from here. #1410.
         from .events import Summoned
         self.world.bus.emit(Summoned(actor=self.me, summon=made, ref=self.ref))
+        if kind == "spirit" and not ref:
+            self.dismissable(made)
         return made
 
     def summon_inline(self, spec: Any, at: Square | None = None) -> int:
@@ -17437,6 +17474,7 @@ class Cast:
         self.world.bus.emit(
             Summoned(actor=self.me, summon=made, ref=spec.label or self.ref)
         )
+        self._may_be_sent_away(made, None)
         return made
 
     def command(

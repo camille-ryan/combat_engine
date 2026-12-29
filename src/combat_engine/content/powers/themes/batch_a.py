@@ -1964,8 +1964,7 @@ def p16031(c: Cast) -> None:
     summoner's statistics and which takes no turn -- it acts only when the
     summoner spends an action on it.
 
-    The watch is what the drop costs, and `c.endable` hangs the printed
-    minor action to dismiss it on the same hold."""
+    The watch is what the drop costs."""
     defender = c.call_companion()
     if not defender:
         return
@@ -1974,5 +1973,4 @@ def p16031(c: Cast) -> None:
         if ev.actor == defender and not c.spend_surge(on=c.me):
             c.flat(c.surge_value(of=c.me), on=c.me)
 
-    watching = c.watch(Dropped, fell, until=When.ENCOUNTER)
-    c.endable(watching, MINOR, then=c.dismiss_companion)
+    c.watch(Dropped, fell, until=When.ENCOUNTER)

@@ -1347,6 +1347,7 @@ def p15885(c: Cast) -> None:
         return
     guard = spawn_associate(c.world, "x10_57", free[0], of=me)
     c.world.bus.emit(Summoned(actor=me, summon=guard, ref=c.ref))
+    c.dismissable(guard)
     c.cast_from(me, on=guard, until=When.ENCOUNTER)
 
     def toll(ev: Dropped) -> None:

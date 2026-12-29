@@ -2491,8 +2491,8 @@ def m3788a6(c: Cast) -> None:
     both swarms to the whole board. The concealment that clause pays out
     hangs off it and goes with it."""
     me = c.me
-    born = [eid for eid in (c.summon("m3789", after=me),
-                            c.summon("m3789", after=me)) if eid]
+    born = [eid for eid in (c.summon("m3789", after=me, dismiss=FREE),
+                            c.summon("m3789", after=me, dismiss=FREE)) if eid]
     if not born:
         return
     left = set(born)

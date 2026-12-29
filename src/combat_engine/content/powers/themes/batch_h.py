@@ -2173,16 +2173,7 @@ def p16026(c: Cast) -> None:
     somebody.
 
     "It lacks actions of its own" is what a summon already is. The surge
-    the drop costs and the minor action to dismiss are `p16031`'s
-    arrangement, which prints the same two sentences: one watch, with
-    `c.endable` hanging the dismissal on the same hold, so dismissing it
-    also retires the clause about it falling.
-
-    **Not `c.dismiss_companion`, and that would have been a live bug.**
-    `spawn_associate` gives the creature no `Companion`, so `c.companion()`
-    answers with whatever companion the character already had -- measured:
-    it returned a different entity on a board where this row's summon was
-    standing. The despawn names the entity this row made.
+    the drop costs is a watch, and `c.summon` offers the dismissal. #2567.
     """
     made = c.summon("x10_60")
     if not made:
@@ -2192,8 +2183,7 @@ def p16026(c: Cast) -> None:
         if ev.actor == made and not c.spend_surge(on=c.me):
             c.flat(c.surge_value(of=c.me), on=c.me)
 
-    watching = c.watch(Dropped, fell, until=When.ENCOUNTER)
-    c.endable(watching, MINOR, then=lambda: c.world.despawn(made))
+    c.watch(Dropped, fell, until=When.ENCOUNTER)
 
 
 @power(
