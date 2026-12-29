@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import heavy
 from combat_engine.story import (
+    comings,
     gist,
     hearing,
     importer,
@@ -191,6 +192,26 @@ def main() -> int:
     raw = printed.put_right(raw, lambda n: intake.page_text(args.module, n, n)
                               if n in wanted else "",
                               say=lambda line: print("  " + line, flush=True))
+    ask_comes = comings.reader(role)
+    comes_at = into / "comings.jsonl"
+    came: dict[tuple[str, str], list[dict]] = {}
+    if comes_at.exists():
+        came = {(row["which"], row["body"]): row["is"] for row in map(
+            json.loads, comes_at.read_text().splitlines())}
+
+    def comes(which: str, body: str) -> list[dict] | None:
+        if (which, body) not in came:
+            heavy.card(args.url, f"gist.py {args.module}")
+            if (got := ask_comes(which, body)) is None:
+                return None
+            came[which, body] = got
+            with comes_at.open("a") as fh:
+                fh.write(json.dumps({"which": which, "body": body, "is": got}) + "\n")
+        return came[which, body]
+
+    raw = comings.put_in(raw, lambda n: intake.page_text(args.module, n, n)
+                         if n in wanted else "", comes,
+                         say=lambda line: print("  " + line, flush=True))
     raw = printed_challenge.put_in(
         raw, lambda n: intake.page_text(args.module, n, n) if n in wanted else "",
         say=lambda line: print("  " + line, flush=True))

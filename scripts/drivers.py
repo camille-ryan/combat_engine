@@ -166572,6 +166572,149 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
     )
 
 
+def an_imported_foe_comes_and_goes_as_its_page_says(out: Result) -> None:
+    """Who arrives late, and who runs or gives up, off a page of our own. #2068.
+
+    The model is a stand-in that points at sentences. What is under test is what the
+    import makes of its answer: only what the page and the fight bear out is set.
+    """
+    from pathlib import Path
+    from random import Random
+
+    from combat_engine.story import comings
+    from combat_engine.story import module as mod
+    from combat_engine.story.cast_list import resolve
+
+    second = "On the second round, three barn rats pour out of the hay."
+    hears = "The miller hears the fight and comes running."
+    third = "If the loft is still shut, the owl arrives when somebody opens it."
+    bloody = "The dog flees when bloodied."
+    points = "At 14 hit points or fewer the miller begs for mercy."
+    two = "Once only two rats are left, they flee."
+    lost = "The dog surrenders if things look hopeless."
+    dies = "If the miller dies, the dog runs away."
+    some = "When bloodied, 1 of the 3 dogs flees over the wall."
+    behind = "The dog retreats to the cart, where it can take up a better position."
+    page = " ".join((second, hears, third, bloody, points, two, lost, dies, some, behind))
+    foes = [("barn rat", 6), ("Oda the Miller", 1), ("yard dog", 2), ("owl", 1)]
+
+    def comes(sentence: str, who: str, count: int = 0, how: str = "round", at: int = 2) -> dict:
+        return {"sentence": sentence, "who": who, "count": count, "how": how, "round": at}
+
+    def stops(sentence: str, who: str, when: str, number: int = 0, whose: str = "",
+              how: str = "runs") -> dict:
+        return {"sentence": sentence, "who": who, "how": how, "when": when,
+                "number": number, "whose": whose}
+
+    asked: list[tuple[str, str]] = []
+    lines: list[str] = []
+
+    def read(*said: dict, book: dict[int, str] | None = None, silent: bool = False,
+             cast: list[tuple[str, int]] = foes, **more: object) -> dict[str, list[dict]]:
+        asked.clear()
+        lines.clear()
+
+        def ask(which: str, body: str) -> list[dict] | None:
+            asked.append((which, body))
+            return None if silent else [x for x in said if ("when" in x) == (which == "stops")]
+
+        scene = {"id": "barn", "kind": "combat", "name": "The Barn", "_pages": "3-3",
+                 "sets": "A barn.", "foes": [{"name": n, "count": c, "role": "brute",
+                                              **(more if n == cast[0][0] else {})}
+                                             for n, c in cast]}
+        comings.put_in({"scenes": [scene]}, lambda n: (book or {3: page}).get(n, ""), ask,
+                       lines.append)
+        made = mod.parse({"id": "b", "start": "barn", "scenes": [scene]}, Path("x.json"))
+        waves[:] = resolve(made.scene("barn"), party_level=1, draw=Random(7)).waves
+        got: dict[str, list[dict]] = {}
+        for f in scene["foes"]:
+            got.setdefault(f["name"], []).append(f)
+        return got
+
+    waves: list = []
+    plain = [[{"name": n, "count": c, "role": "brute"}] for n, c in foes]
+
+    got = read(comes(second, "barn rats", 3))["barn rat"]
+    out.that([(f["count"], f.get("at")) for f in got] == [(3, None), (3, 2)],
+             "three of the six rats come in the round the page names", str(got))
+    out.that([(w.at, len(w.refs)) for w in waves] == [(2, 3)],
+             "and the fight has them walk on then", str(waves))
+    for at, want in ((2, 2), (3, 3), (0, 2), (9, 3)):
+        got = read(comes(hears, "Oda", 1, "noise", at))["Oda the Miller"]
+        out.that([f.get("at") for f in got] == [want],
+                 f"who hears the fight from {at or 'nowhere said'} is there in round {want}",
+                 str(got))
+    got = read(comes(third, "owl", 1, "event", 0))
+    out.that("at" not in got["owl"][0] and any("owl should come later" in x for x in lines),
+             "what only an event brings stays put, and the import says so", str(lines))
+    for why, said in (
+            ("there from the start after all", comes(second, "barn rats", 3, "start", 2)),
+            ("a sentence that isn't on the page", comes(
+                "In the fourth round a dozen bats arrive from the rafters.", "barn rats")),
+            ("a sentence with nobody coming in it", comes(points, "barn rats")),
+            ("somebody who isn't in this fight", comes(second, "stable boy")),
+            ("the first round", comes(second, "barn rats", 3, "round", 1)),
+            ("a round no fight gets to", comes(second, "barn rats", 3, "round", 15)),
+            ("one who never stops", stops(
+                dies, "yard dog", "never", 0, "Oda")),
+            ("one the heroes would have to talk round", stops(
+                dies, "yard dog", "talked round", 0, "Oda")),
+            ("hit points the sentence doesn't give", stops(points, "Oda", "hurt", 40)),
+            ("one who fights on elsewhere", stops(behind, "yard dog", "few left")),
+            ("a wound the sentence doesn't speak of", stops(two, "barn rats", "hurt", 9)),
+            ("the death of one not here", stops(
+                dies, "yard dog", "somebody dies", 0, "king")),
+            ("one's own death", stops(dies, "yard dog", "somebody dies", 0, "yard dog"))):
+        got = read(said)
+        out.that(list(got.values()) == plain, f"nothing is made of {why}", str(got))
+    got = read(comes(second, "barn rats"), comes(second, "Oda"), comes(second, "yard dog"),
+               comes(second, "owl"))
+    out.that(list(got.values()) == plain and any("nobody would be there" in x for x in lines),
+             "a fight never begins with nobody in it", str(got))
+    got = read(comes(second, "barn rats", 3), at=4, worth=False)["barn rat"]
+    out.that([(f["count"], f["at"]) for f in got] == [(6, 4)], "a round already set stays",
+             str(got))
+
+    for why, said, who, want in (
+            ("wounds", stops(bloody, "yard dogs", "hurt"), "yard dog",
+             {"when": [{"bloodied": True}], "how": "runs"}),
+            ("wounds, and not how many dogs", stops(some, "yard dogs", "hurt", 3),
+             "yard dog", {"when": [{"bloodied": True}], "how": "runs"}),
+            ("so many hit points", stops(points, "Oda", "hurt", 14, how="gives up"),
+             "Oda the Miller", {"when": [{"hp": 14}], "how": "yields"}),
+            ("so few of them left", stops(two, "barn rats", "few left", 2), "barn rat",
+             {"when": [{"left": 2}], "how": "runs"}),
+            ("a lost fight, at a third of them", stops(lost, "yard dog", "few left", 7,
+             how="gives up"), "yard dog", {"when": [{"left": 3}], "how": "yields"}),
+            ("somebody's death", stops(dies, "yard dog", "somebody dies", 0, "the miller"),
+             "yard dog", {"when": [{"fallen": {"Oda the Miller": 1}}], "how": "runs"})):
+        got = read(said)[who]
+        out.that([f.get("quits") for f in got] == [want], f"what stops one: {why}", str(got))
+    got = read(comes(second, "barn rats", 3), stops(two, "barn rats", "few left", 2))["barn rat"]
+    out.that(len(got) == 2 and all("quits" in f for f in got),
+             "those who come later leave as the rest do", str(got))
+    got = read(stops(bloody, "yard dog", "hurt"), stops(dies, "yard dog", "somebody dies", 0,
+                                                       "Oda"))["yard dog"]
+    out.that([f["quits"]["when"] for f in got] == [[{"bloodied": True}]],
+             "the first of two reasons is kept", str(got))
+    got = read(comes(second, "rats", 0), cast=[("giant barn rat king", 1), ("barn rat", 2),
+                                               ("owl", 1)])
+    out.that([k for k, v in got.items() if "at" in v[0]] == ["barn rat"],
+             "a short name goes to the nearest of two alike", str(got))
+
+    got = read(comes(second, "barn rats", 3), book={3: "A quiet barn.", 4: page})["barn rat"]
+    out.that(len(got) == 2, "what is overleaf is read too", str(got))
+    got = read(comes(second, "barn rats", 3), book={
+        3: "A quiet barn.", 4: "Encounter Level 3 (700 XP) " + page})
+    out.that(list(got.values()) == plain and not asked,
+             "but not the next fight's page, and a page without a word of it costs no question",
+             f"{got} {len(asked)}")
+    got = read(silent=True)
+    out.that(list(got.values()) == plain and len(asked) == 2,
+             "with no answer the fight stays as it was", str(len(asked)))
+    out.that("- 6 x barn rat" in asked[0][1], "the model is shown who fights, and how many")
+
+
 def an_import_reads_what_a_fight_is_worth(out: Result) -> None:
     """A fight whose page prints its price is worth that, and nobody in it is left out. #2552.
 
@@ -224774,6 +224917,10 @@ DRIVERS = {
     "moment_shown": (
         the_page_says_whose_moment_it_is,
         "the page says which companion is about to speak, before the player is asked (#1776)",
+    ),
+    "import_comings": (
+        an_imported_foe_comes_and_goes_as_its_page_says,
+        "an imported foe comes late, runs or gives up as its page says (#2068)",
     ),
     "import_price": (
         an_import_reads_what_a_fight_is_worth,
