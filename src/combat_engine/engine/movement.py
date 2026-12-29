@@ -769,7 +769,10 @@ def cuts_corner(
     (x, y), (to_x, to_y) = min(here), min(there)
     dx, dy = to_x - x, to_y - y
     if edges and max(abs(dx), abs(dy)) == 1 and world.grid.fenced(here, dx, dy):
-        return not phasing(world, eid)
+        if dx and dy:
+            return not phasing(world, eid)
+        return not phasing(world, eid) and not all(
+            _slips(world, eid, gap) for gap in world.grid.gaps(here, dx, dy))
     if abs(dx) != 1 or abs(dy) != 1:
         return False
     # What a body passes over on the way and stands in at neither end: for one square
@@ -932,8 +935,12 @@ def _may_squeeze(world: World, eid: int, sq: Square) -> bool:
     printed rows mean: neither names a sort, they name the property.
     """
 
-    kind = world.grid.porous.get(sq)
-    if kind is None:
+    return _slips(world, eid, world.grid.porous.get(sq))
+
+
+def _slips(world: World, eid: int, kind: str | None) -> bool:
+    """May it pass a gap of this kind? None is no gap, as "" is on a line."""
+    if not kind:
         return False
     mods = world.get(eid, Mods)
     if mods is None or not mods.items:
