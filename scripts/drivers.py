@@ -126538,7 +126538,8 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
 
     from combat_engine.db import localisation
     from combat_engine.engine import Encounter, Ident, Side, Team
-    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.components import Health, Powers, Trap
+    from combat_engine.engine.events import TurnStart
     from combat_engine.engine.query import combatants, defence, is_
     from combat_engine.engine.types import Condition, Defense
     from combat_engine.story import PARTY, Party
@@ -126558,11 +126559,12 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
     quits = {"when": [{"hp": 44}], "how": "yields", "says": "It lowers its head.",
              "talk": talk}
 
-    def book(**over: Any) -> Any:
+    def book(*, traps: tuple[dict, ...] = (), **over: Any) -> Any:
         line = {"name": f"Zazz, {word}", "rank": "solo", "role": "brute",
                 "words": ["natural", "dragon"], "level": 2, "hp": 144, "quits": quits} | over
         return mod.parse({"id": "p", "party_level": 4, "party_size": 5, "start": "a", "scenes": [
-            {"id": "a", "kind": "combat", "exits": [], "xp": 800, "foes": [line]}]}, Path("p"))
+            {"id": "a", "kind": "combat", "exits": [], "xp": 800, "foes": [line],
+             "traps": list(traps)}]}, Path("p"))
 
     seen: dict[str, Any] = {}
 
@@ -126628,6 +126630,11 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
     out.that(not seen["yielded"] and made.outcome in ("won", "lost"),
              "with nobody who could, it is a fight to the end, and it does not give up "
              "by itself", f"{made.outcome}")
+    made = fight(book(traps=({"name": "t:20", "awake": True},)), wound=44, sure=-30)
+    out.that(made.outcome in ("won", "lost") and any(
+             isinstance(e, TurnStart) and seen["world"].get(e.actor, Trap)
+             for e in seen["world"].bus.log),
+             "a trap that takes turns has no part in it, and stops nothing", str(made.outcome))
     spent: list[str] = []
     real_spend = Encounter.spend
 

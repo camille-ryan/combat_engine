@@ -450,8 +450,11 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
     done: list[int] = []
 
     def spared(who: int) -> bool:
+        side = world.get(who, Side)
+        if side is None:
+            return True     # a trap on its turn: it has hit points and is nobody. #2076
         sorts = {named(who).lower(), *kinds_of(world, who)}
-        if world.need(who, Side).team is Team.ENEMY:
+        if side.team is Team.ENEMY:
             sorts.add(FOES)
         if modes(who).get("swim"):
             sorts.add(SWIMMERS)
