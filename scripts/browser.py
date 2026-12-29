@@ -311,6 +311,7 @@ def main() -> int:
         _check_full_bars(server.base, browser, check)
         _check_endings(server.base, browser, check)
         _check_gone(server.base, browser, check)
+        _check_sums(server.base, browser, check)
         _check_from_start(server.base, browser, check)
 
         _check_crowd(server.base, browser, check)
@@ -925,6 +926,36 @@ def _check_gone(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     told = _became(page, lambda: "off the board" in says.inner_text())
     check.that(told and "removed" not in says.inner_text(),
                "and the card says they are off the board", says.inner_text()[-120:])
+    page.close()
+
+
+def _check_sums(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """Pointing at a roll or at damage in the log lists what it is made of. #2383."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.route("**/api/encounter", lambda route: route.continue_(
+        post_data=json.dumps({"seed": 4, "level": 1, "pcs": ["fighter"] * 3}))
+        if route.request.method == "POST" else route.continue_())
+    page.goto(base)
+    numbers = page.locator("#log .narration .sum")
+    came = _became(page, lambda: numbers.count() >= 3, 40000)
+    check.that(came, "the rolls and the damage in the log can be pointed at",
+               f"{numbers.count()} of 3")
+    if not came:
+        return page.close()
+    card = page.locator("#card")
+    wrong = []
+    for at in range(numbers.count()):
+        numbers.nth(at).hover()
+        _became(page, lambda: card.locator(".sum-card").count() == 1)
+        shown = [int(t) for t in card.locator(".sum-amount").all_inner_texts()]
+        heads = [int(t.split()[0]) for t in card.locator(".card-name").all_inner_texts()]
+        if not shown or sum(shown) != sum(heads) or not all(
+                t.strip() for t in card.locator(".sum-says").all_inner_texts()):
+            wrong.append((numbers.nth(at).inner_text(), card.inner_text()))
+    check.that(not wrong, "each lists its parts, and they add up", str(wrong[:1]))
+    page.mouse.move(5, 5)
+    check.that(_became(page, lambda: not card.is_visible()),
+               "the list goes away with the pointer", card.inner_text()[:80])
     page.close()
 
 
