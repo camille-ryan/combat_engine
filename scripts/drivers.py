@@ -234120,6 +234120,34 @@ def _draw_screen(wanted: list[str], production: bool) -> int:
     return 0
 
 
+def _using(module: str) -> list[str]:
+    """The rules whose code imports `module`, themselves or through a helper here.
+
+    Picking them by words in their names left one out, and it was red. #2031.
+    """
+    import ast
+
+    text = Path(__file__).read_text()
+    parts = {n.name: n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)}
+    calls = {k: {x.id for x in ast.walk(n) if isinstance(x, ast.Name)}
+             for k, n in parts.items()}
+
+    def imports(node: ast.AST) -> bool:
+        return any(
+            (isinstance(x, ast.ImportFrom) and any(
+                f"{full}.".startswith(f"{module}.")
+                for full in (x.module or "", *(f"{x.module}.{a.name}" for a in x.names))))
+            or (isinstance(x, ast.Import) and any(
+                f"{a.name}.".startswith(f"{module}.") for a in x.names))
+            for x in ast.walk(node))
+
+    hit = {k for k, n in parts.items() if imports(n)}
+    while more := {k for k in parts if k not in hit and calls[k] & hit}:
+        hit |= more
+    return [name for name, (fn, _what) in DRIVERS.items()
+            if getattr(fn, "__name__", "") in hit]
+
+
 def main() -> int:
     global SAMPLE
 
@@ -234142,7 +234170,20 @@ def main() -> int:
                     help="list rules that read the event log without saying"
                          " whose event it is (#1243). A READING LIST, not a"
                          " verdict -- runs no board")
+    ap.add_argument("--uses", metavar="MODULE",
+                    help="just the rules whose code imports this, such as"
+                         " combat_engine.policy. Add --list to see them")
     args = ap.parse_args()
+
+    if args.uses:
+        picked = _using(args.uses)
+        if not picked:
+            print(f"no driver uses {args.uses}", file=sys.stderr)
+            return 2
+        if args.list:
+            print("\n".join(picked))
+            return 0
+        args.only = [*args.only, *(n for n in picked if n not in args.only)]
 
     if args.unattributed:
         return _report_unattributed()
