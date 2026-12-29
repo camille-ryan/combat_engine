@@ -44085,6 +44085,216 @@ def a_themes_item_grows_with_its_hero(out: Result) -> None:
              f"{[[o.ref for o in q.options] for q in asked]} {got}")
 
 
+def a_trap_waits_for_what_its_card_says(out: Result) -> None:
+    """A trap's card says what sets it off. Where that is a wound, an attack or a kind of
+    power, ours waited for a step on its own square instead. #2252.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import AC, FORT, REF, WILL, Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import (
+        Defenses,
+        Health,
+        Initiative,
+        Position,
+        Powers,
+        Trap,
+    )
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import TrapSprung
+    from combat_engine.engine.movement import place, walk
+    from combat_engine.engine.turns import Encounter
+
+    #: A blast of fire, and one bolt that isn't.
+    fire, plain = "p1166", "p1167"
+
+    def board(ref: str, at: tuple[int, int], *more: tuple[int, int],
+              ) -> tuple[World, Encounter, int, int, int, int]:
+        """A wizard with a cleric behind them, a foe in front, and the trap."""
+        world = World(bus=Bus(), grid=Grid(30, 30), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(
+            "wizard", 1, [fire, plain], race="r7"), (5, 5))
+        pal = chargen.spawn(world, chargen.Character("cleric", 1, []), (5, 25))
+        foe = spawn(world, "m80", (5, 8))
+        for one in (me, pal, foe):
+            world.need(one, Health).max_hp = world.need(one, Health).hp = 400
+            for which in (AC, FORT, REF, WILL):
+                world.need(one, Defenses).values[which] = 0
+        world.rng.loaded = 12
+        row = must(terrain.named_trap(ref), ref)
+        eid, *_ = [terrain.arm(world, sq, level=int(row["level"] or 1), printed=row)
+                   for sq in (at, *more)]
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        return world, enc, me, pal, foe, eid
+
+    def went(world: World, eid: int) -> int:
+        return len([e for e in world.bus.log if isinstance(e, TrapSprung) and e.trap == eid])
+
+    def woke(world: World, eid: int) -> bool:
+        return world.get(eid, Initiative) is not None
+
+    # -- a wound
+    for ref in ("t:156", "t:199", "t:275"):
+        world, enc, me, pal, foe, eid = board(ref, (6, 5))
+        walk(world, me, [(6, 5), (7, 5)])
+        use(world, me, plain, targets=[foe])
+        out.that(not woke(world, eid), f"{ref} doesn't care for a step or a spell", "")
+        world.damage(foe, me, 250)
+        out.that(woke(world, eid), f"**{ref} wakes when somebody is bloodied**", "")
+        at = world.need(eid, Position).square
+        here = world.need(me, Position).square
+        out.that((max(abs(at[0] - here[0]), abs(at[1] - here[1])) == 1) and
+                 (at != (6, 5)) is (ref != "t:156"),
+                 "it comes down beside them" if ref != "t:156" else "it stays where it was",
+                 f"{at} {here}")
+        before = {who: world.need(who, Health).hp for who in (me, pal, foe)}
+        while world.turn != eid:
+            enc.advance()
+        enc.advance()
+        out.that(before[me] > world.need(me, Health).hp
+                 if ref != "t:156" else went(world, eid) == 1 and before[foe] == world.need(
+                     foe, Health).hp, "and attacks on its turn, the bloodied one if it says so",
+                 str(before))
+        world.need(me, Health).hp = 400
+        for eff in list(world.effects.of(me)):
+            world.effects.end(eff, "drivers")
+        was = went(world, eid)
+        while world.turn != eid:
+            enc.advance()
+        enc.advance()
+        out.that(went(world, eid) == was, f"{ref} leaves everybody alone once nobody is", "")
+        out.that(world.need(eid, Trap).disabled is (ref != "t:156"),
+                 "and it is gone" if ref != "t:156" else "but it stays", "")
+
+    # -- an attack in the room
+    world, enc, me, pal, foe, eid = board("t:310", (6, 5))
+    walk(world, me, [(6, 5), (7, 5)])
+    out.that(not woke(world, eid), "t:310 doesn't care for a step", "")
+    use(world, me, plain, targets=[foe])
+    out.that(woke(world, eid), "**it wakes at the first attack in the room**", "")
+
+    # -- a kind of power, and where it is used
+    for ref, far in (("t:77", 0), ("t:91", 0), ("t:306", 0), ("t:504", 0), ("t:506", 3),
+                     ("t:416", 3), ("t:23", 0), ("t:1005", 0), ("t:382", 20), ("t:169", 10),
+                     ("t:273", 10)):
+        for away in {far, far + 1} - {21}:
+            world, _, me, _, foe, eid = board(ref, (5 + away, 5))
+            trap = world.need(eid, Trap)
+            use(world, me, fire, origin=(5, 8))
+            did = woke(world, eid) if trap.initiative is not None else went(world, eid) > 0
+            out.that(did is (away == far), f"**{ref} answers a fire spell {away} away**"
+                     if away == far else f"{ref} doesn't answer one {away} away", "")
+        if ref in ("t:169", "t:273"):
+            world, _, me, _, foe, eid = board(ref, (5, 5))
+            use(world, me, fire, origin=(5, 8))
+            out.that(went(world, eid) > 0, f"{ref} attacks as it wakes", "")
+            world, _, me, _, foe, eid = board(ref, (5, 18))
+            use(world, me, fire, origin=(5, 8))
+            out.that(woke(world, eid) and went(world, eid) > 0,
+                     f"{ref} wakes for whoever is hit in it", "")
+        else:
+            world, _, me, _, foe, eid = board(ref, (5, 5))
+            world.need(eid, Trap).sprung = False
+            Cast(world=world, me=me, ref="zz").basic(on=foe)
+            out.that(not woke(world, eid) and not went(world, eid),
+                     f"{ref} doesn't answer a plain blow", "")
+
+    # -- its step, where the card has one as well
+    for ref in ("t:23", "t:416", "t:1005", "t:77", "t:91", "t:306", "t:504", "t:506", "t:382"):
+        world, _, me, _, _, eid = board(ref, (6, 5))
+        walk(world, me, [(6, 5)])
+        steps = ref in ("t:23", "t:416", "t:1005")
+        out.that((went(world, eid) > 0 or woke(world, eid)) is steps,
+                 f"{ref} {'still' if steps else 'never'} goes off for a step", "")
+
+    # -- again and again, once in a turn
+    world, enc, me, pal, foe, eid = board("t:504", (5, 5))
+    use(world, me, fire, origin=(5, 8))
+    once = went(world, eid)
+    world.need(me, Health).hp = 400
+    use(world, me, plain, targets=[foe])
+    out.that(went(world, eid) == once > 0, "once in a turn", f"{once} {went(world, eid)}")
+    enc.advance()
+    while world.turn != me:
+        enc.advance()
+    use(world, me, plain, targets=[foe])
+    out.that(went(world, eid) > once, "**and again on the next**", "")
+    world, _, me, _, foe, eid = board("t:504", (5, 5))
+    place(world, foe, (5, 5))
+    place(world, me, (5, 9))
+    Cast(world=world, me=foe, ref="zz").basic(on=me)
+    out.that(not went(world, eid), "a plain blow of a monster's is nothing to it", "")
+
+    # -- a patch in the area of a blast, and the next patch
+    for ref in ("t:351", "t:357"):
+        world, _, me, _, foe, eid = board(ref, (5, 8), (7, 10), (9, 12), (25, 25))
+        walk(world, me, [(5, 6)])
+        use(world, me, plain, targets=[foe])
+        out.that(not world.need(eid, Trap).sprung, f"{ref} isn't caught by a bolt", "")
+        use(world, me, fire, origin=(5, 8))
+        spent = [t.sprung for _, t in world.each(Trap)]
+        out.that(spent == [True, True, True, False],
+                 f"**{ref} blows up in a fire blast, and so does the next one it reaches**",
+                 str(spent))
+
+    # -- the ground that gives way
+    world, _, me, _, foe, eid = board("t:409", (6, 5))
+    walk(world, me, [(6, 5)])
+    out.that(not went(world, eid), "stepping on t:409 is safe", "")
+    walk(world, me, [(7, 5)], kind="shift")
+    out.that(not went(world, eid), "so is shifting off it", "")
+    walk(world, me, [(6, 5), (7, 5)])
+    out.that(went(world, eid) == 1, "**walking off it isn't**", str(went(world, eid)))
+    for who, at in (("attacks", (5, 5)), ("is hit", (5, 8))):
+        world, _, me, _, foe, eid = board("t:409", at)
+        use(world, me, plain, targets=[foe])
+        last = [e.victim for e in world.bus.log if isinstance(e, TrapSprung)]
+        out.that(last == [me if who == "attacks" else foe],
+                 f"t:409 takes whoever {who} on it", str(last))
+
+    # -- a wound beside the altar
+    world, enc, me, _, foe, eid = board("t:468", (6, 5))
+    world.damage(me, foe, 5)
+    out.that(not went(world, eid), "t:468 doesn't answer a wound further off", "")
+    world.damage(foe, me, 5)
+    first = went(world, eid)
+    world.damage(foe, me, 5)
+    out.that(went(world, eid) == first == 1, "**it answers one beside it, once a round**",
+             f"{first} {went(world, eid)}")
+    was = world.round
+    while world.round == was:
+        enc.advance()
+    world.damage(foe, me, 5)
+    second = went(world, eid)
+    enc.advance()
+    world.damage(foe, me, 5)
+    out.that(second == first + 1 == went(world, eid),
+             "once the next round too, whoever's turn it is", f"{second} {went(world, eid)}")
+    for who, answers in (("m194", False), ("m80", True)):
+        world, enc, me, pal, _, eid = board("t:468", (15, 15))
+        place(world, pal, (16, 15))
+        world.damage(me, spawn(world, who, (15, 16)), 5)
+        out.that(bool(went(world, eid)) is answers,
+                 "it answers another monster's wound" if answers else "but not a demon's", "")
+
+    # -- a miss on the bad ground, and an item's own power
+    world, _, me, _, foe, eid = board("t:409", (5, 8))
+    world.rng.loaded = 1
+    use(world, me, plain, targets=[foe])
+    out.that(not went(world, eid), "t:409 lets be whoever is missed on it", "")
+    world, _, me, _, foe, eid = board("t:504", (5, 5))
+    potion = "i591p1"
+    world.need(me, Powers).known.append(potion)
+    did = use(world, me, potion)
+    out.that(bool(did) and went(world, eid) > 0, "t:504 answers an item's power",
+             f"{did} {went(world, eid)}")
+
+
 def a_dominated_creature_does_as_it_is_told(out: Result) -> None:
     """*"The creature can't take actions voluntarily. Instead, the dominator chooses a single
     action for the creature to take on the creature's turn ... The only powers and other game
@@ -234629,6 +234839,10 @@ DRIVERS = {
     "ai_dominates": (
         the_ai_chooses_for_whom_it_dominates,
         "the AI of whoever dominates a creature picks its one action, for its own side (#2587)",
+    ),
+    "trap_waits_for": (
+        a_trap_waits_for_what_its_card_says,
+        "a trap wakes by what its card says, not only by a step (#2252)",
     ),
     "dominated_turn": (
         a_dominated_creature_does_as_it_is_told,
