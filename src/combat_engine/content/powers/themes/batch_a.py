@@ -498,9 +498,8 @@ def p15896(c: Cast) -> None:
     keywords=SHADOW,
 )
 def p15897(c: Cast) -> None:
-    """"Until you attack" is free: `resolve.attack` clears HIDDEN_FROM for
-    whoever swung. "Until you move" is not, so it is watched."""
-    unseen = c.invisible(on=c.me, until=When.ENCOUNTER)
+    """"Until you attack" is the veil's own word; "until you move" is watched."""
+    unseen = c.invisible(on=c.me, until=When.ENCOUNTER, until_it_attacks=True)
     if unseen is None:
         return
 

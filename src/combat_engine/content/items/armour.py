@@ -3168,11 +3168,10 @@ def i3125x1(c: Cast) -> None:
 @power("i3125p1", level=5, cls=ITEM, usage=ENCOUNTER, action=STANDARD,
        reach=PERSONAL, target=SELF, keywords=[Keyword.ILLUSION])
 def i3125p1(c: Cast) -> None:
-    """"Until you attack" wants no watch: invisibility is `HIDDEN_FROM`
-    and `resolve.attack` clears it for whoever swung, after the swing has
-    had the benefit. "You can end this effect as a minor action" is
+    """"Until you attack" wants no watch: `until_it_attacks` ends it after
+    the swing has had the benefit. "You can end this effect as a minor action" is
     `c.endable`, which puts a `drop` on the wearer's action menu."""
-    c.endable(c.invisible(on=c.me, until=When.ENCOUNTER))
+    c.endable(c.invisible(on=c.me, until=When.ENCOUNTER, until_it_attacks=True))
 
 
 @power("i3424x1", level=5, cls=ITEM, action=ActionType.NONE,

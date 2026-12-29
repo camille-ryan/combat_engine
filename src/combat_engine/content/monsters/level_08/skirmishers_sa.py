@@ -2499,7 +2499,7 @@ def m5293a5(c: Cast) -> None:
     """The early end -- "until after it hits or misses" -- is not asked;
     the fixed end of its next turn is the safe upper bound that is
     written."""
-    c.invisible(until=When.EONT)
+    c.invisible(until=When.EONT, until_it_attacks=True)
 
 
 # --------------------------------------------------------------------------

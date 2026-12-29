@@ -492,7 +492,7 @@ def p11724(c: Cast) -> None:
     spot = c.choose(sorted(room), "where that ally slips out of sight") if room else None
     if spot is not None:
         c.shift(to=spot, who=friend)
-    c.invisible(on=friend, until=When.ENCOUNTER)
+    c.invisible(on=friend, until=When.ENCOUNTER, how="hidden")
 
 
 @power(

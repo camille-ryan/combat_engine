@@ -1587,11 +1587,10 @@ def p15835(c: Cast) -> None:
 )
 def p15838(c: Cast) -> None:
     """"Until you attack" needs no watch here and must not have one:
-    invisibility is held as `HIDDEN_FROM` and `resolve.attack` clears it
-    for whoever swung, at the point in the swing where the attack has
+    `until_it_attacks` ends it at the point in the swing where the attack has
     already had the benefit. A row ending the hold on `AttackDeclared`
     would take the advantage off the very attack that spends it."""
-    c.invisible(until=When.EONT)
+    c.invisible(until=When.EONT, until_it_attacks=True)
 
 
 # -- r62 --------------------------------------------------------------------

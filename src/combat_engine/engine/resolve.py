@@ -1388,7 +1388,11 @@ def attack(
         # feature damage. The roll was already right; it is the riders that are
         # not. So the ordering stays and the real fix is to let a rider read the
         # attack-time state -- #446.
-        world.relations.clear_source(Relation.HIDDEN_FROM, attacker, "attacked")
+        #
+        # **Hiding, and not invisibility**, which lasts as long as its card says. #2547.
+        for watcher in list(world.relations.targets(Relation.HIDDEN_FROM, attacker)):
+            if not world.effects.keeps_unseen(attacker, watcher):
+                world.relations.clear(Relation.HIDDEN_FROM, attacker, watcher, "attacked")
 
     announced = AttackDeclared(attacker=attacker, target=target, power=power, vs=vs)
     announced.blow = result  # ty: ignore[unresolved-attribute]

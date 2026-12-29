@@ -1932,7 +1932,7 @@ def i3296p1(c: Cast) -> None:
     so "yourself or an adjacent ally" has to name who: without `on=` this
     row hid the drinker and left the ally plainly visible."""
     who = c.target
-    hold = c.invisible(on=who, until=When.ENCOUNTER)
+    hold = c.invisible(on=who, until=When.ENCOUNTER, until_it_attacks=True)
     if hold is None or who is None:
         return
     _ends_when_you_attack(c, hold, who)

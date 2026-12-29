@@ -236,6 +236,9 @@ class Effect:
     #:
     #: Handed the world and the sustainer, like `drop_when`.
     sustain_when: Callable[[Any, int], bool] | None = None
+    #: Does attacking show whoever this hides? Yes for hiding, and for a card that says
+    #: "until it attacks". Invisibility lasts as long as its card says. #2547.
+    shown_by_attack: bool = field(default=False, repr=False)
     #: What ending it deliberately *buys*, when the printed line offers a
     #: trade rather than a dismissal -- "the ally can end the effect as a
     #: free action to teleport", "the target can end the effect by taking
@@ -1104,6 +1107,8 @@ class Effects:
             if holder is not None and mod in holder.items:
                 holder.items.remove(mod)
         for kind, s, t in eff.relations:
+            if kind is Relation.HIDDEN_FROM and self.keeps_unseen(s, t):
+                continue        # another veil is still up
             self.world.relations.clear(kind, s, t, why)
         for fn in eff.on_suspend:
             fn()
@@ -1615,6 +1620,14 @@ class Effects:
         """Is this relation held up by a live effect that will end it?"""
         return any(
             (kind, source, target) in eff.relations for eff in self.live.values()
+        )
+
+    def keeps_unseen(self, who: int, watcher: int) -> bool:
+        """Is a veil up between these two that attacking doesn't lift? #2547."""
+        return any(
+            not eff.shown_by_attack and not eff.suspended
+            and (Relation.HIDDEN_FROM, who, watcher) in eff.relations
+            for eff in self.live.values()
         )
 
     def sustain(self, eff: Effect) -> None:

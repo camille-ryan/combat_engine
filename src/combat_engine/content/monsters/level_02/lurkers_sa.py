@@ -1989,4 +1989,4 @@ def m6554a2(c: Cast) -> None:
     """"Until it hits or misses with an attack" needs nothing written:
     `resolve.attack` ends the hold for whoever swung. The clock is the other
     half of the printed line."""
-    c.invisible(until=When.EONT, on=c.me)
+    c.invisible(until=When.EONT, on=c.me, until_it_attacks=True)

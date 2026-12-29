@@ -2910,8 +2910,12 @@ class Cast:
         on: int | None = None,
         until: When = When.SONT,
         how: str = "invisible",
+        until_it_attacks: bool = False,
     ) -> Effect | None:
         """Cannot be seen -- by one creature, or by everybody.
+
+        Attacking doesn't end it. `until_it_attacks=True` is for a card that says so:
+        it goes once the roll is settled, before the damage. Hiding always does. #2547.
 
         Held as `HIDDEN_FROM`, which `query.has_combat_advantage` already
         reads, so being unseen grants the advantage it should.
@@ -2939,10 +2943,12 @@ class Cast:
         pairs = [(Relation.HIDDEN_FROM, who, w) for w in watchers if w is not None]
         if not pairs:
             return None
-        return self.world.effects.apply(
+        veil = self.world.effects.apply(
             who, self.me, until, label=f"{self.ref} unseen:{how}",
             relations=pairs, by=self.ref,
         )
+        veil.shown_by_attack = until_it_attacks or how != "invisible"
+        return veil
 
     def hide(
         self,

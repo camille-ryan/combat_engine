@@ -250,21 +250,6 @@ def _crowded(c: Cast, who: int, pack: list[int], needed: int) -> list[int]:
     ]
 
 
-def _unbroken_veil(c: Cast, veil: Effect | None) -> None:
-    """Put back the concealment the creature's own swing just cleared.
-
-    `resolve.attack` clears `HIDDEN_FROM` for whoever attacked, which is the
-    Stealth rule and the right default. A printed line reading "becomes
-    invisible until the end of its next turn" is a clock rather than a
-    hiding place and swinging does not stop it, so the relations the effect
-    carries are set again -- and the effect's own duration still ends them.
-    """
-    if veil is None:
-        return
-    for kind, source, target in veil.relations:
-        c.world.relations.set(kind, source, target)
-
-
 def _cannot_attack(c: Cast, until: When) -> None:
     """Take every attack this creature has away for a while.
 
@@ -1593,14 +1578,9 @@ def m1279a1(c: Cast) -> None:
     way round from the printed order and the reason the levels below give
     for doing it: the shift picks its own destination, and one taken first
     puts the blade out of reach of everything on the board.
-
-    Swinging clears `HIDDEN_FROM` for whoever swung, which is the Stealth
-    rule and not this printed clock, so it is put back -- "until the end of
-    its next turn" is a duration and attacking does not end it.
     """
-    veil = c.invisible(until=When.EONT)
+    c.invisible(until=When.EONT)
     use(c.world, c.me, "m1279a0", spend=False)
-    _unbroken_veil(c, veil)
     c.shift(2)
 
 

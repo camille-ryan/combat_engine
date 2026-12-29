@@ -215690,6 +215690,90 @@ def a_monster_row_costs_what_its_card_says(out: Result) -> None:
     out.that(kept == [True, False], "m6408a6 stays unseen while it is sustained", str(kept))
 
 
+def attacking_ends_hiding_and_not_invisibility(out: Result) -> None:
+    """Hiding ends when you attack. Invisibility ends when its card says, and the kernel
+    ended both at the first blow. #2547."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, DamageRolled
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import hidden_from
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+
+    def fight(name: str) -> tuple[World, int, int, Cast]:
+        w = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+        it = spawn(w, name, (8, 8))
+        foe = chargen.spawn(w, chargen.Character("fighter", 8, []), (9, 8))
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp = 9000
+        w.need(foe, Powers).known.clear()
+        w.encounter = Encounter(w)
+        w.encounter.start()
+        while w.turn != it:
+            w.encounter.advance()
+        return w, it, foe, Cast(world=w, me=it, ref="drivers:veil", target=foe)
+
+    def swing(w: World, it: int, foe: int, blow: str, die: int = 17) -> int:
+        w.need(it, Position).square = (8, 8)
+        n = len(w.bus.log)
+        w.rng.loaded = die
+        use(w, it, blow, targets=[foe], spend=False)
+        w.rng.loaded = None
+        return sum(e.amount for e in w.bus.log[n:] if isinstance(e, DamageRolled))
+
+    for how, stays in (("invisible", True), ("until it attacks", False), ("hidden", False)):
+        for die, ends in ((17, "hits"), (2, "misses")):
+            w, it, foe, c = fight("m4707")
+            if how == "hidden":
+                c.hide()
+            else:
+                c.invisible(until=When.EONT, until_it_attacks=how != "invisible")
+            out.that(foe in hidden_from(w, it), f"the setup landed: {how}")
+            swing(w, it, foe, "m4707a0", die)
+            out.that((foe in hidden_from(w, it)) is stays,
+                     f"{how}: it {ends}, and is {'still unseen' if stays else 'seen'}")
+            if stays:
+                for _ in range(3):
+                    w.encounter.advance()
+                out.that(foe not in hidden_from(w, it), "and it ends when its time is up")
+
+    w, it, foe, c = fight("m4707")
+    first, second = c.invisible(until=When.ENCOUNTER), c.invisible(until=When.ENCOUNTER)
+    for hold, seen in ((first, False), (second, True)):
+        w.effects.end(must(hold, "a veil"), "over")
+        out.that((foe not in hidden_from(w, it)) is seen,
+                 "the last of two veils ends, and it is seen" if seen else
+                 "**one of two veils ends, and it is still unseen**")
+
+    w, it, foe, c = fight("m4707")
+    use(w, it, "m4707a2", spend=False)
+    blows = [swing(w, it, foe, "m4707a0") for _ in range(12)]
+    out.that(sum(blows) / 12 > 11, "**m4707: every blow while invisible does the extra**",
+             str(blows))
+
+    # Rows whose cards say an attack ends it, on the creature that prints them.
+    for ref in ("m5752a3", "m6670a1", "m6554a2", "m5293a5"):
+        w, it, foe, c = fight(ref[:ref.rindex("a")])
+        w.need(foe, Position).square = (20, 8)      # one of them needs no foe near
+        use(w, it, ref, spend=False)
+        w.need(foe, Position).square = (9, 8)
+        was = foe in hidden_from(w, it)
+        w.rng.loaded = 2
+        use(w, foe, "mba", targets=[it], spend=False)
+        w.rng.loaded = None
+        w.need(it, Position).square = (8, 8)
+        out.that(was and foe in hidden_from(w, it),
+                 f"{ref} hides it, and a foe's blow does not end it",
+                 f"hidden at first: {was}")
+        Cast(world=w, me=it, ref="drivers:veil", target=foe).basic(on=foe)
+        out.that(foe not in hidden_from(w, it), f"{ref}: its own attack does")
+
+
 def a_blow_from_the_dark_does_its_printed_damage(out: Result) -> None:
     """Four creatures that hit harder unseen asked after the blow had given them away, so
     the bigger damage never landed. #2545."""
@@ -225117,6 +225201,10 @@ DRIVERS = {
     "card_action_cost": (
         a_monster_row_costs_what_its_card_says,
         "35 monster rows cost the action their card prints, and a reaction answers once",
+    ),
+    "hidden_or_invisible": (
+        attacking_ends_hiding_and_not_invisibility,
+        "attacking ends hiding, and invisibility only when its card says so (#2547)",
     ),
     "blow_from_the_dark": (
         a_blow_from_the_dark_does_its_printed_damage,

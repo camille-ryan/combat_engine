@@ -1522,15 +1522,8 @@ def m668a3(c: Cast) -> None:
         if veil is not None:
             c.world.effects.end(veil, "no longer dazed")
 
-    def broke(ev: RelationCleared) -> None:
-        if ev.kind_ is not Relation.HIDDEN_FROM or ev.source != me:
-            return
-        if ev.why == "attacked" and ev.target in veils:
-            c.world.relations.set(Relation.HIDDEN_FROM, me, ev.target)
-
     c.watch(ConditionApplied, blind, until=When.ENCOUNTER, on=me, label="m668a3")
     c.watch(ConditionEnded, wakes, until=When.ENCOUNTER, on=me, label="m668a3 ends")
-    c.watch(RelationCleared, broke, until=When.ENCOUNTER, on=me, label="m668a3 keep")
 
 
 _M668_SWUNG_AT = "the m668 is targeted by a melee or a ranged attack"
