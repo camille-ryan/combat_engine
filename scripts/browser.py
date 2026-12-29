@@ -2894,12 +2894,13 @@ def _check_asks(base: str, browser, check: Checks) -> None:  # noqa: ANN001
             route.continue_()
             return
         now = page.request.post(f"{base}/api/encounter", data={
-            "seed": 4, "level": 3, "pcs": party}).json()
+            "seed": 2, "level": 3, "pcs": party}).json()
         fight, me = f"{base}/api/encounter/{now['id']}", now["current"]
         if settle["said"]:
             page.request.post(f"{fight}/habit", data={
                 "actor": me, "power": power, "line": "attack.hit", "said": settle["said"]})
-        # On seed 4 it hits. By its name: its place in the list moves with every new row.
+        # On seed 2 it hits, and nothing else asks first. By its name: its place in the
+        # list moves with every new row.
         blow = next(o["index"] for o in now["options"] if o["kind"] == "charge")
         now = page.request.post(f"{fight}/act", data={
             "actor_id": me, "action_index": blow}).json()
