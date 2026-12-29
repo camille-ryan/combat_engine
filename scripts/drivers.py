@@ -151827,11 +151827,26 @@ def everybody_speaks_for_themselves(out: Result) -> None:
             ("The mill burnt down.", "Halvard tells you this: The mill burnt down."),
             ('The smith said "never" to it.',
              'Halvard tells you this: The smith said "never" to it.'),
-            ('"Not I," says Orsa.', 'Halvard tells you this: "Not I," says Orsa.')):
+            ('"Not I," says Orsa.', 'Halvard tells you this: "Not I," says Orsa.'),
+            ('"Go home," Halvard says, "and stay there."',
+             'Good day to you. Go home, and stay there."'),
+            ('"Go home," Halvard says. "Now."', 'Good day to you. Go home. Now."'),
+            ('"Go home," Halvard says, "Orsa."', 'Good day to you. Go home. Orsa."'),
+            ("He hates the new mill.", "He hates the new mill."),
+            ("Here is the new mill.", "Halvard tells you this: Here is the new mill.")):
         got = Talk([good], scene(npcs=[{"name": "Halvard", "wants": "peace", "knows": [note]}]),
                    retold="The weather is fine.").says("Hello.")
         out.that(got.endswith(want) and ("tells you" in want or "tells you" not in got),
                  f"a page's sentence is told as what it is: {note}", got)
+    for note, back, want in (
+            ("He hates the new mill.", "You hate the new mill.", ' He hates the new mill.'),
+            ("He was at the new mill with you.", "You were at the new mill.",
+             ' I was at the new mill with you."'),
+            ("The new mill is yours.", "You have the new mill now.",
+             ' You have the new mill now."')):
+        got = Talk([good], scene(npcs=[{"name": "Halvard", "wants": "peace", "knows": [note]}]),
+                   retold=back).says("Hello.")
+        out.that(got.endswith(want), f"\"{back}\" is not said for {note}", got)
     for note, said in (
             ("In either case, he introduces himself as a friend and offers a reward.", False),
             ("You are given a drawing of the mill and promised a reward.", False),
@@ -151864,8 +151879,9 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              and len(lost.asked) == 2,
              "and after two wrong ones the page's own news is still told", got)
     mum = Talk([good], retold="The weather is fine.")
-    out.that('tells you this: He found a broken lantern under the wheel.' in mum.says("Hm."),
-             "news that comes back as something else is given as the page has it")
+    got = mum.says("Hm.")
+    out.that(got.strip().endswith('" He found a broken lantern under the wheel.'),
+             "news that comes back as something else is given as the page has it", got)
 
     # -- the companions
     for own, heard in (("I am Hill Elf, a wizard of old.", "I am Mira, a wizard of old."),

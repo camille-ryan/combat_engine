@@ -3533,7 +3533,7 @@ class Director:
             f" You speak like this: {npc.voice}." if npc.voice else "")
         note = whosays.one_of_us(npc.name, re.sub(r"\b(?:the|The) party\b", "you", note))
         says = sentence(self._retell(who, Intent(slot=-1, name="", note=note)))
-        if _HE_OR_SHE.search(says) and _HE_OR_SHE.match(note):
+        if _HE_OR_SHE.match(note) and (_HE_OR_SHE.search(says) or says.startswith("You ")):
             # It is about the speaker, who said "he" of himself. "Him" is somebody else.
             says = "" if re.search(r"\bhim\b", note) else sentence(_as_me(note))
         says = re.sub(r"\b(?!I\b)([A-Z]{3,})\b", lambda m: m[1].lower(), says)
