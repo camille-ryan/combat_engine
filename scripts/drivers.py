@@ -219035,7 +219035,7 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
 
 def an_import_places_the_quests_a_page_prints(out: Result) -> None:
     """A quest is offered on its own page and done on the last page that has it done. #2398."""
-    from combat_engine.story import quested
+    from combat_engine.story import printed, quested
 
     pages = {
         2: "The mayor waits.\nQUEST: FIND THE GILDED LAMP\n1st-Level Minor Quest (100 XP)\n"
@@ -219073,6 +219073,38 @@ def an_import_places_the_quests_a_page_prints(out: Result) -> None:
                              said.append)
         return got.get("quests", []), said
 
+    # What it pays. Our own words, in the ways the books put it.
+    def pays(page: str) -> list[int]:
+        return [q.coins for q in printed.quests(page)]
+
+    out.that(pays("Quest XP: 400 XP (major quest), and the miller gives a reward of 1,250 gp if "
+                  "the wheel turns. It cost 9 gp.") == [1250],
+             "**a quest pays the gold beside its XP**", "")
+    out.that(pays("Quest XP: 400 XP (major quest), and 15 gp for each hero.") == [75],
+             "so much each is for the whole party there too", "")
+    out.that(pays("Quest XP: 400 XP (major quest) for the wheel. In addition, the miller rewards "
+                  "them with 70 gp.") == [70]
+             and pays("Quest XP: 400 XP (major quest). The miller rewards his cat with 70 gp.")
+             == [0], "or in the sentence that adds to it, and no other after it", "")
+    out.that(pays("The miller offers 30 gp for a sack. He pays each of them 20 gp for the wheel. "
+                  "A room is 5 gp.\nQuest XP: 400 XP (major quest).") == [100],
+             "or what somebody offers just before: so much each is for the whole party", "")
+    out.that(pays("The miller offers 30 gp.\nQuest XP: 400 XP (major quest).\nThe stable lad "
+                  "waits.\nQuest XP: 100 XP (minor quest).") == [30, 0],
+             "and never what an earlier quest pays", "")
+    out.that(pays("A guide offers his help for 10 gp per day. A mug is 2 gp.\n"
+                  "Quest XP: 400 XP (major quest).") == [0],
+             "a day's hire and a price are no pay", "")
+    out.that(pays("The baker offers 90 gp.\nQUEST: TURN THE WHEEL\n1st-Level Major Quest (500 XP)\n"
+                  "The wheel is stuck. The miller pays 40 gp for it.\n"
+                  "QUEST: FEED THE CAT\n1st-Level Minor Quest "
+                  "(100 XP)\nThe miller pays 8 gp for it.") == [40, 8],
+             "a quest with a heading is told below it, as far as the next one", "")
+    rich = {**pages, 7: pages[7] + " The ferryman pays 60 gp to whoever does."}
+    got = quested.put_in({"scenes": scenes, "party_size": 5}, rich, model({6}),
+                         lambda _x: None).get("quests", [])
+    out.that([q.get("coins") for q in got] == [None, 60], "and the import puts it with the quest",
+             str(got))
     got, said = put({4, 6})
     lamp, fen = [*got, {}, {}][:2]
     out.that(lamp == {"id": "find-the-gilded-lamp", "kind": "minor", "xp": 100,

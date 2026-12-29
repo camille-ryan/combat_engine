@@ -140,7 +140,8 @@ def put_in(raw: dict[str, Any], pages: dict[int, str], ask: Ask,
                 ident += f"-p{n}"
             out.append({"id": ident, "kind": quest.kind, "xp": quest.xp,
                         "offered_by": scenes[here]["id"], "done_when": scenes[done]["id"],
-                        "says": got["goal"].strip()})
+                        "says": got["goal"].strip(),
+                        **({"coins": quest.coins} if quest.coins else {})})
             hooked = n if quest.hook else hooked
             say(f"quest {what}: from {scenes[here]['id']} to {scenes[done]['id']} (p{end})")
     return {**raw, "quests": out} if out else raw
