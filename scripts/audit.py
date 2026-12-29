@@ -4891,6 +4891,7 @@ def _board(ref: str, seed: int, pose: bool = False,
     if not _gone:
         world.relations.set(Relation.MASTER_OF, caster, ally)
     world.relations.set(Relation.RIDDEN_BY, caster, ally)
+    world.seated = {caster: ally}       # for `_reseat_rider`
     world.relations.set(Relation.GUARDED_BY, caster, ally)
     # **And the caster riding something, which is the other half.** The
     # line above makes the caster a *mount*, so "its rider" works and
@@ -7289,6 +7290,9 @@ def _reseat_rider(world, mount: int) -> None:  # noqa: ANN001
     saddle = world.get(mount, _Position)
     if saddle is None:
         return
+    # Shifted off on its own feet, it had really got off. #2598.
+    if (gone := getattr(world, "seated", {}).get(mount)) is not None:
+        world.relations.set(_Rel.RIDDEN_BY, mount, gone)
     for rider in sorted(world.relations.targets(_Rel.RIDDEN_BY, mount)):
         seat = world.get(rider, _Position)
         if seat is None or seat.square == saddle.square:

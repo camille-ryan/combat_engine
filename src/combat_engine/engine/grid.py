@@ -161,6 +161,15 @@ def between(a: frozenset[Square] | set[Square], b: frozenset[Square] | set[Squar
 
 @lru_cache(maxsize=1 << 16)
 def _trace(p0: Point, p1: Point) -> list[frozenset[Square]]:
+    """`_shape`, where it stands. Both ends are corners of squares, so only the way from one
+    to the other gives it its shape. #2601."""
+    x, y = int(p0[0]), int(p0[1])
+    return [frozenset([(a + x, b + y) for a, b in group])
+            for group in _shape((0.0, 0.0), (p1[0] - x, p1[1] - y))]
+
+
+@lru_cache(maxsize=1 << 14)
+def _shape(p0: Point, p1: Point) -> list[frozenset[Square]]:
     """What the segment `p0`-`p1` would have to get past, as square groups.
 
     Cached, because it is pure geometry -- two points in, the same answer
@@ -223,8 +232,111 @@ def _meeting(x: int, y: int) -> tuple[tuple[Square, Square], ...]:
 Stage = tuple[frozenset[Square], tuple[tuple[Square, Square], ...]]
 
 
+def _boxed(a: Square, b: Square) -> frozenset[Square]:
+    """The squares any line between these two can touch, and some to spare: the box round
+    both, out to whole blocks of four, and one more to each side, since a line may run
+    along its edge. Blocks, so that many pairs share one box. #2601."""
+    (x0, x1), (y0, y1) = sorted((a[0] // 4, b[0] // 4)), sorted((a[1] // 4, b[1] // 4))
+    return _box(x0, y0, x1, y1)
+
+
+@lru_cache(maxsize=1 << 12)
+def _box(x0: int, y0: int, x1: int, y1: int) -> frozenset[Square]:
+    return frozenset(product(range(4 * x0 - 1, 4 * x1 + 5), range(4 * y0 - 1, 4 * y1 + 5)))
+
+
+@lru_cache(maxsize=1 << 12)
+def _one(squares: frozenset[Square]) -> frozenset[Square]:
+    """The first of all equal sets, so that the answers kept below hold on to one of them
+    and not to thousands."""
+    return squares
+
+
+def _in_the_way(src: Square, dst: Square, *solid: Iterable[Square]) -> frozenset[Square]:
+    """Which of these squares a line between the two could meet, but for its ends."""
+    box = _boxed(src, dst)
+    out = _one(frozenset().union(*(box.intersection(them) for them in solid)))
+    return out - {src, dst} if src in out or dst in out else out
+
+
+def _lines_near(a: Square, b: Square, lines: frozenset[tuple[Square, Square]],
+                ) -> frozenset[tuple[Square, Square]]:
+    return _lines_in(_boxed(a, b), lines)
+
+
+@lru_cache(maxsize=1 << 12)
+def _lines_in(box: frozenset[Square], lines: frozenset[tuple[Square, Square]],
+              ) -> frozenset[tuple[Square, Square]]:
+    return frozenset(pair for pair in lines if pair[0] in box or pair[1] in box)
+
+
+@lru_cache(maxsize=1 << 16)
+def _any_clear(src: Square, dst: Square, solid: frozenset[Square],
+               lines: frozenset[tuple[Square, Square]]) -> bool:
+    """`Grid.unobstructed`, by what stands near: the same for any board. #2601."""
+    return any(_passes(a, b, src, dst, solid, lines)
+               for a in _corners(src) for b in _corners(dst))
+
+
+@lru_cache(maxsize=1 << 16)
+def _clearest(src: Square, dst: Square, solid: frozenset[Square],
+              lines: frozenset[tuple[Square, Square]]) -> int:
+    """How many corners of `dst` the best corner of `src` has a clear line to."""
+    best = 0
+    for a in _corners(src):
+        clear = sum(_passes(a, b, src, dst, solid, lines) for b in _corners(dst))
+        if clear == 4:
+            return 4
+        best = max(best, clear)
+    return best
+
+
+def _ends(area: Iterable[Square]) -> tuple[Square, Square]:
+    """The corners of the box round these squares."""
+    xs, ys = zip(*area, strict=True)
+    return (min(xs), min(ys)), (max(xs), max(ys))
+
+
+@lru_cache(maxsize=1 << 13)
+def _in_sight(body: tuple[Square, ...], radius: int, solid: frozenset[Square],
+              lines: frozenset[tuple[Square, Square]]) -> frozenset[Square]:
+    """The squares of a `spread` that some square of the body has a clear line to. The whole
+    answer is kept: thinking asks for the same few areas over and over. #2601."""
+    area = spread(frozenset(body), radius)
+    out: set[Square] = set()
+    for x, y in body:
+        # Asked as if this square were (0, 0), so that every square shares the same lines.
+        walls = frozenset([(a - x, b - y) for a, b in solid])
+        sides = frozenset([((a - x, b - y), (c - x, d - y)) for (a, b), (c, d) in lines])
+        for sq in area - out:
+            to = sq[0] - x, sq[1] - y
+            near, pairs = _in_the_way((0, 0), to, walls), _lines_near((0, 0), to, sides)
+            if to == (0, 0) or not (near or pairs) or _any_clear((0, 0), to, near, pairs):
+                out.add(sq)
+    return frozenset(sq for sq in area if sq in out)
+
+
+def _passes(a: Point, b: Point, src: Square, dst: Square, solid: frozenset[Square],
+            lines: frozenset[tuple[Square, Square]]) -> bool:
+    return not _stopped(_trace(a, b), solid) \
+        and not (lines and _walled(a, b, src, dst, solid, lines))
+
+
 @lru_cache(maxsize=1 << 16)
 def _stages(p0: Point, p1: Point) -> tuple[tuple[Stage, ...], frozenset[tuple[Square, Square]]]:
+    """`_stage_shape`, where it stands, as `_trace` is. #2601."""
+    x, y = int(p0[0]), int(p0[1])
+
+    def there(pairs: Iterable[tuple[Square, Square]]) -> tuple[tuple[Square, Square], ...]:
+        return tuple([((a + x, b + y), (c + x, d + y)) for (a, b), (c, d) in pairs])
+
+    out = tuple([(frozenset([(a + x, b + y) for a, b in near]), there(pairs))
+                 for near, pairs in _stage_shape((0.0, 0.0), (p1[0] - x, p1[1] - y))])
+    return out, frozenset([pair for _, pairs in out for pair in pairs])
+
+
+@lru_cache(maxsize=1 << 14)
+def _stage_shape(p0: Point, p1: Point) -> tuple[Stage, ...]:
     """The segment from one corner to another, stretch by stretch, and every side it
     comes to. The corners and crossings count as well as what lies between. #2416."""
     (x0, y0), (x1, y1) = p0, p1
@@ -246,7 +358,7 @@ def _stages(p0: Point, p1: Point) -> tuple[tuple[Stage, ...], frozenset[tuple[Sq
     out = [at(marks[0])]
     for one, two in pairwise(marks):
         out += [at((one + two) / 2), at(two)] if p0 != p1 else []
-    return tuple(out), frozenset(pair for _, pairs in out for pair in pairs)
+    return tuple(out)
 
 
 def _walled(p0: Point, p1: Point, src: Square, dst: Square,
@@ -439,6 +551,9 @@ class Grid:
     #: What stands on the line between two squares, by the side they share. Laid by
     #: `draw` only, which keeps `opaque` in step. #2416.
     edges: dict[tuple[Square, Square], Edge] = field(default_factory=dict)
+    #: The sides of those that give the most cover, and of the low ones.
+    high: frozenset[tuple[Square, Square]] = frozenset()
+    low: frozenset[tuple[Square, Square]] = frozenset()
     #: The ones that can't be seen through.
     opaque: frozenset[tuple[Square, Square]] = frozenset()
     #: Squares held shut by a lock, and the DC to pick it. Opening a lock is
@@ -637,6 +752,7 @@ class Grid:
             self.aims.clear()
             if not shut:
                 self.opaque -= door.sides
+                self.high -= door.sides
                 door.stuck, door.barred, door.lock = 0, False, 0
             return
         if shut:
@@ -672,6 +788,10 @@ class Grid:
         if pair in self.edges:
             raise ValueError(f"there is a {self.edges[pair].kind} between {a} and {b} already")
         self.edges[pair] = Edge(kind, LINES[kind], what)
+        if kind == LOW:
+            self.low |= {pair}
+        else:
+            self.high |= {pair}
         self.aims.clear()
         if not LINES[kind]:
             self.opaque |= {pair}
@@ -719,9 +839,13 @@ class Grid:
         """`spread`, by the rule for height: count the squares as if both were level, then
         the difference in height, and the larger is the distance. #2360."""
         out = spread(squares_, radius)
-        if self.opaque:
+        if self.opaque and out:
             # "Blocking terrain blocks an aura", and a sword. #2416.
-            out = frozenset(sq for sq in out if self._sees(squares_, sq))
+            low, top = _ends(out)
+            solid = _one(_boxed(low, top).intersection(self.blocking))
+            lines = _lines_near(low, top, self.opaque)
+            if solid or lines:
+                out = _in_sight(tuple(sorted(squares_)), radius, solid, lines)
         if not self.elevation or not squares_:
             return out
         level = self.stand(squares_)
@@ -840,13 +964,9 @@ class Grid:
         """
         if src == dst:
             return True
-        between = set(obstacles) - {src, dst}
-        return any(
-            not _stopped(_trace(a, b), between)
-            and not (lines and _walled(a, b, src, dst, between, lines))
-            for a in _corners(src)
-            for b in _corners(dst)
-        )
+        solid = _in_the_way(src, dst, obstacles)
+        near = _lines_near(src, dst, lines) if lines else lines
+        return not (solid or near) or _any_clear(src, dst, solid, near)
 
     def line_of_effect(self, src: Square, dst: Square) -> bool:
         """True when at least one corner-to-corner line is unobstructed.
@@ -875,23 +995,15 @@ class Grid:
         """
         if src == dst:
             return Cover.NONE
-        obstacles = (self.blocking | set(blockers)) - {src, dst}
-        lines = frozenset(self.edges)
-        high = frozenset(p for p, edge in self.edges.items() if edge.kind != LOW)
-
-        def clearest(lines: frozenset[tuple[Square, Square]]) -> int:
-            best = 0
-            for a in _corners(src):
-                clear = sum(1 for b in _corners(dst) if not _stopped(_trace(a, b), obstacles)
-                            and not (lines and _walled(a, b, src, dst, obstacles, lines)))
-                if clear == 4:
-                    return 4
-                best = max(best, clear)
-            return best
-
-        best = clearest(high)
+        obstacles = _in_the_way(src, dst, self.blocking, blockers)
+        high = _lines_near(src, dst, self.high) if self.high else self.high
+        low = _lines_near(src, dst, self.low) if self.low else self.low
+        if not (obstacles or high or low):
+            return Cover.NONE
+        best = _clearest(src, dst, obstacles, high)
         if best == 4:
-            return Cover.NONE if high == lines or clearest(lines) == 4 else Cover.PARTIAL
+            return Cover.NONE if not low or _clearest(src, dst, obstacles, high | low) == 4 \
+                else Cover.PARTIAL
         if best == 0 or (best == 1 and not melee):
             return Cover.SUPERIOR
         return Cover.PARTIAL

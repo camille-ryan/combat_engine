@@ -557,7 +557,7 @@ class Encounter:
         self._splice(eid, init.rolled)
         return init.rolled
 
-    def join(self, eid: int, *, beside: int | None = None) -> int:
+    def join(self, eid: int, *, beside: int | None = None, count: int | None = None) -> int:
         """Put a creature that was not here at the start into the order.
 
         Rolls its initiative and splices it in by that, so it acts where it
@@ -579,6 +579,8 @@ class Encounter:
         the fight between the summon being written and it happening, and a
         creature with no slot at all is the one outcome worth avoiding.
 
+        `count` is for one whose card says the count itself.
+
         Returns the slot it landed in.
         """
         from .query import level_term
@@ -593,6 +595,8 @@ class Encounter:
             # rolled for this creature, so a card gating on the face must
             # read no match. See `Initiative.natural`.
             init.rolled = theirs.rolled
+        elif count is not None:
+            init.rolled = count
         else:
             init.natural = self.world.rng.d20().total
             init.kinds.clear()

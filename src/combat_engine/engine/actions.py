@@ -1984,17 +1984,18 @@ def _shift_offers(world: World, encounter: Encounter, actor: int) -> list[Action
     `rules_for`, so a waiver recorded by `c.waive` is honoured.
     """
     from .movement import OVERHEAD, mode_of, reachable
-    from .query import can_shift
+    from .query import can_shift, legs
 
     out: list[Action] = []
-    if not can_shift(world, actor):
+    mover = legs(world, actor)
+    if mover is None or not can_shift(world, mover):
         return out
     granted: dict[ActionType, int] = {}
-    for (what, cost), squares_ in _granted(world, actor).items():
+    for (what, cost), squares_ in _granted(world, mover).items():
         if what != "shift":
             continue
         granted[cost] = max(granted.get(cost, 0), squares_)
-    mode = mode_of(world, actor, None)
+    mode = mode_of(world, mover, None)
     seen: set[tuple[ActionType, Square]] = set()
     costs = {**dict.fromkeys(granted, 0), ActionType.MOVE: 0}
     for cost in sorted(costs, key=lambda a: a.value):
@@ -2020,13 +2021,13 @@ def _shift_offers(world: World, encounter: Encounter, actor: int) -> list[Action
         if cost is ActionType.MOVE:
             want.append((1, lambda _dest: True))
         if granted.get(cost):
-            want.append((granted[cost], _anchored(world, actor, "shift", cost)))
+            want.append((granted[cost], _anchored(world, mover, "shift", cost)))
         for squares_, allowed in want:
             # Priced as a shift, to match `Cast.shift` and `execute`. A
             # creature exempt from difficult terrain only while shifting was
             # offered the same squares as one that is not.
             step = reachable(
-                world, actor, squares_,
+                world, mover, squares_,
                 mode="walk" if mode in OVERHEAD else None, kind="shift",
             )
             for dest in sorted(step):
@@ -2042,10 +2043,13 @@ def _shift_offers(world: World, encounter: Encounter, actor: int) -> list[Action
 def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
     from .conditions import rules_for
     from .movement import climb_offers, leaps
-    from .query import can_move, can_run, can_walk, speed
+    from .query import can_move, can_run, can_walk, legs, speed
 
     out: list[Action] = []
-    if is_(world, actor, Condition.PRONE):
+    mover = legs(world, actor)
+    if mover is None:
+        return out
+    if is_(world, mover, Condition.PRONE):
         # **Crawling**, which this withheld entirely: a prone creature was
         # offered 0 destinations where the printed action gives it half its
         # speed. The old comment read "stand up first", and standing is
@@ -2063,18 +2067,18 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
         # printed action is -- *"if you leave a square adjacent to an enemy,
         # that enemy can make an opportunity attack"* is the ordinary walk's
         # provocation, not a special one. #995.
-        if encounter.can_spend(actor, ActionType.MOVE) and can_walk(world, actor):
+        if encounter.can_spend(actor, ActionType.MOVE) and can_walk(world, mover):
             # **`rules_for`, not a literal `// 2`.** The halving is a cost
             # of being prone, not a property of crawling, so it is
             # `Rules.halve_crawl` and a card may waive it -- `f3764` prints
             # *"you can crawl at your normal speed"*. Read per creature, so
             # the waiver recorded by `c.waive` is honoured here the way
             # `can_shift` honours `no_shift`.
-            pace = speed(world, actor)
-            if rules_for(world, actor, Condition.PRONE).halve_crawl:
+            pace = speed(world, mover)
+            if rules_for(world, mover, Condition.PRONE).halve_crawl:
                 pace //= 2
             for dest, path in sorted(
-                world.reachable_paths(actor, pace).items()
+                world.reachable_paths(mover, pace).items()
             ):
                 out.append(
                     Action(
@@ -2090,8 +2094,8 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
         # it. The return stays: a prone creature may not walk or run.
         out.extend(_shift_offers(world, encounter, actor))
         return out
-    if encounter.can_spend(actor, ActionType.MOVE) and can_walk(world, actor):
-        for dest, path in sorted(world.reachable_paths(actor, speed(world, actor)).items()):
+    if encounter.can_spend(actor, ActionType.MOVE) and can_walk(world, mover):
+        for dest, path in sorted(world.reachable_paths(mover, speed(world, mover)).items()):
             out.append(
                 Action(
                     kind="move",
@@ -2102,11 +2106,11 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
             )
         # Over a pit or a fire that a walk would have to go round or through. #2555.
         out.extend(Action(kind="jump", cost=ActionType.MOVE, dest=dest, path=leap.path)
-                   for dest, leap in sorted(leaps(world, actor).items()))
+                   for dest, leap in sorted(leaps(world, mover).items()))
         # Up a side, or down one, with a check. #2200.
         out.extend(Action(kind="climb", cost=ActionType.MOVE, dest=dest,
                           path=(*offer.path, dest))
-                   for dest, offer in sorted(climb_offers(world, actor).items()))
+                   for dest, offer in sorted(climb_offers(world, mover).items()))
     # **Running.** Speed + 2, and you grant combat advantage until the
     # start of your next turn. The engine built no run action at all, so
     # seven content gates reading `kind_ == "run"` -- in fighter, avenger,
@@ -2120,14 +2124,14 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # **`can_run`, not `can_walk`.** This gated on the walk, so the only way
     # to stop a creature running was `c.no_walk`, which stops it walking
     # too -- and `m5452a2`'s card is a walk that cannot be run. #670.
-    if encounter.can_spend(actor, ActionType.MOVE) and can_run(world, actor):
-        extra = 2 + _mods(world, actor, "run", {})
-        far = speed(world, actor) + extra
+    if encounter.can_spend(actor, ActionType.MOVE) and can_run(world, mover):
+        extra = 2 + _mods(world, mover, "run", {})
+        far = speed(world, mover) + extra
         # Priced as a run, because `execute` walks it as one. Offering
         # options at walk prices and then charging run prices is the exact
         # split `World.difficult` exists to prevent.
         for dest, path in sorted(
-            world.reachable_paths(actor, far, kind="run").items()
+            world.reachable_paths(mover, far, kind="run").items()
         ):
             out.append(Action(kind="run", cost=ActionType.MOVE, dest=dest, path=tuple(path)))
 
@@ -2211,7 +2215,7 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
                 # The grant is for a character standing **in** it; one that
                 # has since left has nothing to move between.
                 continue
-            ways = reachable(world, actor, speed(world, actor), kind="walk")
+            ways = reachable(world, actor, speed(world, mover), kind="walk")
             inside = region.squares & ways.keys()
             for dest in sorted(inside - spot.squares):
                 out.append(Action(kind="move_in_zone", cost=cost,
@@ -4457,6 +4461,7 @@ def still_hidden(world: World, walked: int | None = None) -> None:
 def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> bool:
     from .events import Note
     from .movement import walk
+    from .query import legs
 
     if action.kind == "end":
         return True
@@ -4573,21 +4578,25 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
     # A crawl walks its path like a move, and is a separate `kind` only so
     # that the menu, the log and any row gating on it can tell the two
     # apart -- the squares and the provocation are a walk's. #995.
+    # On a mount, all of these are the mount's. #2598.
+    mover = legs(world, actor) if action.kind in {*WALKS, "shift"} else actor
+    if mover is None:
+        return False
     if action.kind in ("move", "crawl"):
-        walk(world, actor, list(action.path))
+        walk(world, mover, list(action.path))
         return True
 
     if action.kind == "jump":
         from .movement import jump, leaps
 
-        leap = leaps(world, actor).get(action.dest) if action.dest else None
-        return leap is not None and jump(world, actor, leap)
+        leap = leaps(world, mover).get(action.dest) if action.dest else None
+        return leap is not None and jump(world, mover, leap)
 
     if action.kind == "climb":
         from .movement import climb, climb_offers
 
-        offer = climb_offers(world, actor).get(action.dest) if action.dest else None
-        return offer is not None and climb(world, actor, offer)
+        offer = climb_offers(world, mover).get(action.dest) if action.dest else None
+        return offer is not None and climb(world, mover, offer)
 
     if action.kind == "delay":
         return encounter.delay_until(actor, action.subject or actor)
@@ -4811,7 +4820,7 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         # is worse than the shift case in #246: that one wasted an action, this
         # one hands the enemy a bonus. Found sweeping the other `perform`
         # branches after fixing the shift. #246.
-        covered = walk(world, actor, list(action.path), kind="run")
+        covered = walk(world, mover, list(action.path), kind="run")
         if not covered:
             return False
         # "You grant combat advantage until the start of your next turn."
@@ -4886,7 +4895,7 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
             # branch here does with one, and `movement.shift` would have
             # been handed `None`.
             return False
-        return shift(world, actor, action.dest)
+        return shift(world, mover, action.dest)
 
     if action.kind == "coup_de_grace":
         # The basic attack, with the auto-critical rule on top. A coup de grace
