@@ -171684,6 +171684,144 @@ def a_row_is_asked_about_every_event_its_trigger_names(out: Result) -> None:
     out.that(not lost, "no declared row is left out for having no window", f"{lost[:5]}")
 
 
+def a_good_square_is_kept_whichever_way_the_map_faces(out: Result) -> None:
+    """The AI scores only some of the squares it can reach. Which ones may not hang
+    on where they are on the map. #2060.
+
+    One fight turned four ways: a hero in the middle of an empty room, and three
+    monsters off to one side.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    turns = ((1, 0), (0, 1), (-1, 0), (0, -1))
+
+    def pose(cls: str, way: tuple[int, int], hurt: bool) -> Any:
+        w = World(bus=Bus(), grid=Grid(31, 31), rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character(cls, 5, []), (15, 15))
+        for ahead, aside in ((6, -2), (7, 1), (6, 3)):
+            at = (15 + ahead * way[0] - aside * way[1], 15 + ahead * way[1] + aside * way[0])
+            loader.spawn(w, "m1007", at, team=Team.ENEMY)
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(4):
+            if w.turn == hero:
+                break
+            enc.advance()
+        body = w.need(hero, Health)
+        body.hp = body.max_hp // 5 if hurt else body.max_hp
+        moves = [a for a in legal(w, enc, hero)
+                 if a.kind in ("move", "shift", "run") and a.dest]
+        pol = D.DoctrinePolicy()
+        kept = D.worth_standing(w, hero, moves)
+        return w, moves, kept, lambda a: pol.score(w, enc, hero, a)
+
+    # -- the best square in the class the AI keeps, and the best it got -------
+    for cls in ("wizard", "fighter"):
+        lost, full, best = [], [], []
+        for way in turns:
+            _w, moves, kept, worth = pose(cls, way, False)
+            keep = D.KEEP
+            setattr(D, "KEEP", 10_000)  # noqa: B010 -- its type is the number
+            try:
+                # With room for all, the cut never happens; one more than it holds
+                # stops the early return for a short list.
+                pool = D.worth_standing(_w, _w.turn, moves * (10_001 // len(moves) + 1))
+            finally:
+                setattr(D, "KEEP", keep)  # noqa: B010
+            full.append(len({id(a) for a in pool}))
+            best.append(max(map(worth, kept)))
+            lost.append(max(map(worth, pool)) - best[-1])
+        out.that(min(full) > D.KEEP + 3,
+                 f"premise: a {cls} has more good squares than the AI keeps", f"{full}")
+        out.that(max(lost) < 1,
+                 f"**a {cls} keeps a square as good as the best, facing any way**",
+                 f"lost {[round(x, 1) for x in lost]}, best {[round(x, 1) for x in best]}")
+
+    # -- nearly dead ----------------------------------------------------------
+    gone = []
+    for way in turns:
+        w, moves, kept, _worth = pose("wizard", way, True)
+        goal = D._square_of(w, must(D.aim(w, w.turn), "somebody to walk at"))
+        far = max(distance(a.dest, goal) for a in moves)
+        gone.append(sum(distance(a.dest, goal) == far for a in kept))
+    out.that(min(gone) >= 1, "**and nearly dead, it keeps its farthest way out**",
+             f"{gone}")
+
+
+def a_swap_is_priced_as_a_move_to_the_others_square(out: Result) -> None:
+    """`m9000001a5`, a minor action, trades places with one `m9000002`. #2061.
+
+    The AI saw no destination in it and scored it as a power that does nothing.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    pol = D.DoctrinePolicy()
+
+    def pose(me: int, mate: int, foe: int, walked: bool = False) -> Any:
+        w = World(bus=Bus(), grid=Grid(40, 14), rng=Rng(1))
+        chargen.spawn(w, chargen.Character("fighter", 10, []), (foe, 6))
+        boss = loader.spawn(w, "m9000001", (me, 6), team=Team.ENEMY)
+        loader.spawn(w, "m9000002", (mate, 6), team=Team.ENEMY)
+        return begin(w, boss, "m9000001a5", walked)
+
+    def begin(w: Any, who: int, ref: str, walked: bool = False) -> Any:
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(4):
+            if w.turn == who:
+                break
+            enc.advance()
+        if walked:
+            w.need(who, Budget).move = 0
+        offered = legal(w, enc, who)
+        swap = next(a for a in offered if a.ref == ref)
+        end = next(a for a in offered if a.kind == "end")
+        return (pol.act(w, enc, who, offered), pol.weighed(w, enc, who, swap),
+                pol.score(w, enc, who, swap) - pol.score(w, enc, who, end))
+
+    chose, terms, _ = pose(3, 13, 16, walked=True)
+    out.that(chose.ref == "m9000001a5" and terms.get("reach_gained", 0) > 0,
+             "**out of range, it trades places with the helper in front**", f"{chose}")
+    _, terms, over = pose(13, 3, 16)
+    out.that(over < 0 and terms.get("reach_gained", 0) < 0,
+             "in range already, trading places with one far behind is worse than nothing",
+             f"{over:.1f}")
+    # -- a fighter in front, and its wizard behind: `p10279` is the same swap ---
+    w = World(bus=Bus(), grid=Grid(30, 14), rng=Rng(1))
+    hero = chargen.spawn(w, chargen.Character("fighter", 5, []), (14, 6))
+    w.need(hero, Powers).known.append("p10279")
+    mage = chargen.spawn(w, chargen.Character("wizard", 5, []), (10, 6))
+    mine = w.need(mage, Powers)
+    mine.known[:] = ["p1169"]
+    loader.spawn(w, "m1007", (15, 6), team=Team.ENEMY)
+    chose, terms, over = begin(w, hero, "p10279")
+    out.that(D.best_from(w, mage, (14, 6)) > D.best_from(w, mage, (10, 6)),
+             "premise: the wizard's one spell reaches from the front and not from behind")
+    out.that(not terms.get("threat_conceded"),
+             "**it walks past nobody**, so the enemy beside it gets no free swing",
+             f"{terms.get('threat_conceded')}")
+    own = D.best_from(w, hero, (10, 6)) - D.best_from(w, hero, (14, 6))
+    out.that(abs(terms.get("reach_gained", 0.0) - own) < 1e-6,
+             "**and the fighter is not paid for putting its wizard in front**",
+             f"paid {terms.get('reach_gained', 0.0):.1f}, its own part {own:.1f}")
+    out.that(over < 0 and chose.ref != "p10279", "so it does not", f"{over:.1f} {chose}")
+
+
 def a_power_that_hurts_one_sort_is_priced_by_who_it_hits(out: Result) -> None:
     """`p5330` prints "One undead creature in the burst". #2089.
 
@@ -225426,6 +225564,14 @@ DRIVERS = {
     "prices_follow_spent_powers": (
         the_ai_prices_a_round_by_the_powers_still_unspent,
         "a creature that has used up its best power is priced without it at once (#2088)",
+    ),
+    "good_squares_are_kept": (
+        a_good_square_is_kept_whichever_way_the_map_faces,
+        "the AI keeps its best square wherever that is on the map, and a way out (#2060)",
+    ),
+    "a_swap_is_a_move": (
+        a_swap_is_priced_as_a_move_to_the_others_square,
+        "a power that trades places is worth the square it leads to (#2061)",
     ),
     "boosts_before_the_blow": (
         the_ai_boosts_itself_before_the_blow,
