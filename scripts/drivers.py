@@ -172746,10 +172746,36 @@ def the_ai_is_paid_for_a_blow_that_names_no_target(out: Result) -> None:
     for monster, ref, what in (
             ("m1104", "m1104a7", "a heal"), ("m135", "m135a3", "a heal"),
             ("m1002", "m1002a4", "a shift"), ("m1007", "m1007a5", "a shift"),
-            ("m1000", "m1000a2", "a bonus"), ("m1003", "m1003a5", "a bonus"),
-            ("m3440", "m3440a2", "a summons that hurts its user")):
+            ("m1000", "m1000a2", "a bonus"), ("m1003", "m1003a5", "a bonus")):
         got, _ = paid(monster, ref, 1)
         out.that(got == 0, f"{ref}, {what}, is not paid for as a blow", f"{got}")
+
+    # A call that costs its user 5: paid for the helper less that hurt (#2031), and the
+    # hurt is never read as a blow at the enemy.
+    ref = "m3440a2"
+    w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+    eid = loader.spawn(w, "m3440", (2, 6))
+    foe = dummy.spawn(w, 5, (3, 6), team=Team.PC)
+    enc = Encounter(w)
+    enc.start()
+    w.turn = eid
+    use = next(x for x in legal(w, enc, eid) if x.ref == ref)
+    got = D.doctrine_features(w, enc, eid, use).get("hp_swing", 0.0)
+    who, hurt = T.called(w, eid, ref)
+    does = sum(best * T.lasts(w, Team.ENEMY, left) for best, left in who)
+    owed = T.risked(w, foe, does) - T.risked(w, eid, hurt)
+    out.that(hurt == 5 and bool(who) and abs(got - owed) < 1e-6,
+             f"**{ref} is paid for whom it calls, less what it does to its user**",
+             f"{got:.3f}, owed {owed:.3f}, hurt {hurt}")
+    out.that(T.row_damage(w, eid, ref) == 0, "**and what it does to its user is no blow**",
+             f"{T.row_damage(w, eid, ref)}")
+    real, T.called = T.called, lambda *_: ([], 0.0)
+    try:
+        D.forget()
+        alone = D.doctrine_features(w, enc, eid, use).get("hp_swing", 0.0)
+    finally:
+        T.called = real
+    out.that(alone == 0, "**so with nobody called it is paid nothing**", f"{alone}")
 
 
 def one_refs_effect_is_not_anothers(out: Result) -> None:

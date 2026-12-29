@@ -39,7 +39,7 @@
     "background": "x6_300",
     "cls": "fighter",
     "feats": [
-     "f951"
+     "f977"
     ],
     "gear": [],
     "leg": "",
@@ -145,7 +145,7 @@
     "background": "x6_194",
     "cls": "cleric",
     "feats": [
-     "f3517"
+     "f3520"
     ],
     "gear": [],
     "leg": "",
@@ -178,7 +178,7 @@
     "background": "x6_151",
     "cls": "fighter",
     "feats": [
-     "f2592"
+     "f2596"
     ],
     "gear": [],
     "leg": "",
@@ -215,7 +215,7 @@
     "cls": "cleric",
     "feats": [
      "f1393",
-     "f3157"
+     "f3175"
     ],
     "gear": [],
     "leg": "",
@@ -286,7 +286,7 @@
     "background": "x6_669",
     "cls": "cleric",
     "feats": [
-     "f652"
+     "f664"
     ],
     "gear": [],
     "leg": "",
@@ -307,6 +307,7 @@
     "race": "r33",
     "race2": "",
     "skills": [
+     "acrobatics",
      "diplomacy",
      "heal",
      "history",
@@ -356,7 +357,7 @@
     "cls": "cleric",
     "feats": [
      "f140",
-     "f3119"
+     "f3121"
     ],
     "gear": [],
     "leg": "",
@@ -426,7 +427,7 @@
     "background": "x6_91",
     "cls": "cleric",
     "feats": [
-     "f3609"
+     "f3628"
     ],
     "gear": [],
     "leg": "",
@@ -451,6 +452,7 @@
      "diplomacy",
      "heal",
      "insight",
+     "nature",
      "religion"
     ],
     "worships": "x1_39"
@@ -460,7 +462,7 @@
     "background": "x6_99",
     "cls": "fighter",
     "feats": [
-     "f811"
+     "f919"
     ],
     "gear": [],
     "leg": "",
@@ -485,7 +487,8 @@
     "skills": [
      "athletics",
      "endurance",
-     "heal"
+     "heal",
+     "stealth"
     ],
     "worships": "x1_14"
    }
@@ -496,7 +499,7 @@
     "background": "x6_420",
     "cls": "cleric",
     "feats": [
-     "f2627"
+     "f2628"
     ],
     "gear": [],
     "leg": "",
@@ -519,6 +522,7 @@
     "race2": "",
     "skills": [
      "arcana",
+     "bluff",
      "heal",
      "insight",
      "religion"
@@ -530,7 +534,7 @@
     "background": "x6_80",
     "cls": "fighter",
     "feats": [
-     "f3517"
+     "f3522"
     ],
     "gear": [],
     "leg": "",
