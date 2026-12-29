@@ -53,6 +53,7 @@ from .durations import When
 from .events import (
     Bloodied,
     DamageApplied,
+    DoorMoved,
     Dropped,
     EffectApplied,
     EnterSquare,
@@ -71,7 +72,7 @@ from .types import DEFENCES, Condition, DamageType, Defense, Forced, Relation, T
 
 if TYPE_CHECKING:
     from .ecs import World
-    from .grid import Square
+    from .grid import Door, Square
 
 #: What the reactivation roll has to beat on a d20. The page says "a 50%
 #: chance each round", and a d20 at 11+ is that -- expressed on a die the
@@ -388,8 +389,9 @@ def plate(world: World, eid: int) -> frozenset[Square]:
     trap, at = world.get(eid, Trap), world.get(eid, Position)
     if trap is None or at is None:
         return frozenset()
-    if trap.woken_on and ("step",) not in trap.woken_on:
-        return frozenset()
+    if trap.woken_on and ("step",) not in trap.woken_on and not (
+            any(what == "opens" for what, *_ in trap.woken_on) and not _doors(world, eid)):
+        return frozenset()   # one that waits for a door, where none is drawn, has a step
     own = frozenset(at.squares)
     if trap.wakes <= 0:
         return own
@@ -427,6 +429,12 @@ def wake(world: World, eid: int) -> bool:
     return True
 
 
+def _doors(world: World, eid: int) -> list[Door]:
+    """The doors on its squares or right beside them."""
+    by = world.grid.around(frozenset(world.need(eid, Position).squares), 1)
+    return [d for d in world.grid.doors if not by.isdisjoint(d.squares)]
+
+
 def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None:
     """What sets it off besides a step, off its card. #2252.
 
@@ -442,6 +450,7 @@ def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None
     | `("hurt", far, spared)` | somebody that near takes damage, unless of a spared kind |
     | `("leaves",)` | somebody walks off one of its squares |
     | `("ends", far)` | somebody ends their turn that near |
+    | `("opens", spared)` | a door on it or beside it is opened, unless `picked` or `broken` |
     | `("at once",)` | it attacks as it wakes, too |
     | `("again", "turn" or "round")` | not spent by going off: once in each of these |
 
@@ -546,6 +555,14 @@ def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None
         if not ev.ghost and counts(ev.actor) and near(ev.actor, words["ends"][0]):
             now(ev.actor)
 
+    def opened(ev: DoorMoved) -> None:
+        how = "broken" if ev.broken else "picked" if ev.picked else ""
+        if not ev.shut and how not in words["opens"][0] and counts(ev.actor) \
+                and any(d.squares == set(ev.squares) for d in _doors(world, eid)):
+            now(ev.actor)
+
+    if "opens" in words:
+        world.bus.on(DoorMoved, opened, owner=eid)
     if "ends" in words:
         world.bus.on(TurnEnd, ended, owner=eid)
     if words.keys() & {"uses", "attacks", "struck", "caught"}:
