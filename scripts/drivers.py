@@ -144142,11 +144142,13 @@ def an_attack_comes_in_the_middle_of_a_move(out: Result) -> None:
     from combat_engine.content import dummy, loader
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Budget, Health, Position, Powers
+    from combat_engine.engine.components import Budget, Health, Position, Powers, Stats
     from combat_engine.engine.dsl import REGISTRY, get, use
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import AttackDeclared, MoveEnd, OpportunityWindow
-    from combat_engine.engine.types import Condition, Team
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import distance_between
+    from combat_engine.engine.types import Condition, Relation, Team
 
     def scene(ref: str, *foes: Any) -> tuple[Any, Any, int, list[int]]:
         w = World(bus=Bus(), grid=Grid(60, 30), rng=Rng(2))
@@ -144279,6 +144281,46 @@ def an_attack_comes_in_the_middle_of_a_move(out: Result) -> None:
     out.that(met(w, me) == them, "and strikes nobody twice", f"{met(w, me)}")
     w, me, them, _ = flown("m2304a1", (6, 14))
     out.that(met(w, me) == them * 2, "`m2304a1` may", f"{met(w, me)}")
+
+    # -- everybody it comes beside, and nobody it was beside all along. #2036, #2386.
+    for ref in ("m1022a2", "m2927a3", "m5066a1", "m115732a1"):
+        w, me, them, _ = flown(ref, (6, 14), (8, 13))
+        out.that(met(w, me) == them, f"**`{ref}` strikes each foe it passes**", f"{met(w, me)}")
+        w, _, me, them = scene(ref, (5, 14))
+        Cast(world=w, me=them[0], ref="drivers:held").condition(
+            Condition.IMMOBILIZED, on=me, until=When.ENCOUNTER)
+        run(w, me, ref, own(ref, me))
+        out.that(not met(w, me), "and none it never moved to", f"{met(w, me)}")
+    w, _, me, them = scene("m1826a3", (5, 14))
+    Cast(world=w, me=them[0], ref="drivers:held").condition(
+        Condition.IMMOBILIZED, on=me, until=When.ENCOUNTER)
+    run(w, me, "m1826a3", own("m1826a3", me))
+    out.that(met(w, me) == them, "`m1826a3` strikes who is beside it, moved or not", "")
+    w, me, them, _ = flown("m5367a4", (6, 14), (8, 13))
+    said = [e.power for e in w.bus.log if isinstance(e, AttackDeclared) and e.attacker == me]
+    out.that(said == ["m5367a2", "m5367a3"] and met(w, me) == them,
+             "`m5367a4` strikes one foe with each of its two", f"{said} {met(w, me)}")
+
+    def ridden(ref: str) -> list[int]:
+        """How far off whoever the rider struck was, as it struck."""
+        w, _, me, them = scene("m3071a1", (8, 14))
+        up = loader.spawn(w, "m80", (4, 14), team=Team.ENEMY)
+        w.relations.set(Relation.RIDDEN_BY, me, up)
+        w.need(up, Stats).level = 3
+        gaps: list[int] = []
+        w.bus.on(AttackDeclared, lambda e: gaps.append(
+            distance_between(w, me, e.target)) if e.attacker == up else None)
+        if ref == "m3071a0":
+            place(w, me, (7, 14))
+            w.need(up, Position).square = (7, 14)
+            use(w, me, ref, targets=them)
+        else:
+            run(w, me, ref, them)
+        return gaps
+
+    out.that(ridden("m3071a1") == [1], "**`m3071a3`: the rider strikes on the way, not before it**",
+             str(ridden("m3071a1")))
+    out.that(ridden("m3071a0") == [], "and not when the mount only kicks", "")
 
     w, _, me, them = scene("m2998a1", (8, 14))
     Cast(world=w, me=them[0], ref="drivers:held").condition(
