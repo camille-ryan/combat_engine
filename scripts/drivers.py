@@ -165896,8 +165896,12 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
     a level re-deals a deliberately pinned hand, which is #1013.
     """
     from pathlib import Path
+    from unittest.mock import patch
 
     from combat_engine import story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.components import Health, Side
+    from combat_engine.engine.types import Team
     from combat_engine.story import SIDE, WORTH, xp
     from combat_engine.story import beat as bt
     from combat_engine.story import module as mod
@@ -166136,24 +166140,36 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
         f"share={xp.share(xp.for_creatures(steps6[0].enemies), 6)}",
     )
 
-    # **The dead were present.** The most dangerous fight that is still won,
-    # through the runner, so that a hero really dies in it. #2077.
+    # **The dead were present.** A fight through the runner, so that a hero really dies
+    # in it. Two of them have so few hit points that a blow kills outright: with whole
+    # heroes it took up to 48 fights to find a death. #2077, #2615.
+    whole = Encounter.start
+
+    def frail(self: Encounter, *args: Any, **more: Any) -> Any:
+        heroes = sorted(e for e, side in self.world.each(Side) if side.team is Team.PC)
+        for eid in heroes[:2]:
+            health = self.world.need(eid, Health)
+            health.max_hp = health.hp = 2
+        return whole(self, *args, **more)
+
+    def deaths(hard: int, quests: list[dict] | None = None) -> tuple:
+        with patch.object(Encounter, "start", frail):
+            return play([deadly], quests, seed=hard)
+
     found = None
-    for hard, foes in ((h, n) for n in (4, 5, 6, 8) for h in range(1, 13)):
-        deadly = {**FIGHT, "exits": [], "difficulty": "hard",
-                  "foes": [{"count": foes, "role": "brute",
-                            "rank": "standard"}],
-                  "xp": 150 * foes}
-        camp, _, (only,) = play([deadly], seed=hard)
+    deadly = {**FIGHT, "exits": [], "difficulty": "hard", "xp": 450,
+              "foes": [{"count": 3, "role": "brute", "rank": "standard"}]}
+    for hard in range(1, 25):
+        camp, _, (only,) = deaths(hard)
         left = len(camp.party.sheets)
         if only.outcome == "won" and 0 < left < 4:
-            found = camp, only, left, deadly, hard
+            found = camp, only, left, hard
             break
     if found is None:
         out.skip("no fight was both won and paid for with a life, so what "
                  "the survivors get could not be posed")
     else:
-        camp, only, left, deadly, hard = found
+        camp, only, left, hard = found
         worth = xp.for_creatures(only.enemies)
         out.that(
             {s.xp - xp.at(2) for s in camp.party.sheets}
@@ -166163,20 +166179,17 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
             f"{left} of 4 lived, {worth} XP, each got "
             f"{[s.xp - xp.at(2) for s in camp.party.sheets]}")
 
-        def also(kind: str) -> set[int]:
-            """What the same fight pays more, for a quest it finishes."""
-            who, _, _ = play([deadly], [{
-                "id": "q", "kind": kind, "done_when": "fight", "xp": 240}],
-                seed=hard)
-            return {s.xp - xp.at(2) - xp.share(worth, 4)
-                    for s in who.party.sheets}
-
-        small, big = also("minor"), also("major")
+        # The same fight, with two quests that it finishes. Dividing either by those
+        # who lived pays more, and nothing pays less.
+        who, _, _ = deaths(hard, [
+            {"id": kind, "kind": kind, "done_when": "fight", "xp": much}
+            for kind, much in (("minor", 240), ("major", 400))])
+        more = {s.xp - xp.at(2) - xp.share(worth, 4) for s in who.party.sheets}
         out.that(
-            small == {60} and big == {60},
+            more == {60 + 100},
             "nor their share of a small quest that fight finishes, and a "
             "big one pays each hero the same whoever lived",
-            f"240 XP between 4: small {small}, big {big}, {left} lived")
+            f"240 and 400 XP between 4: {more} each, {left} lived")
 
     # **A fight the party did not overcome.** A plant dropping the
     # `outcome == "won"` test stayed green, because the probe's party wins
