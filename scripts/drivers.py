@@ -43870,6 +43870,72 @@ def whoever_rules_from_inside_may_come_out(out: Result) -> None:
              "one sent off the board can't end its other effects from there", "")
 
 
+def a_themes_item_grows_with_its_hero(out: Result) -> None:
+    """*"You gain one blessing of your choice ... You gain a second blessing to choose from
+    at 5th level and a third blessing at 10th level."* One card spends them all. #2119.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.items.wondrous import BLESSINGS
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get, usable, use
+    from combat_engine.engine.turns import Encounter, short_rest
+    from combat_engine.story import maker
+
+    first, second, third = BLESSINGS
+
+    def hero(level: int, *said: str) -> tuple[World, int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        who = chargen.spawn(world, chargen.Character(
+            "fighter", level, [], race="r7", theme="x7_867", choices_pinned=said), (5, 6))
+        Encounter(world).start()
+        return world, who
+
+    def held(level: int, *said: str) -> list[str]:
+        world, who = hero(level, *said)
+        return [b for b in BLESSINGS if b in world.need(who, Powers).all]
+
+    one, two = f"option:x7_867f0:{third}", f"option:x7_867f5:{second}"
+    out.that(held(1, one) == [third] and held(4, one) == [third],
+             "**the blessing on the sheet is the one held**", str(held(1, one)))
+    out.that(held(5, one, two) == [second, third], "**a second comes at level 5, as said**",
+             str(held(5, one, two)))
+    out.that(held(5, one) == [first, third], "and the usual one where nobody said",
+             str(held(5, one)))
+    out.that(held(9, one, two) == [second, third] and held(10, one, two) == [*BLESSINGS],
+             "and the third at 10", str(held(10, one, two)))
+    dealt = {tuple(held(1, *chargen._build_options(["x7_867f0"], None, key=str(n))))
+             for n in range(20)}
+    out.that(len(dealt) == 3, "the dealer deals each of the three", str(dealt))
+
+    world, who = hero(10, one, two)
+
+    def open_() -> list[str]:
+        return [b for b in BLESSINGS if usable(world, who, must(get(b), b))[0]]
+
+    before = open_()
+    use(world, who, second, targets=[who])
+    out.that(before == [*BLESSINGS] and not open_(),
+             "**using one spends the others**", f"{before} {open_()}")
+    short_rest(world, surges=False)
+    Encounter(world).start()
+    out.that(open_() == [*BLESSINGS], "and a rest brings them all back", str(open_()))
+
+    # -- the choice at level 5
+    asked: list[Any] = []
+
+    def answer(question: Any) -> int:
+        asked.append(question)
+        return len(question.options) - 1
+
+    who_ = chargen.Character("fighter", 5, [], race="r7", theme="x7_867", choices_pinned=(one,))
+    got = maker.ask_feats(answer, ["x7_867f5"], {one}, who_, who_.chosen)
+    out.that([o.ref for q in asked for o in q.options] == [first, second]
+             and got["x7_867f5"][0] == second,
+             "**the player is asked at level 5, and not offered the one they have**",
+             f"{[[o.ref for o in q.options] for q in asked]} {got}")
+
+
 def a_trap_with_hit_points_can_be_broken(out: Result) -> None:
     """*"A character can attack the altar (AC 26, other defenses 24; hp 125; resist 10 all).
     Destroying the altar disables the trap."* Nobody could. #2076.
@@ -231847,6 +231913,10 @@ DRIVERS = {
     "come_out_again": (
         whoever_rules_from_inside_may_come_out,
         "a monster that rules a hero from inside may come out by choice (#2566)",
+    ),
+    "item_that_grows": (
+        a_themes_item_grows_with_its_hero,
+        "a theme's item brings a second and a third choice as its hero rises (#2119)",
     ),
     "break_a_trap": (
         a_trap_with_hit_points_can_be_broken,

@@ -83,12 +83,12 @@ def x7_849f0(c: Cast) -> None:
 # -- x7_867 -----------------------------------------------------------------
 
 
-@power("x7_867f0", level=0, cls="x7_867", usage=ENCOUNTER,
+@power("x7_867f0", level=0, cls="x7_867", usage=AT_WILL,
        action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def x7_867f0(c: Cast) -> None:
     """The theme gives an item, and `i1509x1` is what that item does for its
-    owner at this level: one blessing, once an encounter. `i1509p1` only spends
-    a blessing already held, so it adds nothing to a hero who holds one."""
+    owner: one blessing, once an encounter. `i1509p1` only spends a blessing
+    already held, so it adds nothing to a hero who holds one."""
     c.grant_row("i1509x1", on=c.me)
 
 

@@ -1010,15 +1010,23 @@ def i1508p1(c: Cast) -> None:
         c.penalty("skill:perception", 15, on=who, until=When.EONT)
 
 
+BLESSINGS = ("i1509p2", "i1509p3", "i1509p4")
+
+
 @power("i1509x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i1509x1(c: Cast) -> None:
-    """The three blessings are the item's own p2, p3 and p4. Gaining the
-    second and third at 5th and 10th level is a chargen clause, not a
-    thing a fight can watch, so one is chosen here."""
-    pick = c.choose(["i1509p2", "i1509p3", "i1509p4"], "which blessing")
-    if pick is not None:
-        c.grant_row(pick, on=c.me)
+    """The first blessing, chosen for good when the hero was made. `x7_867f5` and
+    `x7_867f10` bring the others. They share one use an encounter. #2119."""
+    c.grant_row(c.chosen_option("x7_867f0") or BLESSINGS[0], on=c.me)
+
+    def used(ev: PowerUsed) -> None:
+        if ev.actor == c.me and ev.power in BLESSINGS:
+            for other in BLESSINGS:
+                if other != ev.power:
+                    c.expend_row(other)
+
+    c.watch(PowerUsed, used, until=When.ENCOUNTER, on=c.me)
 
 
 @power(
