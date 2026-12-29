@@ -177384,7 +177384,7 @@ def first_aid_is_worth_what_it_brings(out: Result) -> None:
         return pol.score(w, enc, me, offered(w, enc, me, kind))
 
     # -- the second wind ---------------------------------------------------
-    w, enc, me, mate = laid("fighter", 0.5)
+    w, enc, me, mate = laid("sorcerer", 0.5)
     got = pol.act(w, enc, me, legal(w, enc, me))
     out.that(got.kind == "use_second_wind" and got.targets == (mate,),
              "**a friend at half their hit points is helped to their second wind**", str(got))
@@ -177399,7 +177399,7 @@ def first_aid_is_worth_what_it_brings(out: Result) -> None:
         out.that(value(w, enc, me, "use_second_wind") < 0,
                  f"control: not at {share:.0%}, that would waste it")
     said = came = 0.0
-    for who in ("fighter", "cleric"):
+    for who in ("fighter", "sorcerer"):
         w, enc, me, mate = laid(who, 0.5)
         said = D.passes(w, me, mate, FIRST_AID_WIND_DC, "second wind")
         aid, worked, h = offered(w, enc, me, "use_second_wind"), 0, w.need(mate, Health)
