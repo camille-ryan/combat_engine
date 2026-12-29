@@ -2114,14 +2114,15 @@ def trap_answers(world: Any, actor: int, eid: int, lands: float, breaks: float) 
     """What hitting this trap brings on `actor`'s side, with that chance to land and that
     share of what it has left taken off. #2579."""
     from combat_engine.engine.components import Trap
-    from combat_engine.engine.traps import suppressed
+    from combat_engine.engine.traps import _as, suppressed
 
     trap, lost = world.get(eid, Trap), 0.0
     if trap is None or suppressed(world, eid):      # Other scenery can be hit as well.
         return 0.0
     for what, *how in trap.when_struck:
         if what == "attack":
-            lost += _trap_fires(world, actor, eid, actor)
+            with _as(trap, how[0] if how else {}):
+                lost += _trap_fires(world, actor, eid, actor)
         elif what == "hurts":
             points, _kind, far = how
             near, team = spread(frozenset(squares(world, eid)), far), world.need(actor, Side).team
@@ -2132,14 +2133,8 @@ def trap_answers(world: Any, actor: int, eid: int, lands: float, breaks: float) 
                 and not near.isdisjoint(squares(world, who)))
     for what, *how in trap.when_broken:
         if what == "attack":
-            was = {key: getattr(trap, key) for key in how[0]}
-            try:
-                for key, value in how[0].items():
-                    setattr(trap, key, value)
+            with _as(trap, how[0]):
                 lost += breaks * _trap_fires(world, actor, eid)
-            finally:
-                for key, value in was.items():
-                    setattr(trap, key, value)
     return lost
 
 
@@ -2307,7 +2302,100 @@ def _falls(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     return T.risked(world, actor, 5.5 * dice) if dice else 0.0
 
 
-def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
+def _went_already(world: Any, eid: int, word: str, often: str) -> bool:
+    """Has this other attack of the trap had its go, in this fight or in this turn? #2110."""
+    from combat_engine.engine.events import TrapSprung, TurnStart
+
+    for past in reversed(world.bus.log):
+        if isinstance(past, TrapSprung) and past.trap == eid and past.why == word:
+            return True
+        if often == "turn" and isinstance(past, TurnStart):
+            return False
+    return False
+
+
+def _more_of_it(world: Any, actor: int, eid: int, here: set[Any], there: set[Any],
+                trod: set[Any], left: set[Any]) -> tuple[float, float, float]:
+    """What this trap's other attacks cost: on the way, where this creature would then
+    stand, and where it stands now. #2110."""
+    from combat_engine.engine.components import Trap
+    from combat_engine.engine.events import Moved
+    from combat_engine.engine.query import since_turn_began
+    from combat_engine.engine.traps import _as, sets_off
+
+    trap, way, after, now = world.need(eid, Trap), 0.0, 0.0, 0.0
+    if not sets_off(world, eid, actor):
+        return way, after, now
+    own = frozenset(squares(world, eid))
+
+    def costs(over: dict[str, Any]) -> float:
+        with _as(trap, over):
+            return _trap_costs(world, actor, eid)
+
+    for what, *how in trap.woken_on:
+        # A turn ended beside it brings the first attack.
+        if what == "ends":
+            near, cost = spread(own, how[0]) if how[0] else own, costs({})
+            after += cost * (not near.isdisjoint(there))
+            now += cost * (not near.isdisjoint(here))
+    for what, *how in trap.also:
+        if what not in ("enters", "leaves", "starts", "stays"):
+            continue
+        far, often, over = how
+        if _went_already(world, eid, what, often) and (often == "once" or what in (
+                "enters", "leaves")):
+            continue
+        near = spread(own, far) if far else own
+        if what in ("enters", "leaves"):
+            if not near.isdisjoint(trod if what == "enters" else left):
+                way += costs(over)
+        elif what == "starts":
+            cost = costs(over)
+            after += cost * (not near.isdisjoint(there))
+            now += cost * (not near.isdisjoint(here))
+        elif not near.isdisjoint(here) and not any(
+                isinstance(e, Moved) and e.actor == actor
+                for e in since_turn_began(world, actor)):
+            cost = costs(over)          # only for one that stays where its turn began
+            after += cost * (there == here)
+            now += cost
+    return way, after, now
+
+
+def _on_its_turn(world: Any, actor: int, eid: int, here: Any, dest: Any) -> tuple[float, float]:
+    """What a trap with a turn of its own costs this creature at `dest`, and at `here`: its
+    first attack or the one for whoever is close, and then any other. #2110."""
+    from combat_engine.engine.components import Trap
+    from combat_engine.engine.traps import _as, covers
+
+    trap, store = world.need(eid, Trap), T.memo(world, TRAPS)
+
+    def blow(n: int, over: dict[str, Any]) -> tuple[frozenset[Any], float]:
+        with _as(trap, over):
+            if (reach := store.get((_round(world), eid, n))) is None:
+                reach = store[(_round(world), eid, n)] = covers(world, eid)
+            if trap.aims == "nobody" or (dest not in reach and here not in reach):
+                return reach, 0.0
+            cost = _trap_costs(world, actor, eid)
+            if trap.shape in ("melee", "ranged") or trap.aims == "trigger":
+                cost /= 1 + sum(not squares(world, e).isdisjoint(reach)
+                                for e in creatures(world) if e != actor and alive(world, e))
+            return reach, cost
+
+    reach, cost = blow(-1, {})
+    after, now = cost * (dest in reach), cost * (here in reach)
+    for n, (what, *how) in enumerate(trap.also):
+        if what not in ("near", "then"):
+            continue
+        reach, cost = blow(n, how[0])
+        after = cost if what == "near" and dest in reach else after + (
+            cost if what == "then" and dest in reach else 0.0)
+        now = cost if what == "near" and here in reach else now + (
+            cost if what == "then" and here in reach else 0.0)
+    return after, now
+
+
+def _hazard_at(world: Any, actor: int, dest: Any, path: Any = (), walks: bool = False) -> float:
     """What found, armed traps in `dest` or on the way there would cost it. `#981`.
 
     **Hit points of its own output put at risk**, through `threat.risked`,
@@ -2340,18 +2428,27 @@ def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     **One that is stepped on goes off on the way as well**, under any part of the body,
     and one that leaves this creature alone costs it nothing. #2574.
 
+    **Its other attacks count as well**, each when it comes. `walks` is for a move that is
+    no shift: some strike at whoever walks away. #2110.
+
     Positive is a cost, and the weight is negative. Below 0 for getting out of reach.
     """
     from combat_engine.engine.components import Initiative, Position, Trap
-    from combat_engine.engine.traps import covers, plate, sets_off
+    from combat_engine.engine.traps import plate, sets_off
 
     side, here = world.get(actor, Side), _square_of(world, actor)
     body = [(x - here[0], y - here[1]) for x, y in squares(world, actor)] if here else [(0, 0)]
     trod = {(x + dx, y + dy) for x, y in (*path, dest) for dx, dy in body}
-    worst = there = now = 0.0
+    worst = there = now = way = 0.0
+    stands = set(squares(world, actor))
+    would = {(dest[0] + dx, dest[1] + dy) for dx, dy in body}
+    left = {sq for sq in (here, *path) if sq != dest} if walks and here else set()
     for eid, trap in world.each(Trap):
         if not trap.found or trap.sprung or trap.disabled:
             continue
+        if trap.also or trap.woken_on:
+            on_it, after, before = _more_of_it(world, actor, eid, stands, would, trod, left)
+            way, there, now = way + on_it, there + after, now + before
         if not trap.damage and not trap.on_a_hit:
             continue
         spot = world.get(eid, Position)
@@ -2366,22 +2463,11 @@ def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
                 and side is not None and side.team is not Team.PC)):
             continue
         if ticks:
-            store = T.memo(world, TRAPS)
-            if (reach := store.get((_round(world), eid))) is None:
-                reach = store[(_round(world), eid)] = covers(world, eid)
-        if (dest not in reach and here not in reach) if ticks else trod.isdisjoint(reach):
-            continue
-        cost = _trap_costs(world, actor, eid)
-        if not ticks:
-            worst = max(worst, cost)
-            continue
-        if trap.shape in ("melee", "ranged") or trap.aims == "trigger":
-            others = sum(not squares(world, e).isdisjoint(reach)
-                         for e in creatures(world) if e != actor and alive(world, e))
-            cost /= 1 + others
-        there += cost * (dest in reach)
-        now += cost * (here in reach)
-    return worst + there - now
+            after, before = _on_its_turn(world, actor, eid, here, dest)
+            there, now = there + after, now + before
+        elif trap.aims != "nobody" and not trod.isdisjoint(reach):
+            worst = max(worst, _trap_costs(world, actor, eid))
+    return worst + way + there - now
 
 
 def _burning(
@@ -3001,7 +3087,9 @@ def doctrine_features(
             # bit `#1016`/`#959` added and without it this term would make
             # every creature dodge every trap on the board, armed or not,
             # seen or not.
-            hazard = _hazard_at(world, actor, dest, action.path) + _walk_burns(
+            hazard = _hazard_at(
+                world, actor, dest, action.path,
+                action.kind in ("move", "run", "charge")) + _walk_burns(
                 world, actor, dest, action.path) + _falls(world, actor, dest, action.path)
             if hazard:
                 f["into_hazard"] = hazard

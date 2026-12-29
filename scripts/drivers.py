@@ -44367,6 +44367,129 @@ def what_a_power_lends_its_friends_is_priced(out: Result) -> None:
     out.that(seen[0] > 0.5 and seen[1] == 0, "**and it is in what the AI weighs**", str(seen))
 
 
+def the_ai_knows_all_a_trap_does(out: Result) -> None:
+    """A trap may strike when somebody comes near, walks off, or starts or ends a turn
+    there. The AI saw only its first attack, so a walk past one looked free. #2110."""
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health, Trap
+    from combat_engine.engine.events import AttackDeclared
+    from combat_engine.engine.movement import walk
+    from combat_engine.engine.traps import _as
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.policy import doctrine as D
+
+    def board(ref: str, at: tuple[int, int], *, found: bool = True) -> tuple[Any, ...]:
+        """A hero at `at` on its own turn, and the trap at (10, 10)."""
+        D.forget()
+        world = World(bus=Bus(), grid=Grid(30, 30), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character("fighter", 1, []), at)
+        for one in (me, spawn(world, "m80", (28, 28))):
+            world.need(one, Health).max_hp = world.need(one, Health).hp = 500
+        world.rng.loaded = 19
+        row = must(terrain.named_trap(ref), ref)
+        eid = terrain.arm(world, (10, 10), level=int(row["level"] or 1), printed=row)
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        world.need(eid, Trap).found = found
+        D.forget()
+        return world, enc, me, eid
+
+    def struck(world: Any, eid: int) -> int:
+        return sum(isinstance(e, AttackDeclared) and e.attacker == eid for e in world.bus.log)
+
+    # -- a walk past it. What the AI fears is held against what the trap then does.
+    for ref, at, path, why in (
+            ("t:461", (13, 10), [(12, 10), (11, 10), (11, 11), (12, 12)], "beside it"),
+            ("t:461", (14, 10), [(13, 10), (13, 11), (13, 12)], "two squares off"),
+            ("t:1033", (13, 10), [(12, 10), (11, 10), (12, 11)], "beside it")):
+        world, _, me, eid = board(ref, at)
+        fear = D._hazard_at(world, me, path[-1], path[:-1], True)
+        was = struck(world, eid)
+        walk(world, me, path)
+        hit = struck(world, eid) > was
+        out.that((fear > 0) == hit, f"{ref}, a walk {why}: feared if it strikes, and only then",
+                 f"feared {fear:.1f}, struck {hit}")
+    # This one has a turn as well, and leaving it saves a blow either way.
+    world, _, me, eid = board("t:1141", (11, 10))
+    walks, shifts = (D._hazard_at(world, me, (12, 10), [], on) for on in (True, False))
+    was = struck(world, eid)
+    walk(world, me, [(12, 10)])
+    out.that(walks - shifts > 0 and struck(world, eid) > was and shifts < 0,
+             "**a walk away from `t:1141` costs the blow that a shift doesn't**",
+             f"{walks:.1f}, {shifts:.1f}")
+    world, _, me, _ = board("t:461", (13, 10), found=False)
+    out.that(D._hazard_at(world, me, (12, 12), [(12, 10), (11, 10)], True) == 0,
+             "THE CONTROL: not found, not feared")
+
+    # -- one that has had its go
+    for ref, again in (("t:1033", False), ("t:461", True)):
+        world, enc, me, eid = board(ref, (13, 10))
+        walk(world, me, [(12, 10), (11, 10), (12, 10), (13, 10)])
+        D.forget()
+        now = D._hazard_at(world, me, (13, 11), [(12, 10), (11, 10), (12, 11)], True)
+        enc.advance()
+        while world.turn != me:
+            enc.advance()
+        D.forget()
+        later = D._hazard_at(world, me, (13, 11), [(12, 10), (11, 10), (12, 11)], True)
+        out.that(now == 0 and (later > 0) is again,
+                 f"**{ref} is feared again next turn: {again}**", f"{now:.1f}, then {later:.1f}")
+
+    # -- a turn begun or ended there
+    world, _, me, _ = board("t:521", (13, 10))
+    out.that(D._hazard_at(world, me, (10, 10)) > D._hazard_at(world, me, (12, 10)) == 0,
+             "**`t:521` is no place to stop**", "")
+    world, _, me, _ = board("t:1043", (14, 10))
+    stay, go = (D._hazard_at(world, me, sq) for sq in ((14, 10), (15, 10)))
+    out.that(go < 0 == stay, "**a step takes it out of `t:1043`'s sight**", f"{stay:.1f}, {go:.1f}")
+    beside = D._hazard_at(world, me, (11, 10))
+    out.that(beside > go, "and one that ends beside it doesn't", f"{beside:.1f}")
+    walk(world, me, [(15, 10)])
+    D.forget()
+    out.that(D._hazard_at(world, me, (16, 10)) == 0, "having moved, it has no more to gain", "")
+
+    # -- on its own turn: the second attack as well, or the one for whoever is close
+    for ref, words in (("t:283", "both of its attacks"), ("t:29", "the one for whoever is close")):
+        world, _, me, eid = board(ref, (11, 10))
+        trap = world.need(eid, Trap)
+        full = D._on_its_turn(world, me, eid, (11, 10), (11, 10))[0]
+        also, trap.also = trap.also, ()
+        D.forget()
+        one = D._on_its_turn(world, me, eid, (11, 10), (11, 10))[0]
+        trap.also = also
+        D.forget()
+        far = D._on_its_turn(world, me, eid, (13, 10), (13, 10))[0]
+        trap.also = ()
+        D.forget()
+        plain = D._on_its_turn(world, me, eid, (13, 10), (13, 10))[0]
+        with _as(trap, also[0][1]):
+            D.forget()
+            other = D._on_its_turn(world, me, eid, (11, 10), (11, 10))[0]
+        want = one + other if ref == "t:283" else other
+        out.that(abs(full - want) < 0.01 and full != one, f"**{ref} is feared for {words}**",
+                 f"{full:.1f}: {one:.1f} and {other:.1f}")
+        out.that(far == plain, "and three squares away for its first alone",
+                 f"{far:.1f}, {plain:.1f}")
+
+    # -- and it is in what the AI weighs
+    world, enc, me, _ = board("t:461", (13, 10))
+    pol = D.DoctrinePolicy()
+    said = {a.dest: pol.weighed(world, enc, me, a).get("into_hazard", 0.0)
+            for a in legal(world, enc, me) if a.kind == "move"}
+    out.that(said.get((11, 10), 0.0) > 0 == said.get((14, 10), 1.0),
+             "**the AI weighs it in a move**", f"{said.get((11, 10))}, {said.get((14, 10))}")
+    world, enc, me, _ = board("t:1141", (11, 10))
+    by = {a.kind: pol.weighed(world, enc, me, a).get("into_hazard", 0.0)
+          for a in legal(world, enc, me) if a.dest == (12, 10) and a.kind in ("move", "shift")}
+    out.that(by["move"] > by["shift"], "and in a walk away more than in a shift", str(by))
+
+
 def the_ai_knows_what_sets_a_trap_off(out: Result) -> None:
     """A trap may go off at a kind of power, a blow or a step away. The AI knew only of
     stepping on one, and threw fire where a trap was waiting for it. #2252."""
@@ -238012,6 +238135,10 @@ DRIVERS = {
     "lent_to_friends": (
         what_a_power_lends_its_friends_is_priced,
         "a power that makes a friend's blows better is worth what they gain (#2278)",
+    ),
+    "all_a_trap_does": (
+        the_ai_knows_all_a_trap_does,
+        "the AI fears every attack of a trap it has found, each when it comes (#2110)",
     ),
     "sets_a_trap_off": (
         the_ai_knows_what_sets_a_trap_off,
