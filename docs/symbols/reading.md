@@ -100,6 +100,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Is this creature in the middle of a charge?
 - `query.conjurable_weapons(hands: 'str' = 'one-handed') -> 'tuple[tuple[str, ...], ...]'`
   - The printed melee weapons a row may conjure, as `(ref, slug, damage,
+- `query.cut_off(world: 'World', a: 'int', b: 'int') -> 'bool'`
+  - Has `a` no line to `b`, wherever they stand? One of them is sealed in, or `a` has
 - `query.distance_between(world: 'World', a: 'int', b: 'int') -> 'int'`
   - (no docstring)
 - `query.drag_limit(world: 'World', eid: 'int') -> 'int'`
@@ -146,7 +148,7 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Was this creature's current move action a **run**?
 - `query.range_profile(world: 'World', eid: 'int') -> 'str'`
   - What this creature can reach with: melee, ranged, hybrid, or none.
-- `query.sealed(world: 'World', eid: 'int') -> 'bool'`
+- `query.sealed(world: 'World', eid: 'int', other: 'int | None' = None) -> 'bool'`
   - Is this creature inside something, out of reach in both directions?
 - `query.sight_squares(world: 'World', eid: 'int') -> 'frozenset[Square]'`
   - Where this creature's line of sight is traced **from**.

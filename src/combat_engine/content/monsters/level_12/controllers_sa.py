@@ -6235,8 +6235,8 @@ def m5815a1(c: Cast) -> None:
 )
 def m5815a2(c: Cast) -> None:
     """The burn runs on the grab's clock rather than on a saving throw, which is
-    what `_until_the_grab_ends` hangs it on. Releasing as a
-    free action is not offered.
+    what `_until_the_grab_ends` hangs it on. Letting go as a free action is on
+    everybody's menu.
     """
     victim = c.target
     if victim is None or not c.strike(on=victim):

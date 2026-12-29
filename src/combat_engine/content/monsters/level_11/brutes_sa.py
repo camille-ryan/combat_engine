@@ -1278,45 +1278,13 @@ def m2237a1(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=12),
     requires=_has_hold,
     requires_text="the m2237 must be grabbing a Medium or smaller creature",
-    dropped=("query.line_of_sight(inside=)",),
+    dropped=("c.forbid(reach=)",),
 )
 def m2237a2(c: Cast) -> None:
-    """Being inside the creature is written as what the card says it costs:
-    restrained, ten necrotic every time the turn comes round, and five off
-    the check to get out.
+    """Restrained and inside it until it escapes the grab, which is five harder.
 
-    **The escape penalty is written now and the old note gave it away with
-    the rest.** "Acrobatics and Athletics checks to escape suffer a -5
-    penalty" is not a skill penalty -- writing it as one would have docked
-    every unrelated tumble the victim ever made -- it is the `escape`
-    modifier key `escape.attempt` sums off the struggling creature, which
-    twenty-odd item and feat rows already write to. The hold the check is
-    against is m2237a1's grab, which this row requires and does not relay.
-
-    Laid for the encounter and torn down from the restrained hold's own
-    `on_end`, the shape m115827a2 uses: being out is what stops it, and the
-    card prints no save against the penalty itself.
-
-    What is still dropped is the other half, and the two near-misses are
-    worth naming so nobody reaches for them twice. "Line of sight and effect
-    only to the m2237" is not `query.sealed`, which cuts line of effect to
-    **everybody** including the swallower, where this card leaves it open to
-    the swallower alone. "Only melee or close attacks" is not
-    `c.forbid(only=)` either: `forbid` narrows by ref, keyword or usage and
-    never by reach, and the victim's reach is a property of each of its own
-    rows. That remainder is what `c.swallowed` would be.
-
-    "Escape ends" has no duration either, so the hold is the save-ends one
-    the engine does have.
-    **Half of what `c.swallowed()` named now exists, so the marker is
-    narrowed.** `Relation.SWALLOWED_BY` records *inside whom* and
-    `query.inside_count` answers the capacity rule, both off one store
-    rather than a per-file label (#1489). What is left here is the sight
-    half, which is why the symbol names that and not swallowing: a
-    creature inside another has line of sight and effect **only** to its
-    host, and nobody has either to it. `query.sealed` is still the wrong
-    verb -- it cuts line of effect to everybody including the host -- and
-    the one-way version does not exist.
+    "Only melee or close attacks" isn't written: `c.forbid` goes by ref, keyword or usage
+    and not by reach.
     """
     held = sorted(
         who for who in _holding(c.world, c.me) if c.size_of(on=who) in SMALL_ENOUGH
@@ -1326,10 +1294,11 @@ def m2237a2(c: Cast) -> None:
         return
     hold = c.condition(
         Condition.RESTRAINED,
-        until=When.SAVE_ENDS,
+        until=When.ESCAPE,
         on=victim,
         ongoing=(10, DamageType.NECROTIC),
     )
+    c.shut_in(c.carries(hold, on=victim), on=victim, but=c.me)
     stuck = c.penalty("escape", 5, on=victim, until=When.ENCOUNTER)
     if hold is not None and stuck is not None:
         hold.on_end.append(lambda: c.world.effects.end(stuck, "no longer swallowed"))

@@ -337,7 +337,8 @@ CATEGORIES: dict[str, dict] = {
                 # #1489.
                 "swallow", "disgorge",
                 # `carries` is the milder kind: held in its space and on the board. #2607.
-                "carries",
+                # `shut_in` is the sight half of being in there. #2388.
+                "carries", "shut_in",
             ]),
             ("readers", [
                 "dying", "grabbed_by", "grabbing", "latched", "marked",
@@ -1712,7 +1713,7 @@ READERS: dict[str, list[str]] = {
         # `f2364` and `f2365`.
         "power_conditions",
         "prefers_range", "ran_this_action", "range_profile",
-        "sealed", "speed", "squares",
+        "cut_off", "sealed", "speed", "squares",
         # **The footprint a creature earns by its OWN size**, which
         # `squares` deliberately is not: a rider answers its mount's
         # squares there, because every question about its reach is

@@ -47,6 +47,7 @@ from .query import (
     # module-lookup on every menu draw. `#1390`.
     compelled_targets,
     creatures,
+    cut_off,
     defence,
     enemies,
     line_of_effect,
@@ -5473,6 +5474,7 @@ def candidates(
             if can_aim(c)
             and squares(world, c) & area
             and any(world.grid.line_of_effect(origin, sq) for sq in squares(world, c))
+            and (c == actor or not cut_off(world, actor, c))
         ]
     # Line of effect is traced from whatever the range was measured from, so
     # a spirit round the corner reaches what *it* can see rather than what

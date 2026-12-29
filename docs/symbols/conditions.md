@@ -80,6 +80,8 @@ The 27 `Condition` members and the states next to them. Every writer takes a dur
   - Mark the target -- for you, or for somebody else.
 - `c.move_grabbed(self, *, on: 'int | None' = None) -> 'bool'`
   - Drag a creature you have hold of. A Strength attack vs Fortitude.
+- `c.shut_in(self, onto: 'Effect | None', *, on: 'int | None' = None, but: 'int | Callable[[int | None], bool] | None' = None, one_way: 'bool' = False) -> 'Effect | None'`
+  - *"The target has line of sight and line of effect only to it, and no creature has
 - `c.swallow(self, *, on: 'int | None' = None, by: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>, room: 'int' = 0, conditions: 'tuple[Condition, ...]' = (), ongoing: 'tuple[int, DamageType] | None' = None) -> 'Effect | None'`
   - Record that one creature is **inside** another.
 - `c.unlatch(self, label: 'str', *, on: 'int | None' = None) -> 'bool'`

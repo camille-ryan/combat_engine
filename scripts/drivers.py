@@ -77863,10 +77863,17 @@ def whoever_is_inside_goes_along(out: Result) -> None:
     def at(world: World, who: int) -> tuple[int, int]:
         return world.need(who, Position).square
 
+    grabs_first = ("m5124a4", "m5654a3", "m2237a2", "m4741a2", "m2929a3")
+    by_a_save = ("m5124a4", "m5654a3", "m3511a0", "m4014a1")
+
     def seize(ref: str) -> tuple[World, int, int, int]:
         world, beast, man, other = scene(ref)
-        if ref in ("m5124a4", "m5654a3"):       # only one it has grabbed already
-            Cast(world=world, me=beast, ref="drivers:g", target=man, targets=[man]).grab(on=man)
+        by_hand = Cast(world=world, me=beast, ref="drivers:g", target=man, targets=[man])
+        if ref in grabs_first:                  # only one it has grabbed already
+            by_hand.grab(on=man)
+        if ref == "m4014a1":                    # only one it has pinned already
+            by_hand.grab(on=man)
+            dsl.use(world, beast, "m4014a2", targets=[man], spend=False)
         dsl.use(world, beast, ref, targets=[man], spend=False)
         return world, beast, man, other
 
@@ -77874,20 +77881,24 @@ def whoever_is_inside_goes_along(out: Result) -> None:
         x, y = at(world, beast)
         return [(x - 1, y), (x - 2, y)]
 
-    for ref in ("m217a3", "m2246a1", "m2619a1", "m2645a1", "m4665a1", "m5124a4", "m5654a3"):
+    for ref in ("m217a3", "m2246a1", "m2619a1", "m2645a1", "m4665a1", "m5124a4", "m5654a3",
+                "m2237a2", "m3511a0", "m3932a2", "m4014a1", "m4741a2", "m2929a3"):
         world, beast, man, _ = seize(ref)
         out.that(at(world, man) in squares(world, beast), f"**{ref} has it inside**",
                  f"{at(world, man)} {at(world, beast)}")
         was = at(world, beast)
+        for eff in list(world.effects.of(beast)) if ref == "m2929a3" else ():
+            world.effects.end(eff, "the shell opened")      # it can't walk with it shut
         walk(world, beast, back(world, beast))
         out.that(at(world, beast) == (was[0] - 2, was[1])
                  and at(world, man) in squares(world, beast), "and takes it along",
                  f"{at(world, man)} {at(world, beast)}")
-        held = is_(world, man, Condition.GRABBED) or is_(world, man, Condition.RESTRAINED)
+        held = any(is_(world, man, one) for one in (
+            Condition.GRABBED, Condition.RESTRAINED, Condition.STUNNED))
         out.that(held, "still holding it", "")
-        if ref in ("m5124a4", "m5654a3"):
+        if ref in by_a_save:
             for eff in list(world.effects.of(man)):
-                if Condition.RESTRAINED in eff.conditions:
+                if {Condition.RESTRAINED, Condition.STUNNED} & set(eff.conditions):
                     world.effects.end(eff, "saved")
         else:
             let_go(world, beast, why="escaped", victim=man)
@@ -77895,8 +77906,9 @@ def whoever_is_inside_goes_along(out: Result) -> None:
         out.that(gap == 1 and not world.relations.holds(Relation.SWALLOWED_BY, beast, man)
                  and world.grid.occupant(at(world, man)) == man,
                  "and it comes out beside it", f"{gap} away")
-        if ref not in ("m5124a4", "m5654a3"):
-            out.that(not is_(world, man, Condition.DAZED), "no longer dazed", "")
+        out.that(not any(is_(world, man, one) for one in (
+            Condition.DAZED, Condition.STUNNED, Condition.RESTRAINED))
+                 or ref in ("m5124a4", "m5654a3"), "and free", "")
         away = at(world, man)
         walk(world, beast, back(world, beast)[:1])
         out.that(at(world, man) == away, "nor taken along any more", "")
@@ -77927,6 +77939,16 @@ def whoever_is_inside_goes_along(out: Result) -> None:
                  and not is_(world, man, Condition.GRABBED)
                  and not is_(world, man, Condition.DAZED),
                  "**killing what holds it sets it free, and that is over too**", "")
+
+    for ref in by_a_save:
+        world, beast, man, other = seize(ref)
+        Cast(world=world, me=other, ref="drivers:k", target=beast, targets=[beast]).flat(
+            5000, on=beast)
+        out.that(world.grid.occupant(at(world, man)) == man
+                 and not world.relations.holds(Relation.SWALLOWED_BY, beast, man),
+                 f"**{ref} killed, it is out though it hasn't saved**", "")
+        out.that(is_(world, man, Condition.RESTRAINED) is (ref in ("m5124a4", "m5654a3"))
+                 or ref == "m3511a0", "and still held only where the card doesn't end it", "")
 
     # -- let go of with nowhere to go
     world, beast, man, _ = seize("m217a3")
@@ -78008,6 +78030,107 @@ def a_trample_shields_only_while_it_lasts(out: Result) -> None:
     out.that(fell(world) == set(men), "and falls if it is hit", str(fell(world)))
     world, _, _, _, blows = run(2)
     out.that(bool(blows) and not fell(world), "and not if it is missed", str(fell(world)))
+
+
+def nobody_sees_who_is_inside(out: Result) -> None:
+    """*"...line of sight and line of effect only to it, and no creature has line of sight
+    or line of effect to the target."* Six cards say it, and everybody could still be seen,
+    hit and healed in there. #2388."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.query import defence, line_of_effect, line_of_sight, squares
+    from combat_engine.engine.types import Condition, Defense, Relation, Team
+
+    def seize(ref: str) -> tuple[World, int, int, int]:
+        world = World(bus=Bus(), grid=Grid(24, 16), rng=Rng(5))
+        beast = loader.spawn(world, ref.partition("a")[0], (8, 6), team=Team.ENEMY)
+        edge = max(x for x, _ in squares(world, beast)) + 1
+        man, other = (chargen.spawn(world, chargen.Character(
+            cls=cls, level=9, powers=[], race="r7"), (edge, y))
+            for cls, y in (("fighter", 6), ("wizard", 8)))
+        for eid in (beast, man, other):
+            world.need(eid, Health).max_hp = world.need(eid, Health).hp = 900
+        Encounter(world).start()
+        world.turn, world.rng.loaded = beast, 19
+        world.decider = lambda _who, _kind, options, prompt="": options[0]
+        by_hand = Cast(world=world, me=beast, ref="drivers:g", target=man, targets=[man])
+        if ref != "m3511a0":
+            by_hand.grab(on=man)
+        if ref == "m4014a1":
+            dsl.use(world, beast, "m4014a2", targets=[man], spend=False)
+        dsl.use(world, beast, ref, targets=[man], spend=False)
+        return world, beast, man, other
+
+    def both(world: World, a: int, b: int) -> set[bool]:
+        return {line_of_effect(world, a, b), line_of_sight(world, a, b)}
+
+    def flat(world: World, by: int, on: int, much: int) -> None:
+        Cast(world=world, me=by, ref="drivers:k", target=on, targets=[on]).flat(much, on=on)
+
+    for ref in ("m2237a2", "m3932a2", "m4014a1", "m4741a2", "m2929a3", "m3511a0"):
+        world, beast, man, other = seize(ref)
+        out.that(both(world, other, man) == both(world, man, other) == {False},
+                 f"**{ref}: no line in or out for a friend**", "")
+        host = {ref != "m3511a0"}       # the one card that leaves no line to it either
+        out.that(both(world, beast, man) == both(world, man, beast) == host,
+                 "and the one to whatever holds it is as the card has it", "")
+        out.that(both(world, other, beast) == {True}, "which can itself be reached", "")
+        for eff in list(world.effects.of(man)):
+            if (Relation.SWALLOWED_BY, beast, man) in eff.relations:
+                world.effects.end(eff, "out")
+        out.that(both(world, other, man) == {True}, "and all is as before once it's out", "")
+
+    # -- so nothing of a friend's can be aimed in there
+    world, beast, man, other = seize("m4014a1")
+    for ref, wants in (("p463", None), ("p1166", (9, 7))):
+        p = dsl.get(ref)
+        assert p is not None
+        hit = dsl.candidates(world, other, p, wants)
+        out.that(beast in hit and man not in hit, f"{ref} is offered what is outside alone",
+                 str(hit))
+
+    # -- the shell
+    world, beast, man, other = seize("m2929a3")
+    out.that(both(world, beast, other) == {False}, "**a shut shell can't reach out**", "")
+    bare = defence(world, beast, Defense.AC, {"attacker": man})
+    out.that(defence(world, beast, Defense.AC, {"attacker": other}) == bare + 5,
+             "and is harder to hit but for whoever is inside", "")
+    for eff in list(world.effects.of(beast)):
+        if eff.label == "m2929a3 shell":
+            world.effects.end(eff, "opened")
+    out.that(both(world, beast, other) == both(world, other, man) == {True}
+             and defence(world, beast, Defense.AC, {"attacker": other}) == bare,
+             "until it opens", "")
+
+    # -- the rest of m4741a2
+    world, beast, man, other = seize("m4741a2")
+    held = next(e for e in world.effects.of(man)
+                if (Relation.GRABBED_BY, beast, man) in e.relations)
+    out.that(held.escape_dc == 20, "**m4741a2: the printed DC to get out**", str(held.escape_dc))
+    p = dsl.get("m4741a2")
+    assert p is not None and p.requires is not None
+    out.that(not p.requires(world, beast), "and not absorbed twice", "")
+    flat(world, other, beast, 15)
+    out.that(world.relations.holds(Relation.SWALLOWED_BY, beast, man), "15 damage is not enough",
+             "")
+    was = world.need(beast, Health).hp = 700
+    flat(world, other, man, 5000)
+    out.that(world.need(beast, Health).hp == was + 45, "one who drops in there feeds it",
+             str(world.need(beast, Health).hp))
+    world, beast, man, other = seize("m4741a2")
+    flat(world, other, beast, 16)
+    out.that(not world.relations.holds(Relation.SWALLOWED_BY, beast, man), "16 is", "")
+
+    world, beast, man, _ = seize("m3511a0")
+    p = dsl.get("m3511a0")
+    assert p is not None and p.requires is not None
+    out.that(not p.requires(world, beast), "**m3511a0 doesn't bite with somebody inside**", "")
+    for eff in list(world.effects.of(man)):
+        if Condition.STUNNED in eff.conditions:
+            world.effects.end(eff, "saved")
+    out.that(p.requires(world, beast), "and does again after", "")
 
 
 def the_hive_answers_for_its_own(out: Result) -> None:
@@ -107047,11 +107170,10 @@ def being_inside_a_creature_is_a_relation(out: Result) -> None:
              f"{REGISTRY['i3578p1'].unfinished}")
     still = {r: REGISTRY[r].unfinished
              for r in ("m3511a0", "m2237a2", "m3932a2")}
-    out.that(all("line_of_sight" in str(v) for v in still.values()),
-             "and the three that are NOT finished name the sight half"
-             " rather than swallowing, so the half that landed cannot"
-             " report them ready",
-             f"{still}")
+    out.that(still == {"m3511a0": (), "m2237a2": ("c.forbid(reach=)",),
+                       "m3932a2": ("c.carries(leave=)",)},
+             "and the three that waited for the sight half have it: one is done, and the"
+             " others each name the clause that is still missing", f"{still}")
     del _audit
 
 
@@ -233526,6 +233648,10 @@ DRIVERS = {
     "trample_shield": (
         a_trample_shields_only_while_it_lasts,
         "a trample strikes as it goes and resists only as it goes (#2388)",
+    ),
+    "out_of_sight_inside": (
+        nobody_sees_who_is_inside,
+        "nobody has a line to somebody swallowed but what swallowed them (#2388)",
     ),
     "hive_kin": (
         the_hive_answers_for_its_own,

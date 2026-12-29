@@ -14631,10 +14631,12 @@ class Cast:
                 by: int | None = None) -> Effect | None:
         """*"...pulls the target into its space. When it moves, the target moves with it."*
 
-        `onto` is the hold that keeps it there, a grab or a restraint. When that ends, the
-        creature comes out in a free square beside its host that it chooses. `by` is the
-        host when that isn't the caster. For one held beside it, see `hauls`. #2607.
+        `onto` is the hold that keeps it there, a grab or a restraint. When that ends, or
+        the host dies, the creature comes out in a free square beside its host that it
+        chooses. `by` is the host when that isn't the caster. For one held beside it, see
+        `hauls`. #2607.
         """
+        from .events import Died
         from .movement import saddle, step_out
 
         who, host = self._who(on), self.me if by is None else by
@@ -14645,12 +14647,30 @@ class Cast:
             return None
         saddle(self.world, who, host)
 
-        def out() -> None:
-            self.world.effects.end(inside, "it is out")
-            step_out(self.world, who, host)
+        def out(ev: Died | None = None) -> None:
+            if ev is None or ev.actor == host:
+                self.world.effects.end(inside, "it is out")
 
+        inside.on_end.append(lambda: step_out(self.world, who, host))
+        inside.subs.append(self.world.bus.on(Died, out))
         onto.on_end.append(out)
         return inside
+
+    def shut_in(self, onto: Effect | None, *, on: int | None = None,
+                but: int | Callable[[int | None], bool] | None = None,
+                one_way: bool = False) -> Effect | None:
+        """*"The target has line of sight and line of effect only to it, and no creature has
+        line of sight or line of effect to the target."*
+
+        For as long as `onto` lasts, which is mostly what `carries` gave back. `but` is the
+        one creature it still has a line to, both ways, or a test for them; without it there
+        is none. `one_way` leaves everybody else their line to it. #2388.
+        """
+        spared = but if callable(but) else (lambda who: but is not None and who == but)
+        if onto is None or onto.ended:
+            return None
+        return self.bonus("shut_up" if one_way else "sealed", 1, on=on, onto=onto,
+                          when=lambda ctx: not spared(ctx.get("other")))
 
     def swallowed_by(self, who: int | None = None) -> list[int]:
         """Who this creature has swallowed. The capacity reader.

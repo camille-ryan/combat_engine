@@ -3109,46 +3109,26 @@ def m3932a1(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=REF, printed=17),
     damage=Damage("2d6", 5, kind=LIMITED),
-    dropped=("query.line_of_sight(inside=)",),
+    dropped=("c.carries(leave=)",),
 )
 def m3932a2(c: Cast) -> None:
-    """Inside the creature, written as what the card says it costs.
+    """Grabbed, restrained and inside it, all until it escapes. It has the use back when
+    nobody is.
 
-    Grabbed and restrained is the half the engine has. The rest of being
-    swallowed -- line of sight and effect only to the m3932, and nobody
-    having either to the victim -- is what `c.swallowed` would be and
-    nothing expresses any of it. "Escape ends" is no duration either, so the
-    hold is the save-ends one the engine does have, and the release puts the
-    victim down beside the m3932 and hands the use back, which is the
-    printed recharge.
-    **Half of what `c.swallowed()` named now exists, so the marker is
-    narrowed.** `Relation.SWALLOWED_BY` records *inside whom* and
-    `query.inside_count` answers the capacity rule, both off one store
-    rather than a per-file label (#1489). What is left here is the sight
-    half, which is why the symbol names that and not swallowing: a
-    creature inside another has line of sight and effect **only** to its
-    host, and nobody has either to it. `query.sealed` is still the wrong
-    verb -- it cuts line of effect to everybody including the host -- and
-    the one-way version does not exist.
+    Killing the m3932 lets the victim out at once, where the card has it spend a move
+    action on that.
     """
-    me = c.me
-    victim = c.target
+    me, victim = c.me, c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
     if c.size_of(on=victim) not in SMALL_ENOUGH:
         return
-    c.grab(on=victim)
-    hold = c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS, on=victim)
-
-    def freed() -> None:
-        spots = _free_beside(c, me)
-        if spots:
-            c.teleport(1, who=victim, to=spots[0])
-        c.restore_use(c.ref, on=me)
-
+    hold = c.grab(on=victim)
+    c.condition(Condition.RESTRAINED, until=When.ESCAPE, on=victim)
+    c.shut_in(c.carries(hold, on=victim), on=victim, but=me)
     if hold is not None:
-        hold.on_end.append(freed)
+        hold.on_end.append(lambda: c.restore_use(c.ref, on=me))
 
 
 @power(
