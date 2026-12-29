@@ -40,7 +40,7 @@ from .events import Note, TrapSprung
 from .grid import area_burst, blast_placements, distance, spread
 from .resolve import attack
 from .rng import dice_or_flat
-from .types import Condition, DamageType, Defense, Team
+from .types import Condition, DamageType, Defense, Forced, Team
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -286,11 +286,12 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
     if victim is not None and (trap.shape in ("", "melee") or trap.aims == "trigger"):
         return [victim]
     spared = trap.aims == "enemies" or trap.spares_foes
+    left_out = frozenset(trap.spares)
 
     def among(area: frozenset[Square]) -> list[int]:
         return [e for e in sorted(creatures(world)) if alive(world, e)
                 and not area.isdisjoint(squares(world, e))
-                and not (trap.spares and kinds_of(world, e) & set(trap.spares))
+                and not (left_out and kinds_of(world, e) & left_out)
                 and not (spared and (side := world.get(e, Side)) is not None
                          and side.team is not Team.PC)]
 
@@ -347,6 +348,37 @@ def go_off(
         hits += fire(world, eid, who, by=by, why=why, attack_bonus=attack_bonus,
                      damage=damage, rolled=rolled)
     return hits
+
+
+#: How long a miss's condition lasts, by the word `Trap.on_a_miss` keeps for it.
+_MISS_LASTS = {"save": When.SAVE_ENDS, "turn": When.EOTNT, "start": When.SOTNT}
+
+
+def _missed(world: World, eid: int, victim: int, trap: Trap) -> None:
+    """What the card's Miss line does beside half damage, in printed order. #2522."""
+    from .movement import forced, step_back
+    from .query import alive
+
+    for what, *how in trap.on_a_miss:
+        if not alive(world, victim):
+            return
+        if what == "damage":
+            dice, kind = how
+            world.damage(eid, victim, world.rng.roll(dice_or_flat(dice)).total,
+                         DamageType(kind) if kind else DamageType.UNTYPED, detail=trap.ref)
+        elif what == "ongoing":
+            amount, kind = how
+            world.effects.apply(
+                victim, eid, When.SAVE_ENDS, label=f"{trap.ref} ongoing {amount}",
+                ongoing=(amount, DamageType(kind)), by=trap.ref)
+        elif what == "back":
+            step_back(world, victim)
+        elif what in ("push", "pull", "slide"):
+            forced(world, eid, victim, Forced(what), how[0], power=trap.ref)
+        else:
+            lasts = _MISS_LASTS[how[0]] if how else When.ENCOUNTER
+            world.effects.apply(victim, eid, lasts, label=f"{trap.ref} {what}",
+                                conditions=(Condition(what),), by=trap.ref)
 
 
 def fire(
@@ -432,6 +464,7 @@ def fire(
                      kinds[0] if kinds else DamageType.UNTYPED,
                      detail=trap.ref, dtypes=kinds if len(kinds) > 1 else ())
     if not landed:
+        _missed(world, eid, victim, trap)
         return False
     # **And the printed save-ends burn, which nothing applied.**
     # `check.py --only rules` has named this on every run: *"303 of 631

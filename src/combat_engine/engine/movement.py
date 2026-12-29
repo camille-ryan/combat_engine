@@ -247,6 +247,23 @@ def _stopped(world: World, eid: int, kind: str, was: Gait) -> bool:
         now[3] and not was[3] and mv is not None and mv.went >= 2)
 
 
+def step_back(world: World, eid: int) -> None:
+    """*"It returns to the last square it occupied, and its movement ends."* #2522.
+
+    Asked for in the middle of a step, it goes once that step is done, so the log tells
+    it in order. `step` then says it got nowhere, and that ends the move. It stays where
+    it is if that square has been taken, or if it never stepped.
+    """
+    mv = world.get(eid, Movement)
+    pos = world.get(eid, Position)
+    if mv is None or pos is None:
+        return
+    if mv.stepping:
+        mv.sent_back = True
+    elif mv.stepped_from not in (None, pos.square):
+        step(world, eid, mv.stepped_from, kind="place", room=STOP)
+
+
 def _still(world: World, eid: int, kind: str, was: Gait) -> Gait:
     """`was`, less what the creature has shaken off since. Laid again, it is new. #1896."""
     now = _gait(world, eid, kind)
@@ -416,6 +433,10 @@ def step(
     pos.square = to
     if pos.spans:
         pos.spans = target
+    going = world.get(eid, Movement)
+    if going is not None:
+        going.stepped_from = from_
+        going.stepping, going.sent_back = True, False
     if in_play(world, eid) and (
             mode not in OVERHEAD or not _occupied(world, eid, target)):
         # Overhead and directly above somebody: stay out of the occupancy
@@ -484,6 +505,10 @@ def step(
         # as one rule. #368.
         world.bus.emit(AdjacencyLost(actor=eid, other=other, mover=eid))
         world.bus.emit(AdjacencyLost(actor=other, other=eid, mover=eid))
+    if going is not None:
+        going.stepping = False
+        if going.sent_back:
+            step(world, eid, from_, kind="place", room=STOP)
     return pos.square != from_
 
 

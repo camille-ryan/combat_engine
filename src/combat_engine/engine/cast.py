@@ -24431,7 +24431,7 @@ class Cast:
                     break
                 spots = found[foe]
                 if self.here not in spots or (len(spots) > 1 and self.may(
-                        "move before the attack", who=self.me, default=False)):
+                        "move before the attack", who=self.me, on=foe, default=False)):
                     go(left, set(spots), toward=foe)
                     if self.here not in spots:      # held, or knocked off its way
                         left = 0

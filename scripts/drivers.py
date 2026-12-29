@@ -43404,13 +43404,132 @@ def a_trap_that_misses_does_half_where_its_card_says(out: Result) -> None:
 
     cards = {ref: re.sub(r"\s+", " ", text or "")
              for ref, text in game().execute("SELECT ref, spec FROM trap")}
-    says = re.compile(r"Miss ?: ?half damage", re.I)
+    says = re.compile(r"Miss ?: ?half (?:the force )?damage", re.I)
     wrong = sorted(r for r in terrain.HALF_ON_A_MISS if not says.search(cards[r]))
     left = {r for r, text in cards.items() if says.search(text)} - terrain.HALF_ON_A_MISS
     out.that(not wrong, "every trap on the list prints it", str(wrong))
     out.that(left == {f"t:{n}" for n in (16, 98, 152, 194, 197, 283, 321, 442, 515, 525,
                                          1033, 1082)},
              "and those left off are the ones that print it for a later attack", str(left))
+
+
+def a_trap_that_misses_does_what_its_card_says(out: Result) -> None:
+    """*"Miss: The target returns to the last square it occupied, and its movement ends."*
+
+    A miss did half damage where the card said so, and nothing else at all. #2522.
+    """
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Grid, Rng, World, traps
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.events import Moved
+    from combat_engine.engine.movement import forced, shift, walk
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.types import Condition, Forced
+
+    def board(ref: str, at: tuple[int, int] = (5, 6), die: int = 1) -> tuple[World, int, int]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        who = chargen.spawn(world, chargen.Character("fighter", 20, [], race="r7"), (5, 5))
+        # Straight off the card: some of these print no damage, so none is ever laid.
+        row = dict(must(game().execute(
+            "SELECT * FROM trap WHERE ref = ?", (ref,)).fetchone(), ref))
+        eid = terrain.arm(world, at, level=int(row["level"] or 1), printed=row)
+        world.need(who, Health).max_hp = world.need(who, Health).hp = 500
+        world.rng.loaded = die
+        return world, who, eid
+
+    cards = {ref: re.sub(r"\s+", " ", text or "")
+             for ref, text in game().execute("SELECT ref, spec FROM trap")}
+    words = {"back": r"returns? to the|moves into the last", "damage": r"damage",
+             "ongoing": r"ongoing {0}"}
+    wrong, idle = [], []
+    for ref, does in terrain.ON_A_MISS.items():
+        line = " ".join(cards[ref][m.start():m.start() + 200]
+                        for m in re.finditer(r"Miss ?:", cards[ref]))
+        for what, *how in does:
+            want = words.get(what, f"{what[:4]}.*" + (str(how[0]) if what in (
+                "push", "pull", "slide") and how[0] > 1 else "")).format(*how)
+            if not re.search(want, line, re.I) and ref not in ("t:914", "t:1048", "t:44"):
+                wrong.append((ref, what))
+        world, who, eid = board(ref, at=(9, 6) if does[0][0] == "pull" else (5, 6))
+        walk(world, who, [(5, 6)])
+        if world.need(who, Health).hp == 500 and not world.effects.of(who) \
+                and world.need(who, Position).square == (5, 6):
+            traps.fire(world, eid, who, why="drivers")
+            if world.need(who, Health).hp == 500 and not world.effects.of(who) \
+                    and world.need(who, Position).square == (5, 6):
+                idle.append(ref)
+    out.that(len(terrain.ON_A_MISS) > 55 and not wrong,
+             f"each of the {len(terrain.ON_A_MISS)} cards prints what it is down for", str(wrong))
+    out.that(not idle, "**and every one of them does something when it misses**", str(idle))
+
+    # -- a pit
+    pit = "t:900"
+    world, who, _ = board(pit)
+    walk(world, who, [(5, 6), (6, 6), (7, 6)])       # the second is beside the edge too
+    out.that(world.need(who, Position).square == (5, 5) and world.need(who, Health).hp == 500,
+             "**a pit that misses leaves you on the edge you came from, and there you stop**",
+             str(world.need(who, Position).square))
+    ends = [e.to for e in world.bus.log if isinstance(e, Moved) and e.actor == who]
+    out.that(ends == [(5, 6), (5, 5)], "and the log tells it in that order", str(ends))
+    walk(world, who, [(5, 6), (5, 7)])
+    out.that(world.need(who, Position).square == (5, 7), "but you may move again after",
+             str(world.need(who, Position).square))
+    world, who, _ = board(pit, die=20)
+    walk(world, who, [(5, 6)])
+    out.that(world.need(who, Position).square == (5, 6) and world.need(who, Health).hp < 500,
+             "one that hits has you", str(world.need(who, Position).square))
+    world, who, _ = board(pit)
+    shift(world, who, (5, 7), path=[(5, 6), (6, 6), (5, 7)])
+    out.that(world.need(who, Position).square == (5, 5), "a shift ends there too",
+             str(world.need(who, Position).square))
+    world, who, eid = board(pit)
+    foe = chargen.spawn(world, chargen.Character("rogue", 5, []), (5, 3))
+    world.decider = lambda _w, _k, options, _p="": next(
+        (o for o in options if isinstance(o, tuple) and o[0] == 5), options[0])
+    forced(world, foe, who, Forced.PUSH, 3)
+    out.that(world.need(who, Position).square == (5, 5), "and so does a push",
+             str(world.need(who, Position).square))
+    world, who, eid = board(pit, at=(5, 5))
+    traps.fire(world, eid, who, why="drivers")
+    out.that(world.need(who, Position).square == (5, 5), "one who never stepped stays put", "")
+    walk(world, who, [(6, 6), (7, 6)])
+    traps.fire(world, eid, who, why="drivers")
+    out.that(world.need(who, Position).square == (6, 6),
+             "and one caught standing goes back to where its last step began",
+             str(world.need(who, Position).square))
+
+    # -- how long, and how much
+    def after(ref: str) -> tuple[World, int]:
+        world, who, eid = board(ref)
+        traps.fire(world, eid, who, why="drivers")
+        return world, who
+
+    held = {ref: [(sorted(c.value for c in e.conditions), e.when.value)
+                  for e in w.effects.of(who)]
+            for ref in ("t:145", "t:182", "t:1015", "t:460") for w, who in [after(ref)]}
+    want = {"t:145": [(["slowed"], "save ends")],
+            "t:182": [(["slowed"], "end of target's next turn")],
+            "t:1015": [(["dazed"], "start of target's next turn")],
+            "t:460": [(["immobilized"], "end of target's next turn")]}
+    out.that(held == want, "**a miss slows, dazes or holds for as long as the card says**",
+             str(held))
+    world, who = after("t:473")
+    out.that(world.need(who, Health).hp == 485, "`t:473` does 15 when it misses",
+             str(world.need(who, Health).hp))
+    world, who = after("t:1078")
+    burn = [e.ongoing for e in world.effects.of(who)]
+    out.that([(n, k.value) for n, k in burn] == [(10, "necrotic")],
+             "`t:1078` burns for 10", str(burn))
+    world, who = after("t:44")
+    out.that(is_(world, who, Condition.PRONE), "`t:44` knocks prone", "")
+    world, who, eid = board("t:145", die=20)
+    traps.fire(world, eid, who, why="drivers")
+    out.that(not is_(world, who, Condition.SLOWED) or "t:145" in terrain.TRAP_CONDITION,
+             "none of it comes with a hit", "")
 
 
 def a_trap_hits_what_its_card_reaches(out: Result) -> None:
@@ -65221,7 +65340,8 @@ def a_drop_somebody_else_pays_for(out: Result) -> None:
         return
     world, me, foe = near
     enc = world.encounter
-    mine = [a for a in legal(world, enc, me) if a.kind == "drop"]
+    # The board's own companion can be sent away too, which is not what this asks. #2567.
+    mine = [a for a in legal(world, enc, me) if a.kind == "drop" and "p13861" in a.ref]
     theirs = [a for a in legal(world, enc, foe) if a.kind == "drop"]
     out.that(
         mine and not theirs,
@@ -65238,7 +65358,8 @@ def a_drop_somebody_else_pays_for(out: Result) -> None:
         w2, me2, foe2 = far
         out.that(
             not adjacent(w2, me2, foe2)
-            and not [a for a in legal(w2, w2.encounter, me2) if a.kind == "drop"],
+            and not [a for a in legal(w2, w2.encounter, me2)
+                     if a.kind == "drop" and "p13861" in a.ref],
             'and not offered at all from across the board, because "while'
             ' adjacent to the target" gates the offer rather than the payout',
             f"adjacent {adjacent(w2, me2, foe2)};"
@@ -89472,12 +89593,13 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
     # and `PYTHONPATH=<worktree>/src` is the fix.
     # Eighth: 123 -> 125, two rows by name. `p13564:aid` and `p13565:heal`, the
     # actions two powers lend, became rows of their own (#2387) and help an ally.
+    # Ninth: 125 -> 126. `p7635`: ending it early gives an ally temporary hit points. #2507.
     reach = SC._heal_reach()
-    out.that(reach["reaches_an_ally"] == 125
+    out.that(reach["reaches_an_ally"] == 126
              and reach["holdable"] >= 604,
-             "125 of at least 604 character-holdable healing rows can"
+             "126 of at least 604 character-holdable healing rows can"
              " reach an ally -- `ally`, `team` or `any`. **The population"
-             " is a floor and the 125 is exact**, which is the division"
+             " is a floor and the 126 is exact**, which is the division"
              " this assertion needed: declaring a row can only grow the"
              " population, and it has nine times, while the 123 is what"
              " the refusal counter is about and has moved once. This is"
@@ -142427,11 +142549,14 @@ def an_attack_comes_in_the_middle_of_a_move(out: Result) -> None:
     for early in (False, True):
         w, _, me, them = scene("p14167", (5, 14))
         said: list[str] = []
+        named: list[Any] = []
 
-        def person(_who: int, kind: str, options: list[Any], prompt: str = "",
-                   said: list[str] = said, early: bool = early) -> Any:
+        def person(_who: int, kind: str, options: list[Any], prompt: str = "", w: Any = w,
+                   said: list[str] = said, early: bool = early,
+                   named: list[Any] = named) -> Any:
             said.append(prompt)
             if "before the attack" in prompt:
+                named.append(w.about)
                 return next(o for o in options if o.startswith("yes" if early else "no"))
             return options[-1]
 
@@ -142439,7 +142564,7 @@ def an_attack_comes_in_the_middle_of_a_move(out: Result) -> None:
         use(w, me, "p14167", targets=them)
         log = [type(e).__name__ for e in w.bus.log
                if isinstance(e, AttackDeclared) or (isinstance(e, MoveEnd) and e.actor == me)]
-        out.that(any("before the attack" in p for p in said)
+        out.that(any("before the attack" in p for p in said) and named == them
                  and log[:1] == ["MoveEnd" if early else "AttackDeclared"]
                  and "AttackDeclared" in log,
                  f"a hero beside a foe {'steps' if early else 'strikes'} first if they say so",
@@ -231286,6 +231411,9 @@ DRIVERS = {
         " and is spent at the start of the holder's next turn whether or"
         " not the trigger ever came (#996)",
     ),
+    "on_a_miss": (
+        a_trap_that_misses_does_what_its_card_says,
+        "a trap that misses does the rest of what its card says (#2522)"),
     "half_on_a_miss": (
         a_trap_that_misses_does_half_where_its_card_says,
         "a trap that misses does half damage where its card says so (#2249)"),
