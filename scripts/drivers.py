@@ -151523,7 +151523,7 @@ def everybody_speaks_for_themselves(out: Result) -> None:
     from unittest.mock import patch
 
     from combat_engine.story import beat as bt
-    from combat_engine.story import llm
+    from combat_engine.story import llm, whosays
     from combat_engine.story import module as mod
     from combat_engine.story import table as table_mod
     from combat_engine.story.save import Party
@@ -151677,8 +151677,31 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              "a note that has them in a list is told as theirs", got)
     talk = Talk([good], listed, retold="Orsa, Halvard, and the smith were driven from the mill.")
     got = talk.says("Hello.")
-    out.that("tells you this" in got, "and one that comes back with their name in it is not "
-             "put in their mouth", got)
+    out.that(got.endswith('" Orsa, Halvard, and the smith were driven from the mill.'),
+             "and one that comes back with their name in it is not put in their mouth", got)
+    for note, want in (
+            ("Halvard, who owns the mill, found a lantern.",
+             "Halvard, who owns the mill, found a lantern."),
+            ("The two brothers are Orsa and Halvard.", "The two brothers are Orsa and Halvard."),
+            ('Halvard wrote "gone" on the door.', 'Halvard wrote "gone" on the door.'),
+            ('"I knew the smith," Halvard remembers.', 'Good day to you. I knew the smith."'),
+            ('"Go home," he states, whatever you say. "It is late!"',
+             'Good day to you. Go home. It is late!"'),
+            ("\u201cHurry, friends,\u201d Halvard calls out.",
+             'Good day to you. Hurry, friends."'),
+            ("The mill burnt down.", "Halvard tells you this: The mill burnt down."),
+            ('The smith said "never" to it.',
+             'Halvard tells you this: The smith said "never" to it.'),
+            ('"Not I," says Orsa.', 'Halvard tells you this: "Not I," says Orsa.')):
+        got = Talk([good], scene(npcs=[{"name": "Halvard", "wants": "peace", "knows": [note]}]),
+                   retold="The weather is fine.").says("Hello.")
+        out.that(got.endswith(want) and ("tells you" in want or "tells you" not in got),
+                 f"a page's sentence is told as what it is: {note}", got)
+    out.that([whosays.about_them(*x) for x in (
+        ("Halvard Moss", "Halvard left."), ("one of the guards", "The guards sleep."),
+        ("the old miller by the door", "This miller is ill."), ("Halvard Moss", "The moor."),
+        ("one of the guards", "The one door is shut."))] == [True, True, True, False, False],
+        "by the first name, or by what they are")
     offer = "Ask around in the village if you like, they all know me."
     twice = Talk([("Halvard", "", offer), ("Halvard", "", offer), good])
     twice.says("Hello.")
@@ -167037,8 +167060,8 @@ def an_import_finds_the_treasure_its_pages_print(out: Result) -> None:
         4: "The Lane\nTreasure: A purse with 7 gp lies here.\n"
            "Treasure: A purse wth 7 gp lies here.\n",
         5: "Treasure\nUse the following rules to divide 90 gp of it.\n",
-        6: "The Loft\nEncounter Level 1 (500 XP)\nTREASURE\nParcel Number: (Suggested: 2)\n"
-           "Parcel Number: (Suggested: 3)\nIt is in the hay.\n",
+        6: "The Loft\nEncounter Level 1 (500 XP)\nTREASURE\nWhich one: (Suggested: 2)\n"
+           "Which one: (Suggested: 3)\nIt is in the hay.\n",
         7: "TREASURE PARCELS\nParcel and Contents\n1. Level 5 magic item\n2.40 gp\n"
            "3. Level 2 item\n",
         8: "The dogs talk of treasure. They have 11 gp.\n",
@@ -167209,6 +167232,79 @@ def an_import_reads_what_level_the_book_is_for(out: Result) -> None:
         bare = propose.as_module("book0", propose.Ruled(), [1])
         out.that(bare["party_level"] == 4, "a book with no scenes keeps its level",
                  str(bare["party_level"]))
+
+
+def a_kind_is_told_from_a_name(out: Result) -> None:
+    """The book says who has a name; nobody says "I am Gatekeeper". #2576."""
+    import copy
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as beat_mod
+    from combat_engine.story import kinds, llm, whosays
+    from combat_engine.story import module as mod
+
+    book = [
+        "A Zzwarden sits here. The Zzwarden is tired. Ask a zzporter.",
+        "The zzporters laugh. Zzory came back. Zzory, or the Zzory they knew, sang. Zzory!",
+        "Zzmercenaries drink with zzarchers. A bald zzarcher waves. Zzilla nods to Zzilla.",
+        "Old Zzfar went zzfar. Old Zzfar slept, zzfar off. Ask Old Zzfar. An Old Zzfar song.",
+        "Zzcutters, old zzcutters and young zzcutters.",
+        "A zzabus is here, a tired zzabus.",
+        "Zzguardsmen came, a zzguardsmen hall, the zzguardsmen. One zzguardsman left.",
+    ]
+    names = {
+        "Zzwarden": "the Zzwarden",             # behind an article
+        "Zzporter": "the zzporter",             # and in small letters
+        "Zzcutters": "one of the zzcutters",    # small letters, and no article
+        "Zzmercenary": "the Zzmercenary",       # only ever more than one at a time
+        "Zzunseen Zzarcher by the Door": "the Zzunseen zzarcher by the Door",
+        "a zzporter": "the zzporter",
+        "The Zzwarden": "the Zzwarden",
+        "the zzporter": "the zzporter",
+        "one of the zzporters": "one of the zzporters",
+        "Zzabus": "the zzabus", "Zzguardsmen": "one of the zzguardsmen",
+        "Zzory": "Zzory", "Zzilla": "Zzilla", "Old Zzfar": "Old Zzfar",
+        "Zzunseen Zzilla": "Zzunseen Zzilla", "Zznobody": "Zznobody",
+    }
+    got = {n: kinds.called(n, " ".join(book)) for n in names}
+    out.that(got == names, "a kind is called by what it is, and a name is left alone",
+             str({k: v for k, v in got.items() if v != names[k]}))
+
+    raw = {"id": "zz", "title": "t", "start": "a", "party": {"level": 1, "size": 5}, "scenes": [
+        {"id": "a", "kind": "roleplay", "name": "The gate", "sets": "A gate.",
+         "npcs": [{"name": "Zzwarden", "knows": ["The gate is shut."]}, {"name": "Zzilla"},
+                  {"name": "a zzporter"}, {"name": "Zzporter"}],
+         "affordances": [{"id": "ask", "what": "ask", "who": "Zzwarden"}],
+         "to_tell": [["Zzwarden", "The key is lost."], ["Zzilla", "It rains."]]}]}
+    said: list[str] = []
+    new = kinds.put_right(copy.deepcopy(raw), book, said.append)["scenes"][0]
+    out.that([n["name"] for n in new["npcs"]] == ["the Zzwarden", "Zzilla", "the zzporter",
+                                                  "Zzporter"],
+             "two in one scene never become one", str(new["npcs"]))
+    out.that([w for w, _ in new["to_tell"]] == ["the Zzwarden", "Zzilla"] and len(said) == 2
+             and new["affordances"][0]["who"] == "the Zzwarden",
+             "what they have to tell stays theirs, and the import says so",
+             f"{new['to_tell']} {said}")
+
+    def talk(scene: dict) -> str:
+        built = mod.parse({**raw, "scenes": [scene]}, Path("<driver>"))
+        playing = beat_mod.Playing(scene=built.scenes["a"], met=set())
+        line = beat_mod.Intent(0, "Asel", "Who are you?", "", played=False)
+        with patch.object(llm, "structured", lambda *a, **k: {
+                "lines": [{"who": n.name, "does": "", "says": "Go home."}
+                          for n in built.scenes["a"].npcs]}):
+            return beat_mod.Director().people_say(playing, [line], [], [], [])
+    one = {k: v for k, v in raw["scenes"][0].items() if k not in ("to_tell", "affordances")}
+    was = talk({**one, "npcs": [{"name": "Zzwarden"}]})
+    now = talk({**one, "npcs": [{"name": "the Zzwarden"}]})
+    out.that("I am Zzwarden" in was and "I am" not in now and now.startswith("The Zzwarden"),
+             "nobody gives a kind for a name, and a line starts with a capital",
+             f"{was!r} {now!r}")
+    here = ["one of the zzporters by the door", "Zzilla of the Hill"]
+    out.that([whosays.named_in(x, here) for x in (
+        "Porters, may we pass?", "Zzporters, may we pass?", "I turn to Zzilla", "I see the door",
+        "up the hill")] == ["", here[0], here[1], "", here[1]],
+        "and a player reaches them by what they are", "")
 
 
 def a_scanned_book_is_read_again_from_its_pictures(out: Result) -> None:
@@ -225531,6 +225627,10 @@ DRIVERS = {
     "import_level": (
         an_import_reads_what_level_the_book_is_for,
         "the heroes begin at the level the book is for (#2550)",
+    ),
+    "kind_not_name": (
+        a_kind_is_told_from_a_name,
+        "an import tells a kind of person from a name, by how the book writes it (#2576)",
     ),
     "scan_reread": (
         a_scanned_book_is_read_again_from_its_pictures,

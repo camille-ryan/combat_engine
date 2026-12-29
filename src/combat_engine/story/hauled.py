@@ -206,7 +206,7 @@ def read(text: str, party: int = 5) -> dict[str, Any]:
             many = 1
         elif "one for each" in text[:hit.start()].rsplit(". ", 1)[-1]:
             many = party
-        # "It isn't magical, but it is worth 550 gp."
+        # "It has no magic in it, but would fetch 550 gp."
         finds.append({"what": " ".join(
             thing[0 if thing[1].lower() in _ARTICLES else 2].split()) if thing
             else "something of value",
