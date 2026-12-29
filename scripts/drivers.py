@@ -44560,6 +44560,154 @@ def a_wall_can_stand_on_a_line(out: Result) -> None:
              "a card that asks for a wall beside you finds one on a line", "")
 
 
+def a_rider_goes_by_its_mount(out: Result) -> None:
+    """On a mount, walking, shifting, running and charging are the mount's. Riders did
+    them on their own feet and were still counted as riding. #2598."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Health, Movement, Position
+    from combat_engine.engine.events import AttackDeclared
+    from combat_engine.engine.movement import forced, place, reachable, teleport, walk
+    from combat_engine.engine.query import speed, squares, steed
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Forced, Relation, Team
+
+    GOING = ("move", "shift", "run", "charge", "jump", "climb", "crawl")
+
+    def board(who: str = "fighter", own_turn: bool = False, up: bool = True,
+              ) -> tuple[World, Encounter, int, int, int]:
+        """A rider beside a horse, and a foe some way off."""
+        world = World(bus=Bus(), grid=Grid(30, 30), rng=Rng(3))
+        side, other = (Team.PC, Team.ENEMY) if who == "fighter" else (Team.ENEMY, Team.PC)
+        me = chargen.spawn(world, chargen.Character(who, 1, []), (4, 5)) \
+            if who == "fighter" else spawn(world, who, (4, 5), team=side)
+        foe = spawn(world, "m80", (14, 5), team=other)
+        for one in (me, foe):
+            world.need(one, Health).max_hp = world.need(one, Health).hp = 500
+        horse = spawn(world, "m280", (5, 5), team=side) if own_turn else 0
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        horse = horse or spawn(world, "m280", (5, 5), team=side)
+        for _ in range(4):
+            if world.turn != me:
+                enc.advance()
+        world.need(me, Budget).refresh()
+        if up:
+            got = [a for a in legal(world, enc, me) if a.kind == "mount" and horse in a.targets]
+            if got:
+                perform(world, enc, me, got[0])
+            world.need(me, Budget).refresh()
+        return world, enc, me, horse, foe
+
+    def going(world: World, enc: Encounter, me: int) -> dict[str, set[Any]]:
+        got: dict[str, set[Any]] = {}
+        for a in legal(world, enc, me):
+            if a.kind in GOING:
+                got.setdefault(a.kind, set()).add(a.dest)
+        return got
+
+    def rides(world: World, me: int) -> list[int]:
+        return world.relations.sources(Relation.RIDDEN_BY, me)
+
+    # -- in the saddle
+    world, enc, me, horse, foe = board()
+    out.that(rides(world, me) == [horse] and squares(world, me) == squares(world, horse)
+             and not world.grid.squares_of(me) and steed(world, me) == horse,
+             "**whoever gets on is in the mount's space**", str(squares(world, me)))
+
+    # -- a mount with no turn of its own goes on the rider's actions
+    fast, slow = speed(world, horse), speed(world, me)
+    out.that(fast > slow, "the horse is the faster one", f"{fast} {slow}")
+    got = going(world, enc, me)
+    out.that(got["move"] == set(reachable(world, horse, fast)), "**a rider's move is the horse's**",
+             f"{len(got['move'])}")
+    out.that(got["shift"] == set(reachable(world, horse, 1, kind="shift")), "so is the shift", "")
+    out.that(max(x for x, _ in got["run"]) > max(x for x, _ in got["move"]), "and the run", "")
+    for kind in ("move", "shift", "run"):
+        world, enc, me, horse, foe = board()
+        act = min((a for a in legal(world, enc, me) if a.kind == kind), key=lambda a: a.dest[0])
+        perform(world, enc, me, act)
+        out.that(world.need(horse, Position).square == act.dest == world.need(me, Position).square
+                 and rides(world, me) == [horse], f"**a {kind} takes both along**", str(act.dest))
+        out.that(world.need(me, Budget).move == 0, "for the rider's move action", "")
+    world, enc, me, horse, foe = board()
+    place(world, foe, (5 + 1 + fast + 1, 5))
+    act = next(iter(a for a in legal(world, enc, me) if a.kind == "charge"), None)
+    out.that(act is not None, "**a rider charges at the mount's speed**", "")
+    if act is not None:
+        perform(world, enc, me, act)
+        swung = [e.attacker for e in world.bus.log if isinstance(e, AttackDeclared)
+                 and e.target == foe]
+        out.that(swung == [me] and rides(world, me) == [horse]
+                 and world.need(horse, Position).square == act.dest,
+                 "and it is the rider who strikes, still in the saddle", str(swung))
+    world, enc, me, horse, foe = board()
+    Cast(world=world, me=foe, ref="zz").condition(Condition.IMMOBILIZED, on=horse)
+    out.that(not going(world, enc, me), "a horse that can't go takes nobody anywhere", "")
+    world, enc, me, horse, foe = board()
+    Cast(world=world, me=foe, ref="zz").condition(Condition.IMMOBILIZED, on=me)
+    place(world, foe, (5 + 1 + fast + 1, 5))
+    out.that({"move", "charge"} <= set(going(world, enc, me)), "a rider held fast is still "
+             "carried, and charges", "")
+    world, enc, me, horse, foe = board()
+    place(world, foe, (5 + 1 + fast + 1, 5))
+    world.grid.blocking |= {(9, y) for y in range(30) if y != 5}
+    out.that("charge" not in going(world, enc, me), "no charge through a gap too narrow for "
+             "the horse", "")
+
+    # -- a mount with turns of its own
+    for who in ("fighter", "m80"):
+        world, enc, me, horse, foe = board(who, own_turn=True)
+        out.that(horse in enc.order and rides(world, me) == [horse], f"{who} is up", "")
+        kinds = {a.kind for a in legal(world, enc, me)}
+        out.that(not kinds & set(GOING) and "dismount" in kinds,
+                 f"**{who} is carried on the horse's turn, and only gets off on its own**",
+                 str(sorted(kinds)))
+        walk(world, horse, [(6, 5), (7, 5)])
+        out.that(world.need(me, Position).square == (7, 5) and rides(world, me) == [horse],
+                 "the horse goes and takes it along", "")
+        perform(world, enc, me, next(a for a in legal(world, enc, me) if a.kind == "dismount"))
+        world.need(me, Budget).refresh()
+        out.that(not rides(world, me) and bool(going(world, enc, me).get("move"))
+                 and len(world.grid.squares_of(me)) == 1, "on foot it walks again", "")
+
+    # -- out of the saddle
+    for how in ("pushed", "teleported"):
+        world, enc, me, horse, foe = board()
+        if how == "pushed":
+            forced(world, foe, me, Forced.SLIDE, 3, to=(2, 5))
+        else:
+            teleport(world, me, (2, 5))
+        out.that(not squares(world, me) & squares(world, horse), f"{how} away", "")
+        out.that(not rides(world, me) and bool(world.grid.squares_of(me)),
+                 f"**whoever is {how} out of the saddle rides no more**", str(rides(world, me)))
+
+    # -- one that is called a rider from afar
+    world, enc, me, horse, foe = board(up=False)
+    walk(world, me, [(3, 5), (2, 5)])
+    world.need(me, Budget).refresh()
+    Cast(world=world, me=me, ref="zz").ride(on=horse)
+    out.that(steed(world, me) is None and world.need(me, Position).square == (2, 5),
+             "whoever isn't beside it isn't in the saddle", "")
+    walk(world, me, [(2, 6)])
+    out.that(rides(world, me) == [horse], "nor falls out of it", "")
+
+    # -- clinging to an enemy
+    world, enc, me, _, foe = board(up=False)
+    place(world, foe, (4, 6))
+    Cast(world=world, me=me, ref="zz").ride(on=foe)
+    out.that(steed(world, me) is None and bool(going(world, enc, me).get("move")),
+             "**on an enemy's back one goes on one's own feet**", "")
+    walk(world, me, [(3, 6), (2, 6)])
+    out.that(not rides(world, me), "and is off it then", "")
+    world, enc, me, horse, _ = board(up=False)
+    out.that(max(abs(x - 4) for x, _ in going(world, enc, me)["move"]) == speed(world, me)
+             and world.need(me, Movement) is not None, "beside a horse, one walks", "")
+
+
 def a_trap_that_keeps_on(out: Result) -> None:
     """A card can say that a trap attacks as it is set off, and then every round. Ours
     went off once."""
@@ -234016,6 +234164,10 @@ DRIVERS = {
     "thin_walls": (
         a_wall_can_stand_on_a_line,
         "a wall or a fence on the line between two squares (#2416)",
+    ),
+    "rider_goes": (
+        a_rider_goes_by_its_mount,
+        "a rider moves with its mount, or gets off (#2598)",
     ),
     "trap_keeps_on": (
         a_trap_that_keeps_on,
