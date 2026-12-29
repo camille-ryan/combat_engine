@@ -1477,10 +1477,11 @@ def _check_lines(page, check: Checks) -> None:  # noqa: ANN001
     """Walls, bars, railings and doors that stand between two squares. #2416."""
     base = page.url.split("/story.html")[0]
     rows = ["##############",
-            "#p..........A#",
-            "#p...........#",
-            "#p..........A#",
-            "#p...........#",
+            "#p.....l..MMA#",
+            "#p.....l..MM.#",
+            "#p....w.....A#",
+            "#pf...bb.k.rr#",
+            "#........h.rr#",
             "##############"]
     runs = [((3, 1), (3, 3), "wall", ""), ((3, 3), (3, 4), "door", ""),
             ((5, 1), (5, 3), "fence", "zz bars"), ((5, 3), (5, 4), "portcullis", "zz grate"),
@@ -1493,7 +1494,12 @@ def _check_lines(page, check: Checks) -> None:  # noqa: ANN001
             "id": "l", "party_level": 3, "party_size": 4, "start": "f", "scenes": [{
                 "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A room.",
                 "foes": [{"count": 2, "name": "zz first", "role": "brute", "level": 3}],
-                "map": {"rows": rows, "key": {"A": "zz first"}, "lines": [
+                "map": {"rows": rows, "key": {
+                    "A": "zz first", "M": {"is": "solid", "what": "magic circle"},
+                    **{k: {"is": "open", "what": v} for k, v in {
+                        "l": "iron ladder", "w": "basin of water", "b": "ladder", "f": "well",
+                        "k": "broken door", "r": "red binding circle", "h": "zz mark"}.items()}},
+                    "lines": [
                     {"from": a, "to": b, "is": kind, **({"what": what} if what else {})}
                     for a, b, kind, what in runs]}}]}))
         made = _begun(page, base, {
@@ -1527,6 +1533,11 @@ def _check_lines(page, check: Checks) -> None:  # noqa: ANN001
         check.that(set(now["lines"].split()) == want, "and so does the table", now["lines"])
         hung = {one.rsplit(":", 1)[0] for one in now.get("doors", "").split()}
         check.that(hung == {"2,3;3,3", "4,3;5,3"}, "with the doors hung on theirs", str(hung))
+        check.that(now["unknown"] == now["lying"] == "zz mark" and now["bricks"].split() == sorted(
+            f"{x},{y}" for y, row in enumerate(rows) for x, c in enumerate(row) if c == "#"),
+                   "a circle nobody enters is no wall and no block, and a ladder, a well, a basin "
+                   "and a broken door have shapes of their own",
+                   f"{now['unknown']} | {now['lying']} | {now['bricks'][:80]}")
 
         page.locator("#recentre").click()
         card = page.locator("#card")

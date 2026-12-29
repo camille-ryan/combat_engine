@@ -1126,6 +1126,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       const along = way ? thing.squares.map(([x, y]) => x * way[0] + y * way[1]) : [0];
       const foot = Math.min(...along);
       const of = Math.max(...along) - foot + 1;
+      const all = squaresToWorld(thing.squares);
+      const wide = (n) => Math.max(...thing.squares.map((sq) => sq[n])) - Math.min(...thing.squares.map((sq) => sq[n])) + 1;
       if (way) climbs.push(`${thing.squares[0]}:${way}`);
       for (const sq of thing.squares) {
         const next = (all) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => all.has(`${sq[0] + a},${sq[1] + b}`));
@@ -1133,13 +1135,15 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         const shut = solid.has(String(sq));
         const { model, high, low, known, lying } = makeLand(THREE, thing.label, dice(seedOf(`${thing.label}${sq}`)),
           { beside: next(same), walls: next(solid), flat: thing.flat, shut, brick,
+            whole: { first: sq === thing.squares[0], x: all.x - x, z: all.z - z, wide: wide(0), deep: wide(1) },
             ...(way && { climb: { way, of, said: Boolean(thing.up) && !thing.up.includes(" or "), at: sq[0] * way[0] + sq[1] * way[1] - foot } }) });
         model.position.set(x, 0, z);
         model.traverse((o) => Object.assign(o.userData, { thing, ...(shut && o.isMesh && { wall: String(sq) }) }));
         ground.add(model);
         if (!known) unknown.add(thing.label);
         if (lying) lies.add(thing.label);
-        grown.push({ model, at: String(sq), high, low, shut });
+        // A ladder two squares wide is one ladder: the second square has nothing of its own.
+        if (model.children.length) grown.push({ model, at: String(sq), high, low, shut });
       }
     }
     host.dataset.unknown = [...unknown].join(", ");
