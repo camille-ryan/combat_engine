@@ -915,13 +915,10 @@ def m3009a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("shift", 3),
 )
 def m3009a1(c: Cast) -> None:
-    """The swing is taken before the step, for the reason the levels below
-    give: the shift picks its own destination and one taken first can leave
-    the target out of reach. The blade is the row that prints it."""
-    use(c.world, c.me, "m3009a0", targets=[c.target], spend=False)
-    c.shift(3)
+    c.in_passing(3, "m3009a0", shifting=True, quiet="")
 
 
 @power(

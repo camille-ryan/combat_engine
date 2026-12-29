@@ -2132,13 +2132,7 @@ def m5089a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5089a2(c: Cast) -> None:
-    """The shift happens first, so each attack is aimed at whoever it is
-    beside once it is done moving rather than measured from where it
-    started -- an approximation of "during the shift" that skips no enemy
-    actually within reach by the end of it."""
-    c.shift(3)
-    for foe in sorted(c.within(1, side="enemy"))[:3]:
-        c.use_power("m5089a1", on=foe)
+    c.in_passing(3, "m5089a1", shifting=True, times=3, quiet="")
 
 
 @power(

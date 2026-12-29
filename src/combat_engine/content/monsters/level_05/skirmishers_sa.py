@@ -254,16 +254,7 @@ def m1022a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1022a2(c: Cast) -> None:
-    """"A single basic attack against each creature it moves adjacent to
-    during this move." One square at a time, nobody struck twice."""
-    struck: set[int] = set()
-    for _ in range(c.speed_of()):
-        c.shift(1)
-        for foe in c.enemies():
-            if foe in struck or c.distance(foe) > 1:
-                continue
-            struck.add(foe)
-            c.basic(on=foe)
+    c.in_passing(c.speed_of(), times=99, beside=True, quiet="")
 
 
 # ==========================================================================

@@ -2495,18 +2495,11 @@ def m5367a3(c: Cast) -> None:
         "when first bloodied"),
 )
 def m5367a4(c: Cast) -> None:
-    """Two named rows against two named targets, with the move spent in halves
-    so "before, during, or after" has somewhere to put each swing."""
+    """Two named rows against two different targets, at any point of the move."""
     _recharge_when_bloodied(c)
-    total = c.speed_of() + 2
-    half = max(1, total // 2)
-    c.move(half)
-    struck: list[int | None] = []
-    for ref in ("m5367a2", "m5367a3"):
-        struck.append(c.use_on_a_foe(ref, apart=struck))
-    rest = total - half
-    if rest > 0:
-        c.move(rest)
+    left = ["m5367a2", "m5367a3"]
+    c.in_passing(c.speed_of() + 2, lambda foe: c.use_power(left.pop(0), on=foe, spend=False),
+                 times=2, quiet="")
 
 
 @power(

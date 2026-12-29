@@ -3839,87 +3839,25 @@ def i857x1(c: Cast) -> None:
     # `10 + level` rather than the size table's. #1658.
     target=Target("enemy", 1, objects=True, loose=True),
     attack=Attack(DEX, vs=REF),
+    dropped=("c.target_effect()",),
+    declined_clause=("c.target_effect()",),
 )
 def i1145p1(c: Cast) -> None:
-    """An item's rows *are* enumerable from a body, so "its powers cannot
-    be activated" plays.
+    """Its powers stop working until the save, and its bonus with them.
 
-    `equipment.equip` installs them out of `Magic.powers` and puts the
-    record in `Gear.worn`, so the list is one dictionary read away -- and
-    `c.forbid` is exactly the sentence: the creature keeps the row, cannot
-    reach it, and gets it back when the save lands.
+    On a creature the attacker picks one item it wears: `c.forbid` takes the powers and
+    `c.decay` the plus of a held weapon. On something lying loose, `Magic.inert` is the
+    whole of it, and `equipment.equip` keeps to it when somebody picks the thing up. A
+    loose magic item has the card's own Reflex of 10 + level (`terrain.put`). #1658.
 
-    The attacker picks which worn item, because the card aims at an object
-    and this row aims at the creature holding it. The enhancement half
-    stays `c.decay`, which reaches a held magic weapon's attack and damage
-    plus -- so it is called only for the item that carries one, and a
-    chosen item whose bonus goes to a defence keeps it. That narrowness is
-    `c.decay`'s and was here before.
+    **The third target, a "magical effect", is declined**, on 2026-12-22 (#1743). That is
+    Claude's decision and not Camille's, made on Camille's word about parked questions:
 
-    **The unattended object is written now, and every paragraph below
-    this one reads in the past tense for that reason.** It used to say
-    *"neither is a thing a power can be aimed at here -- only creatures
-    and squares are"*, which was true when written and had stopped being
-    true in three separate steps: the pool, then the defence, then the
-    identity. #1658.
+    > *"see if you can solve some of the question issues on your own."*
 
-    What the row does for an object is **only** `Magic.inert`, and the
-    body says why: the two creature-facing verbs have no holder to write
-    on. A standing magical **effect** as the target is still not written
-    -- `query.scenery` unions objects in and a zone is not one -- and that
-    is a separate half of the printed sentence rather than this one.
-
-    **Both refusals this note used to name are gone, and the day it
-    predicted has arrived.** It read *"two refusals, not one, and that is
-    why this stays dropped rather than becoming writable the day a
-    `Defences` lands on a `Scenery`"*. Measured on the audit board,
-    2026-11-25:
-
-    * **the defence half is satisfied.** `terrain.object_defences(size)` is
-      the DMG page-65 table and `terrain.put` lays it, so an object answers
-      `query.defence` -- FORT 10, REF 5 for a Medium one.
-    * **the target pool is satisfied.** `Target(objects=True, loose=True)`
-      unions `query.scenery` in, and `p13128` declares exactly that. With
-      the board's crate genuinely adjacent the pool goes `[2,3,4,5]` to
-      `[2,3,4,5,12]`. It is **range** that excludes it at two squares, not
-      the pool -- which is what made this read as a pool refusal.
-    * and *"no buildable fight puts a `Scenery` where a row needs it"* is
-      false. `audit.board` stands up one attackable Medium object with 20
-      hit points, and `#1233` says it is there **because** five rows
-      carried this symbol.
-
-    **What is left is one field, and it is not a defence.** The card prints
-    *"use a Reflex defense of 10 + the level of the object or effect"* for
-    an unattended magic item -- not the size table, which is what a crate
-    gets. So the row has to know **which magic item the thing on the floor
-    is**, and `Scenery` had no link to one: its fields were `by`,
-    `category`, `fastened`, `kind`, `material`, `weight`, and the board's
-    object carried no `Stats` at all, so there was no level to add 10 to.
-
-    **`Scenery.item_ref` exists now and the marker has moved**, which is
-    the whole reason this paragraph reads in the past tense. `#1615`.
-    `terrain.put(item_ref=)` records the identity, spawns the item's own
-    `Magic` beside it -- the same component `Gear.worn` holds, built by
-    the same `chargen.magic_for` -- and lays the **card's** defence rather
-    than the size table's. Measured on a board: a Medium crate is REF 5
-    and `i1145` on the floor is REF **20**, which is the printed
-    `10 + level`.
-
-    **What is left is narrower and is not about identity.** An unattended
-    item's powers are not usable by anybody *while* it lies there, so the
-    mechanical content of "its powers cannot be activated" is that the
-    suppression **survives somebody picking it up** -- and
-    `equipment.equip` appends `magic.powers` into the new holder's
-    `Powers.known` with nothing carried across. `c.forbid` writes
-    `Powers.forbidden` on a **creature**, and the object has no holder to
-    write it on. Hence `equipment.suppression_survives_pickup`, which is
-    one seam and a design call about where the suppression lives (on the
-    `Magic`, or copied at pickup).
-
-    `f3015b`'s `Scenery.wielded_as` is the **same missing link seen from
-    the other side** -- it wants which weapon an object is so a blow can be
-    tied to it, where this wanted the level. Named apart because the two
-    rows go green on different halves, which a shared symbol cannot do."""
+    No other card aims at a lasting spell, and it would need attacks that work on
+    something with no hit points. The design is on the issue.
+    """
     if not c.strike():
         return
     foe = c.target

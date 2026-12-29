@@ -1627,6 +1627,8 @@ def settle(world: World, eid: int) -> bool:
     """
     if not in_play(world, eid):
         return False            # nobody is there to put down. #1886
+    if world.get(eid, Trap) is not None:
+        return False            # a trap stays put, and fills no square. #2589
     mv = world.get(eid, Movement)
     if mv is not None and mv.using == "fly":
         mv.using = ""       # it comes down; it is not flying any more
