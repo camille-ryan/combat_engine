@@ -211,7 +211,7 @@ def f2792(c: Cast) -> None:
 @power("f2883", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you bloody an enemy with a barbarian attack power",
-       on=Trigger(DamageApplied, _i_bloodied_it, "you bloody an enemy"))
+       on=Trigger(DamageApplied, _i_bloodied_it, "you bloody an enemy", creature=True))
 def f2883(c: Cast) -> None:
     """Both halves land now.
 

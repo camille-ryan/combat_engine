@@ -1040,7 +1040,7 @@ def i3420x1(c: Cast) -> None:
 @power("i3420p1", level=4, cls=ITEM, usage=DAILY, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="a shapechanger is hit by your attack",
-       on=Trigger(Hit, by_me, "you hit a creature"))
+       on=Trigger(Hit, by_me, "you hit a creature", creature=True))
 def i3420p1(c: Cast) -> None:
     """`c.forbid` takes one ref and the card names a keyword, so the rows
     are found first: `Powers.all` is what the creature owns and the
@@ -1103,7 +1103,7 @@ def i920x1(c: Cast) -> None:
 @power("i920p1", level=4, cls=ITEM, usage=DAILY, action=FREE,
        reach=CloseBurst(5), target=NO_TARGET, keywords=[Keyword.FEAR],
        trigger="you reduce an enemy to 0 hit points",
-       on=Trigger(Dropped, by_me, "you drop an enemy"))
+       on=Trigger(Dropped, by_me, "you drop an enemy", creature=True))
 def i920p1(c: Cast) -> None:
     """`Dropped` carries `source`, which is what `by_me` reads -- it has no
     `target`, so the creature that fell is `actor`."""
@@ -1552,7 +1552,7 @@ def i1492p1(c: Cast) -> None:
 @power("i2001p1", level=8, cls=ITEM, usage=ENCOUNTER, action=REACTION,
        reach=Ranged(10), no_provoke=True, target=NO_TARGET,
        trigger="an ally within 10 squares bloodies an enemy",
-       on=Trigger(Bloodied, _ally_bloodied_one, "an ally bloodies an enemy"))
+       on=Trigger(Bloodied, _ally_bloodied_one, "an ally bloodies an enemy", creature=True))
 def i2001p1(c: Cast) -> None:
     """The temporary hit points go to the ally who struck the blow, which
     `Bloodied.source` now names."""
@@ -1799,8 +1799,8 @@ def i2138p1(c: Cast) -> None:
 @power("i2448p1", level=9, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit or miss an enemy you are hidden from",
-       on=(Trigger(Hit, _hit_from_hiding, "you hit an enemy you are hidden from"),
-           Trigger(Miss, _hit_from_hiding, "you miss an enemy you are hidden from")))
+       on=(Trigger(Hit, _hit_from_hiding, "you hit an enemy you are hidden from", creature=True),
+           Trigger(Miss, _hit_from_hiding, "you miss an enemy you are hidden from", creature=True)))
 def i2448p1(c: Cast) -> None:
     """Attacking gives a hidden creature away, which `resolve.attack` does
     on its own -- so the row unhides first and then buys the one creature
@@ -1848,7 +1848,7 @@ def i3248x1(c: Cast) -> None:
 @power("i3248p1", level=9, cls=ITEM, usage=DAILY, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET, keywords=[Keyword.ILLUSION],
        trigger="you hit a creature while you have cover or concealment",
-       on=Trigger(Hit, _hit_with_cover, "you hit from cover"))
+       on=Trigger(Hit, _hit_with_cover, "you hit from cover", creature=True))
 def i3248p1(c: Cast) -> None:
     foe = _foe(c)
     if foe is not None:

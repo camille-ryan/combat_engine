@@ -239,7 +239,8 @@ def _beast_melee_hit(world: World, me: int, ev: Any) -> bool:
     requires=in_form("p10848"),
     requires_text="the p10848 power must be active",
     trigger="you hit an enemy with a beast form melee attack",
-    on=Trigger(Hit, _beast_melee_hit, "you hit an enemy with a beast form melee attack"),
+    on=Trigger(Hit, _beast_melee_hit, "you hit an enemy with a beast form melee attack",
+               creature=True),
 )
 def p10848b(c: Cast) -> None:
     """"The target of your triggering attack" is read off the event: the

@@ -416,7 +416,7 @@ def f949(c: Cast) -> None:
 @power("f950", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you reduce an enemy to 0 hit points",
-       on=Trigger(Dropped, _i_dropped_them, "you drop an enemy"))
+       on=Trigger(Dropped, _i_dropped_them, "you drop an enemy", creature=True))
 def f950(c: Cast) -> None:
     for defence in (AC, WILL):
         c.bonus(defence, 1, on=c.me, until=When.EONT, kind="feat")

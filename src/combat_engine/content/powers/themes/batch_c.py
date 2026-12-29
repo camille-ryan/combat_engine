@@ -920,7 +920,7 @@ def p15943(c: Cast) -> None:
        reach=PERSONAL, target=NO_TARGET,
        keywords=[Keyword.DIVINE, Keyword.FIRE, Keyword.FEAR],
        trigger="you hit an enemy with an attack",
-       on=Trigger(Hit, by_me, "you hit an enemy with an attack"))
+       on=Trigger(Hit, by_me, "you hit an enemy with an attack", creature=True))
 def p16052(c: Cast) -> None:
     """The penalty is only against attacks that include the caster, which
     is a gate on the attack context's `target`."""

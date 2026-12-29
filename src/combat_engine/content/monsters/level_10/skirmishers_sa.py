@@ -1343,7 +1343,8 @@ def _hit_with_m1996a1(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it attacks a creature with m1996a1",
-    on=Trigger(Hit, _hit_with_m1996a1, "it attacks a creature with m1996a1", at_once=True),
+    on=Trigger(Hit, _hit_with_m1996a1, "it attacks a creature with m1996a1", at_once=True,
+               creature=True),
 )
 def m1996a2(c: Cast) -> None:
     """"The attack deals no damage. Instead, the target is grabbed" -- offered on the hit
@@ -2584,7 +2585,7 @@ def m4264a4(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it hits an enemy",
-    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True),
+    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True, creature=True),
 )
 def m4264a5(c: Cast) -> None:
     foe = _triggering_enemy(c)

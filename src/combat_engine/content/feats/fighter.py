@@ -122,7 +122,7 @@ def f368(c: Cast) -> None:
 @power("f405", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you reduce an enemy to 0 hit points with a melee attack",
-       on=Trigger(Dropped, _i_killed_in_melee, "you drop an enemy"))
+       on=Trigger(Dropped, _i_killed_in_melee, "you drop an enemy", creature=True))
 def f405(c: Cast) -> None:
     c.bonus("save", 1, on=c.me, until=When.ENCOUNTER)
 

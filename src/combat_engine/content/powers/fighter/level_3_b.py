@@ -455,7 +455,7 @@ def p2131(c: Cast) -> None:
     requires=has_shield,
     requires_text="needs a shield",
     trigger=_I_LANDED_ONE,
-    on=Trigger(Hit, _i_hit_in_melee, _I_LANDED_ONE),
+    on=Trigger(Hit, _i_hit_in_melee, _I_LANDED_ONE, creature=True),
 )
 def p226(c: Cast) -> None:
     if c.strike():

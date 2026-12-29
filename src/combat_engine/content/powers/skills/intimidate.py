@@ -107,7 +107,7 @@ def _held_ally(c: Cast, reach: int) -> tuple[int, Effect] | None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger=_HIT_IN_MELEE,
-    on=Trigger(Hit, both(by_me, by_melee), _HIT_IN_MELEE),
+    on=Trigger(Hit, both(by_me, by_melee), _HIT_IN_MELEE, creature=True),
 )
 def p9326(c: Cast) -> None:
     """The mark is this character's own, so `c.mark` with no `by=`, and no
@@ -241,7 +241,7 @@ def p16521(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR],
     trigger=_HIT_IN_MELEE,
-    on=Trigger(Hit, both(by_me, by_melee), _HIT_IN_MELEE),
+    on=Trigger(Hit, both(by_me, by_melee), _HIT_IN_MELEE, creature=True),
 )
 def p9327(c: Cast) -> None:
     """"Against you" is the gate, read off the attack context's `target`,

@@ -439,7 +439,7 @@ def f2366(c: Cast) -> None:
 @power("f2370", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an enemy with a martial power",
-       on=Trigger(Hit, _i_hit_with_martial, "you hit with a martial power"))
+       on=Trigger(Hit, _i_hit_with_martial, "you hit with a martial power", creature=True))
 def f2370(c: Cast) -> None:
     """The saving throw's context carries the conditions the effect it is
     against holds, which is what makes "effects that daze or stun" a
@@ -630,7 +630,7 @@ def f2382(c: Cast) -> None:
 @power("f2383", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an enemy with a martial power",
-       on=Trigger(Hit, _i_hit, "you hit"))
+       on=Trigger(Hit, _i_hit, "you hit", creature=True))
 def f2383(c: Cast) -> None:
     """Two clauses off one hit, and they are gated differently -- the
     first on any martial power, the second on the two associated rows.
@@ -1001,7 +1001,7 @@ def f2470(c: Cast) -> None:
 @power("f2476", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit a creature with an opportunity attack",
-       on=Trigger(Hit, _i_hit, "you hit"))
+       on=Trigger(Hit, _i_hit, "you hit", creature=True))
 def f2476(c: Cast) -> None:
     """`getattr` on `opportunity`: `resolve.attack` sets it after the
     fact as a plain attribute rather than as a field of `Hit`."""
@@ -1034,7 +1034,7 @@ def f2401(c: Cast) -> None:
        trigger="you hit a creature marked by you with a melee attack",
        on=Trigger(Hit, lambda w, me, ev: (
            ev.attacker == me and w.relations.holds(Relation.MARKED_BY, me, ev.target)
-       ), "you hit a creature marked by you"))
+       ), "you hit a creature marked by you", creature=True))
 def f2404(c: Cast) -> None:
     """Uses `p1831` as a free action after hitting a marked creature.
 

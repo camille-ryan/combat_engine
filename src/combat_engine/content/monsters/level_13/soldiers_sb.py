@@ -455,7 +455,7 @@ _M1589_BLED_SOMEBODY = "its attack bloodies an enemy"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M1589_BLED_SOMEBODY,
-    on=Trigger(Bloodied, when=by_me, text=_M1589_BLED_SOMEBODY),
+    on=Trigger(Bloodied, when=by_me, text=_M1589_BLED_SOMEBODY, creature=True),
 )
 def m1589a2(c: Cast) -> None:
     """A free swing with either of its two at-wills. Which one is a choice
@@ -4138,7 +4138,7 @@ def _my_attack_fell_short(world: World, me: int, ev: AttackRolled) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.NECROTIC],
     trigger=_M6017_FELL_SHORT,
-    on=Trigger(AttackRolled, when=_my_attack_fell_short, text=_M6017_FELL_SHORT),
+    on=Trigger(AttackRolled, when=_my_attack_fell_short, text=_M6017_FELL_SHORT, creature=True),
 )
 def m6017a5(c: Cast) -> None:
     """The Special line is a second way to get the use back, and it is a

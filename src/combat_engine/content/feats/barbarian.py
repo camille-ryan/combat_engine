@@ -39,7 +39,7 @@ from combat_engine.engine.query import allies
        trigger="you reduce an enemy to 0 hit points",
        on=Trigger(Dropped, lambda w, me, ev: (
            getattr(ev, "source", None) == me
-       ), "you drop an enemy"))
+       ), "you drop an enemy", creature=True))
 def f454(c: Cast) -> None:
     """A **weapon** damage bonus, so it is gated on the power carrying
     the weapon keyword rather than left open -- the card says weapon and
@@ -85,7 +85,7 @@ def _i_bloodied_it(world, me: int, ev: Any) -> bool:  # noqa: ANN001
 @power("f1826", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you bloody an enemy",
-       on=Trigger(DamageApplied, _i_bloodied_it, "you bloody an enemy"))
+       on=Trigger(DamageApplied, _i_bloodied_it, "you bloody an enemy", creature=True))
 def f1826(c: Cast) -> None:
     """"You **or** an ally" is a choice the scorer cannot weigh, so the
     bonus is laid on everybody -- each one is spent by its own next

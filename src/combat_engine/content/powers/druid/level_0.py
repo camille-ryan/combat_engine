@@ -261,7 +261,7 @@ def p13524(c: Cast) -> None:
     target=NO_TARGET,
     keywords=PRIMAL,
     trigger=_COMPANION_HIT,
-    on=Trigger(Hit, _companion_hit_near_me, _COMPANION_HIT),
+    on=Trigger(Hit, _companion_hit_near_me, _COMPANION_HIT, creature=True),
 )
 def p13540(c: Cast) -> None:
     """The printed Target is the creature the companion just hit, which the
@@ -539,7 +539,7 @@ def summon_of_your_aspect(c: Cast) -> None:
     target=NO_TARGET,
     keywords=PRIMAL,
     trigger=_COMPANION_HIT,
-    on=Trigger(Hit, _companion_hit_near_me, _COMPANION_HIT),
+    on=Trigger(Hit, _companion_hit_near_me, _COMPANION_HIT, creature=True),
 )
 def p16117(c: Cast) -> None:
     """The second slide names its destination -- "to a square adjacent to the

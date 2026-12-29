@@ -1068,7 +1068,7 @@ def m1136a2(c: Cast) -> None:
     target=NO_TARGET,
     charges=True,
     trigger="it drops an enemy",
-    on=Trigger(Dropped, by_me, "it drops an enemy"),
+    on=Trigger(Dropped, by_me, "it drops an enemy", creature=True),
 
 )
 def m1136a3(c: Cast) -> None:
@@ -1444,7 +1444,7 @@ def m2001a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it reduces an enemy to 0 hit points or fewer",
-    on=Trigger(Dropped, by_me, "it drops an enemy"),
+    on=Trigger(Dropped, by_me, "it drops an enemy", creature=True),
 )
 def m2001a3(c: Cast) -> None:
     """It splits, and the copy starts on the same hit points as the original.
@@ -3506,7 +3506,7 @@ def m850a1(c: Cast) -> None:
     reach=Melee(1),
     target=NO_TARGET,
     trigger="it hits a bloodied enemy",
-    on=Trigger(Hit, _hit_a_bloodied_enemy, "it hits a bloodied enemy"),
+    on=Trigger(Hit, _hit_a_bloodied_enemy, "it hits a bloodied enemy", creature=True),
     defect="the printed attack line has no defence in the compendium",
 )
 def m850a2(c: Cast) -> None:

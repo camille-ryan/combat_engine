@@ -852,7 +852,7 @@ def f304(c: Cast) -> None:
        keywords=[Keyword.DIVINE, Keyword.HEALING],
        trigger="your attack reduces an enemy within 10 squares of you to 0 hit points",
        on=Trigger(Dropped, _my_kill_within(10),
-                  "your attack drops an enemy within 10 squares"))
+                  "your attack drops an enemy within 10 squares", creature=True))
 def f304b(c: Cast) -> None:
     """The surge is spent by whoever is picked, which may be an ally standing
     near the corpse rather than the caster."""

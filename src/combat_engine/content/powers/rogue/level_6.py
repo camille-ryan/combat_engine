@@ -290,7 +290,8 @@ def p10763(c: Cast) -> None:
     on=[
         Trigger(Hit, _my_melee_crit, "you score a critical hit with a melee attack"),
         Trigger(
-            Dropped, _i_felled_it, "you reduce an enemy to 0 hit points with a melee attack"
+            Dropped, _i_felled_it, "you reduce an enemy to 0 hit points with a melee attack",
+            creature=True,
         ),
     ],
 )

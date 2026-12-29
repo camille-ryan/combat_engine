@@ -1274,7 +1274,7 @@ def f3000(c: Cast) -> None:
 @power("f2032", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit a target with f2023b",
-       on=Trigger(Hit, _hit_with("f2023b"), "you hit with that card"))
+       on=Trigger(Hit, _hit_with("f2023b"), "you hit with that card", creature=True))
 def f2032(c: Cast) -> None:
     """`f2023b` is another feat's granted card and a ref, so both halves
     are writable. The second half watches `Miss` on the same creature --

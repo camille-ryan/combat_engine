@@ -636,7 +636,7 @@ def m1577a1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="its attack bloodied an enemy",
-    on=Trigger(Bloodied, _bloodied_an_enemy, "its attack bloodied an enemy"),
+    on=Trigger(Bloodied, _bloodied_an_enemy, "its attack bloodied an enemy", creature=True),
 )
 def m1577a2(c: Cast) -> None:
     """`Powers.restore` is what a recharge is, and `Bloodied.source` is what
@@ -1293,6 +1293,7 @@ def m2647a1(c: Cast) -> None:
         _marked_by_its_ally,
         "an ally attacks an enemy it marked because of m2647a3",
         window=Window.AFTER,
+        creature=True,
     ),
 )
 def m2647a2(c: Cast) -> None:

@@ -795,7 +795,7 @@ def m1566a1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger=_M1566_BIT,
-    on=Trigger(Hit, when=_m1566_landed, text=_M1566_BIT),
+    on=Trigger(Hit, when=_m1566_landed, text=_M1566_BIT, creature=True),
 )
 def m1566a2(c: Cast) -> None:
     c.shift(1)
@@ -851,7 +851,7 @@ def m1582a1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M1582_BLOODIED_ONE,
-    on=Trigger(Bloodied, when=by_me, text=_M1582_BLOODIED_ONE),
+    on=Trigger(Bloodied, when=by_me, text=_M1582_BLOODIED_ONE, creature=True),
 )
 def m1582a2(c: Cast) -> None:
     """`Bloodied` carries `source`, so "its attack bloodies an enemy" is a
@@ -1058,7 +1058,7 @@ def m2074a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2074_LANDED,
-    on=Trigger(Hit, when=by_me, text=_M2074_LANDED, at_once=True),
+    on=Trigger(Hit, when=by_me, text=_M2074_LANDED, at_once=True, creature=True),
 )
 def m2074a3(c: Cast) -> None:
     """One extra die on a blow that has already landed.
@@ -1607,7 +1607,7 @@ def m3268a2(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING],
     trigger=_M3268_KILLED,
-    on=Trigger(Dropped, when=_felled_by_me, text=_M3268_KILLED),
+    on=Trigger(Dropped, when=_felled_by_me, text=_M3268_KILLED, creature=True),
 )
 def m3268a3(c: Cast) -> None:
     """Thirty back, and not a healing surge: the card prints a number and a

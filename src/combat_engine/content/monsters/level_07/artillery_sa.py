@@ -1221,7 +1221,7 @@ def m5781a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it scores a critical hit against an enemy",
-    on=Trigger(Hit, _my_crit, "it scores a critical hit against an enemy"),
+    on=Trigger(Hit, _my_crit, "it scores a critical hit against an enemy", creature=True),
 )
 def m5781a3(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)

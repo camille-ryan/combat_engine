@@ -1139,7 +1139,7 @@ def p6186(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING],
     trigger="you hit a bloodied enemy with an attack",
-    on=Trigger(Hit, both(by_me, struck_bloodied), "you hit a bloodied enemy"),
+    on=Trigger(Hit, both(by_me, struck_bloodied), "you hit a bloodied enemy", creature=True),
 )
 def p16385(c: Cast) -> None:
     """Bloodied when you hit it, not after."""
@@ -1320,7 +1320,7 @@ def p16544(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit an enemy with a close or area attack",
-    on=Trigger(Hit, by_me, "you hit an enemy"),
+    on=Trigger(Hit, by_me, "you hit an enemy", creature=True),
 )
 def p7441(c: Cast) -> None:
     """The close-or-area half of the trigger is asked of the row that hit,
@@ -1500,7 +1500,7 @@ def p14032(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.SHADOW],
     trigger="you kill a nonminion enemy with a melee attack",
-    on=Trigger(Dropped, by_me, "you drop an enemy"),
+    on=Trigger(Dropped, by_me, "you drop an enemy", creature=True),
 
 )
 def p14021(c: Cast) -> None:

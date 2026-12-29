@@ -678,7 +678,7 @@ _M5027_SPREAD_HIT = "the m5027 hits an enemy with a close or an area attack"
     target=NO_TARGET,
     keywords=[Keyword.TELEPORTATION],
     trigger=_M5027_SPREAD_HIT,
-    on=Trigger(Hit, when=both(by_me, _by_spread), text=_M5027_SPREAD_HIT),
+    on=Trigger(Hit, when=both(by_me, _by_spread), text=_M5027_SPREAD_HIT, creature=True),
 )
 def m5027a5(c: Cast) -> None:
     """The enemy left exposed is the one whose hit fired this.

@@ -569,7 +569,7 @@ def m3330a1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it hits an enemy",
-    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True),
+    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True, creature=True),
 )
 def m3330a2(c: Cast) -> None:
     """The card names the two weapons rather than the two rows, and this block

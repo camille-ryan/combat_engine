@@ -256,7 +256,7 @@ _HIT_IN_MELEE = "you hit an enemy with a melee attack"
     target=ONE_ALLY,
     keywords=MARTIAL,
     trigger=_HIT_IN_MELEE,
-    on=Trigger(Hit, when=both(by_me, by_melee), text=_HIT_IN_MELEE),
+    on=Trigger(Hit, when=both(by_me, by_melee), text=_HIT_IN_MELEE, creature=True),
 )
 def p11721(c: Cast) -> None:
     """Printed Personal with a target; the reach is what picks the ally, and

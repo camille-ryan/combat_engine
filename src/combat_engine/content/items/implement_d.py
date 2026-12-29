@@ -341,9 +341,10 @@ def _fear_hit_on_me(world: World, me: int, ev: Hit) -> bool:
     return ev.target == me and Keyword.FEAR in _keywords_of(ev.power)
 
 
-HIT_BY_ME = Trigger(Hit, by_me, "you hit an enemy with this implement")
+HIT_BY_ME = Trigger(Hit, by_me, "you hit an enemy with this implement", creature=True)
 HIT_IN_MELEE = Trigger(
-    Hit, both(by_me, by_melee), "you hit an enemy in melee with this implement"
+    Hit, both(by_me, by_melee), "you hit an enemy in melee with this implement",
+    creature=True,
 )
 
 
@@ -803,7 +804,7 @@ def i3201x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.LIGHTNING],
     trigger="you hit a target with a lightning attack using this wand",
-    on=Trigger(Hit, _lightning_hit_by_me, "you hit with a lightning attack"),
+    on=Trigger(Hit, _lightning_hit_by_me, "you hit with a lightning attack", creature=True),
 )
 def i3201p1(c: Cast) -> None:
     """"Each creature adjacent to the target" is everybody, not only your
@@ -888,7 +889,7 @@ def i3461p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD],
     trigger="you reduce a target to 0 hit points with this holy symbol",
-    on=Trigger(Dropped, _my_kill, "you drop an enemy"),
+    on=Trigger(Dropped, _my_kill, "you drop an enemy", creature=True),
 )
 def i668p1(c: Cast) -> None:
     """The creature that fell is measured from while its square is still
@@ -1267,7 +1268,7 @@ def i1953x1(c: Cast) -> None:
     trigger="you hit an insubstantial enemy with an attack using this orb",
     on=Trigger(Hit, lambda w, me, ev: (
         by_me(w, me, ev) and is_(w, ev.target, Condition.INSUBSTANTIAL)
-    ), "you hit an insubstantial enemy with this orb"),
+    ), "you hit an insubstantial enemy with this orb", creature=True),
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1953p1(c: Cast) -> None:
@@ -1944,7 +1945,7 @@ def i2908p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a primal cold power using this totem",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.COLD)), "you hit with cold"),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.COLD)), "you hit with cold", creature=True),
 )
 def i2913p1(c: Cast) -> None:
     """"Grants combat advantage" with nobody named is the whole side, which
@@ -1965,7 +1966,7 @@ def i2913p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you reduce an enemy to 0 hit points with this totem",
-    on=Trigger(Dropped, _my_kill, "you drop an enemy"),
+    on=Trigger(Dropped, _my_kill, "you drop an enemy", creature=True),
 )
 def i2920p1(c: Cast) -> None:
     c.extra_action(MOVE, on=c.me)
@@ -2215,7 +2216,8 @@ def i1303p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target that is granting combat advantage to you",
-    on=Trigger(Hit, _advantaged_hit_by_me, "you hit with combat advantage", at_once=True),
+    on=Trigger(Hit, _advantaged_hit_by_me, "you hit with combat advantage", at_once=True,
+               creature=True),
 )
 def i1899p1(c: Cast) -> None:
     foe = _struck(c)
@@ -3540,7 +3542,7 @@ def i509x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.SUMMONING],
     trigger="you drop a Small or Medium enemy with an implement attack",
-    on=Trigger(Dropped, _my_small_kill, "you drop a small or medium enemy"),
+    on=Trigger(Dropped, _my_small_kill, "you drop a small or medium enemy", creature=True),
     summon=Summon(speed=4, defences=0),
     dropped=("Summon.hp(bloodied)", "Summon.immune", "content.m509c0a0"),
 )

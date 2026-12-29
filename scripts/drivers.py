@@ -44315,6 +44315,73 @@ def a_dominated_creature_does_as_it_is_told(out: Result) -> None:
                  f"{world.need(me, Position).square} {saves}")
 
 
+def a_blow_at_a_trap_is_no_blow_at_an_enemy(out: Result) -> None:
+    """*"You hit an enemy with a melee basic attack."* A trap can be attacked since #2076,
+    and is nobody's enemy, but the powers that wait for that were offered for it. #2583.
+    """
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Health, Powers, Trap
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Hit, PowerUsed
+    from combat_engine.engine.turns import Encounter
+
+    # -- every line that names somebody says so to the engine
+    does = r"(hits?|miss(es)?|attacks?|damages?|drops?|reduces?|bloody|bloodies|kills?)"
+    whom = r"(enem(y|ies)|creatures?|foes?|target)"
+    line = re.compile(rf"^(you|it|the m\d+|m\d+|an ally|you or an ally|your|its) "
+                      rf"([\w']+ )?{does} an? ([\w-]+ )*?{whom}\b", re.I)
+    blows = {"Hit", "Miss", "AttackRolled", "AttackDeclared", "DamageApplied", "DamageRolled",
+             "Dropped", "Bloodied"}
+    lines = [(ref, t) for ref, p in REGISTRY.items() for t in p.triggers
+             if blows & {e.__name__ for e in t.classes} and (
+                 line.search(t.text) or (len(p.triggers) == 1 and line.search(p.trigger or "")))]
+    out.that(len(lines) > 400, "the lines were found", str(len(lines)))
+    bare = sorted({ref for ref, t in lines if not t.creature})
+    out.that(not bare, "**each line that names an enemy or a creature is marked**", str(bare))
+    plain = sorted(ref for ref, p in REGISTRY.items() for t in p.triggers
+                   if t.creature and not re.search(whom, f"{t.text} {p.trigger}", re.I))
+    out.that(not plain, "and no line that names nobody is", str(plain))
+
+    # -- and in a fight
+    row = dict(game().execute(
+        f"SELECT {terrain._TRAP_COLUMNS} FROM trap WHERE ref = 't:20'").fetchone())
+    for ref, on_trap in (("p12668", False), ("p14318", False), ("p14377", True)):
+        for trap in (True, False):
+            world = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(3))
+            who = chargen.spawn(world, chargen.Character("fighter", 7, [], race="r7"), (9, 9))
+            foe = spawn(world, "m80", (19, 19) if trap else (10, 10))
+            mark = foe
+            if trap:
+                mark = terrain.arm(world, (10, 10), level=int(row["level"] or 1), printed=row)
+                world.need(mark, Trap).found = True
+            for one in list(world.having(Health)):
+                world.need(one, Health).max_hp = world.need(one, Health).hp = 500
+            world.need(who, Powers).known.append(ref)
+            enc = world.encounter = Encounter(world)
+            enc.start()
+            for _ in range(9):
+                if world.turn == who:
+                    break
+                enc.advance()
+            world.rng.loaded = 20
+            blow = next(a for a in legal(world, enc, who)
+                        if a.ref == "mba" and mark in a.targets)
+            perform(world, enc, who, blow)
+            out.that(any(isinstance(e, Hit) and e.target == mark for e in world.bus.log),
+                     "the blow lands", "")
+            used = any(isinstance(e, PowerUsed) and e.power == ref for e in world.bus.log)
+            out.that(used is (on_trap or not trap),
+                     f"**{ref} {'answers' if used else 'does not answer'} a hit on "
+                     f"{'a trap' if trap else 'a foe'}**", "")
+
+
 def a_board_has_heights(out: Result) -> None:
     """Ledges, pits and stairs. Any step down was a fall that knocked the walker flat, any
     step up was free, and a sword reached whoever stood on a balcony. #2360, #2200.
@@ -233451,6 +233518,10 @@ DRIVERS = {
     "dominated_turn": (
         a_dominated_creature_does_as_it_is_told,
         "whoever dominates a creature chooses its one action (#2587)",
+    ),
+    "no_enemy_of_mine": (
+        a_blow_at_a_trap_is_no_blow_at_an_enemy,
+        "\"when you hit an enemy\" doesn't answer a blow at a trap (#2583)",
     ),
     "heights": (
         a_board_has_heights,

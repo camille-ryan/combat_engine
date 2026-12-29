@@ -887,7 +887,7 @@ def f3570(c: Cast) -> None:
        trigger="you score a critical hit or drop a nonminion enemy",
        on=(
            Trigger(Hit, _i_crit, "you score a critical hit"),
-           Trigger(Dropped, _i_dropped_a_nonminion, "you drop an enemy"),
+           Trigger(Dropped, _i_dropped_a_nonminion, "you drop an enemy", creature=True),
        ))
 def f3571(c: Cast) -> None:
     """Two printed triggers, so two declared ones. "Nonminion" qualifies
@@ -898,7 +898,7 @@ def f3571(c: Cast) -> None:
 @power("f3572", level=1, cls="", usage=AT_WILL, action=NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you reduce a nonminion enemy to 0 hit points",
-       on=Trigger(Dropped, _i_dropped_a_nonminion, "you drop an enemy"),
+       on=Trigger(Dropped, _i_dropped_a_nonminion, "you drop an enemy", creature=True),
 )
 def f3572(c: Cast) -> None:
     """"With a melee basic attack" is askable now: `Dropped.power` names
@@ -963,7 +963,7 @@ def f3575(c: Cast) -> None:
 @power("f3576", level=1, cls="", usage=AT_WILL, action=NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy with a melee weapon attack",
-       on=Trigger(Hit, _i_hit_in_melee_with_a_weapon, "you hit in melee"))
+       on=Trigger(Hit, _i_hit_in_melee_with_a_weapon, "you hit in melee", creature=True))
 def f3576(c: Cast) -> None:
     c.no_healing(on=c.trigger.target, until=When.EONT)
 
@@ -1032,7 +1032,7 @@ def f3578(c: Cast) -> None:
 @power("f3579", level=1, cls="", usage=AT_WILL, action=NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="a creature is damaged by your aura",
-       on=Trigger(DamageApplied, _the_aura_bit, "your aura damages a creature"))
+       on=Trigger(DamageApplied, _the_aura_bit, "your aura damages a creature", creature=True))
 def f3579(c: Cast) -> None:
     """`p14074` and its aura `x6_679` are refs no file declares yet, so
     this fires the day they land and not before -- the same bet the tree
@@ -1832,7 +1832,7 @@ f3613 = _in_the_strike("f3613", "With a staff: grants combat advantage.")
 @power("f3606", level=1, cls="", usage=AT_WILL, action=NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you drop an enemy with a heavy blade",
-       on=Trigger(Dropped, _i_dropped_a_foe, "you drop an enemy"))
+       on=Trigger(Dropped, _i_dropped_a_foe, "you drop an enemy", creature=True))
 def f3606(c: Cast) -> None:
     """Heavy blade is a real group, and the blow now names its weapon.
 
@@ -2215,6 +2215,7 @@ def _melee_at_will(ref: str) -> bool:
         Hit,
         lambda w, me, ev: ev.attacker == me and _melee_at_will(getattr(ev, "power", "")),
         "you hit with a melee at-will attack power", at_once=True,
+        creature=True,
     ),
 )
 def p13853(c: Cast) -> None:
@@ -3454,7 +3455,8 @@ def f3680(c: Cast) -> None:
 @power("f3682", level=1, cls="", usage=AT_WILL, action=NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you bloody an enemy with an attack",
-       on=Trigger(DamageApplied, _i_bloodied_them, "you bloody an enemy", at_once=True))
+       on=Trigger(DamageApplied, _i_bloodied_them, "you bloody an enemy", at_once=True,
+                  creature=True))
 def f3682(c: Cast) -> None:
     """Declared on the blow rather than on `Bloodied`, which carries
     `actor` and no source and so cannot say whose attack did it. The

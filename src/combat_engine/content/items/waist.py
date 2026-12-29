@@ -2185,7 +2185,7 @@ def i3469p1(c: Cast) -> None:
 @power("i1931x1", level=2, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i1931x1(c: Cast) -> None:
     """The bonus is laid on each ally who can see the target and gated on
     that target, so it is spent on that enemy and nobody else."""
@@ -2203,7 +2203,7 @@ def i1931x1(c: Cast) -> None:
 @power("i1292x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True, creature=True))
 def i1292x1(c: Cast) -> None:
     if not c.ammunition():
         return
@@ -2220,7 +2220,7 @@ def i1292x1(c: Cast) -> None:
 @power("i1357x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True, creature=True))
 def i1357x1(c: Cast) -> None:
     if not c.ammunition():
         return
@@ -2231,7 +2231,7 @@ def i1357x1(c: Cast) -> None:
 @power("i1735x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", at_once=True, creature=True))
 def i1735x1(c: Cast) -> None:
     if not c.ammunition():
         return
@@ -2241,7 +2241,7 @@ def i1735x1(c: Cast) -> None:
 @power("i2576x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i2576x1(c: Cast) -> None:
     """"Each creature adjacent to it" is everybody, not just enemies."""
     if not c.ammunition():
@@ -2259,7 +2259,7 @@ def i2576x1(c: Cast) -> None:
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you attack an enemy using this ammunition",
        on=Trigger(AttackDeclared, _ammo_hit, "you attack with this ammunition",
-                  window=Window.BEFORE))
+                  window=Window.BEFORE, creature=True))
 def i2736x1(c: Cast) -> None:
     """Answered in the before-window, because the advantage has to be
     standing when the roll is made; `once=True` spends it on that attack."""
@@ -2271,7 +2271,7 @@ def i2736x1(c: Cast) -> None:
 @power("i565x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i565x1(c: Cast) -> None:
     """The mark's punishment is the arrow striking the marked enemy again,
     which is `c.on_attack` on that creature rather than a mark rider: the
@@ -2309,7 +2309,7 @@ def i3163x1(c: Cast) -> None:
 @power("i3164x1", level=5, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i3164x1(c: Cast) -> None:
     """"Each other creature" includes the wearer's own allies, and the
     enemy that was hit is the one creature left out."""
@@ -2326,7 +2326,7 @@ def i3164x1(c: Cast) -> None:
 @power("i3471x1", level=5, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with a bow or crossbow attack",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i3471x1(c: Cast) -> None:
     """Ongoing poison, and a last 5 points when the burn finally stops.
 
@@ -2386,7 +2386,7 @@ def i660x1(c: Cast) -> None:
 @power("i1097x1", level=8, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i1097x1(c: Cast) -> None:
     """"One conjuration or zone that enemy has" is `c.conjurations` filtered
     by who made it; `c.dispel` unwinds what it was holding."""
@@ -2405,7 +2405,7 @@ def i1097x1(c: Cast) -> None:
 @power("i2570x1", level=8, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i2570x1(c: Cast) -> None:
     if not c.ammunition():
         return
@@ -2417,7 +2417,7 @@ def i2570x1(c: Cast) -> None:
 @power("i2718x1", level=8, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i2718x1(c: Cast) -> None:
     if not c.ammunition():
         return
@@ -2435,7 +2435,7 @@ def i2718x1(c: Cast) -> None:
 @power("i3162x1", level=8, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i3162x1(c: Cast) -> None:
     """**The printed end condition is written, and `c.ongoing(ends_on=)` was
     a false marker.** `c.ongoing` does take a `until=`, so the save is a
@@ -2456,7 +2456,7 @@ def i3162x1(c: Cast) -> None:
 @power("i732x1", level=8, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i732x1(c: Cast) -> None:
     """"Cannot shift" on its own is `c.cannot_shift`, not `c.immobilized`: the
     enemy may still walk."""
@@ -2468,7 +2468,7 @@ def i732x1(c: Cast) -> None:
 @power("i733x1", level=8, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i733x1(c: Cast) -> None:
     if not c.ammunition():
         return
@@ -2483,7 +2483,7 @@ def i733x1(c: Cast) -> None:
 @power("i1341x1", level=9, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i1341x1(c: Cast) -> None:
     """The enemy's own half is `c.forbid(keyword=Keyword.TELEPORTATION)` --
     the "powers that have the keyword" half of that verb -- on the target's
@@ -2539,7 +2539,7 @@ def i1341x1(c: Cast) -> None:
 @power("i551x1", level=9, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you hit an enemy with an attack using this ammunition",
-       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition"))
+       on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i551x1(c: Cast) -> None:
     """Not benefiting from invisibility is written as truesight of that one
     creature, laid on the wearer and each ally -- `c.truesight` sits on
@@ -2557,7 +2557,7 @@ def i551x1(c: Cast) -> None:
 @power("i1136x1", level=10, cls=ITEM, action=ActionType.NONE,
        reach=Ranged(20), target=ONE_CREATURE, no_provoke=True,
        trigger="you attack an enemy using this ammunition",
-       on=Trigger(AttackRolled, _ammo_hit, "you attack with this ammunition"))
+       on=Trigger(AttackRolled, _ammo_hit, "you attack with this ammunition", creature=True))
 def i1136x1(c: Cast) -> None:
     """"Roll twice and use either result" is a reroll keeping the better of
     the two: the choice is only ever worth making one way."""
