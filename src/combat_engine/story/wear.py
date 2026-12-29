@@ -391,6 +391,37 @@ def numbers(sheet: Sheet) -> dict[str, int]:
     return out
 
 
+def has_plus(ref: str) -> bool:
+    row = game().execute("SELECT enh_to FROM item WHERE ref = ?", (ref,)).fetchone()
+    return bool(row and row["enh_to"])
+
+
+def able(sheet: Sheet) -> dict[str, int]:
+    """Their `numbers`, and what they add to a check in each skill they are trained in."""
+    from combat_engine.engine import skills
+    from combat_engine.engine.components import Skills
+
+    from . import fielded
+
+    world, eid = fielded(sheet.character)
+    return numbers(sheet) | {
+        skill: skills.modifier(world, eid, skill) for skill in world.need(eid, Skills).trained}
+
+
+def helps(sheet: Sheet, ref: str, level: int, now: dict[str, int]) -> bool:
+    """Whether anything this hero is `able` to do goes up with it on, in a place that is
+    empty. #2610.
+
+    Read off the hero, so what helps only now and then, as in a grab or on a mount,
+    doesn't count. One with a plus always helps: `gain` has compared it.
+    """
+    if has_plus(ref):
+        return True
+    magic = chargen.magic_for(ref, plus=plus_at(ref, level), powers=chargen._blocks_of(ref))
+    then = able(replace(sheet, kit=[*sheet.kit, asdict(magic)])) if magic else {}
+    return any(then.get(k, n) > n for k, n in now.items())
+
+
 def page(campaign: Campaign, slot: int) -> dict:
     """What a hero wears and what in the pack could go on, for the hero page. #2156.
 

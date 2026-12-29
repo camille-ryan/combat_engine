@@ -124223,7 +124223,7 @@ def a_computers_hero_goes_shopping(out: Result) -> None:
     In six adventures one of 15 could pay for a lasting item at their last shop, so a
     potion is most of what they buy. The 500 gold a raising costs stays in the party.
     """
-    from combat_engine.story import Party, market, raising, shop
+    from combat_engine.story import Party, market, raising, shop, wear
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
@@ -124281,6 +124281,30 @@ def a_computers_hero_goes_shopping(out: Result) -> None:
     none = [potions(played([300] * 4, top=n)[0]) for n in (4, None)]
     out.that(none == [[0] * 4] * 2, "and only where there is a shop, and it has them",
              f"{none}")
+
+    # Something for an empty place, for whoever has the use of it. #2610.
+    def wish(skills: list[str], gold: int, *only: str, level: int = 3, on: str = "") -> str:
+        sheet = Party.of(["rogue"], level, seed=5).sheets[0]
+        if on:
+            wear.pack(sheet, on, level)
+            wear.put_on(sheet, on)
+        sheet.skills = skills
+        stock = tuple(one for one in shop.Shop("x").stock if one[0] in (*only, shop.POTION))
+        return (shop._wish(sheet, stock, gold) or ("",))[0]
+    GLOVES, BELT = "i824", "i655"       # +1 to Thievery; +1 to Fortitude
+    got = [wish(k, 400, GLOVES) for k in (["thievery", "stealth"], ["arcana", "stealth"])]
+    out.that(got == [GLOVES, shop.POTION], "what helps with one skill is bought by who is "
+             "trained in it, and anybody else buys a potion", f"{got}")
+    got = [wish(k, 9000, GLOVES, BELT) for k in (["thievery"], ["arcana"])]
+    out.that(got == [GLOVES, BELT], "of those that help, the cheapest, past any that don't",
+             f"{got}")
+    first = wish(["thievery"], 400, GLOVES, "i498", level=1)        # +1 to all defences
+    out.that(first == "i498", "and a plus before a skill, at the same price", first)
+    GRAB = "i3098"                      # better at holding on to somebody
+    got = wish(["athletics"], 9000, GRAB)
+    out.that(got == shop.POTION, "what helps only now and then isn't bought", f"{got}")
+    got = wish(["thievery"], 9000, GLOVES, on=GRAB)
+    out.that(got == shop.POTION, "nor anything for a place that is taken", f"{got}")
 
 
 def _raises(c: Any, ref: str, level: int) -> bool:
