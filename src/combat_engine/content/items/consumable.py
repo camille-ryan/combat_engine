@@ -781,7 +781,7 @@ def i930p1(c: Cast) -> None:
     pool = c.world.get(c.me, PowerPoints)
     if pool is None:
         return
-    pool.points = min(pool.maximum, pool.points + 1)
+    pool.gain(1)
 
 
 # -- level 5 ----------------------------------------------------------------

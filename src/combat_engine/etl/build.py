@@ -5233,6 +5233,9 @@ _GIVES_A_CARD = re.compile(r"(?:You g|G)ain the [^.]+ power\.?")
 #: theme's name in its name, and the pages its text is cut from. Where the page
 #: names the card itself, `name` finds it.
 _THEME_CARDS: tuple[tuple[str, str, str, tuple[int, ...], str], ...] = (
+    # On the item the theme gives, and not on the theme's page. #2119.
+    ("x7_867f5", "level 5 feature", "Item", (1509,), r"(?P<text>You gain a second blessing.+)"),
+    ("x7_867f10", "level 10 feature", "Item", (1509,), r"(?P<text>You gain a second blessing.+)"),
     ("x7_876f0a", "", "Theme", (876,), r"(?m)^(?P<name>[^:\n]+): (?P<text>.*\bteleport\b.*)$"),
     ("x7_876f0b", "", "Theme", (876,), r"(?m)^(?P<name>[^:\n]+): (?P<text>.*\breroll\b.*)$"),
     ("x7_876f0c", "", "Theme", (876,), r"(?m)^(?P<name>[^:\n]+): (?P<text>.*\binvisible\b.*)$"),

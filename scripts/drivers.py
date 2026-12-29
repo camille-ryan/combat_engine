@@ -43911,6 +43911,72 @@ def whoever_rules_from_inside_may_come_out(out: Result) -> None:
              "one sent off the board can't end its other effects from there", "")
 
 
+def a_themes_item_grows_with_its_hero(out: Result) -> None:
+    """*"You gain one blessing of your choice ... You gain a second blessing to choose from
+    at 5th level and a third blessing at 10th level."* One card spends them all. #2119.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.items.wondrous import BLESSINGS
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get, usable, use
+    from combat_engine.engine.turns import Encounter, short_rest
+    from combat_engine.story import maker
+
+    first, second, third = BLESSINGS
+
+    def hero(level: int, *said: str) -> tuple[World, int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        who = chargen.spawn(world, chargen.Character(
+            "fighter", level, [], race="r7", theme="x7_867", choices_pinned=said), (5, 6))
+        Encounter(world).start()
+        return world, who
+
+    def held(level: int, *said: str) -> list[str]:
+        world, who = hero(level, *said)
+        return [b for b in BLESSINGS if b in world.need(who, Powers).all]
+
+    one, two = f"option:x7_867f0:{third}", f"option:x7_867f5:{second}"
+    out.that(held(1, one) == [third] and held(4, one) == [third],
+             "**the blessing on the sheet is the one held**", str(held(1, one)))
+    out.that(held(5, one, two) == [second, third], "**a second comes at level 5, as said**",
+             str(held(5, one, two)))
+    out.that(held(5, one) == [first, third], "and the usual one where nobody said",
+             str(held(5, one)))
+    out.that(held(9, one, two) == [second, third] and held(10, one, two) == [*BLESSINGS],
+             "and the third at 10", str(held(10, one, two)))
+    dealt = {tuple(held(1, *chargen._build_options(["x7_867f0"], None, key=str(n))))
+             for n in range(20)}
+    out.that(len(dealt) == 3, "the dealer deals each of the three", str(dealt))
+
+    world, who = hero(10, one, two)
+
+    def open_() -> list[str]:
+        return [b for b in BLESSINGS if usable(world, who, must(get(b), b))[0]]
+
+    before = open_()
+    use(world, who, second, targets=[who])
+    out.that(before == [*BLESSINGS] and not open_(),
+             "**using one spends the others**", f"{before} {open_()}")
+    short_rest(world, surges=False)
+    Encounter(world).start()
+    out.that(open_() == [*BLESSINGS], "and a rest brings them all back", str(open_()))
+
+    # -- the choice at level 5
+    asked: list[Any] = []
+
+    def answer(question: Any) -> int:
+        asked.append(question)
+        return len(question.options) - 1
+
+    who_ = chargen.Character("fighter", 5, [], race="r7", theme="x7_867", choices_pinned=(one,))
+    got = maker.ask_feats(answer, ["x7_867f5"], {one}, who_, who_.chosen)
+    out.that([o.ref for q in asked for o in q.options] == [first, second]
+             and got["x7_867f5"][0] == second,
+             "**the player is asked at level 5, and not offered the one they have**",
+             f"{[[o.ref for o in q.options] for q in asked]} {got}")
+
+
 def a_trap_with_hit_points_can_be_broken(out: Result) -> None:
     """*"A character can attack the altar (AC 26, other defenses 24; hp 125; resist 10 all).
     Destroying the altar disables the trap."* Nobody could. #2076.
@@ -126680,7 +126746,8 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
 
     from combat_engine.db import localisation
     from combat_engine.engine import Encounter, Ident, Side, Team
-    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.components import Health, Powers, Trap
+    from combat_engine.engine.events import TurnStart
     from combat_engine.engine.query import combatants, defence, is_
     from combat_engine.engine.types import Condition, Defense
     from combat_engine.story import PARTY, Party
@@ -126700,11 +126767,12 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
     quits = {"when": [{"hp": 44}], "how": "yields", "says": "It lowers its head.",
              "talk": talk}
 
-    def book(**over: Any) -> Any:
+    def book(*, traps: tuple[dict, ...] = (), **over: Any) -> Any:
         line = {"name": f"Zazz, {word}", "rank": "solo", "role": "brute",
                 "words": ["natural", "dragon"], "level": 2, "hp": 144, "quits": quits} | over
         return mod.parse({"id": "p", "party_level": 4, "party_size": 5, "start": "a", "scenes": [
-            {"id": "a", "kind": "combat", "exits": [], "xp": 800, "foes": [line]}]}, Path("p"))
+            {"id": "a", "kind": "combat", "exits": [], "xp": 800, "foes": [line],
+             "traps": list(traps)}]}, Path("p"))
 
     seen: dict[str, Any] = {}
 
@@ -126770,6 +126838,11 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
     out.that(not seen["yielded"] and made.outcome in ("won", "lost"),
              "with nobody who could, it is a fight to the end, and it does not give up "
              "by itself", f"{made.outcome}")
+    made = fight(book(traps=({"name": "t:20", "awake": True},)), wound=44, sure=-30)
+    out.that(made.outcome in ("won", "lost") and any(
+             isinstance(e, TurnStart) and seen["world"].get(e.actor, Trap)
+             for e in seen["world"].bus.log),
+             "a trap that takes turns has no part in it, and stops nothing", str(made.outcome))
     spent: list[str] = []
     real_spend = Encounter.spend
 
@@ -142847,6 +142920,158 @@ def a_basic_swung_with_the_off_hand(out: Result) -> None:
              f"{REGISTRY[ROW].unfinished}")
 
 
+def a_number_says_what_it_is_made_of(out: Result) -> None:
+    """Camille asked what a damage number is made of. Each part of an attack or a blow is
+    on the event with what gave it, and the parts always add up. #2383."""
+    from combat_engine.engine import Encounter, Rng
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences, Gear, Health, Stats
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled, DamageApplied, DamageRolled
+    from combat_engine.engine.types import Ability, Condition, DamageType, Window
+
+    fire, cold = DamageType.FIRE, DamageType.COLD
+    seen: list[Any] = []
+
+    def table() -> tuple[Any, Cast, int]:
+        """A hero, and a foe who is hard to kill. What is rolled lands in `seen`."""
+        world, me, _ = _board("i1075p1", 1)
+        c = Cast(world=world, me=me, ref="i1075p1")
+        foe = min(c.enemies())
+        world.need(foe, Health).hp = 500
+        world.need(foe, Health).temp = 0
+        world.get(foe, Defences).immune = set()
+        world.get(foe, Defences).resist = {}
+        world.get(foe, Defences).vulnerable = {}
+        c.target = foe
+        seen.clear()
+        for kind in (AttackRolled, DamageRolled, DamageApplied):
+            world.bus.on(kind, seen.append)
+        return world, c, foe
+
+    def parts(kind: type, skip: str = "") -> list[tuple[Any, ...]]:
+        """The last one's parts, after asking that they add up."""
+        ev = [e for e in seen if type(e) is kind][-1]
+        whole = ev.total if kind is AttackRolled else ev.amount + getattr(ev, "absorbed", 0)
+        out.that(sum(s.amount for s in ev.made) == whole and all(s.amount for s in ev.made),
+                 "the parts add up, and none of them is nothing", f"{whole} {ev.made}")
+        return [(s.amount, s.what, s.ref) for s in ev.made]
+
+    # -- a hero's swing, against the hero's sheet
+    for face in (15, 20):
+        world, c, foe = table()
+        arm = world.need(c.me, Gear).main
+        arm.item, arm.enhancement, arm.damage = "i2373", 2, "2d4"
+        stats = world.need(c.me, Stats)
+        c.bonus("damage", 3, on=c.me, kind="feat")
+        c.bonus("attack", 1, on=c.me, kind="feat")
+        c.condition(Condition.DAZED, on=foe, until=When.ENCOUNTER)
+        world.rng = Rng(4)
+        world.rng.loaded = face
+        use(world, c.me, "mba", targets=[foe], spend=False)
+        got = parts(AttackRolled)
+        by = Cast(world=world, me=c.me, ref="mba").ability_for()
+        mod = stats.mod(by)
+        want = [(face, "die", ""), (stats.level // 2, "level", ""), (mod, "ability", by.value),
+                (arm.proficiency, "proficiency", arm.ref), (2, "magic", "i2373"),
+                (1, "bonus", "i1075p1"), (2, "advantage", "")]
+        out.that([w for w in want if w[0] and w not in got] == [],
+                 f"an attack that rolls {face} lists the die, level, ability, training, "
+                 "item, bonus and advantage", f"{got}")
+        landed = [e for e in seen if type(e) is DamageApplied and e.detail == "mba"][-1]
+        got = [(s.amount, s.what, s.ref, s.dice) for s in landed.made]
+        rolled = next(s for s in landed.made if s.what in ("dice", "crit"))
+        out.that({(mod, "ability", by.value, ""), (2, "magic", "i2373", ""),
+                  (3, "bonus", "i1075p1", "")} <= set(got) and rolled.dice == "2d4"
+                 and sum(s.amount for s in landed.made) == landed.amount,
+                 "its damage lists the dice, the ability, the item and the bonus", f"{got}")
+        out.that((face == 20) == any(s.what == "crit" and s.ref == "i1075" for s in landed.made),
+                 "an item's own critical dice are a part, with the item", f"{got}")
+        out.that((rolled.what, rolled.amount, rolled.faces) == ("crit", 8, ()) if face == 20
+                 else rolled.what == "dice" and len(rolled.faces) == 2
+                 and sum(rolled.faces) == rolled.amount,
+                 "the dice show their faces, and a critical hit the most they can be",
+                 f"{rolled}")
+
+    # -- a blow's own numbers, and what beats what
+    world, c, foe = table()
+    c.bonus("damage", 1, on=c.me, kind="feat", label="less")
+    with c.credit("f233"):
+        c.bonus("damage", 4, on=c.me, kind="feat")
+    c.bonus("damage", 2, on=c.me, dtype=fire)
+    world.get(foe, Defences).vulnerable = {cold: 5}
+    c.damage("1d6", c.str_mod + 2, dtype=cold)
+    got = parts(DamageApplied)
+    strong = world.need(c.me, Stats).mod(Ability.STR)
+    out.that([g for g in got if g[1] == "flat"] == [(2, "flat", "")]
+             and (strong, "ability", "str") in got,
+             "an ability and a plain number written together stay two parts", f"{got}")
+    out.that(sorted(g for g in got if g[1] == "bonus")
+             == [(2, "bonus", "i1075p1"), (4, "bonus", "f233")],
+             "a feat bonus beaten by a bigger one is left out, and the bigger says its feat",
+             f"{got}")
+    ev = [e for e in seen if type(e) is DamageApplied][-1]
+    out.that([s.dtypes for s in ev.made if s.dtypes] == [(fire,)],
+             "only the part of another type says its type", f"{ev.made}")
+    out.that((5, "vulnerable", "") in got, "being open to cold is a part", f"{got}")
+
+    # -- half, resisted, spared, soaked
+    world, c, foe = table()
+    c.half_damage(0, 9)
+    out.that(parts(DamageApplied) == [(9, "flat", ""), (-5, "half", "")],
+             "half damage shows the whole and what was lost", f"{seen[-1].made}")
+    world.get(foe, Defences).resist = {fire: 10}
+    c.flat(6, dtype=fire)
+    out.that(parts(DamageApplied) == [(6, "flat", "i1075p1"), (-6, "resisted", "")],
+             "no more is resisted than there was", f"{seen[-1].made}")
+    c.condition(Condition.WEAKENED, on=c.me, until=When.ENCOUNTER)
+    world.need(foe, Health).temp = 3
+    c.damage(0, 11)
+    got = parts(DamageApplied)
+    out.that((-6, "half", "") in got and seen[-1].absorbed == 3,
+             "being weakened is a part, and what soaked the blow still counts", f"{got}")
+    world, c, foe = table()
+    world.bus.on(DamageRolled, lambda ev: Cast(
+        world=world, me=foe, ref="p2248", trigger=ev).reduce(4), window=Window.BEFORE)
+    c.flat(9)
+    out.that(parts(DamageApplied) == [(9, "flat", "i1075p1"), (-4, "changed", "p2248")]
+             and parts(DamageRolled) == parts(DamageApplied),
+             "a power that takes some off is named", f"{seen[-1].made}")
+    world, c, foe = table()
+
+    def quietly(ev: DamageRolled) -> None:
+        ev.amount += 3
+
+    world.bus.on(DamageRolled, quietly, window=Window.BEFORE)
+    c.damage(0, 2 + c.str_mod)
+    want = [(2, "flat", ""), (strong, "ability", "str"), (3, "changed", "")]
+    out.that(parts(DamageRolled) == want == parts(DamageApplied),
+             "a change nobody owned up to is a part all the same", f"{seen[-1].made}")
+
+    # -- what raises an ability modifier reaches a damage line named in a header
+    world, c, foe = table()
+    c.ref = "i2814x1"
+    c.ability_bonus(Ability.STR, 1)
+    c.damage(0, c._bonus_of("str"))
+    out.that(parts(DamageApplied) == [(strong, "ability", "str"), (1, "bonus", "i2814x1")],
+             "one more to an ability modifier counts, and says what gave it", f"{seen[-1].made}")
+
+    # -- a burn, turn after turn
+    world, c, foe = table()
+    c.ongoing(5, fire, on=foe)
+    enc = Encounter(world)
+    enc.start()
+    for _ in range(12):
+        enc.advance()
+        burns = [e for e in seen if type(e) is DamageApplied and "ongoing 5" in e.detail]
+        if burns:
+            seen[:] = burns
+            break
+    out.that(parts(DamageApplied) == [(5, "ongoing", "i1075p1")],
+             "damage that comes back says what laid it", f"{seen[-1:]}")
+
+
 def two_power_points_with_strings_attached(out: Result) -> None:
     """Two cards grant a power point with a restriction a plain count
     cannot carry.
@@ -142878,10 +143103,14 @@ def two_power_points_with_strings_attached(out: Result) -> None:
     that no longer exists is the kind of stale state a later
     `temporary +=` would inherit.
     """
-    from combat_engine.engine import turns
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World, turns
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import PowerPoints
-    from combat_engine.engine.dsl import REGISTRY, affordable
+    from combat_engine.engine.components import PowerPoints, Powers
+    from combat_engine.engine.dsl import REGISTRY, affordable, use
+    from combat_engine.engine.events import PointsSpent
+    from combat_engine.engine.turns import Encounter
 
     MARK, LOCK = "i1793p1", "f3389"
 
@@ -142945,28 +143174,58 @@ def two_power_points_with_strings_attached(out: Result) -> None:
              " out of the pool",
              f"{affordable(w3, me3, helper)}")
 
-    # -- the lock -------------------------------------------------------------
-    w4, me4, _ = _board(LOCK, 1)
-    REGISTRY[LOCK].body(Cast(world=w4, me=me4, ref=LOCK))
-    pool4 = must(w4.get(me4, PowerPoints), "the character has a pool")
-    out.that(pool4.locked == 1,
-             f"{LOCK} records one point as locked -- how far short of"
-             " `maximum` a refresh must leave the pool",
-             f"{pool4.locked}")
-    pool4.maximum = 4
+    # -- the lock: a point that stays spent for the day, also from one fight to the next.
+    def psion(*feats: str, day: dict[str, int] | None = None, cls: str = "psion") -> Any:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        who = chargen.spawn(w, chargen.Character(cls, 7, [], race="r7", feats=[*feats]), (5, 6))
+        foe = spawn(w, "m80", (8, 6))
+        w.need(who, Powers).per_day.update(day or {})
+        Encounter(w).start()
+        return w, who, foe, must(w.get(who, PowerPoints), "a pool")
+
+    own = psion()[3].maximum
+    w4, me4, _, pool4 = psion(LOCK)
+    out.that((pool4.points, pool4.maximum) == (own + 1, own + 1),
+             f"**{LOCK} gives one more than the hero's own**", f"{pool4.points} for {own}")
+    cast = Cast(world=w4, me=me4, ref="zz")
+    cast.spend_points(own)
+    out.that(not pool4.locked and not w4.need(me4, Powers).per_day.get(LOCK),
+             "the hero's own go first", f"{pool4.points}")
+    turns.short_rest(w4)
+    out.that(pool4.points == own + 1, "so a short rest brings all of them back",
+             f"{pool4.points}")
+    cast.spend_points(own + 1)
+    cast.regain_points(own + 5)
+    out.that(pool4.points == own, "**the last one is not regained in the fight**",
+             f"{pool4.points}")
     pool4.points = 0
-    pool4.refresh()
-    out.that(pool4.points == 3,
-             "**and a new encounter refills to one short of the"
-             " maximum**, which `refresh` alone could not do: it refills"
-             " every fight, and the card says the point does not come"
-             " back until an extended rest",
-             f"{pool4.points} of {pool4.maximum}")
+    turns.short_rest(w4)
+    Encounter(w4).start()
+    out.that(pool4.points == own, "**nor by a short rest, and the hero's own all are**",
+             f"{pool4.points}")
+    day = dict(w4.need(me4, Powers).per_day)
+    later = psion(LOCK, day=day)[3]
+    out.that(day.get(LOCK) == 1 and (later.points, later.maximum) == (own, own + 1),
+             "**nor in the next fight of the day**", f"{day} {later.points}")
     turns.extended_rest(w4)
-    out.that(pool4.locked == 0 and pool4.points == pool4.maximum,
-             "and the rest gives it back -- the one place `locked`"
-             " clears, exactly as with `stored` beside it",
-             f"{pool4.points}/{pool4.maximum}, locked {pool4.locked}")
+    out.that(pool4.points == own + 1 and not pool4.locked, "a long rest brings it back",
+             f"{pool4.points}")
+    pool4.points = 1
+    cast.store_points(1, into="zz")
+    out.that(pool4.locked == 1, "putting it in an item is spending it", "")
+    lone = psion(LOCK, cls="fighter")[3]
+    out.that((lone.points, lone.maximum) == (1, 1), "one with no points of their own has it",
+             f"{lone.points}")
+
+    # -- and paying to make a power stronger is told, for who answers their last point
+    w5, me5, foe5, pool5 = psion()
+    known = w5.need(me5, Powers)
+    strong = next(r for r in known.all if (row := REGISTRY[r]).augment_costs
+                  and 1 in row.augment_costs and row.attack is not None)
+    pool5.points = 1
+    use(w5, me5, strong, targets=[foe5], augment=1)
+    told = [(e.amount, e.left) for e in w5.bus.log if isinstance(e, PointsSpent)]
+    out.that(told == [(1, 0)], "**points paid for a stronger power are announced**", f"{told}")
 
     for ref in (MARK, LOCK):
         out.that(not REGISTRY[ref].unfinished,
@@ -213570,11 +213829,11 @@ def the_feat_raises_only_a_poisons_own_attack(out: Result) -> None:
         _poison_attackers,
         secondary_poison,
     )
-    from combat_engine.engine import resolve as _resolve
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.dsl import use as _use
     from combat_engine.engine.durations import When as _When
+    from combat_engine.engine.events import AttackRolled
     from combat_engine.engine.query import enemies as _enemies
 
     out.that(not REGISTRY["f1307"].unfinished,
@@ -213604,17 +213863,12 @@ def the_feat_raises_only_a_poisons_own_attack(out: Result) -> None:
 
     # -- the payout, with the blow as its own control ---------------------
     #
-    # Read through `resolve._mods`, which is the reader: a `c.bonus` mod
-    # sits on an effect, so `Mods.items` would report 0 for a bonus that
-    # works, and a `total()` with no context cannot pose the gate at all.
+    # Read off the attack roll itself, which lists the bonuses it was given.
+    # A `total()` with no context cannot pose the gate at all.
     seen: list[tuple[str, int]] = []
-    plain = _resolve._mods
 
-    def spy(world, eid, what, ctx) -> int:               # noqa: ANN001
-        got = plain(world, eid, what, ctx)
-        if what == "attack":
-            seen.append((str(ctx.get("power") or ""), got))
-        return got
+    def spy(ev: AttackRolled) -> None:
+        seen.append((ev.power, sum(s.amount for s in ev.made if s.what == "bonus")))
 
     def swing(when_laid: str, seed: int) -> dict[str, int]:
         """`"before"`, `"after"` or `"never"`, mirroring the real orders."""
@@ -213633,13 +213887,10 @@ def the_feat_raises_only_a_poisons_own_attack(out: Result) -> None:
 
         if when_laid == "before":
             lay()
-        _resolve._mods = spy
-        try:
-            c.basic(on=foes[0])
-            if when_laid == "after":
-                lay()
-        finally:
-            _resolve._mods = plain
+        w.bus.on(AttackRolled, spy)
+        c.basic(on=foes[0])
+        if when_laid == "after":
+            lay()
         return dict(seen)
 
     got = swing("before", 1)
@@ -229624,6 +229875,10 @@ DRIVERS = {
         "`i2478p1` silvers weapons inside its light and strips only the "
         "ones it lent the word to (#1341)",
     ),
+    "made_of": (
+        a_number_says_what_it_is_made_of,
+        "an attack roll and a damage number list their parts and add up (#2383)",
+    ),
     "points_with_strings": (
         two_power_points_with_strings_attached,
         "`i1793p1`'s point is earmarked for an attack augment and "
@@ -234015,6 +234270,10 @@ DRIVERS = {
     "come_out_again": (
         whoever_rules_from_inside_may_come_out,
         "a monster that rules a hero from inside may come out by choice (#2566)",
+    ),
+    "item_that_grows": (
+        a_themes_item_grows_with_its_hero,
+        "a theme's item brings a second and a third choice as its hero rises (#2119)",
     ),
     "break_a_trap": (
         a_trap_with_hit_points_can_be_broken,

@@ -38,6 +38,7 @@ from .events import (
     TurnEnd,
     TurnStart,
 )
+from .made import part
 from .query import immune_to, immune_to_power, is_gone, squares
 from .types import ActionType, Condition, DamageType, Relation
 
@@ -813,6 +814,8 @@ class Effects:
         # that is deliberate. Saying it here keeps the intent next to the
         # code and leaves the baseline alone.
         eff.credit = self.crediting()  # ty: ignore[missing-attribute]
+        for _, mod in eff.mods:
+            mod.by = mod.by or self.crediting()
         # **And which weapon the blow came through**, an attribute for the
         # reason `by` above is one. `ConditionApplied.power` answers the
         # clause's keyword and the attack's shape and says nothing about
@@ -1196,6 +1199,7 @@ class Effects:
         """
         if eff.ended:
             return False
+        mod.by = mod.by or self.crediting()
         eff.mods.append((eid, mod))
         if eff.suspended:
             return False
@@ -1767,7 +1771,9 @@ class Effects:
                 # this is the other half of the same printed sentence,
                 # which that issue's framing did not name.
                 self.world.damage(
-                    eff.source, eff.owner, amount, dtype, detail=str(eff),
+                    eff.source, eff.owner,
+                    part(amount, "ongoing", getattr(eff, "credit", "") or eff.by),
+                    dtype, detail=str(eff),
                     dtypes=eff.ongoing_types, from_attack=False,
                 )
             if (

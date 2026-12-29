@@ -1900,7 +1900,7 @@ def p16440(c: Cast) -> None:
 
         pool = c.world.get(c.me, PowerPoints)
         if pool is not None:
-            pool.points = min(pool.points + 2, max(pool.maximum, pool.points))
+            pool.gain(2)
 
 
 @power(

@@ -1242,15 +1242,18 @@ def threats_to(world: World, eid: int) -> dict[int, frozenset[Square]]:
 
 def provoked_along(world: World, eid: int, path: Iterable[Square],
                    threats: dict[int, frozenset[Square]] | None = None,
-                   kind: str = "walk", able: bool = False) -> list[int]:
+                   kind: str = "walk", able: bool = False, leap: int = 0) -> list[int]:
     """Who gets an opening when this creature walks that path, each of them once.
 
     Not those who have no opportunity action left, nor where something standing says that
     this step gives none. #2366, #2390. `able`: `threats` holds only those who have one left.
+    The last `leap` squares are a jump, as in `walk`. #2555.
     """
     pos, out = world.get(eid, Position), []
     if pos is None:
         return out
+    if leap and _leaps_safely(world, eid):
+        path = list(path)[:-leap]
     threats = threats_to(world, eid) if threats is None else threats
     here, mode = pos.squares, mode_of(world, eid, None)
     flies, first = mode == "fly", True
@@ -1585,13 +1588,11 @@ def risk_along(world: World, eid: int, path: list[Square], *, leap: int = 0) -> 
 
     dangers, nearby = _burns_on_entry(world, eid), _wakes_nearby(world, eid)
     flies = mode_of(world, eid, None) == "fly"
-    on_foot = len(path) - leap if leap and _leaps_safely(world, eid) else len(path)
-    provokes = bool(provoked_along(world, eid, path[:on_foot], threats=threats))
+    provokes = bool(provoked_along(world, eid, path, threats=threats, leap=leap))
     at, height = pos.squares, pos.height
     for i, nxt in enumerate(path):
         there = footprint(nxt, pos.size)
-        if provokes and i < on_foot and provoked_along(
-                world, eid, path[:i + 1], threats=threats):
+        if provokes and provoked_along(world, eid, path[:i + 1], threats=threats):
             return "provokes an opportunity attack"
         over = i + 1 < len(path) and (flies or i >= len(path) - leap)
         if any(there & hurts and not at & hurts for hurts in (nearby if over else dangers)):
@@ -2578,12 +2579,10 @@ def leaps(world: World, eid: int) -> dict[Square, Leap]:
     price, shut = world.crossing(eid, "walk"), world.barred(eid, "walk")
     shut |= frozenset().union(*_wakes_nearby(world, eid))
 
-    def unsafe(way: list[Square]) -> bool:
-        return any(standing_at(pos, sq) & gaps for sq in way)
-
     ways = reachable(world, eid, budget)
     paid = costs(world, eid, budget)
-    walked = {sq for sq, way in ways.items() if not unsafe(way)}
+    walked = {sq for sq, way in ways.items()
+              if not any(standing_at(pos, at) & gaps for at in way)}
     out: dict[Square, tuple[tuple[int, int, Square], Leap]] = {}
     for off, way, cost in [(pos.square, [], 0),
                            *((sq, ways[sq], paid[sq]) for sq in sorted(walked))]:

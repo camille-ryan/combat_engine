@@ -8144,6 +8144,8 @@ BUILD_OPTIONS: dict[
     # The first-level alchemical item whose formula the hero knows.
     "x7_849f0": ("i1564", "i3309", "i3314", "i3323", "i3482", "i470", "i471",
                  "i472", "i521", "i898", "i899"),
+    # Which blessing its item has. #2119.
+    "x7_867f0": ("i1509p2", "i1509p3", "i1509p4"),
     # Which of its three small tricks.
     "x7_876f0": ("x7_876f0a", "x7_876f0b", "x7_876f0c"),
     # Which of the four printed beasts.
@@ -8162,7 +8164,8 @@ BUILD_OPTIONS: dict[
 
 #: Choices whose list hangs on the hero, so none is drawn for one nobody asked: the row
 #: takes the usual one. `maker.theme_offer` makes the list. #2011.
-OPEN_PICKS = ("p15895", "x7_854f5", "x7_876f10", "x7_917f10", "x7_935f10", "x7_989f5")
+OPEN_PICKS = ("p15895", "x7_854f5", "x7_867f5", "x7_876f10", "x7_917f10", "x7_935f10",
+              "x7_989f5")
 
 
 #: How many of its options a fork deals, where the card says more than one.

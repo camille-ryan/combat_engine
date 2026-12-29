@@ -1747,6 +1747,8 @@ class Mod:
     #: A tuple because "1d6 extra cold **and** lightning damage" is one
     #: rider of two types, which resistance reads as a unit.
     dtype: tuple[DamageType, ...] = ()
+    #: The row `c.credit` named when this was laid, where that is not `label`.
+    by: str = field(default="", compare=False, repr=False)
 
     def applies(self, ctx: dict[str, Any]) -> bool:
         """Does this modifier's own gate pass for this roll?
@@ -1833,41 +1835,43 @@ class Mods:
         rows passing `kind=` to `c.penalty` were writing something that
         `value < 0` short-circuited past before it could mean anything.
         """
-        ctx = ctx or {}
-        best: dict[str, int] = {}
-        worst: dict[str, int] = {}
-        out = 0
-        clip = 0
-        # **One pass, not two.** This is asked for every attack roll, save
-        # and check in the game, so the clip key is matched inside the loop
-        # that was already walking the list rather than by a second scan.
-        clipped = f"{what} {_CLIP}"
-        for m in self.items:
-            if m.what == clipped:
-                if m.applies(ctx):
-                    # The **largest** clip and not their sum: two cards
-                    # each lessening a penalty by 2 is two of a kind, and
-                    # the better applies -- the same rule a typed bonus
-                    # gets two lines down.
-                    clip = max(clip, m.amount())
+        return sum(v for _, v in self.counted(what, ctx or {}))
+
+    def counted(
+        self, what: str, ctx: dict[str, Any], *, by_type: bool = False,
+        most: bool = False,
+    ) -> list[tuple[Mod, int]]:
+        """The modifiers that count, with what each came to. **Rolls their dice.**
+
+        The stacking rules of `total`, or of `split` with `by_type`. #2383.
+        """
+        found = [(m, m.amount(most=most)) for m in self.items
+                 if m.what == what and m.applies(ctx)]
+        if not found:
+            return found
+        out: list[tuple[Mod, int]] = []
+        best: dict[Any, tuple[Mod, int]] = {}
+        worst: dict[Any, tuple[Mod, int]] = {}
+        for m, value in found:
+            if value >= 0 and m.kind == "untyped":
+                out.append((m, value))
                 continue
-            if m.what != what or not m.applies(ctx):
-                continue
-            value = m.amount()
-            if value < 0:
-                worst[m.label] = min(worst.get(m.label, 0), value)
-            elif m.kind == "untyped":
-                out += value
-            else:
-                best[m.kind] = max(best.get(m.kind, 0), value)
-        penalties = sum(worst.values())
-        if clip and penalties:
-            # **Never past zero**, which is what "lessens any penalty by 2"
-            # says and what makes this different from a flat +2: with no
-            # penalty standing it is worth nothing, and `p2384`'s own note
-            # records that a flat bonus "would be a different card".
-            penalties = min(0, penalties + clip)
-        return out + sum(best.values()) + penalties
+            held, name = (worst, m.label) if value < 0 else (best, m.kind)
+            key = (m.dtype, name) if by_type else name
+            had = held.get(key)
+            if had is None or abs(value) > abs(had[1]):
+                held[key] = (m, value)
+        out += [*best.values(), *worst.values()]
+        if worst and not by_type:
+            clipped = f"{what} {_CLIP}"
+            clips = [(m, m.amount()) for m in self.items
+                     if m.what == clipped and m.applies(ctx)]
+            most_off = -sum(v for _, v in worst.values())
+            if clips:
+                m, clip = max(clips, key=lambda one: one[1])
+                if clip > 0:
+                    out.append((m, min(clip, most_off)))
+        return out
 
     def cap(
         self, what: str, ctx: dict[str, Any] | None = None
@@ -1899,7 +1903,8 @@ class Mods:
         return found
 
     def split(
-        self, what: str, ctx: dict[str, Any] | None = None
+        self, what: str, ctx: dict[str, Any] | None = None,
+        into: list[tuple[Mod, int]] | None = None,
     ) -> dict[tuple[DamageType, ...], int]:
         """`total`, but kept apart by the damage type each modifier carries.
 
@@ -1917,24 +1922,12 @@ class Mods:
         character who had earned both deal one of them.
         """
         ctx = ctx or {}
-        most = what == "damage" and bool(ctx.get("crit"))
         out: dict[tuple[DamageType, ...], int] = {}
-        best: dict[tuple[tuple[DamageType, ...], str], int] = {}
-        worst: dict[tuple[tuple[DamageType, ...], str], int] = {}
-        for m in self.items:
-            if m.what != what or not m.applies(ctx):
-                continue
-            value = m.amount(most=most)
-            if value < 0:
-                key = (m.dtype, m.label)
-                worst[key] = min(worst.get(key, 0), value)
-            elif m.kind == "untyped":
-                out[m.dtype] = out.get(m.dtype, 0) + value
-            else:
-                key = (m.dtype, m.kind)
-                best[key] = max(best.get(key, 0), value)
-        for (types, _), value in list(best.items()) + list(worst.items()):
-            out[types] = out.get(types, 0) + value
+        most = what == "damage" and bool(ctx.get("crit"))
+        for m, value in self.counted(what, ctx, by_type=True, most=most):
+            out[m.dtype] = out.get(m.dtype, 0) + value
+            if into is not None:
+                into.append((m, value))
         return out
 
 
@@ -3174,11 +3167,16 @@ class PowerPoints:
         self.payers.remove(fits[0])
         return True
 
+    @property
+    def most(self) -> int:
+        """As many as it can hold today: `maximum` less those gone for the day. #2565."""
+        return max(self.maximum - self.locked, 0)
+
     def refresh(self) -> None:
         """A new fight. `locked` and `stored` are the two things it
         leaves alone, and both for a printed reason -- see their own
         notes."""
-        self.points = max(self.maximum - self.locked, 0)
+        self.points = self.most
         self.temporary = 0
         # Belt and braces: the line above leaves no expiring points, so
         # the word is never consulted and a plant removing this cannot
@@ -3221,7 +3219,7 @@ class PowerPoints:
         return n
 
     def gain(self, n: int) -> int:
-        """Put `n` points back, never above `maximum`. Returns how many went.
+        """Put `n` points back, never above `most`. Returns how many went.
 
         The mirror of `spend`, and clamped at the top for the same reason
         that clamps at the bottom: *"you regain 2 power points"* on a full
@@ -3229,7 +3227,7 @@ class PowerPoints:
         would be the one place in the tree doing its own bookkeeping on a
         store five readers share.
         """
-        n = max(0, min(n, self.maximum - self.points))
+        n = max(0, min(n, self.most - self.points))
         self.points += n
         return n
 

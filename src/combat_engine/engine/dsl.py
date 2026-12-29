@@ -7150,9 +7150,13 @@ def use(
         # covered up to a cap, which is why one hold serves both cards
         # whatever they paid with. Spent here so it covers exactly one
         # augment.
-        if (augment and not pool.take_payer(augment)
-                and pool.spend(augment) < augment):
-            return False
+        if augment and not pool.take_payer(augment):
+            if pool.spend(augment) < augment:
+                return False
+            from .events import PointsSpent
+
+            world.bus.emit(PointsSpent(who=actor, amount=augment,
+                                       left=pool.points + pool.temporary, by=ref))
         if augment:
             pool.augmented[ref] = pool.augmented.get(ref, 0) + augment
         # Recorded for **every** use of an augmentable row, nought

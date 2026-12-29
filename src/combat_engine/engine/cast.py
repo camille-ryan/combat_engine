@@ -52,6 +52,7 @@ from .events import (
 )
 from .grid import Square, spread
 from .grid import distance as _distance
+from .made import Sum, answered, mod_shares, part, settled, shares_of
 from .movement import EDGE_PRONE_WAIVED, forced, shift, teleport, walk
 from .query import (
     CONCEALED_FROM_AREA,
@@ -713,7 +714,7 @@ class Cast:
         line = p.attack_of(self.branch) if p else None
         if line is None or line.ability is None:
             return 0
-        return self.stats.mod(line.ability_for(self.world, self.me, self.ref))
+        return self._raised_mod(line.ability_for(self.world, self.me, self.ref))
 
     @property
     def ranged(self) -> bool:
@@ -2018,7 +2019,7 @@ class Cast:
     @property
     def primary_mod(self) -> int:
         """The modifier of `c.primary`. What the printed phrase means."""
-        return self.stats.mod(self.primary)
+        return self._raised_mod(self.primary)
 
     def ability_for(self, ref: str = "", *, on: int | None = None) -> Ability:
         """Which ability a row's attack line rolls, for this creature.
@@ -4608,8 +4609,10 @@ class Cast:
         # creature and `c.int_mod` came back unchanged. Caught by the
         # rule's own arm; it is the second time this default has caught
         # me inside the engine today.
-        return self.stats.mod(a) + self.total(
-            f"ability:{a.value}", on=self.me)
+        return part(self.stats.mod(a), "ability", a.value) + Sum(
+            raised := self.total(f"ability:{a.value}", on=self.me),
+            settled(mod_shares(self.world.get(self.me, Mods), f"ability:{a.value}", {}),
+                    raised))
 
     def ability_bonus(
         self,
@@ -4697,13 +4700,16 @@ class Cast:
         asks "what is in hand for this power", which is the implement for an
         implement row and the weapon for a weapon row.
         """
-        bonus = self.world.scaling.pc(self.stats.level) + self.stats.mod(a)
+        bonus = part(self.world.scaling.pc(self.stats.level), "level") + part(
+            self.stats.mod(a), "ability", a.value)
         p = self._declared()
         weapon_power = p is None or Keyword.WEAPON in self.keywords_of(p)
         gear = self.world.get(self.me, Gear)
         if gear is not None:
             if weapon_power and self._trained_with(gear, self._wielded()):
-                bonus += getattr(self._wielded(), "proficiency", 0)
+                held = self._wielded()
+                bonus += part(getattr(held, "proficiency", 0), "proficiency",
+                              getattr(held, "ref", ""))
             # **A weapon lending its proficiency to a NON-weapon power**,
             # which is `i2008p1`'s second clause -- *"gaining the bow's
             # proficiency bonus to the attack roll"* on a warlock spell.
@@ -4720,7 +4726,7 @@ class Cast:
                     (w for w in gear.held
                      if w.ref in gear.lends_proficiency), None)
                 if lent is not None:
-                    bonus += lent.proficiency
+                    bonus += part(lent.proficiency, "proficiency", lent.ref)
             # **Somebody else's bonded blade swings badly.** *"While this
             # weapon is bonded to you with the swordmage cf:swordmage-f0
             # class feature, any other creature takes a -2 penalty to
@@ -4895,8 +4901,8 @@ class Cast:
         if arm.natural and not arm.enhancement:
             focus = gear.implement
             if focus is not None and focus.lends_natural:
-                return focus.enhancement
-        return arm.enhancement
+                return part(focus.enhancement, "magic", focus.item or focus.ref)
+        return part(arm.enhancement, "magic", arm.item or arm.ref)
 
     def _grip(self, dice: str | int) -> int:
         """1 more on a weapon's damage roll for a versatile one held in two hands.
@@ -4931,7 +4937,7 @@ class Cast:
         if small and "small" not in weapon.properties:
             return 0
         self._gripped = self.result
-        return 1
+        return part(1, "grip", weapon.ref)
 
     @property
     def str_(self) -> int:
@@ -5073,7 +5079,7 @@ class Cast:
         is not a weapon attack, and a held weapon must not lend it anything.
         """
         dice = self._high_crit_dice()
-        return self._roll_damage(dice) if dice else 0
+        return part(self._roll_damage(dice), "crit", self._swung_weapon(), str(dice)) if dice else 0
 
     def _swung_weapon(self, *, hand: str = "main") -> str:
         """The weapon this blow came through, by ref, or "" for none.
@@ -7379,13 +7385,13 @@ class Cast:
         if isinstance(bonus, int):
             return bonus
         if isinstance(bonus, Pick):
-            return self.stats.mod(
+            return self._raised_mod(
                 Attack(bonus).ability_for(self.world, self.me)
             )
         if not bonus:
             return 0
         try:
-            return self.stats.mod(Ability(bonus.lower()))
+            return self._raised_mod(Ability(bonus.lower()))
         except ValueError:
             return 0
 
@@ -7475,9 +7481,10 @@ class Cast:
         landed = self.result if hit is None else getattr(hit, "result", None)
         crit = bool(landed and landed.critical) and not own
         if crit:
-            amount = _max_of(dice) + bonus + (0 if hit else self._high_crit())
+            amount = part(_max_of(dice), "crit", dice=str(dice)) + bonus + (
+                0 if hit else self._high_crit())
         elif dice:
-            amount, roll = self._roll_damage_dice(dice, who)
+            amount, roll = self._rolled_parts(dice, who)
             amount += bonus
         else:
             amount = bonus
@@ -7645,12 +7652,12 @@ class Cast:
             return 0
         roll: Roll | None = None
         if dice:
-            full, roll = self._roll_damage_dice(dice, who)
+            full, roll = self._rolled_parts(dice, who)
             full += bonus
         else:
             full = bonus
         enh = self._enhancement() + self._grip(dice)
-        amount = (full + enh) // 2
+        amount = Sum(full + enh, shares_of(full + enh)) // 2
 
         # The halving is **inside the recipe**, which is the whole reason
         # this is a recipe. See `c.damage` above.
@@ -9855,7 +9862,7 @@ class Cast:
             # and lay no reroll-gated anything: their difference is 0.
             from .resolve import situational_attack as _situational
 
-            same = {
+            same: dict[str, Any] = {
                 "ca": bool(ctx.get("advantage")),
                 "charge": bool(ctx.get("charge")),
                 "ignore_cover": bool(ctx.get("ignore_cover")),
@@ -15858,7 +15865,9 @@ class Cast:
             # rolled badly.
             if ev.amount < _min_of(d.dice) + self._bonus_of(d.bonus):
                 return
-            ev.amount = max(ev.amount, topped)
+            if topped > ev.amount:
+                answered(ev, topped - ev.amount, self.ref)
+                ev.amount = topped
             spent.append(True)
 
         held = (
@@ -16731,6 +16740,7 @@ class Cast:
         whole = amount <= 0
         spared = coming if whole else min(coming, amount)
         ev.amount = coming - spared
+        answered(ev, -spared, self.ref)
         self.world.bus.emit(
             DamageSpared(actor=self.me, by=self.ref,
                          target=getattr(ev, "target", self.me),
@@ -16766,6 +16776,7 @@ class Cast:
         if taken <= 0:
             return 0
         ev.amount = 0
+        answered(ev, -taken, self.ref)
         return deal_damage(
             self.world, getattr(ev, "source", self.me), on or self.me, taken,
             getattr(ev, "dtype", DamageType.UNTYPED), f"{self.ref} (absorbed)",
@@ -16803,6 +16814,7 @@ class Cast:
             return 0
         ev.amount = max(0, was - amount)
         spared = was - ev.amount
+        answered(ev, -spared, self.ref)
         self.world.bus.emit(
             DamageSpared(actor=self.me, by=self.ref,
                          target=getattr(ev, "target", self.me),
@@ -25199,6 +25211,16 @@ class Cast:
             "damage_twice_lower", 1, on=who, until=until, kind=self.ref,
         )
 
+    def _rolled_parts(self, dice: str | int, on: int | None) -> tuple[int, Roll | None]:
+        """`_roll_damage_dice`, with the total as a `Sum` naming the dice. #2383."""
+        total, roll = self._roll_damage_dice(dice, on)
+        if roll is None:
+            return part(total, "dice", dice=str(dice)), None
+        if not roll.dice:
+            return total, roll
+        expr = roll.expr.partition("+")[0].partition("-")[0].strip()
+        return part(sum(roll.dice), "dice", dice=expr, faces=roll.dice) + roll.bonus, roll
+
     def _roll_damage_dice(
         self, dice: str | int, on: int | None = None,
     ) -> tuple[int, Roll | None]:
@@ -28849,7 +28871,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         if who is None or n <= 0:
             return 0
         pool = self._pool(who)
-        room = max(0, pool.maximum - pool.points)
+        room = max(0, pool.most - pool.points)
         got = min(n, room)
         if got <= 0:
             return 0
