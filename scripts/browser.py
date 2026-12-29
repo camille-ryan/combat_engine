@@ -6246,9 +6246,12 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
 
     calls.clear()
     card = page.locator("#card")
-    dim = icon(grey[0])
+    # Pressing one that answers something opens its own box. #2447.
+    habits = {h["name"] for h in state.get("habits") or []}
+    name, why = next((p["name"], p["reason"]) for p in kit
+                     if not p["available"] and p["name"] not in habits)
+    dim = icon(f"{name}: {why}")
     dim.hover()
-    why = next(p["reason"] for p in kit if not p["available"])
     check.that(_became(page, lambda: card.is_visible() and why in card.inner_text()),
                "pointing at a grey icon says why it cannot be used", card.inner_text()[-80:])
     dim.click(force=True)
