@@ -29,7 +29,7 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Go up and stay up. Yours, so it defaults to the caster.
 - `c.jump(self, squares_: 'int', *, on: 'int | None' = None, toward: 'int | None' = None, away_from: 'int | None' = None, no_provoke: 'bool' = False) -> 'int'`
   - A jump: ground crossed rather than walked over.
-- `c.move(self, squares_: 'int', *, who: 'int | None' = None, at: 'str' = '', toward: 'int | None' = None, away_from: 'int | None' = None, no_provoke: 'bool' = False) -> 'int'`
+- `c.move(self, squares_: 'int', *, who: 'int | None' = None, at: 'str' = '', toward: 'int | None' = None, away_from: 'int | None' = None, no_provoke: 'bool' = False, jumping: 'bool' = False) -> 'int'`
   - Walk. `at` names a movement mode to travel at instead.
 - `c.moving_as(self, mode: 'str', *, on: 'int | None' = None) -> 'bool'`
   - Is this creature moving that way **right now**?

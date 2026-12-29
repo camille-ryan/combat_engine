@@ -223,6 +223,8 @@ class Effect:
     #: whether the effect actually goes. The action is spent regardless,
     #: which is what the card says.
     drop_check: Callable[[Any, int], bool] | None = None
+    #: May whoever ends it do so while it is off the board? #2566.
+    drop_while_gone: bool = False
     #: **A condition on being allowed to sustain it at all**, for the
     #: printed Sustain that asks something of the sustainer beyond the
     #: action. `p13804`: *"Sustain Minor: the zone persists, and **you must

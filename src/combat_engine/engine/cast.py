@@ -2817,8 +2817,12 @@ class Cast:
         when: Callable[[Any, int], bool] | None = None,
         also: tuple[ActionType, int] | None = None,
         on_check: Callable[[Any, int], bool] | None = None,
+        while_gone: bool = False,
     ) -> Effect | None:
         """Let whoever holds this effect end it deliberately, for an action.
+
+        `while_gone` is for a creature that is off the board for as long as the effect
+        lasts, and comes back by ending it. It can do nothing else there. #2566.
 
         A zone, an aura or a conjuration may be given as it is, by its number.
 
@@ -2902,6 +2906,7 @@ class Cast:
                 effect.drop_also = also
             if on_check is not None:
                 effect.drop_check = on_check
+            effect.drop_while_gone = while_gone
             effect.drop_then = then
             if by is not None:
                 effect.drop_by = by
@@ -4193,6 +4198,17 @@ class Cast:
             on_resume=[lambda: moves.ignores.add(word)],
             by=self.ref,
         )
+
+    def jumps_safely(
+        self, *, on: int | None = None, until: When = When.ENCOUNTER
+    ) -> Effect | None:
+        """*"It doesn't provoke opportunity attacks when it jumps."* #2555.
+
+        The jump anybody can make as part of a move (`movement.leaps`). A power's own
+        jump says it with `c.jump(no_provoke=True)`.
+        """
+        return self.bonus("jump_safe", 1, on=self._who(on) if on is not None else self.me,
+                          until=until, kind="untyped")
 
     def running_start(
         self, *, on: int | None = None, until: When = When.ENCOUNTER
@@ -9554,9 +9570,11 @@ class Cast:
     def move(
         self, squares_: int, *, who: int | None = None, at: str = "",
         toward: int | None = None, away_from: int | None = None,
-        no_provoke: bool = False,
+        no_provoke: bool = False, jumping: bool = False,
     ) -> int:
         """Walk. `at` names a movement mode to travel at instead.
+
+        `jumping` is `c.jump`'s: nothing on the ground between acts on it. #2555.
 
         `no_provoke` is "this movement does not provoke opportunity attacks": this move
         and nothing after it. The header's own `no_provoke` is about a shot. #2503.
@@ -9607,6 +9625,7 @@ class Cast:
             with self._not_provoking(mover, no_provoke):
                 return walk(
                     self.world, mover, paths[dest],
+                    leap=len(paths[dest]) if jumping else 0,
                     prefer=lambda options: self._nearest_first(
                         options, toward, away_from, mover),
                 )
@@ -27792,7 +27811,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         rough = self.ignores_difficult(on=who, until=When.EOT)
         try:
             return self.move(squares_, who=who, toward=toward, away_from=away_from,
-                             no_provoke=no_provoke)
+                             no_provoke=no_provoke, jumping=True)
         finally:
             for held in (over, rough):
                 if held is not None:
