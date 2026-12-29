@@ -80,7 +80,7 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
-from . import beasts, crew, hero_names, naming, purse, warming, whose
+from . import beasts, choosing, crew, hero_names, naming, purse, readying, warming, whose
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
@@ -133,8 +133,8 @@ class Story:
     phase: str = ""
     #: What answers in this story, once a page has asked for it to be loaded. #2369.
     voices: tuple[llm.Role, ...] = ()
-    #: The companions about to speak, by name, while a player is asked. Empty when
-    #: that is all of them, or when nobody knows yet. #1776.
+    #: What each companion about to speak wants to do, while a player is asked: "Fiora
+    #: wants to ...". Empty until one has something worth it. #2355.
     moment: list[str] = field(default_factory=list)
     #: The party wins every fight and none is played. Off unless the page
     #: asks. `story/CLAUDE.md`: it hands over every fight and **says so,
@@ -772,6 +772,20 @@ def _between(story: Story) -> None:
         _levels(story)
 
 
+def _moments(story: Story, director: beat_mod.Director) -> None:
+    """Have the page told what the companions want to do, once they know. #2355."""
+    def moment(slots: list[int]) -> None:
+        del slots
+        story.moment = []
+
+    def wanting(slot: int, what: str) -> None:
+        # From a worker thread each: added to the list, or one of two at once is lost.
+        if what:
+            story.moment.append(f"{story.campaign.persona(slot).name} wants to {what}.")
+
+    director.moment, director.wanting = moment, wanting
+
+
 def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     """Play the scene the campaign is on. Returns when it parks or ends.
 
@@ -797,12 +811,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             story.phase = which
         director.phases = phase
 
-        def moment(slots: list[int]) -> None:
-            others = [i for i, who in enumerate(story.campaign.control)
-                      if who != "human" and not story.campaign.party.sheets[i].down]
-            story.moment = ([] if set(slots) >= set(others)
-                            else [story.campaign.persona(i).name for i in slots])
-        director.moment = moment
+        _moments(story, director)
 
     going_on: list[Any] = []
 
@@ -931,6 +940,12 @@ def rest(story: Story, *, night: bool) -> None:
         _between(story)
 
     story.gate.run(body)
+
+
+def make_ready(story: Story, slot: int, place: str, ref: str) -> None:
+    """What a hero has ready for the day, after a night's sleep. #2108."""
+    readying.pick(story, slot, place, ref)
+    keep(story)
 
 
 def ill(story: Story) -> list[dict[str, Any]]:
@@ -1107,6 +1122,7 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
     return {
         "name": who[:1].upper() + who[1:],
         "yours": story.campaign.controls(slot) == "human",
+        "asks": choosing.offers(story, slot),
         "pack": pack,
         "others": others,
         "places": [{**told(place), "label": _WORN[place["id"]],
@@ -1117,13 +1133,23 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
 def change_gear(story: Story, slot: int, ref: str, place: str) -> None:
     """Put `ref` on in `place`, or with no ref take off what is there. Refused, the
     `ValueError` says why."""
+    _dress(story, lambda: wear.swap_in(story.campaign, slot, ref, place) if ref
+           else wear.swap_out(story.campaign, slot, place))
+
+
+def settle(story: Story, slot: int, row: str, picked: list[str]) -> None:
+    """Choose what an item asks its owner. Once, and for good. #2520."""
+    _dress(story, lambda: wear.answer(story.campaign, slot, row, picked))
+
+
+def _dress(story: Story, change: Callable[[], str]) -> None:
+    """Make one change between two scenes and keep the story, or say why not."""
     if not dressing(story):
         raise ValueError("Gear is for between two scenes.")
     why = []
 
     def body() -> None:
-        why.append(wear.swap_in(story.campaign, slot, ref, place) if ref
-                   else wear.swap_out(story.campaign, slot, place))
+        why.append(change())
         if not why[0]:
             keep(story)
 
@@ -1470,9 +1496,10 @@ def heard_as(line: str, how: str) -> tuple[str, str]:
     return got.speech, got.doing
 
 
-def who_tries(story: Story, line: str) -> list[str]:
-    """The companions who would try what a typed line asks. Empty when it is the player's
-    own, and where nobody can be asked: a riddle, or the inn. #2381."""
+def who_tries(story: Story, line: str) -> list[list[str]]:
+    """The companions who would try what a typed line asks: a list for each thing asked, of
+    those who might do it. Empty when it is the player's own, and where nobody can be asked:
+    a riddle, or the inn. #2381, #2380."""
     question, scene = story.gate.question, story.module.scenes.get(story.campaign.scene or "")
     if question is None or question.kind != "say" or scene is None:
         return []
@@ -1549,6 +1576,7 @@ def state(story: Story) -> dict[str, Any]:
     scene = story.module.scenes.get(story.campaign.scene or "")
     question = story.gate.question
     better = _better_packed(story)
+    asked = choosing.waiting(story) if dressing(story) else set()
     lines, cards = naming.marked(story.module, story.campaign, story.lines)
     return {
         "id": story.id,
@@ -1581,9 +1609,11 @@ def state(story: Story) -> dict[str, Any]:
         "waking": warming.loading(story.voices),
         "working": story.gate.working,
         "fights": story.fights,
-        "heroes": [{**h, "better": i in better, "plays": whose.plays(story, i)}
+        "heroes": [{**h, "better": i in better, "asked": i in asked,
+                    "plays": whose.plays(story, i)}
                    for i, h in enumerate(_heroes(story.campaign))],
         "rests": rests(story),
+        "readies": readying.offers(story, _told),
         "dressing": dressing(story),
         "raisable": raisable(story),
         "ill": ill(story),

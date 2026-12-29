@@ -15,7 +15,7 @@ import re
 from collections.abc import Collection, Iterable
 
 from combat_engine.engine import World
-from combat_engine.engine.components import Side, Stats
+from combat_engine.engine.components import Barrier, Side, Stats
 from combat_engine.engine.grid import Door, Square
 from combat_engine.engine.query import light_level
 from combat_engine.engine.types import Ability, Light, Team
@@ -71,6 +71,8 @@ def land(world: World, here: Ground, squares: Collection[Square]) -> list[str]:
     says = solid(world, min(squares))
     if set(squares) & world.difficult():
         says.append(ROUGH)
+    if here.hides:
+        says.append(SIGHT)
     if here.cover:
         says.append(f"{COVER} to anyone in it")
     if here.cover == BOTH:
@@ -83,7 +85,9 @@ def scenery(world: World, eid: int, squares: Collection[Square]) -> list[str]:
     if any(sq in world.grid.blocking for sq in squares):
         return solid(world, min(squares))
     held = any(eid in world.grid.bodies(sq) for sq in squares)
-    return [MOVE if held else "Does not block movement"]
+    # A cage or a railing is seen and shot through. #2475.
+    shields = [COVER] if world.get(eid, Barrier) is not None else []
+    return [MOVE if held else "Does not block movement", *shields]
 
 
 def door(world: World, it: Door) -> list[str]:

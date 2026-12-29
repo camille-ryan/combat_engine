@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from . import cast_list
 from .gist import _pages
 
 _XP = r"(?P<xp>\d[\d, ]*) ?XP"
@@ -37,6 +38,42 @@ class Printed:
     xp: int
     #: One way in of several. A party has one of them.
     hook: bool = False
+    #: Where on the page it stands.
+    at: int = 0
+    #: What it pays the whole party, in gold.
+    coins: int = 0
+
+
+#: Gold somebody pays, and not a price or a find.
+_GP = re.compile(r"(\d[\d,]*) ?-?gp\b(?! per day)", re.I)
+_PAYS = re.compile(r"\b(?:pay(?:s|ing)?|reward\w*|offer\w*|pledg\w+|award\w*|promis\w+)\b", re.I)
+_EACH = re.compile(r"\beach\b|\bapiece\b|\bper (?:character|hero|person|PC)\b", re.I)
+#: How far from the quest's own line its pay is looked for.
+_ROUND = 900
+
+
+def _pay(near: str, party: int) -> int:
+    """The last gold somebody pays in this text, for the whole party."""
+    out = 0
+    for one in re.split(r"(?<=[.!?”])\s+", " ".join(near.split())):
+        if _PAYS.search(one) and (got := _GP.search(one)):
+            out = int(got[1].replace(",", "")) * (party if _EACH.search(one) else 1)
+    return out
+
+
+def _coins(page: str, hit: re.Match[str], last: int, party: int) -> int:
+    """What a quest pays: beside its XP, or else where somebody offers it, just before.
+    `last` is where the quest before it ends. A quest with a heading is told below it."""
+    beside, *more = re.split(r"[.!?]\s", page[hit.end():hit.end() + _ROUND], maxsplit=2)
+    if more and _PAYS.search(more[0]) and re.match(r"(?:In addition|Also)\b", more[0]):
+        beside = f"{beside} {more[0]}"
+    if got := _GP.search(beside):
+        return int(got[1].replace(",", "")) * (party if _EACH.search(beside) else 1)
+    below = page[hit.end():hit.end() + _ROUND]
+    if hit["name"].strip():
+        cut = [m.start() for shape in _QUESTS for m in shape.finditer(below)]
+        return _pay(below[:min(cut, default=len(below))], party)
+    return _pay(page[max(last, hit.start() - _ROUND):hit.start()], party)
 
 
 def quests(page: str, party: int = 5, before: str = "") -> list[Printed]:
@@ -44,15 +81,18 @@ def quests(page: str, party: int = 5, before: str = "") -> list[Printed]:
 
     `before` is the page before it, whose hooks may run on over this one.
     """
-    out = []
+    out: list[Printed] = []
     for shape in _QUESTS:
+        last = 0
         for m in shape.finditer(page):
             kind = (m["kind"] or "major").lower()
             xp = int(re.sub(r"\D", "", m["xp"]))
             hook = not m["name"] and bool(
                 _HOOK.search(page[:m.start()]) or _HOOK.search(before))
             out.append(Printed(" ".join(m["name"].split()), kind,
-                               xp * party if xp < _LEAST[kind] else xp, hook))
+                               xp * party if xp < _LEAST[kind] else xp, hook,
+                               m.start(), _coins(page, m, last, party)))
+            last = m.end()
     return out
 
 
@@ -170,6 +210,17 @@ def mount_up(foes: list[dict[str, Any]], page: str) -> list[str]:
     return said
 
 
+def called(foes: list[dict[str, Any]]) -> list[str]:
+    """Takes out those another foe here calls in by itself, or they would come twice: a
+    page lists them with the rest and says elsewhere that they aren't there yet. #2031."""
+    refs = {id(f): cast_list.find_by_name(f["name"]) for f in foes}
+    by = {whom: f["name"] for f in foes for whom in cast_list.calls(refs[id(f)])}
+    out = [f for f in foes if refs[id(f)] in by]
+    foes[:] = [f for f in foes if refs[id(f)] not in by]
+    return [f"{f.get('count', 1)} {f['name']} left out: {by[refs[id(f)]]} calls them in"
+            for f in out]
+
+
 def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
               say: Callable[[str], None] = print) -> dict[str, Any]:
     """The same adventure with every foe the rank its own heading gives it, every fight
@@ -186,6 +237,8 @@ def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
             scene["terrain"] = [w for w in scene.get("terrain", ()) if w not in (DARK, DIM)] + (
                 [] if how == BRIGHT else [how])
         if scene["kind"] == "combat":
+            for line in called(scene.get("foes") or []):
+                say(f"{scene['name']}: {line}")
             # How they fight is often overleaf. Both must be foes here, so it can't mislead.
             over = page_text(_pages(scene)[-1] + 1) if _pages(scene) else ""
             for line in mount_up(scene.get("foes") or [], f"{text}\n{over}"):

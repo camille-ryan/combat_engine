@@ -33,27 +33,14 @@ sys.path.insert(0, str(HERE.parent / "src"))
 
 import converted  # noqa: E402
 from combat_engine.story import module as mod  # noqa: E402
+from combat_engine.story.printed_checks import library, notices  # noqa: E402
 
 _S = converted._NAMES
-#: `Perception Check`, on a line of its own, with an optional bracket.
-_BLOCK = re.compile(
-    rf"^[ \t]*({_S})(\s+or\s+(?:{_S}))?\s+checks?\b[ \t]*(\([^)]*\))?\s*:?\s*"
-    rf"(?=DC\s*\d)", re.I | re.M)
-_TIER = re.compile(r"\s*DC\s*(\d+)\s*(\([^)]*\))?\s*:?\s*")
-#: A sentence that ends where its line does. What follows is the DM's.
-_END = re.compile(r"[.!?][\"\u201d\u2019']?[ \t]*(?:\n|$)")
-#: Words that make a sentence a note to the DM and not something seen.
-_NOTE = re.compile(r"\b(?:characters?|PCs?|adventurers?|listener|surpris\w*|"
-                   r"combat|DCs?|checks?|DM|players?|squares?)\b", re.I)
+
 #: How a challenge prints one of its skills: `Arcana (DC 12; ...)` or
 #: `Arcana DC 12`, starting a line.
 _ENTRY = re.compile(rf"^[\W_]*({_S})\s*\(?\s*DC\s*(\d+)(?!\s*(?:/|or)\s*\d)",
                     re.I | re.M)
-
-
-#: Uses in the whole library before a word is trusted to be one.
-COMMON = 3
-ENGLISH = Path("/usr/share/dict/words")
 
 
 @dataclass
@@ -63,96 +50,6 @@ class Found:
     notices: list[dict] = field(default_factory=list)
     numbers: list[tuple[str, str, int]] = field(default_factory=list)
     unsure: list[str] = field(default_factory=list)
-
-
-def library(root: Path) -> Counter[str]:
-    """Every word in every imported book, counted.
-
-    One book is too small: `wolves` and `dust` are in one adventure once.
-    """
-    known: Counter[str] = Counter()
-    for page in root.glob("*/pages/*.txt"):
-        known.update(re.findall(
-            r"[a-z]+", converted.mend(page.read_text(errors="ignore")).lower()))
-    # A machine's own word list where it has one. Without it the only
-    # difference is more lines for a person to look at.
-    if ENGLISH.exists():
-        plain = {w for w in ENGLISH.read_text(errors="ignore").split()
-                 if w.islower() and len(w) > 2}
-        for w in plain:
-            for end in ("", "s", "es", "ed", "ing"):
-                known[w + end] += COMMON
-            if w.endswith("e"):
-                known[w + "d"] += COMMON
-                known[w[:-1] + "ing"] += COMMON
-    return known
-
-
-def unsplit(text: str, known: Counter[str]) -> str:
-    """Join a word the scan cut in two at the end of a line.
-
-    A real line end keeps a space before it and a cut word does not, so two
-    halves that make a word the library knows are that word.
-    """
-    text = re.sub(r"\u00ad\s*", "", text)
-    text = re.sub(r"(?<=\d)\n(?=\d)", "", text)
-    for a, b in (("\ufb01", "fi"), ("\ufb02", "fl")):
-        text = re.sub(a + r" ?", b, text)
-
-    def join(m: re.Match[str]) -> str:
-        a, b = m.group(1), m.group(2)
-        return a + b if known[(a + b).lower()] >= COMMON else f"{a} {b}"
-
-    text = re.sub(r"\b([A-Za-z]+)\n([a-z]+)", join, text)
-    text = re.sub(r"\s+", " ", text).strip()
-    return re.sub(r" (?=[.,;!?])", "", text)
-
-
-def strange(text: str, known: Counter[str]) -> list[str]:
-    """Words the library hardly uses, or a lone letter: likely misread."""
-    text = re.sub(r"['\u2019](?:s|t|re|ve|ll|d|m)\b", "", text)
-    return [w for w in re.findall(r"[A-Za-z]+", text)
-            if (len(w) == 1 and w not in "aAI")
-            or (w.islower() and len(w) > 1 and known[w] < COMMON)]
-
-
-def notices(text: str, known: Counter[str]) -> tuple[list[dict], list[str]]:
-    """`(sure, unsure)` for one fight's pages."""
-    sure: list[dict] = []
-    unsure: list[str] = []
-    for m in _BLOCK.finditer(text):
-        skill, at = m.group(1).lower(), m.end()
-        aside = m.group(2) or m.group(3)
-        while tier := _TIER.match(text, at):
-            # `DC 2<newline>7` is 27.
-            cut = re.match(r"\n(\d)\b", text[tier.end(1):])
-            dc = int(tier.group(1) + (cut.group(1) if cut else ""))
-            start = tier.end()
-            if cut:
-                rest = text[tier.end(1) + 2:]
-                start = len(text) - len(rest.lstrip(" \t\n:"))
-            end = _END.search(text, start)
-            if end is None:
-                unsure.append(f"{skill} DC {dc}: no end to the sentence")
-                break
-            said = unsplit(text[start:end.end()], known)
-            # Senses only. Insight, Heal and the lores judge somebody or
-            # something already met, and before the fight nobody has been.
-            why = ("about something already met" if skill != "perception"
-                   else "only for some: " + aside.strip() if aside
-                   else "a note in brackets" if tier.group(2)
-                   else "reads as a note to the DM" if _NOTE.search(said)
-                   else "too long, so it ran on" if len(said) > 400
-                   else "an open quote" if said.count("\u201c")
-                   != said.count("\u201d")
-                   else "" if not (odd := strange(said, known))
-                   else f"misread or rare word: {', '.join(odd)}")
-            if why:
-                unsure.append(f"{skill} DC {dc}: {why} | {said[:200]}")
-            else:
-                sure.append({"skill": skill, "dc": dc, "says": said})
-            at = end.end()
-    return sure, unsure
 
 
 def numbers(scene: dict, text: str

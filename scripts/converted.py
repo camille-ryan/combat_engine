@@ -104,6 +104,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 from combat_engine.db import ROOT  # noqa: E402
 from combat_engine.engine.skills import SKILLS  # noqa: E402
 from combat_engine.story import reached  # noqa: E402
+from combat_engine.story.printed_checks import mend as joined  # noqa: E402
 
 MODULES = ROOT / "modules"
 
@@ -187,8 +188,7 @@ def mend(text: str) -> str:
     letter, a dropped space between short words, a word-final letter -- needs
     a guess to undo and is deliberately left alone. `#1791` says why.
     """
-    text = re.sub(r"-\s*\n\s*|-\s{1,3}", "", text)
-    return re.sub(r"(?<=[a-z])[8B](?=[a-z])", "g", text)
+    return joined(text)
 
 
 def page_text(module: Path, lo: int, hi: int) -> str:

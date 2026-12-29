@@ -38,7 +38,7 @@ import { countersFor, paintCounter } from "./counters.js";
 import { hasDie, makeDie, paintDie } from "./dice.js";
 import { dressed } from "./looks.js";
 import { dice, MINI_ASPECT, MINI_HEIGHT, paintMini, seedOf } from "./minis.js";
-import { makeLand, paintFloors } from "./land.js";
+import { climbOf, isFloor, makeLand, paintFloors } from "./land.js";
 import { makeProp } from "./props.js";
 
 const TILT = 0.66;
@@ -53,6 +53,7 @@ const ZONES = ["#8f6bff", "#39c0a5", "#ffb02e", "#ff5f9e"];
 const STUFF = {
   water: "#2f8fe0", fire: "#ff5a1f", cold: "#9be4ff", acid: "#c3e02a", poison: "#4fae3a", lightning: "#ffe14a",
   thunder: "#7f8bd0", radiant: "#fff0a0", necrotic: "#4a2f5c", psychic: "#e06ad0", force: "#8f6bff", hole: "#1c1410",
+  blood: "#a3161a",
   task: "#ffd23f",
 };
 const TALL = { tiny: 1.05, small: 1.4, medium: 1.8, large: 2.8, huge: 3.8, gargantuan: 4.8 };
@@ -64,6 +65,7 @@ const TONES = {
   "mv-free": { colour: "#35c46f", fill: 0.3, lift: 0.05, pick: true },
   "mv-risky": { colour: "#f0b429", fill: 0.38, lift: 0.05, pick: true },
   "mv-answer": { colour: "#4b8dff", fill: 0.42, lift: 0.05, pick: true },
+  "mv-about": { colour: "#ffd23f", fill: 0.6, lift: 0.05 },
   "hl-affected": { colour: "#ff5a5a", fill: 0.36, lift: 0.056, pick: true },
   "hl-target": { colour: "#ffd23f", fill: 0.6, lift: 0.059, pick: true },
   "hl-reach": { colour: "#ff8a3c", fill: 0.34, lift: 0.054 },
@@ -131,7 +133,7 @@ function planks() {
 }
 
 /** The printed battle map: flagstones, with an inked grid. */
-function battleMat(width, height, rough, floors, shaded) {
+function battleMat(width, height, rough, floors, shaded, lying) {
   const px = Math.min(112, Math.floor(4096 / Math.max(width, height)));
   const roll = dice(seedOf(`${width}x${height}`));
   return paint(width * px, height * px, (c, w, h) => {
@@ -152,6 +154,7 @@ function battleMat(width, height, rough, floors, shaded) {
       }
     }
     const land = paintFloors(c, floors, px, roll);
+    paintFloors(c, lying, px, roll, floors);
     for (const [x, y] of rough) {
       c.fillStyle = "rgba(96,72,44,.5)";
       c.fillRect(x * px, y * px, px, px);
@@ -680,6 +683,38 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   }
 
   /**
+   * One square of a cage or a railing: a post in the middle, and rails halfway to each
+   * square of the same fence beside it. It turns corners, where a gate runs straight.
+   */
+  function railing([x, y], squares) {
+    const has = (dx, dy) => squares.some(([a, b]) => a === x + dx && b === y + dy);
+    const ways = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => has(dx, dy));
+    for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      if (has(dx, dy) && !has(dx, 0) && !has(0, dy)) ways.push([dx, dy]);
+    }
+    if (!ways.length) ways.push([1, 0], [-1, 0]);
+    const iron = new THREE.MeshStandardMaterial({ color: "#6d737c", roughness: 0.5, metalness: 0.35 });
+    const post = new THREE.Group();
+    const put = (onto, shape, px, py) => {
+      const mesh = new THREE.Mesh(shape, iron);
+      mesh.position.set(px, py, 0);
+      mesh.castShadow = mesh.receiveShadow = true;
+      onto.add(mesh);
+    };
+    put(post, new THREE.CylinderGeometry(0.05, 0.05, 0.95, 8), 0, 0.475);
+    for (const [dx, dy] of ways) {
+      const side = new THREE.Group();
+      const long = Math.hypot(dx, dy) / 2;
+      // Built along x, then turned to its neighbour.
+      side.rotation.y = -Math.atan2(dy, dx);
+      for (const up of [0.2, 0.8]) put(side, new THREE.BoxGeometry(long, 0.05, 0.06), long / 2, up);
+      for (const along of [0.4, 0.8]) put(side, new THREE.CylinderGeometry(0.025, 0.025, 0.85, 6), long * along, 0.425);
+      post.add(side);
+    }
+    return { post, ways: ways.length };
+  }
+
+  /**
    * A gate, or a wall that can be hit: no figure and no base, only the thing itself across
    * its squares and a bar on top for its hit points. A wall's bricks are on the ground
    * already. It answers to all a mini does, but stands still, and sinks when it breaks.
@@ -996,7 +1031,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
 
     const edge = new THREE.MeshStandardMaterial({ color: "#3a2c22", roughness: 0.9 });
     const face = new THREE.MeshStandardMaterial({
-      map: battleMat(width, height, rough, board.floors || [], land.flatMap((t) => t.squares)),
+      map: battleMat(width, height, rough, board.floors || [], land.filter((t) => !t.flat).flatMap((t) => t.squares),
+        land.filter((t) => t.flat && isFloor(t.label)).map((t) => ({ of: t.label, squares: t.squares }))),
       roughness: 0.92,
     });
     const mat = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, height), [edge, edge, face, edge, edge, edge]);
@@ -1023,22 +1059,32 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const wooden = new Set((board.doors || []).flatMap((d) => d.squares.map(String)));
     const solid = new Set((board.blocking || []).map(String).filter((k) => !wooden.has(k)));
     grown = [];
-    const unknown = new Set();
+    const [unknown, lies, climbs] = [new Set(), new Set(), []];
     for (const thing of land) {
       const same = new Set(thing.squares.map(String));
+      const way = climbOf(thing.label, thing.squares, solid, thing.up);
+      const along = way ? thing.squares.map(([x, y]) => x * way[0] + y * way[1]) : [0];
+      const foot = Math.min(...along);
+      const of = Math.max(...along) - foot + 1;
+      if (way) climbs.push(`${thing.squares[0]}:${way}`);
       for (const sq of thing.squares) {
-        const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => same.has(`${sq[0] + a},${sq[1] + b}`));
+        const next = (all) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => all.has(`${sq[0] + a},${sq[1] + b}`));
         const { x, z } = squaresToWorld([sq]);
         const shut = solid.has(String(sq));
-        const { model, high, low, known } = makeLand(THREE, thing.label, dice(seedOf(`${thing.label}${sq}`)), beside);
+        const { model, high, low, known, lying } = makeLand(THREE, thing.label, dice(seedOf(`${thing.label}${sq}`)),
+          { beside: next(same), walls: next(solid), flat: thing.flat, shut, brick,
+            ...(way && { climb: { way, of, said: Boolean(thing.up) && !thing.up.includes(" or "), at: sq[0] * way[0] + sq[1] * way[1] - foot } }) });
         model.position.set(x, 0, z);
         model.traverse((o) => Object.assign(o.userData, { thing, ...(shut && o.isMesh && { wall: String(sq) }) }));
         ground.add(model);
         if (!known) unknown.add(thing.label);
+        if (lying) lies.add(thing.label);
         grown.push({ model, at: String(sq), high, low, shut });
       }
     }
     host.dataset.unknown = [...unknown].join(", ");
+    host.dataset.climbs = climbs.join(" ");
+    host.dataset.lying = [...lies].join(", ");
     host.dataset.land = land.map((t) => `${t.label}:${t.squares.length}`).join(" ");
     const bricks = (board.blocking || []).filter((sq) => !drawn.has(String(sq)) && !wooden.has(String(sq)));
     host.dataset.bricks = bricks.map(String).sort().join(" ");
@@ -1086,7 +1132,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         stone.rotation.set(roll() * 3, roll() * 3, 0);
       }
     }
-    for (const sq of board.obscuring || []) {
+    // A curtain hides what is behind it, and is no fog.
+    const fog = (board.obscuring || []).filter((sq) => !drawn.has(String(sq)));
+    host.dataset.fog = fog.length;
+    for (const sq of fog) {
       const { x, z } = squaresToWorld([sq]);
       const roll = dice(seedOf(`fog${sq.join()}`));
       for (let i = 0; i < 5; i++) {
@@ -1150,6 +1199,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     models = [];
     const named = [];
     const spots = [];
+    const faint = [];
     const taken = standing.flatMap((a) => (a.squares?.length ? a.squares : [a.square]));
     // Clear plastic templates, laid on the map.
     // Two braziers are one sort of thing, and share a colour. Two auras are not.
@@ -1160,10 +1210,12 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       const colour = STUFF[zone.made_of] || ZONES[sorts.indexOf(sort(zone)) % ZONES.length];
       // One that takes most of the room would hide the map. Its rim and its card are enough.
       // A flood is what the floor is, and has to look it.
-      const vast = zone.made_of !== "water" && squares.length * 2 > board.width * board.height;
+      const flood = ["water", "blood"].includes(zone.made_of) || /\b(pool|pond|lake)\b/i.test(zone.label || "");
+      const vast = !flood && squares.length * 2 > board.width * board.height;
       const sheet = new THREE.MeshStandardMaterial({ color: colour, transparent: true, opacity: vast ? 0.05 : STUFF[zone.made_of] && zone.made_of !== "task" ? 0.45 : 0.24, roughness: 0.2, depthWrite: false });
       const rim = new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.5 });
       const lift = 0.012 + i * 0.006;
+      if (vast) faint.push(zone.label);
       for (const sq of squares) {
         const { x, z } = squaresToWorld([sq]);
         const tile = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sheet);
@@ -1197,6 +1249,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     });
     host.dataset.named = named.join("|");
     host.dataset.namedAt = spots.join("|");
+    host.dataset.faint = faint.join("|");
     // One nobody can attack has no hit points to show, and is no actor.
     const gates = (board.things || []).filter((t) => t.kind === "gate");
     for (const thing of gates) {
@@ -1207,9 +1260,18 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       overlay.add(run);
     }
     host.dataset.gates = gates.map((t) => t.squares.join(";")).join(" ");
+    const rails = [];
     for (const thing of (board.things || []).filter((t) => !t.land && t.kind !== "gate")) {
       for (const sq of thing.squares || []) {
         const { x, z } = squaresToWorld([sq]);
+        if (thing.fence) {
+          const { post, ways } = railing(sq, thing.squares);
+          post.position.set(x, 0, z);
+          post.traverse((o) => { o.userData.thing = thing; });
+          overlay.add(post);
+          rails.push(`${sq}:${ways}`);
+          continue;
+        }
         const model = thing.kind === "scenery" && makeProp(THREE, thing.label, "");
         if (model) {
           model.position.set(x, 0, z);
@@ -1241,6 +1303,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         overlay.add(mesh);
       }
     }
+    host.dataset.fences = rails.join(" ");
   }
 
   // ----------------------------------------------------------------- showing

@@ -1138,6 +1138,7 @@ function relight() {
   else {
     clear(el.movement);
     highlight(null);
+    renderPendingSquares(state.pending);
     if (aiming) lightOptions(aiming.options);
   }
 }
@@ -1882,26 +1883,6 @@ function connect() {
     } catch (err) {
       console.warn("bad state payload", err, e.data);
     }
-  });
-
-  stream.addEventListener("done", (e) => {
-    try {
-      if (e.data) {
-        const payload = JSON.parse(e.data);
-        if (payload && payload.board) {
-          state = payload;
-          render();
-        }
-      }
-    } catch {
-      /* done may carry no body */
-    }
-    stream.close();
-    stream = null;
-    say("Stream closed — encounter finished.", "ok");
-    // The other way a fight can end: the monsters finished it on their own
-    // turn, so no `POST /act` of ours came back saying so.
-    refreshDay();
   });
 
   stream.onerror = () => {

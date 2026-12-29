@@ -91,12 +91,15 @@ def read_aloud(page: str) -> str:
         text = " ".join(" ".join(block).replace("*", "").replace(
             "_", "").split())
         block = []
+        # A word parted at the end of a line.
+        text = re.sub(r"(?<=[a-z])- (?=[a-z])", "", text)
         text = re.sub(r"^(?:[A-Z'\u2019]{2,} )+(?=[A-Z])", "", text)
         said = " ".join(_QUOTED.sub(" ", text).split())
         if (len(said) >= 80 and said[0].isupper() and text[0] not in '"\u201c('
                 and not _shouted(text)
                 and re.search(r"\byou(?:r|rself|rselves)?\b", said, re.I)
-                and not re.search(r"\b(?:PCs?|DM|THAC0)\b", said)
+                and not re.search(r"\b(?:PCs?|DM|THAC0|XP|characters?|adventurers|the adventure"
+                                  r"|page \d+)\b", said)
                 and not re.search(r"[\u2014\u2013]\s*[A-Z][^.]{3,}\.?$", said)):
             return text
     return ""

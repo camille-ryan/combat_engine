@@ -4,6 +4,11 @@ Between scenes, never in a fight: a board is laid from the sheet, and its gear
 is not looked at again. `Sheet.kit` is what is worn and `Sheet.carried` what is in
 the pack; `Sheet.packed` keeps the plus of a packed item and what of it is spent,
 so taking a thing off and putting it back on makes nothing fresh.
+
+Some items print a choice made when they are got, such as which spells are in a book.
+The answer stays with the item: in `Sheet.packed` as `chose`, and in `Sheet.choices`,
+where a fight reads it, while the item is worn. Until the player answers it is the usual
+one, and the row that asks is in `open`, or in `Sheet.unasked` while worn. #2520.
 """
 
 from __future__ import annotations
@@ -91,12 +96,43 @@ def _made(sheet: Sheet, ref: str) -> Magic | None:
     return chargen.magic_for(ref, plus=plus, powers=chargen._blocks_of(ref))
 
 
+def _records(rows: Sequence[str], choices: Sequence[str]) -> list[str]:
+    """What was chosen on these rows."""
+    return [c for c in choices if any(c.startswith(f"option:{row}:") for row in rows)]
+
+
+def _facts(sheet: Sheet, magic: Magic) -> set[str]:
+    return chargen.item_facts([magic], [*sheet.feats, *sheet.powers])
+
+
+def _usual(sheet: Sheet, magic: Magic, row: str) -> list[str]:
+    """What the game picks where nobody says. It goes by the item, so it never moves."""
+    return sorted(chargen.item_choices(
+        [row], sheet.build, f"{magic.ref}:{row}", held=_facts(sheet, magic)))
+
+
+def settle(sheet: Sheet, magic: Magic, chose: Sequence[str]) -> tuple[list[str], list[str]]:
+    """What is chosen on an item, with the usual pick where nothing was, and the rows
+    whose pick is still the player's: those that leave more than one."""
+    out, still = list(chose), []
+    for row in chargen.item_asks(magic.powers):
+        if _records([row], chose):
+            continue
+        usual = _usual(sheet, magic, row)
+        out += usual
+        if len(chargen.options_for(row, _facts(sheet, magic))) > len(usual) > 0:
+            still.append(row)
+    return out, still
+
+
 def pack(sheet: Sheet, ref: str, level: int) -> None:
     """Something new, into the pack. Of two alike the better bonus is remembered."""
     sheet.carried[ref] = sheet.carried.get(ref, 0) + 1
     plus = plus_at(ref, level)
     held = sheet.packed.setdefault(ref, {"plus": plus, "used": {}})
     held["plus"] = max(held["plus"], plus)
+    if "chose" not in held and (magic := _made(sheet, ref)) and chargen.item_asks(magic.powers):
+        held["chose"], held["open"] = settle(sheet, magic, [])
 
 
 def take_off(sheet: Sheet, slot: str) -> str:
@@ -110,6 +146,11 @@ def take_off(sheet: Sheet, slot: str) -> str:
     sheet.packed[ref] = {
         "plus": worn["plus"],
         "used": {p: sheet.spent.pop(p) for p in worn["powers"] if p in sheet.spent}}
+    if asks := chargen.item_asks(worn["powers"]):
+        chose = _records(asks, sheet.choices)
+        sheet.choices = [c for c in sheet.choices if c not in chose]
+        sheet.packed[ref] |= {"chose": chose, "open": [a for a in asks if a in sheet.unasked]}
+        sheet.unasked = [a for a in sheet.unasked if a not in asks]
     return ref
 
 
@@ -131,6 +172,61 @@ def put_on(sheet: Sheet, ref: str) -> str:
         take_off(sheet, place)
     sheet.kit = [*sheet.kit, asdict(magic)]
     sheet.spent |= before.get("used", {})
+    if chargen.item_asks(magic.powers):
+        # One packed before this was kept has no answer, and still has its question.
+        chose, still = (before["chose"], before["open"]) if "chose" in before else (
+            settle(sheet, magic, []))
+        sheet.choices, sheet.unasked = [*sheet.choices, *chose], [*sheet.unasked, *still]
+    return ""
+
+
+def questions(campaign: Campaign) -> list[dict]:
+    """What the players' own items still ask them, for a page. #2520.
+
+    `slot` and `name` say whose it is, `ref` is the item and `row` the line of it that
+    asks. `picks` of the `options` are to be picked, and `usual` is what it is until then.
+    """
+    from .maker import FEAT_ASKS
+
+    out = []
+    for slot, sheet in enumerate(campaign.party.sheets):
+        if campaign.controls(slot) != "human" or sheet.down:
+            continue
+        worn = [(chargen.magic_for(k["ref"], plus=k["plus"], powers=k["powers"]), row,
+                 sheet.choices) for k in sheet.kit for row in sheet.unasked
+                if row in k["powers"]]
+        packed = [(_made(sheet, ref), row, held["chose"])
+                  for ref, held in sheet.packed.items() if held.get("open")
+                  # Whoever can't use it isn't asked: it may go to a friend, or be sold.
+                  and not refusal(sheet, ref) for row in held["open"]]
+        for magic, row, chose in (*worn, *packed):
+            usual = [c.rpartition(":")[2] for c in _records([row], chose)]
+            offers = list(chargen.options_for(row, _facts(sheet, magic))) if magic else []
+            if magic is None or len(offers) <= len(usual):
+                continue
+            out.append({"slot": slot, "name": campaign.persona(slot).name, "ref": magic.ref,
+                        "row": row, "says": FEAT_ASKS[row], "options": offers,
+                        "picks": len(usual), "usual": usual})
+    return out
+
+
+def answer(campaign: Campaign, slot: int, row: str, picked: Sequence[str]) -> str:
+    """The player settles one. It is asked once. `""`, or why not, for them to read."""
+    one = next((q for q in questions(campaign) if q["slot"] == slot and q["row"] == row), None)
+    if one is None:
+        return "There is nothing to choose there now."
+    if len(set(picked)) != one["picks"] or not set(picked) <= set(one["options"]):
+        return f"Pick {one['picks']} of what is on the list."
+    sheet, took = campaign.party.sheets[slot], [f"option:{row}:{p}" for p in picked]
+    if row in sheet.unasked:
+        old = _records([row], sheet.choices)
+        sheet.choices = [*(c for c in sheet.choices if c not in old), *took]
+        sheet.unasked.remove(row)
+        return ""
+    held = sheet.packed[one["ref"]]
+    old = _records([row], held["chose"])
+    held["chose"] = [*(c for c in held["chose"] if c not in old), *took]
+    held["open"].remove(row)
     return ""
 
 
