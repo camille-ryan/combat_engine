@@ -33,7 +33,7 @@ from combat_engine.ratings import UNRATED, rating
 from combat_engine.story import Party, Sheet, fielded, maker, tavern
 from combat_engine.story import save as saves
 
-from . import beasts, dto, hero_gear, hero_names, starting
+from . import beasts, combos, dto, hero_gear, hero_names, starting
 from . import looks as looks_mode
 from .mini import HEAD_OF, mini
 from .skilled import Skilled, beside
@@ -1297,6 +1297,12 @@ def _given(sheet: Sheet, slots: list[dto.HeroSlotDTO], settled: dict[str, str],
             if (label := by.get(ref, "From your class and what you chose in it"))]
 
 
+def _pickable(made: dict[str, list[dto.HeroSlotDTO]]) -> list[dto.HeroOptionDTO]:
+    """The powers and the feats on offer, everywhere but among what one would give up."""
+    return [o for key in ("power", "known", "borrow", "feat", "in", "trait")
+            for slot in made.get(key, ()) for o in slot.options]
+
+
 def draft(level: int, seed: int, group: str, answers: dict[str, str],
           party: Party | None = None, taken: tuple[str, ...] = ()) -> dto.HeroDraftDTO:
     """`party` is who the hero would join, where that is not a saved group."""
@@ -1404,8 +1410,11 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
         if key == "theme":
             for kind, more in own.items():
                 steps[-1].groups += _groups(kind, more, questions, wire)
-    next(s for s in steps if s.key == "power").given = _given(
+    given = next(s for s in steps if s.key == "power").given = _given(
         sheet, [s for x in steps for g in x.groups for s in g.slots], settled, wire)
+    # What is only suggested so far, or comes with a suggestion, is nobody's yet.
+    combos.light(_pickable(made), [*settled.values(), *(p.ref for p in given)],
+                 combos.friends(party, taken), combos.hands(gear), wire)
 
     buying = None
     if picked.get("way:0") == maker.BOUGHT:
@@ -1522,6 +1531,8 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str],
         made.setdefault("known" if q.key == "ready" else q.key, []).append(dto.HeroSlotDTO(
             id=slot, prompt=q.prompt, picked=q.options[took].ref,
             suggested=q.options[first].ref, options=options))
+    combos.light(_pickable(made), [*sheet.powers, *sheet.feats, *standing.values()],
+                 combos.friends(party, names, place) if party else [], combos.hands(gear), wire)
     own = _of_theme(made, questions)
     steps = []
     for key, title, keys in LEVEL_STEPS:

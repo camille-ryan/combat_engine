@@ -243,7 +243,9 @@ function whole(b, group, option) {
   if (group.suggested.includes(option.ref)) tags.append(div("pick-tag", "Suggested"));
   if (option.both) tags.append(div("pick-tag both-tag", "Raises both"));
   if (option.follows) tags.append(div("pick-tag", `Builds on ${option.follows}`));
+  if (option.combo) tags.append(div("pick-tag combo-tag", option.combo));
   if (option.facts) b.append(div("pick-facts", option.facts));
+  for (const line of option.combos) b.append(div("pick-combo", line));
   if (option.wants) b.append(div("pick-wants", `Asks for: ${option.wants}`));
   if (option.unchecked) b.append(div("pick-unchecked", option.unchecked));
   if (option.why) b.append(div("pick-why", option.why));
@@ -327,6 +329,10 @@ function small(b, group, option) {
     words.append(div("pick-tag both-tag", "Raises both"));
   }
   if (option.follows) words.append(div("pick-tag", `Builds on ${option.follows}`));
+  if (option.combo) {
+    b.classList.add("combo");
+    words.append(div("pick-tag combo-tag", option.combo));
+  }
   words.append(div("small-line", option.brief || option.facts));
   if (option.why) words.append(div("small-why", option.why));
   b.append(words);
@@ -390,12 +396,12 @@ const PARTS = ["", "You can take these, but they do not play to this build's str
 const NO_FEAT = "These cost a feat, and you have none left. You can give one back on the Feats step:";
 const shelfOf = (o) => (o.why ? 2 : o.suits ? 0 : 1);
 
-/** Every option of a group once: the suggested, then the rest as sent. A pick stays where it is. */
+/** Every option of a group once: the suggested, what goes with the party, then the rest as sent. A pick stays where it is. */
 function listed(group) {
   const seen = new Map();
   for (const s of group.slots) for (const o of s.options) if (!seen.has(o.ref)) seen.set(o.ref, o);
   const rank = (o) =>
-    group.suggested.includes(o.ref) ? 0 : o.follows ? 1 : shelfOf(o) + 2;
+    group.suggested.includes(o.ref) ? 0 : o.follows ? 1 : 2 * shelfOf(o) + (o.combo ? 2 : 3);
   return [...seen.values()].sort((a, b) => rank(a) - rank(b));
 }
 
@@ -440,7 +446,7 @@ function choices(group) {
     const found = all.filter(
       (o) =>
         (!shelf || o.shelf === shelf || o.shelves.includes(shelf)) &&
-        (!word || `${o.label} ${o.shelf} ${o.facts} ${o.why} ${o.wants} ${o.leads.join(" ")} ${o.text} ${o.powers.map((p) => `${p.name} ${p.text}`).join(" ")}`.toLowerCase().includes(word)),
+        (!word || `${o.label} ${o.shelf} ${o.facts} ${o.why} ${o.wants} ${o.leads.join(" ")} ${o.combos.join(" ")} ${o.text} ${o.powers.map((p) => `${p.name} ${p.text}`).join(" ")}`.toLowerCase().includes(word)),
     );
     const shown = whole || state.open.has(id) ? found
       : found.filter((o, i) => i < FIRST || group.slots.some((s) => s.picked === o.ref));

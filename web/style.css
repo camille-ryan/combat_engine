@@ -2412,6 +2412,10 @@ body.tabletop:not(.replay-page) .table-stage {
 .small .pick-tag { display: inline-block; }
 .pick.both { background: #d6e4ee; }
 .both-tag { background: #2b5a80; }
+/* Goes well with what the party has. */
+.pick.combo { background: #e3ead2; }
+.combo-tag { background: #4d6b1f; }
+.pick-combo { color: #3c5518; font-weight: 600; }
 .small-line { display: -webkit-box; overflow: hidden; font-size: 0.8rem; color: #5d4b3a; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* A power's name on its colour, as on a printed card. */
 .band { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; padding: 0.25rem 0.6rem; font-weight: 700; line-height: 1.2; color: #0c0a08; }

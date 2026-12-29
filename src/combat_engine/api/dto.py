@@ -856,6 +856,9 @@ class HeroOptionDTO(BaseModel):
     leads: list[str] = Field(default_factory=list)
     #: The pick already made that this one builds on.
     follows: str = ""
+    #: Whose cards it goes well with, for a tag, and how, a line to each way. #1782.
+    combo: str = ""
+    combos: list[str] = Field(default_factory=list)
     #: Which shelf of a long list it goes on.
     shelf: str = ""
     #: What to write above it and those like it, where the list is in parts.

@@ -116490,6 +116490,122 @@ def a_traps_card_says_all_its_hit_does(out: Result) -> None:
         out.that(any(want in d for d in says(ref)), f"{ref} says: {want}", str(says(ref)))
 
 
+def the_hero_page_lights_what_goes_with_the_party(out: Result) -> None:
+    """One card sets a thing up, and another gains from it. Where a friend or the hero has
+    one half, the page marks the other half, and says whose it is. #1782."""
+    from combat_engine.api import hero as page
+    from combat_engine.chargen import tricks
+    from combat_engine.engine.dsl import get
+    from combat_engine.story import Party
+
+    ME = {"class:0": "fighter", "race:0": "r2"}
+
+    def crew(*has: str, down: bool = False) -> Party:
+        """One friend, who has these and nothing else."""
+        party = Party.of(["cleric"], 1, seed=1)
+        friend = party.sheets[0]
+        friend.powers = [h for h in has if h[0] == "p"]
+        friend.feats = [h for h in has if h[0] == "f"]
+        if down:
+            friend.max_hp, friend.hp = 20, -10
+        return party
+
+    def lit(party: Party, picks: dict[str, str] | None = None, **only: str) -> dict[str, Any]:
+        """Every card on the page that is marked, by its ref."""
+        made = page.draft(1, 1, "", {**ME, **(picks or {}), **only}, party,
+                          ("Ana",) * len(party.sheets))
+        return {o.ref: o for s in made.steps for g in s.groups for x in g.slots
+                for o in x.options if o.combo}
+
+    def told(cards: dict[str, Any], ref: str) -> str:
+        return " ".join(cards[ref].combos) if ref in cards else "not marked"
+
+    bare = page.draft(1, 1, "", ME, Party())
+    has = {g.name for s in bare.steps for g in s.given}
+    alone = [line for o in lit(Party()).values() for line in o.combos]
+    out.that(bool(has) and all(any(f"Your {n} " in line for n in has) for line in alone),
+             "with nobody else and nothing picked, only what the page says one has anyway counts",
+             str(alone))
+
+    # -- a friend knocks foes down: it pays for whoever has the blade for it
+    down = lit(crew("p7400"))
+    out.that("f2598" in down and "prone foe. Ana's " in told(down, "f2598")
+             and down["f2598"].combo == "Works with Ana"
+             and "Goes well together" in down["f2598"].shelves,
+             "a friend's knockdown marks what gains from one, and says whose it is",
+             told(down, "f2598"))
+    out.that("f2598" not in lit(crew("p7400"), {"class:0": "cleric"}),
+             "but not for a hero with no axe or heavy blade in hand")
+    dead = lit(crew("p7400", down=True))
+    out.that("Ana" not in str([o.combos for o in dead.values()]),
+             "nor where that friend is dead", told(dead, "f2598"))
+
+    # -- the other way about
+    gain = lit(crew("f2598"))
+    powers = {r for r in gain if r[0] == "p"}
+    says = {r for r in powers if "prone" in tricks._card(r)}
+    out.that({"p7400", "p10477"} <= powers and powers == says,
+             "a friend who gains from a foe on the ground marks each power that puts one there",
+             f"{len(powers)} marked, {sorted(powers - says)}")
+    out.that("prone" in tricks.sets("p289") and "p289" not in gain,
+             "but not one that is grey, for want of a shield", told(gain, "p289"))
+    out.that(told(gain, "p7400").startswith("This knocks a foe prone. Ana's "),
+             "and says which half is whose", told(gain, "p7400"))
+
+    # -- what only helps the one who has it
+    out.that("f9" not in lit(crew("p7400")), "a friend's charge does nothing for this hero's")
+    slot = next(x.id for s in page.draft(1, 1, "", ME, Party()).steps for g in s.groups
+                for x in g.slots if any(o.ref == "p7400" for o in x.options))
+    mine = lit(Party(), {slot: "p7400"})
+    out.that("f9" in mine and mine["f9"].combo == "Works with your picks"
+             and "Your " in told(mine, "f9"),
+             "and the hero's own does, once it is picked", told(mine, "f9"))
+    hinted = [x.picked for s in bare.steps for g in s.groups for x in g.slots
+              if x.id not in bare.answers and x.picked[:1] == "p"
+              and "charge" in tricks.sets(x.picked)]
+    out.that(bool(hinted) and "f9" not in lit(Party()),
+             "where such a power is only suggested, it marks nothing yet", str(hinted))
+
+    # -- the fine print of a card
+    polearm = tricks.GAINS["f806"][0]
+    out.that(tricks.fits("p5103", polearm) and not tricks.fits("p7402", polearm),
+             "a slide of 1 square is not enough where a card asks for 2")
+    out.that("prone" not in tricks.sets("p4482") and "held" in tricks.sets("p1008"),
+             "what a card saves you from is not what it does",
+             str((sorted(tricks.sets("p4482")), sorted(tricks.sets("p1008")))))
+    lost = [r for r in tricks.GAINS if get(r) is None]
+    idle = [r for r, how in tricks.GAINS.items() if not all(
+        any(tricks.fits(p, g) for p in ("p7400", "p5103", "p1008", "p11560", "p10888", "p10470",
+                                        "p13672", *_KINDRED)) for g in how)]
+    out.that(not lost and not idle, "every card on the list is written, and has a partner",
+             str((lost, idle)))
+
+    # -- and it stays a hint
+    most = 0.0
+    for seed, four in enumerate((["cleric", "wizard", "rogue", "warlord"],
+                                 ["ranger", "druid", "paladin", "bard"])):
+        party = Party.of(four, 6, seed=seed)
+        made = page.draft(6, seed, "", ME, party, ("Ana", "Bo", "Cy", "Di"))
+        feats = {o.ref: o for s in made.steps if s.key == "feat" for g in s.groups
+                 for x in g.slots for o in x.options if not o.why and not o.closed}
+        most = max(most, sum(bool(o.combo) for o in feats.values()) / len(feats))
+    out.that(0 < most < 0.06, "for an ordinary party only a few feats are marked", f"{most:.1%}")
+
+    # -- the same as a hero goes up a level
+    party = Party.of(["fighter", "cleric"], 1, seed=1)
+    party.sheets[1].powers = ["p7400"]
+    up = page.level_draft(party.sheets[0], "Bo", 1, {}, party, ("Bo", "Ana"), 0)
+    marked = {o.ref: o for s in up.steps for g in s.groups for x in g.slots
+              for o in x.options if o.combo}
+    out.that("f2598" in marked and marked["f2598"].combo == "Works with Ana",
+             "a hero going up a level is shown it too", str([*marked]))
+
+
+#: One power of each sort, for a card that gains from that sort.
+_KINDRED = ("p4201", "p7639", "p11061", "p10191", "p4131", "p7636", "p10189", "p12937",
+            "p2894", "p4199")
+
+
 def the_board_says_what_a_danger_does(out: Result) -> None:
     """A crevasse on the map says what it does to whoever goes in, by the page's numbers.
     So does the zone of a power, by its card."""
@@ -232815,6 +232931,10 @@ DRIVERS = {
     "trap_cards": (
         a_traps_card_says_all_its_hit_does,
         "a trap's card says all that its hit, its miss and its other attacks do (#2110)",
+    ),
+    "party_tricks": (
+        the_hero_page_lights_what_goes_with_the_party,
+        "the hero page marks what goes well with the party, and says whose it is (#1782)",
     ),
     "danger_said": (
         the_board_says_what_a_danger_does,
