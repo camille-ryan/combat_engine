@@ -1884,22 +1884,35 @@ def _would_be_flanked(world: Any, actor: int, dest: Any) -> bool:
 
 #: How long a trap's hold lasts, by the word its card is kept in.
 _TRAP_LASTS = {"save": When.SAVE_ENDS, "turn": When.EOTNT, "start": When.SOTNT,
-               "trap": When.EONT, "fight": When.ENCOUNTER}
+               "trap": When.EONT, "next": When.SONT, "fight": When.ENCOUNTER}
 
 
-def _trap_does(steps: Any) -> tuple[float, list[tuple[tuple[Condition, ...], When]], bool]:
+def _trap_does(steps: Any) -> tuple[float, list[T.Laid], bool]:
     """What a trap's hit does beside its damage: more damage, what it holds with and for
-    how long, and whether it kills outright. Shoves and an ended walk aren't here. #2574."""
-    from combat_engine.engine.rng import average, dice_or_flat
+    how long, and whether it takes everything. Shoves and an ended walk aren't here. #2574.
 
-    more, holds, dies = 0.0, [], False
+    Nor being hurt more by one kind of damage. A turn that ends is counted as one lost.
+    """
+    from combat_engine.engine.components import Mod
+    from combat_engine.engine.conditions import RULES
+    from combat_engine.engine.rng import average, dice_or_flat
+    from combat_engine.engine.traps import _LESS
+    from combat_engine.engine.types import DEFENCES
+
+    more: float = 0.0
+    holds: list[T.Laid] = []
+    dies = False
     for what, *how in steps:
         if what in ("both", "crit"):
             # On a critical the first, and otherwise the second if it has one.
             hurts, held, kills = _trap_does(how if what == "both" else how[1:])
             more, holds, dies = more + hurts, holds + held, dies or kills
-        elif what == "dies":
+        elif what in ("dies", "drops"):
             dies = True
+        elif what == "heal":
+            more -= how[0]
+        elif what == "over":
+            holds.append(T.Laid(when=When.EONT, conditions=(Condition.STUNNED,)))
         elif what == "damage":
             more += average(dice_or_flat(how[0]))
         elif what == "ongoing":
@@ -1907,7 +1920,7 @@ def _trap_does(steps: Any) -> tuple[float, list[tuple[tuple[Condition, ...], Whe
         elif what == "fall":
             more += average(f"{max(1, how[0] // 2)}d10")
         elif what == "grab":
-            holds.append(((Condition.IMMOBILIZED,), When.SAVE_ENDS))
+            holds.append(T.Laid(when=When.SAVE_ENDS, conditions=(Condition.IMMOBILIZED,)))
             more += how[1] / T.SAVE_CHANCE if how[1:] else 0
         elif what not in ("push", "pull", "slide", "back", "stop", "surge"):
             words, lasts, extra = (
@@ -1915,39 +1928,52 @@ def _trap_does(steps: Any) -> tuple[float, list[tuple[tuple[Condition, ...], Whe
                 else (what, how[0] if how else "start", {}))
             if burn := extra.get("burn"):
                 more += burn[0] / T.SAVE_CHANCE
+            if fails := extra.get("fails"):
+                # Once for each failed save before the one that ends it.
+                hurts, held, kills = _trap_does((fails,))
+                more += hurts * (1 - T.SAVE_CHANCE) / T.SAVE_CHANCE
+                holds, dies = holds + held, dies or kills
             known = tuple(Condition(w) for w in words.split() if w in _WORDS)
-            if known:
-                holds.append((known, _TRAP_LASTS.get(lasts, When.EONT)))
+            by, on = extra.get("less") or (0, "")
+            worse = [key for word in on.split() for key in _LESS[word]]
+            shown = tuple((d, -by) for d in DEFENCES if d.value in worse)
+            bare = extra.get("open_", False) or any(
+                RULES[c].grants_ca for c in known if c in RULES)
+            if known or worse or bare:
+                holds.append(T.Laid(
+                    when=_TRAP_LASTS.get(lasts, When.EONT), conditions=known, grants_ca=bare,
+                    mods=tuple(Mod(what=key, value=-by) for key in worse), defences=shown))
     return more, holds, dies
 
 
 _WORDS = frozenset(c.value for c in Condition)
 
 
-def _trap_deals(world: Any, victim: int, trap: Any) -> tuple[float, float]:
+def _trap_deals(world: Any, victim: int, eid: int) -> tuple[float, float]:
     """What being hit by this trap takes from `victim`: its hit points, and what the hold
     it leaves costs in hit points of its own output. #981, #2574."""
-    from combat_engine.engine.conditions import RULES
+    from combat_engine.engine.components import Trap
     from combat_engine.engine.rng import average, dice_or_flat
+    from combat_engine.engine.traps import _already
 
-    more, holds, dies = _trap_does(trap.on_a_hit)
+    trap = world.need(eid, Trap)
+    # Some do something else to one who is on the floor already, or slowed. #2575.
+    steps, hurt = _already(world, eid, victim, trap.on_a_hit)
+    more, holds, dies = _trap_does(steps)
     try:
-        dmg = average(dice_or_flat(trap.damage)) if trap.damage else 0.0
+        dmg = average(dice_or_flat(trap.damage)) if trap.damage and hurt else 0.0
     except ValueError:
         dmg = 0.0
     if dies:
         dmg = float(T.effective_hp(world, victim))
-    held = 0.0
-    if laid := tuple(T.Laid(when=when, conditions=words, grants_ca=any(
-            RULES[c].grants_ca for c in words if c in RULES)) for words, when in holds):
-        held = (T.potential(world, victim) * T.denial(world, victim, laid)
-                + T.enabled(world, victim, laid))
-    return dmg + more, held
+    held = (T.potential(world, victim) * T.denial(world, victim, holds)
+            + T.enabled(world, victim, holds)) if holds else 0.0
+    return max(0.0, dmg + more), held
 
 
-def _trap_costs(world: Any, actor: int, trap: Any) -> float:
+def _trap_costs(world: Any, actor: int, eid: int) -> float:
     """What being hit by this trap costs, in hit points of its own output."""
-    hurt, held = _trap_deals(world, actor, trap)
+    hurt, held = _trap_deals(world, actor, eid)
     return (T.risked(world, actor, hurt) if hurt else 0.0) + held
 
 
@@ -1982,7 +2008,7 @@ def trap_threat(world: Any, actor: int, eid: int) -> float:
     for who, team in near:
         if team is not mine.team or _is_down(world, who):
             continue
-        hurt, held = _trap_deals(world, who, trap)
+        hurt, held = _trap_deals(world, who, eid)
         odds = 1.0
         if trap.attack:
             need = defence(world, who, _DEFENCES.get(trap.defence, Defense.REF)) - trap.attack
@@ -2108,7 +2134,7 @@ def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
                 reach = store[(_round(world), eid)] = covers(world, eid)
         if (dest not in reach and here not in reach) if ticks else trod.isdisjoint(reach):
             continue
-        cost = _trap_costs(world, actor, trap)
+        cost = _trap_costs(world, actor, eid)
         if not ticks:
             worst = max(worst, cost)
             continue

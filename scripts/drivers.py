@@ -177431,7 +177431,8 @@ def a_trap_is_hit_for_what_it_would_do(out: Result) -> None:
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine import actions as A
     from combat_engine.engine.components import Trap
-    from combat_engine.engine.types import Team
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Condition, Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat as T
 
@@ -177463,7 +177464,7 @@ def a_trap_is_hit_for_what_it_would_do(out: Result) -> None:
              and not any(D.wasted_on_a_gate(w, me, a) for a in hits),
              "**one that attacks each round is worth hitting**, up to what it would do",
              f"{max(swing, default=0):.1f} of {worth:.1f}")
-    hurt, held = D._trap_deals(w, me, w.need(eid, Trap))
+    hurt, held = D._trap_deals(w, me, eid)
     most = T.ROUNDS * (hurt + T.potential(w, me))
     out.that(held > T.potential(w, me) and worth <= most,
              "a hold for the whole fight is not lost again each round",
@@ -177472,6 +177473,26 @@ def a_trap_is_hit_for_what_it_would_do(out: Result) -> None:
     T.clear()
     D.forget()
     out.that(D.trap_threat(w, me, eid) == 0, "and nothing once it is broken")
+    # -- a card that does something else to one already hurt by it. #2575 ---
+    def dealt(ref: str, *was: str) -> tuple[float, float]:
+        w, me, eid, _ = laid(ref, foe=True)
+        for word in was:
+            w.effects.apply(me, me, When.ENCOUNTER, label="posed", conditions=(Condition(word),))
+        T.clear()
+        D.forget()
+        return D._trap_deals(w, me, eid)
+
+    up, floored = dealt("t:11"), dealt("t:11", "prone")
+    out.that(up[0] > 0 and floored[0] == 0 and floored[1] > up[1],
+             "**one on the floor already loses the turn and not the hit points**",
+             f"{up}, {floored}")
+    dazed, stunned = dealt("t:166", "dazed"), dealt("t:166", "stunned")
+    out.that(dealt("t:166")[1] < dazed[1] and stunned[0] > dazed[0],
+             "dazed already, it stuns; stunned already, it takes all they have left",
+             f"{dealt('t:166')}, {dazed}, {stunned}")
+    open_ = dealt("t:145")
+    out.that(open_[1] > 0, "being easier to hit counts, where its words alone cost nothing",
+             f"{open_[1]:.2f}")
     w, me, eid, hits = laid("t:1083")
     out.that(bool(hits) and D.trap_threat(w, me, eid) == 0
              and all(D.wasted_on_a_gate(w, me, a) for a in hits),
