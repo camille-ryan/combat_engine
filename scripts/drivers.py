@@ -120932,6 +120932,44 @@ def the_board_sends_what_stands_on_its_lines(out: Result) -> None:
              "and no square is filled by it", "")
 
 
+def the_page_is_told_who_rides_whom(out: Result) -> None:
+    """A rider and its mount share a space, so the page draws one on the other's back. The
+    mount's step brings the rider, and is told before the rider's own. #2392."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.events import Moved
+    from combat_engine.engine.movement import step
+    from combat_engine.engine.query import creatures
+    from combat_engine.engine.types import Relation
+
+    session = Session.create(seed=7)
+    world, wire = session.world, session.wire
+    mount = next(e for e in sorted(creatures(world)) if not (wire.id(e) or "").startswith("pc"))
+    rider = next(e for e in sorted(creatures(world)) if (wire.id(e) or "").startswith("pc"))
+    names = wire.id(rider), wire.id(mount)
+    out.that({a.rides for a in render.state(session).actors} == {None},
+             "nobody rides at first, and nobody is said to", "")
+    at = world.need(mount, Position).square
+    world.grid.lift(rider)
+    world.need(rider, Position).square = at
+    world.relations.set(Relation.RIDDEN_BY, mount, rider)
+    said = {a.id: a.rides for a in render.state(session).actors if a.rides}
+    out.that(said == {names[0]: names[1]}, "the rider names its mount, and nobody else does",
+             str(said))
+    to = next(sq for sq in ((at[0] + dx, at[1] + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+              if world.grid.inside(sq) and sq not in world.grid.blocking
+              and not world.grid.occupants.get(sq))
+    seen: list[tuple[int, Square]] = []
+    world.bus.on(Moved, lambda ev: seen.append((ev.actor, ev.to)))
+    step(world, mount, to, kind="place")
+    out.that(seen[:2] == [(mount, to), (rider, to)],
+             "the mount's step is told first, and the rider's ends in the same square", str(seen))
+    world.relations.clear(Relation.RIDDEN_BY, mount, rider)
+    out.that({a.rides for a in render.state(session).actors} == {None},
+             "and once it is off, no more", "")
+
+
 def the_page_asks_before_a_heros_oil_is_used_up(out: Result) -> None:
     """In a hard fight the computer may use up what a companion bought. The player's own
     hero is asked about first, before the computer plays them, and it holds for that one
@@ -235307,6 +235345,10 @@ DRIVERS = {
     "lines_sent": (
         the_board_sends_what_stands_on_its_lines,
         "a wall or a fence between two squares reaches the page, and its card is true (#2416)",
+    ),
+    "who_rides": (
+        the_page_is_told_who_rides_whom,
+        "the page is told who is on whose back (#2392)",
     ),
     "oils_asked": (
         the_page_asks_before_a_heros_oil_is_used_up,

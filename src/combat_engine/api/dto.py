@@ -277,6 +277,8 @@ class ActorDTO(BaseModel):
     apart: bool = False
     square: Square
     squares: list[Square]
+    #: Whose back they are on. The two share a space. #2392.
+    rides: str | None = None
     hp: int
     hp_max: int
     temp_hp: int = 0

@@ -517,6 +517,8 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         and side.team is Team.NEUTRAL,
         square=pos.square,
         squares=sorted(pos.squares),
+        rides=next((on for mount in world.relations.sources(Relation.RIDDEN_BY, eid)
+                    if (on := wire.id(mount)) is not None), None),
         hp=health.hp,
         hp_max=health.max_hp,
         temp_hp=health.temp,

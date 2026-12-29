@@ -452,6 +452,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     camera.updateMatrixWorld();
     for (const s of stands.values()) {
       s.yaw.rotation.y = yawOf(s);
+      behind(s);
       s.tray.rotation.y = view.yaw;
     }
     host.dataset.dots = dots().toFixed(1);
@@ -487,7 +488,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       for (const up of [0.1, 0.4, 0.75]) {
         for (const across of [-0.7, 0, 0.7]) {
           const spot = s.root.position.clone().addScaledVector(side, across * s.radius);
-          spot.y = up * (s.down ? 0.4 : s.tall);
+          spot.y = up * (s.down ? 0.4 : s.tall) + (s.raised || 0);
           const to = spot.clone().sub(camera.position);
           look.far = to.length();
           look.set(camera.position, to.normalize());
@@ -640,6 +641,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   function faceTo(s, dx, dz, ms = 0) {
     if ((!dx && !dz) || s.down || s.still) return Promise.resolve();
     s.face = { x: dx, z: dz };
+    behind(s);
+    for (const up of ridersOf(s)) faceTo(up, dx, dz, ms);
     const from = s.yaw.rotation.y;
     const by = yawOf(s) - from;
     if (Math.abs(by) < 0.01) return Promise.resolve();
@@ -817,6 +820,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       glow,
       tray,
       counters: [],
+      base,
+      feet: card.position.y,
+      raised: 0,
       radius,
       tall,
       span,
@@ -829,6 +835,32 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       print: "",
       full: 1,
     };
+  }
+
+  /**
+   * Put a mini on another's back: the figure behind that one and so high that it looks out
+   * over it, and its own ring inside the bigger base. `null` sets it down again. #2392.
+   */
+  function seat(s, mount) {
+    if (s.still) return;
+    s.raised = mount ? Math.max(0.3, 0.66 * (TALL[mount.size] || TALL.medium) - 0.4 * s.tall) : 0;
+    s.card.position.y = s.feet + s.raised;
+    if (mount) s.face = stands.get(mount.id)?.face || s.face;
+    behind(s);
+    s.base.visible = !mount;
+    s.glow.position.y = mount ? BASE_THICK + 0.008 : 0.03;
+  }
+
+  /** The figure stands behind the one it rides, as the viewer sees it, whichever way it is turned. */
+  function behind(s) {
+    if (s.card && !s.still) s.card.position.z = s.raised ? -0.12 * (Math.sign(Math.cos(yawOf(s) - view.yaw)) || 1) : 0;
+  }
+
+  const ridersOf = (s) => [...stands.values()].filter((up) => up.raised && actors.get(up.id)?.rides === s.id);
+
+  /** Whoever is on this one's back goes where it goes. */
+  function carry(s) {
+    for (const up of ridersOf(s)) up.root.position.copy(s.root.position);
   }
 
   function dress(s, actor) {
@@ -1369,7 +1401,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         stands.set(actor.id, s);
         s.yaw.rotation.y = yawOf(s);
       }
-      s.root.position.set(at.x, 0, at.z);
+      const mount = actors.get(actor.rides);
+      const on = mount ? squaresToWorld(mount.squares) : at;
+      s.root.position.set(on.x, 0, on.z);
+      seat(s, mount);
       s.full = actor.hp_max || 1;
       dress(s, actor);
       s.health.material.color.set(sideOf(actor));
@@ -1398,7 +1433,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
 
   // ----------------------------------------------------------------- playing
 
-  const above = (s) => (s.down ? 0.7 : s.tall + 0.25);
+  const above = (s) => (s.down ? 0.7 : s.tall + 0.25) + (s.raised || 0);
 
   function say(s, text, colour, ms, up = 0) {
     write(text, colour, s.root.position, above(s) + up, 0.7, ms * 5);
@@ -1542,6 +1577,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     return tween(ms * (walking ? 1.15 : 0.7), (t) => {
       const e = walking ? ease(t) : t;
       s.root.position.set(from.x + dx * e, walking ? Math.sin(t * Math.PI) * 0.26 : 0, from.z + dz * e);
+      carry(s);
       s.yaw.rotation.z = walking ? Math.sin(t * Math.PI * 2) * 0.09 : 0;
     });
   }
@@ -1567,6 +1603,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     return tween(ms, (t) => {
       const y = n === of && t >= 1 ? 0 : Math.sin(((n - 1 + t) / of) * Math.PI) * high;
       s.root.position.set(from.x + dx * t, y, from.z + dz * t);
+      carry(s);
       host.dataset.high = Math.max(Number(host.dataset.high || 0), y).toFixed(2);
     });
   }
@@ -1668,6 +1705,13 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
             break;
           case "moved":
             if (s && data.from && data.to) {
+              if (s.raised) {
+                // Carried: the mount's own step brought them, and is told first.
+                const on = actors.get(ev.actor)?.rides;
+                const there = String(data.to);
+                if (events.slice(0, events.indexOf(ev)).findLast((e) => e.kind === "moved" && e.actor === on)?.data.to?.join() === there) break;
+                seat(s, null);
+              }
               follow([squaresToWorld([data.to])]);
               if (data.leapt) {
                 const whole = sameJump(events, ev);
