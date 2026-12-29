@@ -35,11 +35,14 @@ import heavy
 from combat_engine.story import (
     comings,
     gist,
+    hauled,
     hearing,
     importer,
     intake,
+    kinds,
     llm,
     meet,
+    perils,
     printed,
     printed_challenge,
     printed_checks,
@@ -212,6 +215,12 @@ def main() -> int:
     raw = comings.put_in(raw, lambda n: intake.page_text(args.module, n, n)
                          if n in wanted else "", comes,
                          say=lambda line: print("  " + line, flush=True))
+    raw = hauled.put_in(raw, lambda n: intake.page_text(args.module, n, n)
+                        if n in wanted else "", sorted(wanted),
+                        say=lambda line: print("  " + line, flush=True))
+    raw = perils.put_in(raw, lambda n: intake.page_text(args.module, n, n)
+                        if n in wanted else "", sorted(wanted),
+                        say=lambda line: print("  " + line, flush=True))
     raw = printed_challenge.put_in(
         raw, lambda n: intake.page_text(args.module, n, n) if n in wanted else "",
         say=lambda line: print("  " + line, flush=True))
@@ -260,6 +269,10 @@ def main() -> int:
 
     raw = hearing.put_right(raw, hear, lambda line: print("  " + line, flush=True))
     raw = unscan.scenes(raw, importer.MODULES)
+    whole = sorted((importer.MODULES / args.module / "pages").glob("*.txt"))
+    raw = kinds.put_right(raw, [p.read_text(errors="replace") for p in whole],
+                          lambda line: print("  " + line, flush=True))
+    raw = hearing.speeches(raw)
     raw = titles.named(raw, lambda line: print("  " + line, flush=True))
     raw = townread.towned(
         raw, book,

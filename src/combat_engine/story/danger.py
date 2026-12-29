@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from random import Random
 from typing import Any
 
+from combat_engine.engine.actions import Action, perform
+from combat_engine.engine.cast import Cast
 from combat_engine.engine.components import Ident, Movement, Position, Side
 from combat_engine.engine.dsl import get, keywords_of
 from combat_engine.engine.durations import When
@@ -35,13 +37,14 @@ from combat_engine.engine.events import (
     TurnStart,
     ZoneEntered,
 )
-from combat_engine.engine.grid import distance, spread
+from combat_engine.engine.grid import Square, distance, neighbours, spread
 from combat_engine.engine.movement import forced, place
 from combat_engine.engine.query import alive, combatants, kinds_of, squares
 from combat_engine.engine.resolve import attack, deal_damage
 from combat_engine.engine.rng import dice_or_flat
 from combat_engine.engine.skills import SKILLS, check
 from combat_engine.engine.types import (
+    ActionType,
     Condition,
     DamageType,
     Defense,
@@ -141,15 +144,22 @@ class Danger:
     #: Whoever stands on it as it opens is in it. `told` is what the players read. #2434.
     opens: str = ""
     told: str = ""
+    #: Whoever is this near one who sets it off is struck as well: a scream. #2473.
+    reach: int = 0
+    #: Each patch of it strikes a creature once in the fight, and never again.
+    once_each: bool = False
+    #: A letter on the page's map. Whoever it hits runs for it at once, as far as a run goes.
+    runs: str = ""
 
 
 #: What such a one is called while it is shut, so that its card tells nothing.
 SHUT = ", covered"
 _WORDS = ("name", "says", "position", "against", "damage", "type", "until", "follows",
-          "skill", "toward", "falls", "lit", "slow", "opens", "told")
-_FLAGS = ("half", "prone", "once", "hidden", "quenched", "smokes", "inward")
+          "skill", "toward", "falls", "lit", "slow", "opens", "told", "runs")
+_FLAGS = ("half", "prone", "once", "hidden", "quenched", "smokes", "inward",
+          "once_each")
 _COUNTS = ("size", "count", "beside", "ongoing", "push", "near",
-           "dc", "drift")
+           "dc", "drift", "reach")
 _LISTS = ("when", "leaves", "spares")
 
 
@@ -170,7 +180,7 @@ def read(raw: Any, where: str, problems: list[str],
     for key in _WORDS:
         if key in raw:
             got[key] = str(raw[key]).strip()
-            if key not in ("name", "says", "told"):
+            if key not in ("name", "says", "told", "runs"):
                 got[key] = got[key].lower()
     for key in _FLAGS:
         got[key] = raw.get(key, False)
@@ -202,7 +212,7 @@ def read(raw: Any, where: str, problems: list[str],
         if not getattr(made, key):
             bad(f"a danger needs {key!r}")
     strikes = bool(made.damage or made.ongoing or made.leaves or made.prone
-                   or made.push or made.drift)
+                   or made.push or made.drift or made.runs)
     if made.when and made.slow and not strikes:
         bad("ground that is only slow has no 'when'")
     if not made.when and (strikes or not made.slow):
@@ -273,6 +283,13 @@ def read(raw: Any, where: str, problems: list[str],
             "else hides it, lights it or puts it out")
     if made.inward and made.position not in WAYS:
         bad(f"'inward' goes from a side of the floor: {', '.join(WAYS)}")
+    if (made.reach or made.once_each) and (made.when != (ENTER,) or made.once or made.follows):
+        bad("'reach' and 'once_each' are for one that stays where it is and strikes whoever "
+            "enters it, and more than once")
+    if made.once_each and made.size:
+        bad("'once_each' is by the patch, so it has no 'size'")
+    if made.runs and made.drift:
+        bad("nobody runs from water that carries them")
     if made.hidden and made.smokes:
         bad("a hidden one cannot smoke")
     return made if len(problems) == before else None
@@ -285,6 +302,19 @@ def _inward(world: World, side: str) -> frozenset[tuple[int, int]]:
     return frozenset((x + dx * n, y + dy * n) for x, y in middle
                      for n in range(max(wide, high))
                      if 0 <= x + dx * n < wide and 0 <= y + dy * n < high)
+
+
+def _patches(room: frozenset[Square]) -> list[frozenset[Square]]:
+    """The pieces of it that don't touch."""
+    out, left = [], set(room)
+    while left:
+        patch, edge = set(), {min(left)}
+        while edge:
+            patch |= edge
+            edge = (spread(edge, 1) & left) - patch
+        left -= patch
+        out.append(frozenset(patch))
+    return out
 
 
 def _spots(world: World, danger: Danger, pick: Random,
@@ -311,6 +341,8 @@ def _spots(world: World, danger: Danger, pick: Random,
         room -= spread({sq for eid in combatants(world)
                         if world.need(eid, Side).team is Team.PC
                         for sq in squares(world, eid)}, 1)
+    if danger.once_each:
+        return [(patch, patch) for patch in _patches(room)]
     if not danger.size:
         return [(room, room)] if room else []
     out = []
@@ -356,7 +388,8 @@ def lay(world: World, dangers: tuple[Danger, ...], seed: int,
                 out.append(_shut(world, danger, spot, named, tell, after_quake))
                 continue
             out.append(_wait(world, danger, thing, spot, named) if danger.lit
-                       else _arm(world, danger, spot, named))
+                       else _arm(world, danger, spot, named,
+                                 frozenset(at(danger.runs)) if at and danger.runs else frozenset()))
             if carry:
                 _spreads(world, danger, out[-1], named, pick)
     return out
@@ -427,7 +460,7 @@ def _spreads(world: World, danger: Danger, zone: int,
 
 
 def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
-         named: Callable[[int], str]) -> int:
+         named: Callable[[int], str], away: frozenset[Square] = frozenset()) -> int:
     if danger.hidden:
         zone = world.spawn(Ident(ref=f"z:{danger.name}"))
     else:
@@ -481,18 +514,20 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
         if held is not None:
             held.harm = Harm(
                 danger.when,
-                frozenset(e for e in combatants(world) if spared(e)),
+                frozenset(e for e in combatants(world) if spared(e)
+                          or (danger.once_each and e in struck)),
                 danger.attack, DEFENCES.get(danger.against),
                 tuple(Condition(w) for w in danger.leaves),
                 UNTIL[danger.until] if danger.leaves else None, danger.ongoing, danger.near)
 
     price()
-    if danger.spares and not danger.hidden:
+    if (danger.spares or danger.once_each) and not danger.hidden:
         world.bus.on(TurnStart, price)
 
     def strike(who: int) -> None:
         turn = (world.round, getattr(world.encounter, "index", 0))
-        if struck.get(who) == turn or not alive(world, who):
+        if (struck.get(who) == turn or not alive(world, who)
+                or (danger.once_each and who in struck)):
             return
         if spared(who):
             return
@@ -500,7 +535,7 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
         if danger.skill and check(world, who, danger.skill, danger.dc,
                                   purpose=danger.name).success:
             return
-        hit(world, danger, zone, who, ground())
+        hit(world, danger, zone, who, ground(), away)
         if danger.once:
             done.append(who)
             if not danger.hidden:
@@ -512,8 +547,14 @@ def _arm(world: World, danger: Danger, spot: frozenset[tuple[int, int]],
             return
         # A flier only passing over takes nothing, as in `Zones._burns`.
         moving = world.get(ev.actor, Movement)
-        if moving is None or not moving.passing:
-            strike(ev.actor)
+        if moving is not None and moving.passing:
+            return
+        near = [] if not danger.reach or spared(ev.actor) else [
+            e for e in combatants(world) if e != ev.actor and any(
+                distance(a, b) <= danger.reach
+                for a in squares(world, e) for b in squares(world, ev.actor))]
+        for who in (ev.actor, *near):
+            strike(who)
 
     def turned(ev: TurnStart | TurnEnd) -> None:
         if (not ev.ghost and not done
@@ -583,7 +624,7 @@ def _over(world: World, danger: Danger, zone: int, who: int,
 
 
 def hit(world: World, danger: Danger, zone: int, who: int,
-        spot: frozenset[tuple[int, int]]) -> None:
+        spot: frozenset[tuple[int, int]], away: frozenset[Square] = frozenset()) -> None:
     """Strike one creature: the roll if there is one, then what it does."""
     over = bool(danger.drift) and _carry(world, danger, zone, who, spot)
     dtype = DamageType(danger.type) if danger.type else DamageType.UNTYPED
@@ -613,6 +654,29 @@ def hit(world: World, danger: Danger, zone: int, who: int,
             who, zone, UNTIL[danger.until], label=danger.name,
             ongoing=(danger.ongoing, dtype) if danger.ongoing else None,
             conditions=[Condition(w) for w in danger.leaves], by=danger.name)
+    if away:
+        _bolt(world, who, away)
+
+
+def _bolt(world: World, who: int, there: frozenset[Square]) -> None:
+    """Off they run, by the shortest way there and as far as a run goes. Their own legs, so
+    it provokes, and it costs them what a run costs. #2473."""
+    if world.encounter is None:
+        return
+    far, edge, n = dict.fromkeys(there, 0), set(there), 0
+    while edge:
+        n += 1
+        edge = {sq for at in edge for sq in neighbours(at)
+                if sq not in far and world.grid.passable(sq)}
+        far |= dict.fromkeys(edge, n)
+    speed = Cast(world, who, "").speed_of(who) + 2
+    paths = world.reachable_paths(who, speed, kind="run")
+    here = world.need(who, Position).square
+    if not (nearer := [sq for sq in sorted(paths) if far.get(sq, n) < far.get(here, n)]):
+        return
+    dest = min(nearer, key=lambda sq: (far[sq], len(paths[sq])))
+    perform(world, world.encounter, who, Action(
+        kind="run", cost=ActionType.FREE, dest=dest, path=tuple(paths[dest])))
 
 
 def ref_name(names: dict[str, str], world: World) -> Callable[[int], str]:
