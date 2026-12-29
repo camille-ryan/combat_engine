@@ -176345,6 +176345,68 @@ def a_price_of_two_swings_minds_the_target(out: Result) -> None:
              f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
 
 
+def a_trap_is_hit_for_what_it_would_do(out: Result) -> None:
+    """A hero may attack a trap with hit points, and the AI had no price for it. #2076."""
+    import sqlite3
+    from random import Random
+
+    from combat_engine import chargen, db
+    from combat_engine.content import loader
+    from combat_engine.content.terrain import arm
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import actions as A
+    from combat_engine.engine.components import Trap
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    pol = D.DoctrinePolicy()
+    con = sqlite3.connect(db.GAME)
+    con.row_factory = sqlite3.Row
+
+    def laid(ref: str, foe: bool = False) -> tuple[Any, int, int, list[Any]]:
+        T.clear()
+        D.forget()
+        row = dict(con.execute("SELECT * FROM trap WHERE ref = ?", (ref,)).fetchone())
+        w = World(Grid(20, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("fighter", 5, []), (8, 7))
+        loader.spawn(w, "m1007", (8, 6) if foe else (18, 12), team=Team.ENEMY)
+        eid = arm(w, (9, 7), level=row["level"], ref=ref, pick=Random(1), printed=row)
+        w.need(eid, Trap).found = True
+        enc = Encounter(w)
+        enc.start()
+        w.turn = me
+        hits = [a for a in A.legal(w, enc, me)
+                if a.available and a.kind == "power" and a.targets == (eid,)]
+        return w, me, eid, hits
+
+    w, me, eid, hits = laid("t:931")
+    out.that(bool(hits), "a trap with hit points is on the hero's menu", f"{len(hits)}")
+    worth = D.trap_threat(w, me, eid)
+    swing = [D.doctrine_features(w, w.encounter, me, a).get("hp_swing", 0.0) for a in hits]
+    out.that(worth > 0 and max(swing) > 0 and max(swing) <= worth
+             and not any(D.wasted_on_a_gate(w, me, a) for a in hits),
+             "**one that attacks each round is worth hitting**, up to what it would do",
+             f"{max(swing, default=0):.1f} of {worth:.1f}")
+    hurt, held = D._trap_deals(w, me, w.need(eid, Trap))
+    most = T.ROUNDS * (hurt + T.potential(w, me))
+    out.that(held > T.potential(w, me) and worth <= most,
+             "a hold for the whole fight is not lost again each round",
+             f"{worth:.1f}, at most {most:.1f}; one hold {held:.1f}")
+    w.need(eid, Trap).disabled = True
+    T.clear()
+    D.forget()
+    out.that(D.trap_threat(w, me, eid) == 0, "and nothing once it is broken")
+    w, me, eid, hits = laid("t:1083")
+    out.that(bool(hits) and D.trap_threat(w, me, eid) == 0
+             and all(D.wasted_on_a_gate(w, me, a) for a in hits),
+             "**one that waits to be stepped on is left alone**", f"{len(hits)}")
+    w, me, eid, hits = laid("t:1083", foe=True)
+    got = pol.act(w, w.encounter, me, A.legal(w, w.encounter, me))
+    out.that(bool(hits) and bool(got.targets) and eid not in got.targets,
+             "control: with a foe beside it, the foe is hit", str(got))
+
+
 def a_step_a_power_gives_is_weighed(out: Result) -> None:
     """It went to the square nearest to an enemy, whoever stepped. #2169."""
     from combat_engine import chargen
@@ -229784,6 +229846,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "trap_worth_hitting": (
+        a_trap_is_hit_for_what_it_would_do,
+        "a trap with hit points is worth what it would still do, or nothing (#2076)",
     ),
     "step_a_power_gives": (
         a_step_a_power_gives_is_weighed,

@@ -237,6 +237,7 @@ from combat_engine.engine.components import (
     Position,
     Powers,
     Side,
+    Trap,
 )
 from combat_engine.engine.dsl import (
     candidates,
@@ -963,6 +964,9 @@ def wasted_on_a_gate(world: Any, actor: int, action: Action) -> bool:
     """
     if action.kind not in ("power", "charge") or not action.targets:
         return False
+    if all(world.get(t, Trap) is not None for t in action.targets):
+        # Hitting one that will do our side no harm. #2076.
+        return not any(trap_threat(world, actor, t) for t in action.targets)
     if any(world.get(t, Barrier) is None for t in action.targets):
         return False
     if action.kind == "power" and not (
@@ -1836,8 +1840,9 @@ def _trap_does(steps: Any) -> tuple[float, list[tuple[tuple[Condition, ...], Whe
 _WORDS = frozenset(c.value for c in Condition)
 
 
-def _trap_costs(world: Any, actor: int, trap: Any) -> float:
-    """What being hit by this trap costs, in hit points of its own output. #981, #2574."""
+def _trap_deals(world: Any, victim: int, trap: Any) -> tuple[float, float]:
+    """What being hit by this trap takes from `victim`: its hit points, and what the hold
+    it leaves costs in hit points of its own output. #981, #2574."""
     from combat_engine.engine.conditions import RULES
     from combat_engine.engine.rng import average, dice_or_flat
 
@@ -1847,13 +1852,64 @@ def _trap_costs(world: Any, actor: int, trap: Any) -> float:
     except ValueError:
         dmg = 0.0
     if dies:
-        dmg = float(T.effective_hp(world, actor))
-    cost = T.risked(world, actor, dmg + more) if dmg + more else 0.0
+        dmg = float(T.effective_hp(world, victim))
+    held = 0.0
     if laid := tuple(T.Laid(when=when, conditions=words, grants_ca=any(
             RULES[c].grants_ca for c in words if c in RULES)) for words, when in holds):
-        cost += T.potential(world, actor) * T.denial(world, actor, laid)
-        cost += T.enabled(world, actor, laid)
-    return cost
+        held = (T.potential(world, victim) * T.denial(world, victim, laid)
+                + T.enabled(world, victim, laid))
+    return dmg + more, held
+
+
+def _trap_costs(world: Any, actor: int, trap: Any) -> float:
+    """What being hit by this trap costs, in hit points of its own output."""
+    hurt, held = _trap_deals(world, actor, trap)
+    return (T.risked(world, actor, hurt) if hurt else 0.0) + held
+
+
+def trap_threat(world: Any, actor: int, eid: int) -> float:
+    """What this trap would still do to `actor`'s side, as `threat.output` is for a foe.
+
+    Only one with a turn of its own, by whom it reaches now and its chance to hit them.
+    One that waits to be stepped on is walked round, and breaking it gains nothing. #2076.
+    """
+    from combat_engine.engine.components import Initiative, Trap
+    from combat_engine.engine.query import defence
+    from combat_engine.engine.traps import _DEFENCES, covers
+    from combat_engine.engine.types import Defense
+
+    trap, mine = world.get(eid, Trap), world.get(actor, Side)
+    if trap is None or mine is None or trap.disabled or world.get(eid, Initiative) is None:
+        return 0.0
+    store, key = T.memo(world, TRAPS), (_round(world), eid, "threat", mine.team)
+    if key in store:
+        return store[key]
+    reach, near = covers(world, eid), []
+    for who in creatures(world):
+        side = world.get(who, Side)
+        if side is None or not alive(world, who) or squares(world, who).isdisjoint(reach):
+            continue
+        if trap.spares and kinds_of(world, who) & set(trap.spares):
+            continue
+        if (trap.spares_foes or trap.aims == "enemies") and side.team is not Team.PC:
+            continue
+        near.append((who, side.team))
+    total = 0.0
+    for who, team in near:
+        if team is not mine.team or _is_down(world, who):
+            continue
+        hurt, held = _trap_deals(world, who, trap)
+        odds = 1.0
+        if trap.attack:
+            need = defence(world, who, _DEFENCES.get(trap.defence, Defense.REF)) - trap.attack
+            odds = min(0.95, max(0.05, (21 - need) / 20))
+        # Held again while held is no worse: nobody loses more than all it would do.
+        total += (T.ROUNDS * odds * min(hurt, float(T.effective_hp(world, who)))
+                  + min(T.ROUNDS * odds * held, T.ROUNDS * T.potential(world, who)))
+    if trap.shape in ("melee", "ranged") or trap.aims == "trigger":
+        total /= max(1, len(near))
+    store[key] = total
+    return store[key]
 
 
 def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
@@ -2246,9 +2302,13 @@ def doctrine_features(
             sort = T.sort_of(world, action.ref, t)
             laid = T.row_effects(world, actor, action.ref, arm, sort)
             theirs = world.get(t, Side)
+            health = world.get(t, Health)
+            if theirs is None and health is not None and health.hp > 0:
+                # A trap stands on no side. #2076.
+                removed += share * trap_threat(world, actor, t) * min(1.0, T.expected_vs(
+                    world, actor, action.ref, t, arm=arm) / T.effective_hp(world, t))
             if mine is None or theirs is None or not alive(world, t):
                 continue
-            health = world.get(t, Health)
             if health is None:
                 continue
             # **One signed loop, in hit points, for every creature the row names.**
