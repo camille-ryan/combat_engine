@@ -36,13 +36,13 @@ of any other ground on the map, says so as a foe does: `"on": "b"`.
 
 A `floor` says what is underfoot, for the picture and for nothing else: one word,
 or rows and a key of its own, as `{"rows": ["ggrrrr", ...], "key": {"g": "grass",
-"r": "road"}}`.
+"r": "road"}}`. `heights` are written the same way: see `heights.py`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from combat_engine.engine import Side, Team, World
@@ -53,7 +53,7 @@ from combat_engine.engine.grid import distance, neighbours, spread
 from combat_engine.engine.movement import place, standing_at
 from combat_engine.engine.types import Cover
 
-from . import bars
+from . import bars, heights
 
 Square = tuple[int, int]
 
@@ -127,6 +127,8 @@ class Plan:
     whole: tuple[tuple[str, str], ...] = ()
     #: Letter to what sort of cage, railing or grate it is. #2475.
     fences: tuple[tuple[str, str], ...] = ()
+    #: How high each square is, when the page says so.
+    high: heights.Heights | None = None
     #: Made up by `floors.py`, and none of it the page's. What the scene places by our
     #: words for a room, "the middle", is still placed by those.
     made: bool = False
@@ -194,6 +196,8 @@ class Plan:
         """The walls and the ground. Nobody stands on it yet."""
         grid = world.grid
         grid.blocking |= self.solid
+        if self.high:
+            self.high.lay(world)
         for letter, what in self.fences:
             for squares in _touching(self.at(letter)):
                 stands = bars.lay(
@@ -299,6 +303,7 @@ class Plan:
                        if _fits(world, eid, sq)), None)
             if to is not None:
                 place(world, eid, to)
+                heights.settle(world, [eid])
 
     def beside_party(self, world: World, many: int) -> list[Square]:
         by, shut = self.at(PARTY), self.shut | self.ways
@@ -396,8 +401,8 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
     def wrong(what: str) -> None:
         problems.append(f"{where}: map: {what}")
 
-    if not isinstance(raw, dict) or set(raw) - {"rows", "key", "floor"}:
-        wrong("it is 'rows' and a 'key', and a 'floor' if you like")
+    if not isinstance(raw, dict) or set(raw) - {"rows", "key", "floor", "heights"}:
+        wrong("it is 'rows' and a 'key', and a 'floor' and 'heights' if you like")
         return None
     rows, key = raw.get("rows"), raw.get("key", {})
     if (not isinstance(rows, list) or not all(isinstance(r, str) for r in rows)
@@ -542,6 +547,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
     for name, many in asked.items():
         if (found := len(plan.spots(name))) < many:
             wrong(f"{many} of {name!r} start here, and it has {found} squares for them")
+    plan = replace(plan, high=heights.read(raw.get("heights"), rows, plan.shut, wrong))
     if len(problems) > before:
         return None
     reached, queue = {plan.at(PARTY)[0]}, [plan.at(PARTY)[0]]

@@ -192269,6 +192269,181 @@ def a_hosted_model_is_asked_in_a_way_it_answers(out: Result) -> None:
     del llm.USED[before:]
 
 
+def a_drawn_map_says_how_high(out: Result) -> None:
+    """`heights` on a map: the grid has the page's ledges, stairs and pits, and everybody
+    starts on the floor where they stand. #2360.
+    """
+    import copy
+    from dataclasses import replace
+    from pathlib import Path
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.events import Fell
+    from combat_engine.engine.movement import in_play, place
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    ROWS = ["############",
+            "#A.o..pppp.#",
+            "#A.....p...#",
+            "#..........#",
+            "#...B......#",
+            "#.........C#",
+            "#..........#",
+            "############"]
+    HIGH = ["............",
+            ".hhh........",
+            ".hhhw.w.....",
+            ".lss........",
+            "...ddd......",
+            "...dddn.....",
+            "..........k.",
+            "............"]
+    KEY = {"h": {"feet": 10, "climb": 20}, "l": {"feet": 10, "climb": 0},
+           "s": {"feet": 5, "slope": True}, "w": {"feet": -10, "climb": 12},
+           "d": {"feet": -20, "climb": 15, "fall": "2d10"},
+           "n": {"feet": 0, "climb": 10, "fall": "0"},
+           "k": {"feet": 5}}
+    FOES = [{"count": 2, "name": "zz first", "role": "brute", "level": 2},
+            {"count": 1, "name": "zz low", "role": "brute", "level": 1},
+            {"count": 1, "name": "zz late", "role": "brute", "level": 1, "at": 2}]
+
+    def raw(high: Any = HIGH, key: Any = None, rows: Any = None) -> dict:
+        drawn = {"rows": rows or ROWS, "key": {"A": "zz first", "B": "zz low", "C": "zz late",
+                                       "o": {"is": "solid", "what": "pillar"}}}
+        if high:
+            drawn["heights"] = {"rows": high, "key": KEY if key is None else key}
+        return {"id": "probeH", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 2000, "foes": FOES, "map": drawn}]}
+
+    def refused(**said: Any) -> str:
+        try:
+            mod.parse(copy.deepcopy(raw(**said)), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    def fought(said: dict) -> tuple[Any, dict, Any]:
+        """The world, each one's square and height as the fight starts, and the step."""
+        seen: list[Any] = []
+        start = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            if not seen:
+                w = self.world
+                seen.extend((w, {e: (s.team, w.need(e, Position).square,
+                                     w.need(e, Position).height) for e, s in w.each(Side)},
+                             [e for e in w.bus.log if isinstance(e, Fell)]))
+            return start(self, *a, **k)
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        campaign = run.begin(book, seed=2)
+        campaign.control = ["ai"] * 5
+        Encounter.start = begun
+        try:
+            step = run.step(campaign, book, record=False)
+        finally:
+            Encounter.start = start
+        return seen[0], seen[1], (seen[2], step)
+
+    world, stood, (fell, step) = fought(raw())
+    grid = world.grid
+    out.that({grid.floor(sq) for sq in ((1, 1), (1, 3), (2, 2))} == {2}
+             and grid.floor((2, 3)) == 1 and grid.floor((4, 5)) == -4
+             and grid.floor((9, 3)) == 0, "**each square is as high as its letter**, in squares")
+    out.that((3, 1) not in grid.elevation and (3, 1) in grid.blocking,
+             "a pillar that stands on a ledge is still a pillar")
+    out.that(grid.slopes == {(2, 3), (3, 3)}, "stairs are stairs", f"{grid.slopes}")
+    out.that(grid.climbs.get((1, 1)) == 20 and grid.climbs.get((1, 3)) == 0,
+             "a ledge keeps its number, and its ladder", f"{grid.climbs}")
+    out.that(grid.climbs.get((5, 3)) == 15 and grid.climbs.get((8, 3)) is None
+             and (4, 5) not in grid.climbs,
+             "**a pit's number is on the floor round it**, the higher where two pits meet",
+             f"{grid.climbs}")
+    out.that(grid.climbs.get((6, 5)) == 10, "unless that square has a number of its own",
+             f"{grid.climbs}")
+    out.that(not set(grid.climbs) & grid.blocking, "and never on a wall",
+             f"{grid.climbs}")
+    out.that((2, 3) not in grid.climbs, "and not on a ledge or stairs beside it",
+             f"{grid.climbs}")
+    out.that(grid.landings.get((4, 5)) == "2d10" and grid.landings.get((6, 5)) == "0"
+             and len(grid.landings) == 7, "what a landing costs, by the page",
+             f"{grid.landings}")
+    foes = {sq: up for team, sq, up in stood.values() if team is Team.ENEMY}
+    out.that(foes == {(1, 1): 2, (1, 2): 2, (4, 4): -4},
+             "**everybody starts on the floor they stand on**", f"{foes}")
+    out.that(not fell, "and nobody falls before it begins")
+    out.that(step.rounds > 0 and step.outcome in ("won", "lost"), "and it is fought to an end",
+             f"{step.outcome} {step.rounds}")
+    here = [e for e in stood if world.get(e, Position) is not None]
+    who = next(e for e in here if in_play(world, e)
+               and world.need(e, Position).size.value == "medium")
+    for e in here:
+        world.grid.lift(e)
+    pit = frozenset((x, y) for x in (3, 4, 5) for y in (4, 5))
+    place(world, who, (4, 4))
+    run.heights_mod.settle(world, [who])
+    below = world.need(who, Position).height
+    drawn = mod.parse(raw(), Path("<driver>")).scene("f").map
+    if drawn is not None:
+        replace(drawn, gate=pit).clear(world)
+    at = world.need(who, Position)
+    out.that(below == -4 and not at.squares & pit and at.height == grid.stand(at.squares),
+             "whoever is moved out from under falling bars too", f"{below} {at}")
+    late = [None]
+    was = run.heights_mod.settle
+
+    def watched(w: Any, who: Any = None) -> None:
+        was(w, who)
+        if who:
+            late[0] = [((10, 5) in w.need(e, Position).squares, w.need(e, Position).height)
+                       for e in who]
+    run.heights_mod.settle = watched
+    up = [*HIGH[:5], HIGH[5][:-2] + "h.", *HIGH[6:]]
+    try:
+        fought(raw(high=up))
+    finally:
+        run.heights_mod.settle = was
+    out.that(late[0] == [(True, 2)], "whoever comes later as well", f"{late[0]}")
+
+    two = [*HIGH[:3], ".lss.l......", *HIGH[4:]]
+    ladder = {**KEY, "l": {"feet": -20, "climb": 0}}
+    book = mod.parse(raw(high=two, key=ladder), Path("<driver>"))
+    drawn = book.scene("f").map
+    climbs = dict(drawn.high.climbs) if drawn and drawn.high else {}
+    out.that(climbs.get((6, 3)) == 0, "a ladder in a pit wins over its sides", f"{climbs}")
+    bare = mod.parse(raw(high=None), Path("<driver>")).scene("f").map
+    out.that(bare is not None and bare.high is None, "a map that says nothing is flat")
+
+    out.that(not refused(), "the map itself is fine", refused())
+    off = {"high": [*HIGH[:3], "s" + HIGH[3][1:].replace("s", "."), *HIGH[4:]],
+           "key": {**KEY, "s": {"feet": -5, "slope": True}},
+           "rows": [*ROWS[:3], "." + ROWS[3][1:], *ROWS[4:]]}
+    out.that(not refused(**off), "stairs may lead off the map", refused(**off))
+    for why, said, word in (
+            ("rows of another size", {"high": HIGH[:-1]}, "as big as the map's"),
+            ("a letter nothing explains", {"key": {k: v for k, v in KEY.items() if k != "w"}},
+             "a key for each letter"),
+            ("7 feet", {"key": {**KEY, "w": {"feet": 7}}}, "steps of 5"),
+            ("no feet", {"key": {**KEY, "w": {"climb": 7}}}, "steps of 5"),
+            ("a word it doesn't know", {"key": {**KEY, "w": {"feet": -10, "deep": 2}}},
+             "steps of 5"),
+            ("a fall that is no dice", {"key": {**KEY, "w": {"feet": -10, "fall": "ouch"}}},
+             "steps of 5"),
+            ("a climb of 50", {"key": {**KEY, "w": {"feet": -10, "climb": 50}}}, "steps of 5"),
+            ("a height that says nothing", {"key": {**KEY, "w": {"feet": 0}}}, "steps of 5"),
+            ("one on a wall only", {"high": ["k" + HIGH[0][1:], *HIGH[1:6],
+                                             HIGH[6].replace("k", "."), HIGH[7]]},
+             "only where nobody can stand"),
+            ("stairs that lead nowhere", {"key": {**KEY, "s": {"feet": -10, "slope": True}}},
+             "joins no two heights"),
+            ("stairs from the floor to the floor",
+             {"key": {**KEY, "s": {"feet": 0, "slope": True}}}, "joins no two heights")):
+        got = refused(**said)
+        out.that(word in got, f"refused: {why}", got or "it was taken")
+
+
 def a_foe_line_names_its_letter_on_the_map(out: Result) -> None:
     """`spot`: two lines of one name, from two sides. #2417."""
     import copy
@@ -234963,6 +235138,10 @@ DRIVERS = {
     "dominated_turn": (
         a_dominated_creature_does_as_it_is_told,
         "whoever dominates a creature chooses its one action (#2587)",
+    ),
+    "map_heights": (
+        a_drawn_map_says_how_high,
+        "a drawn map says how high its ledges, stairs and pits are (#2360)",
     ),
     "heights": (
         a_board_has_heights,
