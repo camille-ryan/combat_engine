@@ -166556,6 +166556,131 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
     )
 
 
+def a_companions_moment_has_something_in_it(out: Result) -> None:
+    """Camille: *"“This is a moment for X character” should have some actual notable thing
+    that they want to do."* What they want is asked first, and shown. #2355."""
+    import dataclasses
+    import threading
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import llm, save
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    scene = mod.Scene(id="hall", name="hall", kind="roleplay", brief="b",
+                      sets="A cook stirs a pot in the hall.",
+                      npcs=(mod.Npc(name="Odo"),))
+    typist = bt.Actor(slot=0, name="Ann", cls="fighter", control="human")
+    ivo = bt.Actor(slot=1, name="Ivo", cls="bard",
+                   wants="to have the whole tale, above all the part people leave out")
+    asked: list[tuple[str, dict]] = []
+    reply: dict[str, str] = {}
+
+    def model(_role: Any, messages: list[dict], schema: dict, **_k: Any) -> dict:
+        asked.append((messages[1]["content"], schema))
+        return {k: v for k, v in reply.items() if k in schema["properties"]}
+
+    def declared(wants_to: str, playing: Any = None) -> bt.Intent:
+        asked.clear()
+        reply.update(wants_to=wants_to, speech="Who salted this?", doing="lifts the lid")
+        with patch.object(llm, "structured", model):
+            return bt.Director(scripted=False).declare(
+                ivo, playing or bt.Playing(scene=scene), scene.seen)
+
+    got = declared("Ask Odo who salted the soup.")
+    out.that(
+        got.wants == "ask Odo who salted the soup" and got.speech == "Who salted this?"
+        and next(iter(asked[0][1]["properties"])) == "wants_to"
+        and asked[0][0].rstrip().endswith("in Ivo's voice."),
+        "a companion settles on one thing to get done before they speak, and it is kept",
+        f"{got.wants!r}, asked for {list(asked[0][1]['properties'])}")
+    idle = {said: declared(said).wants for said in (
+        "nothing", "", "follow Ann into the hall", "keep watch by the door",
+        "thank Odo for the soup", "look around", "have the whole tale people leave out")}
+    out.that(not any(idle.values()),
+             "having no idea, going along, or only what they want everywhere is nothing "
+             "to announce", f"{idle}")
+    out.that(declared("Ivo wants to follow Ann").wants == ""
+             and declared("to learn the tale of the burnt pot").wants
+             == "learn the tale of the burnt pot",
+             "however the answer begins, and one word in common with their old want is no "
+             "copy", "")
+
+    busy = bt.Playing(scene=scene)
+    busy.asked_to = {1: "Ivo, open the chest"}
+    said = declared("ask Odo who salted the soup", busy)
+    out.that("wants_to" not in asked[0][1]["properties"] and said.wants == ""
+             and "says yes and does that now" in asked[0][0],
+             "one who was asked to do something does that, and has no idea of their own", "")
+    busy = bt.Playing(scene=scene)
+    busy.taking = {1: mod.Affordance(id="climb", what="climb the back wall")}
+    said = declared("ask Odo who salted the soup", busy)
+    out.that("wants_to" not in asked[0][1]["properties"]
+             and said.wants == "climb the back wall",
+             "one who has a way through a challenge wants to do that", f"{said.wants!r}")
+
+    # -- through an exchange: told while the player thinks, and not after
+    order: list[tuple] = []
+
+    class Slow(bt.Director):
+        gate = threading.Event()
+
+        def joins(self, playing: Any, actors: list) -> list[int]:
+            return [1]
+
+        def declare(self, actor: bt.Actor, playing: Any, situation: str) -> bt.Intent:
+            self.gate.wait(5)
+            return bt.Intent(slot=1, name="Ivo", played=True, speech="Who salted this?",
+                             wants="ask who salted the soup")
+
+    def exchange(first: bool) -> list[tuple]:
+        order.clear()
+        told = threading.Event()
+        director = Slow(scripted=True)
+        director.gate = threading.Event()
+
+        def wanting(slot: int, what: str) -> None:
+            order.append((slot, what))
+            told.set()
+
+        director.wanting = wanting
+
+        def typed(_actor: Any, _situation: str) -> tuple[str, str]:
+            if first:
+                director.gate.set()
+                told.wait(5)
+            order.append(("asked",))
+            threading.Timer(0.2, director.gate.set).start()
+            return "Good evening.", ""
+
+        bt.one_beat(bt.Playing(scene=scene), None, [typist, ivo], director,  # type: ignore
+                    ask_human=typed, party_level=1)
+        return list(order)
+
+    early, late = exchange(True), exchange(False)
+    out.that(early == [(1, "ask who salted the soup"), ("asked",)],
+             "the page is told what they want while the player is still thinking", f"{early}")
+    out.that(late == [("asked",)],
+             "and not once the player has answered", f"{late}")
+
+    # -- and everybody wants something of their own
+    from combat_engine.db import game
+    classes = {name.lower() for (name,) in game().execute(
+        "SELECT DISTINCT class FROM class_skill")}
+    table = save.DEFAULT_WANTS
+    out.that(not classes - set(table) and len(set(table.values())) == len(table),
+             "every class has a want of its own", f"without one: {classes - set(table)}")
+    module = mod.load("scripts/fixtures/modules/sunken-mill.json")
+    campaign = run_mod.begin(module, seed=7)
+    campaign.personas = [dataclasses.replace(campaign.persona(n)) for n in range(4)]
+    campaign.personas[1].wants = save.ANY_WANT
+    campaign.personas[2].wants = "to see the sea"
+    now = {a.slot: a.wants for a in run_mod.actors_for(campaign)}
+    out.that(now[1] == table[campaign.party.sheets[1].cls.lower()] and now[2] == "to see the sea",
+             "in a story begun before, too, unless they were given one", f"{now}")
+
+
 def a_name_nobody_has_heard_of_still_reaches_the_dm(out: Result) -> None:
     """Camille, playing 2026-10-29:
 
@@ -224292,6 +224417,10 @@ DRIVERS = {
     "moment_shown": (
         the_page_says_whose_moment_it_is,
         "the page says which companion is about to speak, before the player is asked (#1776)",
+    ),
+    "moment_notable": (
+        a_companions_moment_has_something_in_it,
+        "a companion settles on something to get done, and the page can show it (#2355)",
     ),
     "zone_named": (
         a_zone_nobody_owns_has_its_name,
