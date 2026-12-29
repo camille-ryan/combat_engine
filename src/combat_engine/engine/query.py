@@ -4305,6 +4305,32 @@ def willing_mount(world: World, rider: int, mount: int) -> bool:
     )
 
 
+def steed(world: World, rider: int) -> int | None:
+    """The friendly mount this creature sits on, whose legs it goes by. #2598.
+
+    Not an enemy it clings to: the card that put it there says how that moves.
+    """
+    side, mine = team(world, rider), squares(world, rider)
+    return next((m for m in world.relations.sources(Relation.RIDDEN_BY, rider)
+                 if team(world, m) in (side, Team.NEUTRAL) and alive(world, m)
+                 and mine and mine <= squares(world, m)), None)
+
+
+def legs(world: World, eid: int) -> int | None:
+    """Whose movement it is when this creature walks, shifts, runs or charges: its own, or
+    its mount's. None if it has none, as the mount takes turns of its own. #2598.
+
+    *"On your turn, you and your mount combined can take a normal set of actions."* And
+    of a monster's mount: *"let them take their full actions separately. The evil wizard
+    moves along with the wyvern."*
+    """
+    beast = steed(world, eid)
+    if beast is None:
+        return eid
+    enc = getattr(world, "encounter", None)
+    return None if enc is not None and beast in enc.order else beast
+
+
 def may_ride(world: World, rider: int, mount: int) -> bool:
     """Is this pairing a legal mount: willing, and by size or by exception?
 

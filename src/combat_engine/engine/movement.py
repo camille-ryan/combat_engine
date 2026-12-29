@@ -252,6 +252,27 @@ def _stopped(world: World, eid: int, kind: str, was: Gait) -> bool:
         now[3] and not was[3] and mv is not None and mv.went >= 2)
 
 
+def saddle(world: World, rider: int, mount: int) -> None:
+    """*"You and your mount occupy the mount's space."* Like one that is carried, the
+    rider isn't on the grid. #2598."""
+    seat, under = world.get(rider, Position), world.get(mount, Position)
+    if seat is not None and under is not None:
+        world.grid.lift(rider)
+        seat.square = under.square
+
+
+def _left_the_saddle(world: World, eid: int, was: frozenset[Square]) -> None:
+    """Whoever goes, or is thrown, out of its mount's space no longer rides it. #2598."""
+    from .query import squares
+
+    pos = world.get(eid, Position)
+    for mount in list(world.relations.sources(Relation.RIDDEN_BY, eid)):
+        under = squares(world, mount)
+        if pos is not None and pos.square not in under and not was.isdisjoint(under) \
+                and not world.effects.carries(Relation.RIDDEN_BY, mount, eid):
+            world.relations.clear(Relation.RIDDEN_BY, mount, eid, "off its mount")
+
+
 def step_back(world: World, eid: int) -> None:
     """*"It returns to the last square it occupied, and its movement ends."* #2522.
 
@@ -489,6 +510,7 @@ def step(
     if was is not None and _stopped(world, eid, kind, was):
         return False
 
+    was_at = pos.squares
     world.grid.lift(eid)
     pos.square = to
     if pos.spans:
@@ -519,6 +541,7 @@ def step(
     # caller lengthened the move *and* the decider spent what it was
     # given. #572, #1278.
     moved.stretched_ = stretched
+    _left_the_saddle(world, eid, was_at)
     world.bus.emit(moved)
 
     # A mount carries its rider. Set after the mount has arrived, so the
@@ -1661,7 +1684,7 @@ def risk_along(world: World, eid: int, path: list[Square], *, leap: int = 0) -> 
     dangers, nearby = _burns_on_entry(world, eid), _wakes_nearby(world, eid)
     flies = mode_of(world, eid, None) == "fly"
     provokes = bool(provoked_along(world, eid, path, threats=threats, leap=leap))
-    at, height = pos.squares, pos.height
+    at = pos.squares
     for i, nxt in enumerate(path):
         there = footprint(nxt, pos.size)
         if provokes and provoked_along(world, eid, path[:i + 1], threats=threats):
@@ -1671,9 +1694,10 @@ def risk_along(world: World, eid: int, path: list[Square], *, leap: int = 0) -> 
             return "walks into a danger you can see"
         if over:
             continue
-        if not flies and world.grid.floor(nxt) < height:
-            return "walks off a drop"
-        at, height = there, world.grid.floor(nxt)
+        if drops(world, eid, at, there):
+            fall = world.grid.stand(at) - world.grid.stand(there)
+            return f"takes a {fall * 5}-foot fall"
+        at = there
         if there & hostile:
             return "walks into an enemy zone"
     return ""

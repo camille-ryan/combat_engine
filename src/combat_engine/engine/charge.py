@@ -60,13 +60,25 @@ def _runs(world: World, actor: int, foes: Iterable[int] | None,
           blows: Iterable[str] | None) -> Iterator[Run]:
     from .actions import _trample_charge
     from .dsl import get
-    from .query import alive, can_charge, can_walk, is_, may_attack, quarry, speed, squares
+    from .query import (
+        alive,
+        can_charge,
+        can_walk,
+        is_,
+        legs,
+        may_attack,
+        quarry,
+        speed,
+        squares,
+    )
 
+    # *"If you charge, you can move your mount's speed."* #2598.
+    mover = legs(world, actor)
     # `can_charge` is "the target cannot charge" and nothing else. #1345.
-    if (is_(world, actor, Condition.PRONE) or not can_charge(world, actor)
-            or not can_walk(world, actor)):
+    if (mover is None or is_(world, mover, Condition.PRONE) or not can_charge(world, actor)
+            or not can_walk(world, mover)):
         return
-    mine = world.get(actor, Position)
+    mine = world.get(mover, Position)
     if mine is None:
         return
     here = mine.square
@@ -74,14 +86,14 @@ def _runs(world: World, actor: int, foes: Iterable[int] | None,
     last = mine.size.squares - 1
     blows = list(swings(world, actor) if blows is None else blows)
     move = world.get(actor, Movement)
-    trample = move is not None and bool(move.tramples)
+    trample = move is not None and bool(move.tramples) and mover == actor
     # Priced as a charge: some cards ignore difficult ground on one, or run further.
     # A map of ways is dear, and nearly every foe and blow has the same length of run.
     maps: dict[int, dict[Square, list[Square]]] = {}
 
     def ways(run: int) -> dict[Square, list[Square]]:
         if run not in maps:
-            maps[run] = world.reachable_paths(actor, run, kind="charge")
+            maps[run] = world.reachable_paths(mover, run, kind="charge")
         return maps[run]
 
     for foe in sorted(quarry(world, actor) if foes is None else foes):
@@ -91,7 +103,7 @@ def _runs(world: World, actor: int, foes: Iterable[int] | None,
         if not space:
             continue
         # Per foe: "+2 to speed when charging an enemy marked by you". #1515.
-        base = speed(world, actor, {"charge": True, "target": foe})
+        base = speed(world, mover, {"charge": True, "target": foe})
 
         def away(at: Square, space: frozenset[Square] = space) -> int:
             return min(max(at[0] - x, x - at[0] - last, at[1] - y, y - at[1] - last, 0)
@@ -199,13 +211,17 @@ def go(world: World, actor: int, run: Any) -> bool:
     from .actions import _bodies_on, _charge_arrived
     from .events import Trampled
     from .movement import overrun, walk
+    from .query import legs
     from .types import Size
 
     move, stood = world.get(actor, Movement), world.get(actor, Position)
     ran_from = stood.square if stood is not None else None
     # Through a body only when the card allows it and somebody is in the way: a
     # trample walks a straight line, and any other charge its searched one. #1057.
-    if (move is not None and move.tramples and run.dest
+    mover = legs(world, actor)
+    if mover is None:
+        return False
+    if (move is not None and move.tramples and mover == actor and run.dest
             and _bodies_on(world, actor, list(run.path))):
         for victim in overrun(world, actor, run.dest, kind="charge"):
             theirs = world.get(victim, Position)
@@ -214,7 +230,7 @@ def go(world: World, actor: int, run: Any) -> bool:
                 world.bus.emit(Trampled(actor=actor, victim=victim, by=move.tramples))
                 break
     else:
-        walk(world, actor, list(run.path), kind="charge")
+        walk(world, mover, list(run.path), kind="charge")
     foes = (run.foe,) if isinstance(run, Run) else run.targets
     return _charge_arrived(world, actor, run.ref, foes, ran_from)
 
