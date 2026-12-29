@@ -75280,11 +75280,13 @@ def a_clause_said_impossible_is_there(out: Result) -> None:
 
 def a_card_keeps_its_own_limits(out: Result) -> None:
     """Uses per day, superior cover, the nearest enemy: the limits on nine cards. #2388, #2484."""
+    from dataclasses import replace
+
     from combat_engine import chargen
     from combat_engine.content import loader
     from combat_engine.content.powers.avenger.oath import swear
     from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, dsl, skills
-    from combat_engine.engine.components import Health, Mods, Position, Powers, Stats
+    from combat_engine.engine.components import Gear, Health, Mods, Position, Powers, Stats
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import (
         ActionPointSpent,
@@ -75461,6 +75463,11 @@ def a_card_keeps_its_own_limits(out: Result) -> None:
         world, me, (foe,), _ = scene("rogue", "p10170", build=build)
         world.rng.loaded = 2            # a miss, or its other answers move it as well
         world.need(me, Stats).scores[Ability.CHA] = 14
+        if "p10170" not in world.need(me, Powers).known:    # traded away for a feat's
+            world.need(me, Powers).known.append("p10170")
+        blade = next(w for w in chargen.PRINTED.values() if w.group == "light blade")
+        gear = world.need(me, Gear)
+        gear.weapons, gear.stowed = [replace(blade)], set()
         place(world, foe, (11, 6))      # four squares to be beside it, and two are no use
         world.decider = lambda _w, k, opts, _p="": max(opts) if isinstance(
             opts[0], tuple) else opts[0]
