@@ -44351,6 +44351,149 @@ def a_trap_stays_where_it_is(out: Result) -> None:
                      "**and somebody can still walk onto it**", "")
 
 
+def a_trap_makes_all_its_printed_attacks(out: Result) -> None:
+    """A card may print more than one attack, each with a moment of its own. Ours only ever
+    made the first. #2110.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Trap
+    from combat_engine.engine.events import AttackDeclared, AttackRolled, DamageApplied
+    from combat_engine.engine.movement import place, walk
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition
+
+    def board(ref: str, *spots: tuple[int, int], at: tuple[int, int] = (10, 10),
+              seed: int = 3, roll: int = 19) -> tuple[World, Encounter, int, list[int]]:
+        world = World(bus=Bus(), grid=Grid(30, 30), rng=Rng(seed))
+        them = [chargen.spawn(world, chargen.Character(kind, 1, []), sq)
+                for kind, sq in zip(("fighter", "cleric", "rogue"), spots, strict=False)]
+        # Somebody to fight, far away, or the fight is over at once.
+        for one in (*them, spawn(world, "m80", (28, 28))):
+            world.need(one, Health).max_hp = world.need(one, Health).hp = 500
+        world.rng.loaded = roll
+        row = must(terrain.named_trap(ref), ref)
+        eid = terrain.arm(world, at, level=int(row["level"] or 1), printed=row)
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        return world, enc, eid, them
+
+    def blows(world: World, eid: int) -> list[tuple[int, str]]:
+        return [(e.target, e.vs.value) for e in world.bus.log
+                if isinstance(e, AttackDeclared) and e.attacker == eid]
+
+    def until(world: World, enc: Encounter, who: int) -> None:
+        for _ in range(12):
+            enc.advance()
+            if world.turn == who:
+                return
+
+    # -- on its own turn: a second one, or another for whoever is close
+    world, enc, eid, (one,) = board("t:283", (11, 10))
+    until(world, enc, eid)
+    said = [how for _, how in blows(world, eid)][-2:]
+    out.that(said == ["ref", "fort"] and is_(world, one, Condition.PRONE),
+             "**`t:283` shoots its bolt and then shakes the ground**", str(blows(world, eid)))
+    for spot, bonus in (((11, 10), 9), ((13, 10), 8)):
+        world, enc, eid, (one,) = board("t:29", spot)
+        until(world, enc, eid)
+        shot = [e.bonus for e in world.bus.log if isinstance(e, AttackRolled)
+                and e.attacker == eid]
+        out.that(shot[-1:] == [bonus] and len(shot) == 1,
+                 f"`t:29` attacks with +{bonus} from {spot[0] - 10} away", str(shot))
+    out.that(world.need(eid, Trap).attack == 8, "and is itself again after", "")
+
+    # -- when somebody comes near, or goes
+    world, enc, eid, (one, two) = board("t:1033", (13, 10), (11, 12))
+    until(world, enc, one)
+    was = len(blows(world, eid))
+    walk(world, one, [(12, 10), (11, 10)])
+    got = blows(world, eid)[was:]
+    out.that(got == [(one, "ref")], "**`t:1033` cuts at whoever steps beside it**", str(got))
+    out.that(is_(world, one, Condition.PRONE), "and knocks them down", "")
+    until(world, enc, two)
+    was = len(blows(world, eid))
+    walk(world, two, [(11, 11)])
+    out.that(len(blows(world, eid)) == was, "but only once in the fight", "")
+
+    world, enc, eid, (one, two) = board("t:461", (13, 10), (13, 13))
+    until(world, enc, one)
+    was = len(blows(world, eid))
+    walk(world, one, [(12, 10), (11, 10), (11, 11)])
+    out.that(blows(world, eid)[was:] == [(one, "ac")], "`t:461` strikes once in a turn", "")
+    until(world, enc, two)
+    was = len(blows(world, eid))
+    walk(world, two, [(12, 12), (11, 12), (10, 11)])
+    out.that(blows(world, eid)[was:] == [(two, "ac")], "**and again in the next**", "")
+
+    world, enc, eid, (one,) = board("t:1141", (11, 10))
+    until(world, enc, one)
+    was = len(blows(world, eid))
+    walk(world, one, [(12, 10)], kind="shift")
+    out.that(len(blows(world, eid)) == was, "`t:1141` lets a shift go by", "")
+    place(world, one, (11, 10))
+    walk(world, one, [(12, 10)])
+    out.that(blows(world, eid)[was:] == [(one, "ac")], "**but not a walk**", "")
+
+    # -- a turn begun or ended there
+    world, enc, eid, (one,) = board("t:521", (10, 10))
+    until(world, enc, one)
+    out.that((one, "fort") in blows(world, eid) and is_(world, one, Condition.RESTRAINED),
+             "**`t:521` smothers whoever starts a turn in it**", str(blows(world, eid)))
+    for spot, step, want in (((11, 10), False, 2), ((14, 10), False, 1), ((14, 10), True, 0),
+                             ((21, 10), False, 0)):
+        world, enc, eid, (one,) = board("t:1043", spot)
+        until(world, enc, one)
+        was = len(blows(world, eid))
+        if step:
+            walk(world, one, [(spot[0] + 1, spot[1])])
+        enc.advance()
+        got = len(blows(world, eid)) - was
+        out.that(got == want, f"`t:1043` attacks {want} times whoever ends a turn"
+                 f" {spot[0] - 10} away{' after a step' if step else ''}", str(got))
+
+    # -- the kind of damage is rolled
+    world, enc, eid, (one,) = board("t:944", (13, 10))
+    kinds = set()
+    for _ in range(12):
+        until(world, enc, one)
+        place(world, one, (11, 10))
+        was = len(world.bus.log)
+        walk(world, one, [(10, 10)])
+        kinds |= {e.dtype.value for e in world.bus.log[was:]
+                  if isinstance(e, DamageApplied) and e.source == eid}
+        out.that((one, "fort") in blows(world, eid), "`t:944` answers a step onto it", "")
+    out.that(len(kinds) > 2, "**and with another kind of damage each time**", str(kinds))
+
+    # -- struck
+    world, enc, eid, (one,) = board("t:429", (11, 10))
+    until(world, enc, one)
+    was = len(blows(world, eid))
+    Cast(world=world, me=one, ref="zz").basic(on=eid)
+    out.that((one, "will") in blows(world, eid)[was:], "**`t:429` strikes back at the mind**",
+             str(blows(world, eid)))
+
+    # -- one of several kinds
+    seen: dict[str, set[str]] = {"t:431": set(), "t:1104": set()}
+    for ref, kept in seen.items():
+        for seed in range(24):
+            world, _, eid, (one,) = board(ref, (9, 10), seed=seed)
+            walk(world, one, [(10, 10)])
+            hit = blows(world, eid)
+            stuck = is_(world, one, Condition.IMMOBILIZED)      # a dwarf may keep its feet
+            kept.add(f"{[how for _, how in hit]} {stuck} {world.need(eid, Trap).damage}"
+                     if ref == "t:431" else f"{[how for _, how in hit]}"
+                     f" {world.need(eid, Trap).damage if hit else ''}")
+    out.that(len(seen["t:431"]) == 3, "**`t:431` is spiked, sticky or slippery**",
+             str(seen["t:431"]))
+    out.that(len(seen["t:1104"]) == 4, "**`t:1104` does one of its four things**",
+             str(seen["t:1104"]))
+
+
 def breaking_a_trap_does_what_its_card_says(out: Result) -> None:
     """*"When reduced to 0 hit points, the stone explodes in a close burst 3, as above."*
     Traps that did something more as they broke couldn't be attacked at all. #2579.
@@ -232898,6 +233041,10 @@ DRIVERS = {
     "trap_stays": (
         a_trap_stays_where_it_is,
         "a trap neither moves nor fills its square when its turn ends (#2589)",
+    ),
+    "trap_attacks": (
+        a_trap_makes_all_its_printed_attacks,
+        "a trap makes every attack its card prints, each when it should (#2110)",
     ),
     "trap_last_act": (
         breaking_a_trap_does_what_its_card_says,
