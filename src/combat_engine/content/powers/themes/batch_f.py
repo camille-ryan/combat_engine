@@ -1503,8 +1503,8 @@ def _low_roll(world: Any, me: int, ev: Any) -> bool:
     keywords=[Keyword.MARTIAL, Keyword.FEAR],
     trigger="you bloody or drop an adjacent enemy",
     on=(
-        Trigger(Bloodied, _felled_adjacent, "you bloody an adjacent enemy"),
-        Trigger(Dropped, _felled_adjacent, "you drop an adjacent enemy"),
+        Trigger(Bloodied, _felled_adjacent, "you bloody an adjacent enemy", creature=True),
+        Trigger(Dropped, _felled_adjacent, "you drop an adjacent enemy", creature=True),
     ),
 )
 def p16005(c: Cast) -> None:
@@ -2327,7 +2327,7 @@ def _my_opportunity_hit(world: Any, me: int, ev: Any) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.SHADOW, Keyword.FEAR],
     trigger="you hit an enemy with an opportunity attack",
-    on=Trigger(Hit, _my_opportunity_hit, "you hit with an opportunity attack"),
+    on=Trigger(Hit, _my_opportunity_hit, "you hit with an opportunity attack", creature=True),
 )
 def p16630(c: Cast) -> None:
     """`Hit` does not declare `opportunity`; it rides as a plain attribute."""

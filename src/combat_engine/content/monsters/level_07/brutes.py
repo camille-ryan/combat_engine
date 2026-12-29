@@ -809,7 +809,7 @@ def _damaged_a_foe(world: World, me: int, ev: DamageApplied) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2997_BLOW,
-    on=Trigger(DamageApplied, when=_damaged_a_foe, text=_M2997_BLOW, at_once=True),
+    on=Trigger(DamageApplied, when=_damaged_a_foe, text=_M2997_BLOW, at_once=True, creature=True),
 )
 def m2997a4(c: Cast) -> None:
     """More of the blow that has just landed, so the victim is read off the

@@ -92,7 +92,8 @@ BREAKS = frozenset({
     "t:173", "t:179", "t:205", "t:206", "t:208", "t:263", "t:264", "t:265", "t:266", "t:268",
     "t:270", "t:274", "t:278", "t:286", "t:292", "t:299", "t:308", "t:316", "t:317", "t:319",
     "t:322", "t:361", "t:367", "t:368", "t:371", "t:372", "t:373", "t:374", "t:382", "t:383",
-    "t:385", "t:421", "t:445", "t:461", "t:467", "t:468", "t:469", "t:470", "t:472", "t:479",
+    "t:385", "t:421", "t:429", "t:445", "t:461", "t:467", "t:468", "t:469", "t:470", "t:472",
+    "t:479",
     "t:484", "t:510", "t:511", "t:512", "t:513", "t:514", "t:515", "t:516", "t:522", "t:528",
     "t:529", "t:531",
 })
@@ -136,6 +137,9 @@ WHEN_BROKEN: dict[str, tuple[tuple[Any, ...], ...]] = {
 #: And what an attack on it brings, in the words of `traps._answers`.
 WHEN_STRUCK: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:385": (("attack",),),
+    "t:429": (("attack", {"shape": "ranged", "range": 10, "size": 0, "defence": "will",
+                          "damage": "1d8+4", "damage_types": ("psychic",),
+                          "on_a_hit": ()}),),
     "t:467": (("wake",),),
     "t:469": (("hurts", 5, "psychic", 5),),
 }
@@ -161,10 +165,47 @@ WOKEN_ON: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:409": (("leaves",), ("attacks", 0), ("struck", (), 0), ("again", "turn")),
     "t:416": (("step",), ("uses", ("arcane",), 3), ("again", "turn")),
     "t:468": (("hurt", 1, "demon"), ("again", "round")),
+    "t:1043": (("ends", 1), ("again", "turn")),
     "t:504": (("uses", (*_MAGIC, "item"), 0), ("again", "turn")),
     "t:506": (("uses", (*_MAGIC, "item"), 3), ("again", "turn")),
     "t:1005": (("step",), ("uses", ("arcane",), 0), ("again", "turn")),
 }
+#: The other attacks of a card that prints more than one, in the words of `traps.also`,
+#: with what is different from the first. #2110.
+ALSO: dict[str, tuple[tuple[Any, ...], ...]] = {
+    "t:29": (("near", {"shape": "melee", "size": 1, "attack": 9, "damage": "2d6+5",
+                       "on_a_hit": (("hold", "immobilized", "fight", {"escape": 16}),)}),),
+    "t:283": (("then", {"shape": "burst", "size": 2, "defence": "fortitude",
+                        "damage_types": ("thunder",), "on_a_hit": (("prone",),),
+                        "half_on_a_miss": True}),),
+    "t:461": (("enters", 1, "turn", {"shape": "melee"}),),
+    "t:521": (("starts", 0, "turn", {
+        "defence": "fortitude", "damage": "4d6+3", "on_a_miss": (),
+        "on_a_hit": (("hold", "restrained", "fight", {"escape": 19}),)}),),
+    "t:944": (("enters", 0, "turn", {"shape": "melee", "defence": "fortitude",
+                                     "damage": "2d8+9"}),),
+    "t:1033": (("enters", 1, "once", {
+        "shape": "burst", "size": 1, "attack": 6, "defence": "reflex", "damage": "2d6+10",
+        "on_a_hit": (("prone",),), "half_on_a_miss": True}),),
+    "t:1043": (("stays", 10, "turn", {"shape": "ranged", "range": 10}),),
+    "t:1141": (("leaves", 1, "turn", {}),),
+}
+#: A card with several kinds of one trap: each on the board is one of them.
+ONE_OF: dict[str, tuple[dict[str, Any], ...]] = {
+    "t:431": (
+        {},
+        {"defence": "reflex", "damage": "", "rider": (0, ""),
+         "on_a_hit": (("hold", "immobilized", "save", {}),),
+         "on_a_miss": (("slowed", "turn"),)},
+        {"defence": "reflex", "damage": "", "rider": (0, ""), "on_a_hit": (("prone",),)}),
+    "t:1104": (
+        {"shape": "burst", "size": 1},
+        {"aims": "nobody"},     # only a noise
+        {"shape": "ranged", "range": 5, "attack": 6, "defence": "ac", "damage": "1d8+3"},
+        {"shape": "melee", "size": 1, "attack": 6, "defence": "ac", "damage": "1d8+4"}),
+}
+#: The damage is of a kind rolled each time.
+ANY_TYPE = {"t:944": ("acid", "cold", "fire", "force", "lightning", "thunder")}
 #: Those that attack only somebody bloodied, and those that are gone once nobody is.
 ONLY_BLOODIED = frozenset({"t:156"})
 WHILE_BLOODIED = frozenset({"t:199", "t:275"})
@@ -1504,6 +1545,14 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     )
     trap = world.need(eid, Trap)
     if printed:
+        chances = ONE_OF.get(trap.ref, ())
+        if chances:
+            for key, value in (pick or Random(f"{world.rng.seed}/{eid}/which")).choice(
+                    chances).items():
+                setattr(trap, key, value)
+        trap.also, trap.any_type = ALSO.get(trap.ref, ()), ANY_TYPE.get(trap.ref, ())
+        if trap.also:
+            traps.also(world, eid)
         # Its card says that nobody needs to look for it. #2578.
         trap.found = bool(printed.get("plain")) and trap.perception_dc is None
         _embody(world, eid, printed)
@@ -1600,7 +1649,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
                 alive(world, who) and bloodied(world, who) for who in creatures(world)):
             traps.disable(world, eid)
             return
-        strike()
+        traps.on_its_turn(world, eid, strike)
 
     world.bus.on(TurnStart, each_turn, owner=eid)
     return eid

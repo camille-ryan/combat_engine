@@ -504,7 +504,7 @@ def f2908b(c: Cast) -> None:
            and p.usage.value == "daily"
            and Keyword.WEAPON in p.keywords
            and p.reach.kind == "melee"
-       ), "you hit with a melee weapon daily attack"))
+       ), "you hit with a melee weapon daily attack", creature=True))
 def f2914(c: Cast) -> None:
     """`Hit` fires partway through the attack's body, which is the right
     moment: the push and the knockdown are printed as part of the hit
@@ -1542,7 +1542,7 @@ def f3101(c: Cast) -> None:
        trigger="you hit a creature with p12577",
        on=Trigger(Hit, lambda w, me, ev: (
            ev.attacker == me and ev.power == "p12577"
-       ), "you hit with that racial power"))
+       ), "you hit with that racial power", creature=True))
 def f3102(c: Cast) -> None:
     c.mark(on=c.trigger.target, until=When.EONT)
 

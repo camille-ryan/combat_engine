@@ -966,7 +966,8 @@ def m1937a1(c: Cast) -> None:
     did or not."""
     if c.strike():
         c.hit()
-    c.shift(3, share=True)
+    with c.hauling():
+        c.shift(3)
     c.flat(c.roll("1d10") + 5, dtype=DamageType.NECROTIC)
 
 
@@ -1371,17 +1372,13 @@ def m4012a0(c: Cast) -> None:
     ),
     once_per_round=True, keywords=[Keyword.FIRE],
     attack=Attack(vs=FORT, printed=13), damage=Damage("1d6", 5),
-    dropped=("actions.move_grabbed()",),
 )
 def m4012a1(c: Cast) -> None:
-    """The third clause -- for the rest of its turn it may haul the captive for
-    a move action rather than a standard -- has nothing to cheapen: moving a
-    grabbed creature is not an action `actions.legal` builds, so a word granting
-    it is carried and never read. The marker was previously spent on the target
-    line, which hid it."""
+    """After a hit it may drag its captive for a move action until its turn ends. #2415."""
     if c.strike():
         c.hit()
         c.damage("1d4", 0, dtype=DamageType.FIRE)
+        c.grant_action("drag", MOVE, on=c.me, until=When.EOT)
 
 
 @power(
@@ -3275,10 +3272,8 @@ def m5858a3(c: Cast) -> None:
     attack=Attack(vs=AC, printed=13), damage=Damage("1d10", 5),
 )
 def m5858a4(c: Cast) -> None:
-    """Recharges on a condition, not a die -- 0 in the header, and the
-    watch below is what brings it back. The "keeps the target adjacent as
-    it moves, without provoking" half is a standing no-provoke gated on
-    still holding somebody."""
+    """Recharges on a condition, not a die -- 0 in the header, and the watch below is what
+    brings it back. Whoever it holds comes along and gets no swing at it. #2590."""
     me = c.me
     if c.first and not _armed(c, "m5858a4 recharge"):
         def loosened(ev: TurnStart) -> None:
@@ -3291,11 +3286,13 @@ def m5858a4(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.grab(dc=20)
+    hold = c.grab(dc=20)
     victim = c.target
     if victim is not None:
         c.ongoing(10, on=victim, until=When.SAVE_ENDS)
-    c.no_provoke(on=me, until=When.ENCOUNTER, when=lambda ctx: bool(_holding(c)))
+    if hold is not None:
+        for laid in c.hauls(only=victim):
+            hold.on_end.append(lambda e=laid: c.world.effects.end(e, "the grab ended"))
 
 
 def _would_drop_me(world: World, me: int, ev: DamageRolled) -> bool:

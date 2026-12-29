@@ -324,7 +324,7 @@ CATEGORIES: dict[str, dict] = {
             ("writers -- a condition under another name, or the generic", [
                 "bind", "cannot_approach", "command", "condition", "control",
                 "dominate", "grab", "grab_attempt", "latch", "leash", "link",
-                "move_grabbed",
+                "move_grabbed", "hauls", "hauling",
                 "mark", "unlatch", "unpin", "worsen",
                 # **Beside `grab`, which is the relation it is modelled
                 # on.** `swallow` records that one creature is inside

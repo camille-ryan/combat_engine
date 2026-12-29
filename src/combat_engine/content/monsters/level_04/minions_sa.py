@@ -636,7 +636,7 @@ _M5488_ALLY_HIT = "an ally hits an enemy adjacent to the creature"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M5488_ALLY_HIT,
-    on=Trigger(Hit, _ally_struck_beside_me, _M5488_ALLY_HIT),
+    on=Trigger(Hit, _ally_struck_beside_me, _M5488_ALLY_HIT, creature=True),
 )
 def m5488a1(c: Cast) -> None:
     c.shift(1)

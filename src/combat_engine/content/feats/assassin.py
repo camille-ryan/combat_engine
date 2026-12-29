@@ -152,7 +152,7 @@ def _missed_my_shroud_target(world, me: int, ev: Any) -> bool:  # noqa: ANN001
        reach=PERSONAL, target=NO_TARGET,
        trigger="you miss your p9400 target",
        on=Trigger(Miss, _missed_my_shroud_target,
-                  "you miss the enemy carrying your shrouds"))
+                  "you miss the enemy carrying your shrouds", creature=True))
 def f1787(c: Cast) -> None:
     """A second use of a racial power after missing the shroud target.
 

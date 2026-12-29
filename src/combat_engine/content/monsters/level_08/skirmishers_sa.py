@@ -929,18 +929,11 @@ def m1826a2(c: Cast) -> None:
     damage=Damage("3d4", 5, kind=LIMITED),
 )
 def m1826a3(c: Cast) -> None:
-    struck: set[int] = set()
-    remaining = c.speed_of()
-    while True:
-        for foe in c.enemies():
-            if c.adjacent(foe) and foe not in struck:
-                struck.add(foe)
-                if c.strike(on=foe):
-                    c.hit(on=foe)
-        if remaining <= 0:
-            break
-        c.shift(1)
-        remaining -= 1
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+
+    c.in_passing(c.speed_of(), swing, shifting=True, times=99, quiet="")
 
 
 @power(
@@ -1202,7 +1195,7 @@ _M2077_HITS = "it hits an enemy with an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2077_HITS,
-    on=Trigger(Hit, by_me, _M2077_HITS, at_once=True),
+    on=Trigger(Hit, by_me, _M2077_HITS, at_once=True, creature=True),
 )
 def m2077a4(c: Cast) -> None:
     """The card names a different ref as the actor; it is plainly this
@@ -3114,7 +3107,8 @@ def m6436a1(c: Cast) -> None:
     target=NO_TARGET, keywords=[Keyword.TELEPORTATION],
 )
 def m6436a2(c: Cast) -> None:
-    c.teleport(5, share=True)
+    with c.hauling(kinds=("teleport",)):
+        c.teleport(5, share=True)
 
 
 @power(

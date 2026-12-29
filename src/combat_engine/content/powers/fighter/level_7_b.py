@@ -484,7 +484,7 @@ def p856(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=REF),
     trigger=_MY_BASIC_LANDED,
-    on=Trigger(Hit, _my_basic_landed, _MY_BASIC_LANDED),
+    on=Trigger(Hit, _my_basic_landed, _MY_BASIC_LANDED, creature=True),
 )
 def p988(c: Cast) -> None:
     """A polearm or a spear trades the slow for a fall -- "instead", so only

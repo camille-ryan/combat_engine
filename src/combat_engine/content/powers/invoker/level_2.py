@@ -293,7 +293,7 @@ def _i_dropped_an_enemy(world: object, me: int, ev: object) -> bool:
     target=YOU_AND_EACH_ALLY,
     keywords=[Keyword.DIVINE],
     trigger="you drop a non-minion enemy to 0 hit points with an invoker attack power",
-    on=Trigger(Dropped, _i_dropped_an_enemy, "you drop a non-minion enemy"),
+    on=Trigger(Dropped, _i_dropped_an_enemy, "you drop a non-minion enemy", creature=True),
 )
 def p11285(c: Cast) -> None:
     """The caster is a target too -- "you and each ally in the burst" -- and

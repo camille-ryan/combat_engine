@@ -315,7 +315,7 @@ def f3424(c: Cast) -> None:
        dropped=("c.cannot_target(me)",),
        trigger="you drop an enemy you have cursed to 0 hit points",
        on=Trigger(Dropped, both(by_me, cursed_by_me),
-                  "you drop an enemy you have cursed"))
+                  "you drop an enemy you have cursed", creature=True))
 def f3425(c: Cast) -> None:
     """`Dropped` carries `source` as well as `actor`, so `by_me` reads the
     killer and `cursed_by_me` the creature going down -- which is the two

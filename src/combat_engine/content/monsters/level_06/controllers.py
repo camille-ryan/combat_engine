@@ -586,7 +586,8 @@ def _damaged_an_enemy(world: World, me: int, ev: DamageApplied) -> bool:
     target=NO_TARGET,
     damage=Damage("1d10", kind=LIMITED),
     trigger=_M2996_DAMAGED,
-    on=Trigger(DamageApplied, when=_damaged_an_enemy, text=_M2996_DAMAGED, at_once=True),
+    on=Trigger(DamageApplied, when=_damaged_an_enemy, text=_M2996_DAMAGED, at_once=True,
+               creature=True),
 )
 def m2996a4(c: Cast) -> None:
     """A rider on a blow already landed, so it is more damage to whoever

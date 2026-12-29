@@ -254,16 +254,7 @@ def m1022a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1022a2(c: Cast) -> None:
-    """"A single basic attack against each creature it moves adjacent to
-    during this move." One square at a time, nobody struck twice."""
-    struck: set[int] = set()
-    for _ in range(c.speed_of()):
-        c.shift(1)
-        for foe in c.enemies():
-            if foe in struck or c.distance(foe) > 1:
-                continue
-            struck.add(foe)
-            c.basic(on=foe)
+    c.in_passing(c.speed_of(), times=99, beside=True, quiet="")
 
 
 # ==========================================================================
@@ -1599,7 +1590,7 @@ def m4639a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it damages an enemy",
-    on=Trigger(Hit, by_me, "it damages an enemy"),
+    on=Trigger(Hit, by_me, "it damages an enemy", creature=True),
 )
 def m4639a4(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
@@ -1683,7 +1674,7 @@ def m5084a2(c: Cast) -> None:
     target=NO_TARGET,
     is_charge=True,
     trigger="it hits an enemy",
-    on=Trigger(Hit, by_me, "it hits an enemy"),
+    on=Trigger(Hit, by_me, "it hits an enemy", creature=True),
 )
 def m5084a3(c: Cast) -> None:
     c.charge_one()

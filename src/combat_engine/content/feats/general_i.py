@@ -811,7 +811,7 @@ _granted("f1401", "f1401b")
 @power("f1401b", level=1, cls="", usage=ENCOUNTER, action=FREE,
        reach=PERSONAL, target=SELF, keywords=DIVINE, group=CHANNEL_DIVINITY,
        trigger="you hit an enemy with a melee attack",
-       on=Trigger(Hit, _my_melee_hit, "you hit with a melee attack"))
+       on=Trigger(Hit, _my_melee_hit, "you hit with a melee attack", creature=True))
 def f1401b(c: Cast) -> None:
     c.temp_hp(5, on=c.me)
     c.bonus("skill:athletics", 5, on=c.me, until=When.EONT, kind="power")
@@ -824,7 +824,7 @@ _granted("f1403", "f1403b")
        reach=CloseBurst(2), target=YOU_OR_ONE_ALLY,
        keywords=[Keyword.DIVINE, Keyword.FIRE], group=CHANNEL_DIVINITY,
        trigger="you miss an enemy with a melee or ranged attack",
-       on=Trigger(Miss, _my_miss, "you miss with a melee or ranged attack"))
+       on=Trigger(Miss, _my_miss, "you miss with a melee or ranged attack", creature=True))
 def f1403b(c: Cast) -> None:
     """"You or one ally", so the caster is the answer when the burst is
     empty. The extra damage is fire and carries its own type, so it meets

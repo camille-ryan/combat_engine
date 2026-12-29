@@ -439,7 +439,7 @@ def p10934(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING, Keyword.MARTIAL],
     trigger=_I_HIT_IN_MELEE_OR_AT_RANGE,
-    on=Trigger(Hit, when=_i_hit_with_a_weapon, text=_I_HIT_IN_MELEE_OR_AT_RANGE),
+    on=Trigger(Hit, when=_i_hit_with_a_weapon, text=_I_HIT_IN_MELEE_OR_AT_RANGE, creature=True),
 )
 def p11611(c: Cast) -> None:
     """The warlord's own surge is the whole of what this can say.

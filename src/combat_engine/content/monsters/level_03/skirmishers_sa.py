@@ -1068,7 +1068,7 @@ def m1136a2(c: Cast) -> None:
     target=NO_TARGET,
     charges=True,
     trigger="it drops an enemy",
-    on=Trigger(Dropped, by_me, "it drops an enemy"),
+    on=Trigger(Dropped, by_me, "it drops an enemy", creature=True),
 
 )
 def m1136a3(c: Cast) -> None:
@@ -1444,7 +1444,7 @@ def m2001a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it reduces an enemy to 0 hit points or fewer",
-    on=Trigger(Dropped, by_me, "it drops an enemy"),
+    on=Trigger(Dropped, by_me, "it drops an enemy", creature=True),
 )
 def m2001a3(c: Cast) -> None:
     """It splits, and the copy starts on the same hit points as the original.
@@ -2295,22 +2295,12 @@ def m5066a0(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=8),
 )
 def m5066a1(c: Cast) -> None:
-    """Five squares, one square at a time, and nobody caught twice.
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.slide(2, on=foe)
+            c.prone(on=foe)
 
-    The row declares no targets: the route decides whom it passes, which is
-    what "each enemy it moves adjacent to during the movement" means, and the
-    set of who has already been caught is the rest of that sentence.
-    """
-    struck: set[int] = set()
-    for _ in range(5):
-        c.shift(1)
-        for foe in _adjacent_foes(c):
-            if foe in struck:
-                continue
-            struck.add(foe)
-            if c.strike(on=foe):
-                c.slide(2, on=foe)
-                c.prone(on=foe)
+    c.in_passing(5, swing, shifting=True, times=99, beside=True, quiet="")
 
 
 # --------------------------------------------------------------------------
@@ -3516,7 +3506,7 @@ def m850a1(c: Cast) -> None:
     reach=Melee(1),
     target=NO_TARGET,
     trigger="it hits a bloodied enemy",
-    on=Trigger(Hit, _hit_a_bloodied_enemy, "it hits a bloodied enemy"),
+    on=Trigger(Hit, _hit_a_bloodied_enemy, "it hits a bloodied enemy", creature=True),
     defect="the printed attack line has no defence in the compendium",
 )
 def m850a2(c: Cast) -> None:

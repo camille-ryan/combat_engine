@@ -438,7 +438,7 @@ def f3077(c: Cast) -> None:
        trigger="you reduce an enemy to 0 hit points",
        on=Trigger(Dropped, lambda w, me, ev: (
            getattr(ev, "source", None) == me
-       ), "you drop an enemy"))
+       ), "you drop an enemy", creature=True))
 def f3079(c: Cast) -> None:
     """`Dropped.source` is who struck the killing blow; `actor` is the
     creature that fell, and reading that one would fire this on the

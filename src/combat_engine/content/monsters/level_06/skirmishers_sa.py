@@ -1012,7 +1012,8 @@ def m1936a3(c: Cast) -> None:
     victim = next(iter(c.grabbing()), None)
     if victim is None:
         return
-    c.shift(3, share=True)
+    with c.hauling(only=victim):
+        c.shift(3)
     c.damage("2d6", 3, dtype=DamageType.NECROTIC, on=victim)
 
 
@@ -2396,6 +2397,7 @@ def m5491a6(c: Cast) -> None:
         Hit,
         lambda world, me, ev: ev.attacker == me and ev.power == "m5491a5",
         "it hits an enemy with m5491a5",
+        creature=True,
     ),
 )
 def m5491a7(c: Cast) -> None:

@@ -20,7 +20,7 @@ from combat_engine.engine.query import team
 PRIMAL = [Keyword.PRIMAL]
 PRIMAL_WEAPON = [Keyword.PRIMAL, Keyword.WEAPON]
 DEFENCES = (AC, FORT, REF, WILL)
-DROPPED = Trigger(Dropped, by_me, "your attack reduces an enemy to 0 hit points")
+DROPPED = Trigger(Dropped, by_me, "your attack reduces an enemy to 0 hit points", creature=True)
 
 
 def _in_my_aura(world: World, me: int, ev: Event) -> bool:

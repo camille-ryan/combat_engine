@@ -527,7 +527,7 @@ def p4379(c: Cast) -> None:
     target=SELF,
     keywords=MARTIAL,
     trigger=_HIT_A_MARK,
-    on=Trigger(Hit, when=_hit_an_allys_mark, text=_HIT_A_MARK),
+    on=Trigger(Hit, when=_hit_an_allys_mark, text=_HIT_A_MARK, creature=True),
 )
 def p4380(c: Cast) -> None:
     c.shift(1)

@@ -1787,7 +1787,7 @@ _M4724_FELLED = "the m4724 bloodies or drops an enemy to 0 hit points"
     keywords=[Keyword.FEAR],
     attack=Attack(vs=WILL, printed=9),
     on=[
-        Trigger(Bloodied, when=_felled_by_me, text="the m4724 bloodies an enemy"),
+        Trigger(Bloodied, when=_felled_by_me, text="the m4724 bloodies an enemy", creature=True),
         Trigger(Dropped, when=_felled_by_me, text="or drops one to 0 hit points"),
     ],
     trigger=_M4724_FELLED,
@@ -2132,13 +2132,7 @@ def m5089a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5089a2(c: Cast) -> None:
-    """The shift happens first, so each attack is aimed at whoever it is
-    beside once it is done moving rather than measured from where it
-    started -- an approximation of "during the shift" that skips no enemy
-    actually within reach by the end of it."""
-    c.shift(3)
-    for foe in sorted(c.within(1, side="enemy"))[:3]:
-        c.use_power("m5089a1", on=foe)
+    c.in_passing(3, "m5089a1", shifting=True, times=3, quiet="")
 
 
 @power(
@@ -2466,7 +2460,8 @@ def m5405a6(c: Cast) -> None:
     action=FREE,
     reach=PERSONAL,
     target=NO_TARGET,
-    on=[Trigger(Dropped, when=_felled_by_me, text="the m5405 drops an enemy to 0 hit points")],
+    on=[Trigger(Dropped, when=_felled_by_me, text="the m5405 drops an enemy to 0 hit points",
+                creature=True)],
     trigger="the m5405 reduces an enemy to 0 hit points",
 )
 def m5405a7(c: Cast) -> None:

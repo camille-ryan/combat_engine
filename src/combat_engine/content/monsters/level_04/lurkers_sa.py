@@ -53,13 +53,12 @@ from combat_engine.content.monsters.level_02.skirmishers_sa import _blinding_clo
 from combat_engine.content.monsters.level_03.brutes import _squeezes_freely
 from combat_engine.content.monsters.level_03.brutes_sa import _recharge_and_fire
 from combat_engine.content.monsters.level_03.skirmishers import (
-    _free_square_beside,
     _vanish_until_it_swings,
 )
 from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _while_bloodied,
 )
-from combat_engine.content.monsters.level_04.brutes import _has_hold, _holding
+from combat_engine.content.monsters.level_04.brutes import _has_hold
 from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
@@ -112,7 +111,6 @@ from combat_engine.engine.events import (
     ForcedMove,
     Hit,
     Miss,
-    Moved,
     PowerUsed,
     TurnStart,
 )
@@ -241,28 +239,6 @@ def _recharge_on_melee_miss(c: Cast) -> None:
             c.restore_use(ref, on=me)
 
     c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label=label)
-
-
-def _drags_its_catch(c: Cast) -> None:
-    """Whoever it has hold of travels with it and stays held.
-
-    The captive is placed rather than pushed: the printed line names the
-    destination -- a square of the creature's choice adjacent to it -- and a
-    bare distance would ask the controller to pick, which on a quiet board
-    walks the other way.
-    """
-    me = c.me
-
-    def along(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for victim in _holding(c):
-            sq = _free_square_beside(c, me)
-            if sq is not None:
-                c.teleport(1, who=victim, to=sq)
-                c.grab(on=victim, by=me)
-
-    c.watch(Moved, along, until=When.ENCOUNTER, on=me, label=f"{c.ref} drag")
 
 
 def _shoved_me_by_a_foe(world: World, me: int, ev: ForcedMove) -> bool:
@@ -1433,7 +1409,7 @@ def m6345a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6395a0(c: Cast) -> None:
-    _drags_its_catch(c)
+    c.hauls(quiet=False)
 
 
 @power(

@@ -1112,7 +1112,7 @@ class Cast:
         everyone but whoever the circle is centred on.
         """
         origin = self.me if of is None else of
-        area = spread(squares(self.world, origin), radius)
+        area = self.world.grid.around(squares(self.world, origin), radius)
         pool = self._side(side, origin)
         return [c for c in pool if squares(self.world, c) & area and alive(self.world, c)]
 
@@ -11379,6 +11379,46 @@ class Cast:
         return bool(self.attack(self.str_, Defense.FORT, on=who,
                                 as_="move_grabbed"))
 
+    def hauls(
+        self, *, only: int | None = None, until: When = When.ENCOUNTER,
+        when: Callable[[dict[str, Any]], bool] | None = None,
+        kinds: tuple[str, ...] = (), quiet: bool = True,
+    ) -> list[Effect]:
+        """*"When it moves, it pulls with it any creature grabbed by it."*
+
+        The hold doesn't end when a step takes it out of reach: the held creature is
+        brought beside it. `quiet` is that it gets no swing at that move, which most of
+        these cards print. `only` is one of several, and `when` is asked at each step
+        (`target`, `kind`). `kinds` is for a card that means another sort of moving: a
+        teleport, or being shoved. For a single move, see `hauling`. #2590.
+        """
+        me = self.me
+
+        def mine(who: int) -> bool:
+            return only in (None, who) and who in self.grabbing(of=me)
+
+        def asks(ctx: dict[str, Any]) -> bool:
+            willing = ctx["kind"] not in ("push", "pull", "slide", "teleport", "place")
+            return mine(ctx["target"]) and (ctx["kind"] in kinds if kinds else willing) \
+                and (when is None or when(ctx))
+
+        laid = [self.bonus("hauls", 1, on=me, until=until, when=asks)]
+        if quiet:
+            laid.append(self.no_provoke(on=me, until=until, when=lambda ctx: bool(
+                ctx["to"] and mine(ctx["actor"]))))
+        return [effect for effect in laid if effect is not None]
+
+    @contextmanager
+    def hauling(self, *, only: int | None = None, quiet: bool = True,
+                kinds: tuple[str, ...] = ()) -> Iterator[None]:
+        """`hauls` for the moves made inside the block. #2590."""
+        laid = self.hauls(only=only, until=When.EOT, quiet=quiet, kinds=kinds)
+        try:
+            yield
+        finally:
+            for effect in laid:
+                self.world.effects.end(effect, "it has stopped")
+
     def aid_attack(self, enemy: int, ally: int, *, until: When = When.EONT) -> Effect | None:
         """"That ally gains a +2 bonus to its next attack roll against the
         chosen enemy."
@@ -16843,7 +16883,7 @@ class Cast:
         from .query import squares
 
         runner = who if who is not None else self.me
-        beside = spread(squares(self.world, victim), 1)
+        beside = self.world.grid.around(squares(self.world, victim), 1)
         # Measured as a charge: `c.speed_of` is the ordinary question and a
         # bonus gated on charging is correctly false for it.
         # `target` as well as the word: "+2 to speed when charging an
@@ -24389,7 +24429,7 @@ class Cast:
         self, far: int, swing: str | Callable[[int], object] = "", *,
         shifting: bool = False, at: str = "", times: int = 1, apart: bool = True,
         reach: int = 0, quiet: str = "leaving", only: Iterable[int] | None = None,
-        after: Callable[[int], object] | None = None,
+        after: Callable[[int], object] | None = None, beside: bool = False,
     ) -> list[int]:
         """*"It flies 8 squares and makes one melee basic attack at any point during that
         movement."* Goes to where it can strike, strikes, and goes on. #2501.
@@ -24398,6 +24438,9 @@ class Cast:
         `swing` is the row it attacks with, or a function handed the foe, or its melee
         basic. `reach` is that attack's, where neither names it. `after` is handed whoever
         that attack hit. `times` attacks, each at somebody else unless `apart=False`.
+
+        `beside` is for *"each enemy it moves adjacent to"*: whoever is in reach as it
+        sets out counts only once it has taken a step.
 
         `quiet` is who gets no opening from it: `"leaving"` for whoever it attacked, as it
         moves away; `"all"` for everybody, all the way; `""` for a card that says nothing.
@@ -24436,7 +24479,7 @@ class Cast:
             body = self.world.get(self.me, Position)
             if body is None:
                 return {}
-            cost = {body.square: 0}
+            cost = {} if beside and left == far else {body.square: 0}
             for n in range(1, left + 1):
                 for sq in self.world.reachable_paths(
                         self.me, n, kind=kind, by=self.ref, granted_by=self.me):

@@ -1615,6 +1615,7 @@ def m2507a6(c: Cast) -> None:
         Dropped,
         lambda world, me, ev: ev.source == me,
         "m2507's attack drops an enemy to 0 hit points",
+        creature=True,
     ),
 )
 def m2507a7(c: Cast) -> None:
@@ -3686,18 +3687,8 @@ def m5787a9(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5814a0(c: Cast) -> None:
-    """Carries its grabbed creatures to wherever it ends its own move --
-    an approximation of the printed geometry rather than a step-by-step
-    replay of it."""
-    me = c.me
-
-    def drag(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for victim in c.grabbing(of=me):
-            c.teleport(1, who=victim, to=ev.to)
-
-    c.watch(Moved, drag, until=When.ENCOUNTER, on=me, label=c.ref)
+    """What it holds comes along when it moves. #2590."""
+    c.hauls(quiet=False)
 
 
 @power(
@@ -4134,6 +4125,7 @@ def m5980a3(c: Cast) -> None:
         Hit,
         when=lambda world, me, ev: _my_implement_hit(world, me, ev),
         text="it hits an enemy with an implement attack", at_once=True,
+        creature=True,
     ),
 )
 def m5980a4(c: Cast) -> None:

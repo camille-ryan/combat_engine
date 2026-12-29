@@ -1009,8 +1009,8 @@ _M3082_FELLED = "the m3082 bloodies an enemy or drops one to 0 hit points or few
     target=NO_TARGET,
     trigger=_M3082_FELLED,
     on=[
-        Trigger(Bloodied, when=_felled_by_me, text="the m3082 bloodies an enemy"),
-        Trigger(Dropped, when=_felled_by_me, text="or drops one to 0 hit points"),
+        Trigger(Bloodied, when=_felled_by_me, text="the m3082 bloodies an enemy", creature=True),
+        Trigger(Dropped, when=_felled_by_me, text="or drops one to 0 hit points", creature=True),
     ],
 )
 def m3082a3(c: Cast) -> None:
@@ -1424,25 +1424,10 @@ def m4883a2(c: Cast) -> None:
     target=SELF,
 )
 def m4883a3(c: Cast) -> None:
-    """The drag is a pull rather than a second walk: the held creature is
-    moved by the m4883, and a pull is the forced move that ends closer to
-    whoever is doing it, so it lands beside the m4883 wherever it stopped.
-
-    The move happens whether or not anything is being held -- the printed
-    line describes the passenger, it does not require one.
-
-    Only half of "do not provoke from each other" is written: `c.no_provoke`
-    excuses the caster from a named creature and has no `on=` to excuse the
-    other one. The half that is missing is a forced move, which opens no
-    window anyway. See the report.
-    """
-    held = sorted(_holding(c.world, c.me))
-    victim = held[0] if held else None
-    if victim is not None:
-        c.no_provoke(from_=victim, until=When.EOT)
-    moved = c.move(max(1, c.speed_of() // 2))
-    if victim is not None and moved:
-        c.pull(moved, on=victim)
+    """The held creature comes along. The move happens whether or not anything is held.
+    Being dragged opens nothing, which is the other half of "from each other". #2590."""
+    with c.hauling():
+        c.move(max(1, c.speed_of() // 2))
 
 
 # -- m498 -------------------------------------------------------------------

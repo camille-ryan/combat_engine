@@ -471,22 +471,9 @@ def m115827a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m115827a4(c: Cast) -> None:
-    """Whoever it has hold of is read *before* the step, because the pull is
-    what the flight does to them and the grab outlives the move.
-
-    The captive is set down beside the creature rather than walked: a grabbed
-    body has no movement of its own to spend, and `_put_beside` measures the
-    footprint being moved rather than the caster's. Vertical pulling needs
-    nothing of its own -- the board is flat and `c.height` rides along with
-    the mover.
-    """
-    captive = sorted(_holding(c.world, c.me))
-    for who in captive:
-        c.no_provoke(from_=who, on=c.me, until=When.EOT)
-    c.move(max(1, c.speed_of(at="fly") // 2), at="fly")
-    for who in captive:
-        if not c.adjacent(who):
-            _put_beside(c, who, c.me)
+    """What it holds comes along when it moves. #2590."""
+    with c.hauling():
+        c.move(max(1, c.speed_of(at="fly") // 2), at="fly")
 
 
 # ==========================================================================
@@ -808,7 +795,7 @@ def m1566a1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger=_M1566_BIT,
-    on=Trigger(Hit, when=_m1566_landed, text=_M1566_BIT),
+    on=Trigger(Hit, when=_m1566_landed, text=_M1566_BIT, creature=True),
 )
 def m1566a2(c: Cast) -> None:
     c.shift(1)
@@ -864,7 +851,7 @@ def m1582a1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M1582_BLOODIED_ONE,
-    on=Trigger(Bloodied, when=by_me, text=_M1582_BLOODIED_ONE),
+    on=Trigger(Bloodied, when=by_me, text=_M1582_BLOODIED_ONE, creature=True),
 )
 def m1582a2(c: Cast) -> None:
     """`Bloodied` carries `source`, so "its attack bloodies an enemy" is a
@@ -1071,7 +1058,7 @@ def m2074a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2074_LANDED,
-    on=Trigger(Hit, when=by_me, text=_M2074_LANDED, at_once=True),
+    on=Trigger(Hit, when=by_me, text=_M2074_LANDED, at_once=True, creature=True),
 )
 def m2074a3(c: Cast) -> None:
     """One extra die on a blow that has already landed.
@@ -1620,7 +1607,7 @@ def m3268a2(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING],
     trigger=_M3268_KILLED,
-    on=Trigger(Dropped, when=_felled_by_me, text=_M3268_KILLED),
+    on=Trigger(Dropped, when=_felled_by_me, text=_M3268_KILLED, creature=True),
 )
 def m3268a3(c: Cast) -> None:
     """Thirty back, and not a healing surge: the card prints a number and a
@@ -2253,25 +2240,8 @@ _M5334_FELLED = "the m5334 drops to 0 hit points"
     target=NO_TARGET,
 )
 def m5334a0(c: Cast) -> None:
-    """Whoever it has hold of is read before each step, because the drag is
-    what the movement does to them and the grab outlives the move.
-
-    `Moved` is the one movement event carrying both ends of a step, so the
-    captive is set down beside where the creature finished. The opportunity
-    attack the printed line waives is laid at the same moment -- a hold with
-    no duration to wait for, since it is spent inside the step.
-    """
-    me, ref = c.me, c.ref
-
-    def drag(ev: Any) -> None:
-        if getattr(ev, "actor", None) != me:
-            return
-        for who in sorted(_holding(c.world, me)):
-            c.no_provoke(from_=who, on=me, until=When.EOT)
-            if not c.adjacent(who):
-                _put_beside(c, who, me)
-
-    c.watch(Moved, drag, until=When.ENCOUNTER, on=me, label=ref)
+    """What it holds comes along when it moves. #2590."""
+    c.hauls()
 
 
 @power(

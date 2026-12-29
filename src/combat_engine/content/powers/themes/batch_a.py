@@ -413,6 +413,7 @@ SHADOW_BLADE = Trigger(
     Hit,
     _with_the_conjured_weapon,
     "you hit an enemy with a melee or a ranged attack using your weapon",
+    creature=True,
 )
 
 
@@ -896,6 +897,7 @@ def p14205(c: Cast) -> None:
     on=Trigger(
         Hit, both(by_me, by_melee),
         "your melee attack hits an enemy that is granting you combat advantage",
+        creature=True,
     ),
 )
 def p14206(c: Cast) -> None:
@@ -1084,7 +1086,8 @@ def p15922(c: Cast) -> None:
     keywords=[*PRIMAL, Keyword.THUNDER],
     trigger="you hit an enemy with an at-will ranged attack",
     on=Trigger(
-        Hit, both(by_me, by_ranged), "you hit an enemy with an at-will ranged attack", at_once=True
+        Hit, both(by_me, by_ranged), "you hit an enemy with an at-will ranged attack", at_once=True,
+        creature=True,
     ),
 )
 def p15923(c: Cast) -> None:
@@ -1518,7 +1521,7 @@ def _my_basic_hit(world: World, me: int, ev: Event) -> bool:
     trigger="on your turn you succeed on a Thievery check or hit with a basic attack",
     on=(
         Trigger(SkillCheck, _my_thievery, "you succeed on a Thievery check"),
-        Trigger(Hit, _my_basic_hit, "you hit an enemy with a basic attack"),
+        Trigger(Hit, _my_basic_hit, "you hit an enemy with a basic attack", creature=True),
     ),
     
 )
@@ -1674,7 +1677,7 @@ def p16580(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL,
     trigger="you hit an enemy with a melee attack",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit an enemy with a melee attack"),
+    on=Trigger(Hit, both(by_me, by_melee), "you hit an enemy with a melee attack", creature=True),
 )
 def p16581(c: Cast) -> None:
     """"Save ends **both**" is one effect carrying the condition and the

@@ -441,6 +441,10 @@ class Movement:
     #: Athletics checks to climb"*. #1300.
     climb_round: int = -1
     climb_squares: int = 0
+    #: Holding on to a side it is getting up or down: where to. #2200.
+    scaling: tuple[int, int] | None = None
+    #: The step under way is a climb, so a sheer side doesn't stop it.
+    climbing: bool = False
     #: Kinds of difficult terrain this creature crosses for nothing, by the
     #: label `Grid.difficult` gives them. `"*"` is all of it.
     ignores: set[str] = field(default_factory=set)
@@ -1053,6 +1057,11 @@ class Trap:
     #: What sets it off, in the words `traps.listen` reads. Empty is a step on its plate,
     #: and a card with words of its own needs `("step",)` among them for that. #2252.
     woken_on: tuple[tuple[Any, ...], ...] = ()
+    #: Its other attacks: when each comes, in the words `traps.also` reads, and what is
+    #: different in it from the first. #2110.
+    also: tuple[tuple[Any, ...], ...] = ()
+    #: The kinds of damage it draws one of, each time.
+    any_type: tuple[str, ...] = ()
     #: The last turn it went off in, for one that may do so again and again.
     last_went: tuple[int, int] = (-1, -1)
     #: Its hit points are one square's, so one lying on several can't be broken whole.

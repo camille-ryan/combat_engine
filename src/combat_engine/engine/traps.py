@@ -31,7 +31,8 @@ caller -- so the action, when it lands, has something to set.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from random import Random
 from typing import TYPE_CHECKING, Any
 
@@ -54,11 +55,14 @@ from .events import (
     DamageApplied,
     Dropped,
     EffectApplied,
+    EnterSquare,
     Moved,
     Note,
     PowerResolved,
     PowerUsed,
     TrapSprung,
+    TurnEnd,
+    TurnStart,
 )
 from .grid import area_burst, blast_placements, distance, spread
 from .resolve import attack
@@ -238,6 +242,19 @@ def _holds(world: World, eid: int) -> list[tuple[int, Any]]:
                                       or Condition.REMOVED in eff.conditions)]
 
 
+@contextmanager
+def _as(trap: Trap, over: dict[str, Any]) -> Iterator[None]:
+    """The trap with another of its attacks for the length of the block."""
+    was = {key: getattr(trap, key) for key in over}
+    for key, value in over.items():
+        setattr(trap, key, value)
+    try:
+        yield
+    finally:
+        for key, value in was.items():
+            setattr(trap, key, value)
+
+
 def _breaks(world: World, eid: int) -> None:
     """At 0 hit points: its last attack if it has one, and nobody is held any more. #2579.
 
@@ -248,12 +265,8 @@ def _breaks(world: World, eid: int) -> None:
     trap = world.need(eid, Trap)
     does = {what: how for what, *how in trap.when_broken}
     if "attack" in does and not suppressed(world, eid):
-        was = {key: getattr(trap, key) for key in does["attack"][0]}
-        for key, value in does["attack"][0].items():
-            setattr(trap, key, value)
-        go_off(world, eid, why="broken")
-        for key, value in was.items():
-            setattr(trap, key, value)
+        with _as(trap, does["attack"][0]):
+            go_off(world, eid, why="broken")
     disable(world, eid)
     if "rubble" in does:
         for sq in spread(frozenset(world.need(eid, Position).squares), does["rubble"][0]):
@@ -267,7 +280,8 @@ def _breaks(world: World, eid: int) -> None:
 def _answers(world: World, eid: int) -> Callable[[PowerResolved], None]:
     """What an attack on it brings, once that attack is over. #2579.
 
-    `("wake",)` sets it off, `("attack",)` is an immediate reaction, so once a round,
+    `("wake",)` sets it off, `("attack", {...})` is an immediate reaction, so once a
+    round, with what the card changes about it,
     and `("hurts", n, type, far)` harms everybody that near on a hit.
     """
     from .query import alive, creatures, squares
@@ -283,10 +297,11 @@ def _answers(world: World, eid: int) -> Callable[[PowerResolved], None]:
                 wake(world, eid)
             elif what == "attack" and answered[0] != world.round:
                 answered[0] = world.round
-                go_off(world, eid, ev.actor, why="struck")
+                with _as(trap, how[0] if how else {}):
+                    go_off(world, eid, ev.actor, why="struck")
             elif what == "hurts":
                 points, kind, far = how
-                here = spread(frozenset(world.need(eid, Position).squares), far)
+                here = world.grid.around(frozenset(world.need(eid, Position).squares), far)
                 for _ in (b for b in blows if b.hit):
                     for who in sorted(creatures(world)):
                         if alive(world, who) and not here.isdisjoint(squares(world, who)):
@@ -364,7 +379,7 @@ def covers(world: World, eid: int) -> frozenset[Square]:
     # A square behind a wall is out of it. A trap has no body in its own square, so
     # whoever stands there is hit too.
     return own | frozenset(
-        s for s in spread(own, far) if world.grid.inside(s)
+        s for s in world.grid.around(own, far) if world.grid.inside(s)
         and world.grid.line_of_effect(at.square, s))
 
 
@@ -379,7 +394,7 @@ def plate(world: World, eid: int) -> frozenset[Square]:
     if trap.wakes <= 0:
         return own
     return own | frozenset(
-        s for s in spread(own, trap.wakes) if world.grid.inside(s)
+        s for s in world.grid.around(own, trap.wakes) if world.grid.inside(s)
         and world.grid.line_of_effect(at.square, s))
 
 
@@ -426,6 +441,7 @@ def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None
     | `("caught", kinds)` | it lies in the area of an attack of one of these kinds, if any |
     | `("hurt", far, spared)` | somebody that near takes damage, unless of a spared kind |
     | `("leaves",)` | somebody walks off one of its squares |
+    | `("ends", far)` | somebody ends their turn that near |
     | `("at once",)` | it attacks as it wakes, too |
     | `("again", "turn" or "round")` | not spent by going off: once in each of these |
 
@@ -443,7 +459,7 @@ def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None
         if far is None:
             return True
         own = frozenset(world.need(eid, Position).squares)
-        return not spread(own, far).isdisjoint(squares(world, who)) if far else \
+        return not world.grid.around(own, far).isdisjoint(squares(world, who)) if far else \
             not own.isdisjoint(squares(world, who))
 
     def counts(who: int) -> bool:
@@ -526,6 +542,12 @@ def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None
                 and ev.from_ in world.need(eid, Position).squares:
             now(ev.actor)
 
+    def ended(ev: TurnEnd) -> None:
+        if not ev.ghost and counts(ev.actor) and near(ev.actor, words["ends"][0]):
+            now(ev.actor)
+
+    if "ends" in words:
+        world.bus.on(TurnEnd, ended, owner=eid)
     if words.keys() & {"uses", "attacks", "struck", "caught"}:
         world.bus.on(PowerUsed, begins, owner=eid)
         world.bus.on(PowerResolved, over, owner=eid)
@@ -535,6 +557,83 @@ def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None
         world.bus.on(DamageApplied, hurt, owner=eid)
     if "leaves" in words:
         world.bus.on(Moved, left, owner=eid)
+
+
+def on_its_turn(world: World, eid: int, strike: Callable[[], None]) -> None:
+    """Its first attack, or the one it has for somebody close, and then any other. #2110."""
+    trap = world.need(eid, Trap)
+    for what, *how in trap.also:
+        if what == "near":
+            with _as(trap, how[0]):
+                close = prey(world, eid)
+                if close:
+                    go_off(world, eid)
+            if close:
+                break
+    else:
+        strike()
+    for what, *how in trap.also:
+        if what == "then":
+            with _as(trap, how[0]):
+                go_off(world, eid)
+
+
+def also(world: World, eid: int) -> None:
+    """What sets off its other attacks, each with what is different in it. #2110.
+
+    | word | it comes |
+    |---|---|
+    | `("then", {...})` | on its turn, after the first |
+    | `("near", {...})` | on its turn, in place of the first, if it can reach anybody |
+    | `("enters", far, often, {...})` | when somebody comes onto a square that near |
+    | `("leaves", far, often, {...})` | when somebody walks away from one |
+    | `("starts", far, often, {...})` | when somebody starts their turn there |
+    | `("stays", far, often, {...})` | when they end it there without having moved |
+
+    `often` is `"turn"`, once in each, or `"once"` in the fight.
+    """
+    from .query import squares
+
+    trap = world.need(eid, Trap)
+    #: When each last came, and where everybody stood as their turn began.
+    came: dict[int, tuple[int, int]] = {}
+    began: dict[int, frozenset[Square]] = {}
+
+    def comes(what: str, who: int, where: Iterable[Square]) -> None:
+        if who == eid or world.get(who, Trap) is not None or not sets_off(world, eid, who):
+            return
+        turn, where = (world.round, world.turn or -1), frozenset(where)
+        for n, (word, *how) in enumerate(trap.also):
+            if word != what or suppressed(world, eid):
+                continue
+            far, often, over = how
+            own = frozenset(world.need(eid, Position).squares)
+            if (world.grid.around(own, far) if far else own).isdisjoint(where) \
+                    or came.get(n) == turn or (often == "once" and n in came):
+                continue
+            came[n] = turn
+            with _as(trap, over):
+                go_off(world, eid, who, why=what)
+
+    def starts(ev: TurnStart) -> None:
+        if not ev.ghost and world.get(ev.actor, Position) is not None:
+            began[ev.actor] = frozenset(squares(world, ev.actor))
+            comes("starts", ev.actor, began[ev.actor])
+
+    def ends(ev: TurnEnd) -> None:
+        if not ev.ghost and world.get(ev.actor, Position) is not None:
+            here = frozenset(squares(world, ev.actor))
+            if began.get(ev.actor) == here:
+                comes("stays", ev.actor, here)
+
+    def left(ev: Moved) -> None:
+        if ev.kind_ in ("walk", "run", "charge"):
+            comes("leaves", ev.actor, [ev.from_])
+
+    world.bus.on(EnterSquare, lambda ev: comes("enters", ev.actor, [ev.square]), owner=eid)
+    world.bus.on(Moved, left, owner=eid)
+    world.bus.on(TurnStart, starts, owner=eid)
+    world.bus.on(TurnEnd, ends, owner=eid)
 
 
 def spare_foes(world: World, eid: int) -> None:
@@ -553,7 +652,7 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
     from .query import alive, bloodied, creatures, kinds_of, line_of_sight, squares
 
     trap, at = world.get(eid, Trap), world.get(eid, Position)
-    if trap is None or at is None:
+    if trap is None or at is None or trap.aims == "nobody":
         return []
     if victim is not None and (trap.shape in ("", "melee") or trap.aims == "trigger"):
         return [victim]
@@ -615,6 +714,8 @@ def go_off(
     if trap is None or suppressed(world, eid):
         return 0
     trap.found = True       # it has shown itself
+    if trap.any_type:
+        trap.damage_types = (world.rng.choice(list(trap.any_type)),)
     hits = 0
     dice = damage or trap.damage
     marks = prey(world, eid, victim)

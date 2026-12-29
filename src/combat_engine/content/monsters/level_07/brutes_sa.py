@@ -90,6 +90,7 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
+    Size,
     Stats,
     Target,
     Usage,
@@ -3281,6 +3282,9 @@ def m6644a4(c: Cast) -> None:
         c.hit()
 
 
+_UP_TO_LARGE = (Size.TINY, Size.SMALL, Size.MEDIUM, Size.LARGE)
+
+
 @power(
     "m6644a5",
     level=7,
@@ -3291,15 +3295,12 @@ def m6644a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6644a5(c: Cast) -> None:
-    before = set(c.within(1, side="enemy"))
-    c.shift(c.speed_of())
-    newly = sorted(set(c.within(1, side="enemy")) - before)
-    if not newly:
-        return
-    victim = newly[0]
-    c.use_power("m6644a4", on=victim)
-    if c.landed and not c.save(on=victim):
-        c.prone(on=victim)
+    def fall(foe: int) -> None:
+        if c.size_of(foe) in _UP_TO_LARGE and not c.save(on=foe):
+            c.prone(on=foe)
+
+    c.in_passing(c.speed_of(), "m6644a4", shifting=True, reach=1, beside=True, quiet="",
+                 after=fall)
 
 
 def _m6644_struck(world: World, me: int, ev: Hit) -> bool:

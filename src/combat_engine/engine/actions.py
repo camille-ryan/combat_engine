@@ -198,6 +198,7 @@ def legal(
     out.extend(_spending(world, encounter, actor))
     out.extend(_action_points(world, encounter, actor))
     out.extend(_manoeuvres(world, encounter, actor))
+    out.extend(_drags(world, encounter, actor))
     out.extend(_stabilising(world, encounter, actor))
     out.extend(_first_aid(world, encounter, actor))
     out.extend(_ally_unlocks(world, encounter, actor))
@@ -2038,7 +2039,7 @@ def _shift_offers(world: World, encounter: Encounter, actor: int) -> list[Action
 
 def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
     from .conditions import rules_for
-    from .movement import leaps
+    from .movement import climb_offers, leaps
     from .query import can_move, can_run, can_walk, speed
 
     out: list[Action] = []
@@ -2100,6 +2101,10 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
         # Over a pit or a fire that a walk would have to go round or through. #2555.
         out.extend(Action(kind="jump", cost=ActionType.MOVE, dest=dest, path=leap.path)
                    for dest, leap in sorted(leaps(world, actor).items()))
+        # Up a side, or down one, with a check. #2200.
+        out.extend(Action(kind="climb", cost=ActionType.MOVE, dest=dest,
+                          path=(*offer.path, dest))
+                   for dest, offer in sorted(climb_offers(world, actor).items()))
     # **Running.** Speed + 2, and you grant combat advantage until the
     # start of your next turn. The engine built no run action at all, so
     # seven content gates reading `kind_ == "run"` -- in fighter, avenger,
@@ -2541,7 +2546,7 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
 _SHED = "shed light"
 
 GRANTABLE = frozenset({
-    "aid_attack", "aid_defence", "command", "dismount", "escape",
+    "aid_attack", "aid_defence", "command", "dismount", "drag", "escape",
     "instinctive", "mount", "move_zone", "pull_grabbed", "second_wind",
     "shift",
     # **`move_companion` arrived with its reader**, which is the rule
@@ -3869,7 +3874,6 @@ def _picking(world: World, encounter: Encounter, actor: int) -> list[Action]:
     `c.grant_action`'s docstring is explicit that a word with no reader is
     carried, costs nothing and does nothing.
     """
-    from .grid import spread
     from .query import squares as occupies
     from .query import works_doors
 
@@ -3877,7 +3881,7 @@ def _picking(world: World, encounter: Encounter, actor: int) -> list[Action]:
         actor, ActionType.STANDARD
     ) or not works_doors(world, actor):
         return []
-    near = spread(occupies(world, actor), 1)
+    near = world.grid.around(occupies(world, actor), 1)
     return [
         Action(kind="open_lock", cost=ActionType.STANDARD, dest=sq)
         for sq in sorted(world.grid.locked)
@@ -3977,7 +3981,6 @@ def _doors(world: World, encounter: Encounter, actor: int) -> list[Action]:
     whoever is standing in it. An animal does neither, and may break one the page
     gives a number for. #2309.
     """
-    from .grid import spread
     from .query import squares as occupies
     from .query import works_doors
 
@@ -3985,7 +3988,7 @@ def _doors(world: World, encounter: Encounter, actor: int) -> list[Action]:
     if not grid.doors:
         return []
     out: list[Action] = []
-    near = spread(occupies(world, actor), 1)
+    near = world.grid.around(occupies(world, actor), 1)
     for door in grid.doors:
         beside = door.squares.intersection(near)
         if not beside or door.broken:
@@ -4306,6 +4309,28 @@ def _manoeuvres(world: World, encounter: Encounter, actor: int) -> list[Action]:
     return out
 
 
+def _drags(world: World, encounter: Encounter, actor: int) -> list[Action]:
+    """Walk up to half your speed and take somebody you hold with you. #2415."""
+    from .movement import reachable
+    from .query import can_move, can_walk, speed
+
+    held = [who for who in sorted(world.relations.targets(Relation.GRABBED_BY, actor))
+            if alive(world, who)]
+    pos = world.get(actor, Position)
+    if not held or pos is None or not (can_move(world, actor) and can_walk(world, actor)):
+        return []
+    # A card may make it cheaper, and the cheaper one stands in for the printed.
+    costs = [cost for what, cost in _granted(world, actor) if what == "drag"]
+    pay = next((cost for cost in (*costs, ActionType.STANDARD)
+                if encounter.can_spend(actor, cost)), None)
+    if pay is None:
+        return []
+    ways = reachable(world, actor, speed(world, actor) // 2, kind="walk")
+    return [Action(kind="drag", cost=pay, targets=(who,), dest=dest,
+                   path=tuple(way))
+            for who in held for dest, way in sorted(ways.items()) if dest != pos.square]
+
+
 # --------------------------------------------------------------------------
 # Doing it
 # --------------------------------------------------------------------------
@@ -4326,7 +4351,7 @@ def _charge_arrived(
     far = p.reach_of(0).size if p is not None and p.reach else 1
     mine = squares(world, actor)
     return all(
-        any(distance(a, b) <= max(1, far) for a in mine for b in squares(world, foe))
+        world.grid.apart(mine, squares(world, foe)) <= max(1, far)
         for foe in foes
     )
 
@@ -4357,7 +4382,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
 
 
 #: The kinds of action that walk, for the roll to stay hidden.
-WALKS = frozenset({"move", "crawl", "run", "jump"})
+WALKS = frozenset({"move", "crawl", "run", "jump", "climb"})
 
 
 def still_hidden(world: World, walked: int | None = None) -> None:
@@ -4532,6 +4557,12 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
 
         leap = leaps(world, actor).get(action.dest) if action.dest else None
         return leap is not None and jump(world, actor, leap)
+
+    if action.kind == "climb":
+        from .movement import climb, climb_offers
+
+        offer = climb_offers(world, actor).get(action.dest) if action.dest else None
+        return offer is not None and climb(world, actor, offer)
 
     if action.kind == "delay":
         return encounter.delay_until(actor, action.subject or actor)
@@ -5483,6 +5514,16 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         held.drop_cost = ActionType.FREE
         world.bus.emit(Note(text=f"{actor} sheds light {radius}"))
         return True
+
+    if action.kind == "drag":
+        from .cast import Cast
+
+        who = action.targets[0]
+        cast = Cast(world=world, me=actor, ref="manoeuvre:drag", targets=[who], target=who)
+        if not cast.move_grabbed(on=who):
+            return False
+        with cast.hauling(only=who):
+            return walk(world, actor, list(action.path)) > 0
 
     if action.kind == "pull_grabbed":
         # The grant says a square; `forced` is what moves anybody, so the

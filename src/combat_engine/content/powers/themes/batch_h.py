@@ -1131,7 +1131,8 @@ def p14140(c: Cast) -> None:
     reach=Melee(1), target=ONE_CREATURE, keywords=[Keyword.MARTIAL],
     trigger="you hit an enemy adjacent to you with an attack",
     on=Trigger(
-        Hit, both(by_me, enemy_target_within(1)), "you hit an adjacent enemy", at_once=True
+        Hit, both(by_me, enemy_target_within(1)), "you hit an adjacent enemy", at_once=True,
+        creature=True,
     ),
 )
 def p14171(c: Cast) -> None:
@@ -1231,7 +1232,7 @@ def p14174(c: Cast) -> None:
     reach=Melee(1), target=ONE_CREATURE,
     keywords=[Keyword.ARCANE, Keyword.NECROTIC, Keyword.SHADOW],
     trigger="you hit a creature adjacent to you with an attack",
-    on=Trigger(Hit, by_me, "you hit a creature with an attack", at_once=True),
+    on=Trigger(Hit, by_me, "you hit a creature with an attack", at_once=True, creature=True),
 )
 def p14322(c: Cast) -> None:
     ev = c.trigger
@@ -1327,6 +1328,7 @@ def p14325(c: Cast) -> None:
     on=Trigger(
         Hit, both(by_me, by_melee, enemy_target_within(1)),
         "you hit an adjacent enemy in melee",
+        creature=True,
     ),
 )
 def p15949(c: Cast) -> None:
@@ -1349,7 +1351,7 @@ def p15949(c: Cast) -> None:
     "p15950", level=2, cls=X7_926, usage=ENCOUNTER, action=FREE,
     reach=PERSONAL, target=SELF, keywords=[Keyword.PRIMAL],
     trigger="you drop a creature below 1 hit point",
-    on=Trigger(Dropped, by_me, "you drop a creature"),
+    on=Trigger(Dropped, by_me, "you drop a creature", creature=True),
 )
 def p15950(c: Cast) -> None:
     """`by_me` reads `Dropped.source`, which is who crossed the line --
@@ -1584,7 +1586,7 @@ def p16366(c: Cast) -> None:
     "p16367", level=2, cls=X7_973, usage=ENCOUNTER, action=FREE,
     reach=PERSONAL, target=NO_TARGET, keywords=[Keyword.MARTIAL],
     trigger="you miss an enemy with a melee attack",
-    on=Trigger(Miss, both(by_me, by_melee), "you miss with a melee attack"),
+    on=Trigger(Miss, both(by_me, by_melee), "you miss with a melee attack", creature=True),
 )
 def p16367(c: Cast) -> None:
     ev = c.trigger

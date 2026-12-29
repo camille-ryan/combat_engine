@@ -733,7 +733,7 @@ _M5499_CRIT = "a creature scores a critical hit against it"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M5499_CRIT,
-    on=Trigger(Hit, _crit_landed_on_me, _M5499_CRIT),
+    on=Trigger(Hit, _crit_landed_on_me, _M5499_CRIT, creature=True),
 )
 def m5499a2(c: Cast) -> None:
     """"Drops to 0 hit points" is whatever it has left, dealt to it.

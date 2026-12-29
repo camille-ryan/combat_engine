@@ -113,7 +113,6 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
-    AdjacencyGained,
     AttackDeclared,
     AttackRolled,
     Bloodied,
@@ -514,22 +513,7 @@ def m115732a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
 )
 def m115732a1(c: Cast) -> None:
-    """Shifts its speed and swings at every enemy it passes -- `AdjacencyGained`
-    read from its own side, the shape `m3072a1` settled: `mover` has to be
-    this creature, and the pair comes mirrored so `actor` is checked too or
-    each neighbour counts twice."""
-    me = c.me
-    met: list[int] = []
-
-    def closed(ev: AdjacencyGained) -> None:
-        if ev.mover == me and ev.actor == me and ev.other in c.enemies() and ev.other not in met:
-            met.append(ev.other)
-
-    watcher = c.watch(AdjacencyGained, closed, until=When.EOT, on=me, label=c.ref)
-    c.shift(c.speed_of())
-    c.world.effects.end(watcher, "the shift is over")
-    for who in met:
-        c.use_power("m115732a0", on=who, spend=False, again=True)
+    c.in_passing(c.speed_of(), "m115732a0", shifting=True, times=99, beside=True, quiet="")
 
 
 @power(

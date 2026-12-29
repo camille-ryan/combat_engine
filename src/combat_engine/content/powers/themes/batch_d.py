@@ -1267,7 +1267,7 @@ def p14144(c: Cast) -> None:
         "when using a basic attack or an at-will weapon attack power, "
         "you hit an enemy that is granting combat advantage to you"
     ),
-    on=Trigger(Hit, by_me, "you hit an enemy"),
+    on=Trigger(Hit, by_me, "you hit an enemy", creature=True),
 )
 def p14175(c: Cast) -> None:
     """"Granting combat advantage to you" is `ev.result.advantage` read off
@@ -1380,7 +1380,7 @@ def p14178(c: Cast) -> None:
         "when using a melee or ranged weapon attack power, you hit a "
         "creature that is granting combat advantage to you"
     ),
-    on=Trigger(Hit, by_me, "you hit a creature"),
+    on=Trigger(Hit, by_me, "you hit a creature", creature=True),
 )
 def p14326(c: Cast) -> None:
     ev = c.trigger
@@ -1571,7 +1571,7 @@ def p15955(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.SHADOW],
     trigger="you hit an enemy that has resistance to your attack's damage type",
-    on=Trigger(DamageRolled, by_me, "you damage an enemy"),
+    on=Trigger(DamageRolled, by_me, "you damage an enemy", creature=True),
 )
 def p15956(c: Cast) -> None:
     """`c.resistances` is the reader this needs: the vulnerability equals
@@ -2181,7 +2181,7 @@ def p16537(c: Cast) -> None:
     on=Trigger(Hit, lambda w, me, ev: (
         by_me(w, me, ev) and ev.power == "p16535b"
         and any(adjacent(w, friend, ev.target) for friend in allies(w, me))
-    ), "you hit an enemy beside an ally with p16535's second attack"),
+    ), "you hit an enemy beside an ally with p16535's second attack", creature=True),
 )
 def p16538(c: Cast) -> None:
     """The secondary card has a ref now, so the trigger has something to test.

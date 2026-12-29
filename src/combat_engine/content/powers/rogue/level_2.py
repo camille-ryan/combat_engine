@@ -234,7 +234,8 @@ def p10745(c: Cast) -> None:
     keywords=MARTIAL,
     trigger="your attack bloodies an enemy or scores a critical hit",
     on=[
-        Trigger(Bloodied, _i_bloodied_it, "your attack bloodies an enemy", at_once=True),
+        Trigger(Bloodied, _i_bloodied_it, "your attack bloodies an enemy", at_once=True,
+                creature=True),
         Trigger(Hit, _my_critical, "your attack scores a critical hit", at_once=True),
     ],
 )

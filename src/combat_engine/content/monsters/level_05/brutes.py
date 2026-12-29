@@ -1391,7 +1391,7 @@ def _missed_with_blade(world: World, me: int, ev: Miss) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.WEAPON],
     trigger=_M157_MISSED,
-    on=Trigger(Miss, when=_missed_with_blade, text=_M157_MISSED),
+    on=Trigger(Miss, when=_missed_with_blade, text=_M157_MISSED, creature=True),
 )
 def m157a3(c: Cast) -> None:
     """A second swing at whoever it just missed, and the printed recharge on

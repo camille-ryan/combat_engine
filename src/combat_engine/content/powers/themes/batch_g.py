@@ -463,7 +463,7 @@ MARTIAL_PRIMAL = [Keyword.MARTIAL, Keyword.PRIMAL]
     target=EACH_ENEMY,
     keywords=[*MARTIAL_PRIMAL, Keyword.FEAR],
     trigger="you hit an enemy with a charge attack",
-    on=Trigger(Hit, both(by_me, by_charge), "you hit an enemy with a charge"),
+    on=Trigger(Hit, both(by_me, by_charge), "you hit an enemy with a charge", creature=True),
 )
 def p14312(c: Cast) -> None:
     """The extra die lands on the triggering enemy once, not once per enemy
@@ -583,7 +583,7 @@ def p14317(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[*MARTIAL_PRIMAL, Keyword.WEAPON, Keyword.FEAR],
     trigger="you hit an enemy with a melee attack",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack"),
+    on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack", creature=True),
 )
 def p14318(c: Cast) -> None:
     """The secondary is aimed off the board rather than declared, because
@@ -1071,7 +1071,7 @@ def p14170(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.ARCANE],
     trigger="you hit an enemy with an attack",
-    on=Trigger(Hit, by_me, "you hit an enemy with an attack"),
+    on=Trigger(Hit, by_me, "you hit an enemy with an attack", creature=True),
 )
 def p14221(c: Cast) -> None:
     """The recoil is aimed at the caster; `c.flat` follows `c.target`, which
@@ -1179,7 +1179,7 @@ def _advantaged_hit(world: World, me: int, ev: Hit) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.ARCANE],
     trigger="you hit an enemy granting combat advantage to you",
-    on=Trigger(Hit, _advantaged_hit, "you hit with combat advantage"),
+    on=Trigger(Hit, _advantaged_hit, "you hit with combat advantage", creature=True),
 )
 def p14224(c: Cast) -> None:
     """The Requirement -- every encounter attack power already spent -- is
@@ -1309,7 +1309,7 @@ def p15946(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.DIVINE, Keyword.HEALING],
     trigger="you kill a nonminion creature",
-    on=Trigger(Dropped, by_me, "you drop a creature"),
+    on=Trigger(Dropped, by_me, "you drop a creature", creature=True),
 )
 def p15947(c: Cast) -> None:
     """`Dropped` carries `source`, which is what `by_me` reads, and `actor`
@@ -1470,7 +1470,7 @@ def p16059(c: Cast) -> None:
     target=EACH_OTHER,
     keywords=[Keyword.ELEMENTAL],
     trigger="you reduce a creature to 0 hit points on your turn",
-    on=Trigger(Dropped, by_me, "you drop a creature"),
+    on=Trigger(Dropped, by_me, "you drop a creature", creature=True),
 )
 def p16060(c: Cast) -> None:
     """"Grants combat advantage" with nobody named means to everyone, and

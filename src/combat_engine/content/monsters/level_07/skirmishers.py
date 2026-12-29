@@ -47,7 +47,6 @@ from collections.abc import Callable
 
 from combat_engine.content.monsters.level_02.skirmishers import _had_advantage
 from combat_engine.content.monsters.level_03.skirmishers import (
-    _free_square_beside,
     _is_bloodied,
     _recharge_on,
 )
@@ -56,7 +55,6 @@ from combat_engine.content.monsters.level_04.skirmishers import (
     _guarded_move,
     _has_advantage,
     _struck,
-    _until_the_grab_ends,
 )
 from combat_engine.content.monsters.level_05.skirmishers import (
     _MELEE_KINDS,
@@ -99,7 +97,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Ranged,
-    Relation,
     Stats,
     Target,
     Usage,
@@ -114,15 +111,12 @@ from combat_engine.engine.events import (
     ConditionApplied,
     DamageApplied,
     Hit,
-    MoveEnd,
     PowerUsed,
-    RelationSet,
     ZoneEntered,
     ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
-    distance_between,
     enemies,
     has_combat_advantage,
     is_,
@@ -1003,7 +997,7 @@ def _felled_an_enemy(world: World, me: int, ev: DamageApplied) -> bool:
     reach=PERSONAL,
     target=SELF,
     trigger=_M3083_FELLED,
-    on=Trigger(DamageApplied, when=_felled_an_enemy, text=_M3083_FELLED),
+    on=Trigger(DamageApplied, when=_felled_an_enemy, text=_M3083_FELLED, creature=True),
 )
 def m3083a6(c: Cast) -> None:
     """"Effect (No Action)" is a free action with a trigger, which is what
@@ -1289,40 +1283,8 @@ def m4780a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4780a1(c: Cast) -> None:
-    """It takes its prisoner with it, and the prisoner gets no swing at it.
-
-    Two halves, on two events. The waiver goes on as the grab lands and is
-    hung on the relation rather than on a clock, since "while grabbed" is a
-    duration the enum has no word for and a save-ends hold would let a
-    creature shake off the exemption while still being held.
-
-    The carry is done at the end of the move rather than step by step: the
-    mount's whole path is walked inside one `MoveEnd`, and pulling the
-    prisoner to a free square beside where it stopped is what "pulls with it"
-    comes to. The grab itself is untouched, which is the printed "remains
-    grabbed" -- a pull does not clear the relation.
-    """
-    me = c.me
-
-    def seized(ev: RelationSet) -> None:
-        if ev.kind_ is not Relation.GRABBED_BY or ev.source != me:
-            return
-        guard = c.no_provoke(from_=ev.target, until=When.ENCOUNTER)
-        _until_the_grab_ends(c, ev.target, guard)
-
-    def carry(ev: MoveEnd) -> None:
-        if ev.actor != me:
-            return
-        for held in list(c.world.relations.targets(Relation.GRABBED_BY, me)):
-            gap = distance_between(c.world, me, held)
-            if gap <= 1:
-                continue
-            spot = _free_square_beside(c, me)
-            if spot is not None:
-                c.pull(gap, on=held, to=spot)
-
-    c.watch(RelationSet, seized, until=When.ENCOUNTER, on=me, label="m4780a1 grab")
-    c.watch(MoveEnd, carry, until=When.ENCOUNTER, on=me, label="m4780a1 carry")
+    """What it holds comes along when it moves. #2590."""
+    c.hauls()
 
 
 @power(

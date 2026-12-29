@@ -62,6 +62,10 @@ The 27 `Condition` members and the states next to them. Every writer takes a dur
   - `by=` names the grabber when it is not the caster, as `c.mark`
 - `c.grab_attempt(self, *, on: 'int | None' = None) -> 'bool'`
   - The grab **anybody** may try, as opposed to one a row applies.
+- `c.hauling(self, *, only: 'int | None' = None, quiet: 'bool' = True, kinds: 'tuple[str, ...]' = ()) -> 'Iterator[None]'`
+  - `hauls` for the moves made inside the block. #2590.
+- `c.hauls(self, *, only: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None, kinds: 'tuple[str, ...]' = (), quiet: 'bool' = True) -> 'list[Effect]'`
+  - *"When it moves, it pulls with it any creature grabbed by it."*
 - `c.latch(self, label: 'str', *, on: 'int | None' = None, per_turn: 'bool' = False) -> 'None'`
   - Spend the payout for this window.
 - `c.leash(self, radius: 'int', *, to: 'int | None' = None, square: 'tuple[int, int] | None' = None, on: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>, anchors: 'Iterable[int] | None' = None) -> 'Effect | None'`

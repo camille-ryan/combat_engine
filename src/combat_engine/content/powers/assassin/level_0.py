@@ -319,6 +319,7 @@ def p9402(c: Cast) -> None:
         Hit,
         both(by_me, _struck_with_a_weapon(5)),
         "you hit a creature within 5 squares of you with a weapon attack", at_once=True,
+        creature=True,
     ),
 )
 def p13799(c: Cast) -> None:
@@ -348,6 +349,7 @@ def p13799(c: Cast) -> None:
         Hit,
         both(by_me, _struck_with_a_weapon(5)),
         "you hit a creature within 5 squares of you with a weapon attack", at_once=True,
+        creature=True,
     ),
 )
 def p14372(c: Cast) -> None:
@@ -765,7 +767,7 @@ def p15913(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.SHADOW],
     trigger="you kill an adjacent creature",
-    on=Trigger(Dropped, _killed_beside_me, "you kill an adjacent creature"),
+    on=Trigger(Dropped, _killed_beside_me, "you kill an adjacent creature", creature=True),
     out_of_combat=True,
 )
 def p13813(c: Cast) -> None:

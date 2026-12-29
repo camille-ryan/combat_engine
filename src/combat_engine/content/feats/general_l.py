@@ -1926,6 +1926,7 @@ def f2855(c: Cast) -> None:
            Hit,
            lambda w, me, ev: ev.attacker == me and ev.power == "p1831",
            "you hit with that racial power",
+           creature=True,
        ))
 def f2857(c: Cast) -> None:
     """"Each time an attack hits that enemy" -- anybody's attack, so the
@@ -2610,6 +2611,7 @@ def f2567(c: Cast) -> None:
            Miss,
            lambda w, me, ev: ev.attacker == me and _melee(ev.power),
            "you miss with a melee attack",
+           creature=True,
        ))
 def f2587(c: Cast) -> None:
     """A plain "+2 bonus", so untyped, and narrowed to that one enemy --
@@ -2698,6 +2700,7 @@ def f2623(c: Cast) -> None:
            and (p := get(ev.power)) is not None
            and Keyword.CHARM in p.keywords,
            "you hit with a charm power",
+           creature=True,
        ))
 def f2690(c: Cast) -> None:
     """"Against you" narrows the penalty, and the attack context carries
@@ -2713,7 +2716,7 @@ def f2690(c: Cast) -> None:
 @power("f2784", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy with an attack",
-       on=Trigger(Hit, _i_hit, "you hit an enemy"))
+       on=Trigger(Hit, _i_hit, "you hit an enemy", creature=True))
 def f2784(c: Cast) -> None:
     """`c.no_advantage` is laid on the creature that would be *granting*
     it -- `query.has_combat_advantage` reads the modifier off the target

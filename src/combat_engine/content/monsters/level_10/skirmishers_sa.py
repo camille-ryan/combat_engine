@@ -68,7 +68,6 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _recharge_on,
 )
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
-from combat_engine.content.monsters.level_04.skirmishers_sa import _hauls_the_grabbed
 from combat_engine.content.monsters.level_05.skirmishers_sa import _edge_on_target
 from combat_engine.content.monsters.level_08.skirmishers import _adjacent_foe
 from combat_engine.content.monsters.level_08.skirmishers_sa import _rolled_would_hit
@@ -1344,29 +1343,21 @@ def _hit_with_m1996a1(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it attacks a creature with m1996a1",
-    on=Trigger(Hit, _hit_with_m1996a1, "it attacks a creature with m1996a1", at_once=True),
+    on=Trigger(Hit, _hit_with_m1996a1, "it attacks a creature with m1996a1", at_once=True,
+               creature=True),
 )
 def m1996a2(c: Cast) -> None:
-    """"The attack deals no damage. Instead, the target is grabbed" --
-    offered on the hit itself and read by `m1996a0` before it pays out, so
-    the two never both land on the same creature. "Slides along" is the
-    drag-the-grabbed-creature step `m5824a1` already settled on, rearmed
-    for the rest of the fight."""
+    """"The attack deals no damage. Instead, the target is grabbed" -- offered on the hit
+    itself and read by `m1996a0` before it pays out, so the two never both land on the
+    same creature. It comes along for as long as it is held. #2590."""
     foe = getattr(c.trigger, "target", None)
     if foe is None or not c.may(f"{c.ref}: grab instead of damage"):
         return
-    c.grab(on=foe)
+    hold = c.grab(on=foe)
     _M1996_GRABBED(c.world).add(foe)
-    me = c.me
-    label = f"{c.ref} drag {foe}"
-    if any(e.label == label for e in c.world.effects.of(me)):
-        return
-
-    def haul(ev: Moved) -> None:
-        if ev.actor == me and foe in c.grabbing(of=me):
-            _hauls_the_grabbed(c, foe)
-
-    c.watch(Moved, haul, until=When.ENCOUNTER, on=me, label=label)
+    if hold is not None:
+        for laid in c.hauls(only=foe, quiet=False):
+            hold.on_end.append(lambda e=laid: c.world.effects.end(e, "the grab ended"))
 
 
 # ==========================================================================
@@ -2594,7 +2585,7 @@ def m4264a4(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it hits an enemy",
-    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True),
+    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True, creature=True),
 )
 def m4264a5(c: Cast) -> None:
     foe = _triggering_enemy(c)
@@ -3533,15 +3524,7 @@ def m5792a6(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5813a0(c: Cast) -> None:
-    me = c.me
-
-    def haul(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for victim in c.grabbing(of=me):
-            _hauls_the_grabbed(c, victim)
-
-    c.watch(Moved, haul, until=When.ENCOUNTER, on=me, label=f"{c.ref} drags")
+    c.hauls(quiet=False)
 
 
 @power(
@@ -3621,10 +3604,8 @@ def m5813a3(c: Cast) -> None:
     keywords=[Keyword.TELEPORTATION],
 )
 def m5813a4(c: Cast) -> None:
-    victims = list(c.grabbing(of=c.me))
-    c.teleport(10)
-    for victim in victims:
-        _hauls_the_grabbed(c, victim)
+    with c.hauling(kinds=("teleport",)):
+        c.teleport(10)
 
 
 # ==========================================================================
@@ -3921,28 +3902,15 @@ def _m6110_not_grabbing(world: World, eid: int) -> bool:
     requires_text="the m6110 must not be grabbing a creature",
 )
 def m6110a1(c: Cast) -> None:
-    """Dragging the grab along afterwards is `m5813a0`'s own watch, armed once and left
-    standing for the rest of the fight."""
-    me = c.me
+    """Whoever it catches on the way comes along for the rest of the flight. #2590."""
 
     def swing(foe: int) -> None:
         if c.strike(on=foe):
             c.hit(on=foe)
             c.grab(on=foe, dc=18)
 
-    c.in_passing(8, swing, at="fly")
-
-    label = f"{c.ref} drags"
-    if any(e.label == label for e in c.world.effects.of(me)):
-        return
-
-    def haul(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for victim in c.grabbing(of=me):
-            _hauls_the_grabbed(c, victim)
-
-    c.watch(Moved, haul, until=When.ENCOUNTER, on=me, label=label)
+    with c.hauling():
+        c.in_passing(8, swing, at="fly")
 
 
 # ==========================================================================

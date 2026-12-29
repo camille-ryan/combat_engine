@@ -771,7 +771,7 @@ def f997(c: Cast) -> None:
 @power("f936", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you reduce an enemy to 0 hit points",
-       on=Trigger(Dropped, by_me, "you drop a creature"))
+       on=Trigger(Dropped, by_me, "you drop a creature", creature=True))
 def f936(c: Cast) -> None:
     """`Dropped.source` is who struck the blow, which is what `by_me`
     reads here. `query.enemies` filters out the dead, so the side is

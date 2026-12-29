@@ -755,7 +755,7 @@ def i1764x1(c: Cast) -> None:
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit a shapechanger with a weapon attack",
        on=Trigger(Hit, _my_hit_on_shapechanger,
-                  "you hit a creature that can change shape"))
+                  "you hit a creature that can change shape", creature=True))
 def i1764p1(c: Cast) -> None:
     """**Written, and the marker was looking one layer too high.** It said
     `c.on_revert()`, and dropping a shape needs no hook at all: `c.form`
@@ -891,7 +891,7 @@ def i799x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF, keywords=[Keyword.TELEPORTATION],
        trigger="you attack an adjacent target, before you roll",
        on=Trigger(AttackDeclared, _my_attack_on_adjacent,
-                  "you aim an attack at an adjacent creature"))
+                  "you aim an attack at an adjacent creature", creature=True))
 def i1271p1(c: Cast) -> None:
     """Declared on `AttackDeclared`, which is the "before you roll" window.
 
@@ -1166,7 +1166,7 @@ def i627p1(c: Cast) -> None:
 @power("i718p1", level=4, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy with a melee attack",
-       on=Trigger(Hit, _my_melee_hit, "you hit with a melee attack"))
+       on=Trigger(Hit, _my_melee_hit, "you hit with a melee attack", creature=True))
 def i718p1(c: Cast) -> None:
     foe = _foe(c)
     if foe is not None:
@@ -1440,7 +1440,7 @@ def i468x1(c: Cast) -> None:
 @power("i606p1", level=5, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy with a melee attack",
-       on=Trigger(Hit, _my_melee_hit, "you hit with a melee attack"))
+       on=Trigger(Hit, _my_melee_hit, "you hit with a melee attack", creature=True))
 def i606p1(c: Cast) -> None:
     foe = _foe(c)
     if foe is not None:
@@ -2207,7 +2207,8 @@ def i714p1(c: Cast) -> None:
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an adjacent enemy with a melee attack power while "
                "you have temporary hit points",
-       on=Trigger(Hit, _my_adjacent_melee_hit, "you hit an adjacent enemy", at_once=True))
+       on=Trigger(Hit, _my_adjacent_melee_hit, "you hit an adjacent enemy", at_once=True,
+                  creature=True))
 def i798p1(c: Cast) -> None:
     """The temporary hit points are spent off `Health.temp` directly:
     nothing takes them away, because nothing else in the game ever wanted
