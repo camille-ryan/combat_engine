@@ -217699,6 +217699,12 @@ def a_found_item_asks_what_its_owner_chooses(out: Result) -> None:
              and len(theirs.party.sheets[1].packed[BOOK]["chose"]) == 2,
              "and one that is bought is settled the same way")
 
+    cannot = camp("human")
+    wear.pack(cannot.party.sheets[0], "i2775", 7)
+    out.that(bool(cannot.party.sheets[0].packed["i2775"]["open"]) and not wear.questions(cannot)
+             and bool(wear.answer(cannot, 0, "i2775x1", ["dragon"])),
+             "a hero who can't use a thing isn't asked about it", f"{wear.questions(cannot)}")
+
     plain = camp("human")
     wear.pack(plain.party.sheets[0], "i1", 5)
     out.that(not wear.questions(plain) and set(plain.party.sheets[0].packed["i1"])
@@ -217707,6 +217713,9 @@ def a_found_item_asks_what_its_owner_chooses(out: Result) -> None:
     from combat_engine.content.features.warlock import _GRANTED_VESTIGES
 
     rod = camp("human")
+    # A hand that holds a rod.
+    rod.party.sheets[0] = maker.dealt("warlock", level=10, seed=1)
+    rod.party.sheets[0].kit = []
     known = sorted(_GRANTED_VESTIGES)[:2]
     out.that(len(known) == 2, "two such powers to know")
     rod.party.sheets[0].powers = ["p1", *known]

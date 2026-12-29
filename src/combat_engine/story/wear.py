@@ -196,7 +196,9 @@ def questions(campaign: Campaign) -> list[dict]:
                  sheet.choices) for k in sheet.kit for row in sheet.unasked
                 if row in k["powers"]]
         packed = [(_made(sheet, ref), row, held["chose"])
-                  for ref, held in sheet.packed.items() for row in held.get("open", ())]
+                  for ref, held in sheet.packed.items() if held.get("open")
+                  # Whoever can't use it isn't asked: it may go to a friend, or be sold.
+                  and not refusal(sheet, ref) for row in held["open"]]
         for magic, row, chose in (*worn, *packed):
             usual = [c.rpartition(":")[2] for c in _records([row], chose)]
             offers = list(chargen.options_for(row, _facts(sheet, magic))) if magic else []
