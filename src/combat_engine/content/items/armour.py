@@ -1905,6 +1905,9 @@ def i540x1(c: Cast) -> None:
         # point on nothing. The card says "power"; in this engine a power
         # is the thing that costs an action.
         and row.action is not ActionType.NONE
+        # Nor an answer to something: used as a standard action it has nothing
+        # to answer, and the armour's use of the day was spent on that. #1955.
+        and not row.triggers
     )
     if not offered:
         c.note(f"{c.ref}: nothing martial of its level to store")

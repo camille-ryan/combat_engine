@@ -43532,6 +43532,230 @@ def a_trap_that_misses_does_what_its_card_says(out: Result) -> None:
              "none of it comes with a hit", "")
 
 
+def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
+    """*"Hit: 1d10 damage, and the target falls prone."* It took the damage and walked on.
+
+    And a trap whose hit was no damage was never laid. #2573, #2253.
+    """
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Grid, Rng, World, traps
+    from combat_engine.engine.components import Health, Position, Trap
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.escape import holders
+    from combat_engine.engine.events import AttackDeclared, TurnEnd
+    from combat_engine.engine.movement import forced, place, shift, walk
+    from combat_engine.engine.query import alive, is_, speed
+    from combat_engine.engine.types import Condition, Forced
+
+    def board(ref: str, die: int = 20, at: tuple[int, int] = (9, 6)) -> tuple[World, int, int]:
+        world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        who = chargen.spawn(world, chargen.Character("fighter", 1, [], race="r7"), at)
+        world.need(who, Health).max_hp = world.need(who, Health).hp = 500
+        row = must(terrain.named_trap(ref), ref)
+        eid = terrain.arm(world, (5, 6), level=int(row["level"] or 1), printed=row)
+        world.rng.loaded = die
+        traps.fire(world, eid, who, why="drivers")
+        return world, who, eid
+
+    def held(world: World, who: int) -> list[tuple[str, str, int]]:
+        return [(" ".join(sorted(c.value for c in e.conditions)), e.when.value,
+                 e.ongoing[0] if e.ongoing else 0)
+                for e in world.effects.of(who) if e.by.startswith("t:")]
+
+    def throw(world: World, who: int, die: int) -> list[tuple[str, str, int]]:
+        world.rng.loaded = die
+        for eff in list(world.effects.of(who)):
+            if eff.when is When.SAVE_ENDS:
+                world.effects.save(eff)
+        return held(world, who)
+
+    # -- the table against the cards
+    cards = {ref: re.sub(r"\s+", " ", text or "")
+             for ref, text in game().execute("SELECT ref, spec FROM trap")}
+    lasting = {"save": r"save ends|until save", "turn": r"end of (its|(the )?target.?s) next turn",
+               "start": r"(start|beginning) of (its|the target.s) next turn",
+               "trap": r"end of the \S+ next turn"}
+
+    def words(step: tuple[Any, ...]) -> list[str]:
+        what, *how = step
+        if what in ("crit", "both"):
+            return ["critical hit" if what == "crit" else "", *(w for x in how for w in words(x))]
+        if what != "hold":
+            return {"damage": [str(how[0]).replace("+", r" \+ ")] if how else [],
+                    "grab": ["grabbed", *(rf"\b{n}\b" for n in how if n)],
+                    "fall": ["falls 2 squares", "prone"], "dies": ["dies"],
+                    "prone": ["prone"], "surge": ["healing surge"],
+                    "stop": ["falls?|into the pit|movement stops"],
+                    "back": ["returns to"]}.get(what, [what, str(how[0]) if how else ""])
+        more = how[2] if len(how) > 2 else {}
+        found = [*how[0].split(), lasting.get(how[1], "")]
+        found += [rf"ongoing {n}( {kind})?" for n, kind in [more["burn"]]] \
+            if more.get("burn") else []
+        found += ["Failed Sav|failed sav", *words(more["worse"])] if more.get("worse") else []
+        found += ["Aftereffect", *words(more["after"])] if more.get("after") else []
+        return [*found, *(["-2 penalty"] if more.get("saves") else [])]
+
+    wrong, idle, made_up = [], [], []
+    for ref, does in terrain.ON_A_HIT.items():
+        hit = re.search(r"Hit ?:.*", cards[ref])
+        line = re.split(r"Countermeasures", hit[0] if hit else "")[0]
+        wrong += [(ref, w) for step in does for w in words(step)
+                  if w and not re.search(w, line, re.I)]
+        world, who, eid = board(ref)
+        burnt = 0 if not world.need(eid, Trap).damage else 1
+        if not held(world, who) and world.need(who, Position).square == (9, 6) \
+                and (world.need(who, Health).hp == 500 or burnt) \
+                and not {x[0] for x in does} & {"damage", "back", "stop"} \
+                and not (does[0][0] == "crit" and does[0][1][0] == "surge"):
+            idle.append(ref)
+        if not world.need(eid, Trap).damage \
+                and world.need(who, Health).hp < 500 and does[0][0] not in ("damage", "fall"):
+            made_up.append(ref)
+    out.that(len(terrain.ON_A_HIT) > 170 and not wrong,
+             f"each of the {len(terrain.ON_A_HIT)} cards prints what it is down for", str(wrong))
+    out.that(not idle, "**and every one can be laid, and does something when it hits**",
+             str(idle))
+    out.that(not made_up, "and none does damage its card doesn't print", str(made_up))
+    out.that(terrain.named_trap("t:131") is None,
+             "a card we can't play yet still stays off the board", "")
+
+    # -- into a pit
+    def crossing(ref: str) -> tuple[World, int]:
+        world, who, eid = board(ref, die=1, at=(5, 5))
+        place(world, who, (5, 5))
+        for eff in list(world.effects.of(who)):
+            world.effects.end(eff)
+        world.need(who, Health).hp = 500
+        world.need(eid, Trap).sprung = False
+        world.rng.loaded = 20
+        return world, who
+
+    past = []
+    for ref in ("t:5", "t:65", "t:89", "t:303", "t:463", "t:496", "t:501", "t:900"):
+        world, who = crossing(ref)
+        walk(world, who, [(5, 6), (5, 7), (5, 8)])
+        if world.need(who, Position).square != (5, 6) or not is_(world, who, Condition.PRONE) \
+                or world.need(who, Health).hp == 500:
+            past.append((ref, world.need(who, Position).square))
+    out.that(not past, "**whoever falls into a pit is hurt, lies flat, and goes no farther**",
+             str(past))
+    world, who = crossing("t:900")
+    shift(world, who, (5, 7), path=[(5, 6), (5, 7)])
+    out.that(world.need(who, Position).square == (5, 6), "a shift ends there too",
+             str(world.need(who, Position).square))
+    world, who = crossing("t:900")
+    foe = chargen.spawn(world, chargen.Character("rogue", 5, []), (5, 3))
+    world.decider = lambda _w, _k, options, _p="": next(
+        (o for o in options if isinstance(o, tuple) and o[0] == 5), options[0])
+    forced(world, foe, who, Forced.PUSH, 3)
+    out.that(world.need(who, Position).square == (5, 6), "and so does a push",
+             str(world.need(who, Position).square))
+    walk(world, who, [(5, 7), (5, 8)])
+    out.that(world.need(who, Position).square == (5, 8), "a later move is a new one", "")
+    world, who = crossing("t:186")
+    walk(world, who, [(5, 6), (5, 7)])
+    out.that(world.need(who, Position).square == (5, 6)
+             and not is_(world, who, Condition.PRONE),
+             "and a card can stop you on your feet", str(world.need(who, Position).square))
+    world, who = crossing("t:89")
+    was = world.need(who, Health).surges
+    walk(world, who, [(5, 6)])
+    out.that(world.need(who, Health).surges == was - 1, "`t:89` costs a healing surge", str(was))
+
+    # -- what the page says and no more
+    plain, sharp = board("t:17", die=19), board("t:17")
+    out.that(held(*plain[:2]) == [] and [c for c, *_ in held(*sharp[:2])] == ["stunned"],
+             "**`t:17` stuns on a critical hit, and only then**", str(held(*plain[:2])))
+    out.that([c for c, *_ in held(*board("t:326", die=19)[:2])] == ["dazed"]
+             and [c for c, *_ in held(*board("t:326")[:2])] == ["stunned"],
+             "and `t:326` dazes, or stuns on a critical hit", "")
+    out.that(held(*board("t:421")[:2]) == [("stunned", "save ends", 5)],
+             "`t:421` burns for the 5 it prints", str(held(*board("t:421")[:2])))
+    world, who, _ = board("t:1083")
+    grip = next(e for e in world.effects.of(who) if e.by == "t:1083")
+    out.that(grip.escape_dc == 20, "one that holds you says how hard it is to get out",
+             str(grip.escape_dc))
+    world, who, eid = board("t:289")
+    out.that(sum(isinstance(e, AttackDeclared) and e.attacker == eid
+                 for e in world.bus.log) == 2,
+             "and a second attack still follows the first", "")
+
+    # -- worse on each failed save, and gone on a good one
+    world, who, _ = board("t:497")
+    steps = [held(world, who), throw(world, who, 1), throw(world, who, 1)]
+    out.that([x[0][0] for x in steps] == ["slowed", "restrained", "unconscious"]
+             and all(sum(bool(c) for c, *_ in x if c != "prone") == 1 for x in steps),
+             "**each failed save puts something worse in its place**", str(steps))
+    throw(world, who, 1)
+    out.that(not alive(world, who), "and the third is death, where the card says so", "")
+    world, who, _ = board("t:497")
+    throw(world, who, 1)
+    out.that(throw(world, who, 20) == [], "a save at any step ends it", "")
+    world, who, _ = board("t:490")
+    out.that([held(world, who), throw(world, who, 1)] == [
+        [("slowed", "save ends", 10)], [("immobilized", "save ends", 10)]],
+        "one that worsens keeps its burn where the card does", str(held(world, who)))
+    world, who, _ = board("t:274")
+    marks = [world.effects.of(who)[-1].save_mod]
+    throw(world, who, 1)
+    marks.append(next(e for e in world.effects.of(who) if e.by == "t:274").save_mod)
+    out.that(marks == [-2, -2], "and its penalty to the saves", str(marks))
+
+    # -- what is left behind
+    world, who, _ = board("t:1006")
+    out.that(held(world, who) == [("stunned", "save ends", 10)]
+             and throw(world, who, 20) == [("dazed", "save ends", 5)]
+             and throw(world, who, 20) == [],
+             "**what a card leaves behind comes when the first part ends, and once**",
+             str(held(world, who)))
+    world, who, _ = board("t:20")
+    world.effects.closing = True
+    throw(world, who, 20)
+    out.that(held(world, who) == [], "but not as the fight closes", str(held(world, who)))
+
+    # -- the end of a real turn
+    world, who, _ = board("t:170")
+    world.rng.loaded = 1
+    world.bus.emit(TurnEnd(actor=who, round=1))
+    out.that([c for c, *_ in held(world, who)] == ["restrained"],
+             "one turn's end is one failed save, not two", str(held(world, who)))
+
+    world, who, eid = board("t:380", die=1)
+    world.need(eid, Trap).sprung = False
+    world.rng.loaded = 20
+    place(world, who, (4, 6))
+    walk(world, who, [(5, 6)])
+    out.that(is_(world, who, Condition.IMMOBILIZED) and world.need(who, Health).hp == 500,
+             "one stepped on holds you, and does no made-up damage",
+             str(world.need(who, Health).hp))
+
+    # -- moved, dropped and seized
+    world, who, _ = board("t:153")
+    out.that(world.need(who, Position).square[0] <= 6, "one pulls you in",
+             str(world.need(who, Position).square))
+    world, who, eid = board("t:917")
+    gone = abs(world.need(who, Position).square[0] - 9)
+    out.that(gone <= speed(world, who) and gone >= 5, "one pushes you as far as your speed",
+             str(world.need(who, Position).square))
+    world, who, _ = board("t:952")
+    out.that(world.need(who, Health).hp < 500 and is_(world, who, Condition.PRONE),
+             "a pit hurts, and you land flat", str(world.need(who, Health).hp))
+    world, who, eid = board("t:1060")
+    grip = next(e for e in world.effects.of(who) if e.by == "t:1060")
+    out.that(eid in holders(world, who) and is_(world, who, Condition.GRABBED)
+             and grip.escape_dc == 23 and grip.ongoing is not None and grip.ongoing[0] == 10,
+             "**one takes hold of you, and hurts until you get out**", str(grip))
+    world, who, eid = board("t:450")
+    out.that(all(e.ongoing is None for e in world.effects.of(who)), "one only holds", "")
+
+    world, who, _ = board("t:380", die=1)
+    out.that(held(world, who) == [], "and a miss does none of it", str(held(world, who)))
+
+
 def a_trap_hits_what_its_card_reaches(out: Result) -> None:
     """A trap with a burst or a shot attacked only who stood on its own square. #2075."""
     import json
@@ -172201,10 +172425,36 @@ def the_ai_is_paid_for_a_blow_that_names_no_target(out: Result) -> None:
     for monster, ref, what in (
             ("m1104", "m1104a7", "a heal"), ("m135", "m135a3", "a heal"),
             ("m1002", "m1002a4", "a shift"), ("m1007", "m1007a5", "a shift"),
-            ("m1000", "m1000a2", "a bonus"), ("m1003", "m1003a5", "a bonus"),
-            ("m3440", "m3440a2", "a summons that hurts its user")):
+            ("m1000", "m1000a2", "a bonus"), ("m1003", "m1003a5", "a bonus")):
         got, _ = paid(monster, ref, 1)
         out.that(got == 0, f"{ref}, {what}, is not paid for as a blow", f"{got}")
+
+    # A call that costs its user 5: paid for the helper less that hurt (#2031), and the
+    # hurt is never read as a blow at the enemy.
+    ref = "m3440a2"
+    w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+    eid = loader.spawn(w, "m3440", (2, 6))
+    foe = dummy.spawn(w, 5, (3, 6), team=Team.PC)
+    enc = Encounter(w)
+    enc.start()
+    w.turn = eid
+    use = next(x for x in legal(w, enc, eid) if x.ref == ref)
+    got = D.doctrine_features(w, enc, eid, use).get("hp_swing", 0.0)
+    who, hurt = T.called(w, eid, ref)
+    does = sum(best * T.lasts(w, Team.ENEMY, left) for best, left in who)
+    owed = T.risked(w, foe, does) - T.risked(w, eid, hurt)
+    out.that(hurt == 5 and bool(who) and abs(got - owed) < 1e-6,
+             f"**{ref} is paid for whom it calls, less what it does to its user**",
+             f"{got:.3f}, owed {owed:.3f}, hurt {hurt}")
+    out.that(T.row_damage(w, eid, ref) == 0, "**and what it does to its user is no blow**",
+             f"{T.row_damage(w, eid, ref)}")
+    real, T.called = T.called, lambda *_: ([], 0.0)
+    try:
+        D.forget()
+        alone = D.doctrine_features(w, enc, eid, use).get("hp_swing", 0.0)
+    finally:
+        T.called = real
+    out.that(alone == 0, "**so with nobody called it is paid nothing**", f"{alone}")
 
 
 def one_refs_effect_is_not_anothers(out: Result) -> None:
@@ -185696,6 +185946,55 @@ def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
     zone.hindering = ""
     out.that(same(pol.score(world, enc, me, into) - hot, one),
              "**and the AI's score for that step falls by just that much**", f"{hot:.2f}")
+
+
+def a_route_goes_round_a_trap_that_was_found(out: Result) -> None:
+    """A click on a square walked the hero over a trap they had found. #2574."""
+    from combat_engine.content import loader, terrain
+    from combat_engine.engine import Bus, Rng, World, traps
+    from combat_engine.engine.components import Initiative, Trap
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+
+    world = World(Grid(20, 14), Rng(3), Bus())
+    me = loader.spawn(world, "m1000", (5, 6), team=Team.PC)
+    foe = loader.spawn(world, "m1000", (6, 9), team=Team.ENEMY)
+    pit, past = (6, 6), (7, 6)
+    eid = terrain.arm(world, pit, printed=must(terrain.named_trap("t:900"), "t:900"))
+    trap = world.need(eid, Trap)
+
+    def over(who: int = me, to: Any = past) -> bool:
+        return pit in world.reachable_paths(who, 6)[to][:-1]
+
+    out.that(over(), "the straight way there is over a trap nobody has found")
+    plain = {sq: len(way) for sq, way in world.reachable_paths(me, 6).items()}
+    trap.found = True
+    out.that(not over(), "**once it is found, the way goes round**")
+    out.that({sq: len(way) for sq, way in world.reachable_paths(me, 6).items()} == plain,
+             "and is no longer, to any square", f"{len(plain)} squares")
+    trap.sprung = True
+    out.that(over(), "one that has gone off is walked over")
+    trap.sprung, trap.disabled = False, True
+    out.that(over(), "and so is one that was disarmed")
+    trap.disabled = False
+    die = world.rng.roll("1d20").total
+    world.rng = Rng(3)
+    trap.delayed_until = -5
+    world.reachable_paths(me, 6)
+    out.that(world.rng.roll("1d20").total == die, "looking for a way rolls no die", str(die))
+    trap.delayed_until = None
+    world.add(eid, Initiative(bonus=0))
+    out.that(over(), "one with a turn of its own doesn't care who steps where")
+    world.drop(eid, Initiative)
+    traps.spare_foes(world, eid)
+    out.that(not over(), "a hero still goes round one that spares the monsters")
+    place(world, me, (18, 1))
+    spared = over(foe, (6, 5))
+    trap.spares_foes = False
+    out.that(spared and not over(foe, (6, 5)),
+             "and one that spares the monsters is no bother to them",
+             f"{world.reachable_paths(foe, 6)[(6, 5)]}")
 
 
 def a_route_goes_round_a_fire_when_that_is_as_short(out: Result) -> None:
@@ -231323,6 +231622,10 @@ DRIVERS = {
         "a party wears the same magic items all day, so a spent item daily"
         " stays spent -- it used to get a fresh kit every fight (#1101)",
     ),
+    "round_a_trap": (
+        a_route_goes_round_a_trap_that_was_found,
+        "of two ways as short as each other, the one without a found trap is taken (#2574)",
+    ),
     "round_a_fire": (
         a_route_goes_round_a_fire_when_that_is_as_short,
         "of two ways as short as each other, the one without a fire is taken (#2157)",
@@ -231483,6 +231786,10 @@ DRIVERS = {
         an_ongoing_trap_takes_a_turn,
         "a trap whose block prints an initiative acts on its own count,"
         " and is still not a creature while doing it (#956)",
+    ),
+    "on_a_hit": (
+        a_trap_that_hits_does_what_its_card_says,
+        "a trap that hits does the rest of what its card says (#2573, #2253)",
     ),
     "death_ends": (
         death_ends_what_the_dead_creature_laid,

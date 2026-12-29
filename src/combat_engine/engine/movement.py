@@ -34,9 +34,11 @@ from .components import (
     Barrier,
     Conjuration,
     Health,
+    Initiative,
     Mods,
     Movement,
     Position,
+    Trap,
 )
 from .events import (
     AdjacencyGained,
@@ -264,6 +266,13 @@ def step_back(world: World, eid: int) -> None:
         step(world, eid, mv.stepped_from, kind="place", room=STOP)
 
 
+def stop_here(world: World, eid: int) -> None:
+    """Whatever move it is making, by choice or not, ends in this square: a pit. #2573."""
+    mv = world.get(eid, Movement)
+    if mv is not None:
+        mv.ends_here = True
+
+
 def _still(world: World, eid: int, kind: str, was: Gait) -> Gait:
     """`was`, less what the creature has shaken off since. Laid again, it is new. #1896."""
     now = _gait(world, eid, kind)
@@ -436,7 +445,7 @@ def step(
     going = world.get(eid, Movement)
     if going is not None:
         going.stepped_from = from_
-        going.stepping, going.sent_back = True, False
+        going.stepping, going.sent_back, going.ends_here = True, False, False
     if in_play(world, eid) and (
             mode not in OVERHEAD or not _occupied(world, eid, target)):
         # Overhead and directly above somebody: stay out of the occupancy
@@ -509,6 +518,8 @@ def step(
         going.stepping = False
         if going.sent_back:
             step(world, eid, from_, kind="place", room=STOP)
+        elif going.ends_here:
+            return False
     return pos.square != from_
 
 
@@ -2477,16 +2488,21 @@ def threatening_squares(world: World, eid: int) -> frozenset[Square]:
 def _burns_on_entry(world: World, eid: int) -> list[frozenset[Square]]:
     """The dangers this creature can see that strike whoever comes in. #2157.
 
-    One with no `harm` written on it burns on entry, as `Zones._burns` does.
+    One with no `harm` written on it burns on entry, as `Zones._burns` does. A trap that
+    has been found is one of these too, if this creature's step would set it off. #2574.
     """
+    from . import traps
     from .query import notices
 
     return [
-        frozenset(zone.squares) for zid, zone in world.zones.all()
-        if zone.hindering and zone.squares
-        and (zone.harm is None
-             or ("enter" in zone.harm.when and eid not in zone.harm.spares))
-        and notices(world, eid, zid)
+        *(traps.plate(world, tid) for tid, trap in world.each(Trap)
+          if trap.found and not trap.sprung and not trap.disabled
+          and world.get(tid, Initiative) is None and traps.sets_off(world, tid, eid)),
+        *(frozenset(zone.squares) for zid, zone in world.zones.all()
+          if zone.hindering and zone.squares
+          and (zone.harm is None
+               or ("enter" in zone.harm.when and eid not in zone.harm.spares))
+          and notices(world, eid, zid)),
     ]
 
 

@@ -2190,8 +2190,10 @@ def _build_pins_the_sanitiser() -> list[tuple[str, str]]:
     tree = ast.parse(path.read_text())
     want = {"set_races", "set_classes", "set_weapons"}
     out: list[tuple[str, str]] = []
+    found = False
     for fn in ast.walk(tree):
-        if not isinstance(fn, ast.FunctionDef) or fn.name != "build":
+        # The work sits in `_build`; `build` wraps it. Whichever parses is held to it.
+        if not isinstance(fn, ast.FunctionDef) or fn.name not in {"build", "_build"}:
             continue
         pinned: dict[str, int] = {}
         first_parse = None
@@ -2207,14 +2209,18 @@ def _build_pins_the_sanitiser() -> list[tuple[str, str]]:
                 pinned[name] = node.lineno
             if name in {"_monsters", "_powers"} and first_parse is None:
                 first_parse = node.lineno
+        if first_parse is None:
+            continue
+        found = True
         for missing in sorted(want - set(pinned)):
-            out.append(("build()", f"never calls sanitise.{missing}"))
-        if first_parse is not None:
-            for name, line in sorted(pinned.items()):
-                if line > first_parse:
-                    out.append((f"build.py:{line}",
-                                f"pins {name} AFTER the first parser call "
-                                f"at line {first_parse}"))
+            out.append((f"{fn.name}()", f"never calls sanitise.{missing}"))
+        for name, line in sorted(pinned.items()):
+            if line > first_parse:
+                out.append((f"build.py:{line}",
+                            f"pins {name} AFTER the first parser call "
+                            f"at line {first_parse}"))
+    if not found:
+        out.append(("build.py", "no build() or _build() calls a parser, so the order is unread"))
     return out
 
 

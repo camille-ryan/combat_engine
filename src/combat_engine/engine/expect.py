@@ -736,10 +736,11 @@ class _Mean:
         face that is up, which changes nothing whichever of the two a row keeps."""
         from .rng import Roll
 
-        need = self._script.rolling if self._script is not None else None
-        if need is None:
+        script = self._script
+        need = script.rolling if script is not None else None
+        if script is None or need is None:
             return self._real.d20()
-        up = self._script.result
+        up = script.result
         if need()[2] and up is not None:
             return Roll(expr="1d20", dice=[up.natural], bonus=0)
         return self.to_hit(need)

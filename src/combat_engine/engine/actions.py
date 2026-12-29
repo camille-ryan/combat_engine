@@ -3906,7 +3906,7 @@ def door_odds(world: World, actor: int, action: Action) -> float:
     """The chance that this gets its door out of the way. #2300."""
     from .skills import modifier
 
-    door = world.grid.door_at(action.dest)
+    door = world.grid.door_at(action.dest) if action.dest else None
     if door is None or action.kind == "door":
         return 1.0
     mods = world.get(actor, Mods)
@@ -5524,7 +5524,7 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         if check(world, actor, "thievery", dc, bonus=helped, purpose=LOCK_PURPOSE):
             # Only the lock goes. A door stays shut until somebody opens it, as a
             # minor action. #1936.
-            door = world.grid.door_at(action.dest)
+            door = world.grid.door_at(action.dest) if action.dest else None
             for sq in door.squares if door is not None else (action.dest,):
                 world.grid.locked.pop(sq, None)
         return True
@@ -5533,7 +5533,7 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         from .events import DoorMoved
         from .skills import ability_check
 
-        door = world.grid.door_at(action.dest)
+        door = world.grid.door_at(action.dest) if action.dest else None
         if door is None:
             return False
         shut = action.kind == "door" and not door.shut

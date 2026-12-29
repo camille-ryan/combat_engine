@@ -54,9 +54,10 @@ holds what the re-prefix would cost if the trade ever changes.
 
 ## Rules
 
-* **The build is destructive and idempotent.** `data/game.db` is recreated
-  from scratch every run, so the only way to change what is in it is to
-  change a parser. **Never patch the database.**
+* **The build starts from nothing and is idempotent.** It writes beside
+  `data/game.db`, swaps the new one in at the end and prints which refs
+  moved. The only way to change what is in it is to change a parser. **Never
+  patch the database, and never read it in a build**: `db.sealed()` refuses.
 * **Parse, or store nothing.** A number you cannot read is `NULL`, not a
   guess. `trap.perception_dc` is the worked example: where a row prints no
   DC the column is `NULL`, read as "cannot be noticed in advance". Storing
@@ -134,7 +135,7 @@ uv run scripts/mm3.py       published MM3 maths against what the books printed
 worst-parsed rows, and the `assoc links` ratio. A number moving there is the
 signal.
 
-**Rebuilding is slow and everything downstream reads the result** — so after
+**Everything downstream reads the result** — so after
 a rebuild, run `replay.py verify`. A parser change that moves a number moves
 every fight.
 

@@ -543,7 +543,7 @@ def read_page(folder: Path, n: int) -> str:
 def harvest(folder: Path, pages: list[int], role: llm.Role,
             *, say: bool = True, sort: bool = True,
             ask: Callable[..., dict] = llm.structured
-            ) -> tuple[gr.Graph, dict, list[tuple[int, int, dict]]]:
+            ) -> tuple[gr.Graph, dict, list[tuple[int, float, dict]]]:
     """Every page through the extractor, every quote checked, into a graph.
 
     `ask` is the one model call this stage makes, injectable so the loop can
@@ -558,7 +558,7 @@ def harvest(folder: Path, pages: list[int], role: llm.Role,
     told = _setting(folder)
     #: `(page, how many the model offered, which filter took them)` for
     #: every asked page that stored nothing. See the note in the loop.
-    silent: list[tuple[int, int, dict]] = []
+    silent: list[tuple[int, float, dict]] = []
     tally = {"pages": 0, "offered": 0, "kept": 0, "unquotable": 0,
              "named": 0, "retried": 0, "recovered": 0,
              "mended": 0, "mechanical": 0, "furniture": 0,
