@@ -74522,6 +74522,8 @@ def a_clause_said_missing_is_there(out: Result) -> None:
         enc.start()
         world.turn = me
         world.rng.loaded = 19
+        for ref in set(powers) - set(world.need(me, Powers).known):     # a feat traded it
+            Cast(world=world, me=me, ref="drivers:g").grant_row(ref, on=me)
         return world, me, them, enc
 
     def want(world: World, *words: str, last: str = "") -> None:
@@ -74639,12 +74641,12 @@ def a_clause_said_missing_is_there(out: Result) -> None:
              f"{swung} {beside}")
 
     # -- "your p12660 expands to an aura 2", and the shift before the blow
-    world, me, (foe,), _ = scene("barbarian", "p14426")
+    world, me, (foe,), _ = scene("barbarian", "p14426", "p12660")
     dsl.use(world, me, "p12660", spend=False)
     swing(world, me, "p14426", foe)
     out.that(any(isinstance(e, ZoneResized) and e.to == 2 for e in world.bus.log),
              "**p14426 widens the aura to 2**")
-    world, me, (foe,), _ = scene("barbarian", "p14426")
+    world, me, (foe,), _ = scene("barbarian", "p14426", "p12660")
     swing(world, me, "p14426", foe)
     dsl.use(world, me, "p12660", spend=False)
     out.that(any(isinstance(e, ZoneResized) and e.to == 2 for e in world.bus.log),
