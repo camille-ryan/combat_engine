@@ -45195,6 +45195,37 @@ def a_board_has_heights(out: Result) -> None:
     world.grid.elevation[6, 5] = 1
     out.that(not risk_along(world, one, [(6, 5), (5, 5)]), "down two, one at a time, is no fall",
              "")
+    # -- whoever is put up there stands up there. #2603.
+    for when in ("put there", "put there before the floor is raised", "come in later"):
+        world, enc, one, _ = board(up=4, hero=(3, 5), foe=(15, 15))
+        if when == "put there":
+            place(world, one, (7, 5))
+        elif when == "come in later":
+            one = spawn(world, "m80", (7, 5), team=Team.ENEMY)
+        else:
+            low = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(3))
+            one = chargen.spawn(low, chargen.Character("fighter", 1, []), (7, 5))
+            spawn(low, "m80", (15, 15), team=Team.ENEMY)
+            low.grid.elevation.update(world.grid.elevation)
+            world = low
+            world.encounter = Encounter(world)
+            world.encounter.start()
+        was = world.need(one, Health).hp
+        high = world.need(one, Position).height
+        walk(world, one, [(6, 5)])
+        out.that(high == 4 and world.need(one, Health).hp < was
+                 and world.need(one, Position).height == 0,
+                 f"**{when} on a ledge, a step off it is a fall that hurts**",
+                 f"height {high}, {was} hp, then {world.need(one, Health).hp}")
+    world, enc, one, _ = board(up=-2, hero=(3, 5), foe=(15, 15))
+    place(world, one, (8, 5))
+    out.that(world.need(one, Position).height == -2, "and in a pit they're down in it", "")
+    called = world.spawn(Position(square=(12, 5)), Health(hp=9, max_hp=9))
+    out.that(world.need(called, Position).height == -2, "and so is whatever is called there", "")
+    world.need(one, Movement).using = "fly"
+    world.need(one, Position).height = 3
+    place(world, one, (9, 5))
+    out.that(world.need(one, Position).height == 3, "one in the air stays in the air", "")
     # -- what the page is told of a way down is what then happens
     for up in (1, 2, 3):
         world, enc, one, _ = board(up=up, hero=(8, 5), foe=(15, 15))
