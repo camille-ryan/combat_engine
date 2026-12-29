@@ -3118,6 +3118,8 @@ class DoctrinePolicy:
         if (f.get("inert_wastes_action") or f.get("inert_costs_turn")) and freed(
                 world, actor, action) > 0:
             f["inert_wastes_action"] = f["inert_costs_turn"] = 0.0
+        if f.get("stance_gain", 0.0) > 0 and f.get("inert_wastes_action"):
+            f["inert_wastes_action"] = 0.0      # It guards, or strikes back.
         if _lets_it_act(world, encounter, actor, action):
             # Shut in it can do nothing at all. The flats for dropping something outweighed
             # a weak creature's attacks, and it never came out. #2543.

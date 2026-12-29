@@ -174305,6 +174305,53 @@ def a_price_of_two_swings_minds_the_target(out: Result) -> None:
              f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
 
 
+def a_shield_that_hurts_the_attacker_is_worth_that(out: Result) -> None:
+    """`p6900`: "each enemy adjacent to you that makes an attack roll takes force damage equal
+    to your Intelligence modifier", to the end of the encounter. #2564."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import Action
+    from combat_engine.engine.components import Powers, Stats
+    from combat_engine.engine.types import ActionType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def laid(away: int, foes: int = 1) -> tuple[Any, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(30, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("wizard", 5, []), (3, 5))
+        w.need(me, Powers).known += ["p6900", "p6188"]
+        for i in range(foes):
+            loader.spawn(w, "m1007", (3 + away, 5 + i), team=Team.ENEMY)
+        Encounter(w).start()
+        return w, me
+
+    w, me = laid(1)
+    back, stays = T.struck_back(w, me, "p6900")
+    sharp = w.need(me, Stats).mod("int")
+    out.that(back == sharp > 0 and stays,
+             "**one blow brings back the printed damage, all fight**", f"{back} {sharp} {stays}")
+    out.that(T.struck_back(w, me, "p6188") == (0.0, False),
+             "control: a guard brings nothing back", f"{T.struck_back(w, me, 'p6188')}")
+    one, (w, me) = T.kept_off(w, me, "p6900"), laid(1, foes=2)
+    two, (w, me) = T.kept_off(w, me, "p6900"), laid(25)
+    none = T.kept_off(w, me, "p6900")
+    out.that(two > one > 0 and none == 0,
+             "**worth more with two enemies beside, and nothing with none near**",
+             f"one {one:.1f}, two {two:.1f}, far {none:.1f}")
+    charged = []
+    for away in (1, 25):
+        w, me = laid(away)
+        enc = Encounter(w)
+        act = Action(kind="power", ref="p6900", cost=ActionType.MINOR, targets=(me,))
+        charged.append(D.DoctrinePolicy().weighed(w, enc, me, act).get("inert_wastes_action", 0.0))
+    out.that(charged == [0.0, 1.0],
+             "beside an enemy it isn't charged for doing nothing, and with none near it is",
+             f"{charged}")
+
+
 def a_save_handed_out_is_worth_what_it_ends(out: Result) -> None:
     """`p12651`: "The target makes a saving throw with a +2 power bonus". The AI gave it no
     worth, and left a friend burning or held with this in hand. #2561."""
@@ -225481,6 +225528,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "strikes_back_worth": (
+        a_shield_that_hurts_the_attacker_is_worth_that,
+        "a power that hurts whoever attacks its user is worth that damage (#2564)",
     ),
     "save_worth": (
         a_save_handed_out_is_worth_what_it_ends,
