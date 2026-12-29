@@ -119036,9 +119036,9 @@ def a_room_that_hurts_strikes_by_the_page(out: Result) -> None:
     struck: list[int] = []
     was = dg.hit
 
-    def counted(world: Any, danger: Any, zone: int, who: int, spot: Any) -> None:
+    def counted(world: Any, danger: Any, zone: int, who: int, *rest: Any) -> None:
         struck.append(who)
-        was(world, danger, zone, who, spot)
+        was(world, danger, zone, who, *rest)
 
     dg.hit = counted
     try:
@@ -119557,6 +119557,141 @@ def a_thing_that_fire_sets_off(out: Result) -> None:
                  ("'matches'", "'untyped'", "has to be 'lit'", "has to be 'lit'",
                   "has to be 'lit'", "cannot smoke"), bad, strict=True)) and not refused(),
              "one that could not be played is refused", f"{bad}")
+
+
+def a_rune_screams_and_whoever_hears_it_runs(out: Result) -> None:
+    """A danger with `reach`, `once_each` and `runs`. #2473.
+
+    From a printed page: whoever enters a square with a rune sets it off. It attacks them and
+    each other character within 10 squares, and on a hit they take a move action at once to
+    run towards another room, at their speed + 2. Any single rune takes a character once a day.
+    It leaves the other side alone.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine.components import Health, Position, Side
+    from combat_engine.engine.events import AttackRolled, MoveStart, TurnStart
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import combatants
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Zone
+    from combat_engine.story import danger as dg
+    from combat_engine.story import module as mod
+
+    RUNE = {"name": "a rune", "says": "Lines on the floor.", "when": ["enter"], "position": "u",
+            "attack": 60, "against": "will", "damage": "1", "reach": 4, "once_each": True,
+            "runs": "a", "spares": ["foes"]}
+    LETTERS = {"u": [(4, 4), (4, 5), (9, 4)], "a": [(15, 1)]}
+
+    def laid(**over: Any) -> tuple[Any, list[int], int, list[str]]:
+        """The board, three heroes, a foe, and what the rune did, in order."""
+        world, _me, _ = _board("p16233")
+        world.grid.blocking = frozenset()
+        for eid, _zone in list(world.each(Zone)):
+            world.zones.end(eid)
+        side = {t: [e for e in combatants(world) if world.need(e, Side).team is t]
+                for t in (Team.PC, Team.ENEMY)}
+        heroes, foe = side[Team.PC][:3], side[Team.ENEMY][0]
+        for eid in list(combatants(world)):
+            if eid not in (*heroes, foe):
+                world.despawn(eid)
+        for eid, sq in zip((*heroes, foe), ((3, 4), (6, 6), (4, 11), (3, 6)), strict=True):
+            place(world, eid, sq)
+            world.need(eid, Health).hp = world.need(eid, Health).max_hp = 200
+        why: list[str] = []
+        made = dg.read({**RUNE, **over}, "x", why, ("u",))
+        if made is None:
+            raise AssertionError(str(why))
+        dg.lay(world, (made,), 3, at=lambda k: LETTERS[k])
+        world.zones.refresh()
+        did: list[str] = []
+        world.bus.on(AttackRolled, lambda ev: did.append(f"hit {ev.target}")
+                     if ev.power == "a rune" else None)
+        world.bus.on(MoveStart, lambda ev: did.append(f"{ev.kind_} {ev.actor}"))
+        return world, heroes, foe, did
+
+    def enters(world: Any, who: int, sq: tuple[int, int]) -> None:
+        """They come from outside it, as a walk would bring them."""
+        place(world, who, (1, 10))
+        world.zones.refresh()
+        world.round += 1
+        place(world, who, sq)
+        world.zones.refresh()
+
+    def off(world: Any, who: int) -> int:
+        return distance(world.need(who, Position).square, (15, 1))
+
+    world, (one, two, far), foe, did = laid()
+    apart = sorted(sorted(z.squares) for _e, z in world.each(Zone))
+    out.that(apart == [[(4, 4), (4, 5)], [(9, 4)]], "each patch of it is a rune of its own",
+             str(apart))
+    enters(world, foe, (4, 5))
+    out.that(not did, "one of the other side sets nothing off", str(did))
+    place(world, foe, (3, 14))
+    was = {e: off(world, e) for e in (one, two, far)}
+    enters(world, one, (4, 4))
+    out.that({x for x in did if x.startswith("hit")} == {f"hit {one}", f"hit {two}"},
+             "it strikes whoever stepped on it and whoever is near, and nobody further off",
+             str(did))
+    out.that([x for x in did if x.startswith("run")] == [f"run {one}", f"run {two}"]
+             and all(was[e] - off(world, e) >= 4 for e in (one, two))
+             and off(world, far) == was[far],
+             "and each it hits runs, towards the place the page has",
+             f"{was} {[off(world, e) for e in (one, two, far)]}")
+    did.clear()
+    enters(world, one, (4, 4))
+    out.that(not did, "the same rune takes nobody twice", str(did))
+    place(world, far, (5, 6))
+    enters(world, one, (4, 4))
+    out.that([x for x in did if x.startswith("hit")] == [f"hit {far}"],
+             "but it still goes off, for whoever has come near since", str(did))
+    harm = next(z.harm for _e, z in world.each(Zone) if (4, 4) in z.squares)
+    dg_known = {one, two} & set(harm.spares)
+    world.bus.emit(TurnStart(actor=far, round=world.round))
+    harm = next(z.harm for _e, z in world.each(Zone) if (4, 4) in z.squares)
+    out.that(not dg_known and {one, two, far} <= harm.spares and len(harm.spares) == 4,
+             "and from then on the computer knows that it's harmless to them", str(harm.spares))
+    did.clear()
+    enters(world, one, (9, 4))
+    out.that(f"hit {one}" in did, "another one takes them again", str(did))
+    world, (one, two, far), foe, did = laid(attack=-60)
+    enters(world, one, (4, 4))
+    out.that(any(x.startswith("hit") for x in did) and not any(x.startswith("run") for x in did),
+             "a miss sends nobody off", str(did))
+    world, (one, two, far), foe, did = laid()
+    world.grid.blocking = frozenset((10, y) for y in range(world.grid.height - 1))
+    enters(world, one, (4, 4))
+    spot = world.need(one, Position).square
+    out.that(spot[1] > 4, "with a wall between, they run for the way round it", str(spot))
+
+    def refused(**over: Any) -> str:
+        why: list[str] = []
+        dg.read({k: v for k, v in (RUNE | over).items() if v is not None}, "x", why, ("u",))
+        return " ".join(why)
+    bad = [refused(when=["start"]), refused(once_each=None, once=True, size=1),
+           refused(size=2), refused(drift=2, toward="east", reach=None, once_each=None)]
+    out.that(not refused() and all(w in b for w, b in zip(
+        ("whoever enters", "whoever enters", "has no 'size'", "water"), bad, strict=True)),
+        "what could not be played is refused", str(bad))
+
+    def problems(runs: str, *, plan: bool = True) -> str:
+        scene = {"id": "a", "kind": "combat", "name": "a", "sets": "A crypt.", "exits": [],
+                 "foes": [{"name": "guard", "count": 3, "role": "brute", "rank": "standard"}],
+                 "dangers": [RUNE | {"runs": runs} | ({} if plan else {"position": "east"})]}
+        if plan:
+            scene["map"] = {"rows": ["########", *["#p....a#", "#p.uu.g#"] * 3, "########"],
+                            "key": {"g": "guard", "u": {"is": "danger"},
+                                    "a": {"is": "open", "what": "the way out"}}}
+        try:
+            mod.parse({"id": "m", "start": "a", "scenes": [scene], "party_level": 1,
+                       "party_size": 5}, Path("x.json"))
+        except mod.ModuleError as no:
+            return str(no)
+        return ""
+    got = [problems("a"), problems("q"), problems("a", plan=False)]
+    out.that(not got[0] and "'runs' is a letter" in got[1] and "'runs' is a letter" in got[2],
+             "the place they run for has to be on the page's map", str(got))
 
 
 def ground_that_is_only_slow(out: Result) -> None:
@@ -225977,6 +226112,10 @@ DRIVERS = {
         a_fire_spreads_and_a_challenge_puts_it_out,
         "a fire a foe carries spreads as printed, and winning the fight's own"
         " challenge puts it out (#1998)",
+    ),
+    "rune_screams": (
+        a_rune_screams_and_whoever_hears_it_runs,
+        "a rune strikes all who are near it once, and they run where the page says (#2473)",
     ),
     "room_dangers": (
         a_room_that_hurts_strikes_by_the_page,

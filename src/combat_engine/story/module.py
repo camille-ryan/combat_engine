@@ -4556,6 +4556,10 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         if d.follows and d.follows not in {f.name.lower() for f in foes}:
             problems.append(f"{where}: {d.name} follows {d.follows!r}, and no "
                             "foe here is called that")
+        if (d.runs or d.once_each) and d.runs not in ({"", *(k for k, _ in plan.ground)}
+                                                      if plan else ()):
+            problems.append(f"{where}: {d.name}: 'runs' is a letter on the page's map, and "
+                            "'once_each' needs that map too")
         if d.opens == "quake" and quake is None:
             problems.append(f"{where}: {d.name} opens after a 'quake', and there is none")
         if d.quenched and not in_combat:

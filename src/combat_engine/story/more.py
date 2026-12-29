@@ -184,6 +184,17 @@ EXTRAS = (
            "dangers": [{"name": "the burning floor", "says": "The floor is on fire.",
                         "when": ["enter"], "follows": "the miller", "damage": "1d6",
                         "near": 1, "quenched": True, "spares": ["foes"]}]}),
+    Extra("combat", "On the page's map, a sign on the floor that screams. `reach`: whoever is "
+          "that near is struck too. `runs`: whoever it hits runs for that letter. `once_each`: "
+          "each patch takes nobody twice.",
+          {"map": {"rows": ["##########", "#p......a#", "#p..uu..a#", "#p......m#",
+                            "#p......m#", "##########"],
+                   "key": {"u": {"is": "danger"}, "a": {"is": "open", "what": "the way out"},
+                           "m": "the miller"}},
+           "dangers": [{"name": "a sign in the floor", "says": "Lines are cut into the floor.",
+                        "when": ["enter"], "position": "u", "attack": 5, "against": "will",
+                        "damage": "1d4", "type": "psychic", "reach": 5, "runs": "a",
+                        "once_each": True, "spares": ["foes"]}]}),
     Extra("combat", "Water on one side of the room that reaches the middle, in one piece: "
           "`inward`.",
           {"dangers": [{"name": "the lake", "says": "Black water fills the east side.",
