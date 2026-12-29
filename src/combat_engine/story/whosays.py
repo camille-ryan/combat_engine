@@ -14,6 +14,7 @@ import re
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from . import kinds
 from .heard import read_line
 
 #: **A verbatim literal**, measured on 30 talks with a 7B.
@@ -395,8 +396,56 @@ def aloud(speech: str) -> str:
     return re.sub(r"(?:^|(?<=[.!?] ))With (?:a|an|my) [^,.!?]*\.\s*", "", said).strip()
 
 
+def _name(who: str) -> str:
+    """The ways a page can write who this is, as a pattern."""
+    ways = {who, who.split()[0], kinds.head(who)} - {"the", "one"}
+    return rf"(?:{'|'.join(re.escape(x) for x in sorted(ways, key=len, reverse=True))})\b"
+
+
+def own_words(who: str, note: str) -> str:
+    """What the page prints as said by them: "Go home." of '"Go home," the man says.', or of
+    '"Go home."'. #2577, #2585."""
+    hit = re.match(r'["\u201c]([^"\u201c\u201d]+)["\u201d]\s+([^"\u201c\u201d]+?)'
+                   r'((?:\s*["\u201c][^"\u201c\u201d]+["\u201d])*)\s*$', note)
+    if whole := re.fullmatch(r'\s*["\u201c]([^"\u201c\u201d]+)["\u201d]\s*', note):
+        return whole[1].strip()
+    if not hit or not re.match(rf"(?:(?:the )?{_name(who)}|(?:he|she|they)\b)", hit[2], re.I):
+        return ""
+    more = re.findall(r'["\u201c]([^"\u201c\u201d]+)["\u201d]', hit[3])
+    said = (hit[1], *more)
+    # "Go home," he says, "and stay there." is one sentence when it goes on in small letters.
+    return " ".join(x if x[-1] in ".!?" or after[:1].islower() else x.rstrip(" ,") + "."
+                    for x, after in zip(said, (*more, ""), strict=True))
+
+
+#: The page speaking to the DM or to the players, and nobody in the scene.
+_TOLD = re.compile(
+    r"\b(?:he|she|they|the \w+) (?:\w+ly )?(?:introduces?|comments?|explains?|offers?|promises?)\b"
+    r"|\byou are (?:given|told|promised|offered|asked)\b", re.I)
+
+
+def staged(note: str) -> bool:
+    """Is it a direction, as "He introduces himself."? Then it is told and never said. #2577."""
+    return bool(_TOLD.search(note))
+
+
+def about_them(who: str, note: str) -> bool:
+    """Does a page's sentence speak of them? Then nobody can tell it as news. #2577.
+
+    "The innkeeper tells you this: The innkeeper owns the place." Nor a "He owns the place."
+    """
+    return staged(note) or bool(re.match(r"(?:he|she)\b", note, re.I)
+                                or re.search(rf"\b{_name(who)}", note, re.I))
+
+
+def begins(who: str) -> str:
+    """The name at the head of a sentence: "The guard"."""
+    return who[:1].upper() + who[1:]
+
+
 def shown(who: str, does: str, says: str) -> str:
     """One person's line as the player reads it."""
+    who = begins(who)
     if says and does:
         return f'{who} {does}. "{says}"'
     return f'{who} says, "{says}"' if says else f"{who} {does}."
@@ -416,8 +465,12 @@ def did(does: str, before: str) -> bool:
 
 
 def named_in(text: str, names: Sequence[str]) -> str:
-    """The one person a player's line is about or put to, or `""`."""
+    """The one person a player's line is about or put to, or `""`.
+
+    Somebody with no name is meant by what they are: "the old man by the door" by "man".
+    """
     hit = [n for n in names if any(
         re.search(rf"\b{re.escape(part)}\b", text, re.I)
-        for part in (n, *n.split()) if len(part) > 2 and part[:1].isupper())]
+        for part in ((n, *(x for x in n.split() if x[0].isupper())) if n[:1].isupper()
+                     else (kinds.head(n),)) if len(part) > 2)]
     return hit[0] if len(hit) == 1 else ""

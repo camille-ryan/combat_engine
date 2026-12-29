@@ -184,6 +184,17 @@ EXTRAS = (
            "dangers": [{"name": "the burning floor", "says": "The floor is on fire.",
                         "when": ["enter"], "follows": "the miller", "damage": "1d6",
                         "near": 1, "quenched": True, "spares": ["foes"]}]}),
+    Extra("combat", "On the page's map, a sign on the floor that screams. `reach`: whoever is "
+          "that near is struck too. `runs`: whoever it hits runs for that letter. `once_each`: "
+          "each patch takes nobody twice.",
+          {"map": {"rows": ["##########", "#p......a#", "#p..uu..a#", "#p......m#",
+                            "#p......m#", "##########"],
+                   "key": {"u": {"is": "danger"}, "a": {"is": "open", "what": "the way out"},
+                           "m": "the miller"}},
+           "dangers": [{"name": "a sign in the floor", "says": "Lines are cut into the floor.",
+                        "when": ["enter"], "position": "u", "attack": 5, "against": "will",
+                        "damage": "1d4", "type": "psychic", "reach": 5, "runs": "a",
+                        "once_each": True, "spares": ["foes"]}]}),
     Extra("combat", "Water on one side of the room that reaches the middle, in one piece: "
           "`inward`.",
           {"dangers": [{"name": "the lake", "says": "Black water fills the east side.",
@@ -245,6 +256,14 @@ EXTRAS = (
                "throws": {"name": "the ballista", "says": "A bolt lands.", "burst": 1,
                           "attack": 7, "against": "reflex", "damage": "2d6",
                           "puts_out": "fire"}}]}),
+    Extra("combat", "Something a hero does that makes a foe weaker until the fight is over: `hurt` "
+          "is what it loses at once, and `attacks`, `damage` and `defences` what comes off "
+          "them. `comes_if`: only a party that has been there, or with that flag, can do it.",
+          {"obstacles": [
+              {"what": "ring the old bell", "action": "standard", "position": "north",
+               "reach": 0, "comes_if": "guard-room",
+               "weakens": {"foe": "the miller", "says": "He claps his hands to his ears.",
+                           "hurt": 20, "attacks": 2, "damage": 5, "defences": 2}}]}),
     Extra("combat", "Words that are not in Common. `says` is what everybody sees or hears, "
           "and `means` only a hero who has the language is told. On a notice or a find. A "
           "notice nobody can miss has no `skill` and no `dc`.",

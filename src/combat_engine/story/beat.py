@@ -953,7 +953,8 @@ def nearest(text: str, record: list[str]) -> list[str]:
 
 def sentence(text: str) -> str:
     text = text.strip()
-    return text[:1].upper() + text[1:] + ("" if text[-1:] in ".!?" else ".")
+    return text[:1].upper() + text[1:] + (
+        "" if text.rstrip("\"\u201d')")[-1:] in ".!?" else ".")
 
 
 _QUESTION = re.compile(
@@ -1009,7 +1010,7 @@ def _from_page(who: str, note: str, asks: str) -> str:
     best = nearest(asks, lines)[:2] or lines[:2]
     said = " ".join(x for x in lines if x in best)
     mine = aloud or re.search(r"\b(?:I|my|me)\b", said)
-    return said if mine else TELLS.format(who=who, note=said)
+    return said if mine else TELLS.format(who=whosays.begins(who), note=said)
 
 
 _HE_OR_SHE = re.compile(r"\b(?:he|she|him|his|her|hers|himself|herself)\b", re.I)
@@ -2703,7 +2704,8 @@ class Director:
                 and (_DID_THEY.search(intent.speech)
                      or self.own(npc.name, intent.speech)):
             # asked: was that attack your doing? It said "he" of himself. 0 now.
-            says = _as_me(says) or TELLS.format(who=npc.name, note=says)
+            says = _as_me(says) or TELLS.format(
+                who=whosays.begins(npc.name), note=says)
         if whosays.as_another(npc.name, says, intent.speech):
             # asked: where is he, then? Of the one who was asked. #2433.
             says = "That is me you are asking about."
@@ -3291,7 +3293,7 @@ class Director:
         chosen = self.answers(playing, intents)
         cast = [n for n in here if n.name in chosen] or list(here)[:1]
         if any(_MUTE.search(k) for n in cast for k in n.knows):
-            return SILENT.format(who=cast[0].name)
+            return SILENT.format(who=whosays.begins(cast[0].name))
         so_far = " ".join(b.reaction for b in playing.beats)
         told = [f"THE SCENE: {tabletalk.told(scene.seen)}"]
         if any(a.id == START_FIGHT for a in scene.affordances) and not any(
@@ -3402,12 +3404,15 @@ class Director:
         after = ""
         first = cast[0].name
         if news := tell[first]:
-            news_told = self._news(cast[0], news)
+            news_told = whosays.own_words(first, news) or (
+                "" if whosays.staged(news) else self._news(cast[0], news))
             if news_told:
                 does, says = kept.get(first, ("", ""))
                 kept[first] = does, f"{says} {news_told}".strip()
             else:
-                after = TELLS.format(who=first, note=sentence(news))
+                # Told as the story goes on, it may still be a clue.
+                after = sentence(news) if whosays.about_them(first, news) else TELLS.format(
+                    who=whosays.begins(first), note=sentence(news))
         # Whoever the party has not met says their name. Asked to, a 7B did not.
         for name, (does, says) in kept.items():
             if name in new_here and name.split()[0] not in " ".join((says, *typed)):
@@ -3418,7 +3423,7 @@ class Director:
         out = [whosays.shown(name, *line) for name, line in kept.items()]
         out += [after] if after else []
         self.fell_back += not kept
-        return " ".join(out) or f"{first} waits for you to go on."
+        return " ".join(out) or f"{whosays.begins(first)} waits for you to go on."
 
     def place_says(self, playing: Playing, intents: list[Intent],
                    rulings: list[Ruling], standing: list[Standing]) -> str:
@@ -3528,7 +3533,7 @@ class Director:
             f" You speak like this: {npc.voice}." if npc.voice else "")
         note = whosays.one_of_us(npc.name, re.sub(r"\b(?:the|The) party\b", "you", note))
         says = sentence(self._retell(who, Intent(slot=-1, name="", note=note)))
-        if _HE_OR_SHE.search(says) and _HE_OR_SHE.match(note):
+        if _HE_OR_SHE.match(note) and (_HE_OR_SHE.search(says) or says.startswith("You ")):
             # It is about the speaker, who said "he" of himself. "Him" is somebody else.
             says = "" if re.search(r"\bhim\b", note) else sentence(_as_me(note))
         says = re.sub(r"\b(?!I\b)([A-Z]{3,})\b", lambda m: m[1].lower(), says)
@@ -4109,10 +4114,10 @@ def one_beat(
     if not beside and playing.asked_to and not playing.taking and not director.scripted:
         beside = [f"{i.name} nods, and sees to it."
                   for i in beat.intents if i.slot in playing.asked_to and i.played]
-    answers = [SILENT.format(who=i.answered_by) if i.says == SILENT
+    answers = [SILENT.format(who=whosays.begins(i.answered_by)) if i.says == SILENT
                else i.says if i.says.startswith(
-                   TELLS.format(who=i.answered_by, note=""))
-               else f'{i.answered_by} says, "{i.says}"'
+                   TELLS.format(who=whosays.begins(i.answered_by), note=""))
+               else f'{whosays.begins(i.answered_by)} says, "{i.says}"'
                for i in beat.intents if i.says]
     # **An answer is not followed by a paragraph from the DM.** Half the faults
     # were in it: people went on answering, and it acted for the player's own

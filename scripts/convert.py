@@ -174,6 +174,9 @@ def convert(module_id: str, *, pages_spec: str = "", dry: bool = False,
         print("\n  no scene survived adjudication, so there is no module to "
               "build. Nothing written.")
         return 1
+    print(f"  heroes begin at level {raw['party_level']}" + (
+        "" if propose.begins_at(module_id) else
+        ": no page says whom it is for, so look on its cover"))
     built = intake.Built(module=raw)
     try:
         module_mod.parse(raw, into / "module.view.json")

@@ -70,6 +70,14 @@ class ThingDTO(BaseModel):
     sprung: bool = False
     #: What sets a trap off and what it does, or whether scenery is in the way.
     does: list[str] = Field(default_factory=list)
+    #: Trap only: it is broken or turned off, for good.
+    over: bool = False
+    #: Trap only, and only one that can be attacked. #2076.
+    hp: int | None = None
+    hp_max: int | None = None
+    resist: str | None = None
+    immune: str | None = None
+    vulnerable: str | None = None
     #: Trap only: the squares it is not safe to stand on. #2075.
     covers: list[Square] = Field(default_factory=list)
 
@@ -254,6 +262,8 @@ class ActorDTO(BaseModel):
     #: A gate or bars: whom it holds back, and how to be rid of it. Empty for a creature.
     does: list[str] = Field(default_factory=list)
     side: str
+    #: On nobody's side: it fights the heroes and their other foes alike. #2393.
+    apart: bool = False
     square: Square
     squares: list[Square]
     hp: int
@@ -358,6 +368,38 @@ class EventDTO(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+class PartDTO(BaseModel):
+    """One part of a number: "+4", and what gave it."""
+
+    amount: str
+    says: str
+
+
+class SumDTO(BaseModel):
+    """What one attack roll or one blow comes to, and its parts. #2383."""
+
+    head: str
+    parts: list[PartDTO]
+
+
+class BitDTO(BaseModel):
+    """A piece of a line in the log. A number that sums up several blows has several sums."""
+
+    text: str
+    sums: list[SumDTO] = Field(default_factory=list)
+
+
+class JumpDTO(BaseModel):
+    """One jump on offer. It has its own route: a walk to the same square goes another way
+    or falls in. #2555."""
+
+    path: list[Square]
+    #: Whether it may fall short, or gives somebody a swing.
+    risky: bool
+    #: The chance to land there, and what else may happen on the way.
+    says: str
+
+
 class MovementDTO(BaseModel):
     """Where this creature may walk, and what it would cost it to.
 
@@ -375,6 +417,8 @@ class MovementDTO(BaseModel):
     #: offered one `run` option per square for a while and this list was
     #: missing, so the only surface that could run was the enumerated one.
     run: list[Square] = Field(default_factory=list)
+    #: Where a jump lands that a safe walk doesn't get to, keyed "x,y". #2555.
+    jumps: dict[str, JumpDTO] = Field(default_factory=dict)
     #: The route to each reachable square, keyed "x,y". What the page draws
     #: when the player points at one.
     paths: dict[str, list[Square]] = Field(default_factory=dict)

@@ -277,7 +277,7 @@ from __future__ import annotations
 import itertools
 import json
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -1273,6 +1273,43 @@ def level_bands(module_id: str) -> list[tuple[int, int, int]]:
     return out
 
 
+_TH = r"(?P<low>\d{1,2}) ?(?:st|nd|rd|th)"
+#: Whom an adventure says it is for. A person of some level in it is not that, nor is a
+#: hero somebody brings: each shape names the characters together with the adventure.
+_FOR = (
+    re.compile(r"\b(?:adventures?|designed)\b[^.]{0,60}? for \b[^.]{0,60}?"
+               r"\b(?:characters?|pcs|heroes)\)? (?:of|from|at)(?: the)? "
+               r"(?:levels? (?P<n>\d{1,2})\b|" + _TH + r")", re.I),
+    re.compile(r"\b(?:adventures?|designed)\b[^.]{0,60}? for \b[^.]{0,40}?\b" + _TH
+               + r"[- ](?:[^.]{0,20}?)level[^.]{0,30}?\b(?:characters?|pcs|heroes)\b", re.I),
+    re.compile(r"\badventures?\b[^.]{0,60}?\btakes?\b[^.]{0,60}?\b(?:characters?|pcs|"
+               r"heroes)\)? from (?:levels? (?P<n>\d{1,2})\b|" + _TH + ")", re.I),
+)
+
+
+def starts_at(texts: Iterable[str]) -> int:
+    """The level the heroes begin at, off the first page that says so. 0 when none does.
+
+    A book of several chapters says it at the head of each, and the first is where play
+    begins. #2550.
+    """
+    for text in texts:
+        flat = " ".join(text.split())
+        found = [(got.start(), next(int(v) for v in got.groupdict().values() if v))
+                 for shape in _FOR if (got := shape.search(flat))]
+        if band := LEVEL_BAND.search(flat):
+            found.append((band.start(), int(band[1])))
+        if found and 1 <= min(found)[1] <= 30:
+            return min(found)[1]
+    return 0
+
+
+def begins_at(module_id: str) -> int:
+    """`starts_at`, for the pages of one imported book."""
+    return starts_at(page_text(module_id, page) for page in sorted(
+        int(p.stem) for p in (MODULES / module_id / "pages").glob("*.txt")))
+
+
 def pitch_for(page: int, bands: list[tuple[int, int, int]]) -> int:
     """The level a scene starting on `page` is pitched at. 0 when unknown.
 
@@ -1317,7 +1354,7 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
 
     chosen = sorted(ruled.scenes)
     if not chosen:
-        return {"id": module_id, "party_level": 1, "party_size": 5,
+        return {"id": module_id, "party_level": begins_at(module_id) or 1, "party_size": 5,
                 "start": "", "scenes": [], "_arm": ARM}
 
     # **The chapter bands, read once.** Empty for a module whose pages
@@ -1405,7 +1442,7 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
         lo, at = (int(s["_pages"].split("-")[0]) for s in (a, b))
         a["_pages"] = f"{lo}-{max(lo, at - 1)}"
     return {
-        "id": module_id, "party_level": 1, "party_size": 5,
+        "id": module_id, "party_level": begins_at(module_id) or 1, "party_size": 5,
         "start": scenes[0]["id"], "scenes": scenes, "_arm": ARM,
         "_kind_not_grounded": [{"page": n, "why": w} for n, w in notes],
         # **Printed, not silent.** A fold removes a scene the adjudicator

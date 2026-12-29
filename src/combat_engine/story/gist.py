@@ -25,6 +25,8 @@ encounter a fight:
   never rests dies early.
 * `STARTS` -- for each being, who starts it. Then `PROVE`, about one being at
   a time, because the first answer finds every attacker and some extra.
+* `STILL` and `CLAIM` -- of whoever is left, what they do to heroes who only stand there,
+  and whether they start it. A page where neither says so of anybody waits. #1871.
 * `NOW` -- asked when somebody attacks: is it run from this page, or is this
   the chapter telling the DM about it beforehand?
 * `BEINGS` -- what they are, asked about one side of the fight at a time.
@@ -48,6 +50,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
 from .importer import _CHAPTER
+from .intake import foes_listed, traps_in
 from .module import RANKS, ROLES, SETS_OFF, START_FIGHT
 from .sight import FIGHT, title_only
 
@@ -139,6 +142,23 @@ none      the page does not have them attacking anyone: they are guarding, talki
 
 Reply with only JSON: {"cause": a few words, "answer": "starts", "provoked", "others" or "none"}"""  # noqa: E501
 
+STILL = """\
+You help run a fantasy adventure. The heroes come to what this page describes. They stand still, keep their weapons away and say nothing. Using only the page, say what the being named below does to them.
+
+attacks  the page has it come at the heroes and hurt them
+leaves   the page has it get away, hide, or be gone before there is a fight
+else     anything else: it talks, waits, guards, works, warns, takes or wants something, fights somebody who isn't a hero, or the page doesn't say
+
+Reply with only JSON: {"quote": the words copied exactly from the page that show it, "answer": "attacks", "leaves" or "else"}"""  # noqa: E501
+
+CLAIM = """\
+You check one claim about a page of a fantasy adventure. The claim is that the being named below starts a fight with the heroes on this page.
+
+yes   the page has it attack the heroes, though they did nothing to it
+no    the heroes start it, by getting in its way, stopping it, attacking or refusing; or it gets away before there is a fight; or it attacks somebody else; or the page never has it attack
+
+Reply with only JSON: {"quote": the words copied exactly from the page that settle it, "answer": "yes" or "no"}"""  # noqa: E501
+
 INTENT = """\
 You help run a fantasy adventure. Say what the being named below is up to when the heroes meet it on this page. Use only what the page says. Leave a field "" when the page does not say.
 
@@ -156,6 +176,19 @@ Look for a sentence such as "if the PCs ...", "unless the PCs ...", "when they .
 Being stopped, questioned or disarmed is not being attacked. If the page never says what sets it off, leave both "".
 
 Reply with only JSON: {"quote": the sentence copied exactly from the page, or "", "trigger": what a hero does, or ""}"""  # noqa: E501
+
+#: **Verbatim.** On 70 triggers of four books, judged by somebody who hadn't seen these
+#: answers, it drops 28 of 44 wrong ones and 3 of 26 right ones. Asking whether a hero can
+#: choose to do it, on top, lost four more right ones and dropped nothing much. #1870.
+SETS = """\
+You check one claim about a page of a fantasy adventure. The claim is that when the heroes do a certain thing, a certain being attacks them because of it.
+
+First copy the sentence of the page that says what the being does when the heroes do that. Then answer.
+
+yes  the sentence says the being attacks, fights or strikes the heroes when they do it
+no   the being does something else: it runs, talks, helps, warns, follows, or arrests; or somebody else attacks; or the page never says
+
+Reply with only JSON: {"quote": the sentence, copied exactly, or "", "answer": "yes" or "no"}"""  # noqa: E501
 
 HARD = """\
 You help run a fantasy adventure. Does the page SAY how hard this fight is meant to be for the heroes?
@@ -234,12 +267,19 @@ _WHO = {"type": "object", "required": ["beings"], "properties": {"beings": {
 _PROOF = {"type": "object", "required": ["cause", "answer"], "properties": {
     "cause": {"type": "string", "maxLength": 160},
     "answer": {"enum": ["starts", "provoked", "others", "none"]}}}
+_STILL = {"type": "object", "required": ["quote", "answer"], "properties": {
+    "quote": {"type": "string"}, "answer": {"enum": ["attacks", "leaves", "else"]}}}
+_CLAIM = {"type": "object", "required": ["quote", "answer"], "properties": {
+    "quote": {"type": "string"}, "answer": {"enum": ["yes", "no"]}}}
 _ODDS = {"type": "object", "required": ["quote", "hard"], "properties": {
     "quote": {"type": "string", "maxLength": 200},
     "hard": {"enum": list(HARDNESS)}}}
 _LINE = {"type": "string", "maxLength": 260}
 _AIMS = {"type": "object", "required": ["wants", "doing", "hides"],
          "properties": {"wants": _LINE, "doing": _LINE, "hides": _LINE}}
+_SET = {"type": "object", "required": ["quote", "answer"],
+        "properties": {"quote": {"type": "string"},
+                       "answer": {"type": "string", "enum": ["yes", "no"]}}}
 _SPARK = {"type": "object", "required": ["quote", "trigger"],
           "properties": {"quote": _LINE, "trigger": _LINE}}
 
@@ -269,6 +309,8 @@ class Gist:
     night: str = "no"
     #: The page's words for the night. A rest is a gift, so no words, no rest.
     slept: str = ""
+    #: Who is in the fight is the page's own list, and not what the model made of it.
+    listed: bool = False
 
 
 def _foe(being: dict[str, Any], party: int, *,
@@ -327,6 +369,14 @@ def reader(role: llm.Role,
             PROVE, being["name"], body, _PROOF,
             "THE BEING").get("answer") == "starts"
 
+    def comes(name: str, body: str) -> bool:
+        """Do they go for heroes who did nothing? Either question will do."""
+        about = f"THE PAGE:\n{body}\n\nTHE BEING: {name}"
+        return any(llm.structured(role, [
+            {"role": "system", "content": which}, {"role": "user", "content": about},
+        ], schema, tag="gist").get("answer") == want for which, schema, want in (
+            (STILL, _STILL, "attacks"), (CLAIM, _CLAIM, "yes")))
+
     def trigger(name: str, body: str, *, plot: bool = False) -> str:
         """What sets them off. `plot` counts a line of the page's outline."""
         told = ask(TRIGGER, name, body, _SPARK, "THE BEING")
@@ -342,6 +392,10 @@ def reader(role: llm.Role,
         # than `wants`. It is mostly invented, so it is not kept.
         aim = ask(INTENT, name, body, _AIMS, "THE BEING")
         spark = trigger(name, body)
+        if spark and not _just_attacked(spark):
+            told = ask(SETS, f"{name}\nTHE HEROES: {spark}", body, _SET, "THE BEING")
+            if told["answer"] == "no" or not ground(told["quote"], body):
+                spark = ""
         return {"name": name, "wants": aim["wants"].strip().rstrip("."),
                 "doing": aim["doing"].strip().rstrip("."),
                 "trigger": "" if _just_attacked(spark) else spark}
@@ -362,6 +416,24 @@ def reader(role: llm.Role,
                 and any(_stems(b["name"]) & w for w in wanted)]
         return [_foe(b, party, company=len(them) > 1) for b in them]
 
+    def enrolled(rows: list[dict[str, Any]], body: str, out: Gist) -> list[dict[str, Any]]:
+        """Everybody on the page's list and nobody else, as many as it says.
+
+        The model only tells what each one is. Asked who attacks, it split half of
+        these fights in two, or left somebody out. #2553.
+        """
+        known = side([row["name"] for row in rows], body, out)
+        foes = []
+        for row in rows:
+            mine = _stems(row["name"])
+            like = min((f for f in known if _stems(f["name"]) & mine), default=None,
+                       key=lambda f: len(_stems(f["name"]) ^ mine))
+            foes.append(_foe({"name": row["name"], "nature": "", "theme": "", "role": "brute",
+                              "rank": "standard", **(like or {}), "count": row["count"]},
+                             party, company=len(rows) > 1) | (
+                                 {"words": like["words"]} if like else {}))
+        return foes
+
     def read(title: str, body: str) -> Gist | None:
         try:
             meant = ask(STANCE, title, body, first)
@@ -374,6 +446,18 @@ def reader(role: llm.Role,
             if said and slept["night"] != "no":
                 out.night, out.slept = slept["night"], said[0]
             if out.stance == "none":
+                return out
+            if rows := foes_listed(body):
+                out.listed = True
+                them = enrolled(rows, body, out)
+                if out.stance == "talk":
+                    out.wary = them
+                    out.people = [person(f["name"], body) for f in them[:SPEAKERS]]
+                else:
+                    out.foes = them
+                odds = ask(HARD, "", body, _ODDS)
+                out.difficulty = HARDNESS[
+                    odds["hard"] if ground(odds.get("quote", ""), body) else "normal"]
                 return out
             who = [b for b in ask(STARTS, "", body, _WHO).get("beings", ())
                    if b["starts"] != "no"]
@@ -391,6 +475,9 @@ def reader(role: llm.Role,
                         if _SPEECHLESS & set(f["words"])]
                 start = [n for n in start
                          if any(_stems(n) & _stems(d) for d in dumb)]
+            # All of them or none: of guards and their captain only the captain is said to. #1871.
+            if not any(comes(n, body) for n in start):
+                start = []
             if start and ask(NOW, "", body, _WHEN).get("page") == "about":
                 out.stance = "told"
                 return out
@@ -413,7 +500,8 @@ def reader(role: llm.Role,
 
 def _stems(name: str) -> set[str]:
     """The words of a name, near enough to match a plural to its singular."""
-    return {re.sub(r"ves$", "f", w)[:5] for w in re.findall(r"[a-z]{3,}", name.lower())
+    return {re.sub(r"(?<=[^s])s$", "", re.sub(r"ies$", "y", re.sub(r"ves$", "f", w)))[:5]
+            for w in re.findall(r"[a-z]{3,}", name.lower())
             if w not in ("the", "and")}
 
 
@@ -562,6 +650,8 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
     #: Fights behind a choice, by the scene that offers them.
     aside: dict[str, dict[str, Any]] = {}
     last: set[str] = set()
+    listed: list[set[str]] = []
+    over = 0
     #: A fight since the last night, and since the last rest of any kind.
     tired = winded = False
     rests = 0
@@ -582,13 +672,23 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
 
     def field_it(scene: dict[str, Any], page: int, title: str, got: Gist,
                  spot: int) -> None:
-        nonlocal tired, winded, last
+        nonlocal tired, winded, last, listed, over
+        if got.listed or page == over:
+            them = [_stems(f["name"]) for f in got.foes + got.wary]
+            if all(any(a <= b or b <= a for b in listed) for a in them):
+                # Its foes' numbers are overleaf, headed "3 Barn Rats" or not. #1821.
+                say(f"p{page}: the fight before it again, not fielded twice")
+                return
+        if got.listed:
+            listed, over = them, page + 1
         note = {"page": page, **asdict(got)}
         first = page == _pages(scene)[0]
         level = {"level": scene["level"]} if scene.get("level") else {}
         name = scene["name"] if title == _UNNAMED else title
         here = {"name": name, "_pages": f"{page}-{page}", **level,
                 "brief": " ".join(page_text(page).split())[:1200]}
+        # The page's own list has the traps too, and a scene with no fight takes none. #2554.
+        armed = {"traps": traps} if (traps := traps_in(page_text(page))) else {}
         base = scene["id"] if first else f"{scene['id']}-p{page}"
         if got.wary:
             if got.foes:
@@ -606,7 +706,7 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
                     else p["doing"]} for p in got.people]
             aside[base] = {
                 "id": f"{base}-if", "kind": "combat", **here,
-                "foes": got.wary, "difficulty":
+                "foes": got.wary, **armed, "difficulty":
                     "deadly" if got.stance == "avoid" else got.difficulty}
             tired = winded = True
         names = {f["name"].lower() for f in got.foes}
@@ -617,7 +717,7 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
             say(f"p{page}: the fight before it again, not fielded twice")
             return
         last = names
-        fight = {"kind": "combat", "foes": got.foes,
+        fight = {"kind": "combat", "foes": got.foes, **armed,
                  "difficulty": got.difficulty, "_gist": [note]}
         if got.wary:
             scenes.append({"id": f"{base}-fight", **here, **fight})
