@@ -27,6 +27,7 @@ import json
 from collections.abc import Collection
 from collections.abc import Set as AbstractSet
 from random import Random
+from typing import Any
 
 from combat_engine.engine import AC, FORT, REF, WILL, World, traps
 from combat_engine.engine.components import (
@@ -84,15 +85,15 @@ _TRAP_COLUMNS = (
 def named_trap(ref: str) -> dict | None:
     """One printed trap by its ref, or None if it cannot be armed.
 
-    None for a ref nobody knows and for a row with no attack or no damage:
-    `arm` would invent the number it is missing. #2002.
+    None for a ref nobody knows, for a row with no attack, and for one with no damage
+    unless `ON_A_HIT` says what it does instead: `arm` would invent the number. #2002.
     """
     from combat_engine.db import game
 
     row = game().execute(
         f"SELECT {_TRAP_COLUMNS} FROM trap WHERE ref = ? "
-        "AND attack IS NOT NULL AND damage IS NOT NULL", (ref,)).fetchone()
-    return dict(row) if row else None
+        "AND attack IS NOT NULL", (ref,)).fetchone()
+    return dict(row) if row and (row["damage"] or ref in ON_A_HIT) else None
 
 
 def lay_named(
@@ -699,11 +700,72 @@ HALF_ON_A_MISS = frozenset({
 })
 
 
+def _held(words: str, *then: str, last: str = "save", **more: Any) -> tuple[Any, ...]:
+    """Held until a save, and each failed save puts the next of `then` in its place."""
+    if then:
+        more["worse"] = _held(*then, last=last)
+        return ("hold", words, "save", more)
+    return ("hold", words, last, more)
+
+
+#: What a hit does on the cards whose hit prints no damage the import can read, each read
+#: off its card. `traps._play` plays it. A card with every clause here can be laid by name.
+#: The others need words this hasn't got, and stay off the board. #2253.
+ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
+    "t:20": (_held("dominated", after=_held("dazed")),),
+    "t:92": (_held("dazed", last="turn"),),
+    "t:153": (("pull", 5),),
+    "t:170": (("damage", "4d8+3", ""),
+              _held("immobilized", "restrained", "petrified", last="fight")),
+    "t:179": (_held("dominated", after=_held("dazed")),),
+    "t:197": (("pull", 5), _held("immobilized", last="turn")),
+    "t:208": (_held("dominated", last="trap", after=_held("dazed", last="trap")),),
+    "t:274": (("damage", "4d8+3", ""),
+              ("hold", "immobilized", "save", {"saves": -2, "worse": (
+                  "hold", "restrained", "save",
+                  {"saves": -2, "worse": _held("petrified", last="fight")})})),
+    "t:282": (_held("dazed"),),
+    "t:287": (_held("dominated", after=_held("dazed")),),
+    "t:380": (_held("immobilized"),),
+    "t:384": (("slide", 1),),
+    "t:392": (_held("immobilized", "restrained", "petrified", last="fight"),),
+    "t:450": (("grab", 10),),
+    "t:451": (("pull", 1), _held("restrained")),
+    "t:459": (_held("", burn=(10, "poison"), after=_held("slowed")),),
+    "t:469": (_held("dazed immobilized", "dominated"),),
+    "t:490": (("hold", "slowed", "save", {"burn": (10, ""), "worse": (
+        "hold", "immobilized", "save",
+        {"burn": (10, ""), "worse": _held("petrified", last="fight")})}),),
+    "t:497": (("hold", "slowed", "save", {"worse": (
+        "hold", "restrained", "save", {"worse": (
+            "hold", "unconscious", "save", {"worse": ("dies",)})})}),),
+    "t:506": (_held("dazed", burn=(10, "necrotic")),),
+    "t:513": (_held("restrained"),),
+    "t:514": (_held("restrained"),),
+    "t:916": (_held("immobilized", last="turn"),),
+    "t:917": (("push", "speed"),),
+    "t:920": (("prone",), ("hold", "restrained", "save", {
+        "worse": _held("restrained", burn=(5, ""))})),
+    "t:952": (("fall", 2),),
+    "t:1006": (_held("stunned", burn=(10, "radiant"),
+                     after=_held("dazed", burn=(5, "radiant"))),),
+    "t:1060": (("grab", 23, 10, ""),),
+    "t:1067": (_held("slowed", "unconscious"),),
+    "t:1073": (_held("blinded", "blinded dazed"),),
+    "t:1074": (_held("dazed"),),
+    "t:1078": (_held("weakened", burn=(15, "necrotic")),),
+    "t:1097": (_held("dominated", after=_held("dominated")),),
+    "t:1107": (_held("removed", after=_held("dazed", last="start")),),
+    "t:1112": (_held("petrified", last="fight"),),
+    "t:1121": (_held("immobilized", "restrained", "petrified"),),
+    "t:1136": (("pull", 2), ("grab", 15, 5, "poison")),
+}
+
 #: "The target returns to the last square it occupied, and its movement ends." Pits.
 _BACK = (("back",),)
 
 #: What a miss by the trap's first attack does beside half damage, read off each card.
-#: `traps._missed` plays it. A condition lasts until saved against (`save`), to the end of
+#: `traps._play` plays it. A condition lasts until saved against (`save`), to the end of
 #: its next turn (`turn`), or to the start of it (`start`). #2522.
 #:
 #: Not here, for want of a way to say it: `t:301` and `t:932` push somebody clear of the
@@ -1083,6 +1145,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # armed a block with the same attack, damage and Perception
             # DC, which is what gave it away.
             half_on_a_miss=bool(printed) and printed["ref"] in HALF_ON_A_MISS,
+            on_a_hit=ON_A_HIT.get(printed["ref"], ()) if printed else (),
             on_a_miss=ON_A_MISS.get(printed["ref"], ()) if printed else (),
             condition=TRAP_CONDITION.get(
                 (printed or {}).get("ref", "") if printed else "", ()),
@@ -1096,6 +1159,8 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     # takes the level back out of it exactly as it does for a monster.
     bonus = printed["attack"] if printed and printed["attack"] is not None else level + 5
     hurts = printed["damage"] if printed and printed["damage"] else f"1d10+{level}"
+    if trap.on_a_hit:
+        hurts = ""          # its hit is all in the table, so nothing is made up
 
     def strike(victim: int | None = None) -> None:
         # The fallbacks are passed rather than stored, so a block that prints no

@@ -32,7 +32,7 @@ caller -- so the action, when it lands, has something to set.
 from __future__ import annotations
 
 from random import Random
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .components import Health, Initiative, Position, Side, Trap
 from .durations import When
@@ -40,7 +40,7 @@ from .events import Note, TrapSprung
 from .grid import area_burst, blast_placements, distance, spread
 from .resolve import attack
 from .rng import dice_or_flat
-from .types import Condition, DamageType, Defense, Forced, Team
+from .types import Condition, DamageType, Defense, Forced, Relation, Team
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -351,15 +351,18 @@ def go_off(
 
 
 #: How long a miss's condition lasts, by the word `Trap.on_a_miss` keeps for it.
-_MISS_LASTS = {"save": When.SAVE_ENDS, "turn": When.EOTNT, "start": When.SOTNT}
+#: How long a card says a condition lasts. `trap` is the end of the trap's own next turn.
+_LASTS = {"save": When.SAVE_ENDS, "turn": When.EOTNT, "start": When.SOTNT,
+          "trap": When.EONT, "fight": When.ENCOUNTER}
 
 
-def _missed(world: World, eid: int, victim: int, trap: Trap) -> None:
-    """What the card's Miss line does beside half damage, in printed order. #2522."""
+def _play(world: World, eid: int, victim: int, trap: Trap,
+          steps: tuple[tuple[Any, ...], ...]) -> None:
+    """What a card does beside plain damage, in printed order. #2522, #2253."""
     from .movement import forced, step_back
-    from .query import alive
+    from .query import alive, speed
 
-    for what, *how in trap.on_a_miss:
+    for what, *how in steps:
         if not alive(world, victim):
             return
         if what == "damage":
@@ -367,18 +370,62 @@ def _missed(world: World, eid: int, victim: int, trap: Trap) -> None:
             world.damage(eid, victim, world.rng.roll(dice_or_flat(dice)).total,
                          DamageType(kind) if kind else DamageType.UNTYPED, detail=trap.ref)
         elif what == "ongoing":
-            amount, kind = how
-            world.effects.apply(
-                victim, eid, When.SAVE_ENDS, label=f"{trap.ref} ongoing {amount}",
-                ongoing=(amount, DamageType(kind)), by=trap.ref)
+            _hold(world, eid, victim, trap, "", "save", burn=how)
         elif what == "back":
             step_back(world, victim)
         elif what in ("push", "pull", "slide"):
-            forced(world, eid, victim, Forced(what), how[0], power=trap.ref)
+            far = speed(world, victim) if how[0] == "speed" else how[0]
+            forced(world, eid, victim, Forced(what), far, power=trap.ref)
+        elif what == "fall":
+            from .falling import drop
+
+            drop(world, victim, how[0], by=eid)
+        elif what == "grab":
+            world.effects.apply(
+                victim, eid, When.ENCOUNTER, label=f"{trap.ref} grab",
+                relations=[(Relation.GRABBED_BY, eid, victim)], escape_dc=how[0],
+                ongoing=(how[1], DamageType(how[2]) if how[2] else DamageType.UNTYPED)
+                if how[1:] else None, by=trap.ref)
+        elif what == "dies":
+            from .resolve import _check_down
+
+            health = world.need(victim, Health)
+            was_up, health.hp = health.hp > 0, health.dying_at
+            _check_down(world, victim, health, source=eid, power=trap.ref, was_up=was_up)
+        elif what == "hold":
+            words, lasts, *more = how
+            _hold(world, eid, victim, trap, words, lasts, **(more[0] if more else {}))
         else:
-            lasts = _MISS_LASTS[how[0]] if how else When.ENCOUNTER
-            world.effects.apply(victim, eid, lasts, label=f"{trap.ref} {what}",
-                                conditions=(Condition(what),), by=trap.ref)
+            _hold(world, eid, victim, trap, what, how[0] if how else "fight")
+
+
+def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: str, *,
+          burn: Any = None, worse: tuple[Any, ...] | None = None,
+          after: tuple[Any, ...] | None = None, saves: int = 0) -> None:
+    """Conditions and a burn that end together.
+
+    `worse` is what takes their place on a failed save, `after` what is left when they
+    end, and `saves` what the card adds to each save. No card prints both of the first
+    two for one hold: `after` would come as it worsened. #2253.
+    """
+    from .query import alive
+
+    def left() -> None:
+        if after and not world.effects.closing and alive(world, victim):
+            _play(world, eid, victim, trap, (after,))
+
+    def failed(held: Any) -> None:
+        world.effects.end(held)
+        _play(world, eid, victim, trap, (worse,) if worse else ())
+
+    world.effects.apply(
+        victim, eid, _LASTS[lasts],
+        label=f"{trap.ref} {words or f'ongoing {burn[0]}'}",
+        conditions=tuple(Condition(word) for word in words.split()),
+        ongoing=(burn[0], DamageType(burn[1]) if burn[1] else DamageType.UNTYPED)
+        if burn else None,
+        escalate=failed if worse else None, on_end=[left] if after else (),
+        save_mod=saves, by=trap.ref)
 
 
 def fire(
@@ -464,8 +511,11 @@ def fire(
                      kinds[0] if kinds else DamageType.UNTYPED,
                      detail=trap.ref, dtypes=kinds if len(kinds) > 1 else ())
     if not landed:
-        _missed(world, eid, victim, trap)
+        _play(world, eid, victim, trap, trap.on_a_miss)
         return False
+    if trap.on_a_hit:
+        _play(world, eid, victim, trap, trap.on_a_hit)
+        return True
     # **And the printed save-ends burn, which nothing applied.**
     # `check.py --only rules` has named this on every run: *"303 of 631
     # printed traps carry a save-ends rider and `terrain.arm` applies

@@ -996,8 +996,10 @@ class Trap:
     rider: tuple[int, str] = (0, "")
     #: The card says a miss does half damage. #2249.
     half_on_a_miss: bool = False
-    #: What else a miss does, in the words `traps._missed` reads. #2522.
+    #: What else a miss does, in the words `traps._play` reads. #2522.
     on_a_miss: tuple[tuple[Any, ...], ...] = ()
+    #: And what a hit does, for a card whose hit is no damage, in the same words. #2253.
+    on_a_hit: tuple[tuple[Any, ...], ...] = ()
     #: **The printed Secondary Attack the primary's hit causes**, as
     #: `(bonus, defence)`, or `(0, "")` for a block that prints none.
     #: `#1709`.
