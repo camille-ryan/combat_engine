@@ -118261,6 +118261,35 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
     out.that(not steps, "and says a step sets it off only where one does", str(steps[:3]))
     out.that(not dark, "and each lights the squares it hits", str(dark))
 
+    # -- those that attack as they are set off, and then turn after turn. #2599
+    odd = []
+    for ref in terrain.GOES_ON:
+        for gone, _ in list(world.each(Trap)):
+            world.despawn(gone)
+        stand(hero, (1, 1))
+        eid, trap = lay(ref)
+        turns = 5 if ref == "t:189" else 0
+        idle = shown(eid)
+        first = ("Then attacks at once, and on each of its next 5 turns" if turns
+                 else "Then attacks at once, and every round")
+        if first not in idle.does or "whoever set it off" in str(idle.does) \
+                or set(idle.covers) != set(traps.covers(world, eid)):
+            odd.append((ref, idle.does, idle.covers))
+        traps.keeps_on(world, eid, hero)
+        said = []
+        for _ in range(6 if turns else 2):
+            one = shown(eid)
+            said.append(one.does[0])
+            if bool(one.covers) != (one.does != ["Already set off"]):
+                odd.append((ref, one.does, one.covers))
+            traps.tires(world, eid)
+        if said != ([*(f"Attacks every round, {n} more times" for n in (5, 4, 3, 2)),
+                     "Attacks every round, 1 more time", "Already set off"] if turns
+                    else ["Attacks every round"] * 2):
+            odd.append((ref, said))
+    out.that(not odd, "one that keeps on says so, and for how long, until it is spent",
+             str(odd[:2]))
+
 
 
 def a_traps_card_says_all_its_hit_does(out: Result) -> None:

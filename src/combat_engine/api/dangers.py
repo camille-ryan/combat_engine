@@ -258,11 +258,16 @@ def _also(it: Trap) -> list[str]:
     return out
 
 
+def spent(it: Trap, awake: bool) -> bool:
+    """Is it done? One whose turns have run out keeps its place in the order. #2599."""
+    return it.sprung and (not awake or it.initiative is None)
+
+
 def trap(it: Trap, awake: bool, now: int) -> list[str]:
     """What sets a trap off, whom it attacks and what a hit does. #2075."""
     if it.disabled:
         return ["Disabled"]
-    if it.sprung and not awake:
+    if spent(it, awake):
         return ["Already set off"]
     said = ["Delayed for now"] if (it.delayed_until or 0) >= now > 0 else []
     if not awake:
@@ -274,10 +279,16 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
         if it.initiative is not None:
             said.append("Then attacks at once, and every round" if "at once" in words
                         else "Then attacks every round")
+        elif it.goes_on is not None:
+            turns = it.goes_on[1]
+            said.append("Then attacks at once, and " + (
+                f"on each of its next {turns} turns" if turns else "every round"))
         elif "again" in words:
             said.append(f"Can go off once each {words['again'][0]}")
     else:
-        said.append("Attacks every round")
+        left = it.goes_on[1] if it.goes_on is not None else 0
+        said.append(f"Attacks every round, {left} more time{'s'[:left > 1]}" if left
+                    else "Attacks every round")
     whom, does = _blow(it, "whoever set it off" if only_who_woke_it(it) else "")
     said.append(f"Attack: {whom}")
     if does:

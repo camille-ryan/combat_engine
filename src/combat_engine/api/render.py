@@ -468,7 +468,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             label=wire.power(trap.ref), sprung=trap.sprung, over=trap.disabled,
             **_body(world, eid, trap, dangers.trap(trap, awake, world.round)),
             # One that is spent or turned off hits nobody.
-            covers=[] if trap.disabled or (trap.sprung and not awake)
+            covers=[] if trap.disabled or dangers.spent(trap, awake)
             else sorted((traps.plate(world, eid) or (pos.squares if pos else ()))
                         if dangers.only_who_woke_it(trap) else traps.covers(world, eid)),
         ))
