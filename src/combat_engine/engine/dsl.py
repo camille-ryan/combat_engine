@@ -55,6 +55,7 @@ from .query import (
     my_misses_this_turn,
     on_build,
     own_squares,
+    quarry,
     scenery,
     squares,
     targetable,
@@ -6304,7 +6305,7 @@ def _can_land(world: World, actor: int, p: Power, branch: int = 0, augment: int 
         # is within reach *after* the run. Asking about the printed melee
         # reach refused the row whenever the target was further off than a
         # sword -- which is every time a charge is the right thing to do.
-        from .query import distance_between, enemies, speed
+        from .query import distance_between, speed
 
         # `switched` alone is half the resolution: it applies the
         # state-switch and not the reshape, so a reshaped size read as the
@@ -6320,7 +6321,7 @@ def _can_land(world: World, actor: int, p: Power, branch: int = 0, augment: int 
             distance_between(world, actor, foe)
             <= swung + speed(world, actor,
                              {"charge": True, "target": foe})
-            for foe in enemies(world, actor)
+            for foe in quarry(world, actor)
         )
     return bool(candidates(world, actor, p, None, branch, augment))
 
@@ -6358,7 +6359,7 @@ def _pool_for(world: World, actor: int, side: str, aim: Target) -> list[int]:
     rather than whether a candidate is allowed -- see the `"object"` entry.
     """
     return {
-        "enemy": enemies(world, actor),
+        "enemy": enemies(world, actor) if aim.everyone else quarry(world, actor),
         # **The caster is not its own ally**, which is the printed word and
         # is what `Cast._side` has always answered on the body path. This
         # line said `[*allies(world, actor), actor]`, so the two halves of

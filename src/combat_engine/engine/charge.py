@@ -60,7 +60,7 @@ def _runs(world: World, actor: int, foes: Iterable[int] | None,
           blows: Iterable[str] | None) -> Iterator[Run]:
     from .actions import _trample_charge
     from .dsl import get
-    from .query import alive, can_charge, can_walk, enemies, is_, may_attack, speed, squares
+    from .query import alive, can_charge, can_walk, is_, may_attack, quarry, speed, squares
 
     # `can_charge` is "the target cannot charge" and nothing else. #1345.
     if (is_(world, actor, Condition.PRONE) or not can_charge(world, actor)
@@ -84,7 +84,7 @@ def _runs(world: World, actor: int, foes: Iterable[int] | None,
             maps[run] = world.reachable_paths(actor, run, kind="charge")
         return maps[run]
 
-    for foe in sorted(enemies(world, actor) if foes is None else foes):
+    for foe in sorted(quarry(world, actor) if foes is None else foes):
         if foe == actor or not alive(world, foe) or not may_attack(world, actor, foe):
             continue
         space = squares(world, foe)
