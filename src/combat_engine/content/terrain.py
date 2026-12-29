@@ -139,6 +139,35 @@ WHEN_STRUCK: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:467": (("wake",),),
     "t:469": (("hurts", 5, "psychic", 5),),
 }
+#: The powers that aren't plain skill at arms.
+_MAGIC = ("arcane", "divine", "primal", "psionic", "shadow", "elemental")
+_ENERGY = ("cold", "fire", "lightning", "necrotic", "radiant", "thunder")
+#: What sets off a card that waits for more than a step on its square, or for something
+#: else altogether, in the words of `traps.listen`. #2252.
+WOKEN_ON: dict[str, tuple[tuple[Any, ...], ...]] = {
+    "t:23": (("step",), ("uses", ("arcane",), 0), ("again", "turn")),
+    "t:77": (("uses", _MAGIC, 0), ("caught", _MAGIC), ("again", "turn")),
+    "t:91": (("uses", (*_ENERGY, "acid", "force", "poison", "psychic"), 0), ("again", "turn")),
+    "t:156": (("bloodied", False),),
+    "t:169": (("uses", _ENERGY, 10), ("struck", _ENERGY, 10), ("at once",)),
+    "t:199": (("bloodied", True),),
+    "t:273": (("uses", _ENERGY, 10), ("struck", _ENERGY, 10), ("at once",)),
+    "t:275": (("bloodied", True),),
+    "t:306": (("uses", ("arcane",), 0),),
+    "t:310": (("attacks", None),),
+    "t:351": (("caught", ("fire", "lightning")),),
+    "t:357": (("caught", ()),),
+    "t:382": (("uses", ("fire", "radiant"), None),),
+    "t:409": (("leaves",), ("attacks", 0), ("struck", (), 0), ("again", "turn")),
+    "t:416": (("step",), ("uses", ("arcane",), 3), ("again", "turn")),
+    "t:468": (("hurt", 1, "demon"), ("again", "round")),
+    "t:504": (("uses", (*_MAGIC, "item"), 0), ("again", "turn")),
+    "t:506": (("uses", (*_MAGIC, "item"), 3), ("again", "turn")),
+    "t:1005": (("step",), ("uses", ("arcane",), 0), ("again", "turn")),
+}
+#: Those that attack only somebody bloodied, and those that are gone once nobody is.
+ONLY_BLOODIED = frozenset({"t:156"})
+WHILE_BLOODIED = frozenset({"t:199", "t:275"})
 #: The one kind of damage that hurts it.
 HURT_ONLY_BY = {"t:67": "radiant", "t:198": "radiant", "t:471": "fire"}
 #: The kinds of attack that do it half damage.
@@ -1441,7 +1470,9 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             shape=(printed or {}).get("shape") or "",
             size=(printed or {}).get("size") or 0,
             range=(printed or {}).get("range") or 0,
-            aims=(printed or {}).get("aims") or "",
+            aims="bloodied" if printed and printed["ref"] in ONLY_BLOODIED
+            else (printed or {}).get("aims") or "",
+            woken_on=WOKEN_ON.get(printed["ref"], ()) if printed else (),
             spares=tuple(json.loads((printed or {}).get("spares") or "[]")),
             initiative=(printed or {}).get("initiative"),
             wakes=(printed or {}).get("wakes") or 0,
@@ -1491,6 +1522,9 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
         # from a printed one.
         traps.go_off(world, eid, victim, attack_bonus=bonus, damage=hurts)
 
+    if trap.woken_on:
+        traps.listen(world, eid, strike)
+
     ticks = printed.get("initiative") if printed else None
     if ticks is None:
         def stepped(ev: EnterSquare) -> None:
@@ -1504,7 +1538,12 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
                 return
             if not traps.sets_off(world, eid, ev.actor):
                 return
-            trap.sprung = True
+            if any(what == "again" for what, *_ in trap.woken_on):
+                if trap.last_went == (world.round, world.turn or -1):
+                    return
+                trap.last_went = world.round, world.turn or -1
+            else:
+                trap.sprung = True
             strike(ev.actor)
 
         world.bus.on(EnterSquare, stepped, owner=eid)
@@ -1554,6 +1593,12 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
         # commission, not out of the order -- so this declines on the turn
         # rather than leaving the order.
         if suppressed(world, eid):
+            return
+        from combat_engine.engine.query import alive, bloodied, creatures
+
+        if trap.ref in WHILE_BLOODIED and not any(
+                alive(world, who) and bloodied(world, who) for who in creatures(world)):
+            traps.disable(world, eid)
             return
         strike()
 

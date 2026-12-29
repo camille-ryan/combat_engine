@@ -1050,6 +1050,11 @@ class Trap:
     #: reads both. #2579.
     when_broken: tuple[tuple[Any, ...], ...] = ()
     when_struck: tuple[tuple[Any, ...], ...] = ()
+    #: What sets it off, in the words `traps.listen` reads. Empty is a step on its plate,
+    #: and a card with words of its own needs `("step",)` among them for that. #2252.
+    woken_on: tuple[tuple[Any, ...], ...] = ()
+    #: The last turn it went off in, for one that may do so again and again.
+    last_went: tuple[int, int] = (-1, -1)
     #: Its hit points are one square's, so one lying on several can't be broken whole.
     each_square: bool = False
     #: A scene's word that its own monsters neither suffer this trap nor set it off.
