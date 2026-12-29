@@ -141,6 +141,7 @@ def features(
     f["is_run"] = float(action.kind == "run")
     # Unpriced: a jump is worth the walks to where it may land. `doctrine.landings`.
     f["is_jump"] = float(action.kind == "jump")
+    f["is_climb"] = float(action.kind == "climb")
     # Named, like every other kind, because an unnamed one scores zero.
     f["is_action_point"] = float(action.kind == "action_point")
     # **Which extra action it buys, ranked explicitly.** The three grants all scored
@@ -568,7 +569,7 @@ def features(
         f["closes_distance"] = f.get("nearest_enemy", 0.0) - after
 
     if action.kind in _AT_DOORS and action.dest is not None and foes:
-        door = world.grid.door_at(action.dest)
+        door = world.grid.door_at(action.dest, action.side)
         if door is not None and door.shut:
             f["closes_distance"] = door_odds(world, actor, action) * opens_up(
                 world, actor, _square(world, actor), foes, door)
@@ -627,12 +628,11 @@ def _reach_of(world: World, other: int) -> int:
 
 def _in_reach(world: World, actor: int, where) -> bool:  # noqa: ANN001
     """Is any living enemy able to reach `where`?"""
-    from combat_engine.engine.grid import distance
-
     for foe in enemies(world, actor):
         if not alive(world, foe):
             continue
-        if distance(where, _square(world, foe)) <= _reach_of(world, foe):
+        # `apart` and not `distance`: a ledge or a wall on a line keeps them off. #2360.
+        if world.grid.apart({where}, {_square(world, foe)}) <= _reach_of(world, foe):
             return True
     return False
 
