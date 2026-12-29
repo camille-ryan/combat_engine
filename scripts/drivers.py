@@ -177034,6 +177034,31 @@ def the_ai_walks_around_a_line(out: Result) -> None:
     out.that(lock == around.extra(w, hero, (7, 2), foe) > 0,
              "a locked one is as good as a wall while there is a way round", f"{lock}")
 
+    # -- and an animal in a cage, that can only break its door. #2596
+    grid = Grid(15, 12)
+    held = {(8, 4), (9, 4), (8, 5), (9, 5)}
+    for x, y in held:
+        for to in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if to not in held and to != (7, 4):
+                grid.draw((x, y), to, "fence")
+    grid.hang_between([((7, 4), (8, 4))], kind="portcullis", locked=20, breaks=16)
+    w = World(bus=Bus(), grid=grid, rng=Rng(1))
+    hero = chargen.spawn(w, chargen.Character("fighter", 5, []), (3, 4))
+    foe = loader.spawn(w, "m1008", (8, 4), team=Team.ENEMY)
+    enc = Encounter(w)
+    enc.start()
+    while w.turn != foe:
+        enc.advance()
+    D.forget()
+    menu = legal(w, enc, foe)
+    kinds = {a.kind for a in menu}
+    out.that("force_door" in kinds and "door" not in kinds,
+             "premise: it may break the door, and not open it", str(kinds))
+    walks = set(w.reachable_squares(foe, 40))
+    out.that(walks <= held, "premise: there is no other way out", str(walks - held))
+    got = D.DoctrinePolicy().act(w, enc, foe, menu)
+    out.that(got.kind == "force_door", "**an animal in a cage breaks its door**", str(got))
+
     for kind in ("wall", "ledge", "door"):
         for monster in (False, True):
             got = first(kind, monster)
