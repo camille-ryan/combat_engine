@@ -603,7 +603,7 @@ LISTED = re.compile(
     r"^\s*(?:(\d{1,2})\+?\s+)?([A-Za-z][^.:;!?()]{2,55}?)\s*(\([^()]{1,14}\))?\s*$")
 #: A thing on the list that is a trap, by what kind of thing it is.
 _A_TRAP = re.compile(r"\b(?:traps?|hazards?|sets of|statues?|"
-                     r"turrets?|vortex|pillars?|sheets|mushrooms?)\b", re.I)
+                     r"turrets?|vortex|spheres?|pillars?|sheets|mushrooms?)\b", re.I)
 #: A line that ends by saying so is on the list with no count and no letter.
 _SAYS_TRAP = re.compile(r"\b(?:traps?|hazards?)$", re.I)
 #: On the list and neither.
@@ -615,6 +615,13 @@ def traps_in(text: str) -> list[dict]:
     return [{"count": row["count"], "name": re.sub(r"^sets of ", "", row["name"],
                                                    flags=re.I)}
             for row in _listed(text, traps=True)]
+
+
+def _is_a_trap(name: str) -> bool:
+    """By its words, or by being a trap we know and no creature we know. #2554."""
+    from .cast_list import find_by_name, find_trap
+
+    return bool(_A_TRAP.search(name)) or bool(find_trap(name) and not find_by_name(name))
 
 
 def foes_listed(text: str) -> list[dict]:
@@ -647,7 +654,7 @@ def _listed(text: str, *, traps: bool = False) -> list[dict]:
         out = []
         for n, name, _ in rows:
             name = re.sub(r"^or more ", "", name)
-            if _NOT_A_FOE.search(name) or bool(_A_TRAP.search(name)) != traps:
+            if _NOT_A_FOE.search(name) or _is_a_trap(name) != traps:
                 continue
             count = int(n or 1)
             who, comma, what = name.partition(",")

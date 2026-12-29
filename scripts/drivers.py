@@ -166723,7 +166723,7 @@ def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
     """
     from pathlib import Path
 
-    from combat_engine.story import gist, llm
+    from combat_engine.story import cast_list, gist, intake, llm
     from combat_engine.story import module as mod
 
     head = "This encounter includes the following creatures.\n"
@@ -166818,6 +166818,13 @@ def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
              and "traps" not in scenes["mill-p5"],
              "the traps on the list are in the fight, and only there",
              str({k: v.get("traps") for k, v in scenes.items()}))
+    bare = next(w for w in cast_list._traps_by_name() if w.isascii() and w.replace(
+        " ", "").isalpha() and 8 < len(w) < 40 and not intake._A_TRAP.search(w)
+        and not cast_list.find_by_name(w))
+    page = f"The Pit\n{head}2 yard dogs (D)\n3 {bare} (X)\n"
+    out.that([f["name"] for f in intake.foes_listed(page)] == ["yard dogs"]
+             and [(t["count"], t["name"]) for t in intake.traps_in(page)] == [(3, bare)],
+             "a trap we know by name is one, though the page doesn't say so", bare)
     out.that((4, "starts") in asked and [w[1] for w in who("mill-p4")] == ["Carter"],
              "a page without a list is read as before", str(who("mill-p4")))
     out.that([(w[0], w[1], w[3]) for w in who("mill-p5")] == [
