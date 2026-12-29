@@ -416,10 +416,10 @@ def p13703(c: Cast) -> None:
     def shove(ev: Hit) -> None:
         if ev.attacker != c.me or not by_melee(c.world, c.me, ev):
             return
-        if c.may("push it", who=c.me):
+        if c.may("push it", on=ev.target, who=c.me):
             c.push(1, on=ev.target)
 
-    c.watch(Hit, shove, until=When.STANCE, label=c.ref)
+    c.watch(Hit, shove, until=When.STANCE, label=c.ref, waits=True)
 
 
 @power(

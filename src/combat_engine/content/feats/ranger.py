@@ -150,7 +150,7 @@ def _reroll_hit_my_quarry(world: World, me: int, ev: Any) -> bool:
        reach=PERSONAL, target=SELF,
        trigger="p1450 rerolls an attack of yours and it hits your quarry",
        on=Trigger(Hit, _reroll_hit_my_quarry,
-                  "your rerolled attack hit your quarry"))
+                  "your rerolled attack hit your quarry", at_once=True))
 def f761(c: Cast) -> None:
     """1d6 + Wisdom extra damage when `p1450`'s reroll lands on the quarry.
 

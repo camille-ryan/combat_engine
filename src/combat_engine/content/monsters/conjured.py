@@ -362,7 +362,7 @@ def m1179c0a1(c: Cast) -> None:
     foes = [f for f in c.enemies() if alive(c.world, f)]
     if foes:
         c.shift(1, toward=min(foes, key=lambda f: (c.distance(f), f)))
-    c.use_power("m1179c0a0")
+    c.use_on_a_foe("m1179c0a0")
     c.shift(1)
 
 
@@ -678,7 +678,7 @@ def m1933c0a1(c: Cast) -> None:
         return [
             c.conceal(on=me, until=When.ENCOUNTER, when=_ranged_or_area, area=True),
             c.conceal(on=who, until=When.ENCOUNTER, when=_ranged_or_area, area=True),
-            c.watch(Miss, sidestep, until=When.ENCOUNTER, on=me, label=c.ref),
+            c.watch(Miss, sidestep, until=When.ENCOUNTER, on=me, label=c.ref, waits=True),
         ]
 
     _on_the_rider(c, 6, lay)

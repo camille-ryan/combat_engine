@@ -37,7 +37,7 @@ from combat_engine.content.monsters.level_02.skirmishers import (
     _conceal,
     _hides_with_cover,
 )
-from combat_engine.content.monsters.level_02.skirmishers_sa import _in_and_out
+from combat_engine.content.monsters.level_02.skirmishers_sa import _in_and_out, _melee_only
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -476,7 +476,7 @@ def m1050a1(c: Cast) -> None:
             if mate != me and _carries(c.world, mate, ref)
         ]
         together = me in flankers(c.world, ev.target) and bool(pair)
-        c.damage("2d6" if together else "1d6", on=ev.target, detail=ref)
+        c.damage("2d6" if together else "1d6", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -1713,7 +1713,7 @@ def m3227a1(c: Cast) -> None:
         spent["round"] = c.world.round
         c.basic(on=ev.target, who=me)
 
-    c.watch(Hit, charged, until=When.ENCOUNTER, on=me, label=ref)
+    c.watch(Hit, charged, until=When.ENCOUNTER, on=me, label=ref, waits=True)
 
 
 @power(
@@ -2007,36 +2007,9 @@ def m4616a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4616a1(c: Cast) -> None:
-    """Four squares from where its turn began buys it a bigger melee die.
-
-    The starting square is recorded at `TurnStart` and the distance is
-    measured on `Moved`, which is the only one of the three movement events
-    that carries both ends of a step. The bonus is laid afresh each time the
-    test passes and is gated to melee by the damage context's `ranged` key.
-    """
-    me = c.me
-    began: dict[str, Square] = {}
-
-    def start(ev: TurnStart) -> None:
-        if ev.actor == me and not ev.ghost:
-            began["at"] = c.here
-
-    def stepped(ev: Any) -> None:
-        home = began.get("at")
-        if ev.actor != me or home is None:
-            return
-        here = ev.to
-        if max(abs(here[0] - home[0]), abs(here[1] - home[1])) < 4:
-            return
-        c.bonus(
-            "damage", 0, dice="1d8", on=me, until=When.SONT,
-            when=lambda ctx: not ctx.get("ranged"),
-        )
-
-    c.watch(TurnStart, start, until=When.ENCOUNTER, on=me, label=f"{c.ref} start")
-    from combat_engine.engine.events import Moved
-
-    c.watch(Moved, stepped, until=When.ENCOUNTER, on=me, label=f"{c.ref} roamed")
+    """It was laid again for every step past the fourth, and they added up. #2513."""
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="1d8", on=c.me, until=When.SONT, when=_melee_only), far=4)
 
 
 @power(
@@ -2170,13 +2143,11 @@ def m4623a2(c: Cast) -> None:
     """"In either order" is one decision, so the swing is taken first when
     somebody is already in reach and the step comes first when nobody is."""
     if _adjacent_foes(c):
-        _two_basics(c, separate=False)
+        c.grant_basic(c.me, melee=True)
         c.shift(c.speed_of(c.me))
     else:
         c.shift(c.speed_of(c.me))
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is not None:
-            c.basic(on=foe)
+        c.grant_basic(c.me, melee=True)
 
 
 @power(
@@ -2193,9 +2164,7 @@ def m4623a3(c: Cast) -> None:
     """A death throe, and an interrupt because the swing happens before the
     creature is gone -- answered as a reaction it would be made by something
     already off the board."""
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
 
 
 # --------------------------------------------------------------------------
@@ -2957,9 +2926,7 @@ def m6034a2(c: Cast) -> None:
     the way, which is the difference between this and walking."""
     c.no_provoke(on=c.me, until=When.EOT)
     c.jump(4)
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
     c.jump(4)
 
 
@@ -3550,7 +3517,8 @@ def m850a1(c: Cast) -> None:
     struck: set[int] = set()
     for _ in range(2):
         c.shift(1)
-        foe = next((f for f in _adjacent_foes(c) if f not in struck), None)
+        foe = c.whom([f for f in _adjacent_foes(c) if f not in struck],
+                     "who to attack", to="swing")
         if foe is None:
             continue
         struck.add(foe)
@@ -3646,7 +3614,7 @@ def m851a1(c: Cast) -> None:
     No damage at all -- the whole Hit line is the drop it gains.
     """
     _shift_up_to(c, 3, toward=_nearest(c))
-    foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.whom(_adjacent_foes(c), "who to attack", to="swing")
     if foe is not None and c.strike(on=foe):
         c.grants_advantage(on=foe, until=When.EONT, to=c.me)
 

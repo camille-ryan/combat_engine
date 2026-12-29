@@ -517,7 +517,7 @@ def m4608a2(c: Cast) -> None:
         if ev.attacker == me and bool(getattr(ev.result, "advantage", False)):
             c.prone(on=ev.target)
 
-    c.watch(Hit, proned, until=When.ENCOUNTER, on=me, label=f"{c.ref} trip")
+    c.watch(Hit, proned, until=When.ENCOUNTER, on=me, label=f"{c.ref} trip", waits=True)
 
 
 # ==========================================================================
@@ -686,6 +686,7 @@ def m5742a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("", 8, kind=MINION),
+    moves_first=("shift", 1),
 )
 def m5742a1(c: Cast) -> None:
     c.shift(1)
@@ -868,12 +869,13 @@ def m6005a2(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("", 9, kind=MINION),
+    moves_first=("shift", 1),
 )
 def m6137a0(c: Cast) -> None:
-    c.shift(1)
-    if c.strike():
-        dealt = 12 if bool(getattr(c.result, "advantage", False)) else 9
-        c.flat(dealt)
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            dealt = 12 if bool(getattr(c.result, "advantage", False)) else 9
+            c.flat(dealt)
 
 
 # ==========================================================================

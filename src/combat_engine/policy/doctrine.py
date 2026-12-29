@@ -3056,7 +3056,9 @@ class DoctrinePolicy:
             p = get(a.ref) if a.ref else None
             if (p is None or a.kind != "power" or p.usage is Usage.DAILY or p.attack is not None
                     or a.cost not in (ActionType.MINOR, ActionType.FREE)
-                    or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL)
+                    # Free and never used up, it would be chosen for ever.
+                    or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL
+                        and not (p.once_per_turn or p.once_per_round))
                     or not ((T.is_mark(a.ref) and tuple(a.targets) == tuple(blow.targets))
                             or tuple(a.targets) in ((), (actor,)))
                     or is_stance(world, actor, a.ref)

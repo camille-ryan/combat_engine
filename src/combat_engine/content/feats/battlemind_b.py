@@ -59,6 +59,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Position
 from combat_engine.engine.events import PointsSpent, PowerResolved
 from combat_engine.engine.grid import neighbours
+from combat_engine.engine.triggers import both, under_my
 
 DEFENCES = (AC, FORT, REF, WILL)
 
@@ -440,17 +441,15 @@ def f3400(c: Cast) -> None:
 @power("f3299", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="an attack misses you because of p2475's bonus",
-       on=Trigger(Miss, targets_me, "an attack misses you"))
+       on=Trigger(Miss, both(targets_me, under_my("p2475")), "an attack misses you"))
 def f3299(c: Cast) -> None:
     """Fires when an attack misses *because of* `p2475`'s defence bonus.
 
     Both halves of "the bonus made the difference" are askable, which is
     the opposite of what this row was marked for. `Miss` carries the live
     `AttackResult` as a plain attribute, so `total` and `target_defence`
-    are both there and the comparison is arithmetic. And whether the
-    bonus is standing at all is `c.suffering`, because an effect's label
-    begins with the ref of the row that laid it -- `include_self=True`,
-    since this one is on its own caster.
+    are both there and the comparison is arithmetic. Whether the bonus is
+    standing is asked in the trigger: it may be gone once the attack is over.
 
     `p2475`'s number is read from the card, not from the modifier stack:
     it lays a flat +2 to each defence and nothing about it varies. A
@@ -459,8 +458,6 @@ def f3299(c: Cast) -> None:
     ev = c.trigger
     result = getattr(ev, "result", None)
     if result is None or result.natural == 1:
-        return
-    if c.me not in c.suffering("p2475", include_self=True):
         return
     if result.total + 2 < result.target_defence:
         return  # it would have missed without the bonus
@@ -533,7 +530,7 @@ def f3304(c: Cast) -> None:
         if ev.attacker != me or getattr(ev, "power", "") != _ASPECTS["p7442"]:
             return
         if c.knows("p7442") == c.me and c.wis_mod > 0:
-            c.flat(c.wis_mod, on=ev.target)
+            c.flat(c.wis_mod, on=ev.target, hit=ev)
 
     c.watch(PowerResolved, sharpened, until=When.ENCOUNTER, on=me,
             label=f"{c.ref} aspect")

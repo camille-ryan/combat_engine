@@ -155,6 +155,7 @@ def p10191(c: Cast) -> None:
     usage=DAILY,
     action=STANDARD,
     reach=AreaBurst(3, 5),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.ARCANE, Keyword.WEAPON],
     attack=Attack(INT, vs=AC),
@@ -440,7 +441,7 @@ def p7378(c: Cast) -> None:
         if ev.target == victim and ev.attacker in c.allies():
             c.push(1, on=victim, by=ev.attacker)
 
-    c.watch(Hit, shove, until=When.EONT, once=True)
+    c.watch(Hit, shove, until=When.EONT, once=True, waits=True)
 
 
 @power(

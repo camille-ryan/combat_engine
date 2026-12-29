@@ -84,7 +84,6 @@ from collections.abc import Callable
 from typing import Any
 
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
-from combat_engine.content.monsters.level_03.lurkers_sa import _restricted_to
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
 from combat_engine.content.monsters.level_08.brutes_sa import _two_turns
 from combat_engine.content.monsters.level_10.lurkers import EVERY_DEFENCE
@@ -93,6 +92,7 @@ from combat_engine.content.monsters.level_12.artillery import _one_hold, _wilted
 from combat_engine.content.monsters.level_12.brutes import _DULLED, _refuse
 from combat_engine.content.monsters.level_12.brutes_sa import _rises_unless
 from combat_engine.content.monsters.level_12.minions import _squares_moved_this_turn
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -140,6 +140,7 @@ from combat_engine.engine import (
     Ranged,
     SkillCheck,
     Square,
+    Target,
     TurnStart,
     UpTo,
     Usage,
@@ -205,30 +206,6 @@ def _enemy_starts_within(span: int) -> Callable[[World, int, Any], bool]:
         return who in enemies(world, me) and distance_between(world, me, who) <= span
 
     return test
-
-
-def _hit_me_since_my_last_turn(c: Cast, who: int) -> bool:
-    """Has that creature hit this one since its previous turn began?
-
-    Asked inside the gate rather than snapshotted when the minor action is
-    spent: a monster spends one before being hit as often as after, and a set
-    taken early is stale by the time the swing happens. The walk stops at the
-    *second* of this creature's own turn beginnings, because the row is used
-    during the first of them.
-    """
-    me, seen = c.me, 0
-    for past in reversed(c.world.bus.log):
-        if isinstance(past, TurnStart) and past.actor == me and not past.ghost:
-            seen += 1
-            if seen >= 2:
-                return False
-        if (
-            isinstance(past, Hit)
-            and getattr(past, "target", None) == me
-            and past.attacker == who
-        ):
-            return True
-    return False
 
 
 def _free_square_near(c: Cast, who: int, *, beside: int | None = None) -> Square | None:
@@ -696,26 +673,23 @@ def m1091a3(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Ranged(10),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one afflicted humanoid", kinds=frozenset({"humanoid"}),
+        fits=lambda world, eid, foe: _m1091_afflicted(
+            Cast(world=world, me=eid, ref="m1091a4"), foe
+        ),
+    ),
     keywords=[Keyword.CHARM],
     attack=Attack(vs=WILL, printed=17),
 )
 def m1091a4(c: Cast) -> None:
     """Only the humanoid and only the afflicted, and only one at a time.
 
-    `Target` filters on side, count and size and not on what a creature is
-    suffering or what kind of thing it is, so the chooser may hand this row
-    somebody its own target line forbids -- and returning would throw the row
-    away while a creature in range qualifies. `_restricted_to` redirects
-    instead; `Target.kind` is the gap.
-
     "Can dominate only one creature at a time" is enforced by letting the
     earlier hold go, because the printed line is a limit on the m1091 and not
     a refusal of the new attack. No damage is printed, so nothing is dealt.
     """
-    victim = _restricted_to(
-        c, 10, lambda foe: c.is_kind("humanoid", foe) and _m1091_afflicted(c, foe)
-    )
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     for other in c.suffering(c.ref):
@@ -2199,24 +2173,7 @@ def m2354a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2354a4(c: Cast) -> None:
-    """A window the card leaves open, so it is asked at the swing.
-
-    Taking the set of whoever had hit it when the minor action is spent is
-    already stale if anybody hits in between -- and a monster spends a minor
-    before being hit as often as after, so an empty set now is not a reason to
-    do nothing. "+1 power bonus" carries the printed type word; "extra 5
-    damage" carries none and is untyped. Both are `once=True`: the printed
-    line is the *next* attack.
-    """
-
-    def hit_me(ctx: dict[str, Any]) -> bool:
-        who = ctx.get("target")
-        return who is not None and _hit_me_since_my_last_turn(c, who)
-
-    c.bonus(
-        "attack", 1, on=c.me, until=When.ENCOUNTER, kind="power", once=True, when=hit_me
-    )
-    c.bonus("damage", 5, on=c.me, until=When.ENCOUNTER, once=True, when=hit_me)
+    pay_back(c, 5)
 
 
 @power(

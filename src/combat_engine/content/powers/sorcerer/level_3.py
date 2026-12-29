@@ -241,7 +241,7 @@ def p3012(c: Cast) -> None:
         # One `if`, and `and` short-circuits, so the slide is still only
         # reached when the guard passes -- declining it must not move
         # anybody.
-        if (not storm or c.may(f"{c.ref}: slide it", who=c.me)) and c.slide(
+        if (not storm or c.may(f"{c.ref}: slide it", on=c.target, who=c.me)) and c.slide(
             c.dex_mod
         ):
             c.storm_slid = True

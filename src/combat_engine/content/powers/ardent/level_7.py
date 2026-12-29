@@ -76,6 +76,9 @@ def p10287(c: Cast) -> None:
     Augment 2, so it is gated on the cheaper form exactly."""
     spent = augment(c, 1, 2)
     victim = c.target
+    if spent == 2 and c.first:
+        here = c.zone(c.area(), until=When.EONT, label="p10287")
+        c.grants_in(here, AC, c.wis_mod, side="team", kind="power")
     if victim is None or not c.strike():
         return
     c.damage(c.w(), c.cha_mod)
@@ -83,9 +86,6 @@ def p10287(c: Cast) -> None:
         helper = _pick(c, _friends(c, 1, of=victim), "who takes the opening")
         if helper is not None:
             c.grant_attack(helper, on=victim)
-        if c.first:
-            here = c.zone(c.area(), until=When.EONT, label="p10287")
-            c.grants_in(here, AC, c.wis_mod, side="team", kind="power")
         return
     ally = _pick(c, _friends(c, 1), "who shares the guard")
 
@@ -149,7 +149,7 @@ def p10288(c: Cast) -> None:
             c.shift(1)
             c.shift(1, who=ally)
 
-    c.watch(Hit, landed, until=When.EOT, once=True)
+    c.watch(Hit, landed, until=When.EOT, once=True, waits=True)
     c.grant_attack(ally, on=victim, damage_bonus=extra)
 
 
@@ -164,7 +164,7 @@ def p10288(c: Cast) -> None:
     keywords=[*PSIONIC_WEAPON, Keyword.AUGMENTABLE],
     attack=Attack(CHA, vs=AC),
     augments=(
-        Augment(1, charges=True),
+        Augment(1, moves_first=("charge", 0)),
         Augment(2),
     ),
     #: *"When charging, you can use this power unaugmented in place of a
@@ -176,7 +176,7 @@ def p10288(c: Cast) -> None:
     #: errata settles it: it rewrites the **Augment 1** section to the
     #: shift-then-charge Effect, so the Special that sits above that
     #: heading belongs to the base card. Augment 1 charges by its own
-    #: `charges=True` instead. #1298.
+    #: `moves_first=` instead. #1298.
     instead_of_basic="charge",
     basic_at=(0,),
 )
@@ -186,20 +186,20 @@ def p11104(c: Cast) -> None:
 
     Augment 1 makes the row itself a charge, and whether a row charges is a
     header field -- read *before* the body, to decide whether the target is
-    in reach at all. So it is declared as one: `charges=True` on the
-    augment, which is measured only when that form is the one being used. A
-    body could not have said it. The shift is the body's half, and it
+    in reach at all. So it is declared as one, on the augment, which is measured
+    only when that form is the one being used. It offers whoever could be charged
+    from here, not from where the shift may end. The shift is the body's half, and it
     happens before the run, which is the order the card prints.""" 
     spent = augment(c, 1, 2)
     if spent == 1 and c.first and c.target is not None:
-        c.shift(1)
+        c.shift(1, toward=c.target)
         if not c.run_in(c.target):
             return
     victim = c.target
-    if not c.strike():
-        return
-    c.damage(c.w(), c.cha_mod)
-    if not c.first:
+    hit = c.strike()
+    if hit:
+        c.damage(c.w(), c.cha_mod)
+    if not c.first or not (hit or spent == 2):
         return
     if not spent:
         for ally in _friends(c, 1):

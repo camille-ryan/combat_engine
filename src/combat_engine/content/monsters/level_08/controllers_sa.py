@@ -526,7 +526,7 @@ def m1085a3(c: Cast) -> None:
 def m115704a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        if c.may("slide the target 1 square", who=c.me):
+        if c.may("slide the target 1 square", on=c.target, who=c.me):
             c.slide(1)
 
 
@@ -647,7 +647,7 @@ def m115775a0(c: Cast) -> None:
             return
         count = sum(1 for a in allies(c.world, me) if a != me and adjacent(c.world, a, foe))
         if count >= 2:
-            c.flat(5, on=foe)
+            c.flat(5, on=foe, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1023,7 +1023,7 @@ def m1812a6(c: Cast) -> None:
             return
         count = sum(1 for a in allies(c.world, me) if a != me and adjacent(c.world, a, foe))
         if count >= 2:
-            c.flat(5, on=foe)
+            c.flat(5, on=foe, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1194,7 +1194,7 @@ def m2234a0(c: Cast) -> None:
     "m2234a1",
     level=8,
     usage=AT_WILL,
-    action=MINOR,
+    action=STANDARD,
     reach=Ranged(5),
     target=Target(side="ally", count=1),
 )
@@ -1203,11 +1203,10 @@ def m2234a1(c: Cast) -> None:
     if ally is None or not c.is_kind("undead", on=ally):
         return
     if c.choose(["basic attack", "move"], f"{c.ref}: what does it do") == "move":
-        c.bonus("speed", 2, on=ally, until=When.EOT)
-        c.extra_action(MOVE, on=ally)
+        c.move(c.speed_of(ally) + 2, who=ally)
     else:
         c.bonus("attack", 2, on=ally, until=When.EOT, once=True)
-        c.basic(who=ally)
+        c.grant_basic(ally)
 
 
 # ==========================================================================
@@ -1658,7 +1657,7 @@ def m2787a2(c: Cast) -> None:
     if c.may("shift 1 square", who=c.me):
         c.shift(1)
     mate = next((a for a in c.allies() if a != c.me), None)
-    if mate is not None and c.may("shift 1 square closer to the target", who=mate):
+    if mate is not None and c.may("shift 1 square closer to the target", on=foe, who=mate):
         _shift_closer(c, mate, foe)
 
 
@@ -2255,8 +2254,7 @@ def m3447a3(c: Cast) -> None:
     if ally is None:
         return
     c.slide(5, on=ally)
-    c.bonus("attack", 2, on=ally, until=When.EOT, once=True, kind="power")
-    c.basic(who=ally)
+    c.grant_basic(ally, melee=True, attack_bonus=2)
 
 
 @power(
@@ -2490,7 +2488,7 @@ def m3472a0(c: Cast) -> None:
     def first_hit(ev: Hit) -> None:
         if hold.ended or ev.attacker not in pool or ev.target != victim:
             return
-        c.flat(3, on=victim)
+        c.flat(3, on=victim, hit=ev)
         c.world.effects.end(hold, "the bonus was spent")
 
     hold.subs.append(c.world.bus.on(Hit, first_hit, owner=me))

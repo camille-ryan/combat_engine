@@ -138,7 +138,7 @@ def p1141(c: Cast) -> None:
         if spot is not None:
             c.shift(to=spot, who=ally)
 
-    c.watch(Hit, follow_through, until=When.EOT, once=True, label=f"{c.ref} follow")
+    c.watch(Hit, follow_through, until=When.EOT, once=True, label=f"{c.ref} follow", waits=True)
 
 
 @power(

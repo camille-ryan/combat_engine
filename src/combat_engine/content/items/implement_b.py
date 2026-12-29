@@ -185,6 +185,7 @@ from combat_engine.engine.events import PowerResolved
 from combat_engine.engine.grid import distance
 from combat_engine.engine.query import charging, creatures, squares
 from combat_engine.engine.query import spared_count as _spared_count
+from combat_engine.engine.triggers import beside_me, struck_unbloodied
 from combat_engine.engine.zones import Zone
 
 ITEM = "item"
@@ -668,6 +669,7 @@ def i3174x1(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target with an attack using this staff",
     on=Trigger(Hit, by_me, "you hit with this staff"),
@@ -699,6 +701,7 @@ def i3197x1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR],
     trigger="you hit a target with an attack using this wand",
@@ -847,6 +850,7 @@ def i3406p1(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you reduce a creature to 15 or fewer hit points with this wand",
     on=Trigger(DamageApplied, by_me, "you damage a creature with this wand"),
@@ -1163,6 +1167,7 @@ def i726p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC],
     trigger="you score a critical hit with a divine radiant power",
@@ -1188,7 +1193,7 @@ def i812p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you miss with an attack using this ki focus",
-    on=Trigger(Miss, by_me, "you miss with this ki focus"),
+    on=Trigger(Miss, by_me, "you miss with this ki focus", at_once=True),
 )
 def i836p1(c: Cast) -> None:
     c.reroll_attack()
@@ -1201,6 +1206,7 @@ def i836p1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you use p8278",
     on=Trigger(PowerUsed, _used_by_me("p8278"), "you use p8278"),
@@ -1298,15 +1304,10 @@ def i998x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you hit an unbloodied enemy",
-    on=Trigger(Hit, by_me, "you hit an enemy"),
+    on=Trigger(Hit, both(by_me, struck_unbloodied), "you hit an unbloodied enemy"),
 )
 def i998p1(c: Cast) -> None:
-    """`Hit` fires before the damage, so "unbloodied" is still true of a
-    creature this very blow is about to bloody -- which is the printed
-    reading."""
-    foe = _struck(c)
-    if foe is None or c.bloodied(on=foe):
-        return
+    """Also when this very blow bloodies it."""
     c.shift(max(1, c.con_mod))
 
 
@@ -1380,6 +1381,7 @@ def i1015x1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target",
     on=Trigger(Hit, by_me, "you hit a target"),
@@ -1422,7 +1424,7 @@ def i1085x1(c: Cast) -> None:
             if spent or later.target != foe:
                 return
             spent.append(1)
-            c.flat(1, dtype=DamageType.FORCE, on=foe)
+            c.flat(1, dtype=DamageType.FORCE, on=foe, hit=later)
 
         c.watch(Hit, extra, until=When.ENCOUNTER)
 
@@ -1499,6 +1501,7 @@ def i1197p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="an attack made with this implement hits",
     on=Trigger(Hit, by_me, "you hit with this staff"),
@@ -1618,6 +1621,7 @@ def i1533p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR, Keyword.FIRE],
     trigger="you hit an enemy with an attack power using this staff",
@@ -1682,6 +1686,7 @@ def i1588p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.RADIANT],
     trigger="you hit an enemy with an implement power using this holy symbol",
@@ -2169,7 +2174,7 @@ def i1856x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with a melee attack using this ki focus",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack"),
+    on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack", at_once=True),
 )
 def i1856p1(c: Cast) -> None:
     """"You ignore **the enemy's** immunities and resistances", so the
@@ -2189,6 +2194,7 @@ def i1856p1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
 )
 def i1950p1(c: Cast) -> None:
@@ -2227,6 +2233,7 @@ def i1950p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.THUNDER],
     trigger="you hit with a power that has the thunder keyword",
@@ -2275,6 +2282,7 @@ def i1972p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC],
     trigger="you hit an enemy with a psychic attack using this orb",
@@ -2318,6 +2326,7 @@ def i1993x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this orb",
     on=Trigger(Hit, by_me, "you hit with this orb"),
@@ -2353,6 +2362,7 @@ def i1994x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.CHARM, Keyword.AUGMENTABLE],
     trigger="you hit an enemy with an attack using this orb",
@@ -2393,6 +2403,7 @@ def i1995x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this orb",
     on=Trigger(Hit, by_me, "you hit with this orb"),
@@ -2427,6 +2438,7 @@ def i1996x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR],
     trigger="you hit an enemy with an attack using this orb",
@@ -2520,8 +2532,7 @@ def i1997p1(c: Cast) -> None:
                 # Credited to the orb, not to the power that struck: the
                 # points are this item's doing and `audit` reads the block.
                 with c.credit(c.ref):
-                    c.flat(2 * excluded, dtype=DamageType.PSYCHIC,
-                           on=ev.target)
+                    c.flat(2 * excluded, dtype=DamageType.PSYCHIC, on=ev.target, hit=ev)
 
         c.watch(Hit, psychic, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -2584,10 +2595,11 @@ def i1999x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC],
     trigger="you hit an enemy with an attack using this orb",
-    on=Trigger(Hit, by_me, "you hit with this orb"),
+    on=Trigger(Hit, by_me, "you hit with this orb", at_once=True),
 )
 def i1999p1(c: Cast) -> None:
     """The damage dealt is not known when `Hit` fires, so the relay waits
@@ -2795,6 +2807,7 @@ def i2305p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a divine attack power using this rod",
     on=Trigger(
@@ -2893,6 +2906,7 @@ def i2324x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC],
     trigger="you hit an enemy with an arcane attack power using this rod",
@@ -2994,10 +3008,12 @@ def i2339x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a cursed target with an arcane power using this rod",
     on=Trigger(
-        Hit, both(by_me, by_keyword(Keyword.ARCANE)), "you hit with an arcane power"
+        Hit, both(by_me, by_keyword(Keyword.ARCANE), cursed_by_me),
+        "you hit a cursed target with an arcane power"
     ),
 )
 def i2339p1(c: Cast) -> None:
@@ -3029,7 +3045,7 @@ def i2339p1(c: Cast) -> None:
     `c.add_target` only reaches a power already running underneath this
     one."""
     foe = _struck(c)
-    if foe is None or not c.cursed(on=foe):
+    if foe is None:
         return
     c.cast_from(foe, on=c.me, until=When.EONT, rows=("p1448",), blast=True)
     # **"The attack also targets the affected creature."** `pending=` is
@@ -3089,6 +3105,7 @@ def _through_this_rod(world, me: int, ev) -> bool:  # noqa: ANN001
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy affected by your cf:warlock-f4 with an "
             "attack power using this rod",
@@ -3293,6 +3310,7 @@ def i2607x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a force attack using this staff",
     on=Trigger(
@@ -3345,6 +3363,7 @@ def i2610x1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_ALLY,
 )
 def i2610p1(c: Cast) -> None:
@@ -3464,6 +3483,7 @@ def i2620x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR],
     trigger="you hit an enemy with a psionic attack using this staff",
@@ -3477,10 +3497,10 @@ def i2620p1(c: Cast) -> None:
     c.slide(1, on=foe)
 
     def again(ev: DamageApplied) -> None:
-        if ev.target == foe and c.may("slide it 1 square", who=c.me):
+        if ev.target == foe and c.may("slide it 1 square", on=foe, who=c.me):
             c.slide(1, on=foe)
 
-    c.watch(DamageApplied, again, until=When.EONT, action=ActionType.FREE)
+    c.watch(DamageApplied, again, until=When.EONT, action=ActionType.FREE, waits=True)
 
 
 @power(
@@ -3682,9 +3702,10 @@ def i2653p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, by_me, "you hit with this holy symbol"),
+    on=Trigger(Hit, by_me, "you hit with this holy symbol", at_once=True),
 )
 def i2756p1(c: Cast) -> None:
     foe = _struck(c)
@@ -3793,9 +3814,10 @@ def i2801p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, by_me, "you hit with this holy symbol"),
+    on=Trigger(Hit, by_me, "you hit with this holy symbol", at_once=True),
 )
 def i2803p1(c: Cast) -> None:
     """Both branches are written, and the old note's premise was false.
@@ -4180,6 +4202,7 @@ def i3075p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a primal attack power using this totem",
     on=Trigger(Hit, by_me, "you hit with this totem"),
@@ -4197,6 +4220,7 @@ def i3086p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a primal cold power and deal damage to it",
     on=Trigger(
@@ -4308,6 +4332,7 @@ def i3175x1(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC],
     trigger="you hit a target with an attack using this orb",
@@ -4359,6 +4384,7 @@ def i3175p1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a creature with an active aura using this rod",
     on=Trigger(Hit, by_me, "you hit with this rod"),
@@ -4455,6 +4481,7 @@ def i3184x1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target with a charm power using this staff",
     on=Trigger(
@@ -4478,11 +4505,11 @@ def i3184p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an adjacent creature with an attack using this staff",
-    on=Trigger(Hit, by_me, "you hit with this staff"),
+    on=Trigger(Hit, both(by_me, beside_me), "you hit somebody adjacent with this staff"),
 )
 def i3185p1(c: Cast) -> None:
     foe = _struck(c)
-    if foe is None or not c.adjacent(to=foe):
+    if foe is None:
         return
     c.push(1, on=foe)
     c.prone(on=foe)
@@ -4507,6 +4534,7 @@ def i3199x1(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target with a cold attack using this wand",
     on=Trigger(
@@ -4610,7 +4638,7 @@ def i3432x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD],
     trigger="you hit an adjacent enemy with an attack using this ki focus",
-    on=Trigger(Hit, by_me, "you hit with this ki focus"),
+    on=Trigger(Hit, both(by_me, beside_me), "you hit an adjacent enemy"),
 )
 def i3432p1(c: Cast) -> None:
     """"Until it takes damage" is `c.cure` on a damage watch; the extra
@@ -4619,7 +4647,7 @@ def i3432p1(c: Cast) -> None:
     action to end this effect" is `c.endable`, and it is the target who is
     offered the drop because the hold sits on the target."""
     foe = _struck(c)
-    if foe is None or not c.adjacent(to=foe):
+    if foe is None:
         return
     c.endable(
         c.immobilized(on=foe, until=When.ENCOUNTER), ActionType.STANDARD
@@ -4685,10 +4713,10 @@ def i442x1(c: Cast) -> None:
         p = get(ev.power)
         if p is None or p.reach_of(getattr(ev, "branch", 0)).kind != "melee":
             return
-        if c.may("slide the target 1 square", who=c.me):
+        if c.may("slide the target 1 square", on=ev.target, who=c.me):
             c.slide(1, on=ev.target)
 
-    c.watch(Hit, on_hit, until=When.ENCOUNTER)
+    c.watch(Hit, on_hit, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -4765,7 +4793,7 @@ def i612x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you miss with a melee attack using this staff",
-    on=Trigger(Miss, both(by_me, by_melee), "you miss in melee"),
+    on=Trigger(Miss, both(by_me, by_melee), "you miss in melee", at_once=True),
 )
 def i612p1(c: Cast) -> None:
     """`keep="new"` is the printed "even if it is lower"; `"best"` would
@@ -4794,6 +4822,7 @@ def i630p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a fire or radiant attack",
     on=Trigger(
@@ -4878,8 +4907,6 @@ def i698x1(c: Cast) -> None:
         foe = getattr(ev, "target", None)
         if not isinstance(foe, int) or not _just_bloodied(c, ev):
             return
-        if not c.cursed(foe):
-            return
         c.use_power("cf:warlock-hexblade-f1")
 
     # **`DamageApplied`, not `Hit`, and the old spelling RAISED.**
@@ -4894,7 +4921,8 @@ def i698x1(c: Cast) -> None:
     #
     # Not a near-miss either: `Hit` carries no hit-point figure at all, so
     # there was no reading of it that could have worked.
-    c.watch(DamageApplied, crossed, until=When.ENCOUNTER, label=c.ref)
+    c.watch(DamageApplied, crossed, until=When.ENCOUNTER, label=c.ref,
+            waits=lambda ev: c.cursed(ev.target))
 
 @power(
     "i719x1",
@@ -5219,6 +5247,7 @@ def i1987p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a nonminion enemy with an at-will arcane attack power",
     on=Trigger(
@@ -5253,6 +5282,7 @@ def i2002p1(c: Cast) -> None:
     usage=DAILY,
     action=MINOR,
     reach=Ranged(5),
+    no_provoke=True,
     target=ONE_ALLY,
     keywords=[Keyword.HEALING],
 )
@@ -5603,7 +5633,7 @@ def i2717x1(c: Cast) -> None:
             return
         if not ({Keyword.CONJURATION, Keyword.SUMMONING} & set(p.keywords)):
             return
-        c.flat(c.enhancement, on=ev.target)
+        c.flat(c.enhancement, on=ev.target, hit=ev)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER)
 
@@ -5667,6 +5697,7 @@ def i2724x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.RADIANT],
     trigger="you hit an enemy with a primal daily attack power using this totem",
@@ -5692,9 +5723,10 @@ def i2724p1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, by_me, "you hit with this holy symbol"),
+    on=Trigger(Hit, by_me, "you hit with this holy symbol", at_once=True),
 )
 def i2757p1(c: Cast) -> None:
     foe = _struck(c)
@@ -5878,10 +5910,11 @@ def i3012p1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC],
     trigger="you hit a target with an attack using this totem while bloodied",
-    on=Trigger(Hit, by_me, "you hit with this totem"),
+    on=Trigger(Hit, by_me, "you hit with this totem", at_once=True),
 )
 def i3192p1(c: Cast) -> None:
     """"Surges spent since your last extended rest" needs no day's
@@ -5924,6 +5957,7 @@ def i3192p2(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target with an attack using this totem",
     on=Trigger(Hit, by_me, "you hit with this totem"),
@@ -5997,6 +6031,7 @@ def i3409x1(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR],
     trigger="you hit a creature with an attack using this totem",
@@ -6049,6 +6084,7 @@ def i3435x1(c: Cast) -> None:
     usage=DAILY,
     action=FREE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[Keyword.ACID, Keyword.FIRE],
     trigger="you bloody an enemy with an implement attack using this ki focus",
@@ -6087,6 +6123,7 @@ def i3436x1(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit one or more enemies with an arcane attack power",
     on=Trigger(

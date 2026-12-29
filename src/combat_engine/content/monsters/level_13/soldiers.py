@@ -117,6 +117,7 @@ from combat_engine.engine import (
     Ranged,
     Relation,
     Size,
+    Target,
     TurnEnd,
     TurnStart,
     UpTo,
@@ -539,7 +540,7 @@ def m2876a3(c: Cast) -> None:
         if ev.attacker == me and getattr(ev, "opportunity", False):
             c.shift(1)
 
-    c.watch(Hit, follow, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, follow, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 # ==========================================================================
@@ -955,7 +956,7 @@ def m337a2(c: Cast) -> None:
         if ev.attacker != me or ev.power != "m337a0":
             return
         if is_(c.world, ev.target, Condition.DAZED):
-            c.damage("2d8", on=ev.target, detail=ref)
+            c.damage("2d8", on=ev.target, detail=ref, hit=ev)
 
     rider = c.watch(Hit, harder, until=When.EOT, on=me, label=f"{ref} dazed")
     try:
@@ -971,22 +972,22 @@ def m337a2(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=CloseBlast(5),
-    target=EACH_ENEMY,
+    target=Target(
+        "enemy", 99, everyone=True, label="each enemy in the blast that is not blind",
+        conditions_without=frozenset({Condition.BLINDED}),
+    ),
     keywords=[Keyword.GAZE, Keyword.POISON, Keyword.PSYCHIC],
     attack=Attack(vs=WILL, printed=19),
     damage=Damage("3d6", 6, dtype=DamageType.POISON),
 )
 def m337a3(c: Cast) -> None:
-    """"Blind creatures are immune" is a gaze's own exemption and is asked
-    of the target rather than declared, because a `Target` cannot say it.
-
-    "Poison and psychic damage" is one roll of two types and a header holds
+    """"Poison and psychic damage" is one roll of two types and a header holds
     one, so the first printed type is kept.
 
     The daze and the weakness are one hold: applied separately the victim
     would get two saving throws against one printed sentence.
     """
-    if c.is_(Condition.BLINDED) or not c.strike():
+    if not c.strike():
         return
     c.hit()
     c.condition(Condition.DAZED, Condition.WEAKENED, until=When.SAVE_ENDS)

@@ -756,7 +756,7 @@ def f2006(c: Cast) -> None:
             return
         c.push(1, on=ev.target)
 
-    c.watch(Hit, struck, until=When.EONT, on=me, label=c.ref)
+    c.watch(Hit, struck, until=When.EONT, on=me, label=c.ref, waits=True)
 
 
 #: Size has no ordering of its own -- the value is the word, and the
@@ -1075,7 +1075,7 @@ def f2986(c: Cast) -> None:
         spent.append(now)
         c.pull(reach, on=ev.target)
 
-    c.watch(DamageApplied, bite, until=When.ENCOUNTER, on=me, label=f"{c.ref} drag")
+    c.watch(DamageApplied, bite, until=When.ENCOUNTER, on=me, label=f"{c.ref} drag", waits=True)
 
 
 @power("f2997", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -1199,7 +1199,7 @@ def _rerolled_a_big_power(world: World, me: int, ev: Any) -> bool:
        trigger="p1450 rerolls one of your encounter or daily attack powers "
                "and it hits",
        on=Trigger(Hit, _rerolled_a_big_power,
-                  "your rerolled encounter or daily power hit"))
+                  "your rerolled encounter or daily power hit", at_once=True))
 def f3001(c: Cast) -> None:
     """4 extra damage to any target the reroll hits.
 
@@ -1287,4 +1287,4 @@ def f2032(c: Cast) -> None:
         if ev.attacker == foe:
             c.slide(1, on=foe)
 
-    c.watch(Miss, stumble, until=When.EONT, on=c.me, label=f"{c.ref} stumble")
+    c.watch(Miss, stumble, until=When.EONT, on=c.me, label=f"{c.ref} stumble", waits=True)

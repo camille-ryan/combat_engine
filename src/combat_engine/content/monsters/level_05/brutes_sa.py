@@ -1392,14 +1392,10 @@ def m4180a3(c: Cast) -> None:
     caught = [who for who in c.targets if c.world.bus.log and _was_hit(c, who)]
     if not caught:
         return
-    spare = next(
-        (
-            foe
-            for foe in c.enemies()
-            if foe not in c.targets and distance_between(c.world, c.me, foe) <= 5
-        ),
-        None,
-    )
+    spare = c.whom(
+        [foe for foe in c.enemies()
+         if foe not in c.targets and distance_between(c.world, c.me, foe) <= 5],
+        "who the second bolt is for", to="harm", hp=9)
     if spare is not None and _secondary(c, 6, REF, spare):
         c.damage("1d6", 6, dtype=DamageType.LIGHTNING, on=spare)
         c.push(1, on=spare)

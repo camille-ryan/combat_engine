@@ -84,6 +84,7 @@ from combat_engine.engine import (
     Melee,
     Powers,
     Ranged,
+    Target,
     UpTo,
     Usage,
     When,
@@ -504,13 +505,8 @@ def m4911a2(c: Cast) -> None:
 
 
 #: The link m4940a4 forges. Two attack rows print "one creature affected by
-#: this m4940's m4940a4" as their target line, which no `Target` can say, so
-#: they read this instead.
+#: this m4940's m4940a4" as their target line, and read this.
 _M4940_LINK = "m4940a4 link"
-
-
-def _linked(c: Cast) -> list[int]:
-    return _bearing(c.world, c.me, _M4940_LINK)
 
 
 def _has_a_link(world: World, eid: int) -> bool:
@@ -538,7 +534,10 @@ def m4940a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Ranged(10),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature affected by its m4940a4",
+        fits=lambda world, eid, foe: foe in _bearing(world, eid, _M4940_LINK),
+    ),
     keywords=[Keyword.PSYCHIC],
     attack=Attack(vs=WILL, printed=12),
     damage=Damage("1d6", 4, dtype=DamageType.PSYCHIC),
@@ -546,11 +545,7 @@ def m4940a0(c: Cast) -> None:
     requires_text="the m4940 must have a creature linked",
 )
 def m4940a1(c: Cast) -> None:
-    """The printed target is the linked creature, so the aim is narrowed here:
-    the creature the dispatcher chose is usually not the one on the other end
-    of the thread."""
-    held = _linked(c)
-    victim = c.target if c.target in held else next(iter(held), None)
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -563,7 +558,10 @@ def m4940a1(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Ranged(10),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature affected by its m4940a4",
+        fits=lambda world, eid, foe: foe in _bearing(world, eid, _M4940_LINK),
+    ),
     keywords=[Keyword.CHARM, Keyword.DISEASE, Keyword.PSYCHIC],
     attack=Attack(vs=WILL, printed=12),
     damage=Damage("1d6", 4, dtype=DamageType.PSYCHIC),
@@ -578,8 +576,7 @@ def m4940a2(c: Cast) -> None:
     The disease is a track that runs between fights and the engine holds no
     such thing, so it is noted rather than invented.
     """
-    held = _linked(c)
-    victim = c.target if c.target in held else next(iter(held), None)
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)

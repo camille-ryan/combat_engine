@@ -6,10 +6,8 @@ own file.
 
 Two conventions of the levels below apply. A stat block printing no range at
 all means melee 1, even for a Large creature -- its reach is a column and the
-card's silence is not a reach 2. And a row whose printed Effect *is* a charge
-declares `charges=True`: without it the engine measures a sword's reach
-before the run and refuses the row whenever the target is further off than
-one square, which is every situation a charge is for.
+card's silence is not a reach 2. And a row that moves up to it
+and then attacks says so with `moves_first=`.
 
 One thing this file had to settle. **A row that makes two of another row's
 attacks declares neither an attack nor damage.** Both swings go through the
@@ -61,8 +59,8 @@ def m1457a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    charges=True,
     instead_of_basic="charge",
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def m1457a1(c: Cast) -> None:
     """It runs in and swings twice, and two landing blows take hold.

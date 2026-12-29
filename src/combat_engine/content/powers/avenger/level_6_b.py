@@ -191,7 +191,7 @@ def _crit_on_me(world: World, me: int, ev: Event) -> bool:
     target=ONE_CREATURE,
     keywords=[*DIVINE, Keyword.RADIANT],
     trigger=_CRIT_ON_ME,
-    on=Trigger(Hit, _crit_on_me, _CRIT_ON_ME),
+    on=Trigger(Hit, _crit_on_me, _CRIT_ON_ME, at_once=True),
 )
 def p5341(c: Cast) -> None:
     """"Damage equal to the critical hit's damage" is not knowable when the

@@ -392,15 +392,22 @@ def p11608(c: Cast) -> None:
     """"Your allies" and not you, so the relations are listed out one per
     ally rather than taken from `to="team"`, which includes the caster.
 
-    Not written: the Effect line, which pays out on an attack an ally gained
-    from an action point. Nothing in the engine has one. See the report.
+    The Effect line pays on the ally's own hit, so it is dealt then. #2462.
     """
-    if not c.strike():
-        return
-    c.damage(c.w(2), c.str_mod)
+    hit = c.strike()
+    if hit:
+        c.damage(c.w(2), c.str_mod)
     foe = c.target
     friends = c.allies()
-    if not friends:
+    if not friends or foe is None:
+        return
+
+    def pressed(ev: Hit) -> None:
+        if ev.target == foe and ev.attacker in friends and ev.action_point:
+            c.flat(5, on=foe, hit=ev)
+
+    c.watch(Hit, pressed, until=When.EONT, on=c.me, label=c.ref)
+    if not hit:
         return
     c.world.effects.apply(
         foe,

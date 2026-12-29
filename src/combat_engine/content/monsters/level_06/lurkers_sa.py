@@ -473,9 +473,7 @@ def m2779a1(c: Cast) -> None:
     requires_text="it must be bloodied",
 )
 def m2779a2(c: Cast) -> None:
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
     c.heal(14, on=c.me)
 
 
@@ -565,11 +563,12 @@ def _has_an_opening(world: World, eid: int) -> bool:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d4", 5),
+    moves_first=("shift", 1),
 )
 def m3312a0(c: Cast) -> None:
-    if c.strike():
-        c.hit()
-        c.shift(1)
+    with c.either_side("shift 1 square", lambda: c.shift(1), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -1098,7 +1097,7 @@ def m5955a1(c: Cast) -> None:
 
     def ambush(ev: Hit) -> None:
         if ev.attacker == me and ev.target is not None:
-            c.flat(c.roll("2d8"), on=ev.target)
+            c.damage("2d8", on=ev.target, hit=ev)
             c.dazed(on=ev.target, until=When.EONT)
 
     c.watch(Hit, ambush, until=When.EONT, on=me, once=True, label=f"{c.ref} ambush")
@@ -1488,7 +1487,7 @@ def m6604a6(c: Cast) -> None:
     ally = c.target
     if ally is not None:
         c.shift(3, who=ally)
-        c.basic(who=ally)
+        c.grant_basic(ally)
 
 
 def _wearing_a_disguise(world: World, eid: int) -> bool:

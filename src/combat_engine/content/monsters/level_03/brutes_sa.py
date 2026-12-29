@@ -2464,7 +2464,7 @@ def m6631a1(c: Cast) -> None:
     requires=_hurt_already,
     requires_text="it must have taken damage during the encounter",
     trigger="it hits with a melee basic attack",
-    on=Trigger(Hit, _my_basic_landed, "it hits with a melee basic attack"),
+    on=Trigger(Hit, _my_basic_landed, "it hits with a melee basic attack", at_once=True),
 )
 def m6631a2(c: Cast) -> None:
     """The extra damage is dealt to whoever the triggering blow landed on, read

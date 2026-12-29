@@ -71,7 +71,7 @@ def warlord_initiative(c: Cast) -> None:
     """
     if c.chosen_option("cf:warlord-marshal-f3") != "cf:warlord-marshal-f3":
         return
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="power")
     for ally in c.within(10, side="ally"):
         if ally != c.me and c.can_see(ally):
-            c.initiative(2, on=ally)
+            c.initiative(2, on=ally, kind="power")

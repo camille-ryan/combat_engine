@@ -282,7 +282,7 @@ def f2356(c: Cast) -> None:
         ):
             c.push(1, on=ev.target)
 
-    c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f2358", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -624,7 +624,7 @@ def f2382(c: Cast) -> None:
         if square is not None:
             c.slide(1, on=ev.target, to=square)
 
-    c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, on_hit, on=me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f2383", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -739,7 +739,7 @@ def f2427(c: Cast) -> None:
                 c.prone(on=ev.target)
                 return
 
-    c.watch(Hit, on_crit, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, on_crit, on=me, until=When.ENCOUNTER, waits=True)
     c.watch(RelationSet, on_grab, on=me, until=When.ENCOUNTER)
 
 
@@ -1032,15 +1032,14 @@ def f2401(c: Cast) -> None:
 @power("f2404", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit a creature marked by you with a melee attack",
-       on=Trigger(Hit, lambda w, me, ev: ev.attacker == me,
-                  "you hit with an attack"))
+       on=Trigger(Hit, lambda w, me, ev: (
+           ev.attacker == me and w.relations.holds(Relation.MARKED_BY, me, ev.target)
+       ), "you hit a creature marked by you"))
 def f2404(c: Cast) -> None:
     """Uses `p1831` as a free action after hitting a marked creature.
 
-    "Marked by you" and "melee" are both asked in the body rather than
-    in the predicate: the mark is a relation the `Cast` can read
-    directly, and `Hit` carries only the ref, so the reach comes off the
-    row in the registry.
+    "Melee" is asked in the body: `Hit` carries only the ref, so the reach
+    comes off the row in the registry.
 
     "Using p1831 in this way doesn't provoke opportunity attacks" is written:
     `c.no_provoke` takes a `when=` now, so the waiver is an equality on the ref
@@ -1058,7 +1057,7 @@ def f2404(c: Cast) -> None:
     if row is None or row.reach_of(0).kind != "melee":
         return
     victim = getattr(ev, "target", None)
-    if victim is None or not c.marked(on=victim, by=c.me):
+    if victim is None:
         return
     # Armed immediately before the free use and gone with the turn, which is as
     # close as the context gets to "in this way": an ordinary use of the row on a
@@ -1428,7 +1427,7 @@ def f2709(c: Cast) -> None:
         ):
             c.shift(1)
 
-    c.watch(Miss, on_miss, on=c.me, until=When.ENCOUNTER)
+    c.watch(Miss, on_miss, on=c.me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f2714", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1476,8 +1475,8 @@ def f2801(c: Cast) -> None:
         ):
             c.shift(1)
 
-    c.watch(Hit, on_swing, on=me, until=When.ENCOUNTER)
-    c.watch(Miss, on_swing, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, on_swing, on=me, until=When.ENCOUNTER, waits=True)
+    c.watch(Miss, on_swing, on=me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f2802", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

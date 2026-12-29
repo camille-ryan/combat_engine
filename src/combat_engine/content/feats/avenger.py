@@ -65,7 +65,7 @@ def f1007(c: Cast) -> None:
 @power("f1013", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit your oath target with a charge",
-       on=Trigger(Hit, _charged_my_oath, "you charge your oath"))
+       on=Trigger(Hit, _charged_my_oath, "you charge your oath", at_once=True))
 def f1013(c: Cast) -> None:
     c.bonus(AC, 2, on=c.me, until=When.EONT)
     c.bonus("damage", 2, on=c.me, until=When.EONT)

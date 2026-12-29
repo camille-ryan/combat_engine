@@ -78,11 +78,11 @@ from typing import Any
 
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
-from combat_engine.content.monsters.level_04.lurkers_sa import _hit_me_since_my_turn
 from combat_engine.content.monsters.level_07.brutes import _living
 from combat_engine.content.monsters.level_11.lurkers import _extra_against_the_unready
 from combat_engine.content.monsters.level_13.artillery import EVERY_DEFENCE
 from combat_engine.content.monsters.level_13.soldiers import _burn_and_hold
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -873,20 +873,7 @@ def m3262a4(c: Cast) -> None:
     target=SELF,
 )
 def m3262a5(c: Cast) -> None:
-    """Who has hurt it lately is asked as the next attack rolls, not now:
-    "since the m3262's last turn" is a window that is still open while the
-    bonus stands, and a list taken here would be stale the moment anybody
-    else swung -- and empty on the turn a monster usually spends a minor
-    action. Both halves are `once=True`, because the card pays for one
-    attack, and only the first prints a type word."""
-    me = c.me
-
-    def paid_back(ctx: dict[str, Any]) -> bool:
-        return ctx.get("target") in _hit_me_since_my_turn(c)
-
-    c.bonus("attack", 1, on=me, kind="power", until=When.ENCOUNTER, once=True,
-            when=paid_back)
-    c.bonus("damage", 3, on=me, until=When.ENCOUNTER, once=True, when=paid_back)
+    pay_back(c, 3)
 
 
 # ==========================================================================
@@ -1693,7 +1680,7 @@ def _i_missed_an_enemy(world: World, me: int, ev: Any) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.NECROTIC],
     trigger=_M6016_MISSED,
-    on=Trigger(Miss, _i_missed_an_enemy, _M6016_MISSED),
+    on=Trigger(Miss, _i_missed_an_enemy, _M6016_MISSED, at_once=True),
 )
 def m6016a5(c: Cast) -> None:
     """A free action that rerolls the miss it is answering.
@@ -1838,7 +1825,7 @@ def _i_hit_an_enemy(world: World, me: int, ev: Any) -> bool:
     reach=PERSONAL,
     target=SELF,
     trigger=_M6057_STRUCK,
-    on=Trigger(Hit, _i_hit_an_enemy, _M6057_STRUCK),
+    on=Trigger(Hit, _i_hit_an_enemy, _M6057_STRUCK, at_once=True),
 )
 def m6057a4(c: Cast) -> None:
     """The extra die is dealt to whoever the trigger named, not to `c.target`

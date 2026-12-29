@@ -15,11 +15,9 @@ reach with `thrown_by_hand=True`, which is the header field that makes the
 ranged gate ask for a melee weapon in hand instead of a bow, and its damage
 rolls `c.w(..., ranged=False)` so the blade in the hand is what is thrown.
 
-**"Before the attack, you move"** on a melee row needs `charges=True` --
-not because the swing is a charge, but because the reach test otherwise
-measures a sword's length before the run and refuses the row in exactly the
-situation it exists for. `charges` is read only by that test; `c.run_at`
-covers the ground without marking the swing.
+**"Before the attack, you move"** is `moves_first=`, which offers whoever the
+row reaches after the move. `c.run_at` covers the ground without marking the
+swing a charge.
 """
 
 from __future__ import annotations
@@ -208,6 +206,7 @@ def p10593(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=AC),
+    moves_first=("shift", 2),
 )
 def p10595(c: Cast) -> None:
     if c.target is not None and not c.adjacent():
@@ -228,13 +227,11 @@ def p10595(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
     thrown_by_hand=True,
-    charges=True,
     requires=_thrown_and_melee,
     requires_text="needs both a thrown weapon and a melee weapon",
 )
 def p10596(c: Cast) -> None:
-    """Throw, then run in after it. `charges=True` is what lets the row be
-    offered at throwing distance rather than at sword's length."""
+    """Throw, then run in after it."""
     victim = c.target
     if victim is None:
         return
@@ -254,7 +251,7 @@ def p10596(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC, plus=2),
-    charges=True,
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p10597(c: Cast) -> None:
     """The printed exemption is the first square only."""
@@ -280,6 +277,7 @@ def p10597(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
     requires_text="needs a ranged weapon",
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p10598(c: Cast) -> None:
     if c.first:
@@ -395,7 +393,7 @@ def p10600(c: Cast) -> None:
 def p10601(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(2), c.str_mod)
-        if not c.is_quarry() and c.may("push it"):
+        if not c.is_quarry() and c.may("push it", on=c.target):
             c.push(max(0, c.wis_mod))
     else:
         c.half_damage(c.w(2), c.str_mod)
@@ -410,19 +408,20 @@ def p10601(c: Cast) -> None:
     reach=Melee(1),
     target=UpTo(2),
     keywords=MARTIAL_WEAPON,
-    attack=Attack(STR, vs=AC),
+    attack=Attack((STR, DEX), vs=AC),
+    moves_first=("shift", 2),
 )
 def p10602(c: Cast) -> None:
-    """"Strength or Dexterity" is fixed when the power is taken and a header
-    holds one ability, so this is the Strength half. The opening shift is
+    """Only the first of the two attacks knocks prone. The opening shift is
     aimed at the target rather than handed to the decider, which would as
     soon step out of reach of the swing that follows."""
     if c.first and c.target is not None and not c.adjacent():
         _step_beside(c, c.target, 2)
-    for _ in range(2):
+    for second in (False, True):
         if c.strike():
             c.damage(c.w(1))
-            c.prone()
+            if not second:
+                c.prone()
         else:
             c.half_damage(c.w(1))
 

@@ -429,7 +429,7 @@ def _ally_hits_in_melee(world: World, me: int, ev: Event) -> bool:
     target=NO_TARGET,
     keywords=[*DIVINE, Keyword.HEALING],
     trigger=_ALLY_HITS_IN_MELEE,
-    on=Trigger(Hit, when=_ally_hits_in_melee, text=_ALLY_HITS_IN_MELEE),
+    on=Trigger(Hit, when=_ally_hits_in_melee, text=_ALLY_HITS_IN_MELEE, at_once=True),
 )
 def p7264(c: Cast) -> None:
     """**Both printed branches are written now.** The Effect line offers the

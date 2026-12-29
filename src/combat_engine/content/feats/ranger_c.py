@@ -71,7 +71,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.dsl import get
 from combat_engine.engine.grid import between, spread
-from combat_engine.engine.query import squares
+from combat_engine.engine.query import squares, struck_with
 
 from .styles import martial_encounter_or_daily, used_one_of
 
@@ -396,7 +396,8 @@ def f2712(c: Cast) -> None:
         c.rolls_with(ref, Ability.STR, when=_wielding("axe", hands=1))
 
     def crit(ev: Any) -> None:
-        if not _i_crit(c.world, c.me, ev) or not _grip(c, "axe", hands=1):
+        if not _i_crit(c.world, c.me, ev) or not struck_with(
+                c.world, c.me, ev, "axe", hands=1):
             return
         _knock_down(c, ev.target)
 
@@ -558,7 +559,7 @@ def f2417(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you miss your quarry with a charge",
        on=Trigger(Miss, _missed_my_quarry_charging,
-                  "you miss your quarry with a charge"))
+                  "you miss your quarry with a charge", at_once=True))
 def f2419(c: Cast) -> None:
     """A reroll of a missed charge against the quarry.
 
@@ -920,7 +921,7 @@ def f2967(c: Cast) -> None:
         plus = c.enhancement
         if pet is None or ev.attacker != pet or not ev.critical or plus < 1:
             return
-        c.flat(c.roll(f"{plus}d6"), on=ev.target)
+        c.flat(c.roll(f"{plus}d6"), on=ev.target, hit=ev)
 
     c.watch(Hit, crit, on=c.me, until=When.ENCOUNTER)
 

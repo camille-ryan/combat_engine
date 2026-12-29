@@ -909,10 +909,10 @@ def m4680a4(c: Cast) -> None:
     def rider(ev: Hit) -> None:
         if ev.attacker != me or not _had_advantage(ev):
             return
-        c.damage("1d6", on=ev.target, detail=ref)
+        c.damage("1d6", on=ev.target, detail=ref, hit=ev)
         c.push(2, on=ev.target)
 
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
+    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref, waits=True)
 
 
 # --------------------------------------------------------------------------
@@ -1776,7 +1776,7 @@ def m867a1(c: Cast) -> None:
             return
         if _reach_kind(ev.power) != "melee":
             return
-        c.damage("1d6", on=ev.target, detail=ref)
+        c.damage("1d6", on=ev.target, detail=ref, hit=ev)
         c.blinded(on=ev.target, until=When.SAVE_ENDS)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)

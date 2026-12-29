@@ -253,12 +253,12 @@ def x7_948f10(c: Cast) -> None:
 
 @_feature("x7_982f10")
 def x7_982f10(c: Cast) -> None:
-    c.initiative(4, on=c.me)
+    c.initiative(4, on=c.me, kind="power")
 
 
 @_feature("x7_985f10")
 def x7_985f10(c: Cast) -> None:
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="power")
     c.bonus("skill:intimidate", 2, on=c.me, until=When.ENCOUNTER, kind="power")
 
 
@@ -667,7 +667,7 @@ def x7_947f5(c: Cast) -> None:
 
 @_feature("x7_980f5")
 def x7_980f5(c: Cast) -> None:
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="power")
 
     def ahead(ctx: dict[str, Any]) -> bool:
         if c.world.round > 1 or c.turn_of() != c.me:
@@ -849,7 +849,7 @@ def x7_1010f10(c: Cast) -> None:
 
 @_feature("x7_1001f10")
 def x7_1001f10(c: Cast) -> None:
-    c.initiative(1, on=c.me)
+    c.initiative(1, on=c.me, kind="power")
     for defence in DEFENCES:
         c.bonus(defence, 2, on=c.me, until=When.ENCOUNTER, kind="power",
                 when=lambda ctx: ctx.get("attacker") in c.allies())
@@ -943,12 +943,7 @@ def x7_1013f10(c: Cast) -> None:
 
 @_feature("x7_938f10")
 def x7_938f10(c: Cast) -> None:
-    """A race's own sight is on its page and not on the board, so it is asked there."""
-    from combat_engine.chargen import RACES
-
-    line = RACES.get(c.race_of(c.me))
-    born = line is not None and line.vision.lower().startswith("low")
-    if born or c.has_sense("low_light", on=c.me):
+    if c.has_sense("low_light", on=c.me):
         c.darkvision(on=c.me)
     else:
         c.low_light(on=c.me)
@@ -1197,12 +1192,12 @@ def x7_988f10(c: Cast) -> None:
 
     def landed(ev: Hit) -> None:
         if ev.attacker != c.me or ev.power != "p16442" or not c.may(
-                "forgo the die to knock it prone", who=c.me):
+                "forgo the die to knock it prone", on=ev.target, who=c.me):
             return
         c.change_dice("p16442", "0d6", on=c.me, until=When.EOT)
         c.prone(on=ev.target)
 
-    c.watch(Hit, landed, until=When.ENCOUNTER, on=c.me)
+    c.watch(Hit, landed, until=When.ENCOUNTER, on=c.me, waits=False)
 
 
 @_feature("x7_1002f10")
@@ -1674,7 +1669,7 @@ def _holds_on(world: World, me: int, friend: int) -> bool:
 
 def _aided(ref: str, dc: int, purpose: str, fits: Callable[[World, int, int], bool],
            then: Callable[[Cast, int], Any]) -> None:
-    @_card(ref, ActionType.STANDARD, reach=Ranged(5), target=ONE_ALLY,
+    @_card(ref, ActionType.STANDARD, reach=Ranged(5), no_provoke=True, target=ONE_ALLY,
            requires=lambda world, me: any(
                fits(world, me, a) for a in query.allies(world, me)
                if a != me and query.distance_between(world, me, a) <= 5),

@@ -254,6 +254,7 @@ def p10162(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     trigger=_ENEMY_HITS_MY_ALLY,
     on=Trigger(Hit, when=_hits_my_ally(3), text=_ENEMY_HITS_MY_ALLY),
+    moves_first=("shift", 2),
 )
 def p10935(c: Cast) -> None:
     """The shift is printed before the attack and is what brings the enemy

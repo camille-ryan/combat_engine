@@ -77,7 +77,7 @@ def p16133(c: Cast) -> None:
 
         def burn(ev: Hit) -> None:
             if ev.attacker == c.me and by_melee(c.world, c.me, ev):
-                c.flat(c.cha_mod, dtype=DamageType.FIRE, on=ev.target, from_attack=False)
+                c.flat(c.cha_mod, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
         c.watch(Hit, burn, until=When.EONT)
 
@@ -96,7 +96,7 @@ def p16133(c: Cast) -> None:
 def p16135(c: Cast) -> None:
     if c.strike():
         c.damage("1d8", c.dex_mod)
-        if c.may("slide the target 1 square", who=c.me):
+        if c.may("slide the target 1 square", on=c.target, who=c.me):
             c.slide(1)
 
 
@@ -131,7 +131,7 @@ def p16137(c: Cast) -> None:
 def p16139(c: Cast) -> None:
     if c.strike():
         c.damage("1d8", c.dex_mod)
-    if c.may("slide the target 1 square", who=c.me):
+    if c.may("slide the target 1 square", on=c.target, who=c.me):
         c.slide(1)
 
 
@@ -222,7 +222,7 @@ def p16144(c: Cast) -> None:
 
     flank()
     _ends_with(c, posture, c.watch(TurnStart, refresh, until=When.ENCOUNTER))
-    _ends_with(c, posture, c.watch(Miss, trade, until=When.ENCOUNTER))
+    _ends_with(c, posture, c.watch(Miss, trade, until=When.ENCOUNTER, waits=True))
 
 
 @power(

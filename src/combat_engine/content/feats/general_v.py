@@ -106,7 +106,7 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.components import Position, Powers
-from combat_engine.engine.query import concealment_of, creatures, is_, team, unseen_by
+from combat_engine.engine.query import concealment_of, creatures, is_, struck_with, team, unseen_by
 
 #: **Retired.** It read `c.class_feature()` -- "a class feature the benefit
 #: names in prose, with no `cf:` ref to read" -- and both halves of that are
@@ -454,7 +454,7 @@ def _proned_me(world: Any, me: int, ev: Any) -> bool:
        on=(
            Trigger(ForcedMove, targets_me, "you are pushed, pulled or slid"),
            Trigger(ConditionApplied, _proned_me, "you are knocked prone",
-                   window=Window.AFTER),
+                   window=Window.AFTER, at_once=True),
        ))
 def f3482(c: Cast) -> None:
     """Two printed triggers, and only one of them is refusable.
@@ -587,7 +587,7 @@ def f3486b(c: Cast) -> None:
             and p is not None
             and p.usage.name == "AT_WILL"
             and Keyword.WEAPON in p.keywords
-            and c.may("grab the target", who=me)
+            and c.may("grab the target", on=ev.target, who=me)
         ):
             c.grab(on=ev.target)
 
@@ -770,10 +770,10 @@ def f3495(c: Cast) -> None:
         if not ({Keyword.LIGHTNING, Keyword.THUNDER} & set(p.keywords)):
             return
         sq = _free_beside(c, ev.target)
-        if sq is not None and c.may("teleport beside the target", who=me):
+        if sq is not None and c.may("teleport beside the target", on=ev.target, who=me):
             c.teleport(20, to=sq)
 
-    c.watch(Hit, struck, until=When.EONT)
+    c.watch(Hit, struck, until=When.EONT, waits=True)
 
 
 @power("f3496", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -943,7 +943,7 @@ def f3501(c: Cast) -> None:
         if order.index(c.size_of(on=foe)) > order.index(c.size_of(on=me)):
             c.shift(1)
 
-    c.watch(ConditionApplied, knocked, on=me, until=When.ENCOUNTER)
+    c.watch(ConditionApplied, knocked, on=me, until=When.ENCOUNTER, waits=True)
 
 
 def _staves(world: Any, me: int) -> set[str]:
@@ -1203,7 +1203,7 @@ def f3511(c: Cast) -> None:
 @power("f3512", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy with p5093",
-       on=Trigger(Hit, _hit_with("p5093"), "you hit with p5093"))
+       on=Trigger(Hit, _hit_with("p5093"), "you hit with p5093", at_once=True))
 def f3512(c: Cast) -> None:
     """"Instead of causing damage" is a hold on the blow and `Hit` is
     announced before the damage is rolled, so the hold is a one-shot
@@ -1466,18 +1466,13 @@ def f3527(c: Cast) -> None:
 @power("f3528", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit a slowed or immobilized target",
-       on=Trigger(Hit, by_me, "you hit a creature"))
+       on=Trigger(Hit, lambda w, me, ev: by_me(w, me, ev) and (
+           is_(w, ev.target, Condition.SLOWED) or is_(w, ev.target, Condition.IMMOBILIZED)
+       ), "you hit a slowed or immobilized target"))
 def f3528(c: Cast) -> None:
-    """The condition is asked in the body rather than in the predicate, so
-    that the printed "you can" is offered only when there is something to
-    offer -- a predicate answering it would be the same question a beat
-    earlier and reads no better."""
-    foe = c.trigger.target
-    slowed = is_(c.world, foe, Condition.SLOWED)
-    if (slowed or is_(c.world, foe, Condition.IMMOBILIZED)) and c.may(
-        "knock the target prone", who=c.me
-    ):
-        c.prone(on=foe)
+    """Slowed when it is hit: a hit that slows does not count."""
+    if c.may("knock the target prone", on=c.trigger.target, who=c.me):
+        c.prone(on=c.trigger.target)
 
 
 # -- the elemental aspect band ----------------------------------------------
@@ -1649,7 +1644,7 @@ def f3533(c: Cast) -> None:
         if ev.attacker == me and getattr(ev, "opportunity", False):
             c.push(1, on=ev.target)
 
-    c.watch(Hit, shove, until=When.SONT, on=me, label=f"{c.ref} push")
+    c.watch(Hit, shove, until=When.SONT, on=me, label=f"{c.ref} push", waits=True)
 
 
 @power("f3534", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -1710,7 +1705,7 @@ def f3535(c: Cast) -> None:
     """
     from combat_engine.engine.types import ActionType
 
-    c.initiative(2, on=c.me)
+    c.initiative(2, on=c.me, kind="feat")
     # **Both narrowings are on the GRANTED cost**, which is what the
     # card says: the printed aid defence is a standard action for
     # everybody and this feat adds a cheaper option with two strings on
@@ -2168,7 +2163,7 @@ def f3554(c: Cast) -> None:
     me = c.me
     together = 1 + sum(1 for who in c.within(5, side="ally") if c.feat(c.ref, on=who))
     bonus = min(5, together)
-    c.initiative(bonus, on=me)
+    c.initiative(bonus, on=me, kind="feat")
     c.bonus("save", bonus, kind="feat", on=me, until=When.ENCOUNTER,
             when=lambda ctx: Keyword.FEAR in ctx.get("keywords", ()))
 
@@ -2280,15 +2275,12 @@ def f3561(c: Cast) -> None:
     `_rolled_pick` has the measurement.
 
     **Two gates, both on the `when=`**, because neither is a property of the
-    creature: the weapon group is whatever is in hand at the moment of the
-    roll, and the victim is whichever creature this blow is landing on.
+    creature: the weapon is the one this blow was struck with, and the victim is
+    whichever creature it is landing on.
     `_reroll_ctx` carries `target` for exactly the second one.
     """
     def swung_at_undead(ctx: dict[str, Any]) -> bool:
-        # `c.wielding` takes the printed group word and answers for whatever
-        # is in hand, which is the only way to ask this: the group is a fact
-        # about the weapon and the weapon can change mid-fight.
-        if not (c.wielding("axe") or c.wielding("heavy blade")):
+        if not struck_with(c.world, c.me, ctx, "axe", "heavy blade"):
             return False
         foe = ctx.get("target")
         return foe is not None and c.is_kind("undead", on=foe)

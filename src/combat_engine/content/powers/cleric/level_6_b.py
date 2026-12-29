@@ -102,17 +102,16 @@ def p10089(c: Cast) -> None:
     keywords=[Keyword.DIVINE, Keyword.RADIANT, Keyword.ZONE],
 )
 def p12612(c: Cast) -> None:
-    """The light is the whole of the row here: the +5 to two skill checks
-    has nowhere to go.
-
-    The burn answers the declaration, which is what "when any enemy in the
+    """The burn answers the declaration, which is what "when any enemy in the
     zone makes an attack" reads -- an enemy that steps out and swings from
     outside pays nothing, and one that swings and then leaves has already
     paid.
     """
+    for skill in ("insight", "perception"):
+        c.bonus(f"skill:{skill}", 5, until=When.EONT, kind="power")
     if not c.first:
         return
-    zone = c.zone(c.area(), label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    zone = c.zone(c.area(), label=c.ref, until=When.SUSTAIN, sustain=MINOR, lit=True)
 
     def glare(ev: AttackDeclared) -> None:
         if ev.attacker in c.world.zones.occupants(zone) and ev.attacker in c.enemies():
@@ -235,11 +234,7 @@ def p13927(c: Cast) -> None:
     keywords=[Keyword.DIVINE, Keyword.FIRE, Keyword.RADIANT],
 )
 def p2834(c: Cast) -> None:
-    """"Fire and radiant damage" is one roll of two types and a damage type
-    holds one, so the first printed is kept and both keywords are declared
-    -- which is what a row reading "resistance to fire" looks at.
-
-    The die is rolled when the blow lands rather than now: `c.bonus` carries
+    """The die is rolled when the blow lands rather than now: `c.bonus` carries
     a number, and rolling it at cast time would give the same extra on every
     seed.
     """
@@ -249,7 +244,8 @@ def p2834(c: Cast) -> None:
 
     def flares(ev: Hit) -> None:
         if ev.attacker == friend:
-            c.flat(c.roll("1d6"), dtype=DamageType.FIRE, on=ev.target)
+            c.damage("1d6", dtypes=(DamageType.FIRE, DamageType.RADIANT),
+                     on=ev.target, hit=ev)
 
     c.watch(Hit, flares, until=When.ENCOUNTER, on=friend, once=True, label=c.ref)
 

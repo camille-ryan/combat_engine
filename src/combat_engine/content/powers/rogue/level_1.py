@@ -257,7 +257,7 @@ def p970(c: Cast) -> None:
                 return
             spent.append(True)
             with c.credit("f975"):
-                c.flat(c.cha_mod, on=foe, from_attack=False)
+                c.flat(c.cha_mod, on=foe, hit=ev)
 
         c.watch(Hit, ally_hit, until=When.EONT, on=c.me,
                 label=f"{c.ref} next ally")
@@ -493,6 +493,7 @@ def p653(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
     requires=_rogue_weapon,
     requires_text="needs a crossbow, a light blade or a sling",
+    moves_first=("move", lambda c: c.squares_for("p971", 2)),
 )
 def p971(c: Cast) -> None:
     """The walk is an Effect line, so it happens once and before the roll.
@@ -569,7 +570,7 @@ def p971(c: Cast) -> None:
             with c.credit("f973"):
                 walking.append(True)
                 c.resist(
-                    c.con_mod, on=c.me, until=When.EOT,
+                    c.con_mod, on=c.me, until=When.EOT, more=True,
                     when=lambda ctx: bool(walking and ctx.get("opportunity")),
                 )
         # **`f1307`'s clause on this row** (#550): *"rather than moving 2
@@ -586,7 +587,7 @@ def p971(c: Cast) -> None:
         # that have none would spend the dose on a bite that does nothing.
         pack = [d for d in c.doses() if _get(d) is not None] if (
             c.feat("f1307")) else []
-        if pack and c.may("smear a poison instead of moving (f1307)"):
+        if pack and not c.must_close() and c.may("smear a poison instead of moving (f1307)"):
             pick = pack[0] if len(pack) == 1 else c.choose(
                 pack, f"{c.ref}: which poison goes on the weapon")
             row = _get(pick) if pick else None
@@ -822,4 +823,4 @@ def p1495(c: Cast) -> None:
         if ev.attacker == c.me and ev.target == victim:
             c.slide(1, on=victim)
 
-    c.watch(Hit, nudge, until=When.ENCOUNTER, label=f"{c.ref} nudge")
+    c.watch(Hit, nudge, until=When.ENCOUNTER, label=f"{c.ref} nudge", waits=True)

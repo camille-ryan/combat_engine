@@ -70,7 +70,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from combat_engine.content.monsters.level_03.lurkers_sa import _restricted_to
 from combat_engine.content.monsters.level_03.skirmishers import _free_square_beside
 from combat_engine.content.monsters.level_07.brutes import (
     _aura,
@@ -610,31 +609,17 @@ def m115868a2(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=Target(side="enemy", count=1, label="stunned by it"),
+    target=Target(
+        "enemy", 1, label="one creature it has stunned",
+        fits=lambda world, eid, foe: any(
+            Condition.STUNNED in held.conditions and held.source == eid
+            for held in world.effects.of(foe)
+        ),
+    ),
 )
 def m115868a3(c: Cast) -> None:
-    """No attack roll at all: the damage is the whole of it.
-
-    `Target` filters on side, count and size and not on how a creature
-    stands to the caster, so the restriction is enforced here and the row is
-    aimed at somebody who qualifies rather than thrown away.
-
-    "Stunned **by it**" needed no `Target.condition_by`: an `Effect` carries
-    both its `conditions` and its `source`, so the question is one walk of
-    the holds standing on the creature. `powers/fighter/level_9_b.py` asks
-    "this condition, applied by that creature" the same way.
-    """
-    me = c.me
-
-    def stunned_by_me(who: int) -> bool:
-        return any(
-            Condition.STUNNED in held.conditions and held.source == me
-            for held in c.world.effects.of(who)
-        )
-
-    victim = _restricted_to(c, 1, stunned_by_me)
-    if victim is not None:
-        c.damage("4d10", 16, on=victim)
+    """No attack roll at all: the damage is the whole of it."""
+    c.damage("4d10", 16)
 
 
 _M115868_BLED = "it is first bloodied"
@@ -2702,7 +2687,7 @@ _M4488_LANDED = "it hits with an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4488_LANDED,
-    on=Trigger(Hit, by_me, _M4488_LANDED),
+    on=Trigger(Hit, by_me, _M4488_LANDED, at_once=True),
 )
 def m4488a3(c: Cast) -> None:
     """It pays in its own blood. "One target hit by the triggering attack" is

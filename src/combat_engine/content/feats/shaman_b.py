@@ -468,7 +468,7 @@ def f1866(c: Cast) -> None:
 @power("f1856", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit with p5389",
-       on=Trigger(Hit, _hit_with("p5389"), "you hit with p5389"))
+       on=Trigger(Hit, _hit_with("p5389"), "you hit with p5389", at_once=True))
 def f1856(c: Cast) -> None:
     """Paid with `c.flat` rather than as a damage bonus: the printed line
     is extra damage belonging to that attack, and a bonus would be

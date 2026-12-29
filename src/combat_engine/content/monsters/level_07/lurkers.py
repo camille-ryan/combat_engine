@@ -61,6 +61,7 @@ from combat_engine.content.monsters.level_04.skirmishers import (
     _guarded_move,
     _until_the_grab_ends,
 )
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -103,14 +104,12 @@ from combat_engine.engine.events import (
     MoveEnd,
     MoveStart,
     RelationCleared,
-    TurnEnd,
     TurnStart,
 )
 from combat_engine.engine.query import (
     distance_between,
     has_combat_advantage,
     squares,
-    team,
 )
 from combat_engine.engine.triggers import (
     Trigger,
@@ -219,46 +218,7 @@ def m451a1(c: Cast) -> None:
     target=SELF,
 )
 def m451a2(c: Cast) -> None:
-    """Paid back to whoever drew blood since it last acted.
-
-    Nothing holds "an enemy that hit it since its last turn": `Hit` is
-    announced and forgotten, and this is a minor action rather than a trait
-    with a watch already armed. So the log is read back -- the same place
-    level 6 reads attribution from -- and it is read at the moment the
-    attack is *made* rather than now, which is when the printed sentence
-    asks the question and which is why the answer is a gate rather than a
-    list taken here.
-
-    Teams are compared directly: `query.enemies` filters out the dead, and
-    a creature that hit it and then fell is still one that hit it.
-    """
-    me = c.me
-
-    def drew_blood(who: Any) -> bool:
-        if who is None or team(c.world, who) is team(c.world, me):
-            return False
-        for past in reversed(c.world.bus.log):
-            if isinstance(past, TurnEnd) and past.actor == me and not past.ghost:
-                return False
-            if isinstance(past, Hit) and past.target == me and past.attacker == who:
-                return True
-        return False
-
-    c.bonus(
-        "attack",
-        1,
-        until=When.ENCOUNTER,
-        on=me,
-        once=True,
-        kind="power",
-        when=lambda ctx: drew_blood(ctx.get("target")),
-    )
-
-    def rider(ev: Hit) -> None:
-        if ev.attacker == me and drew_blood(ev.target):
-            c.flat(3, on=ev.target)
-
-    c.watch(Hit, rider, until=When.ENCOUNTER, on=me, once=True, label="m451a2")
+    pay_back(c, 3)
 
 
 # --------------------------------------------------------------------------
@@ -353,7 +313,7 @@ def m4905a2(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and getattr(ev, "opportunity", False):
-            c.damage("2d6", on=ev.target, detail="m4905a2")
+            c.damage("2d6", on=ev.target, detail="m4905a2", hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m4905a2")
 
@@ -674,8 +634,7 @@ def m718a1(c: Cast) -> None:
     already -- re-grabbing a creature it is holding would stack a second
     burn under the same sentence. "Until the grab ends" is a duration the
     enum has no word for, so the hold runs to the end of the fight and is
-    ended by hand when the relation goes. The escape DC is a skill check the
-    engine does not have.
+    ended by hand when the relation goes.
     """
     held = c.world.relations.targets(Relation.GRABBED_BY, c.me)
     victim = held[0] if held else c.target
@@ -687,5 +646,5 @@ def m718a1(c: Cast) -> None:
     if not c.strike(on=victim):
         return
     c.hit(on=victim)
-    c.grab(on=victim)
+    c.grab(on=victim, dc=16)
     _until_the_grab_ends(c, victim, c.ongoing(10, on=victim, until=When.ENCOUNTER))

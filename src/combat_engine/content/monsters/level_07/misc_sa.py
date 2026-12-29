@@ -315,7 +315,7 @@ def _m5607_advantage_hit(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M5607_ADVANTAGE_HIT,
-    on=Trigger(Hit, _m5607_advantage_hit, _M5607_ADVANTAGE_HIT),
+    on=Trigger(Hit, _m5607_advantage_hit, _M5607_ADVANTAGE_HIT, at_once=True),
 )
 def m5607a6(c: Cast) -> None:
     """"(No Action)" beats the header's own "free" -- the parenthetical is

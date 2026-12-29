@@ -48,6 +48,7 @@ from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
 from combat_engine.content.monsters.level_03.brutes_sa import _enemy_closed_on_me
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1313,18 +1314,7 @@ def m452a2(c: Cast) -> None:
     target=SELF,
 )
 def m452a3(c: Cast) -> None:
-    """Who hurt it lately is asked as the attack rolls, not snapshotted
-    now -- the window named "since its last turn" is still open while the
-    bonus stands. `m915a4` is the shape this follows."""
-    from combat_engine.content.monsters.level_04.lurkers_sa import _hit_me_since_my_turn
-
-    me = c.me
-
-    def paid_back(ctx: dict[str, Any]) -> bool:
-        return ctx.get("target") in _hit_me_since_my_turn(c)
-
-    c.bonus("attack", 1, on=me, kind="power", until=When.ENCOUNTER, once=True, when=paid_back)
-    c.bonus("damage", 5, on=me, until=When.ENCOUNTER, once=True, when=paid_back)
+    pay_back(c, 5)
 
 
 # ==========================================================================
@@ -2426,6 +2416,6 @@ def m898a6(c: Cast) -> None:
             return
         row = get(ev.power or "")
         if row is not None and Keyword.ARCANE in row.keywords:
-            c.flat(c.roll("1d6"), on=ev.target)
+            c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=f"{c.ref} curse rider")

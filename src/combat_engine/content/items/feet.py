@@ -98,6 +98,7 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.movement import stand as get_up
 
 ITEM = "item"
 
@@ -343,11 +344,10 @@ def i448x1(c: Cast) -> None:
        requires=lambda world, eid: query.is_(world, eid, Condition.PRONE),
        requires_text="must be prone")
 def i448p1(c: Cast) -> None:
-    """Standing up is taking the condition off; there is no other verb.
-    Being prone is an entry requirement rather than a guard in the body,
+    """Being prone is an entry requirement rather than a guard in the body,
     so a standing creature is not offered a row that would do nothing --
     and the policy is not handed an at-will to take every turn."""
-    c.cure(Condition.PRONE, on=c.me)
+    get_up(c.world, c.me)
 
 
 @power("i745x1", level=2, cls=ITEM, action=ActionType.NONE,
@@ -558,7 +558,7 @@ def i2733x1(c: Cast) -> None:
                       ev.target == me and ev.condition is Condition.PRONE),
                   "you are knocked prone"))
 def i2733p1(c: Cast) -> None:
-    c.cure(Condition.PRONE, on=c.me)
+    get_up(c.world, c.me)
 
 
 @power("i759p1", level=5, cls=ITEM, usage=ENCOUNTER, action=REACTION,
@@ -953,7 +953,7 @@ def i1478x1(c: Cast) -> None:
             c.slide(1, to=picked, on=me)
 
     c.watch(ConditionApplied, fell, until=When.ENCOUNTER, on=me,
-            label=f"{c.ref} landing")
+            label=f"{c.ref} landing", waits=True)
     c.no_advantage(on=c.me, until=When.ENCOUNTER,
                    when=lambda ctx: c.is_(Condition.PRONE, on=c.me))
 

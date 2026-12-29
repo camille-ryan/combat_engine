@@ -274,7 +274,7 @@ def m1094a1(c: Cast) -> None:
         if ev.attacker == c.me and ev.result is not None and ev.result.advantage:
             c.prone(on=ev.target)
 
-    c.watch(Hit, drop, until=When.ENCOUNTER, on=c.me, label=c.ref)
+    c.watch(Hit, drop, until=When.ENCOUNTER, on=c.me, label=c.ref, waits=True)
 
 
 @power("m1094a2", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -690,7 +690,7 @@ def m1166a7(c: Cast) -> None:
                 c.ongoing(5, on=ev.target)
                 c.slowed(on=ev.target, until=When.SAVE_ENDS)
 
-    c.watch(Hit, secondary, until=When.ENCOUNTER, on=c.me, once=True, label=c.ref)
+    c.watch(Hit, secondary, until=When.ENCOUNTER, on=c.me, once=True, label=c.ref, waits=True)
 
 
 @power("m1166a8", level=7, usage=ENCOUNTER, action=MINOR, reach=PERSONAL, target=NO_TARGET)
@@ -879,7 +879,7 @@ def _struck_with_a_copy_to_hand(world: World, me: int, ev: Hit) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.PSYCHIC],
     trigger=_M1742_STRUCK,
-    on=Trigger(Hit, when=_struck_with_a_copy_to_hand, text=_M1742_STRUCK),
+    on=Trigger(Hit, when=_struck_with_a_copy_to_hand, text=_M1742_STRUCK, at_once=True),
 )
 def m1742a5(c: Cast) -> None:
     """The copy takes the blow instead, and takes it as psychic.
@@ -1112,6 +1112,7 @@ def m1805a1(c: Cast) -> None:
 
     requires=armed_with("w3627"),
     requires_text="needs the weapon its stat block carries",
+    moves_first=("shift", 2),
 )
 def m1805a2(c: Cast) -> None:
     bonus = 2 if c.bloodied(on=c.me) else 0
@@ -1268,9 +1269,7 @@ def m2785a0(c: Cast) -> None:
     requires_text="it must be bloodied",
 )
 def m2785a1(c: Cast) -> None:
-    foe = next((f for f in c.enemies() if c.adjacent(f)), None)
-    if foe is not None:
-        c.basic(on=foe)
+    c.grant_basic(c.me, melee=True)
     c.heal(19, on=c.me)
 
 
@@ -1359,8 +1358,8 @@ def m3231a1(c: Cast) -> None:
         if ev.attacker == c.me and getattr(ev, "charge", False):
             c.shift(2)
 
-    c.watch(Hit, after, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} land")
-    c.watch(Miss, after, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} land miss")
+    c.watch(Hit, after, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} land", waits=True)
+    c.watch(Miss, after, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} land miss", waits=True)
 
 
 @power("m3231a2", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -1712,12 +1711,13 @@ def m3464a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d4", 3),
+    moves_first=("shift", 1),
 )
 def m3464a1(c: Cast) -> None:
     """"Before or after" -- before, picked once rather than offered twice."""
-    c.shift(1)
-    if c.strike():
-        c.hit()
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -1770,12 +1770,13 @@ def m3464a3(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d8", 5),
+    moves_first=("shift", 2),
 )
 def m3467a0(c: Cast) -> None:
-    c.shift(2)
-    if c.strike():
-        c.hit()
-        c.ongoing(5, DamageType.NECROTIC)
+    with c.either_side("shift 2 squares", lambda: c.shift(2)):
+        if c.strike():
+            c.hit()
+            c.ongoing(5, DamageType.NECROTIC)
 
 
 @power(
@@ -1972,7 +1973,7 @@ def m4364a1(c: Cast) -> None:
     """
     for _ in range(2):
         c.shift(1)
-        foe = next(iter(sorted(c.within(1, side="enemy"))), None)
+        foe = c.whom(c.within(1, side="enemy"), "who to attack", to="swing")
         if foe is None:
             continue
         if c.attack(12, AC, on=foe):
@@ -2348,7 +2349,7 @@ def m5338a3(c: Cast) -> None:
 def m5571a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=16)
 
 
 @power(
@@ -2607,6 +2608,7 @@ def m5730a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d8", 1),
+    moves_first=("shift", 1),
 )
 def m5730a2(c: Cast) -> None:
     c.shift(1)
@@ -2641,7 +2643,7 @@ def _hit_with_m5730a1(world: World, me: int, ev: Hit) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.PSYCHIC],
     trigger="it hits with m5730a1",
-    on=Trigger(Hit, _hit_with_m5730a1, "it hits with m5730a1"),
+    on=Trigger(Hit, _hit_with_m5730a1, "it hits with m5730a1", at_once=True),
 )
 def m5730a4(c: Cast) -> None:
     def recharged(ev: DamageApplied) -> bool:
@@ -2816,6 +2818,7 @@ def m5829a4(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d8", 6, dtype=DamageType.PSYCHIC),
+    moves_first=("shift", 4),
 )
 def m5829a5(c: Cast) -> None:
     c.cure(Condition.MARKED, on=c.me)
@@ -2850,7 +2853,7 @@ def m5917a1(c: Cast) -> None:
             for m in c.allies()
         ):
             dice = "3d6"
-        c.flat(c.roll(dice), on=ev.target)
+        c.damage(dice, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, label=c.ref)
 
@@ -2972,7 +2975,7 @@ def m5925a1(c: Cast) -> None:
 def m5925a2(c: Cast) -> None:
     """Recharges on a miss, which is the printed condition, not the die."""
     c.shift(c.speed_of())
-    foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.whom(_adjacent_foes(c), "who to attack", to="swing")
     if foe is None:
         return
     if c.attack(10, REF, on=foe):
@@ -2989,7 +2992,7 @@ def m5925a2(c: Cast) -> None:
 def m5925a3(c: Cast) -> None:
     half = max(1, c.speed_of() // 2)
     c.shift(half)
-    foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.whom(_adjacent_foes(c), "who to attack", to="swing")
     if foe is not None and c.attack(10, REF, on=foe):
         c.damage("2d6", 8, on=foe)
     c.shift(c.speed_of() - half)
@@ -3009,12 +3012,13 @@ def m5925a3(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d6", 8),
+    moves_first=("shift", 3),
 )
 def m5954a0(c: Cast) -> None:
     """"Before or after" -- before, picked once rather than offered twice."""
-    c.shift(3)
-    if c.strike():
-        c.hit()
+    with c.either_side("shift 3 squares", lambda: c.shift(3)):
+        if c.strike():
+            c.hit()
 
 
 @power("m5954a1", level=7, usage=ENCOUNTER, action=STANDARD, reach=PERSONAL, target=NO_TARGET)

@@ -58,4 +58,4 @@ def p13344(c: Cast) -> None:
             c.flat(10, dtype=DamageType.FORCE, on=who)
             c.prone(on=who)
 
-    c.watch(Dropped, collapse, until=When.ENCOUNTER, label=c.ref)
+    c.watch(Dropped, collapse, until=When.ENCOUNTER, label=c.ref, waits=False)

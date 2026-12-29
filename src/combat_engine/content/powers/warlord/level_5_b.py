@@ -315,7 +315,7 @@ def p10927(c: Cast) -> None:
         else:
             c.shift(step, who=friend)
 
-    c.watch(Hit, opening, until=When.ENCOUNTER, on=me, label=f"{c.ref} opening")
+    c.watch(Hit, opening, until=When.ENCOUNTER, on=me, label=f"{c.ref} opening", waits=True)
 
 
 @power(
@@ -646,6 +646,6 @@ def p4559(c: Cast) -> None:
         # this is inert until one exists"*, while the line under it has
         # always asked for it. #1351's shape.
         extra = c.roll(c.w(1)) if c.build("resourceful") else 0
-        c.flat(extra + c.int_mod, on=ev.target, from_attack=False)
+        c.flat(extra + c.int_mod, on=ev.target, hit=ev)
 
     c.watch(Hit, press, until=When.EONT, on=me, label=f"{c.ref} pressed")

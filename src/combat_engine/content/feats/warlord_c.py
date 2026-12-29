@@ -532,16 +532,16 @@ def f2434(c: Cast) -> None:
        on=Trigger(InitiativeRolled, lambda w, me, ev: ev.actor == me,
                   "you roll initiative"))
 def f2413(c: Cast) -> None:
-    """+2 becomes +3, so this is the one extra point and not a whole
-    bonus. Declared on the roll like `f2062`, because a trait is armed
-    after initiative has been taken. The shielding build gives the
-    feature up, and the exclusion is copied from the feature rather than
+    """+2 becomes +3: the same power bonus, and the larger counts. Declared
+    on the roll like `f2062`, because a trait is armed
+    after initiative has been taken. The shielding build gives the feature
+    up, and the exclusion is copied from the feature rather than
     restated, so the two cannot disagree about who has it."""
     if c.build("shielding"):
         return
-    c.initiative(1, on=c.me)
+    c.initiative(3, on=c.me, kind="power")
     for friend in _led(c):
-        c.initiative(1, on=friend)
+        c.initiative(3, on=friend, kind="power")
 
 
 @power("f2393", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

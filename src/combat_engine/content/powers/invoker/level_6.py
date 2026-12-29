@@ -46,6 +46,8 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.query import distance_between, team
+from combat_engine.engine.types import Light
+from combat_engine.engine.zones import Zone
 
 
 def _at_my_ally(world: Any, me: int, ev: Any) -> bool:
@@ -134,7 +136,7 @@ def p2862(c: Cast) -> None:
         if hurt.source == by and hurt.target == who:
             c.slide(1, on=who)
 
-    c.watch(DamageApplied, steady, until=When.EOT, once=True)
+    c.watch(DamageApplied, steady, until=When.EOT, once=True, waits=True)
 
 
 @power(
@@ -322,15 +324,30 @@ def p7179(c: Cast) -> None:
     keywords=[Keyword.DIVINE, Keyword.ZONE],
 )
 def p7180(c: Cast) -> None:
-    """Growing the blast by 1 when sustained is not written: a zone's
-    squares are fixed when it is made."""
-    c.zone(
+    """Sustained, it may grow into any blast one larger that still holds the old one."""
+    fog = c.world.get(c.zone(
         c.area(),
         until=When.SUSTAIN,
         sustain=MINOR,
         difficult=True,
-        blocks_sight=True,
-    )
+        obscured=Light.DARK,
+    ), Zone)
+
+    def thicken() -> None:
+        if fog is None or not fog.squares:
+            return
+        x, y = min(fog.squares)
+        wide = max(sq[0] for sq in fog.squares) - x + 2
+        if wide > 5 or not c.may("make the fog 1 square bigger"):
+            return
+        corner = c.choose([(x, y), (x - 1, y), (x, y - 1), (x - 1, y - 1)],
+                          "the fog's new top left corner")
+        fog.squares = frozenset(
+            sq for i in range(wide) for j in range(wide)
+            if c.world.grid.inside(sq := (corner[0] + i, corner[1] + j)))
+        c.world.zones.refresh()
+
+    c.on_sustain(fog.effect if fog is not None else None, thicken)
 
 
 @power(

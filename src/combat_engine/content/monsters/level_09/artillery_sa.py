@@ -425,7 +425,8 @@ def m1920a1(c: Cast) -> None:
         return
     lost = c.surge_value(of=victim)
     c.spend_surge(on=victim)
-    other = next((f for f in c.enemies() if f != victim and c.distance(f) <= 8), None)
+    other = c.whom([f for f in c.enemies() if f != victim and c.distance(f) <= 8],
+                   "who to attack next", to="harm", hp=lost)
     if other is not None and _secondary(c, 10, WILL, other):
         c.flat(lost, dtype=DamageType.PSYCHIC, on=other)
 
@@ -512,7 +513,7 @@ _M2075_HIT = "it hits with an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2075_HIT,
-    on=Trigger(Hit, by_me, _M2075_HIT),
+    on=Trigger(Hit, by_me, _M2075_HIT, at_once=True),
 )
 def m2075a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

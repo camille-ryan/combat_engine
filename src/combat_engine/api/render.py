@@ -42,7 +42,7 @@ from combat_engine.engine.dsl import (
     area_of,
     candidates,
     keywords_of,
-    provokes_for,
+    leaves_an_opening,
     reach_of,
     unmet_requirement,
 )
@@ -77,7 +77,7 @@ from combat_engine.etl.sanitise import possessive
 from combat_engine.policy.threat import expected_vs, keep_up
 from combat_engine.story.seat import Way
 
-from . import dangers, dto, picking, terms
+from . import asks, dangers, dto, picking, terms
 from .mini import mini
 from .session import Session
 from .wire import Wire, _spec_lines, part_of, printed_rules
@@ -149,6 +149,7 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
         pending=pending(session),
         run=dto.RunDTO.model_validate(run) if (run := session.running()) else None,
         hands=dto.HandsDTO.model_validate(who) if (who := session.hands()) else None,
+        habits=asks.cards(session),
         seq=len(world.bus.log),
         scaling=world.scaling.describe(),
     )
@@ -491,7 +492,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         is_current=eid == session.current,
         level=stats.level if stats else 1,
         role=_monster_field(ident.ref, "role"),
-        rank=_rank(ident.ref),
+        rank=rank_of(ident.ref),
         size=pos.size.value,
         speed=_speed(world, eid),
         initiative_mod=(init.bonus if (init := world.get(eid, Initiative)) else 0),
@@ -656,7 +657,7 @@ def _monster_field(ref: str, column: str) -> str | None:
         return None
 
 
-def _rank(ref: str) -> str:
+def rank_of(ref: str) -> str:
     if not ref.startswith("m"):
         return "standard"
     from combat_engine.content.loader import load
@@ -761,20 +762,22 @@ def _notes(session: Session, action: Action, p) -> list[str]:  # noqa: ANN001
     adjacent hands them a free attack, and a player who cannot see that
     coming will take it every time.
     """
-    from combat_engine.engine.query import adjacent, alive
+    from combat_engine.engine.query import adjacent, alive, can_answer
 
-    actor = session.current
-    # Of the half this option uses: a stab does not provoke and a throw does. #2338.
-    if p is None or actor is None or not provokes_for(
-            session.world, actor, p, action.branch, action.augment):
+    world, actor = session.world, session.current
+    if p is None or actor is None:
         return []
+    # Of the half this option uses: a stab does not provoke and a throw does. #2338. And of
+    # each foe: some cannot strike back now, and some rows give them no opening. #2361.
     close = [
         e
-        for e in session.world.entities
+        for e in world.entities
         if e != actor
-        and alive(session.world, e)
-        and adjacent(session.world, actor, e)
-        and _not_a_pc(session.world, e)
+        and alive(world, e)
+        and adjacent(world, actor, e)
+        and _not_a_pc(world, e)
+        and can_answer(world, e)
+        and leaves_an_opening(world, actor, p, action.branch, action.augment, e)
     ]
     if not close:
         return []
@@ -836,7 +839,7 @@ def _weapon_word(session: Session, actor: int, ref: str) -> str:
     return ref
 
 
-def _row_label(session: Session, actor: int, ref: str) -> str:
+def row_label(session: Session, actor: int, ref: str) -> str:
     """What this row is called, with a magic item named after the base it is on.
 
     Camille's rule on #346: an enchanted weapon should say what *kind* of
@@ -1094,7 +1097,7 @@ def _traits(session: Session, eid: int) -> list[dto.PowerDTO]:
         printed = session.wire.printed(ref)
         out.append(
             dto.PowerDTO(
-                name=_row_label(session, eid, ref),
+                name=row_label(session, eid, ref),
                 action=p.action.value,
                 cost=p.action.value,
                 usage="always on",
@@ -1185,7 +1188,7 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
             why = "waits for its trigger"
         out.append(
             dto.PowerDTO(
-                name=_row_label(session, actor, ref),
+                name=row_label(session, actor, ref),
                 action=p.action.value,
                 cost=p.action.value,
                 usage=p.usage.value + (f" {p.recharge}+" if p.recharge else ""),
@@ -1695,6 +1698,7 @@ def pending(session: Session) -> dto.PendingDTO | None:
         answers=answers,
         # No answer is the engine's pick where the story only offers something.
         default=-1 if q.kind == "way" else 0,
+        habit=asks.of_question(session) if q.kind == "trigger" else None,
     )
 
 

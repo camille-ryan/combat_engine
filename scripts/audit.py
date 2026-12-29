@@ -240,6 +240,9 @@ SOMETIMES: dict[str, tuple[str, str]] = {
 
 
 KNOWN_SILENT = {
+    # The board arms all nine of a cleric's domains at once.
+    "p14277": "steps 1 square and strikes, and a domain carries this hero 4 squares "
+              "off, where the blow is rightly refused. Proved by `drivers.effect_on_a_miss`",
     # **Two rows whose clause needs a TRAP ENTITY on the board, which
     # `board()` cannot stage.** It dresses terrain -- `_wants_terrain`
     # reads the spec and sets `world.terrain` -- and has no equivalent for
@@ -539,6 +542,8 @@ KNOWN_SILENT = {
     # dose above, which are facts nothing in the movement path reads.
     # `drivers.reshaped_wall` lays one and measures the reshape, the
     # blocking moving with it, and a water wall staying passable. #1462.
+    "p14561:grow": "reshapes the wall `p14561` leaves; the board lays no wall "
+                   "-- see `drivers.missing_clauses`",
     "i526p1": "reshapes a wall the caster cast; the board lays no wall "
               "and one would change every row's pathing -- see "
               "`drivers.reshaped_wall`",
@@ -575,6 +580,8 @@ KNOWN_SILENT = {
     #
     # `drivers.a_feat_widens_the_skill_power_pool` is the proof and
     # measures the hand both ways for each.
+    "f2580": "swaps a human's bonus at-will for a skill power dealt with the hand -- "
+             "see `drivers.a_human_swaps_the_bonus_at_will`",
     "f2618": "buys an extra skill-power slot at deal time; nothing to do "
              "on a board -- see `drivers.a_feat_widens_the_skill_power_pool`",
     "f3548": "widens which skill powers may be chosen at deal time; "
@@ -1950,16 +1957,8 @@ KNOWN_SILENT = {
     # the entry says no more than that.
     "m1155a2": "needs a target state the board never applies. Driven: it "
                "dominates",
-    "m115876a4": "needs a target state the board never applies. Driven: it "
-                 "damages",
     "m115876a5": "needs a target state the board never applies. Driven: it "
                  "emits ForcedMove and pulls",
-    "m2348a1": "needs a target state the board never applies. Driven: damage "
-               "and daze",
-    "m5815a3": "needs a target state the board never applies. Driven: it "
-               "damages",
-    "m2347a1": "needs a target state the board never applies. Driven: it "
-               "damages",
     "m2550a5": "needs a target state the board never applies. Driven: it emits "
                "Healed",
     "m3313a3": "needs a target state the board never applies. Driven: it emits "
@@ -9840,7 +9839,8 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
             doer.flat(1, dtype=_Dtype.PSYCHIC, on=whom)
 
         for foe in foes:
-            _deeds = [lambda f=foe, w=w: _hurt(f, w) for w in (caster, *_friends)]
+            _deeds: list[Callable[[], object]] = [
+                lambda f=foe, w=w: _hurt(f, w) for w in (caster, *_friends)]
             _deeds += [lambda f=foe, w=w: _hurt(w, f) for w in (caster, *_friends)]
             _deeds += [lambda f=foe, w=w: (_room_to_charge(world, w, f),
                                            Cast(world=world, me=w, ref="audit:room").charge_at(f))

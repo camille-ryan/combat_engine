@@ -176,7 +176,7 @@ def p16508(c: Cast) -> None:
 
     "Combat advantage against all enemies" is `c.gains_advantage` with a
     gate that is always true, which is what the card's own blanket says."""
-    c.initiative(2, on=c.target)
+    c.initiative(2, on=c.target, kind="power")
     c.gains_advantage(lambda ctx: True, on=c.target, until=When.EOTNT)
 
 

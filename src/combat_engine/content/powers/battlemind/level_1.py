@@ -195,7 +195,7 @@ def p11160(c: Cast) -> None:
         hold = When.EOTNT
 
     def recall(ev: TurnEnd) -> None:
-        if ev.actor == victim and c.may("teleport it back", who=c.me):
+        if ev.actor == victim and c.may("teleport it back", on=victim, who=c.me):
             teleport_beside(c, victim, c.me)
 
     c.watch(TurnEnd, recall, until=hold, on=victim, action=ActionType.FREE)
@@ -442,6 +442,7 @@ def p13028(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PSIONIC_WEAPON,
     attack=Attack(CON, vs=AC),
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def p13029(c: Cast) -> None:
     """**Both clauses the old note dropped are written now, and both verbs
@@ -713,7 +714,7 @@ def p2622(c: Cast) -> None:
 
         def rider(ev: Hit) -> None:
             if ev.attacker == me and getattr(ev, "power", "") == "p10440":
-                c.flat(c.cha_mod, on=ev.target, from_attack=False)
+                c.flat(c.cha_mod, on=ev.target, hit=ev)
 
         c.watch(Hit, rider, until=When.EONT, label=c.ref)
     if c.strike():

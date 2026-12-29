@@ -76,6 +76,7 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Ranged,
+    Target,
     Usage,
     When,
     Window,
@@ -362,7 +363,10 @@ _M3094_STRUCK = "the m3094 is hit by an attack"
     recharge=0,
     action=REACTION,
     reach=CloseBurst(2),
-    target=EACH_OTHER,
+    target=Target(
+        "other", 99, everyone=True, label="each nonreptile in the burst",
+        kinds_without=frozenset({"reptile"}),
+    ),
     attack=Attack(vs=FORT, printed=13),
     trigger=_M3094_STRUCK,
     on=Trigger(Hit, when=hits_me, text=_M3094_STRUCK),
@@ -370,14 +374,10 @@ _M3094_STRUCK = "the m3094 is hit by an attack"
 def m3094a2(c: Cast) -> None:
     """No damage line: the blinding is the whole of the hit.
 
-    The printed target is "nonreptiles", which no `Target` can say, so the
-    burst takes everyone caught in it and its own kind is let past here. The
-    second printed recharge -- when it is first bloodied -- is armed on top
+    The second printed recharge -- when it is first bloodied -- is armed on top
     of the die the database files.
     """
     _recharge_on(c, Bloodied, lambda ev: ev.actor == c.me)
-    if c.is_kind("reptile"):
-        return
     if c.strike():
         c.blinded(until=When.SAVE_ENDS)
 

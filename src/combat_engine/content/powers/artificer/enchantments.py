@@ -102,7 +102,7 @@ def p7639(c: Cast) -> None:
             ev.power, Keyword.WEAPON, Keyword.IMPLEMENT
         ):
             return
-        c.flat(cold, dtype=DamageType.COLD, on=ev.target)
+        c.flat(cold, dtype=DamageType.COLD, on=ev.target, hit=ev)
         if _spent(c, wielder, holds, "end the enchantment to hold that creature"):
             c.immobilized(on=ev.target, until=When.SAVE_ENDS)
 

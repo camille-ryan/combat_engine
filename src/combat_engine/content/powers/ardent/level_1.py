@@ -369,7 +369,7 @@ def p11063(c: Cast) -> None:
         if ev.target == victim and ev.attacker in (c.me, *c.allies()):
             c.shift(1, who=ev.attacker)
 
-    c.watch(Hit, reward, until=When.ENCOUNTER)
+    c.watch(Hit, reward, until=When.ENCOUNTER, waits=True)
 
 
 @power(
@@ -466,7 +466,7 @@ def p12933(c: Cast) -> None:
 
     def punish(ev: Hit) -> None:
         if ev.target == victim:
-            c.flat(c.con_mod, on=victim, from_attack=False)
+            c.flat(c.con_mod, on=victim, hit=ev)
 
     def armed(ev: DamageRolled) -> None:
         if ev.source == victim:

@@ -889,7 +889,7 @@ def p11844(c: Cast) -> None:
 
     def symbiosis(ev: Hit) -> None:
         if ev.attacker == c.me and _reach_is(ev.power, "close", "area"):
-            c.damage("1d6", dtype=DamageType.FIRE, on=ev.target)
+            c.damage("1d6", dtype=DamageType.FIRE, on=ev.target, hit=ev)
         elif ev.target == c.me and _reach_is(ev.power, "melee"):
             c.damage("1d6", dtype=DamageType.FIRE, on=ev.attacker)
 

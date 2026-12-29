@@ -220,7 +220,7 @@ def m1076a4(c: Cast) -> None:
         if ev.attacker != me or ev.target is None:
             return
         if c.is_(Condition.UNCONSCIOUS, on=ev.target) or c.is_(Condition.HELPLESS, on=ev.target):
-            c.flat(c.roll("2d6"), on=ev.target)
+            c.damage("2d6", on=ev.target, hit=ev)
             c.ongoing(5, on=ev.target)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -272,7 +272,7 @@ def m115772a1(c: Cast) -> None:
             return
         count = len([f for f in c.enemies() if f != ev.target and c.adjacent_to(f, ev.target)])
         if count >= 2:
-            c.flat(5, on=ev.target)
+            c.flat(5, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1231,8 +1231,7 @@ def m6077a1(c: Cast) -> None:
     module docstring. While already grabbing somebody it can only swing at
     that one and hits automatically; the collective drain pays out once a
     turn no matter how many of its kind are grabbing, off the lowest eid
-    among them, the shape `m1033a1` settled two levels down. "Escape DC 16"
-    has nowhere to go, the usual simplification."""
+    among them, the shape `m1033a1` settled two levels down."""
     me = c.me
     held = c.grabbing()
     victim = held[0] if held else c.target
@@ -1244,7 +1243,7 @@ def m6077a1(c: Cast) -> None:
         if not c.strike(on=victim):
             return
         c.hit(on=victim)
-    c.grab(on=victim)
+    c.grab(on=victim, dc=16)
 
     def toll(ev: TurnStart) -> None:
         if ev.ghost or ev.actor != victim:
