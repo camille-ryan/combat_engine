@@ -36,7 +36,7 @@ of any other ground on the map, says so as a foe does: `"on": "b"`.
 
 A `floor` says what is underfoot, for the picture and for nothing else: one word,
 or rows and a key of its own, as `{"rows": ["ggrrrr", ...], "key": {"g": "grass",
-"r": "road"}}`.
+"r": "road"}}`. `lines` are walls and fences between squares: see `lines.py`.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ from combat_engine.engine.grid import distance, neighbours, spread
 from combat_engine.engine.movement import place, standing_at
 from combat_engine.engine.types import Cover
 
-from . import bars
+from . import bars, lines
 
 Square = tuple[int, int]
 
@@ -127,6 +127,8 @@ class Plan:
     whole: tuple[tuple[str, str], ...] = ()
     #: Letter to what sort of cage, railing or grate it is. #2475.
     fences: tuple[tuple[str, str], ...] = ()
+    #: Walls and fences between two squares.
+    lines: lines.Lines | None = None
     #: Made up by `floors.py`, and none of it the page's. What the scene places by our
     #: words for a room, "the middle", is still placed by those.
     made: bool = False
@@ -194,6 +196,8 @@ class Plan:
         """The walls and the ground. Nobody stands on it yet."""
         grid = world.grid
         grid.blocking |= self.solid
+        if self.lines:
+            self.lines.lay(world)
         for letter, what in self.fences:
             for squares in _touching(self.at(letter)):
                 stands = bars.lay(
@@ -228,8 +232,9 @@ class Plan:
             min(distance(sq, foe) for foe in foes), sq))
         shut, seen, queue = self.shut, set(starts), list(starts)
         while queue and len(starts) < many:     # more heroes than places drawn
-            for sq in sorted(neighbours(queue.pop(0))):
-                if self.inside(sq) and sq not in seen | shut:
+            at = queue.pop(0)
+            for sq in sorted(neighbours(at)):
+                if self.inside(sq) and sq not in seen | shut and not self.between(at, sq):
                     seen.add(sq)
                     queue.append(sq)
                     if self.rows[sq[1]][sq[0]] == FLOOR:
@@ -243,6 +248,10 @@ class Plan:
                 range(many), key=lambda i: rank.get(said[i], 1)), strict=False):
             out[slot] = sq
         return out
+
+    def between(self, a: Square, b: Square) -> bool:
+        """Does a wall or fence on a line stop the step between these two?"""
+        return self.lines is not None and self.lines.shuts(a, b)
 
     def inside(self, sq: Square) -> bool:
         return 0 <= sq[0] < self.width and 0 <= sq[1] < self.height
@@ -396,8 +405,8 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
     def wrong(what: str) -> None:
         problems.append(f"{where}: map: {what}")
 
-    if not isinstance(raw, dict) or set(raw) - {"rows", "key", "floor"}:
-        wrong("it is 'rows' and a 'key', and a 'floor' if you like")
+    if not isinstance(raw, dict) or set(raw) - {"rows", "key", "floor", "lines"}:
+        wrong("it is 'rows' and a 'key', and a 'floor' and 'lines' if you like")
         return None
     rows, key = raw.get("rows"), raw.get("key", {})
     if (not isinstance(rows, list) or not all(isinstance(r, str) for r in rows)
@@ -517,7 +526,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
                 frozenset((x, y) for y, row in enumerate(rows)
                           for x, one in enumerate(row) if one in gate), tuple(under),
                 tuple(harms), tuple(set_up), tuple(plates), tuple(walled),
-                tuple(whole), tuple(fences))
+                tuple(whole), tuple(fences), lines.read(raw.get("lines"), rows, wrong))
     for name, many in many_traps.items():
         if not (found := len(plan.trap_bodies(name))) or found % many:
             wrong(f"{many} of the trap {name!r} are here, and it has {found} "
@@ -547,8 +556,10 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
     reached, queue = {plan.at(PARTY)[0]}, [plan.at(PARTY)[0]]
     shut = plan.shut
     while queue:
-        for sq in neighbours(queue.pop()):
-            if plan.inside(sq) and sq not in shut and sq not in reached:
+        at_ = queue.pop()
+        for sq in neighbours(at_):
+            if (plan.inside(sq) and sq not in shut and sq not in reached
+                    and not plan.between(at_, sq)):
                 reached.add(sq)
                 queue.append(sq)
     cut = [sq for letter in (PARTY, *(k for k, _ in (*names, *friends))) for sq in plan.at(letter)

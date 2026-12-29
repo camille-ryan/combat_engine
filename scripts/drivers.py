@@ -188241,6 +188241,110 @@ def a_hosted_model_is_asked_in_a_way_it_answers(out: Result) -> None:
     del llm.USED[before:]
 
 
+def a_wall_between_two_squares_of_a_map(out: Result) -> None:
+    """`lines` on a map: walls and fences between squares, as the page prints them. #2416."""
+    import copy
+    from pathlib import Path
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.story import module as mod
+    from combat_engine.story import run
+
+    # Two places for the party, in a room whose way out is at the bottom.
+    ROWS = ["############",
+            "#p.........#",
+            "#p.......A.#",
+            "#..........#",
+            "#..........#",
+            "#........A.#",
+            "#..........#",
+            "############"]
+    LINES = [{"from": [2, 1], "to": [2, 6], "is": "wall"},
+             {"from": [6, 3], "to": [4, 3], "is": "fence", "what": "cage bars"}]
+    WALL = {((1, y), (2, y)) for y in range(1, 6)}
+    FENCE = {((4, 2), (4, 3)), ((5, 2), (5, 3))}
+
+    def raw(lines: Any = LINES, rows: Any = None) -> dict:
+        drawn = {"rows": rows or ROWS, "key": {"A": "zz first"}}
+        if lines is not None:
+            drawn["lines"] = lines
+        return {"id": "probeL", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+            "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+            "xp": 2000, "foes": [{"count": 2, "name": "zz first", "role": "brute",
+                                  "level": 2}], "map": drawn}]}
+
+    def refused(**said: Any) -> str:
+        try:
+            mod.parse(copy.deepcopy(raw(**said)), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    out.that(not refused(), "the map is fine", refused())
+    book = mod.parse(raw(), Path("<driver>"))
+    campaign, seen = run.begin(book, seed=2), []
+    campaign.control = ["ai"] * 5
+    start = Encounter.start
+
+    def begun(self: Any, *a: Any, **k: Any) -> Any:
+        if not seen:
+            w = self.world
+            seen.extend((w, {w.need(e, Position).square for e, s in w.each(Side)
+                             if s.team is Team.PC}))
+        return start(self, *a, **k)
+    Encounter.start = begun
+    try:
+        step = run.step(campaign, book, record=False)
+    finally:
+        Encounter.start = start
+    edges = {tuple(sorted(pair)) for pair in seen[0].grid.edges}
+    out.that(edges == WALL | FENCE, "**each run is on the board, one side of a square at a "
+             "time**, whichever end it is written from", f"{sorted(edges)}")
+    drawn = book.scene("f").map
+    kinds = {(a, b): (kind, what) for a, b, kind, what in drawn.lines.edges} \
+        if drawn and drawn.lines else {}
+    out.that({kinds.get(e) for e in WALL} == {("wall", "")}
+             and {kinds.get(e) for e in FENCE} == {("fence", "cage bars")},
+             "a wall is a wall and a fence a fence", f"{kinds}")
+    out.that(len(seen[1]) == 5 and all(x == 1 for x, _ in seen[1]),
+             "**more heroes than places start on the party's side of a wall**", f"{seen[1]}")
+    out.that(step.outcome in ("won", "lost") and step.rounds < 40, "it is fought to an end",
+             f"{step.outcome} {step.rounds}")
+    bare = mod.parse(raw(lines=None), Path("<driver>")).scene("f").map
+    out.that(bare is not None and bare.lines is None and not bare.between((1, 1), (2, 1)),
+             "a map without any has none")
+    if drawn is not None:
+        out.that([drawn.between((1, 5), sq) for sq in ((2, 5), (2, 6), (1, 6), (2, 4))]
+                 == [True, True, False, True] and not drawn.between((1, 6), (2, 6)),
+                 "nobody steps through one, nor past the end of it from corner to corner")
+
+    whole = {"from": [2, 1], "to": [2, 7], "is": "wall"}
+    pillars = [*ROWS[:4], *("##" + r[2:] for r in ROWS[4:7]), ROWS[7]]
+    for why, said, word in (
+            ("a wall with no way round", {"lines": [whole]}, "nobody can walk between"),
+            ("one whose only way round is past its corner",
+             {"lines": [{**whole, "to": [2, 4]}], "rows": pillars}, "nobody can walk between"),
+            ("a slanted one", {"lines": [{**whole, "to": [4, 7]}]}, "isn't straight"),
+            ("one of no length", {"lines": [{**whole, "to": [2, 1]}]}, "isn't straight"),
+            ("one along the map's edge", {"lines": [{**whole, "from": [0, 1], "to": [0, 7]}]},
+             "no squares on both its sides"),
+            ("one that runs off the map", {"lines": [{**whole, "to": [2, 9]}]},
+             "no squares on both its sides"),
+            ("one along the top", {"lines": [{**whole, "from": [2, 8], "to": [4, 8]}]},
+             "no squares on both its sides"),
+            ("one drawn twice", {"lines": [*LINES, {"from": [2, 4], "to": [2, 5],
+                                                    "is": "wall"}]}, "two lines stand"),
+            ("a door, for now", {"lines": [{**whole, "is": "door"}]}, "wall or fence"),
+            ("a fence that says nothing", {"lines": [{**whole, "is": "fence"}]},
+             "'what' a fence is"),
+            ("a corner of one number", {"lines": [{**whole, "to": [2]}]}, "one corner"),
+            ("a word it doesn't know", {"lines": [{**whole, "high": 2}]}, "one corner"),
+            ("none at all", {"lines": []}, "a list of runs")):
+        got = refused(**said)
+        out.that(word in got, f"refused: {why}", got or "it was taken")
+
+
 def a_foe_line_names_its_letter_on_the_map(out: Result) -> None:
     """`spot`: two lines of one name, from two sides. #2417."""
     import copy
@@ -231306,6 +231410,10 @@ DRIVERS = {
     "waits_for_others": (
         some_foes_wait_for_others,
         "some foes act only once others have, and right after them (#2297)",
+    ),
+    "map_lines": (
+        a_wall_between_two_squares_of_a_map,
+        "walls and fences stand between two squares of a drawn map (#2416)",
     ),
     "battle_map": (
         a_fight_on_the_pages_own_map,
