@@ -167,7 +167,7 @@ def p15983(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.PSIONIC],
     trigger="you hit an enemy with a melee attack",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit an enemy with a melee attack"),
+    on=Trigger(Hit, both(by_me, by_melee), "you hit an enemy with a melee attack", creature=True),
 )
 def p16146(c: Cast) -> None:
     """Total concealment against one creature is written as being invisible

@@ -464,7 +464,7 @@ _M1959_FELLED = "the m1959 reduces a creature to 0 hit points or fewer"
     keywords=[Keyword.HEALING, Keyword.NECROTIC],
     attack=Attack(vs=FORT, printed=16),
     trigger=_M1959_FELLED,
-    on=Trigger(Dropped, by_me, _M1959_FELLED),
+    on=Trigger(Dropped, by_me, _M1959_FELLED, creature=True),
 )
 def m1959a2(c: Cast) -> None:
     """"Targets the triggering creature", so the victim comes off the trigger
@@ -2046,8 +2046,8 @@ def _by_my_side(world: World, me: int, ev: Event) -> bool:
     target=NO_TARGET,
     trigger=_M6139_WIN,
     on=(
-        Trigger(Bloodied, _by_my_side, _M6139_WIN),
-        Trigger(Dropped, _by_my_side, _M6139_WIN),
+        Trigger(Bloodied, _by_my_side, _M6139_WIN, creature=True),
+        Trigger(Dropped, _by_my_side, _M6139_WIN, creature=True),
     ),
 )
 def m6139a5(c: Cast) -> None:

@@ -1641,8 +1641,8 @@ _M5193_LANDED = "it bloodies an enemy or reduces one to 0 hit points or fewer"
     target=NO_TARGET,
     trigger=_M5193_LANDED,
     on=(
-        Trigger(Bloodied, by_me, _M5193_LANDED),
-        Trigger(Dropped, by_me, _M5193_LANDED),
+        Trigger(Bloodied, by_me, _M5193_LANDED, creature=True),
+        Trigger(Dropped, by_me, _M5193_LANDED, creature=True),
     ),
 )
 def m5193a5(c: Cast) -> None:

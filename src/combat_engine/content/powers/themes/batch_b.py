@@ -1444,7 +1444,7 @@ def p14213(c: Cast) -> None:
     target=SELF,
     keywords=SHADOW,
     trigger="you hit an enemy with an attack",
-    on=Trigger(Hit, by_me, "you hit an enemy with an attack"),
+    on=Trigger(Hit, by_me, "you hit an enemy with an attack", creature=True),
 )
 def p14214(c: Cast) -> None:
     """Partial concealment is `c.conceal` untotalled."""
@@ -1836,6 +1836,7 @@ def _i_killed_something(world: World, me: int, ev: object) -> bool:
         Dropped,
         _i_killed_something,
         "you drop a nonminion enemy",
+        creature=True,
     ),
     narrative=(
         "skill:arcana", "skill:dungeoneering", "skill:nature", "skill:religion",
@@ -2227,7 +2228,7 @@ def p16092(c: Cast) -> None:
     target=NO_TARGET,
     keywords=MARTIAL,
     trigger="you hit a creature with a charge attack",
-    on=Trigger(Hit, both(by_me, by_charge), "you hit with a charge"),
+    on=Trigger(Hit, both(by_me, by_charge), "you hit with a charge", creature=True),
 )
 def p16402(c: Cast) -> None:
     """"On a natural 20" is read off `Hit.critical`. The two part company

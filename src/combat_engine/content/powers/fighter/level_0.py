@@ -429,7 +429,7 @@ def _my_melee_basic_hit(world: World, me: int, ev: Hit) -> bool:
     target=NO_TARGET,
     keywords=MARTIAL_WEAPON,
     trigger=_BASIC_LANDED,
-    on=Trigger(Hit, _my_melee_basic_hit, _BASIC_LANDED, at_once=True),
+    on=Trigger(Hit, _my_melee_basic_hit, _BASIC_LANDED, at_once=True, creature=True),
 )
 def p12668(c: Cast) -> None:
     """Extra damage "from the triggering attack": more dice on that blow, whose damage is

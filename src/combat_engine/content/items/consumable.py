@@ -127,7 +127,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.components import PowerPoints
 from combat_engine.engine.grid import distance as squares_apart
-from combat_engine.engine.grid import neighbours, spread
+from combat_engine.engine.grid import neighbours
 from combat_engine.engine.query import allies, distance_between, squares, swung
 from combat_engine.engine.types import Light
 
@@ -1848,8 +1848,7 @@ def _against_something_big(c: Cast, who: int) -> bool:
     reads. `c.scenery` alone was the wrong half: it sees no walls, so a
     board with no furniture in it answered no.
     """
-    theirs = squares(c.world, who)
-    if any(sq in c.world.grid.blocking for sq in spread(theirs, 1) - theirs):
+    if c.world.grid.by_a_wall(squares(c.world, who)):
         return True
     mine = c.size_of(who).order
     return any(

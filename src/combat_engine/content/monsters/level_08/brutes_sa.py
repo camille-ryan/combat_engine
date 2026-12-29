@@ -2981,8 +2981,8 @@ _M6501_FELLED = "the m6501 bloodies an enemy or reduces an enemy to 0 hit points
     target=NO_TARGET,
     trigger=_M6501_FELLED,
     on=[
-        Trigger(Bloodied, about_me, "the m6501 bloodies an enemy"),
-        Trigger(Dropped, about_me, "or reduces an enemy to 0 hit points"),
+        Trigger(Bloodied, about_me, "the m6501 bloodies an enemy", creature=True),
+        Trigger(Dropped, about_me, "or reduces an enemy to 0 hit points", creature=True),
     ],
 )
 def m6501a4(c: Cast) -> None:

@@ -48,7 +48,7 @@ from .events import (
     SavingThrow,
     SkillCheck,
 )
-from .query import adjacent, alive, bloodied, can_act, hidden_from, unused_by
+from .query import adjacent, alive, bloodied, can_act, hidden_from, is_trap, unused_by
 from .relations import IMPLIES
 from .types import ActionType, Condition, Keyword, Window
 
@@ -146,6 +146,15 @@ class Trigger:
     #: wrong for the few that change the hit itself: a miss rolled again, damage added to
     #: this same blow, somebody kept standing. Read off the card. #2453.
     at_once: bool = False
+    #: The line says whom the blow is at: "an enemy", "a creature", "a target". So a blow
+    #: at a trap doesn't count, where a plain "when you hit" does. #2583.
+    creature: bool = False
+
+    def answers(self, world: World, me: int, ev: Event) -> bool:
+        """Is this the moment the card means? The class of the event is asked before."""
+        if self.creature and is_trap(world, _struck(ev)):
+            return False
+        return self.when(world, me, ev)
 
     @property
     def classes(self) -> tuple[type[Event], ...]:
@@ -400,7 +409,7 @@ class Triggers:
                 if p is None:
                     continue
                 for trig in p.recharges:
-                    if isinstance(ev, trig.classes) and trig.when(
+                    if isinstance(ev, trig.classes) and trig.answers(
                             self.world, eid, ev):
                         # **Announced now, and on both paths at once**, which
                         # is what the comment here used to say this wanted.
@@ -569,7 +578,7 @@ class Triggers:
                 t for t in p.triggers
                 if isinstance(ev, t.classes)
                 and (t.window or WINDOW_OF.get(p.action_of(t.branch))) is window
-                and (t.when(self.world, eid, ev)
+                and (t.answers(self.world, eid, ev)
                      or any(extra(self.world, eid, ev) for extra in wider))
             ]
             if not answered or unused_by(self.world, eid, ref, ev):
@@ -749,6 +758,11 @@ def by_me(world: World, me: int, ev: Event) -> bool:
 # An answer to a hit waits until the hit is finished (`settle`), and by then the damage is
 # done and the push made. So what the card says of the moment of the hit is asked here, in
 # the trigger, and not in the row's body. #2493.
+
+
+def _struck(ev: Event) -> int:
+    """Whom a blow was at, or who went down."""
+    return getattr(ev, "target", None) or getattr(ev, "actor", None) or 0
 
 
 def _other(me: int, ev: Event) -> int | None:

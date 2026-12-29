@@ -96,7 +96,7 @@ def _dropped_beside_me(world: World, me: int, ev: Dropped) -> bool:
 
 
 BOON = (
-    Trigger(Dropped, by_me, "you reduce an enemy to 0 hit points"),
+    Trigger(Dropped, by_me, "you reduce an enemy to 0 hit points", creature=True),
     Trigger(Dropped, _dropped_beside_me, "an enemy adjacent to you drops to 0 hit points"),
 )
 

@@ -115,6 +115,7 @@ def p11487(c: Cast) -> None:
         Dropped,
         dropped_a_real_one,
         "you drop a nonminion enemy to 0 hit points with an attack",
+        creature=True,
     ),
 )
 def p12793(c: Cast) -> None:

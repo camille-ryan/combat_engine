@@ -184,8 +184,8 @@ def _my_at_will_weapon_attack(world: World, me: int, ev: Event) -> bool:
     keywords=[Keyword.DIVINE, Keyword.ILLUSION, Keyword.PSYCHIC, Keyword.RADIANT],
     trigger=_AT_WILL_SWING,
     on=[
-        Trigger(Hit, when=_my_at_will_weapon_attack, text=_AT_WILL_SWING),
-        Trigger(Miss, when=_my_at_will_weapon_attack, text=_AT_WILL_SWING),
+        Trigger(Hit, when=_my_at_will_weapon_attack, text=_AT_WILL_SWING, creature=True),
+        Trigger(Miss, when=_my_at_will_weapon_attack, text=_AT_WILL_SWING, creature=True),
     ],
 )
 def p13447(c: Cast) -> None:

@@ -2625,7 +2625,7 @@ def _my_rider_landed(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6346_RIDER_HIT,
-    on=Trigger(Hit, _my_rider_landed, _M6346_RIDER_HIT, at_once=True),
+    on=Trigger(Hit, _my_rider_landed, _M6346_RIDER_HIT, at_once=True, creature=True),
 )
 def m6346a4(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

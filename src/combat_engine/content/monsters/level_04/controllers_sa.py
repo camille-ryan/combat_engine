@@ -1324,8 +1324,8 @@ def _ally_felled_somebody(world: World, me: int, ev: Any) -> bool:
     target=NO_TARGET,
     trigger=_M3546_ALLY_FELLED,
     on=(
-        Trigger(Bloodied, _ally_felled_somebody, _M3546_ALLY_FELLED),
-        Trigger(Dropped, _ally_felled_somebody, _M3546_ALLY_FELLED),
+        Trigger(Bloodied, _ally_felled_somebody, _M3546_ALLY_FELLED, creature=True),
+        Trigger(Dropped, _ally_felled_somebody, _M3546_ALLY_FELLED, creature=True),
     ),
 )
 def m3546a5(c: Cast) -> None:

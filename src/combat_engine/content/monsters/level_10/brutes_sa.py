@@ -2177,8 +2177,8 @@ _M5211_LANDED = "it bloodies an enemy or reduces one to 0 hit points or fewer"
     target=NO_TARGET,
     trigger=_M5211_LANDED,
     on=(
-        Trigger(Bloodied, by_me, _M5211_LANDED),
-        Trigger(Dropped, by_me, _M5211_LANDED),
+        Trigger(Bloodied, by_me, _M5211_LANDED, creature=True),
+        Trigger(Dropped, by_me, _M5211_LANDED, creature=True),
     ),
 )
 def m5211a3(c: Cast) -> None:
@@ -3427,7 +3427,7 @@ _M6284_DAMAGES = "its attack damages an enemy"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6284_DAMAGES,
-    on=Trigger(DamageApplied, by_me, _M6284_DAMAGES, at_once=True),
+    on=Trigger(DamageApplied, by_me, _M6284_DAMAGES, at_once=True, creature=True),
 )
 def m6284a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

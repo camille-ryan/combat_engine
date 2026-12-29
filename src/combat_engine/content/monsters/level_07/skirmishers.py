@@ -997,7 +997,7 @@ def _felled_an_enemy(world: World, me: int, ev: DamageApplied) -> bool:
     reach=PERSONAL,
     target=SELF,
     trigger=_M3083_FELLED,
-    on=Trigger(DamageApplied, when=_felled_an_enemy, text=_M3083_FELLED),
+    on=Trigger(DamageApplied, when=_felled_an_enemy, text=_M3083_FELLED, creature=True),
 )
 def m3083a6(c: Cast) -> None:
     """"Effect (No Action)" is a free action with a trigger, which is what

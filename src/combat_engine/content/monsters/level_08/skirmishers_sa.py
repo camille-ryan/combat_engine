@@ -1195,7 +1195,7 @@ _M2077_HITS = "it hits an enemy with an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2077_HITS,
-    on=Trigger(Hit, by_me, _M2077_HITS, at_once=True),
+    on=Trigger(Hit, by_me, _M2077_HITS, at_once=True, creature=True),
 )
 def m2077a4(c: Cast) -> None:
     """The card names a different ref as the actor; it is plainly this

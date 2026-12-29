@@ -1932,7 +1932,7 @@ def m5662a1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it bloodies an enemy",
-    on=Trigger(Bloodied, by_me, "it bloodies an enemy"),
+    on=Trigger(Bloodied, by_me, "it bloodies an enemy", creature=True),
 )
 def m5662a2(c: Cast) -> None:
     """`Bloodied` carries `source`, so `by_me` is the whole of "it bloodies an

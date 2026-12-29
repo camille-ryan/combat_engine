@@ -268,7 +268,7 @@ def _dropped_my_oath(world, me: int, ev: Any) -> bool:  # noqa: ANN001
 @power("f2758", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you drop your oath target",
-       on=Trigger(Dropped, _dropped_my_oath, "you drop your oath target"))
+       on=Trigger(Dropped, _dropped_my_oath, "you drop your oath target", creature=True))
 def f2758(c: Cast) -> None:
     """`Dropped` carries `actor` and `source` and no target, so the
     creature that fell is `actor`. The allies are those beside *it* at

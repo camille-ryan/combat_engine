@@ -384,7 +384,8 @@ def p10703(c: Cast) -> None:
     requires_text="needs two melee weapons",
     trigger=_I_SWING_AN_OPENING,
     on=Trigger(
-        AttackDeclared, when=both(by_me, by_opportunity), text=_I_SWING_AN_OPENING
+        AttackDeclared, when=both(by_me, by_opportunity), text=_I_SWING_AN_OPENING,
+        creature=True,
     ),
 )
 def p11574(c: Cast) -> None:

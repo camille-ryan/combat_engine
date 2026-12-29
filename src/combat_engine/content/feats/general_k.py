@@ -1093,7 +1093,7 @@ def f1988(c: Cast) -> None:
           trigger="you hit a target with f2023b",
        on=Trigger(Hit, lambda w, me, ev: (
            ev.attacker == me and ev.power == "f2023b"
-       ), "you hit with f2023b"))
+       ), "you hit with f2023b", creature=True))
 def f2029(c: Cast) -> None:
     """Re-pointed off `c.cannot_attack(opportunity=)`, and the opportunity
     half is now written. That marker asserted a general absence and was
@@ -1637,7 +1637,7 @@ def f1837(c: Cast) -> None:
            ev.source == me
            and (h := w.get(ev.target, Health)) is not None
            and ev.hp <= h.max_hp // 2 < ev.hp + ev.amount
-       ), "you bloody a creature"))
+       ), "you bloody a creature", creature=True))
 def f1850(c: Cast) -> None:
     """`Bloodied` announces the crossing but not who caused it, so the
     question is asked of `DamageApplied`, which carries both the source
@@ -1765,7 +1765,7 @@ _granted("f2010", "f2010b")
        keywords=[Keyword.DIVINE, Keyword.ZONE], group=CHANNEL_DIVINITY,
        trigger="you hit an enemy with an attack",
        on=Trigger(Hit, lambda w, me, ev: ev.attacker == me,
-                  "you hit an enemy"))
+                  "you hit an enemy", creature=True))
 def f2010b(c: Cast) -> None:
     """"Heavily obscured" is `blocks_sight`: the squares stop sight
     through them, which is the whole mechanical content of the phrase."""
@@ -2138,7 +2138,7 @@ _granted("f1766", "f1766b", swap=Swap(9, Usage.DAILY))
        keywords=[Keyword.DIVINE, Keyword.HEALING, Keyword.RADIANT],
        trigger="you hit an enemy",
        on=Trigger(Hit, lambda w, me, ev: ev.attacker == me,
-                  "you hit an enemy"))
+                  "you hit an enemy", creature=True))
 def f1766b(c: Cast) -> None:
     """`c.grant_attack`'s own `damage_bonus` is a bare number with no type
     to it, so the extra die is laid as a one-shot typed damage modifier on
@@ -2237,7 +2237,7 @@ def f2023b(c: Cast) -> None:
        trigger="you hit a target with f2023b",
        on=Trigger(Hit, lambda w, me, ev: (
            ev.attacker == me and ev.power == "f2023b"
-       ), "you hit with f2023b"))
+       ), "you hit with f2023b", creature=True))
 def f2024(c: Cast) -> None:
     """`to="team"` is one relation per beneficiary held on a single
     effect, so they all end together with the power's own duration."""

@@ -721,7 +721,7 @@ def f3491(c: Cast) -> None:
 @power("f3492", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy with p1767",
-       on=Trigger(Hit, _hit_with("p1767"), "you hit with p1767"))
+       on=Trigger(Hit, _hit_with("p1767"), "you hit with p1767", creature=True))
 def f3492(c: Cast) -> None:
     c.push(2, on=c.trigger.target)
 
@@ -1203,7 +1203,7 @@ def f3511(c: Cast) -> None:
 @power("f3512", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy with p5093",
-       on=Trigger(Hit, _hit_with("p5093"), "you hit with p5093", at_once=True))
+       on=Trigger(Hit, _hit_with("p5093"), "you hit with p5093", at_once=True, creature=True))
 def f3512(c: Cast) -> None:
     """"Instead of causing damage" is a hold on the blow and `Hit` is
     announced before the damage is rolled, so the hold is a one-shot
@@ -1468,7 +1468,7 @@ def f3527(c: Cast) -> None:
        trigger="you hit a slowed or immobilized target",
        on=Trigger(Hit, lambda w, me, ev: by_me(w, me, ev) and (
            is_(w, ev.target, Condition.SLOWED) or is_(w, ev.target, Condition.IMMOBILIZED)
-       ), "you hit a slowed or immobilized target"))
+       ), "you hit a slowed or immobilized target", creature=True))
 def f3528(c: Cast) -> None:
     """Slowed when it is hit: a hit that slows does not count."""
     if c.may("knock the target prone", on=c.trigger.target, who=c.me):
@@ -2073,7 +2073,7 @@ def _missed_with_advantage(world: Any, me: int, ev: Any) -> bool:
 @power("f3551", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you miss an enemy granting combat advantage with an encounter power",
-       on=Trigger(Miss, _missed_with_advantage, "you miss with an encounter power"))
+       on=Trigger(Miss, _missed_with_advantage, "you miss with an encounter power", creature=True))
 def f3551(c: Cast) -> None:
     """"An enemy that grants combat advantage to you" is asked of the
     attack that was made, not of the board afterwards: a one-shot grant has

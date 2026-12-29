@@ -175,7 +175,7 @@ def f3277(c: Cast) -> None:
 @power("f3307", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an enemy with a daily psion power",
-       on=Trigger(Hit, _daily_psionic_hit, "a daily psion hit"))
+       on=Trigger(Hit, _daily_psionic_hit, "a daily psion hit", creature=True))
 def f3307(c: Cast) -> None:
     """"Your next attack against that enemy" is `once=True` on a gate that
     names the creature. The card prints force *or* psychic, so the type
@@ -352,7 +352,7 @@ def f3294(c: Cast) -> None:
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy you are hidden from with a psion power",
        on=Trigger(Hit, both(_psionic_hit, unseen_by_it),
-                  "you hit an enemy you are hidden from"))
+                  "you hit an enemy you are hidden from", creature=True))
 def f3324(c: Cast) -> None:
     """Hiding is broken by attacking, and `resolve.attack` clears it
     *after* the `Hit` goes out -- so asked here the relation still holds,

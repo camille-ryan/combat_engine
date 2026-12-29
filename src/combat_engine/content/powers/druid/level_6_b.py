@@ -220,7 +220,7 @@ def p9657(c: Cast) -> None:
     room = sorted(
         sq
         for sq in spread({c.here}, 10)
-        if c.world.grid.inside(sq) and sq not in walls and spread({sq}, 1) & walls
+        if c.world.grid.inside(sq) and sq not in walls and c.world.grid.by_a_wall({sq})
     )
     if not room:
         return

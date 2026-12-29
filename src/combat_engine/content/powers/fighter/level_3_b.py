@@ -41,7 +41,6 @@ from combat_engine.engine import (
     by_me,
     by_melee,
     power,
-    spread,
 )
 from combat_engine.engine.events import AttackDeclared, Hit, Miss
 from combat_engine.engine.query import adjacent, allies, team
@@ -264,10 +263,7 @@ def p10491(c: Cast) -> None:
     where = beside_me(c, victim)
     if walked and where is not None:
         c.slide(walked, on=victim, to=where)
-    wall = any(
-        sq in c.world.grid.blocking
-        for sq in spread(squares_of(c.world, victim), 1) - squares_of(c.world, victim)
-    )
+    wall = c.world.grid.by_a_wall(squares_of(c.world, victim))
     if c.strike(on=victim):
         c.damage(c.w(1), c.str_mod + (c.dex_mod if wall else 0), on=victim)
         c.prone(on=victim)
@@ -455,7 +451,7 @@ def p2131(c: Cast) -> None:
     requires=has_shield,
     requires_text="needs a shield",
     trigger=_I_LANDED_ONE,
-    on=Trigger(Hit, _i_hit_in_melee, _I_LANDED_ONE),
+    on=Trigger(Hit, _i_hit_in_melee, _I_LANDED_ONE, creature=True),
 )
 def p226(c: Cast) -> None:
     if c.strike():

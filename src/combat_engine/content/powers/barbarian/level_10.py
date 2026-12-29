@@ -456,8 +456,9 @@ _FELLED_OR_BLOODIED = "you bloody an enemy or reduce it to 0 hit points"
     keywords=PRIMAL,
     trigger=_FELLED_OR_BLOODIED,
     on=[
-        Trigger(Bloodied, when=_struck_by, text="you bloody an enemy"),
-        Trigger(Dropped, when=_struck_by, text="you reduce an enemy to 0 hit points"),
+        Trigger(Bloodied, when=_struck_by, text="you bloody an enemy", creature=True),
+        Trigger(Dropped, when=_struck_by, text="you reduce an enemy to 0 hit points",
+                creature=True),
     ],
 )
 def p9579(c: Cast) -> None:

@@ -1089,7 +1089,8 @@ def m4226a0(c: Cast) -> None:
     damage=Damage("1d6", 1),
     trigger="it hits a bloodied enemy with a melee attack",
     on=Trigger(
-        Hit, _hit_a_bloodied_foe_in_melee, "it hits a bloodied enemy in melee"
+        Hit, _hit_a_bloodied_foe_in_melee, "it hits a bloodied enemy in melee",
+        creature=True,
     ),
 )
 def m4226a1(c: Cast) -> None:

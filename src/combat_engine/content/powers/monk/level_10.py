@@ -130,7 +130,7 @@ def p13177(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING, Keyword.PSIONIC],
     trigger="you hit an enemy with a melee attack",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit an enemy with a melee attack"),
+    on=Trigger(Hit, both(by_me, by_melee), "you hit an enemy with a melee attack", creature=True),
 )
 def p13178(c: Cast) -> None:
     c.heal(5 + c.wis_mod, on=c.me)
@@ -210,7 +210,7 @@ def p16175(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.PSIONIC],
     trigger="you hit an enemy with a melee attack",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit an enemy with a melee attack"),
+    on=Trigger(Hit, both(by_me, by_melee), "you hit an enemy with a melee attack", creature=True),
 )
 def p16176(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)

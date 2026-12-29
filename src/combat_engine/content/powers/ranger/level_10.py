@@ -249,7 +249,7 @@ def p10637(c: Cast) -> None:
     target=SELF,
     keywords=MARTIAL,
     trigger=_I_DROP_AN_ENEMY,
-    on=Trigger(DamageApplied, when=_i_dropped_an_enemy, text=_I_DROP_AN_ENEMY),
+    on=Trigger(DamageApplied, when=_i_dropped_an_enemy, text=_I_DROP_AN_ENEMY, creature=True),
 )
 def p10638(c: Cast) -> None:
     """The printed exemption is the first square only."""

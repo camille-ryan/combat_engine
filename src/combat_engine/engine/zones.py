@@ -31,7 +31,7 @@ from .events import (
     ZoneEntered,
     ZoneExited,
 )
-from .grid import Square, spread
+from .grid import Square
 from .query import creatures, is_gone, squares, team
 from .types import ActionType, Condition, Defense, Light
 
@@ -992,7 +992,7 @@ class Zones:
                     obscured=obscured,
                     obscured_for=obscured_for,
                     closed_to=bars, closed_to_for=closed_to_for)
-        zone.squares = spread(squares(self.world, owner), radius)
+        zone.squares = self.world.grid.around(squares(self.world, owner), radius)
         return self._spawn(zone, when, sustain)
 
     def _spawn(self, zone: Zone, when: When,
@@ -1171,7 +1171,8 @@ class Zones:
                 # off for geometry while still announced as occupied.
                 zone.squares = frozenset()
             elif zone.aura is not None:
-                zone.squares = spread(squares(self.world, zone.owner), zone.aura)
+                zone.squares = self.world.grid.around(
+                    squares(self.world, zone.owner), zone.aura)
             was = self.inside.setdefault(eid, set())
             now = {c for c in creatures(self.world) if squares(self.world, c) & zone.squares}
             for actor in sorted(now - was):

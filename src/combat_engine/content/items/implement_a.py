@@ -441,7 +441,7 @@ def _beside_my_companion(world: World, me: int, ev: Hit) -> bool:
     return not mine or adjacent(world, mine[0], ev.target)
 
 
-HIT_BY_ME = Trigger(Hit, by_me, "you hit an enemy with this implement")
+HIT_BY_ME = Trigger(Hit, by_me, "you hit an enemy with this implement", creature=True)
 #: For extra damage on that same hit, which cannot wait until it is over.
 HARDER_HIT = replace(HIT_BY_ME, at_once=True)
 
@@ -602,7 +602,8 @@ def i1583x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING, Keyword.SPIRIT],
     trigger="you hit an enemy adjacent to your spirit companion",
-    on=Trigger(Hit, both(by_me, _beside_my_companion), "you hit an enemy beside your companion"),
+    on=Trigger(Hit, both(by_me, _beside_my_companion), "you hit an enemy beside your companion",
+               creature=True),
 )
 def i1583p1(c: Cast) -> None:
     """The adjacency gate is only applied when there *is* a companion on the
@@ -842,7 +843,7 @@ def i1943p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you deal fire damage to an enemy",
-    on=Trigger(DamageApplied, _fire_by_me, "you deal fire damage to an enemy"),
+    on=Trigger(DamageApplied, _fire_by_me, "you deal fire damage to an enemy", creature=True),
 )
 def i1951p1(c: Cast) -> None:
     """Paragon numbers are out of scope."""
@@ -1107,7 +1108,8 @@ def i2320p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a cursed enemy with an attack power using this rod",
-    on=Trigger(Hit, both(by_me, cursed_by_me), "you hit a cursed enemy with this implement"),
+    on=Trigger(Hit, both(by_me, cursed_by_me), "you hit a cursed enemy with this implement",
+               creature=True),
     requires=on_leg("vestige"),
     requires_text="needs the pact that prints primary vestiges",
 )
@@ -2188,7 +2190,7 @@ def i928x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.POISON],
     trigger="you hit an enemy with a melee attack using this ki focus",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit in melee with this focus"),
+    on=Trigger(Hit, both(by_me, by_melee), "you hit in melee with this focus", creature=True),
 )
 def i928p1(c: Cast) -> None:
     """"Your Strength or Wisdom modifier" is the wielder's choice, taken as
@@ -2211,7 +2213,7 @@ def i928p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you bloody an enemy with an attack",
-    on=Trigger(Bloodied, _i_bloodied_one, "you bloody an enemy"),
+    on=Trigger(Bloodied, _i_bloodied_one, "you bloody an enemy", creature=True),
 )
 def i1029p1(c: Cast) -> None:
     foe = getattr(c.trigger, "actor", None)
@@ -2438,7 +2440,7 @@ def i1345p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you hit an enemy with a melee attack using this ki focus",
-    on=Trigger(Hit, both(by_me, by_melee), "you hit in melee with this focus"),
+    on=Trigger(Hit, both(by_me, by_melee), "you hit in melee with this focus", creature=True),
 )
 def i1355p1(c: Cast) -> None:
     """The flight is granted only for the move it pays for, so "you must
@@ -4108,7 +4110,8 @@ def _hit_one_unseeing_me(world: World, me: int, ev: Event) -> bool:
     target=SELF,
     trigger="you hit an enemy from which you are hidden",
     on=Trigger(
-        Hit, _hit_one_unseeing_me, "you hit an enemy that cannot see you", at_once=True
+        Hit, _hit_one_unseeing_me, "you hit an enemy that cannot see you", at_once=True,
+        creature=True,
     ),
 )
 def i2442x1(c: Cast) -> None:
@@ -4200,7 +4203,8 @@ def i2603p1(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit a nearby enemy with a psychic attack using this staff",
     on=Trigger(
-        Hit, both(by_me, by_keyword(Keyword.PSYCHIC)), "you hit with a psychic power"
+        Hit, both(by_me, by_keyword(Keyword.PSYCHIC)), "you hit with a psychic power",
+        creature=True,
     ),
     keywords=[Keyword.AUGMENTABLE],
 )

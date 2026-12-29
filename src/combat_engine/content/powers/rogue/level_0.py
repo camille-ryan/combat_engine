@@ -67,6 +67,7 @@ def _basic_on_a_giveaway(world: World, me: int, ev: AttackDeclared) -> bool:
         _basic_on_a_giveaway,
         "you make a basic attack against an enemy granting you combat advantage",
         window=Window.BEFORE,
+        creature=True,
     ),
 )
 def p12710(c: Cast) -> None:

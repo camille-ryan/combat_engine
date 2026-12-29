@@ -458,7 +458,7 @@ def _proficient_scimitar(c: Cast) -> bool:
 
 @power("f2803", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF, trigger="you hit an enemy",
-       on=Trigger(Hit, _i_hit, "you hit"))
+       on=Trigger(Hit, _i_hit, "you hit", creature=True))
 def f2803(c: Cast) -> None:
     """Both clauses close the distance, and both name where the shift
     ends, so `_shift_beside` picks the square rather than the decider.

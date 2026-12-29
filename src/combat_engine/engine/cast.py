@@ -1112,7 +1112,7 @@ class Cast:
         everyone but whoever the circle is centred on.
         """
         origin = self.me if of is None else of
-        area = spread(squares(self.world, origin), radius)
+        area = self.world.grid.around(squares(self.world, origin), radius)
         pool = self._side(side, origin)
         return [c for c in pool if squares(self.world, c) & area and alive(self.world, c)]
 
@@ -16883,7 +16883,7 @@ class Cast:
         from .query import squares
 
         runner = who if who is not None else self.me
-        beside = spread(squares(self.world, victim), 1)
+        beside = self.world.grid.around(squares(self.world, victim), 1)
         # Measured as a charge: `c.speed_of` is the ordinary question and a
         # bonus gated on charging is correctly false for it.
         # `target` as well as the word: "+2 to speed when charging an

@@ -1133,7 +1133,7 @@ _swap("f3206", "f3206b", Swap(6, utility=True))
        requires=_wielding("w3719"),
        requires_text="wielding the weapon this chain names",
        trigger="you hit an enemy with a gouge",
-       on=Trigger(Hit, _i_hit, "you hit an enemy"))
+       on=Trigger(Hit, _i_hit, "you hit an enemy", creature=True))
 def f3206b(c: Cast) -> None:
     """"To a square adjacent to the enemy" is `toward=` the creature the
     trigger is about: the squares are offered closest-first, so the step
@@ -1367,7 +1367,7 @@ _swap("f3211", "f3211b", Swap(6, utility=True))
        requires=_wielding("w3720"),
        requires_text="wielding the weapon this chain names",
        trigger="you hit an enemy with the weapon this chain names",
-       on=Trigger(Hit, _i_hit, "you hit an enemy"))
+       on=Trigger(Hit, _i_hit, "you hit an enemy", creature=True))
 def f3211b(c: Cast) -> None:
     """"Against the triggering enemy" is a gate on the attack context,
     which carries `attacker` -- unlike the damage context, which does
@@ -1473,7 +1473,7 @@ def f3214(c: Cast) -> None:
            ev.source == me
            and getattr(ev, "detail", "") == "cf:ranger-f1"
            and distance_between(w, me, ev.target) <= 1
-       ), "your quarry rider damages an adjacent enemy"))
+       ), "your quarry rider damages an adjacent enemy", creature=True))
 def f3215(c: Cast) -> None:
     """**The quarry rider is identifiable after all.**
 
@@ -2728,7 +2728,7 @@ def f3313(c: Cast) -> None:
        trigger="you attack an enemy you have combat advantage against",
        on=Trigger(AttackRolled,
                   lambda w, me, ev: ev.attacker == me and ev.advantage,
-                  "you swing with combat advantage"))
+                  "you swing with combat advantage", creature=True))
 def f3317(c: Cast) -> None:
     """The ally is chosen from within the radius of a telepathy the
     character has. That radius is on the board now -- `rt:r49-t4` lays

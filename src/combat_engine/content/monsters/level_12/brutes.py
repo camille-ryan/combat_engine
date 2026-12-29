@@ -927,7 +927,7 @@ def m3049a2(c: Cast) -> None:
     keywords=[Keyword.FEAR],
     attack=Attack(vs=WILL, printed=15),
     trigger=_M3049_STRUCK,
-    on=Trigger(DamageApplied, when=_damaged_a_foe, text=_M3049_STRUCK),
+    on=Trigger(DamageApplied, when=_damaged_a_foe, text=_M3049_STRUCK, creature=True),
 )
 def m3049a3(c: Cast) -> None:
     """No damage line at all: the opening is the whole of the hit, and it is
@@ -945,7 +945,7 @@ def m3049a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M3049_MATE_STRUCK,
-    on=Trigger(DamageApplied, when=_ally_damaged_a_foe, text=_M3049_MATE_STRUCK),
+    on=Trigger(DamageApplied, when=_ally_damaged_a_foe, text=_M3049_MATE_STRUCK, creature=True),
 )
 def m3049a4(c: Cast) -> None:
     """The ally that struck the blow is the one rewarded, so it is read off

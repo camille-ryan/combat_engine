@@ -659,7 +659,7 @@ def i3230p1(c: Cast) -> None:
        reach=PERSONAL, target=NO_TARGET,
        trigger="you kill a living creature with an attack",
        on=Trigger(Dropped, both(by_me, lambda world, me, ev: ev.dead),
-                  "you kill a creature"))
+                  "you kill a creature", creature=True))
 def i3230p2(c: Cast) -> None:
     """Seven gems, one soul each. "A living creature" is unasked: nothing
     on the board says a thing was alive before it stopped being."""

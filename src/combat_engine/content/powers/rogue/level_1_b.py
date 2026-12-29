@@ -1051,7 +1051,7 @@ def p4472(c: Cast) -> None:
     requires=_light_blade,
     requires_text="needs a light blade",
     trigger="you bloody an enemy with a melee attack",
-    on=Trigger(Bloodied, _i_bloodied_it, "you bloody an enemy with a melee attack"),
+    on=Trigger(Bloodied, _i_bloodied_it, "you bloody an enemy with a melee attack", creature=True),
 )
 def p4473(c: Cast) -> None:
     if c.strike():

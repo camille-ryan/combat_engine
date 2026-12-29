@@ -233,7 +233,7 @@ def f806(c: Cast) -> None:
 @power("f811", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you drop an enemy with a heavy blade",
-       on=Trigger(Dropped, _i_dropped_someone, "you drop an enemy"))
+       on=Trigger(Dropped, _i_dropped_someone, "you drop an enemy", creature=True))
 def f811(c: Cast) -> None:
     """"Shift as a minor action" is a line in the action menu, not a
     bonus -- `c.grant_action` is the verb, and `on=c.me` because it
@@ -601,7 +601,7 @@ def f1322(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you hit an unbloodied enemy with an associated power",
        on=Trigger(Hit, both(hit_with_one_of("p917", "p1758", "p1063"), struck_unbloodied),
-                  "you hit an unbloodied enemy with an associated power"))
+                  "you hit an unbloodied enemy with an associated power", creature=True))
 def f1311(c: Cast) -> None:
     """A shift after the attack. A hit that bloodies was still on somebody unbloodied."""
     if _holding(c, "heavy blade"):
@@ -624,7 +624,7 @@ def f1319(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you hit an unbloodied enemy with an associated power",
        on=Trigger(Hit, both(hit_with_one_of("p4541", "p10592", "p997"), struck_unbloodied),
-                  "you hit an unbloodied enemy with an associated power"))
+                  "you hit an unbloodied enemy with an associated power", creature=True))
 def f1321(c: Cast) -> None:
     """Punishes an unbloodied target for walking away.
 
@@ -688,7 +688,7 @@ def f2339(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you hit an enemy granting you combat advantage",
        on=Trigger(Hit, hit_with_one_of("p4541", "p10592", "p997"),
-                  "you hit with an associated power"))
+                  "you hit with an associated power", creature=True))
 def f2343(c: Cast) -> None:
     """The advantage is read off the hit's own result rather than asked
     of the board again: a one-shot grant has already been spent by the

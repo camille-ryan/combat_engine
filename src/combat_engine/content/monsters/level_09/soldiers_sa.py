@@ -1102,7 +1102,7 @@ def m3249a2(c: Cast) -> None:
 @power(
     "m3249a3", level=9, usage=ENCOUNTER, action=FREE, reach=PERSONAL, target=NO_TARGET,
     trigger="it hits an enemy",
-    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True),
+    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True, creature=True),
 )
 def m3249a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

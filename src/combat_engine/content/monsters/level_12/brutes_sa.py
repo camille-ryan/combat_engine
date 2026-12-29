@@ -571,7 +571,7 @@ def m1152a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=WILL, printed=14),
     trigger=_M1152_BLED,
-    on=Trigger(Bloodied, when=_bloodied_by_row("m1152a0"), text=_M1152_BLED),
+    on=Trigger(Bloodied, when=_bloodied_by_row("m1152a0"), text=_M1152_BLED, creature=True),
 )
 def m1152a1(c: Cast) -> None:
     """No damage on the hit line at all: the hold is the whole of it.
@@ -1805,7 +1805,7 @@ def m4338a2(c: Cast) -> None:
     reach=Melee(2),
     target=NO_TARGET,
     trigger=_M4338_BLED,
-    on=Trigger(Bloodied, when=_bloodied_by_row("m4338a0"), text=_M4338_BLED),
+    on=Trigger(Bloodied, when=_bloodied_by_row("m4338a0"), text=_M4338_BLED, creature=True),
 )
 def m4338a3(c: Cast) -> None:
     """Whether the free claw landed cannot be read off `use`, which reports
