@@ -43413,6 +43413,47 @@ def a_trap_that_misses_does_half_where_its_card_says(out: Result) -> None:
              "and those left off are the ones that print it for a later attack", str(left))
 
 
+def a_missed_pit_puts_you_back_in_the_log(out: Result) -> None:
+    """The log says a hero is back where they were, and not that they moved there. #2522."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.content import terrain
+    from combat_engine.db import game
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.movement import walk
+
+    PIT = "t:900"
+
+    def told(die: int, first: int = 0) -> tuple[str, tuple[int, int], tuple[int, int]]:
+        """What the log says of a walk over a pit, `first` squares of floor before it."""
+        fight = Session.create(seed=3, level=1, pcs=["fighter"] * 2)
+        world, me = fight.world, fight.current
+        assert me is not None
+        world.decider = lambda _w, _k, options, _p="": options[0]
+        for foe in [e for e, side in world.each(Side) if side.team is Team.ENEMY]:
+            world.despawn(foe)
+        x, y = world.need(me, Position).square
+        way = [(x + n, y) for n in range(1, first + 3)]
+        row = dict(must(game().execute(
+            "SELECT * FROM trap WHERE ref = ?", (PIT,)).fetchone(), PIT))
+        terrain.arm(world, way[first], level=1, printed=row)
+        world.rng.loaded = die
+        since = len(world.bus.log)
+        walk(world, me, way)
+        return (render.narrate_span(fight, list(world.bus.log)[since:]), (x, y),
+                world.need(me, Position).square)
+
+    line, was, now = told(1)
+    out.that(now == was and f"is back at {was}" in line and "moves to" not in line,
+             "a pit that misses: back where they were", line)
+    line, was, now = told(1, first=2)
+    out.that(now == (was[0] + 2, was[1]) and f"moves to {now}" in line
+             and "is back" not in line, "put back only to its edge, they did move there", line)
+    line, was, now = told(20)
+    out.that("is back" not in line, "and one that hits puts nobody back", line)
+
+
 def a_trap_that_misses_does_what_its_card_says(out: Result) -> None:
     """*"Miss: The target returns to the last square it occupied, and its movement ends."*
 
@@ -231082,6 +231123,10 @@ DRIVERS = {
         "a held basic attack fires when an enemy walks into reach, once,"
         " and is spent at the start of the holder's next turn whether or"
         " not the trigger ever came (#996)",
+    ),
+    "put_back": (
+        a_missed_pit_puts_you_back_in_the_log,
+        "the log says a hero is back where they were when a pit misses (#2522)",
     ),
     "on_a_miss": (
         a_trap_that_misses_does_what_its_card_says,

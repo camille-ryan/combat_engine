@@ -55,6 +55,7 @@ from combat_engine.engine.events import (
     Dropped,
     EffectExpired,
     Event,
+    Moved,
     PowerResolved,
     PowerUsed,
     Rerolled,
@@ -1990,6 +1991,13 @@ def _moved(d: dict) -> str:
     """
     return _MOVE_VERB.get(d.get("kind_", "walk") or "walk", "moves to")
 
+def _put_back(events: list[Event], end: dict) -> bool:
+    """Did a trap that missed put them back where they set out from? #2522."""
+    steps = [e for e in events if isinstance(e, Moved) and e.actor == end["actor"]]
+    return bool(steps) and steps[-1].kind_ == "place" and (
+        tuple(steps[0].from_) == tuple(steps[-1].to) == tuple(end["at"]))
+
+
 #: A class's edge over everybody who has not acted yet. It ends for each as they
 #: act, a line for every creature in the fight, and nobody was told it began.
 #: And what lasts only for this turn is over with it, or as soon as it has been of use.
@@ -2269,7 +2277,8 @@ def narrate_span(session: Session, events: list[Event],
         elif kind == "DoorMoved":
             lines.append(_door_line(_name(session, d["actor"]), d))
         elif kind == "MoveEnd":
-            lines.append(f"{_name(session, d['actor'])} {_moved(d)} {tuple(d['at'])}")
+            does = "is back at" if _put_back(events, d) else _moved(d)
+            lines.append(f"{_name(session, d['actor'])} {does} {tuple(d['at'])}")
         elif kind == "TurnStart" and not d.get("ghost"):
             lines.append(f"{_whose(session, d['actor'])} turn")
         # Everything ends with the fight. Told, it buries the last blow. Floor that opens
