@@ -116,7 +116,7 @@ export function creatureCard(a, names = (t) => t) {
   const card = div("card-body");
 
   const head = div("card-head");
-  head.appendChild(div(`card-name side-${a.side || "npc"}`, a.label || a.id));
+  head.appendChild(div(`card-name side-${a.side || "npc"}${a.apart ? " apart" : ""}`, a.label || a.id));
   card.appendChild(head);
 
   const rank = a.rank && a.rank !== "standard" ? ` (${a.rank})` : "";
@@ -126,6 +126,7 @@ export function creatureCard(a, names = (t) => t) {
   card.appendChild(div("card-lead", still ? "In the way until it breaks"
     : `${sentence([`Level ${a.level ?? "?"}`, a.calling || a.role])}${rank}`));
   if (a.does?.length) card.appendChild(terms(a.does));
+  if (a.apart) card.appendChild(terms(["on nobody's side", "fights your foes too"]));
 
   const kind = sentence([a.origin, a.mtype]);
   const sub = a.subtypes ? ` (${a.subtypes})` : "";

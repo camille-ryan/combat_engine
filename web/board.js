@@ -248,7 +248,7 @@ export function renderBoard(s) {
     if (!squares.length) continue;
 
     const down = isDown(actor);
-    const token = div(`token side-${actor.side || "npc"}`);
+    const token = div(`token side-${actor.side || "npc"}${actor.apart ? " apart" : ""}`);
     if (actor.is_current) token.classList.add("current");
     if (down) token.classList.add("dead");
     if (actor.bloodied && !down) token.classList.add("bloodied");
@@ -275,7 +275,7 @@ export function renderOrder(s) {
   for (const a of s.actors || []) {
     if (standsStill(a)) continue;
     const down = isDown(a);
-    const chip = div(`unit side-${a.side || "npc"}`);
+    const chip = div(`unit side-${a.side || "npc"}${a.apart ? " apart" : ""}`);
     chip.dataset.actor = a.id;
     if (a.is_current) chip.classList.add("current");
     // A hero at 0 may still get up.

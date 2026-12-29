@@ -78,6 +78,7 @@ from combat_engine.engine.zones import Zone
 from combat_engine.etl.sanitise import possessive
 from combat_engine.policy.threat import expected_vs, keep_up
 from combat_engine.story.danger import SHUT
+from combat_engine.story.quits import Apart
 from combat_engine.story.seat import Way
 
 from . import asks, dangers, dto, picking, terms
@@ -472,6 +473,8 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         calling=wire.callings.get(wire.id(eid) or "", ""),
         does=session.bars if eid in wire.built else [],
         side="pc" if side and side.team is Team.PC else "npc",
+        apart=world.get(eid, Apart) is not None and side is not None
+        and side.team is Team.NEUTRAL,
         square=pos.square,
         squares=sorted(pos.squares),
         hp=health.hp,

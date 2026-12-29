@@ -188724,6 +188724,59 @@ def a_scene_says_which_foe_opens_doors(out: Result) -> None:
              "it is true or false, and for a foe")
 
 
+def the_board_says_who_is_on_nobodys_side(out: Result) -> None:
+    """The page is told who fights everybody, for as long as they do. #2393, page half."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import render
+    from combat_engine.api import story as wire
+    from combat_engine.api.seat import StoryFight
+    from combat_engine.api.session import SESSIONS
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.components import Health
+    from combat_engine.story.quits import Apart, take_sides
+
+    foes = [{"count": 2, "name": "zz band", "role": "soldier", "level": 3},
+            {"count": 1, "name": "zz boar", "role": "brute", "level": 3, "apart": True}]
+    with (tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.dict(SESSIONS),
+          patch.object(wire, "keep", lambda _story: None)):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "l", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+                "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+                "foes": foes}]}))
+        before = set(SESSIONS)
+        story = wire.start(str(path), seed=5, scripted=True)
+        story.fights = "own"
+        wire.advance(story)
+        fight = next(s for k, s in SESSIONS.items()
+                     if k not in before and isinstance(s, StoryFight))
+        world = fight.world
+        beast = next(e for e, _ in world.each(Apart))
+        band = [e for e, side in world.each(Side) if side.team is Team.ENEMY]
+
+        def marked() -> list[int]:
+            return [e for e, _ in world.each(Health) if render.actor_dto(fight, e).apart]
+
+        out.that(len(band) == 2 and marked() == [beast], "only the one who fights everybody",
+                 f"{marked()} of {beast} and {band}")
+        out.that(render.actor_dto(fight, beast).side == "npc", "and it is still a foe to strike")
+        # Others stand on that side for reasons of their own, and don't fight everybody.
+        was, world.need(band[0], Side).team = Team.ENEMY, Team.NEUTRAL
+        out.that(marked() == [beast], "one who is only nobody's friend is not marked",
+                 str(marked()))
+        world.need(band[0], Side).team = was
+        for one in band:
+            world.need(one, Health).hp = 0
+        take_sides(world)
+        out.that(marked() == [], "once the others are down it is a foe like any other",
+                 str(marked()))
+        fight.over = True
+
+
 def a_foe_can_be_on_nobodys_side(out: Result) -> None:
     """`apart`: it fights the party's other foes too, and the fight waits for it. #2393."""
     import copy
@@ -230960,6 +231013,10 @@ DRIVERS = {
     "companion_magic": (
         a_companion_knows_their_own_magic,
         "a companion is told what magic they have outside a fight, and no more (#1787)",
+    ),
+    "apart_shown": (
+        the_board_says_who_is_on_nobodys_side,
+        "the page is told who is on nobody's side, while they are (#2393)",
     ),
     "foe_apart": (
         a_foe_can_be_on_nobodys_side,

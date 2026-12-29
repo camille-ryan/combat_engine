@@ -254,6 +254,8 @@ class ActorDTO(BaseModel):
     #: A gate or bars: whom it holds back, and how to be rid of it. Empty for a creature.
     does: list[str] = Field(default_factory=list)
     side: str
+    #: On nobody's side: it fights the heroes and their other foes alike. #2393.
+    apart: bool = False
     square: Square
     squares: list[Square]
     hp: int

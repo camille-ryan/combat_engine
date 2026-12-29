@@ -1018,6 +1018,62 @@ def _check_gate(page, check: Checks) -> None:  # noqa: ANN001
         page.goto(f"{base}/story.html")
 
 
+def _check_apart(page, check: Checks) -> None:  # noqa: ANN001
+    """One on nobody's side has a colour of its own, and its card says so. #2393."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "l", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+                "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+                "foes": [{"count": 2, "name": "zz band", "role": "brute", "level": 3},
+                         {"count": 1, "name": "zz boar", "role": "brute", "level": 3,
+                          "apart": True}]}]}))
+        made = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "fights": True})
+        page.goto(f"{base}/story.html?story={made}")
+        offer = page.locator("#choices button", has_text="Play the fight")
+        on = page.locator("#advance")
+        for _ in range(60):
+            if offer.count():
+                break
+            if on.is_visible() and on.is_enabled():
+                on.click()
+            page.wait_for_timeout(250)
+        offer.click()
+        page.wait_for_url("**fight=*")
+        fight = page.url.split("fight=")[1].split("&")[0]
+        state = page.request.get(f"{base}/api/encounter/{fight}").json()
+        own = [a["id"] for a in state["actors"] if a["apart"]]
+        shown = _became(page, lambda: _table(page).get("apart") == " ".join(own), 30000)
+        foes = _table(page).get("foes", "").split()
+        check.that(len(own) == 1 and shown and len(foes) == 2 and own[0] not in foes,
+                   "on the table one on nobody's side has a colour of its own",
+                   f"{own} {_table(page).get('apart')} {foes}")
+        chips = page.locator("#order .unit")
+        _became(page, lambda: chips.count() == len(state["actors"]))
+        edge = {c["id"]: c["edge"] for c in chips.evaluate_all(
+            "all => all.map(c => ({id: c.dataset.actor,"
+            " edge: getComputedStyle(c).borderTopColor}))")}
+        mine = {edge[a["id"]] for a in state["actors"] if a["side"] == "pc"}
+        band = {edge[i] for i in foes}
+        check.that(len({edge.get(own[0])} | mine | band) == 3 and len(mine) == len(band) == 1,
+                   "and in the turn order, where there are three", str(edge))
+        page.locator("#tabletop").uncheck()
+        card = page.locator("#card")
+        page.locator(f'#board .token[data-actor="{own[0]}"]').hover()
+        _became(page, lambda: "nobody's side" in card.inner_text())
+        told = card.inner_text()
+        hue = card.locator(".card-name").evaluate("e => getComputedStyle(e).color")
+        page.locator(f'#board .token[data-actor="{foes[0]}"]').hover()
+        _became(page, lambda: "nobody's side" not in card.inner_text())
+        check.that("on nobody's side" in told and "nobody's side" not in card.inner_text()
+                   and hue == edge[own[0]], "its card says so, and another foe's does not",
+                   f"{told[:200]} {hue}")
+        page.locator("#tabletop").check()
+        page.wait_for_timeout(300)
+
+
 def _check_land(page, check: Checks) -> None:  # noqa: ANN001
     """A fight on a map of its own: rocks are rocks, and brush is walked into. #2297."""
     base = page.url.split("/story.html")[0]
@@ -2327,6 +2383,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _open_story(page, page.url.split("/story.html")[0])
     _check_own_fight(page, check)
     _check_gate(page, check)
+    _check_apart(page, check)
     _check_land(page, check)
     _check_puzzle(page, check)
     _check_gear(page, check)

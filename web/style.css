@@ -9,6 +9,7 @@
   --ink-dim: #9aa3b2;
   --pc: #5ea9ff;
   --npc: #ff7a6b;
+  --apart: #b987ff;
   --good: #6bd08a;
   --warn: #e8c46a;
   --bad: #ff7a6b;
@@ -542,6 +543,9 @@ main {
   border-color: var(--pc);
   background: rgba(94, 169, 255, 0.16);
 }
+.token.apart { border-color: var(--apart); background: rgba(185, 135, 255, 0.16); }
+.unit.apart { border-top-color: var(--apart); }
+.card-name.side-npc.apart { color: var(--apart); }
 
 .token.current {
   box-shadow:

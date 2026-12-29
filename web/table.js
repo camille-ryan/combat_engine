@@ -47,7 +47,8 @@ const LENS = 20;
 //: a fight opens on makes it this wide if everybody still fits.
 const SMALL = 32;
 const NEAR = 52;
-const SIDE = { pc: "#4b9bff", npc: "#ff6a4d" };
+const SIDE = { pc: "#4b9bff", npc: "#ff6a4d", apart: "#b987ff" };
+const sideOf = (actor) => (actor.apart && SIDE.apart) || SIDE[actor.side] || SIDE.npc;
 const ZONES = ["#8f6bff", "#39c0a5", "#ffb02e", "#ff5f9e"];
 /** What a danger of the room is made of, where its page's numbers say. */
 const STUFF = {
@@ -727,7 +728,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     root.add(yaw);
     yaw.add(tip);
     tip.add(run);
-    const health = put(new THREE.BoxGeometry(1, 0.05, 0.12), new THREE.MeshBasicMaterial({ color: SIDE[actor.side] || SIDE.npc }), 0, tall + 0.08);
+    const health = put(new THREE.BoxGeometry(1, 0.05, 0.12), new THREE.MeshBasicMaterial({ color: sideOf(actor) }), 0, tall + 0.08);
     const glow = new THREE.Group();
     const tray = new THREE.Group();
     root.add(glow, tray);
@@ -765,7 +766,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     base.castShadow = base.receiveShadow = true;
     const health = new THREE.Mesh(
       new THREE.BufferGeometry(),
-      new THREE.MeshBasicMaterial({ color: SIDE[actor.side] || SIDE.npc }),
+      new THREE.MeshBasicMaterial({ color: sideOf(actor) }),
     );
     health.rotation.x = -Math.PI / 2;
     health.position.y = BASE_THICK + 0.006;
@@ -1313,6 +1314,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   function report() {
     host.dataset.stands = String([...stands.values()].filter((s) => !s.still).length);
     host.dataset.foes = [...stands.values()].filter((s) => `#${s.health.material.color.getHexString()}` === SIDE.npc).map((s) => s.id).join(" ");
+    host.dataset.apart = [...stands.values()].filter((s) => `#${s.health.material.color.getHexString()}` === SIDE.apart).map((s) => s.id).join(" ");
     host.dataset.doorways = String(doorways);
     host.dataset.barriers = [...stands.values()].filter((s) => s.still && !s.down).map((s) => s.id).join(" ");
     host.dataset.down = String([...stands.values()].filter((s) => s.down).length);
@@ -1358,7 +1360,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       s.root.position.set(at.x, 0, at.z);
       s.full = actor.hp_max || 1;
       dress(s, actor);
-      s.health.material.color.set(SIDE[actor.side] || SIDE.npc);
+      s.health.material.color.set(sideOf(actor));
       setHealth(s, actor.hp);
       lay(s, countersFor(actor));
       const out = actor.dead || actor.hp <= 0;
