@@ -67,6 +67,9 @@ from combat_engine.etl.sanitise import (
     ordinary,
 )
 from combat_engine.etl.sanitise import (
+    guarded as _sanitise_guarded,
+)
+from combat_engine.etl.sanitise import (
     identifies as _sanitise_identifies,
 )
 from combat_engine.etl.sanitise import (
@@ -126,19 +129,9 @@ def _guarded() -> tuple[str, ...]:
     what says so. A sub-check that quietly does nothing is the fault this
     file's `NOTHING_IN_SCOPE` exists for.
 
-    **This is the gate only, not the scrubber.** `identifies()` is shared
-    with `etl/build.py`, so hooking it there would move every spec and owe a
-    rebuild and a wide sweep. Teaching the ETL to substitute these is the
-    larger, costed half and is not this.
+    The build swaps these too, from the same list: `etl/build._guarded_names`.
     """
-    if not GUARDED_FILE.exists():
-        return ()
-    out = []
-    for line in GUARDED_FILE.read_text().splitlines():
-        term = line.strip()
-        if term and not term.startswith("#"):
-            out.append(term.lower())
-    return tuple(out)
+    return _sanitise_guarded()
 
 
 def _guarded_status() -> str:
@@ -167,8 +160,8 @@ def _identifies(
 ) -> bool:
     """`sanitise.identifies`, with the guarded list consulted first.
 
-    Wrapped here rather than in `sanitise` so the ETL's substitution is
-    unchanged -- see `_guarded()`.
+    Wrapped here rather than in `sanitise`: the build swaps a guarded name in
+    a pass of its own, by where it stands -- see `_guarded()`.
     """
     if _is_guarded(name):
         return True
@@ -238,28 +231,6 @@ SPEC_KNOWN = {
     ("feat", "f3589"): "#584 -- a positional group heading, not the row meant",
     ("feat", "f3590"): "#584 -- a positional group heading, not the row meant",
     ("feat", "f3591"): "#584 -- a positional group heading, not the row meant",
-    # **Eight real findings, surfaced the first time the guarded list ran**
-    # and not waived away: each spec prints a Product Identity creature name
-    # in clear, and a spec reaches an authoring brief verbatim.
-    #
-    # They are here **by ref and never by name**, which is the whole reason
-    # this baseline is keyed on `(table, ref)` -- writing the phrase would
-    # be the gate leaking the thing it guards.
-    #
-    # **Listed rather than fixed, because the fix is not cheap.** The ETL
-    # misses them for the same reason the gate did: `build.py` shares
-    # `sanitise.identifies`, whose two-ordinary-word waiver is what lets
-    # these through. Teaching the scrubber the guarded list fixes all eight
-    # at source and moves every spec, so it owes a rebuild and a wide sweep.
-    # That is the costed half and it is #1753.
-    ("monster_power", "m4806a4"): "#1753 -- PI name, scrubber waives it",
-    ("monster_power", "m4806a5"): "#1753 -- PI name, scrubber waives it",
-    ("companion", "comp:38"): "#1753 -- PI name, scrubber waives it",
-    ("companion_power", "comp:38a0"): "#1753 -- PI name, scrubber waives it",
-    ("trap", "t:92"): "#1753 -- PI name, scrubber waives it",
-    ("trap", "t:106"): "#1753 -- PI name, scrubber waives it",
-    ("trap", "t:447"): "#1753 -- PI name, scrubber waives it",
-    ("associate", "x10_54"): "#1753 -- PI name, scrubber waives it",
 }
 
 #: Read once each. `_components` asks them per candidate word.

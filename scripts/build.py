@@ -12,9 +12,9 @@ symlinks into the main checkout:
     data/game.db      -> <main>/data/game.db
 
 That is right for the input -- the compendium is large and git-ignored and
-wants one copy -- and a hazard for the output, because `etl.build` opens with
-`GAME.unlink(missing_ok=True)` and rebuilds from scratch, by design. So a
-rebuild started here deletes and rewrites the database the main checkout
+wants one copy -- and a hazard for the output, because `etl.build` rebuilds
+from scratch and swaps the result in, by design. So a
+rebuild started here replaces the database the main checkout
 reads, and a worktree is on a branch whose ETL changes are by definition not
 merged. After it, `master`'s working tree holds the **old** ETL code while
 `data/game.db` holds data built by the **new** one, and every reader there --
@@ -71,7 +71,7 @@ def _live_readers() -> list[str]:
     """Other `scripts/` processes running right now.
 
     Every one of them resolves rows through `data/game.db`, and this build
-    opens by deleting it. Fails open -- if `ps` cannot be read the build
+    ends by replacing it. Fails open -- if `ps` cannot be read the build
     proceeds, because refusing on a broken probe would be worse than the
     hazard.
     """
@@ -137,7 +137,7 @@ if __name__ == "__main__":
             f"refusing: this is a git worktree and `data/game.db` is a symlink\n"
             f"into {main}, which is on `master` and holds the old ETL code.\n"
             f"\n"
-            f"A rebuild here deletes and rewrites that checkout's database, so\n"
+            f"A rebuild here replaces that checkout's database, so\n"
             f"its readers would run against data\n"
             f"their code does not match. Do ETL work on `master`, or after this\n"
             f"branch merges.\n"
@@ -151,17 +151,24 @@ if __name__ == "__main__":
         print(
             f"refusing: {len(readers)} other `scripts/` process(es) are live, "
             f"and they read\n"
-            f"`data/game.db` -- which this build opens by deleting.\n"
+            f"`data/game.db` -- which this build ends by replacing.\n"
             f"\n"
             f"{listed}\n"
             f"\n"
-            f"Deleting it under a reader does not slow that run, it makes it\n"
+            f"Replacing it under a reader does not slow that run, it makes it\n"
             f"*wrong*: `audit.py` reports a raise on a sound row, and a sweep\n"
             f"certifies nothing. Wait for them to finish.\n"
             f"\n"
             f"`--force` if you mean it.",
             file=sys.stderr)
         raise SystemExit(1)
-    from combat_engine.etl.build import build
+    from combat_engine.etl.build import BEFORE, GAME, build
 
     print(build().render())
+    if BEFORE.exists():
+        # What to audit after an import change: these refs, not every row.
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import moved
+
+        print(f"\nmoved since the build before ({BEFORE.name}):")
+        moved.main([str(BEFORE), str(GAME)])
