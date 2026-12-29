@@ -625,8 +625,8 @@ def _enemy_eids(world: World) -> list[int]:
     """
     return sorted(
         eid for eid, side in world.each(Side)
-        if side.team is Team.ENEMY or (world.get(eid, Apart) is not None
-        and world.get(eid, Barrier) is None)
+        if (side.team is Team.ENEMY or world.get(eid, Apart) is not None)
+        and world.get(eid, Barrier) is None
     )
 
 
