@@ -264,6 +264,13 @@ def step_back(world: World, eid: int) -> None:
         step(world, eid, mv.stepped_from, kind="place", room=STOP)
 
 
+def stop_here(world: World, eid: int) -> None:
+    """Whatever move it is making, by choice or not, ends in this square: a pit. #2573."""
+    mv = world.get(eid, Movement)
+    if mv is not None:
+        mv.ends_here = True
+
+
 def _still(world: World, eid: int, kind: str, was: Gait) -> Gait:
     """`was`, less what the creature has shaken off since. Laid again, it is new. #1896."""
     now = _gait(world, eid, kind)
@@ -436,7 +443,7 @@ def step(
     going = world.get(eid, Movement)
     if going is not None:
         going.stepped_from = from_
-        going.stepping, going.sent_back = True, False
+        going.stepping, going.sent_back, going.ends_here = True, False, False
     if in_play(world, eid) and (
             mode not in OVERHEAD or not _occupied(world, eid, target)):
         # Overhead and directly above somebody: stay out of the occupancy
@@ -509,6 +516,8 @@ def step(
         going.stepping = False
         if going.sent_back:
             step(world, eid, from_, kind="place", room=STOP)
+        elif going.ends_here:
+            return False
     return pos.square != from_
 
 

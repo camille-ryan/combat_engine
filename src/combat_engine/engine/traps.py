@@ -357,9 +357,9 @@ _LASTS = {"save": When.SAVE_ENDS, "turn": When.EOTNT, "start": When.SOTNT,
 
 
 def _play(world: World, eid: int, victim: int, trap: Trap,
-          steps: tuple[tuple[Any, ...], ...]) -> None:
+          steps: tuple[tuple[Any, ...], ...], crit: bool = False) -> None:
     """What a card does beside plain damage, in printed order. #2522, #2253."""
-    from .movement import forced, step_back
+    from .movement import forced, step_back, stop_here
     from .query import alive, speed
 
     for what, *how in steps:
@@ -373,6 +373,15 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
             _hold(world, eid, victim, trap, "", "save", burn=how)
         elif what == "back":
             step_back(world, victim)
+        elif what == "stop":
+            stop_here(world, victim)
+        elif what == "surge":
+            health = world.need(victim, Health)
+            health.surges = max(0, health.surges - 1)
+        elif what == "both":
+            _play(world, eid, victim, trap, tuple(how))
+        elif what == "crit":        # this on a critical hit, and otherwise the next
+            _play(world, eid, victim, trap, tuple(how[:1] if crit else how[1:]))
         elif what in ("push", "pull", "slide"):
             far = speed(world, victim) if how[0] == "speed" else how[0]
             forced(world, eid, victim, Forced(what), far, power=trap.ref)
@@ -401,11 +410,12 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
 
 def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: str, *,
           burn: Any = None, worse: tuple[Any, ...] | None = None,
-          after: tuple[Any, ...] | None = None, saves: int = 0) -> None:
+          after: tuple[Any, ...] | None = None, saves: int = 0, escape: int = 0) -> None:
     """Conditions and a burn that end together.
 
     `worse` is what takes their place on a failed save, `after` what is left when they
-    end, and `saves` what the card adds to each save. No card prints both of the first
+    end, `saves` what the card adds to each save, and `escape` the number that gets one
+    out. No card prints both of the first
     two for one hold: `after` would come as it worsened. #2253.
     """
     from .query import alive
@@ -425,7 +435,7 @@ def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: st
         ongoing=(burn[0], DamageType(burn[1]) if burn[1] else DamageType.UNTYPED)
         if burn else None,
         escalate=failed if worse else None, on_end=[left] if after else (),
-        save_mod=saves, by=trap.ref)
+        save_mod=saves, escape_dc=escape, by=trap.ref)
 
 
 def fire(
@@ -502,8 +512,8 @@ def fire(
     # Through `resolve.attack` with the trap itself as the attacker, so
     # `query.is_trap(ctx["attacker"])` is true for the rows that ask and a
     # bonus hung on the trap by a power is read like anybody else's.
-    landed = bool(attack(world, eid, victim, bonus,
-                         _DEFENCES.get(trap.defence, Defense.REF), power=trap.ref))
+    landed = attack(world, eid, victim, bonus,
+                    _DEFENCES.get(trap.defence, Defense.REF), power=trap.ref)
     if dice and (landed or trap.half_on_a_miss):
         kinds = tuple(DamageType(k) for k in trap.damage_types)
         full = world.rng.roll(dice_or_flat(dice)).total if rolled is None else rolled
@@ -514,7 +524,8 @@ def fire(
         _play(world, eid, victim, trap, trap.on_a_miss)
         return False
     if trap.on_a_hit:
-        _play(world, eid, victim, trap, trap.on_a_hit)
+        _play(world, eid, victim, trap, trap.on_a_hit, landed.critical)
+        _secondary(world, eid, victim, trap)
         return True
     # **And the printed save-ends burn, which nothing applied.**
     # `check.py --only rules` has named this on every run: *"303 of 631
