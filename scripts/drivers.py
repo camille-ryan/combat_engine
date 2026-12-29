@@ -121607,6 +121607,59 @@ def a_door_on_a_line_reaches_the_page(out: Result) -> None:
              "a portcullis is seen and shot through, and says so", str(bars.does))
 
 
+def a_charge_is_shown_at_its_own_odds(out: Result) -> None:
+    """*"You gain a +1 bonus to the attack roll of your charge attack."* The page showed the
+    odds of the same blow made standing still. The blow really struck is the measure. #2219."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.query import creatures
+    from combat_engine.policy.threat import expected_vs
+
+    def alone(seed: int) -> tuple[Any, int, int, int | None]:
+        """A hero and a foe with open floor between them, and the charge there is."""
+        session = Session.create(seed=seed, level=3, pcs=["fighter"])
+        world, wire = session.world, session.wire
+        hero = next(e for e in creatures(world) if (wire.id(e) or "").startswith("pc"))
+        foe = next(e for e in sorted(creatures(world))
+                   if not (wire.id(e) or "").startswith("pc"))
+        for e in [*creatures(world), *(eid for eid, _ in world.each(Trap))]:
+            if e not in (hero, foe):
+                world.despawn(e)
+        world.grid.blocking.clear()
+        for e, at in ((hero, (2, 5)), (foe, (7, 5))):
+            world.grid.lift(e)
+            world.need(e, Position).square = at
+            world.grid.place(e, world.need(e, Position).squares)
+        return session, hero, foe, next(
+            (n for n, a in enumerate(session.options()) if a.kind == "charge"), None)
+
+    seed = next((n for n in range(1, 25) if alone(n)[3] is not None), None)
+    if seed is None:
+        out.that(False, "a hero who can charge")
+        return
+    session, hero, foe, found = alone(seed)
+    n = must(found, "a charge")
+    world, action = session.world, session.options()[n]
+    shown = next(o for o in render.state(session).options if o.index == n).forecast
+    asked = {how: round(expected_vs(world, hero, action.ref, foe, how=how), 1)
+             for how in ("", "charge")}
+    was = len(world.bus.log)
+    world.rng.loaded = 10
+    session.act(n)
+    while session.gate.question is not None:
+        session.gate.answer(len(session.gate.question.options) - 1)
+    blow = next(e for e in list(world.bus.log)[was:] if isinstance(e, AttackRolled)
+                and e.attacker == hero)
+    real = (21 - blow.defence + blow.total - blow.natural) / 20
+    out.that(shown is not None and shown.hit_chance == round(real, 3),
+             "**the page shows a charge at the odds it is struck at**",
+             f"{action.ref} {shown and shown.hit_chance} {real}")
+    out.that(shown is not None and shown.expected_damage == asked["charge"] > asked[""],
+             "and what it deals on average goes by those odds", f"{shown} {asked}")
+
+
 def the_page_is_told_who_rides_whom(out: Result) -> None:
     """A rider and its mount share a space, so the page draws one on the other's back. The
     mount's step brings the rider, and is told before the rider's own. #2392."""
@@ -236577,6 +236630,10 @@ DRIVERS = {
     "hung_on_lines": (
         a_door_on_a_line_reaches_the_page,
         "a door between two squares reaches the page, and is opened from beside it (#2416)",
+    ),
+    "charge_odds_shown": (
+        a_charge_is_shown_at_its_own_odds,
+        "the page shows a charge at the odds it is struck at (#2219)",
     ),
     "who_rides": (
         the_page_is_told_who_rides_whom,

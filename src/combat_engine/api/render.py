@@ -1147,9 +1147,10 @@ def _forecast(session: Session, action: Action, p) -> dto.ForecastDTO | None:  #
     actor = session.current
     if actor is None:
         return None
+    how = "charge" if action.kind == "charge" else ""  # +1 to hit, and more by some rows. #2219
     chances = [c for t in action.targets
                if (c := p.hit_chance(world, actor, t, action.branch, action.augment,
-                                     weapon=action.weapon)) is not None]
+                                     weapon=action.weapon, how=how)) is not None]
     if len(chances) != len(action.targets):
         return None
     mean = sum(chances) / len(chances)
@@ -1157,7 +1158,7 @@ def _forecast(session: Session, action: Action, p) -> dto.ForecastDTO | None:  #
     # weapon, and priced against this target. The chance to hit is in it.
     arm = (action.weapon, action.branch) if action.weapon or action.branch else None
     keep_up(world)  # or a strike spent since is still counted
-    deals = [expected_vs(world, actor, action.ref, t, arm=arm) for t in action.targets]
+    deals = [expected_vs(world, actor, action.ref, t, arm=arm, how=how) for t in action.targets]
     # A blast that catches friends does not count what they take as gain.
     team = world.need(actor, Side).team
     friendly = [(s := world.get(t, Side)) is not None and s.team is team for t in action.targets]
