@@ -103,7 +103,7 @@ from collections.abc import Callable, Collection
 from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
-from typing import Any
+from typing import Any, NamedTuple
 
 from .cast import Cast
 from .query import attack_rolls_twice, defence
@@ -114,6 +114,32 @@ from .types import DamageType
 #: convolving one costs more than looking it up.
 _CACHE: dict[str | int, dict[int, Fraction]] = {}
 _DICE = re.compile(r"\s*(\d*)d(\d+)\s*(?:([+-])\s*(\d+))?\s*$")
+
+
+class Way(NamedTuple):
+    """One way an attack can go, and what it deals then."""
+
+    odds: float
+    hits: int
+    misses: int
+    dealt: float
+    #: The rolls a bonus afterwards made or could have made a hit, each by the share of the
+    #: die it saves: above 0 for a miss that was saved, below for one too low. #2526.
+    near: tuple[float, ...] = ()
+
+    def at(self, live: float, base: float) -> float:
+        """How likely this way is where a roll hits `live` of the time, and not `base`.
+
+        A bonus saves the same faces whoever is struck, so a saved miss keeps its odds.
+        """
+        out = self.odds * (live / base) ** self.hits * ((1 - live) / (1 - base)) ** self.misses
+        for share in self.near:
+            wide = abs(share)
+            # A 1 always misses, so against an easy target there is less to save.
+            saves = min(wide, max(0.0, 0.95 - live))
+            out *= (saves / wide if share > 0
+                    else max(0.0, 1 - live - saves) / max(0.05, 1 - base - wide))
+        return out
 
 
 def dist(dice: str | int) -> dict[int, Fraction]:
@@ -694,16 +720,16 @@ def expected(world: Any, me: int, ref: str, target: int, *,
              ticks: Fraction = ONGOING_TICKS,
              burns: set[DamageType] | None = None,
              branch: int = 0,
-             paths: list[tuple[float, int, int, float]] | None = None,
+             paths: list[Way] | None = None,
              again: Callable[[], object] | None = None,
              only: Collection[int] | None = None) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
 
     `ticks` is how many turns ongoing damage lasts; 0 leaves it out. `burns` is
     filled with the kinds of ongoing damage any path leaves. `branch` is which half of
-    a "Melee or Ranged" line is used. `paths` is filled with each way it can go: how
-    likely, how many rolls hit and missed, and the damage. `again` is called before each
-    path but the first, to put back anything of the caller's that a path used up.
+    a "Melee or Ranged" line is used. `paths` is filled with each `Way` it can go.
+    `again` is called before each path but the first, to put back anything of the caller's
+    that a path used up.
     `only` counts what these creatures take, and nothing else the row does: the total and
     the damage in `paths` alike. The rolls stay as they are, so a flank still helps.
 
@@ -786,7 +812,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             if (had := world.get(me, kind)) is not None]
 
     def walk(prefix: list[tuple[bool, bool, int]],
-             odds: Fraction = Fraction(1), saved: int = 0) -> Fraction:
+             odds: Fraction = Fraction(1), near: tuple[float, ...] = ()) -> Fraction:
         # Every path starts from the same board, or one that moved swings at nobody.
         # Not after the last: `threat.stance_gain` wants the stance left standing.
         if prefix:
@@ -809,18 +835,21 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         rest, share = Fraction(0), Fraction(1)
         if low:
             # Only the misses from `low` up were made hits. The others are tried apart.
-            far = Fraction(low - 1, prefix[-1][2])
-            rest = far * walk([*prefix[:-1], (False, False, low - 1)], odds * far, saved)
-            share, odds, saved = 1 - far, odds * (1 - far), saved + 1
+            faces_missed = prefix[-1][2]
+            far, wide = Fraction(low - 1, faces_missed), (faces_missed - low + 1) / 20
+            rest = far * walk([*prefix[:-1], (False, False, low - 1)], odds * far,
+                              (*near, -wide))
+            share, odds, near = 1 - far, odds * (1 - far), (*near, wide)
         if rolled is None:
             if paths is not None and value:
-                hits = sum(hit for hit, _, _ in prefix) + saved
-                paths.append((float(odds), hits, len(prefix) - hits, float(value)))
+                hits = sum(hit for hit, _, _ in prefix)
+                paths.append(Way(float(odds), hits, len(prefix) - hits - len(near),
+                                 float(value), near))
             return rest + share * (value or 0)
         if len(prefix) >= cap:
             return rest
         return rest + share * sum(
-            (p * walk([*prefix, (hit, crit, nat)], odds * p, saved)
+            (p * walk([*prefix, (hit, crit, nat)], odds * p, near)
              for p, hit, crit, nat in faces(
                  rolled.need, rolled.crit_range, crits, rolled.twice)),
             Fraction(0),

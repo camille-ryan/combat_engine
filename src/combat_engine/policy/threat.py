@@ -71,6 +71,7 @@ from combat_engine.engine.components import (
 )
 from combat_engine.engine.durations import When, keywords_of
 from combat_engine.engine.events import Note
+from combat_engine.engine.expect import Way
 from combat_engine.engine.query import alive, creatures, has_combat_advantage, kinds_of
 from combat_engine.engine.types import (
     ActionType,
@@ -1359,7 +1360,7 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
     _pose_the_feature(w, me, ref)
     _pose_the_sort(w, me, foe, sort)
     kinds: set[DamageType] = set()
-    paths: list[tuple[float, int, int, float]] = []
+    paths: list[Way] = []
     if arm is not None:
         kw["branch"] = arm[1]
     try:
@@ -1378,7 +1379,7 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
     store[_key(eid, ref, arm, sort, "burns")] = frozenset(kinds)
     # One roll that does nothing on a miss is what most rows are, and needs no paths.
     store[*key, "paths"] = tuple(paths)
-    store[*key, "plain"] = all((h, m) == (1, 0) for _, h, m, _ in paths)
+    store[*key, "plain"] = all((w.hits, w.misses, w.near) == (1, 0, ()) for w in paths)
     return out
 
 
@@ -2200,12 +2201,13 @@ def _over_the_ways(world: Any, eid: int, ref: str, target: int, arm: Arm, dmg: f
         return min(dmg * live / base, left)
     scale = dmg / row_damage(world, eid, ref, arm, sort)
     # A miss does nothing to a minion, whatever the row prints for one.
-    spared = any(not hits and misses for _, hits, misses, _ in paths
-                 ) and is_minion(world, target)
-    return sum(
-        odds * (live / base) ** hits * ((1 - live) / (1 - base)) ** misses
-        * min(dealt * scale, left)
-        for odds, hits, misses, dealt in paths if hits or not (misses and spared))
+    def missed(way: Way) -> bool:
+        return not way.hits and max(way.near, default=0) <= 0 and (
+            way.misses > 0 or bool(way.near))
+
+    spared = any(map(missed, paths)) and is_minion(world, target)
+    return sum(way.at(live, base) * min(way.dealt * scale, left)
+               for way in paths if not (spared and missed(way)))
 
 
 def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> float:
@@ -2224,7 +2226,7 @@ def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> f
     if whole <= 0 or left <= 0 or not paths:
         return max(0.0, min(whole, left))
     dmg = _against(world, eid, ref, target, arm)
-    most = max(dealt for *_, dealt in paths) * dmg
+    most = max(way.dealt for way in paths) * dmg
     if most <= left * row_damage(world, eid, ref, arm, sort):
         return min(whole, left)
     live = chance(world, eid, target, get(ref), arm)
@@ -2247,7 +2249,7 @@ def _at_most(world: Any, eid: int, ref: str, target: int) -> float:
     # Best at one end or the other, unless it can go one hit *and* one miss: that is
     # likeliest in the middle.
     paths = memo(world, ROWS).get(_key(eid, ref, None, sort, "paths"), ())
-    both = any(hits and misses for _, hits, misses, _ in paths)
+    both = any(way.near or (way.hits and way.misses) for way in paths)
     return max(_over_the_ways(world, eid, ref, target, None, dmg, live / 20, base)
                for live in (range(1, 20) if both else (1, 19)))
 

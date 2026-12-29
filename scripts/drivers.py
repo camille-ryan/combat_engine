@@ -169694,6 +169694,8 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     extra that answers the attack being made, one used up by the first outcome tried,
     rolling twice for the better, and a bonus added after a near miss.
     """
+    import copy
+
     from combat_engine import chargen, story
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine.cast import Cast
@@ -169752,6 +169754,44 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
         ai = T._at_once(w, me, ref, sort=frozenset({T.OPEN}) if edge else frozenset())
         real = struck(w, me, ref, edge)
         out.that(close(ai, real), f"{say} is in the price", f"AI {ai:.1f}, real {real:.1f}")
+
+    # -- the same bonus against a real enemy, easy to hit and hard. It saves four faces of
+    # the die from either; those were taken for ordinary hits. #2526.
+    from combat_engine.content import loader
+    from combat_engine.engine.components import Budget, Mod
+    from combat_engine.engine.types import Team
+
+    def against(harder: int, held: str, n: int = 800) -> tuple[float, float]:
+        """The AI's price and the average really struck, on an enemy so much harder to hit."""
+        w, me = alone("ranger", "p851", *([held] if held else []))
+        foe = loader.spawn(w, "m75", (5, 6), team=Team.ENEMY)
+        w.effects.apply(foe, foe, When.ENCOUNTER, label="harder", mods=[
+            (foe, Mod(what="ac", value=harder, kind="untyped", label="harder"))])
+        Encounter(w).start()
+        D.forget()
+        ai = T.expected_vs(w, me, "p851", foe)
+        had = [copy.deepcopy(w.need(me, kind)) for kind in (Powers, Budget)]
+        stood, h, dealt = set(w.effects.live), w.need(foe, Health), 0
+        for i in range(n):
+            w.rng = Rng(i)
+            h.hp = h.max_hp = 10**6
+            for kind in had:
+                w.add(me, copy.deepcopy(kind))
+            at = len(w.bus.log)
+            must(get("p851"), "p851").body(
+                Cast(world=w, me=me, ref="p851", target=foe, targets=[foe]))
+            dealt += sum(ev.amount for ev in w.bus.log[at:]
+                         if isinstance(ev, DamageApplied) and ev.target == foe)
+            for eff in [e for k, e in list(w.effects.live.items()) if k not in stood]:
+                w.effects.end(eff, "measured")
+        return ai, dealt / n
+
+    for harder, held, say in ((-8, "p13213", "**easy to hit, a bonus after a near miss**"),
+                              (4, "p13213", "**hard to hit, the same**"),
+                              (-8, "", "control: easy to hit, and no such bonus")):
+        ai, real = against(harder, held)
+        out.that(close(ai, real), f"{say} is in the price (#2526)",
+                 f"AI {ai:.1f}, real {real:.1f}")
 
     # -- two dice for the better, by something laid first: once in the price, not twice
     w, me = alone("avenger", "mba", "p3069")
