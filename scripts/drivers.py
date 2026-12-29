@@ -217565,6 +217565,179 @@ def feats_are_for_the_armour_the_kind_wears(out: Result) -> None:
         out.that(off(cls, "", right), f"and the plain {cls} is told the other way about {right}")
 
 
+def a_monster_row_costs_what_its_card_says(out: Result) -> None:
+    """Rows that cost another action than the card prints. A reaction filed as free answers
+    without limit, and an attack filed as a move or as free is a second attack. #2511."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, DamageRolled, PowerUsed
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import Forced, forced, shift, walk
+    from combat_engine.engine.query import hidden_from
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType
+
+    def fight(first: str, *foes: tuple[str, tuple[int, int]],
+              hero: tuple[int, int] = (9, 8)) -> tuple[World, int, list[int]]:
+        """One hero, and it is `first`'s turn: "hero" or "foe"."""
+        w = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+        them = [spawn(w, ref, at) for ref, at in foes]
+        me = chargen.spawn(w, chargen.Character("fighter", 8, []), hero)
+        for one in (me, *them):
+            w.need(one, Health).hp = w.need(one, Health).max_hp = 900
+        w.need(me, Powers).known[:] = ["mba"]
+        w.encounter = Encounter(w)
+        w.encounter.start()
+        while w.turn != (me if first == "hero" else them[0]):
+            w.encounter.advance()
+        return w, me, them
+
+    def used(w: World, ref: str) -> list[int]:
+        return [e.actor for e in w.bus.log if isinstance(e, PowerUsed) and e.power == ref]
+
+    # What each card prints, read by hand.
+    printed = {
+        "standard": "m3315a3 m2107a1 m1680a1 m3833a2 m6427a2 m5910a3",
+        "move": "m1496a5 m2065a4 m6408a6",
+        "free": "m5493a3 m5917a5",
+        "immediate_reaction": "m192a3 m239a1 m276a2 m278a4 m442a5 m4928a9 m5030a4 m5660a3 "
+        "m5684a3 m5748a1 m5982a2 m6073a7 m6117a6 m6509a3 m6523a3 m920a2 m920a5 m872a3 "
+        "m1009a2 m1011a3 m1012a3 m2546a4 m6109a5 m4195a2"}
+    fight("hero", ("m239", (8, 8)))
+    off = [(ref, want, row.action.value) for want, refs in printed.items()
+           for ref in refs.split() if (row := must(get(ref), ref)).action.value != want]
+    out.that(not off, "each of 35 rows costs what its card prints", str(off))
+
+    w, me, (it,) = fight("hero", ("m239", (8, 8)))
+    for _ in range(2):
+        w.need(it, Position).square = (8, 8)
+        w.rng.loaded = 1
+        use(w, me, "mba", targets=[it], spend=False)
+        w.rng.loaded = None
+    out.that(len(used(w, "m239a1")) == 1, "**missed twice in a turn, m239 shifts away once**",
+             str(used(w, "m239a1")))
+
+    for ref, row in (("m1009", "m1009a2"), ("m1011", "m1011a3"), ("m1012", "m1012a3")):
+        w, me, them = fight("foe", (ref, (4, 8)), (ref, (9, 4)), (ref, (9, 12)))
+        w.rng.loaded = 1
+        went = Cast(world=w, me=them[0], ref="drivers:charges").charge_at(me)
+        w.rng.loaded = None
+        took = used(w, row)
+        out.that(bool(went) and len(took) == 1 and took[0] in them[1:],
+                 f"**{row}: one charges, and one other goes at the same foe**",
+                 f"went {went}, {took} of {them}")
+        w, me, them = fight("foe", (ref, (9, 9)), (ref, (4, 8)))
+        use(w, them[0], must(w.need(them[0], Powers).known[0], ref), targets=[me])
+        out.that(not used(w, row), "and a plain blow is not answered", str(used(w, row)))
+
+    for moves, want in ((False, 1), (True, 0)):
+        w, me, (it,) = fight("hero", ("m2546", (7, 8)))
+        if moves:
+            walk(w, me, [(9, 7)])
+        w.need(it, Position).square = (7, 8)
+        w.encounter.advance()
+        out.that(len(used(w, "m2546a4")) == want,
+                 "m2546a4: a foe beside it that stood still is struck" if want else
+                 "and one that moved is not", str(used(w, "m2546a4")))
+
+    w, me, (it,) = fight("hero", ("m4195", (8, 8)))
+    shift(w, me, (10, 8))
+    out.that(used(w, "m4195a2") == [it] and w.need(it, Position).square[0] == 9,
+             "**m4195a2: after the shift it steps up, and swings**",
+             f"{used(w, 'm4195a2')} {w.need(it, Position).square}")
+
+    for how, want in (("walks", 1), ("is pushed", 0)):
+        w, me, (it,) = fight("hero", ("m6109", (5, 8)))
+        if how == "walks":
+            walk(w, me, [(10, 8)])
+        else:
+            forced(w, it, me, Forced.PUSH, 1)
+        out.that(w.need(me, Position).square != (9, 8) and len(used(w, "m6109a5")) == want,
+                 f"m6109a5: a foe near it {how}, and it {'moves' if want else 'stays'}",
+                 str(used(w, "m6109a5")))
+
+    w, me, (it,) = fight("foe", ("m2065", (8, 8)))
+    n = len(w.bus.log)
+    use(w, it, "m2065a4", spend=False)
+    out.that(not any(isinstance(e, DamageRolled) for e in w.bus.log[n:])
+             and w.need(it, Position).square != (8, 8), "m2065a4 shifts, and strikes nobody")
+
+    w, me, (it,) = fight("foe", ("m6408", (8, 8)), hero=(20, 15))
+    use(w, it, "m6408a6")
+    kept = []
+    # Kept going by itself while the standard action is there, and lost once it is spent.
+    for spent in (False, True):
+        while w.turn != me:
+            w.encounter.advance()
+        while w.turn != it:
+            w.encounter.advance()
+        if spent:
+            w.encounter.spend(it, ActionType.STANDARD)
+        w.encounter.advance()
+        kept.append(me in hidden_from(w, it))
+    out.that(kept == [True, False], "m6408a6 stays unseen while it is sustained", str(kept))
+
+
+def a_blow_from_the_dark_does_its_printed_damage(out: Result) -> None:
+    """Four creatures that hit harder unseen asked after the blow had given them away, so
+    the bigger damage never landed. #2545."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, DamageRolled, Hit
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import distance_between
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+
+    # The card's own dice: the least and the most, seen and then unseen.
+    for ref, seen, unseen, burns in (("m6038a1", (5, 19), (12, 26), False),
+                                     ("m6584a1", (6, 16), (7, 24), False),
+                                     ("m115772a2", (9, 21), (21, 39), False),
+                                     ("m4707a0", (3, 12), (5, 24), True)):
+        for dark, (low, high) in ((False, seen), (True, unseen)):
+            did: list[int] = []
+            lit = set()
+            w = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+            it = spawn(w, ref[:ref.rindex("a")], (8, 8))
+            foe = chargen.spawn(w, chargen.Character("fighter", 8, []), (10, 8))
+            w.need(foe, Health).hp = w.need(foe, Health).max_hp = 9000
+            w.need(foe, Powers).known.clear()
+            if distance_between(w, it, foe) > 1:
+                w.need(foe, Position).square = (9, 8)
+            w.encounter = Encounter(w)
+            w.encounter.start()
+            while w.turn != it:
+                w.encounter.advance()
+            for _ in range(60):
+                if dark:
+                    Cast(world=w, me=it, ref="drivers:dark").invisible()
+                n = len(w.bus.log)
+                w.rng.loaded = 17
+                use(w, it, ref, targets=[foe], spend=False)
+                w.rng.loaded = None
+                new = w.bus.log[n:]
+                if any(isinstance(e, Hit) for e in new):
+                    did.append(sum(e.amount for e in new if isinstance(e, DamageRolled)))
+                    lit.add(any(getattr(e, "ongoing", None) for e in w.effects.of(foe)))
+            wide = (high - low) / 2
+            out.that(len(did) == 60 and low <= min(did) and max(did) <= high
+                     and max(did) - min(did) > wide / 2
+                     and abs(sum(did) / 60 - (low + high) / 2) < wide / 4,
+                     f"{ref} {'unseen' if dark else 'seen'} does {low} to {high}", str(did))
+            if burns:
+                out.that(lit == {dark}, f"and {'sets' if dark else 'does not set'} it alight",
+                         str(lit))
+
+
 def unseen_until_the_attack_is_over(out: Result) -> None:
     """"Invisible until it attacks", on four creatures that hit harder while the victim
     can't see them. The veil went on the roll, so the bigger blow never landed. #2542."""
@@ -227424,6 +227597,14 @@ DRIVERS = {
     "unseen_till_done": (
         unseen_until_the_attack_is_over,
         "unseen until it attacks lasts until that attack has done its damage (#2542)",
+    ),
+    "card_action_cost": (
+        a_monster_row_costs_what_its_card_says,
+        "35 monster rows cost the action their card prints, and a reaction answers once",
+    ),
+    "blow_from_the_dark": (
+        a_blow_from_the_dark_does_its_printed_damage,
+        "four creatures that hit harder unseen really do (#2545)",
     ),
     "item_choice_facts": (
         an_items_choice_goes_by_its_owner_and_its_level,

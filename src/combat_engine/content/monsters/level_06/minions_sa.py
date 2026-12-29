@@ -549,7 +549,7 @@ def m5493a2(c: Cast) -> None:
     "m5493a3",
     level=6,
     usage=AT_WILL,
-    action=ActionType.IMMEDIATE_REACTION,
+    action=ActionType.FREE,
     reach=PERSONAL,
     target=NO_TARGET,
     no_provoke=True,

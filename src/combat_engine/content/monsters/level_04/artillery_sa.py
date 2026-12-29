@@ -3186,7 +3186,7 @@ def _arcane_hit(world: World, me: int, ev: Hit) -> bool:
     "m6509a3",
     level=4,
     usage=ENCOUNTER,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6509_ARCANE,

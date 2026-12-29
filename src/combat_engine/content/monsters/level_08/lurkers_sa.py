@@ -940,9 +940,10 @@ def m3460a5(c: Cast) -> None:
 )
 def m4707a0(c: Cast) -> None:
     victim = c.target
+    unseen = c.is_hidden()      # before the blow, which gives it away. #2545.
     if c.strike():
         c.hit()
-        if victim is not None and c.is_hidden():
+        if victim is not None and unseen:
             c.flat(c.roll("2d6"), dtype=DamageType.FIRE, on=victim)
             c.ongoing(10, DamageType.FIRE, on=victim)
 
