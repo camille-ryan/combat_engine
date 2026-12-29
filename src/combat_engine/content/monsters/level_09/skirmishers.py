@@ -117,7 +117,6 @@ from combat_engine.engine import (
     use,
 )
 from combat_engine.engine.events import (
-    AdjacencyGained,
     AttackDeclared,
     Bloodied,
     DamageApplied,
@@ -893,32 +892,9 @@ def m3072a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3072a1(c: Cast) -> None:
-    """It walks its two squares and lashes out at everything it passes.
-
-    `AdjacencyGained` read from the other side of the usual: `mover` has to
-    be this creature, because the printed line is about **its** approach
-    rather than somebody else's. That field is what `closed_on_me` reads to
-    exclude exactly this case, and without it the two sentences are the same
-    event. The pair is emitted mirrored, so `actor` is checked as well or
-    every neighbour is counted twice.
-
-    The swings come after the step rather than during it: an attack resolved
-    from inside `movement.step` would land while the creature is between
-    squares, and the printed line settles for "during the shift".
-    """
     me = c.me
     _recharge_on(c, Bloodied, lambda ev: ev.actor == me)
-    met: list[int] = []
-
-    def closed(ev: AdjacencyGained) -> None:
-        if ev.mover == me and ev.actor == me and ev.other not in met:
-            met.append(ev.other)
-
-    watcher = c.watch(AdjacencyGained, closed, until=When.EOT, on=me, label=c.ref)
-    c.shift(2)
-    c.world.effects.end(watcher, "the shift is over")
-    for who in met:
-        use(c.world, me, "m3072a0", targets=[who], spend=False)
+    c.in_passing(2, "m3072a0", shifting=True, times=99, beside=True, quiet="")
 
 
 _M3072_HURT = "the m3072 takes damage from an attack"

@@ -27,7 +27,7 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - The target runs, under its own power, as far from you as it can.
 - `c.hover(self, squares_: 'int' = 0, *, across: 'int' = 0, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, sustain: 'ActionType | None' = None) -> 'Effect | None'`
   - Go up and stay up. Yours, so it defaults to the caster.
-- `c.in_passing(self, far: 'int', swing: 'str | Callable[[int], object]' = '', *, shifting: 'bool' = False, at: 'str' = '', times: 'int' = 1, apart: 'bool' = True, reach: 'int' = 0, quiet: 'str' = 'leaving', only: 'Iterable[int] | None' = None, after: 'Callable[[int], object] | None' = None) -> 'list[int]'`
+- `c.in_passing(self, far: 'int', swing: 'str | Callable[[int], object]' = '', *, shifting: 'bool' = False, at: 'str' = '', times: 'int' = 1, apart: 'bool' = True, reach: 'int' = 0, quiet: 'str' = 'leaving', only: 'Iterable[int] | None' = None, after: 'Callable[[int], object] | None' = None, beside: 'bool' = False) -> 'list[int]'`
   - *"It flies 8 squares and makes one melee basic attack at any point during that
 - `c.jump(self, squares_: 'int', *, on: 'int | None' = None, toward: 'int | None' = None, away_from: 'int | None' = None, no_provoke: 'bool' = False) -> 'int'`
   - A jump: ground crossed rather than walked over.

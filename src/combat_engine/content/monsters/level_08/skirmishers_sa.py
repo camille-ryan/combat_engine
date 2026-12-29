@@ -929,18 +929,11 @@ def m1826a2(c: Cast) -> None:
     damage=Damage("3d4", 5, kind=LIMITED),
 )
 def m1826a3(c: Cast) -> None:
-    struck: set[int] = set()
-    remaining = c.speed_of()
-    while True:
-        for foe in c.enemies():
-            if c.adjacent(foe) and foe not in struck:
-                struck.add(foe)
-                if c.strike(on=foe):
-                    c.hit(on=foe)
-        if remaining <= 0:
-            break
-        c.shift(1)
-        remaining -= 1
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+
+    c.in_passing(c.speed_of(), swing, shifting=True, times=99, quiet="")
 
 
 @power(
