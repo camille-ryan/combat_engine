@@ -173950,11 +173950,11 @@ def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
         if w.turn == foe:
             break
         enc.advance()
-    c = Cast(world=w, me=foe, ref="m239a0", target=foe)
-    c.form(until=When.ENCOUNTER, revert=ActionType.MINOR, label="m239a0")
-    c.only_action("m239a0", on=foe, until=When.ENCOUNTER)
+    c = Cast(world=w, me=foe, ref="drivers:shell", target=foe)
+    c.form(until=When.ENCOUNTER, revert=ActionType.MINOR, label="drivers:shell")
+    c.only_action("drivers:shell", on=foe, until=When.ENCOUNTER)
     act = D.DoctrinePolicy().act(w, enc, foe, legal(w, enc, foe))
-    out.that((act.kind, act.ref) == ("drop", "m239a0"),
+    out.that((act.kind, act.ref) == ("drop", "drivers:shell"),
              "**a weak creature shut in its own form comes out as well**",
              f"{act.kind} {act.ref}")
 
