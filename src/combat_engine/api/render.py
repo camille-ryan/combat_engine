@@ -70,6 +70,7 @@ from combat_engine.engine.query import (
     creatures,
     defence,
     is_,
+    mind,
     speed,
     squares,
     surge_value,
@@ -150,6 +151,8 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
         status=session.status,
         current=wire.id(actor),
         awaiting_input=session.awaiting,
+        ruled_by=_name(session, ruler) if actor is not None and (
+            ruler := mind(world, actor)) != actor else "",
         winner=session.encounter.winner.value if session.encounter.winner else None,
         rounds=world.round if session.encounter.finished else None,
         board=board(session),
@@ -2056,6 +2059,12 @@ _MOVE_VERB = {
 _FORCED = {"push": "pushed", "pull": "pulled", "slide": "slid"}
 
 
+def _ruled(session: Session, event: Event) -> str:
+    """Who decides for whoever's turn this is, when it is not them. #2587."""
+    master = session.ruled.get(event.seq)
+    return "" if master is None else f", and {_name(session, master)} decides what they do"
+
+
 def _moved(d: dict) -> str:
     """"moves to" for a walk, and the truth for everything else.
 
@@ -2377,7 +2386,7 @@ def narrate_span(session: Session, events: list[Event],
             does = "is back at" if _put_back(events, d) else _moved(d)
             lines.append(f"{_name(session, d['actor'])} {does} {tuple(d['at'])}")
         elif kind == "TurnStart" and not d.get("ghost"):
-            lines.append(f"{_whose(session, d['actor'])} turn")
+            lines.append(f"{_whose(session, d['actor'])} turn" + _ruled(session, event))
         # Everything ends with the fight. Told, it buries the last blow. Floor that opens
         # is told by the story, and as nothing that ends. #2434.
         elif (kind == "EffectExpired" and d["why"] not in ("died", "encounter over")
@@ -2437,7 +2446,7 @@ def narrate(session: Session, event: Event) -> str:
         return f"Round {d['round']}"
     if kind == "TurnStart":
         return f"{_whose(session, d['actor'])} turn" + (
-            " (dead)" if d.get("ghost") else "")
+            " (dead)" if d.get("ghost") else _ruled(session, event))
     if kind == "TurnEnd":
         return ""
     if kind == "PowerUsed":

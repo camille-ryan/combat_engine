@@ -549,6 +549,8 @@ class EncounterStateDTO(BaseModel):
     status: str
     current: str | None
     awaiting_input: bool
+    #: Who decides for the one whose turn it is, if they are dominated. #2587.
+    ruled_by: str = ""
     winner: str | None = None
     rounds: int | None = None
     board: BoardDTO

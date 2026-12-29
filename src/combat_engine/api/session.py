@@ -35,9 +35,10 @@ from combat_engine.engine import (
     legal,
     perform,
 )
-from combat_engine.engine.events import OpportunityWindow
+from combat_engine.engine.actions import recharge
+from combat_engine.engine.events import OpportunityWindow, TurnStart
 from combat_engine.engine.grid import Square
-from combat_engine.engine.query import alive
+from combat_engine.engine.query import alive, mind
 from combat_engine.policy import take_turn
 from combat_engine.policy.doctrine import DoctrinePolicy
 from combat_engine.story.battlemap import Plan
@@ -237,6 +238,21 @@ class Session:
     def __post_init__(self) -> None:
         #: When anybody's mini changed, for the page to redraw it then. #2330.
         self.minis = Watch(self.world)
+        #: Whose turn began under somebody else's will: who that is, by the event's number.
+        self.ruled: dict[int, int] = {}
+        self.world.bus.on(TurnStart, self._who_decides, late=True)
+
+    def _who_decides(self, ev: TurnStart) -> None:
+        if (master := mind(self.world, ev.actor)) != ev.actor:
+            self.ruled[ev.seq] = master
+
+    def plays(self, actor: int) -> bool:
+        """Does the player choose what this creature does now? Whoever dominates it chooses
+        on its turn, whichever side either of them is on. #2587."""
+        from combat_engine.engine import Side
+
+        side = self.world.get(mind(self.world, actor), Side)
+        return side is not None and side.team is Team.PC
 
     # -- building -----------------------------------------------------------
 
@@ -368,8 +384,18 @@ class Session:
         """Characters ask the player; monsters ask the policy."""
         from combat_engine.engine import Side
 
+        def ready(ev: TurnStart) -> None:
+            # `take_turn` rolls this for whoever the computer plays.
+            side = self.world.get(ev.actor, Side)
+            if side and side.team is not Team.PC and self.plays(ev.actor):
+                recharge(self.world, ev.actor)
+
+        self.world.bus.on(TurnStart, ready, late=True)
+
         def decide(actor: int, kind: str, options: list[Any], prompt: str) -> Any:
+            # What answers something that happened is still the creature's own to use.
             side = self.world.get(actor, Side)
+            asked = side and side.team is Team.PC if kind == "trigger" else self.plays(actor)
             # `theirs` is the same rule `on_window` below already states:
             # a question parked inside somebody else's action cannot be
             # answered, because the answer arrives on a request that cannot
@@ -379,7 +405,7 @@ class Session:
             # whole session -- the worker blocked on `_answers.get()` and
             # the HTTP call never came back. The first row in the tree to
             # be offered that way hung the app at round 3.
-            if side and side.team is Team.PC and not (self._theirs or self._setting_up):
+            if asked and not (self._theirs or self._setting_up):
                 said = asks.settled(self, actor, options) if kind == "trigger" else None
                 return self.gate.decide(actor, kind, options, prompt) if said is None else said
             return self.policy.decide(self.world, actor, kind, options, prompt)
@@ -406,15 +432,12 @@ class Session:
     @property
     def awaiting(self) -> bool:
         """Is it a character's turn, with the player owed a decision?"""
-        from combat_engine.engine import Side
-
         if self.gate.busy:
             return True
         actor = self.current
         if actor is None or self.encounter.finished:
             return False
-        side = self.world.get(actor, Side)
-        return bool(side and side.team is Team.PC)
+        return self.plays(actor)
 
     def options(self) -> list[Action]:
         actor = self.current
@@ -588,9 +611,7 @@ class Session:
         self.opening = None if self.awaiting else state(self)
 
     def _run_monsters(self) -> None:
-        """Play every non-character turn until it is a character's move again."""
-        from combat_engine.engine import Side
-
+        """Play every turn that is not the player's until one is."""
         # The flag covers the whole loop, not just `take_turn`. Advancing
         # the turn emits `TurnEnd`, a character's watch answers it, and the
         # first row in the tree to ask a question from there deadlocked the
@@ -606,8 +627,7 @@ class Session:
                 if actor is None:
                     self.encounter.advance()
                     continue
-                side = self.world.get(actor, Side)
-                if side and side.team is Team.PC and alive(self.world, actor):
+                if self.plays(actor) and alive(self.world, actor):
                     return
                 take_turn(self.world, self.encounter, actor, self.policy)
                 self.encounter.advance()

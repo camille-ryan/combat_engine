@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from combat_engine.engine import Action, Encounter, World, legal, perform
 from combat_engine.engine.components import Health, Side, Team
-from combat_engine.engine.query import alive, can_act
+from combat_engine.engine.query import alive, can_act, mind
 from combat_engine.story import Shape, away, corners_of, ways_through
 from combat_engine.story.plain import listed
 from combat_engine.story.seat import Tally, Way
@@ -192,6 +192,10 @@ class Hands:
         #: The story's own, which `sit` runs on.
         self.thread = threading.current_thread()
 
+    def _moves(self, actor: int) -> bool:
+        """Does the player choose this one's move? Whoever dominates it does. #2587."""
+        return self._held(mind(self.fight.world, actor))
+
     def _held(self, actor: int) -> bool:
         # A roll made while the page is drawn can ask something too. That is a request
         # reading the board, and one that waited here would wait for itself.
@@ -209,7 +213,7 @@ class Hands:
         Played here and not one action at a time, because `take_turn` stops after a
         dozen: a guard for the computer, and no rule.
         """
-        while self._held(actor):
+        while self._moves(actor):
             end = next(o for o in options if o.kind == "end")
             down = world.need(actor, Health).hp <= 0 and len(options) == 1
             # Won in the middle of the turn, or down or dead with nothing to choose.
@@ -227,7 +231,8 @@ class Hands:
     def decide(self, world: World, actor: int, kind: str, options: list[Any],
                prompt: str) -> Any:
         # A choice made while the fight is set out is no move, as in a single fight.
-        if self._held(actor) and self.fight.encounter.started and len(options) > 1:
+        held = self._held(actor) if kind == "trigger" else self._moves(actor)
+        if held and self.fight.encounter.started and len(options) > 1:
             if kind == "trigger" and (
                     said := asks.settled(self.fight, actor, options)) is not None:
                 return said
@@ -348,7 +353,8 @@ class Seat:
             return
         fight.mine = self._mine()
         asked = fight.gate.question
-        if (asked.chooser if asked else fight.current) not in fight.mine:
+        turn = asked.chooser if asked else fight.current
+        if turn is None or mind(fight.world, turn) not in fight.mine:
             fight._hand(FOR_ME)
 
     def _doorways(self, world: World) -> list[list[tuple[int, int]]]:

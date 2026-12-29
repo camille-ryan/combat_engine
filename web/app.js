@@ -1732,7 +1732,8 @@ function render() {
       el.turn.textContent = `${asked ? asked.label || asked.id : who} — your call`;
       el.turn.className = "turn yours deciding";
     } else {
-      el.turn.textContent = s.awaiting_input ? `Your turn — ${who}` : `${who} is acting`;
+      const by = s.ruled_by ? ` (${s.ruled_by} decides)` : "";
+      el.turn.textContent = s.awaiting_input ? `Your turn — ${who}${by}` : `${who} is acting${by}`;
       el.turn.className = s.awaiting_input ? "turn yours" : "turn";
     }
   }

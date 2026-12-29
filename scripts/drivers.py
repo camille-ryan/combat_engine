@@ -118760,7 +118760,11 @@ def the_player_plays_whom_they_like(out: Result) -> None:
     from combat_engine.api import app as wire_app
     from combat_engine.api import dto, render, session, whose
     from combat_engine.api import story as wire
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnStart
     from combat_engine.engine.resolve import deal_damage
 
     raw = {"id": "p", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
@@ -118897,6 +118901,30 @@ def the_player_plays_whom_they_like(out: Result) -> None:
                  and refused(lambda: wire_app.hands_story(
                      story.id, wire_app.Whose(slot=9, plays=True))),
                  "nobody plays a foe, or somebody who is not there")
+        # Whoever dominates one decides its turn: the player for a foe, and nobody asks the
+        # player about their own hero. #2587.
+        held = begin("own")
+        bout = opened(held)
+        hero = held.seat.party[0]
+        on(bout, to=lambda who: who == hero and bout.gate.question is None)
+        foes = [e for e, side in bout.world.each(Side) if side.team is Team.ENEMY
+                and bout.world.need(e, Health).hp > 1]
+        for each in (hero, *foes):
+            bout.world.need(each, Health).hp = bout.world.need(each, Health).max_hp = 900
+        Cast(world=bout.world, me=hero, ref="p12196").dominate(on=foes[0], until=When.ENCOUNTER)
+        bout.end_turn()
+        whom = on(bout, until=60, to=lambda who: who == foes[0])
+        out.that(asked_for(bout) == foes[0] and len(bout.options()) > 1,
+                 "the player chooses for a foe their hero dominates",
+                 f"{whom} {asked_for(bout)} {foes[0]}")
+        Cast(world=bout.world, me=foes[-1], ref="p12196").dominate(on=hero, until=When.ENCOUNTER)
+        bout.end_turn()
+        since = len(bout.world.bus.log)
+        whom = on(bout, until=12, to=lambda who: who == hero and bout.gate.question is None)
+        turns = [e.actor for e in list(bout.world.bus.log)[since:] if isinstance(e, TurnStart)]
+        out.that(hero in turns and asked_for(bout) != hero,
+                 "and is not asked for their own hero while a foe dominates them",
+                 f"{turns} {whom} {asked_for(bout)}")
         # Somebody dies in the middle of a fight: they are off the lists, and asked nothing.
         # Struck down here, since who falls by themselves goes by how they were dealt.
         grim = begin("all", 7)
@@ -144455,6 +144483,93 @@ def a_number_in_the_log_lists_its_parts(out: Result) -> None:
     out.that(rolled > 20 and listed >= rolled and not wrong,
              "in a real fight every roll and every blow is listed and adds up",
              f"{rolled} rolled, {listed} listed, {wrong[:1]}")
+
+
+def whoever_dominates_plays_the_turn(out: Result) -> None:
+    """A dominated creature's turn is played by whoever plays its dominator. #2587."""
+    from unittest.mock import patch
+
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnStart
+
+    def board() -> tuple[Any, int, int, list[int]]:
+        """Two heroes and one foe, on the first hero's turn, and all of them hard to kill."""
+        fight = Session.create(seed=3, level=1, pcs=["fighter"] * 2)
+        world, me = fight.world, fight.current
+        assert me is not None
+        foes = [e for e, side in world.each(Side) if side.team is Team.ENEMY]
+        for gone in foes[1:]:
+            world.despawn(gone)
+        heroes = [e for e, side in world.each(Side) if side.team is Team.PC]
+        for one in (*heroes, foes[0]):
+            world.need(one, Health).hp = world.need(one, Health).max_hp = 500
+        return fight, me, foes[0], heroes
+
+    def told(fight: Any) -> list[str]:
+        telling = render.Telling()
+        spans = [telling.add(e) for e in fight.world.bus.log] + [telling.close()]
+        return [telling.tell(fight, span)[0] for span in spans if span[0]]
+
+    # -- a hero dominates a foe
+    fight, me, foe, heroes = board()
+    world, name = fight.world, fight.wire.label
+    Cast(world=world, me=me, ref="p12196").dominate(on=foe, until=When.ENCOUNTER)
+    with patch("combat_engine.api.session.recharge") as rolls:
+        for _ in heroes:
+            if fight.current != foe:
+                fight.end_turn()
+    out.that([c.args[1] for c in rolls.call_args_list] == [foe],
+             "it still rolls for its spent powers as its turn begins", f"{rolls.call_args_list}")
+    with patch.object(fight.gate, "decide", return_value="the player"):
+        asked = [world.decide(foe, kind, ["one", "two"], "") for kind in ("target", "trigger")]
+    out.that([a == "the player" for a in asked] == [True, False],
+             "a choice inside that action is the player's, and an answer of its own is not",
+             f"{asked}")
+    now = render.state(fight)
+    kinds = {o.kind for o in fight.options()}
+    out.that(fight.current == foe and now.awaiting_input and len(fight.options()) > 1,
+             "the player is asked what a foe their hero dominates does", f"{kinds}")
+    out.that(now.ruled_by == name(me) and any(
+        s.startswith(f"{fight.wire.possessive(foe)} turn, and {name(me)} decides what they do")
+        for s in told(fight)), "the page and the log say who decides",
+        f"{now.ruled_by!r} {told(fight)[-2:]}")
+    step = next(i for i, o in enumerate(fight.options()) if o.kind == "shift")
+    fight.act(step)
+    out.that({o.kind for o in fight.options()} == {"end"} and fight.current == foe,
+             "one action, and only the end of the turn is left",
+             f"{[o.kind for o in fight.options()][:5]}")
+    fight.end_turn()
+    out.that(fight.current in heroes and render.state(fight).ruled_by == "",
+             "then the heroes are their own again", f"{fight.current}")
+
+    # -- a foe dominates a hero
+    fight, me, foe, heroes = board()
+    world = fight.world
+    Cast(world=world, me=foe, ref="p12196").dominate(on=me, until=When.ENCOUNTER)
+    other = next(e for e in heroes if e != me)
+    seen, since = [], len(world.bus.log)
+    for _ in range(3):
+        fight.end_turn()
+        seen.append(fight.current)
+    turns = [e.actor for e in list(world.bus.log)[since:] if isinstance(e, TurnStart)]
+    out.that(turns.count(me) >= 2 and set(seen) == {other},
+             "nobody asks the player for a hero whom a foe dominates", f"{turns} {seen}")
+    out.that(any(s.startswith(f"{fight.wire.possessive(me)} turn, and "
+                              f"{fight.wire.label(foe)} decides") for s in told(fight)),
+             "and the log says whose will it was", f"{told(fight)[-6:]}")
+    # -- and as it ends
+    for eff in list(world.effects.of(me)):
+        world.effects.end(eff, "drivers")
+    for _ in heroes:
+        if fight.current != me:
+            fight.end_turn()
+    out.that(fight.current == me and fight.awaiting,
+             "once it ends the hero is the player's again", f"{fight.current}")
 
 
 def a_jump_is_offered_and_told(out: Result) -> None:
@@ -230510,6 +230625,10 @@ DRIVERS = {
     "sums_told": (
         a_number_in_the_log_lists_its_parts,
         "a roll or damage in the log lists what it is made of (#2383)",
+    ),
+    "ruled_turn": (
+        whoever_dominates_plays_the_turn,
+        "a dominated creature's turn is played by whoever plays its dominator (#2587)",
     ),
     "jump_told": (
         a_jump_is_offered_and_told,
