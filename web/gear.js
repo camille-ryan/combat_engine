@@ -138,6 +138,44 @@ function packed(item, yours) {
   return card;
 }
 
+/** What an item asks its owner. It is asked once, so the pick is pressed and then kept. */
+function chosen(one) {
+  const card = div("gear-item gear-asks");
+  card.dataset.row = one.row;
+  const many = one.picks > 1;
+  const name = (ref) => one.options.find((o) => o.ref === ref)?.name || ref;
+  card.append(div("gear-name", one.item), div("gear-does", many ? `${one.says} Pick ${one.picks}.` : one.says));
+  const picked = new Set();
+  const row = div("ready-place");
+  const about = div("gear-about");
+  const tell = (o) => about.replaceChildren(div("gear-name", o.name), ...rules(o));
+  const keep = button(many ? "Keep these" : "Keep this", one.item, () => ask({ row: one.row, picked: [...picked] }));
+  const mark = () => {
+    for (const b of row.children) b.setAttribute("aria-pressed", String(picked.has(b.dataset.ref)));
+    keep.hidden = picked.size !== one.picks;
+  };
+  for (const o of one.options) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = o.name;
+    b.dataset.ref = o.ref;
+    b.addEventListener("click", () => {
+      if (!picked.delete(o.ref)) {
+        // One too many lets go of the one picked first.
+        if (picked.size === one.picks) picked.delete([...picked][0]);
+        picked.add(o.ref);
+      }
+      mark();
+    });
+    if (o.does.length) for (const ev of ["mouseenter", "focus"]) b.addEventListener(ev, () => tell(o));
+    row.append(b);
+  }
+  const until = one.usual.length ? ` Until then it is ${one.usual.map(name).join(" and ")}.` : "";
+  card.append(row, about, div("gear-off", `You choose this once, and it can wait.${until}`), keep);
+  mark();
+  return card;
+}
+
 function drawFind(page) {
   clear(box);
   const [top, shut] = heading(`What did ${page.name} find?`);
@@ -399,7 +437,7 @@ function draw(page) {
   }
   const both = div("gear-both");
   both.append(wearing, pack);
-  box.append(top);
+  box.append(top, ...page.asks.map(chosen));
   if (!page.yours) box.append(div("gear-note", "This hero chooses their own gear. You can look."));
   box.append(both);
   // The button that was pressed is gone. Keep the place, for the eye and the keyboard.

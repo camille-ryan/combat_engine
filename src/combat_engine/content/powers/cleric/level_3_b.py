@@ -484,7 +484,7 @@ def p7085(c: Cast) -> None:
 
     def flares(ev: Hit) -> None:
         if ev.target == foe and ev.attacker in friends:
-            c.flat(c.roll("1d6"), dtype=DamageType.RADIANT, on=foe)
+            c.damage("1d6", dtype=DamageType.RADIANT, on=foe, hit=ev)
 
     c.watch(Hit, flares, until=When.SONT, on=c.me, label=c.ref)
 

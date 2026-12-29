@@ -71,7 +71,6 @@ from combat_engine.engine import (
     ENCOUNTER,
     FORT,
     FREE,
-    INTERRUPT,
     MINOR,
     MOVE,
     NO_TARGET,
@@ -1746,7 +1745,7 @@ def m3834a0(c: Cast) -> None:
             return
         if not _ridden_by_seventh_level(c.world, me):
             return
-        c.flat(10, on=ev.target)
+        c.flat(10, on=ev.target, hit=ev)
 
     c.watch(Hit, boost, until=When.ENCOUNTER, on=me, label="m3834a0")
 
@@ -2594,7 +2593,7 @@ _M5982_ALLY_BLOODIED = "an ally within 10 squares of m5982 is first bloodied"
     level=8,
     usage=Usage.RECHARGE,
     recharge=5,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M5982_ALLY_BLOODIED,
@@ -2735,7 +2734,7 @@ def m6168a0(c: Cast) -> None:
             return
         if victim not in c.world.zones.occupants(ring) or not c.bloodied(on=victim):
             return
-        c.flat(5, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=victim)
+        c.flat(5, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=victim, hit=ev)
 
     c.watch(Hit, extra, until=When.ENCOUNTER, on=me, label="m6168a0")
 
@@ -3302,7 +3301,7 @@ def _attacked_by_adjacent_enemy(world: World, me: int, ev: AttackDeclared) -> bo
     "m920a2",
     level=8,
     usage=AT_WILL,
-    action=INTERRUPT,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=Melee(2),
     target=NO_TARGET,
     trigger=_M920_ATTACKED,
@@ -3359,7 +3358,7 @@ _M920_BLED = "the m920 is first bloodied"
     "m920a5",
     level=8,
     usage=ENCOUNTER,
-    action=INTERRUPT,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M920_BLED,

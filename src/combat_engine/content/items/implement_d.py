@@ -1696,7 +1696,7 @@ def i2774x1(c: Cast) -> None:
         if not c.marked(on=ev.target):
             return
         dice = "1d10" if c.bloodied(on=c.me) else "1d6"
-        c.damage(dice, dtype=DamageType.FIRE, on=ev.target)
+        c.damage(dice, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, burn, until=When.ENCOUNTER)
 
@@ -2171,7 +2171,7 @@ def i1303x1(c: Cast) -> None:
         # stays true for the whole blow.
         if not _hit_through("i1303", ev):
             return
-        c.damage("1d6", dtype=DamageType.FIRE, on=ev.target)
+        c.damage("1d6", dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, burn, until=When.ENCOUNTER)
 
@@ -2397,7 +2397,7 @@ def i2301x1(c: Cast) -> None:
         if ev.attacker != c.me:
             return
         if c.cursed(on=ev.target) and c.bloodied(on=ev.target):
-            c.flat(c.enhancement, dtype=DamageType.FIRE, on=ev.target)
+            c.flat(c.enhancement, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, scorch, until=When.ENCOUNTER)
     # **The racial half**, gated on the wielder's race by ref. `r8` is

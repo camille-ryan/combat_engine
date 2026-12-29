@@ -2853,7 +2853,7 @@ def m5917a1(c: Cast) -> None:
             for m in c.allies()
         ):
             dice = "3d6"
-        c.flat(c.roll(dice), on=ev.target)
+        c.damage(dice, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, label=c.ref)
 
@@ -2914,14 +2914,14 @@ def m5917a4(c: Cast) -> None:
     "m5917a5",
     level=7,
     usage=AT_WILL,
-    action=INTERRUPT,
+    action=ActionType.FREE,
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="its movement triggers an attack against it",
     on=Trigger(
         AttackDeclared,
         both(targets_me, by_opportunity),
-        "its movement triggers an attack against it",
+        "its movement triggers an attack against it", window=Window.BEFORE
     ),
 )
 def m5917a5(c: Cast) -> None:

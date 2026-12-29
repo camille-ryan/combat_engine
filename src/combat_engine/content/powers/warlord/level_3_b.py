@@ -404,7 +404,7 @@ def p11608(c: Cast) -> None:
 
     def pressed(ev: Hit) -> None:
         if ev.target == foe and ev.attacker in friends and ev.action_point:
-            c.flat(5, on=foe)
+            c.flat(5, on=foe, hit=ev)
 
     c.watch(Hit, pressed, until=When.EONT, on=c.me, label=c.ref)
     if not hit:

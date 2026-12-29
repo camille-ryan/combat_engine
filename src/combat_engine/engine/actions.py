@@ -3829,10 +3829,11 @@ def _picking(world: World, encounter: Encounter, actor: int) -> list[Action]:
     """
     from .grid import spread
     from .query import squares as occupies
+    from .query import works_doors
 
     if not world.grid.locked or not encounter.can_spend(
         actor, ActionType.STANDARD
-    ):
+    ) or not works_doors(world, actor):
         return []
     near = spread(occupies(world, actor), 1)
     return [
@@ -3871,12 +3872,34 @@ def door_held(world: World, actor: int, door: Door) -> bool:
 BREAK_PURPOSE, SHOVE_PURPOSE, LOCK_PURPOSE = "break objects", "door", "open lock"
 
 
+def can_open(world: World, actor: int, door: Door) -> bool:
+    """Would a minor action open this door for this creature? #2309."""
+    from .query import works_doors
+
+    return works_doors(world, actor) and not door_held(world, actor, door)
+
+
+def break_dc(world: World, actor: int, door: Door) -> int:
+    """The Strength DC at which this creature may force this shut door, 0 if it may not.
+
+    An animal can't open one at all, so it may break even a door that isn't held, but
+    only by a number the page gives. #2309."""
+    from .query import works_doors
+
+    if works_doors(world, actor):
+        return _forcing(world, door)[0] if door_held(world, actor, door) else 0
+    held = door.barred or any(sq in world.grid.locked for sq in door.squares)
+    if door.stuck and not held:
+        return door.stuck
+    return door.breaks if door.breaks_printed else 0
+
+
 def _forcing(world: World, door: Door) -> tuple[int, str]:
-    """The DC and the purpose: to break one that is locked or barred, or to get a
-    stuck one moving."""
-    if door.barred or any(sq in world.grid.locked for sq in door.squares):
-        return door.breaks, BREAK_PURPOSE
-    return door.stuck, SHOVE_PURPOSE
+    """The DC and the purpose: to get a stuck one moving, or to break any other."""
+    held = door.barred or any(sq in world.grid.locked for sq in door.squares)
+    if door.stuck and not held:
+        return door.stuck, SHOVE_PURPOSE
+    return door.breaks, BREAK_PURPOSE
 
 
 def door_odds(world: World, actor: int, action: Action) -> float:
@@ -3909,10 +3932,12 @@ def _doors(world: World, encounter: Encounter, actor: int) -> list[Action]:
 
     The printed costs: a minor action to open or close one that isn't locked or
     stuck, a standard action with a Strength check otherwise. Nobody shuts one on
-    whoever is standing in it.
+    whoever is standing in it. An animal does neither, and may break one the page
+    gives a number for. #2309.
     """
     from .grid import spread
     from .query import squares as occupies
+    from .query import works_doors
 
     grid = world.grid
     if not grid.doors:
@@ -3924,10 +3949,10 @@ def _doors(world: World, encounter: Encounter, actor: int) -> list[Action]:
         if not beside or door.broken:
             continue
         at = _nearest(world, actor, beside)
-        if door.shut and door_held(world, actor, door):
-            if encounter.can_spend(actor, ActionType.STANDARD):
+        if door.shut and not can_open(world, actor, door):
+            if break_dc(world, actor, door) and encounter.can_spend(actor, ActionType.STANDARD):
                 out.append(Action(kind="force_door", cost=ActionType.STANDARD, dest=at))
-        elif encounter.can_spend(actor, ActionType.MINOR) and (
+        elif works_doors(world, actor) and encounter.can_spend(actor, ActionType.MINOR) and (
                 door.shut or not any(grid.bodies(s) for s in door.squares)):
             out.append(Action(kind="door", cost=ActionType.MINOR, dest=at,
                               ref="open" if door.shut else "shut"))

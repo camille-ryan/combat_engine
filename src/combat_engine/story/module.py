@@ -534,6 +534,9 @@ class FoeSpec:
     rides: str = ""
     #: It is on nobody's side, and fights the party's other foes as well. #2393.
     apart: bool = False
+    #: Can it open a door in the fight? None goes by what it is: an animal or a mindless
+    #: thing can't, and the page may say that this one does, or that this one doesn't. #2309.
+    opens_doors: bool | None = None
     #: On a map, what puts it in the fight. A word of `JOINS`, or empty: it
     #: sees the party or hears the fight. #2297.
     joins: str = ""
@@ -2819,6 +2822,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         goes_after=str(raw.get("goes_after", "")).strip(),
         rides=str(raw.get("rides", "")).strip(),
         apart=bool(raw.get("apart", False)),
+        opens_doors=raw.get("opens_doors"),
         joins=str(raw.get("joins", "")).strip(),
         spot=str(raw.get("spot", "")).strip(),
         says=str(raw.get("says", "")).strip(),
@@ -3980,6 +3984,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             foes and all(f.apart for f in foes)):
         problems.append(f"{where}: apart is for a foe who fights some other foe here too, "
                         "on foot and to the end")
+    if any(f.opens_doors not in (None, True, False) or (f.opens_doors is not None and f in allies)
+           for f in (*foes, *allies)):
+        problems.append(f"{where}: opens_doors is true or false, for a foe")
     if any(f.joins and (f.joins not in JOINS or f.arrives or f in allies or not raw.get("map"))
            for f in (*foes, *allies)):
         problems.append(f"{where}: joins is {' or '.join(JOINS)}, for a foe who is on "

@@ -873,7 +873,7 @@ def p12382(c: Cast) -> None:
         if ev.attacker != c.me or not ev.critical or worn.ended:
             return
         c.end_effect(worn)
-        c.flat(10, dtype=DamageType.PSYCHIC, on=ev.target)
+        c.flat(10, dtype=DamageType.PSYCHIC, on=ev.target, hit=ev)
 
     c.watch(DamageApplied, thorns, until=When.STANCE, on=c.me)
     c.watch(Hit, spend, until=When.STANCE, on=c.me)

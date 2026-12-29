@@ -1759,7 +1759,7 @@ def m5566a1(c: Cast) -> None:
 
     def harder(ev: Hit) -> None:
         if ev.attacker == me and ev.target == victim and ev.power == "m5566a0":
-            c.damage("6d8", on=victim, detail=ref)
+            c.damage("6d8", on=victim, detail=ref, hit=ev)
 
     watch = c.watch(Hit, harder, until=When.EONT, on=me, label=ref)
     shape.on_end.append(
@@ -1909,7 +1909,7 @@ def m6283a3(c: Cast) -> None:
         if spent or ev.attacker != me or ev.target not in c.enemies():
             return
         spent = True
-        c.damage("5d6", on=ev.target, detail=ref)
+        c.damage("5d6", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.EONT, on=me, label=ref)
 

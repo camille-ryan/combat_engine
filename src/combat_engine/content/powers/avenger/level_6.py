@@ -170,7 +170,7 @@ def p11674(c: Cast) -> None:
 
     def sear(ev: Hit) -> None:
         if ev.attacker == friend and ev.target == foe:
-            c.flat(5, dtype=DamageType.RADIANT, on=foe)
+            c.flat(5, dtype=DamageType.RADIANT, on=foe, hit=ev)
 
     c.watch(
         Hit, sear, until=When.EONT, on=c.me, once=True, label=f"{c.ref} light",

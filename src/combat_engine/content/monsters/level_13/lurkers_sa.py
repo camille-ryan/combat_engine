@@ -554,7 +554,7 @@ def m1077a5(c: Cast) -> None:
             or c.is_(Condition.HELPLESS, on=ev.target)
         ):
             return
-        c.damage("2d6", on=ev.target, detail=ref)
+        c.damage("2d6", on=ev.target, detail=ref, hit=ev)
         c.ongoing(10, on=ev.target)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
@@ -1542,7 +1542,7 @@ def m3222a6(c: Cast) -> None:
     def rider(ev: Hit) -> None:
         if ev.attacker != me or not c.had_advantage(ev):
             return
-        c.damage("2d8", on=ev.target, detail=ref)
+        c.damage("2d8", on=ev.target, detail=ref, hit=ev)
         c.slowed(until=When.EONT, on=ev.target)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)

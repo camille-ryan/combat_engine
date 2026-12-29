@@ -227,8 +227,8 @@ function heroChip(hero, gear, leave) {
   if (gear) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = `hero-gear${hero.better ? " hero-better" : ""}`;
-    b.textContent = hero.better ? "Gear: something better in the pack" : "Gear";
+    b.className = `hero-gear${hero.better || hero.asked ? " hero-better" : ""}`;
+    b.textContent = hero.asked ? "Gear: something to choose" : hero.better ? "Gear: something better in the pack" : "Gear";
     b.setAttribute("aria-label", `Gear: ${hero.name}`);
     b.addEventListener("click", gear);
     chip.append(b);
@@ -778,7 +778,7 @@ function draw(st) {
   $("end-scene").hidden = !mayEnd;
   const theirs = typing && st.asking.kind === "say" ? st.moment || [] : [];
   $("moment").hidden = !theirs.length;
-  $("moment").textContent = `This is a moment for ${theirs.join(" and ")}. Speak first, or let them go on.`;
+  $("moment").textContent = `${theirs.join(" ")} Speak first, or let them go on.`;
   // What the inn asks needs an answer. A talk goes on without one. #1776.
   $("listen").hidden = !typing || several || st.asking.kind !== "say";
   // Said anywhere else, it goes to the people who are there. #2363.

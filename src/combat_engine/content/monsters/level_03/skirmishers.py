@@ -744,7 +744,7 @@ def m3030a3(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and _poisoned(c, ev.target):
-            c.flat(2, on=ev.target)
+            c.flat(2, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m3030a3")
 
@@ -1454,7 +1454,7 @@ def m4992a2(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and ev.target in blind:
-            c.flat(5, on=ev.target)
+            c.flat(5, on=ev.target, hit=ev)
 
     blind.update(c.world.relations.targets(Relation.HIDDEN_FROM, me))
     c.watch(TurnStart, snapshot, until=When.ENCOUNTER, on=me, label="m4992a2 list")

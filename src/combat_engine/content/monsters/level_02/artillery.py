@@ -235,7 +235,7 @@ def m242a0(c: Cast) -> None:
         if ev.attacker != me:
             return
         if has_combat_advantage(c.world, me, ev.target):
-            c.damage("1d6", on=ev.target, detail="m242a0")
+            c.damage("1d6", on=ev.target, detail="m242a0", hit=ev)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER, on=me, label="m242a0")
 

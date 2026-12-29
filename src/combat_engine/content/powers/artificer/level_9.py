@@ -175,7 +175,7 @@ def p7657(c: Cast) -> None:
 
     def extra(ev: Hit) -> None:
         if ev.attacker == servant and c.had_advantage(ev):
-            c.flat(c.roll("1d6"), on=ev.target)
+            c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, extra, until=When.ENCOUNTER)
 

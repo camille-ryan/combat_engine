@@ -1357,7 +1357,7 @@ def m3833a0(c: Cast) -> None:
             return
         if not _ridden_by_seventh_level(c.world, me):
             return
-        c.flat(10, on=ev.target)
+        c.flat(10, on=ev.target, hit=ev)
 
     c.watch(Hit, bonus_dmg, until=When.ENCOUNTER, on=me, label=f"{c.ref} rider")
 
@@ -1381,7 +1381,7 @@ def m3833a1(c: Cast) -> None:
     "m3833a2",
     level=10,
     usage=AT_WILL,
-    action=MOVE,
+    action=ActionType.STANDARD,
     reach=Melee(0),
     target=NO_TARGET,
     attack=Attack(vs=REF, printed=11),
@@ -3256,7 +3256,7 @@ def m6117a5(c: Cast) -> None:
     "m6117a6",
     level=10,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=CloseBurst(2),
     target=EACH_OTHER,
     trigger="a melee attack damages it",

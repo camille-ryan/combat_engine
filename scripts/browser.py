@@ -523,11 +523,12 @@ def _check_ending(page, check: Checks) -> None:  # noqa: ANN001
 
     def named(route) -> None:  # noqa: ANN001
         answer = route.fetch()
-        route.fulfill(response=answer, json={**answer.json(), "moment": ["Corm"]})
+        route.fulfill(response=answer, json={**answer.json(), "moment": ["Corm wants to zz."]})
 
     page.route(where, named)
-    check.that(quiet and _became(page, moment.is_visible) and "Corm" in moment.inner_text(),
-               "the page says whose moment it is, and only when it is somebody's")
+    check.that(quiet and _became(page, moment.is_visible) and moment.inner_text()
+               == "Corm wants to zz. Speak first, or let them go on.",
+               "the page says what a companion wants to do, and only when it is something")
     page.unroute(where)
     _became(page, moment.is_hidden)
     while _became(page, ready) and not end.is_visible() and typed < 10:
@@ -1337,6 +1338,65 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
                    "a companion's gear is to be looked at", box.inner_text()[:200])
         page.keyboard.press("Escape")
         check.that(_became(page, lambda: not box.is_visible()), "and Escape shuts it")
+
+
+def _check_item_asks(page, check: Checks) -> None:  # noqa: ANN001
+    """A found item that asks its owner something asks on the gear page, once. #2520."""
+    from combat_engine.story import save
+
+    base = page.url.split("/story.html")[0]
+    # A rogue wears the sort of armor that asks which power is in it.
+    group = "browser-asks-group"
+    page.request.post(f"{base}/api/hero", data={
+        "level": 3, "seed": 3, "group": group, "name": "Wren", "answers": {"class:0": "rogue"}})
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "k", "party_level": 3, "party_size": 1, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
+                 "npcs": [{"name": "Old Tom", "wants": "company"}],
+                 "grants": [{"what": "i1392"}]},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
+        story = _begun(page, base, {"module": str(path), "seed": 5, "scripted": True,
+                                    "heroes": "own", "group": group})
+        save.party_path(group).unlink()
+        page.request.post(f"{base}/api/story/{story}/advance")  # past the inn: nobody to wait for
+        page.goto(f"{base}/story.html?story={story}")
+        opens = page.locator(".hero-gear")
+        _became(page, lambda: page.locator("#advance").is_visible() and opens.count() == 1)
+        first = opens.first.inner_text()
+        page.click("#advance")
+        for _ in range(60):
+            if page.locator("#asking").is_visible():
+                page.click("#end-scene" if page.locator("#end-scene").is_visible() else "#listen")
+            elif opens.count() and page.locator("#rests").is_visible():
+                break
+            page.wait_for_timeout(250)
+        there = _became(page, lambda: opens.count() == 1
+                        and opens.first.inner_text() == "Gear: something to choose")
+        check.that(there and "choose" not in first,
+                   "a hero whose find asks something is marked",
+                   str(opens.all_inner_texts()))
+        if not there:
+            return
+        opens.first.click()
+        asks = page.locator("#gear .gear-asks")
+        _became(page, lambda: asks.count() == 1)
+        ways, keep = asks.locator(".ready-place button"), asks.locator(".gear-act")
+        named, waits = ways.all_inner_texts(), keep.is_hidden()
+        ways.first.click()
+        ways.last.click()
+        check.that(len(named) == 5 and all(named) and waits and keep.is_visible()
+                   and asks.locator("[aria-pressed=true]").all_inner_texts() == named[-1:],
+                   "it lists what there is, and is kept only once one is picked", str(named))
+        keep.click()
+        check.that(_became(page, lambda: asks.count() == 0)
+                   and page.request.get(f"{base}/api/story/{story}/heroes/0/gear").json()[
+                       "asks"] == [],
+                   "what is kept is not asked again", page.locator("#gear").inner_text()[:200])
+        page.locator("#gear .gear-close").click()
+        check.that(_became(page, lambda: opens.first.inner_text() == "Gear"),
+                   "and the mark goes", opens.first.inner_text())
 
 
 def _check_shop(page, check: Checks) -> None:  # noqa: ANN001
@@ -2270,6 +2330,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_land(page, check)
     _check_puzzle(page, check)
     _check_gear(page, check)
+    _check_item_asks(page, check)
     _check_shop(page, check)
     _check_dealers(page, check)
     _check_buyer(page, check)

@@ -310,7 +310,7 @@ def m112a2(c: Cast) -> None:
     def spur(ev: Hit) -> None:
         if ev.attacker != _qualified_rider(c) or not getattr(ev, "charge", False):
             return
-        c.damage("2d6", dtype=DamageType.RADIANT, on=ev.target, detail=ref)
+        c.damage("2d6", dtype=DamageType.RADIANT, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, spur, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -751,7 +751,7 @@ def _moved_into_flank(world: World, me: int, ev: MoveEnd) -> bool:
     "m192a3",
     level=10,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=Melee(2),
     target=ONE_CREATURE,
     attack=Attack(vs=FORT, printed=13),
@@ -1121,7 +1121,7 @@ def m3014a4(c: Cast) -> None:
 
     def pile_on(ev: Hit) -> None:
         if ev.attacker == me and flanked_by(c.world, ev.target, me):
-            c.damage("2d6", on=ev.target, detail=ref)
+            c.damage("2d6", on=ev.target, detail=ref, hit=ev)
 
     c.bonus("attack", 1, until=When.ENCOUNTER, on=me, when=flanking)
     c.watch(Hit, pile_on, until=When.ENCOUNTER, on=me, label=ref)
@@ -1489,7 +1489,7 @@ def _prisoner_struck_me(world: World, me: int, ev: DamageApplied) -> bool:
     "m4928a9",
     level=10,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4928_BITTEN,

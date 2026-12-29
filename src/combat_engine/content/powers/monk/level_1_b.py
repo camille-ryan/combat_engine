@@ -77,7 +77,7 @@ def p16133(c: Cast) -> None:
 
         def burn(ev: Hit) -> None:
             if ev.attacker == c.me and by_melee(c.world, c.me, ev):
-                c.flat(c.cha_mod, dtype=DamageType.FIRE, on=ev.target, from_attack=False)
+                c.flat(c.cha_mod, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
         c.watch(Hit, burn, until=When.EONT)
 

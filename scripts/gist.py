@@ -43,6 +43,7 @@ from combat_engine.story import (
     printed_challenge,
     printed_checks,
     propose,
+    quested,
     scrub,
     sight,
     titles,
@@ -198,6 +199,26 @@ def main() -> int:
         printed_checks.library(importer.MODULES),
         say=lambda line: print("  " + line, flush=True))
     raw = scrub.scrub(raw, lambda line: print("  " + line, flush=True))
+    ask_quest = quested.reader(role)
+    quests_at = into / "quests.jsonl"
+    asked: dict[tuple[str, str], dict] = {}
+    if quests_at.exists():
+        asked = {(row["which"], row["body"]): row["is"] for row in map(
+            json.loads, quests_at.read_text().splitlines())}
+
+    def seek(which: str, body: str) -> dict | None:
+        if (which, body) not in asked:
+            heavy.card(args.url, f"gist.py {args.module}")
+            if (got := ask_quest(which, body)) is None:
+                return None
+            asked[which, body] = got
+            with quests_at.open("a") as fh:
+                fh.write(json.dumps({"which": which, "body": body, "is": got}) + "\n")
+        return asked[which, body]
+
+    book = {n: intake.page_text(args.module, n, n) for n in wanted}
+    raw = quested.put_in(raw, {n: x for n, x in book.items() if x.strip()}, seek,
+                         lambda line: print("  " + line, flush=True))
     ask_heard = hearing.reader(role)
     heard_at = into / "hears.jsonl"
     #: By the text that was asked about: a scene's lines change when a mend above does.
@@ -220,7 +241,7 @@ def main() -> int:
     raw = unscan.scenes(raw, importer.MODULES)
     raw = titles.named(raw, lambda line: print("  " + line, flush=True))
     raw = townread.towned(
-        raw, {n: intake.page_text(args.module, n, n) for n in wanted},
+        raw, book,
         json.loads((importer.MODULES / args.module / "outline.json").read_text()),
         lambda line: print("  " + line, flush=True))
     raw["_arm"] = ARM

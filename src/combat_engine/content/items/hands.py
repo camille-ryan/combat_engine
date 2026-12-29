@@ -1779,7 +1779,7 @@ def i1560p1(c: Cast) -> None:
         # "If the power doesn't normally deal damage, no extra damage is
         # dealt" -- the card's own last sentence, which nothing asked.
         if deals_damage(ev.power):
-            c.damage("1d6", dtype=DamageType.RADIANT, on=ev.target)
+            c.damage("1d6", dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     _on_next_hit(c, extra)
 

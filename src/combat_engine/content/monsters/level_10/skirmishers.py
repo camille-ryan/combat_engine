@@ -1231,7 +1231,7 @@ def m82a4(c: Cast) -> None:
         if p is None or p.reach_of(getattr(ev, "branch", 0)).kind != "melee":
             return
         if any(adjacent(c.world, d, ev.target) for d in _duplicates(c)):
-            c.damage("1d8", on=ev.target, detail=ref)
+            c.damage("1d8", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

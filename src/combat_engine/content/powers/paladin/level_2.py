@@ -288,7 +288,7 @@ def p3727(c: Cast) -> None:
 
     def blaze(ev: Hit) -> None:
         if ev.attacker == me and _weapon_power({"power": ev.power}):
-            c.flat(c.roll("1d6"), dtype=DamageType.RADIANT, on=ev.target)
+            c.damage("1d6", dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     c.watch(Hit, blaze, until=When.ENCOUNTER, on=me, label=f"{c.ref} radiance")
 

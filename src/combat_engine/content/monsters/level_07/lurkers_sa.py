@@ -220,7 +220,7 @@ def m1076a4(c: Cast) -> None:
         if ev.attacker != me or ev.target is None:
             return
         if c.is_(Condition.UNCONSCIOUS, on=ev.target) or c.is_(Condition.HELPLESS, on=ev.target):
-            c.flat(c.roll("2d6"), on=ev.target)
+            c.damage("2d6", on=ev.target, hit=ev)
             c.ongoing(5, on=ev.target)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -272,7 +272,7 @@ def m115772a1(c: Cast) -> None:
             return
         count = len([f for f in c.enemies() if f != ev.target and c.adjacent_to(f, ev.target)])
         if count >= 2:
-            c.flat(5, on=ev.target)
+            c.flat(5, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -289,10 +289,11 @@ def m115772a1(c: Cast) -> None:
     damage=Damage("4d4", 5),
 )
 def m115772a2(c: Cast) -> None:
-    victim = c.target
+    # Asked before the blow, which gives it away. #2545.
+    unseen = c.target is not None and c.is_hidden(from_=c.target)
     if not c.strike():
         return
-    if victim is not None and c.is_hidden(from_=victim):
+    if unseen:
         c.damage("6d4", 15)
     else:
         c.hit()
@@ -443,7 +444,7 @@ def m1496a4(c: Cast) -> None:
     )
 
 
-@power("m1496a5", level=7, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
+@power("m1496a5", level=7, usage=AT_WILL, action=ActionType.MOVE, reach=PERSONAL, target=NO_TARGET)
 def m1496a5(c: Cast) -> None:
     me = c.me
     c.bonus(AC, 4, on=me, until=When.EOT, when=lambda ctx: bool(ctx.get("opportunity")))

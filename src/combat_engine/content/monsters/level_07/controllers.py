@@ -643,7 +643,7 @@ def m2993a4(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and has_combat_advantage(c.world, me, ev.target):
-            c.damage("2d6", on=ev.target, detail=c.ref)
+            c.damage("2d6", on=ev.target, detail=c.ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1615,7 +1615,7 @@ def m4903a0(c: Cast) -> None:
             and adjacent(c.world, a, ev.target)
         ]
         if len(pack) >= 2:
-            c.flat(5, on=ev.target)
+            c.flat(5, on=ev.target, hit=ev)
 
     c.watch(Hit, mobbed, until=When.ENCOUNTER, on=me, label=c.ref)
 

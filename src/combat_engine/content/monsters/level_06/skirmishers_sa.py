@@ -935,7 +935,7 @@ def m1816a3(c: Cast) -> None:
         if stats is None or stats.level < 6 or not _knows(c, rider_eid, "m1816a2"):
             return
         amount = 6 if _mobbed(c, ev.target, 1) else 5
-        c.flat(amount, on=ev.target)
+        c.flat(amount, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, label=c.ref)
 

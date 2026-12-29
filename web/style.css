@@ -2476,6 +2476,10 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 .gear-does { margin-top: 0.25rem; font-size: 0.85rem; line-height: 1.4; white-space: pre-line; }
 .gear-item { margin-bottom: 0.7rem; padding: 0.7rem 0.8rem; color: #2c241d; background: #f1e7d3; border-radius: 8px; }
 .gear-not { opacity: 0.65; }
+.gear-asks { border: 2px solid #d0a03c; }
+.gear-asks .ready-place button { color: inherit; background: #fff8e8; border-color: #cbbd9f; }
+.gear-asks .ready-place button[aria-pressed="true"] { background: #e6cf8f; border-color: #8a6a1e; box-shadow: none; font-weight: 700; }
+.gear-about:not(:empty) { margin: 0.4rem 0; padding: 0.5rem 0.6rem; background: #e6dac2; border-radius: 6px; font-size: 0.9rem; }
 .gear-why { margin-top: 0.3rem; font-size: 0.9rem; font-weight: 700; color: #6e2f1c; }
 .gear-off { margin-top: 0.3rem; font-size: 0.85rem; font-style: italic; }
 .gear-change { font-size: 0.9rem; line-height: 1.4; font-weight: 700; color: #3d5a26; }

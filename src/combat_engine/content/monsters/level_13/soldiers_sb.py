@@ -2958,7 +2958,7 @@ def m5213a1(c: Cast) -> None:
             for mate in c.within(1, of=victim)
         ):
             return
-        c.flat(5, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=victim)
+        c.flat(5, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=victim, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -4042,7 +4042,7 @@ def m6017a1(c: Cast) -> None:
         if c.is_(Condition.IMMOBILIZED, on=ev.target) or c.is_(
             Condition.PRONE, on=ev.target
         ):
-            c.damage("1d10", dtype=DamageType.NECROTIC, on=ev.target)
+            c.damage("1d10", dtype=DamageType.NECROTIC, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 

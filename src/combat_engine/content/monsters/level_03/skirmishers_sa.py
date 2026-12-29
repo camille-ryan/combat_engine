@@ -476,7 +476,7 @@ def m1050a1(c: Cast) -> None:
             if mate != me and _carries(c.world, mate, ref)
         ]
         together = me in flankers(c.world, ev.target) and bool(pair)
-        c.damage("2d6" if together else "1d6", on=ev.target, detail=ref)
+        c.damage("2d6" if together else "1d6", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

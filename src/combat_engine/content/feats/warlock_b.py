@@ -1365,7 +1365,7 @@ def f2084(c: Cast) -> None:
             return
         if int(concealment_of(c.world, me)) <= 0:
             return
-        c.flat(2, on=ev.target)
+        c.flat(2, on=ev.target, hit=ev)
         c.penalty("attack", 2, on=ev.target, until=When.EONT)
 
     c.watch(Hit, rider, until=When.ENCOUNTER)

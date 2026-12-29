@@ -59,8 +59,9 @@ from combat_engine.content.monsters.level_03.brutes_sa import (
     _while_bloodied,
 )
 from combat_engine.content.monsters.level_03.skirmishers_sa import _two_basics
-from combat_engine.content.monsters.level_04.brutes import _crit_line, _holding, _is_bloodied, _kin
+from combat_engine.content.monsters.level_04.brutes import _crit_line, _holding, _is_bloodied
 from combat_engine.content.monsters.level_04.skirmishers import _has_advantage
+from combat_engine.content.monsters.pack import kin_charges
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -126,9 +127,8 @@ from combat_engine.engine.triggers import (
     Trigger,
     about_me,
     both,
-    by_charge,
-    by_me,
     by_melee,
+    can_be_charged,
     hits_me,
 )
 
@@ -224,26 +224,13 @@ def m1009a1(c: Cast) -> None:
 
 
 @power(
-    "m1009a2",
-    level=4,
-    usage=ENCOUNTER,
-    action=REACTION,
-    reach=PERSONAL,
-    target=NO_TARGET,
-    trigger="it charges",
-    on=Trigger(AttackDeclared, both(by_me, by_charge), "it charges"),
+    "m1009a2", level=4, usage=ENCOUNTER, action=ActionType.IMMEDIATE_REACTION, reach=PERSONAL,
+    target=NO_TARGET, trigger="another m1009 within 5 squares charges",
+    on=Trigger(AttackDeclared, both(kin_charges("m1009a2"), can_be_charged("target")),
+               "another m1009 within 5 squares charges"),
 )
 def m1009a2(c: Cast) -> None:
-    """The ally runs at whatever this creature is charging, read off the
-    triggering attack: a reaction declares no target of its own and
-    `PowerUsed.targets` would name nobody."""
-    ev = c.trigger
-    victim = getattr(ev, "target", None)
-    mates = [m for m in _kin(c, 5, "m1009")
-             if victim is not None and c.can_charge(victim, m)]
-    if victim is not None and mates:
-        c.charge_at(victim, who=mates[0])
-
+    c.charge_at(c.trigger.target)
 
 # --------------------------------------------------------------------------
 # m1023
@@ -1097,7 +1084,7 @@ def m3438a1(c: Cast) -> None:
         if ev.attacker != me:
             return
         if tally["n"]:
-            c.damage(f"{tally['n']}d6", on=ev.target, detail=c.ref)
+            c.damage(f"{tally['n']}d6", on=ev.target, detail=c.ref, hit=ev)
         tally["n"] += 1
 
     def missed(ev: Miss) -> None:

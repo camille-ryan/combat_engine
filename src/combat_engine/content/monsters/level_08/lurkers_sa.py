@@ -49,6 +49,7 @@ from combat_engine.content.monsters.level_02.lurkers_sa import (
     _twice,
 )
 from combat_engine.content.monsters.level_03.skirmishers import _vanish_until_it_swings
+from combat_engine.content.monsters.veil import until_its_attack_is_over
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -524,7 +525,7 @@ def m2616a3(c: Cast) -> None:
         if ev.attacker != me or ev.target is None:
             return
         if unseen_by(c.world, ev.target, me):
-            c.flat(c.roll("1d10"), on=ev.target)
+            c.damage("1d10", on=ev.target, hit=ev)
             c.dazed(on=ev.target, until=When.SAVE_ENDS)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -773,7 +774,7 @@ def m3239a5(c: Cast) -> None:
         if last_round["r"] == c.world.round:
             return
         last_round["r"] = c.world.round
-        c.flat(c.roll("1d6"), on=ev.target)
+        c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -939,9 +940,10 @@ def m3460a5(c: Cast) -> None:
 )
 def m4707a0(c: Cast) -> None:
     victim = c.target
+    unseen = c.is_hidden()      # before the blow, which gives it away. #2545.
     if c.strike():
         c.hit()
-        if victim is not None and c.is_hidden():
+        if victim is not None and unseen:
             c.flat(c.roll("2d6"), dtype=DamageType.FIRE, on=victim)
             c.ongoing(10, DamageType.FIRE, on=victim)
 
@@ -1141,18 +1143,8 @@ def m5363a0(c: Cast) -> None:
     attacked_this_turn: dict[str, bool] = {"v": False}
 
     def go_veiled() -> None:
-        held = c.invisible(until=When.EONT, on=me)
-        phase = c.phasing(on=me, until=When.EONT)
-
-        def reveal(ev: AttackRolled) -> None:
-            if ev.attacker != me:
-                return
-            if held is not None:
-                c.world.effects.end(held, "it attacked")
-            if phase is not None:
-                c.world.effects.end(phase, "it attacked")
-
-        c.watch(AttackRolled, reveal, until=When.EONT, on=me, label=f"{c.ref} reveal")
+        until_its_attack_is_over(c, c.invisible(until=When.EONT, on=me),
+                                 c.phasing(on=me, until=When.EONT))
 
     def mark_attack(ev: AttackRolled) -> None:
         if ev.attacker == me:
@@ -1189,7 +1181,7 @@ def m5363a1(c: Cast) -> None:
         if ev.attacker != me or ev.target is None:
             return
         if unseen_by(c.world, ev.target, me):
-            c.flat(c.roll("2d6"), on=ev.target)
+            c.damage("2d6", on=ev.target, hit=ev)
             c.slowed(on=ev.target, until=When.EONT)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -1845,7 +1837,7 @@ def m5632a3(c: Cast) -> None:
     kind word that tag would need to match is not one this project's
     `is_kind` vocabulary has been shown to use, and guessing its spelling
     risks a false negative forever rather than a true one."""
-    _vanish_until_it_swings(c, When.EONT)
+    until_its_attack_is_over(c, c.invisible(until=When.EONT))
 
 
 # ==========================================================================

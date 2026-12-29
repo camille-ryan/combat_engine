@@ -355,6 +355,8 @@ class Sheet:
     #: that outlives an encounter and is relieved by a specific event. A
     #: list because a sheet is written as JSON.
     vestiges_used: list[str] = field(default_factory=list)
+    #: What the hero's rows have used of `Powers.charges` since the last rest. #2141.
+    charges: dict[str, int] = field(default_factory=dict)
     #: Unspent action points. One at the start of a day; a milestone grants
     #: more, and `extended_rest` does not carry them over.
     action_points: int = 1
@@ -406,6 +408,8 @@ class Sheet:
     #: Written by `Party.of` and by whatever applies a re-tune; read by
     #: `Sheet.character` into `Character.choices_pinned`.
     choices: list[str] = field(default_factory=list)
+    #: The rows of what is worn whose choice its player has not been asked. `wear.py`. #2520.
+    unasked: list[str] = field(default_factory=list)
     #: "A number of times per day", counted here because there is nowhere else.
     #: `Powers.used` is per encounter and `extended_rest` clears it, so the
     #: paladin's Wisdom-modifier-times-per-day heal had nothing to count
@@ -697,10 +701,15 @@ class Sheet:
         from dataclasses import asdict
         from random import Random
 
+        from .wear import settle
+
         worn = {k["slot"] for k in self.kit}
-        self.kit = [*self.kit, *(asdict(one) for one in chargen.treasure(
-            self.character, Random(f"{seed}:{self.cls}:gear"))
-            if one.slot not in worn)]
+        for one in chargen.treasure(self.character, Random(f"{seed}:{self.cls}:gear")):
+            if one.slot in worn:
+                continue
+            self.kit = [*self.kit, asdict(one)]
+            chose, still = settle(self, one, [])
+            self.choices, self.unasked = [*self.choices, *chose], [*self.unasked, *still]
 
     @property
     def character(self) -> chargen.Character:
@@ -838,6 +847,7 @@ class Party:
             dealt_hand,
             feats_for,
             item_choices,
+            item_facts,
             keep_swapped,
             languages,
             power_buys,
@@ -1029,7 +1039,7 @@ class Party:
             # Its own stream, keyed the way the other four are. #1727.
             picked = sorted(traded | item_choices(
                 [p for k in kit for p in k["powers"]], build.name,
-                f"{seed}:{key}:build-option",
+                f"{seed}:{key}:build-option", held=item_facts(kit, [*kept, *taken]),
             ) | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
                 [*taken, *kept], None, build.name,
                 key=f"{seed}:{key}:build-option",
@@ -1174,6 +1184,7 @@ class Party:
             # ends this window exactly as an extended one does, so putting
             # it inside either branch would have been half the rule.
             sheet.vestiges_used.clear()
+            sheet.charges.clear()
             if extended:
                 sheet.spent = dict.fromkeys(sheet.kept_back, 0)
                 for held in sheet.packed.values():
@@ -1255,6 +1266,17 @@ def _always_on(ref: str) -> bool:
     row = get(ref)
     return (row is not None and row.action is ActionType.NONE
             and not row.triggers and row.usage is not Usage.DAILY)
+
+
+def _of_a_row(key: str) -> bool:
+    """Is this charge a row's own, `<ref>` or `<ref>:<what>`?
+
+    The rest of `Powers.charges` is notes about one fight: who was hidden, who
+    failed to spot whom by a number that means somebody else on the next board.
+    """
+    from combat_engine.engine.dsl import get
+
+    return get(key) is not None or get(key.rpartition(":")[0]) is not None
 
 
 def _as_they_came(world: World, eid: int, sheet: Sheet) -> None:
@@ -1428,6 +1450,7 @@ def _wear(world: World, eid: int, sheet: Sheet) -> str:
         # thing bargained with, not a power in the hand -- so filtering it
         # through `powers.known` would empty it every fight.
         powers.vestiges_used[:] = list(sheet.vestiges_used)
+        powers.charges = dict(sheet.charges)
         # The day's allowances, unfiltered: a `per_day` count is keyed on the
         # row that *grants* the allowance, which for a class feature is not in
         # `powers.known` at all. Filtering it the way `spent` is filtered
@@ -1557,6 +1580,8 @@ def harvest(world: World, party: Party) -> None:
                 k: list(v) for k, v in powers.kept_rolls.items() if v
             }
             sheet.vestiges_used = list(powers.vestiges_used)   # `#1046`
+            sheet.charges = {k: n for k, n in powers.charges.items()
+                             if n and _of_a_row(k)}
         # **What the fight left in them.** `Afflictions` lives on a creature
         # in a `World` that does not outlive the encounter, and
         # `affliction.tick()` reads `Sheet.afflictions` at the extended

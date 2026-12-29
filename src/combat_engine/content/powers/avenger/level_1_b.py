@@ -317,7 +317,7 @@ def p2914(c: Cast) -> None:
     def sear(ev: Hit) -> None:
         if ev.attacker != me or ev.target not in c.world.zones.occupants(ring):
             return
-        c.flat(c.roll("1d6"), dtype=DamageType.RADIANT, on=ev.target)
+        c.damage("1d6", dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     c.watch(Hit, sear, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} glow")
 

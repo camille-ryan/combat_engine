@@ -186,7 +186,7 @@ def p12298(c: Cast) -> None:
         if spent or ev.target != foe or ev.attacker not in friends:
             return
         spent.append(True)
-        c.flat(c.cha_mod, dtype=DamageType.RADIANT, on=foe, from_attack=False)
+        c.flat(c.cha_mod, dtype=DamageType.RADIANT, on=foe, hit=ev)
 
     c.watch(Hit, blaze, until=When.EONT, on=c.me, label=f"{c.ref} radiance")
 
@@ -440,7 +440,7 @@ def p12637(c: Cast) -> None:
         if spent or ev.target != foe or ev.attacker not in squad:
             return
         spent.append(True)
-        c.flat(3, dtype=DamageType.THUNDER, on=foe)
+        c.flat(3, dtype=DamageType.THUNDER, on=foe, hit=ev)
 
     c.watch(Hit, echo, until=When.SONT, on=c.me, label=f"{c.ref} echo")
 

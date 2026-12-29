@@ -260,7 +260,7 @@ def p13823(c: Cast) -> None:
         if p is None or p.reach.kind != "melee" or Keyword.WEAPON not in p.keywords:
             return
         if any(c.bloodied(who) for who in c.within(1, side="other")):
-            c.flat(c.roll(c.w(1)), on=ev.target)
+            c.damage(c.w(1), on=ev.target, hit=ev)
 
     c.watch(Hit, bite, until=When.ENCOUNTER, on=me, label=f"{c.ref} savagery")
 
