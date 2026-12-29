@@ -215699,6 +215699,57 @@ def a_monster_row_costs_what_its_card_says(out: Result) -> None:
     out.that(kept == [True, False], "m6408a6 stays unseen while it is sustained", str(kept))
 
 
+def a_closed_shell_can_only_open(out: Result) -> None:
+    """"Cannot take actions except to end the effect": it could still walk about. #2543."""
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Budget, Health, Mods, Team
+    from combat_engine.engine.types import ActionType
+
+    for who, bonus in (("m173", 20), ("m115741", 15)):
+        w = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+        it = loader.spawn(w, who, (8, 8), team=Team.ENEMY)
+        loader.spawn(w, "m212", (9, 8), team=Team.PC)
+        enc = Encounter(w)
+        enc.start()
+
+        def its_turn(w: World = w, enc: Encounter = enc, it: int = it) -> None:
+            enc.end_turn()
+            enc.advance()
+            while w.turn != it:
+                enc.end_turn()
+                enc.advance()
+
+        def may(w: World = w, enc: Encounter = enc, it: int = it) -> list[Any]:
+            return [a for a in legal(w, enc, it) if a.available
+                    and a.cost not in (ActionType.FREE, ActionType.NONE)]
+
+        def sense(key: str, w: World = w, it: int = it) -> int:
+            return sum(m.value for m in w.need(it, Mods).items if m.what == key)
+
+        its_turn()
+        open_ = {a.ref for a in may()}
+        out.that({f"{who}a0", f"{who}a2"} <= open_, f"{who}: it has its attack and its shell")
+        dsl.use(w, it, f"{who}a2")
+        out.that(sense("tremorsense") == 10, f"**{who}: it feels the ground for 10 squares**",
+                 str(sense("tremorsense")))
+        its_turn()
+        out.that(w.need(it, Health).temp == 5, f"{who}: 5 temporary hit points as its turn starts",
+                 str(w.need(it, Health).temp))
+        left = may()
+        out.that([a.kind for a in left] == ["drop"],
+                 f"**{who}: inside, all it may do is come out**",
+                 str([(a.kind, a.ref) for a in left]))
+        if left:
+            perform(w, enc, it, left[0])
+        out.that(w.need(it, Budget).standard == 1 and f"{who}a0" in {a.ref for a in may()},
+                 f"**{who}: out again, it may attack the same turn**")
+        out.that(sense("tremorsense") == 0 and sense("damage") == bonus,
+                 f"{who}: the sense is gone, and the next blow is worth {bonus} more",
+                 f"{sense('tremorsense')} {sense('damage')}")
+
+
 def one_effect_ends_and_the_other_still_gives(out: Result) -> None:
     """Two effects gave the same thing, and the end of one took it from both. #2551."""
     from combat_engine.engine.durations import When
@@ -225291,6 +225342,10 @@ DRIVERS = {
     "card_action_cost": (
         a_monster_row_costs_what_its_card_says,
         "35 monster rows cost the action their card prints, and a reaction answers once",
+    ),
+    "closed_shell": (
+        a_closed_shell_can_only_open,
+        "a creature closed in its shell may only come out (#2543)",
     ),
     "two_give_the_same": (
         one_effect_ends_and_the_other_still_gives,

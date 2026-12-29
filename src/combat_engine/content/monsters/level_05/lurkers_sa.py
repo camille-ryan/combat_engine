@@ -502,18 +502,14 @@ def m115741a1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF)
 def m115741a2(c: Cast) -> None:
-    """Tremorsense 10 comes with the form, as the card prints it.
-
-    "Cannot take actions except to end the effect" is the shape
-    `level_09/lurkers.py` already settled: `Condition.STUNNED` would make the
-    printed way out unreachable, so its own attacks are taken away instead and
-    given back when the form ends."""
+    """The shape of m173a2. The form has a label of its own: with the plain ref,
+    this power could be used again from inside. #2543."""
     me, ref = c.me, c.ref
-    shape = c.form(until=When.ENCOUNTER, revert=MINOR, label=ref)
+    shape = c.form(until=When.ENCOUNTER, revert=MINOR, label=f"{ref} form")
     for held in (
         c.resist(20, on=me, until=When.ENCOUNTER),
-        c.forbid("m115741a0", on=me, until=When.ENCOUNTER),
-        c.forbid("m115741a1", on=me, until=When.ENCOUNTER),
+        c.tremorsense(10, on=me, until=When.ENCOUNTER),
+        c.only_action(f"{ref} form", on=me, until=When.ENCOUNTER),
         c.no_basic(on=me, until=When.ENCOUNTER),
     ):
         if held is not None:
