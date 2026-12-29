@@ -166934,7 +166934,7 @@ def a_scanned_book_is_read_again_from_its_pictures(out: Result) -> None:
         ink = "BT /F1 24 Tf " + " ".join(
             f"1 0 0 1 60 {y} Tm ({t}) Tj" for t, y in show) + " 3 Tr " + " ".join(
             f"1 0 0 1 60 {y} Tm ({worse}) Tj" for y in range(100, 400, 30)) + " ET"
-        parts = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        parts = ["<</Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
                  "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources"
                  "<</Font<</F1 5 0 R>>>>>>", f"<</Length {len(ink)}>>stream\n{ink}\nendstream",
                  "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
@@ -167053,7 +167053,8 @@ def a_companions_moment_has_something_in_it(out: Result) -> None:
             threading.Timer(0.2, director.gate.set).start()
             return "Good evening.", ""
 
-        bt.one_beat(bt.Playing(scene=scene), None, [typist, ivo], director,  # type: ignore
+        nobody: Any = None      # no dice are rolled in this beat
+        bt.one_beat(bt.Playing(scene=scene), nobody, [typist, ivo], director,
                     ask_human=typed, party_level=1)
         return list(order)
 
