@@ -18,6 +18,7 @@ gets and counts the ones that cannot. It asks no model.
 | `to the DM` | be read what the book tells the DM to do |
 | `talk lost` | never meet somebody whose page has things for them to tell |
 | `quest lost` | never be offered a quest the book prints with its XP |
+| `fight lost` | never have a fight the book prints with its XP |
 | `rank` | fight something as weaker or stronger than the page has it |
 | `surprise` | creep up on nobody, or never be ambushed, where the page has it |
 | `rider` | meet somebody on foot whom the page puts on a mount |
@@ -47,6 +48,7 @@ from combat_engine.story import (
     intake,
     meet,
     printed,
+    reached,
     scrub,
     sight,
     titles,
@@ -83,7 +85,7 @@ def against_the_book(module: module_mod.Module, raw: dict, name: str) -> Found:
     out: Found = []
     hooks = []
     # An import of the first pages has nothing to say of the rest.
-    read = max(int(str(s.get("_pages", max(pages))).split("-")[-1]) for s in raw["scenes"])
+    read = max(max(reached.spanned(str(s.get("_pages", max(pages))))) for s in raw["scenes"])
     for n, page in pages.items():
         for quest in printed.quests(page, module.party_size, pages.get(n - 1, "")):
             mine = have[quest.xp] > 0
@@ -97,9 +99,10 @@ def against_the_book(module: module_mod.Module, raw: dict, name: str) -> Found:
     # Of a page of hooks one is used, and the others are no loss.
     if hooks and not any(mine for mine, _, _ in hooks):
         out.append(("quest lost", f"p{hooks[0][1]}: a hook's, {hooks[0][2]} XP"))
+    out += [("fight lost", f"p{n}: {xp} XP") for n, xp in reached.fights_lost(module, pages, read)]
     for scene in raw["scenes"]:
-        lo, _, hi = str(scene.get("_pages", f"0-{max(pages)}")).partition("-")
-        text = "\n".join(pages.get(n, "") for n in range(int(lo), int(hi or lo) + 1))
+        on = reached.spanned(str(scene.get("_pages", f"0-{max(pages)}")))
+        text = "\n".join(pages.get(n, "") for n in on)
         if scene["kind"] == "combat" and "_pages" in scene and not (
                 scene["id"].endswith("-if")) and not any(
                 scene.get(k) for k in ("ambush", "sneak", "readiness")) and (
@@ -111,7 +114,7 @@ def against_the_book(module: module_mod.Module, raw: dict, name: str) -> Found:
                                  f"{printed.lit(scene)}"))
         foes = scene.get("foes", ())
         if not any(f.get("rides") for f in foes) and (up := printed.riders(
-                foes, "\n".join((text, pages.get(int(hi or lo) + 1, ""))))):
+                foes, "\n".join((text, pages.get(on[-1] + 1, ""))))):
             out.append(("rider", f"{scene['id'][:40]}: by the page {up}"))
         for foe in foes:
             said = printed.rank(foe["name"], text)
@@ -193,6 +196,9 @@ def main() -> int:
         seen += 1
         total.update(kind for kind, _ in found)
         print(f"{name}: {len(found)} fault(s)" + ("" if met else "  (no page reader's answers)"))
+        if not any(printed.fights(p.read_text(errors="replace"))
+                   for p in (importer.MODULES / name / "pages").glob("*.txt")):
+            print(f"    {reached.UNTOLD}")
         for kind, where in found:
             print(f"    {kind:<17} {where}")
     print(f"\n{seen} adventure(s), {sum(total.values())} fault(s)  "

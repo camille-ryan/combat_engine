@@ -48,6 +48,7 @@ from combat_engine.story import (
     printed_checks,
     propose,
     quested,
+    reached,
     scrub,
     sight,
     titles,
@@ -281,12 +282,17 @@ def main() -> int:
         lambda line: print("  " + line, flush=True))
     raw["_arm"] = ARM
     view = into / "module.view.json"
-    module_mod.parse(raw, view)
+    made = module_mod.parse(raw, view)
     view.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
     rests = [s["extended"] for s in raw["scenes"] if s["kind"] == "rest"]
     fights = [s for s in raw["scenes"] if s["kind"] == "combat"]
     dumb = sum(s.get("sets") == sight.title_only(s) for s in raw["scenes"])
     print(f"\n{dumb} scenes with only a name to give on arriving")
+    book_pages = {int(p.stem): p.read_text(errors="replace") for p in whole if p.stem.isdigit()}
+    if not any(printed.fights(p) for p in book_pages.values()):
+        print(f"  {reached.UNTOLD}")
+    for n, xp in reached.fights_lost(made, {n: book_pages.get(n, "") for n in wanted}):
+        print(f"  FIGHT LOST: page {n} prints one worth {xp} XP, and no scene has it")
     print(f"{len(raw['scenes'])} scenes, {len(fights)} fights, "
           f"{sum(rests)} nights, {len(rests) - sum(rests)} short rests, "
           f"{time.monotonic() - started:.0f}s\n  wrote {view}\n  next: uv run "
