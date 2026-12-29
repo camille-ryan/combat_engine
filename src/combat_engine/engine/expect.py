@@ -99,11 +99,11 @@ here. That is a real gap in the number, not a bug in the enumeration.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import settle
 from .cast import Cast
@@ -115,6 +115,32 @@ from .types import DamageType
 #: convolving one costs more than looking it up.
 _CACHE: dict[str | int, dict[int, Fraction]] = {}
 _DICE = re.compile(r"\s*(\d*)d(\d+)\s*(?:([+-])\s*(\d+))?\s*$")
+
+
+class Way(NamedTuple):
+    """One way an attack can go, and what it deals then."""
+
+    odds: float
+    hits: int
+    misses: int
+    dealt: float
+    #: The rolls a bonus afterwards made or could have made a hit, each by the share of the
+    #: die it saves: above 0 for a miss that was saved, below for one too low. #2526.
+    near: tuple[float, ...] = ()
+
+    def at(self, live: float, base: float) -> float:
+        """How likely this way is where a roll hits `live` of the time, and not `base`.
+
+        A bonus saves the same faces whoever is struck, so a saved miss keeps its odds.
+        """
+        out = self.odds * (live / base) ** self.hits * ((1 - live) / (1 - base)) ** self.misses
+        for share in self.near:
+            wide = abs(share)
+            # A 1 always misses, so against an easy target there is less to save.
+            saves = min(wide, max(0.0, 0.95 - live))
+            out *= (saves / wide if share > 0
+                    else max(0.0, 1 - live - saves) / max(0.05, 1 - base - wide))
+        return out
 
 
 def dist(dice: str | int) -> dict[int, Fraction]:
@@ -267,6 +293,10 @@ class Ledger(Cast):
         self.laid_burns: set[DamageType] = set()
         #: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
         self.lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
+        #: Whose damage is written down. None for everybody but itself.
+        self.only: Collection[int] | None = None
+        #: While a roll is being announced: what it needs, and if two dice are counted.
+        self.rolling: Callable[[], tuple[int, int, bool]] | None = None
 
     def dictated(self, need: Any) -> tuple[bool, bool, int]:
         """The next roll's outcome, or `_Rolled` to have every one of them tried."""
@@ -351,6 +381,11 @@ class Ledger(Cast):
         against, total, _ = sums()
         self.result.target_defence, self.result.total = against, natural + total
         rolled = self._at
+        self.rolling = need
+        try:
+            self._say_rolled(who, vs)
+        finally:
+            self.rolling = None
         for _ in range(3):
             was = self.result.hit
             told = self._announce(who)
@@ -364,6 +399,33 @@ class Ledger(Cast):
                 and self.result.natural == natural):
             self._saved = max(2, natural - (self.result.total - self.result.target_defence))
         return self.result
+
+    def _say_rolled(self, who: int, vs: Any) -> None:
+        """Say what the die showed, for what answers that and not the hit. #2294."""
+        from .events import AttackRolled
+        from .resolve import settle as judge
+
+        got = self.result
+        if got is None:
+            return
+        ctx = self._ctx(who, vs)
+        ev: Any = AttackRolled(
+            attacker=self.me, target=who, power=self.ref, vs=vs, natural=got.natural,
+            bonus=got.total - got.natural, total=got.total, defence=got.target_defence,
+            advantage=got.advantage)
+        ev.result, ev.ctx = got, ctx
+        ev.among = tuple(self.targets) or (who,)
+        ev.branch = self.branch
+        ev.opportunity = self.opportunity
+        ev.charge = self.charge
+        ev.granted_by = self.granted_by
+        ev.granted_via = self.granted_via
+        was = got.natural, got.total, got.target_defence
+        self.world.bus.emit(ev)
+        got.target_defence = defence(self.world, who, vs, ctx)
+        # Judged again only if somebody changed it: `crits=False` is not in the numbers.
+        if was != (got.natural, got.total, got.target_defence):
+            judge(got, floor=20 - self._crit_range())
 
     def _announce(self, who: int) -> Any:
         """Emit the `Hit` or `Miss` so everything watching for one fires.
@@ -485,7 +547,7 @@ class Ledger(Cast):
     def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
                                            str | int]) -> None:
         """Write a line down, unless it is a price this creature pays itself. #2013."""
-        if who != self.me:
+        if who != self.me if self.only is None else who in self.only:
             self.lines.append(line)
 
     def damage(self, dice: str | int = 0, bonus: int = 0, *,
@@ -661,9 +723,26 @@ class _Mean:
             face = 1        # as with two dice in `Ledger.attack`
         return Roll(expr="1d20", dice=[face], bonus=0)
 
+    def d20(self) -> Any:
+        """A second die for an attack just rolled, which some rows throw by themselves.
+        Tried like any other roll. Where two dice are in the odds already it shows the
+        face that is up, which changes nothing whichever of the two a row keeps."""
+        from .rng import Roll
+
+        script = self._script
+        need = script.rolling if script is not None else None
+        if script is None or need is None:
+            return self._real.d20()
+        up = script.result
+        if need()[2] and up is not None:
+            return Roll(expr="1d20", dice=[up.natural], bonus=0)
+        return self.to_hit(need)
+
     def roll(self, expr: str | int) -> Any:
         from .rng import Roll
 
+        if expr == "1d20" and self._script is not None and self._script.rolling is not None:
+            return self.d20()
         # Exact: rounded, 5.5 went down as 6 and 4.5 as 4 in every swing a row makes
         # through another. #2342.
         got = mean(expr)
@@ -679,15 +758,18 @@ def expected(world: Any, me: int, ref: str, target: int, *,
              ticks: Fraction = ONGOING_TICKS,
              burns: set[DamageType] | None = None,
              branch: int = 0,
-             paths: list[tuple[float, int, int, float]] | None = None,
-             again: Callable[[], object] | None = None) -> Fraction:
+             paths: list[Way] | None = None,
+             again: Callable[[], object] | None = None,
+             only: Collection[int] | None = None) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
 
     `ticks` is how many turns ongoing damage lasts; 0 leaves it out. `burns` is
     filled with the kinds of ongoing damage any path leaves. `branch` is which half of
-    a "Melee or Ranged" line is used. `paths` is filled with each way it can go: how
-    likely, how many rolls hit and missed, and the damage. `again` is called before each
-    path but the first, to put back anything of the caller's that a path used up.
+    a "Melee or Ranged" line is used. `paths` is filled with each `Way` it can go.
+    `again` is called before each path but the first, to put back anything of the caller's
+    that a path used up.
+    `only` counts what these creatures take, and nothing else the row does: the total and
+    the damage in `paths` alike. The rolls stay as they are, so a flank still helps.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -731,8 +813,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         sub = world.bus.on(
             DamageApplied,
             # Not what it does to itself: a price paid for hitting is not dealt.
-            lambda ev: (foreign.append(ev.amount)
-                        if ev.source == me and ev.target != me else None),
+            lambda ev: (foreign.append(ev.amount) if ev.source == me and (
+                ev.target != me if only is None else ev.target in only) else None),
         )
         was, world.rng = world.rng, _Mean(world.rng)
         before = hurt.hp if hurt is not None else None
@@ -740,6 +822,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             c = Ledger(world=world, me=me, ref=ref, target=target,
                        targets=[target], branch=branch)
             c._setup(prefix, summed)
+            c.only = only
             world.rng = _Mean(was, c)
             one = settle.begin(world, me, [target] if row.target.count else (),
                                many_at_once(row, branch))
@@ -752,8 +835,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 settle.end(world, one)
             # What this Ledger lays it only notes down. One left standing was laid by
             # another power, or by a rider. #2041.
-            left = [eff for eff in world.effects.of(target)
-                    if eff.ongoing and eff.id not in live]
+            left = [eff for who in ((target,) if only is None else sorted(only))
+                    for eff in world.effects.of(who) if eff.ongoing and eff.id not in live]
             if burns is not None:
                 burns.update(c.laid_burns)
                 for e in left:
@@ -765,13 +848,14 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             world.rng = was
             if hurt is not None and before is not None:
                 hurt.hp = before
-    stood = {e: at.square for e in (me, target) if (at := world.get(e, Position))}
+    stood = {e: at.square for e in (me, target, *(only or ()))
+             if (at := world.get(e, Position))}
     live = set(world.effects.live)
     uses = [deepcopy(had) for kind in (Powers, Budget, Shrouds)
             if (had := world.get(me, kind)) is not None]
 
     def walk(prefix: list[tuple[bool, bool, int]],
-             odds: Fraction = Fraction(1), saved: int = 0) -> Fraction:
+             odds: Fraction = Fraction(1), near: tuple[float, ...] = ()) -> Fraction:
         # Every path starts from the same board, or one that moved swings at nobody.
         # Not after the last: `threat.stance_gain` wants the stance left standing.
         if prefix:
@@ -787,22 +871,28 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                     world.add(me, deepcopy(had))
             if again is not None:
                 again()
+                # What it put back was there before, and is not this path's doing.
+                live.clear()
+                live.update(world.effects.live)
         value, rolled, low = once(prefix)
         rest, share = Fraction(0), Fraction(1)
         if low:
             # Only the misses from `low` up were made hits. The others are tried apart.
-            far = Fraction(low - 1, prefix[-1][2])
-            rest = far * walk([*prefix[:-1], (False, False, low - 1)], odds * far, saved)
-            share, odds, saved = 1 - far, odds * (1 - far), saved + 1
+            faces_missed = prefix[-1][2]
+            far, wide = Fraction(low - 1, faces_missed), (faces_missed - low + 1) / 20
+            rest = far * walk([*prefix[:-1], (False, False, low - 1)], odds * far,
+                              (*near, -wide))
+            share, odds, near = 1 - far, odds * (1 - far), (*near, wide)
         if rolled is None:
             if paths is not None and value:
-                hits = sum(hit for hit, _, _ in prefix) + saved
-                paths.append((float(odds), hits, len(prefix) - hits, float(value)))
+                hits = sum(hit for hit, _, _ in prefix)
+                paths.append(Way(float(odds), hits, len(prefix) - hits - len(near),
+                                 float(value), near))
             return rest + share * (value or 0)
         if len(prefix) >= cap:
             return rest
         return rest + share * sum(
-            (p * walk([*prefix, (hit, crit, nat)], odds * p, saved)
+            (p * walk([*prefix, (hit, crit, nat)], odds * p, near)
              for p, hit, crit, nat in faces(
                  rolled.need, rolled.crit_range, crits, rolled.twice)),
             Fraction(0),

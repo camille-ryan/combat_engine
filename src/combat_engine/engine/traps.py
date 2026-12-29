@@ -286,7 +286,7 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
     if victim is not None and (trap.shape in ("", "melee") or trap.aims == "trigger"):
         return [victim]
     spared = trap.aims == "enemies" or trap.spares_foes
-    left_out = frozenset(trap.spares)
+    left_out = frozenset(trap.spares or ())
 
     def among(area: frozenset[Square]) -> list[int]:
         return [e for e in sorted(creatures(world)) if alive(world, e)
