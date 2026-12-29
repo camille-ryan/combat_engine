@@ -131306,6 +131306,219 @@ def an_ambush_catches_whoever_does_not_notice(out: Result) -> None:
              "have it, is refused by name", f"{wrong}")
 
 
+def a_long_challenge_runs_between_the_scenes(out: Result) -> None:
+    """**A long challenge is met a check at a time, on the way to other things.** #2374.
+
+    > *"12+ rolls is kind of a slog as it's playing now. We need to somehow improve
+    > the experience."*
+
+    DMG2 p84 has a kind that takes place between other encounters. So reaching it only
+    opens it, and before each scene it covers something stands in the way.
+    """
+    import json
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    easy, hopeless = {"skill": "arcana", "dc": 1}, {"skill": "bluff", "dc": 90}
+
+    def book(spans: str = "bcde", things: Any = None, **more: Any) -> Any:
+        def talk(ident: str, then: list[str]) -> dict:
+            return {"id": ident, "kind": "roleplay", "sets": f"Room {ident}.", "exits": then}
+        return mod.parse({
+            "id": "probe", "party_level": 2, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "skill_challenge", "sets": "The town.", "complexity": 1,
+                 "exits": ["b"], "primary": [easy, hopeless], "spans": list(spans),
+                 "secondary": [{"skill": "perception", "dc": 1}],
+                 "hurdles": things or [{"sets": f"Thing {n}."} for n in range(9)], **more},
+                talk("b", ["c"]), talk("c", ["d"]), talk("d", ["e"]), talk("e", ["f"]),
+                talk("f", [])]}, Path("<driver>"))
+
+    def through(built: Any, skills: str = "arcana", *, saved: bool = False
+                ) -> tuple[Any, list[tuple[str, str, str, Any]]]:
+        """Each step: the scene next in line, what was played, how it went, and the step."""
+        camp, went = run_mod.begin(built, seed=3), []
+        turn = iter(skills.split() * 40)
+        while not camp.finished and len(went) < 30:
+            before = camp.scene
+            made = run_mod.step(camp, built, record=False,
+                                choose=lambda _r, _t: (0, next(turn)))
+            went.append((before, made.scene.id, made.outcome, made))
+            if saved:
+                camp = save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(camp))))
+        return camp, went
+
+    def said(made: Any) -> str:
+        return "\n".join(ln.shown for ln in made.lines)
+
+    def met(went: list) -> list[tuple[str, str]]:
+        return [(at, one) for at, one, _o, _m in went if "~" in one]
+
+    built = book()
+    camp, went = through(built)
+    first = went[0][3]
+    out.that(not first.challenge_tries and went[1][0] == "b",
+             "getting there rolls nothing, and the party goes on", str(went[0][:3]))
+    out.that("not settled here" in said(first) and "4 of them" in said(first),
+             "and is told what it is in for", said(first)[-200:])
+    out.that(met(went) == [("b", "a~1"), ("c", "a~2"), ("d", "a~3"), ("e", "a~4")],
+             "four successes over four scenes is one thing in the way of each, and never "
+             "the same one twice", str(met(went)))
+    out.that(all(len(m.challenge_tries) == sum(ln.kind == "roll" for ln in m.lines) == 1
+                 for _a, one, _o, m in went if "~" in one),
+             "and one check settles each, with no old one shown again")
+    out.that([one for _a, one, _o, _m in went if "~" not in one] == list("abcdef"),
+             "every scene is still played, once", str([w[1] for w in went]))
+    out.that("Thing 1." in said(went[3][3]) and "2 of 4" in said(went[3][3]),
+             "what is there is told, and how it stands", said(went[3][3])[:300])
+    paid = [said(m).count("earns") for _a, _o, _w, m in went]
+    out.that([w[2] for w in went if "~" in w[1]] == ["under way"] * 3 + ["won"]
+             and paid == [w[1] == "a~4" for w in went],
+             "it pays once, when it is won", str([(w[1], w[2]) for w in went]))
+
+    kept, again = through(built, saved=True)
+    out.that([w[:3] for w in again] == [w[:3] for w in went]
+             and [str(t) for w in again for t in w[3].challenge_tries]
+             == [str(t) for w in went for t in w[3].challenge_tries],
+             "the same with the game saved after each step")
+    out.that(kept.long == camp.long and camp.long["a"]["over"] == "won",
+             "and nothing of the tally is lost", str(kept.long)[:200])
+
+    _c, near = through(book("cd"))
+    out.that(met(near) == [("c", "a~1"), ("c", "a~2"), ("d", "a~3"), ("d", "a~4")],
+             "two scenes for four is two before each, and none before one it does not cover",
+             str(met(near)))
+    short, last = through(book("c"))
+    out.that(len(met(last)) == 2 and short.long["a"]["over"] == "neither"
+             and not any("earns" in said(m) for *_x, m in last)
+             and any("came to a head" in said(m) for *_x, m in last),
+             "never more than two, so with no scene left it is neither won nor lost",
+             str([(w[0], w[1], w[2]) for w in last]))
+
+    camp, order = run_mod.begin(built, seed=3), []
+    for at in ("a", "b", "c", "b"):         # a party that turned back, and comes again
+        camp.scene = at
+        order.append(run_mod.step(camp, built, record=False,
+                                  choose=lambda _r, _t: (0, "arcana")).scene.id)
+    out.that(order == ["a", "a~1", "a~2", "b"],
+             "who turns back meets nothing new there the second time", str(order))
+
+    _c, rich = through(book(xp_if_lost=True, treasure={"coins": 40}), "bluff")
+    at = [n for n, w in enumerate(rich) if "earns" in said(w[3])]
+    out.that([rich[n][1] for n in at] == ["a~3"] and "40" not in said(rich[0][3]),
+             "nothing is paid out for only getting there", str((at, said(rich[0][3])[-200:])))
+
+    camp = run_mod.begin(built, seed=3)
+    run_mod.step(camp, built, record=False)
+    camp.put_off = "d"                      # this scene broke into their night
+    out.that(run_mod.step(camp, built, record=False).scene.id == "b",
+             "nor does anything, when the scene itself has just burst in on them")
+
+    from combat_engine.story import challenge as ch
+    ended, real = [], ch.SkillChallengeEnded
+
+    def rings(**kw: Any) -> Any:
+        ended.append(kw["won"])
+        return real(**kw)
+
+    ch.SkillChallengeEnded = rings          # type: ignore[assignment,misc]
+    try:
+        through(built)
+        through(book(primary=[{**easy, "group": "half"}]))
+    finally:
+        ch.SkillChallengeEnded = real       # type: ignore[misc]
+    out.that(ended == [True, True],
+             "a trait that waits for the end of a challenge hears of one, not four", str(ended))
+
+    cost = {"cost": [{"what": "surge", "each": 1, "says": "It will wear you down."}]}
+    beaten, lost = through(book(**cost), "bluff")
+    out.that(met(lost) == [("b", "a~1"), ("c", "a~2"), ("c", "a~3")]
+             and lost[-1][1] == "f",
+             "a miss leaves more to do in the scenes left, and three end it, and the plot "
+             "goes on", str(met(lost)))
+    asked = [str(ln) for *_x, m in lost for ln in m.lines if "Lost: 1 surge" in ln]
+    out.that(len(asked) == 1 and beaten.long["a"]["over"] == "lost",
+             "the price is asked once", str(asked))
+
+    def tries(went: list) -> list[list[Any]]:
+        return [m.challenge_tries for _a, one, _o, m in went if "~" in one]
+
+    helped = tries(through(built, "perception arcana perception arcana arcana arcana")[1])
+    out.that([[a.counted for a in one] for one in helped[:2]]
+             == [["assist", "success"], ["secondary already used", "success"]],
+             "help is not what gets them past it, and is used once",
+             str([[str(a) for a in one] for one in helped]))
+    both = {"primary": [easy, {"skill": "stealth", "dc": 1}, {"skill": "bluff", "dc": 1}],
+            "caps": {"arcana": 1}}
+    most = tries(through(book(**both), "arcana arcana stealth")[1])
+    out.that([[(a.skill, a.counted) for a in one] for one in most[:2]]
+             == [[("arcana", "success")], [("arcana", "skill capped"), ("stealth", "success")]],
+             "a skill good for one success is spent for all that follows",
+             str([[str(a) for a in one] for one in most]))
+
+    own = [{"sets": "A patrol.", "primary": [{"skill": "stealth", "dc": 1, "group": "half"}]},
+           {"sets": "A dog.", "primary": ["arcana"]}]
+    _c, every = through(book("bc", things=own), "stealth arcana")
+    rolls = [a for one in tries(every) for a in one]
+    out.that([(a.skill, a.rolled_by, a.dc, a.counted) for a in rolls]
+             == [("stealth", 4, 1, "success"), ("arcana", 0, 1, "success")],
+             "one can take the whole party, and still counts as one; a skill it only names "
+             "keeps the page's number", str([str(a) for a in rolls]))
+
+    refused = []
+    for more, word in (({"spans": ["zz"]}, "spans"), ({"hurdles": []}, "both"),
+                       ({"on_failure": "c"}, "on_failure"),
+                       ({"hurdles": [{"primary": ["arcana"]}]}, "'sets'")):
+        try:
+            book(**more)
+            refused.append(f"{more} loads")
+        except mod.ModuleError as exc:
+            refused += [] if word in str(exc) else [str(exc)[:200]]
+    out.that(not refused, "one written badly is refused", str(refused))
+
+    # -- somebody typing ----------------------------------------------------
+    from combat_engine.story import beat as bt
+    from combat_engine.story import llm
+
+    class Typed(bt.Director):
+        """Matches what the player types to a skill, and nothing else."""
+
+        def joins(self, *_a: Any, **_k: Any) -> list[int]:
+            return []
+
+        def match(self, playing: Any, intents: list[Any]) -> dict[int, str]:
+            del playing
+            return {i.slot: "arcana" if "read" in i.doing else "none" for i in intents}
+
+        def react(self, *_a: Any, **_k: Any) -> str:
+            return "The rain goes on."
+
+    rows = [{**easy, "what": "read the marks"}, {**hopeless, "what": "tell a tale"}]
+    typed = book(primary=rows, secondary=[])
+    camp = run_mod.begin(typed, seed=3)
+    camp.control = ["human"] + ["ai"] * 3
+    lines = iter(["look about", "read the marks"] * 20)
+    asked = 0
+
+    def types(_actor: Any, _situation: str) -> tuple[str, str]:
+        nonlocal asked
+        asked += 1
+        return "", next(lines)
+
+    seen = []
+    while camp.scene != "d":
+        was, made = asked, run_mod.step(camp, typed, record=False,
+                                        director=Typed(roles=llm.ROLES), ask_human=types)
+        if "~" in made.scene.id:
+            seen.append((made.scene.id, asked - was, len(made.challenge_tries),
+                         sum(ln.kind == "roll" for ln in made.lines)))
+    out.that(seen == [("a~1", 2, 1, 1), ("a~2", 2, 1, 1)],
+             "a player may look first for free, one try settles it, and no old roll is "
+             "shown again", str(seen))
+
+
 def a_loss_can_ask_for_one_more_success_later(out: Result) -> None:
     """Lose here and a later challenge wants more to win it. #1947.
 
@@ -241972,6 +242185,10 @@ DRIVERS = {
     "checks_printed": (
         a_printed_check_is_rolled,
         "what a page prints under a skill check's heading can be rolled for (#2500)",
+    ),
+    "challenge_long": (
+        a_long_challenge_runs_between_the_scenes,
+        "a long challenge is met a check at a time, between other scenes",
     ),
     "challenge_printed": (
         a_printed_challenge_is_a_scene,

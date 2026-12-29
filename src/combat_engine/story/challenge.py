@@ -353,11 +353,20 @@ class Running:
     attacked: bool = False
     #: Skills the page does not list that somebody was let try, by slot. #2365.
     unlisted: set[tuple[int, str]] = field(default_factory=set)
+    #: Stop for now once this many checks have counted. None is played to the end. #2374.
+    pause: int | None = None
+
+    @property
+    def done(self) -> bool:
+        """Won, lost or broken off."""
+        return (self.attacked or self.successes >= self.needs
+                or self.failures >= self.limit)
 
     @property
     def over(self) -> bool:
-        return (self.attacked or self.successes >= self.needs
-                or self.failures >= self.limit)
+        """Is there nothing more to roll, for good or for now?"""
+        return self.done or (self.pause is not None and self.pause <= sum(
+            a.counted in ("success", "failure") for a in self.attempts))
 
     @property
     def won(self) -> bool:
@@ -520,7 +529,7 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
         run.failures += 1
         made = Attempt(slot=slot, cls=cls, skill=skill, band="-", dc=0, counted="failure")
         run.attempts.append(made)
-        if run.over:
+        if run.done:
             table.world.bus.emit(SkillChallengeEnded(scene=run.scene.id, won=run.won))
         return made
     # **A group check may not come through here.** Rolled per character it
@@ -635,7 +644,7 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
     # The transition needs no `was_over`: this function refuses outright
     # when `run.over` is already true, so reaching the tally above means it
     # was live, and `run.over` now means it ended on *this* attempt.
-    if run.over:
+    if run.done:
         table.world.bus.emit(
             SkillChallengeEnded(scene=run.scene.id, won=run.won)
         )
@@ -723,7 +732,7 @@ def group_attempt(run: Running, table: Table, skill: str) -> Attempt:
         counted="success" if success else "failure",
     )
     run.attempts.append(made)
-    if run.over:
+    if run.done:
         table.world.bus.emit(
             SkillChallengeEnded(scene=run.scene.id, won=run.won)
         )

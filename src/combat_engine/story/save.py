@@ -470,6 +470,8 @@ class Campaign:
     behind: dict[str, int] = field(default_factory=dict)
     #: The same, for successes it will need on top of its own. #1947.
     harder: dict[str, int] = field(default_factory=dict)
+    #: Challenges that run on between scenes, by scene id. `long.py`. #2374.
+    long: dict[str, dict] = field(default_factory=dict)
     #: Quest id -> one of `module.QUEST_STATES`. **A state per quest, not
     #: a boolean**, because quests can conflict: completing one must be
     #: able to fail another, which a set of flags cannot express. #940.
@@ -761,6 +763,7 @@ def to_dict(campaign: Campaign) -> dict:
         "denied": campaign.denied,
         "behind": campaign.behind,
         "harder": campaign.harder,
+        "long": copy.deepcopy(campaign.long),
         "quests": dict(campaign.quests),
         "advanced": list(campaign.advanced),
         "parcels": int(campaign.parcels),
@@ -892,6 +895,7 @@ def from_dict(raw: dict) -> Campaign:
         bound=str(raw.get("bound", "")),
         behind={str(k): int(v) for k, v in (raw.get("behind") or {}).items()},
         harder={str(k): int(v) for k, v in (raw.get("harder") or {}).items()},
+        long={str(k): dict(v) for k, v in (raw.get("long") or {}).items()},
         quests={str(k): str(v)
                 for k, v in (raw.get("quests") or {}).items()},
         advanced=[int(i) for i in (raw.get("advanced") or [])],

@@ -2077,6 +2077,10 @@ class Scene:
     #: eligible comes from here; how many the budget affords stays the
     #: party's, because a fight is sized for the people in it. `#1836`.
     level: int = 0
+    #: The scenes this challenge runs through, a check or two before each, and what
+    #: stands in the way there: each a small challenge scene. `long.py`. #2374.
+    spans: tuple[str, ...] = ()
+    hurdles: tuple[Scene, ...] = ()
     primary: tuple[str, ...] = ()
     secondary: tuple[str, ...] = ()
     #: How many successes one primary skill may contribute, by skill.
@@ -3450,6 +3454,56 @@ def _as_affordance(raw: Any, where: str, problems: list[str]) -> Affordance | No
     )
 
 
+def _as_spans(raw: dict, where: str, kind: str, index: int,
+              problems: list[str]) -> tuple[tuple[str, ...], tuple[Scene, ...]]:
+    """What a challenge runs through, and each thing in the way there. #2374.
+
+    A hurdle is read as a challenge scene of its own, so all the checks on one hold.
+    A skill it names bare has the whole challenge's own row, and one that names no
+    skills can be passed with any of them.
+    """
+    spans, given = raw.get("spans") or [], raw.get("hurdles") or []
+    if not spans and not given:
+        return (), ()
+    if kind != "skill_challenge" or not isinstance(spans, list) or not (
+            spans and isinstance(given, list) and given):
+        problems.append(f"{where}: spans is a list of scenes and hurdles a list of what is "
+                        "in the way there, on a skill challenge, and it takes both")
+        return (), ()
+    for name in ("on_success", "on_failure", "attack", "gift"):
+        if raw.get(name):
+            problems.append(f"{where}: {name} needs the challenge over where it began, and "
+                            "one with spans is not")
+    rows = {str(r.get("skill", "")).strip().lower(): r
+            for key in ("primary", "secondary") for r in raw.get(key) or ()
+            if isinstance(r, dict)}
+    made = []
+    for n, one in enumerate(given):
+        if not isinstance(one, dict) or not str(one.get("sets", "")).strip():
+            problems.append(f"{where}: hurdle {n + 1} needs a 'sets', what the party sees")
+            continue
+        ways = [rows.get(w.strip().lower(), w) if isinstance(w, str) else w
+                for w in one.get("primary") or raw.get("primary") or ()]
+        named = {str(w.get("skill", "") if isinstance(w, dict) else w).strip().lower()
+                 for w in ways}
+
+        def spare(row: Any, taken: set[str] = named) -> bool:
+            return str(row.get("skill", "") if isinstance(row, dict) else row
+                       ).strip().lower() not in taken
+
+        scene = _as_scene({
+            "id": f"{raw.get('id')}~{n + 1}", "kind": kind, "name": raw.get("name", ""),
+            "sets": one["sets"], "brief": one.get("brief") or raw.get("brief", ""),
+            "complexity": raw.get("complexity"), "level": raw.get("level", 0),
+            "primary": ways,
+            "secondary": [r for r in raw.get("secondary") or () if spare(r)],
+            "fails": {s: t for s, t in dict(raw.get("fails") or {}).items() if spare(s)},
+        }, index, problems)
+        if scene is not None:
+            made.append(scene)
+    return tuple(str(s).strip() for s in spans), tuple(made)
+
+
 def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     where = f"scene {index}"
     if not isinstance(raw, dict):
@@ -3934,6 +3988,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             f"{where}: {', '.join(sorted(overlap))} listed as both primary and "
             "secondary -- it would roll at two DCs"
         )
+
+    spans, hurdles = _as_spans(raw, where, kind, index, problems)
 
     foes = tuple(
         _as_foe(f, where, problems) for f in raw.get("foes", ())
@@ -4751,6 +4807,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         objective=objective,
         complexity=complexity,
         level=int(raw.get("level", 0) or 0),
+        spans=spans, hurdles=hurdles,
         primary=primary,
         secondary=secondary,
         tries=tries,
@@ -4832,6 +4889,10 @@ def parse(raw: dict, path: Path) -> Module:
                 f"scene")
 
     for scene in scenes.values():
+        for to in scene.spans:
+            if to not in scenes or to == scene.id:
+                problems.append(f"scene {scene.id!r}: spans {to!r}, which is not another "
+                                "scene of this module")
         if scene.attack and (to := scenes.get(scene.on_failure)) and to.kind != "combat":
             problems.append(f"scene {scene.id!r}: attack starts the fight that "
                             f"on_failure names, and {to.id!r} is not a fight")
