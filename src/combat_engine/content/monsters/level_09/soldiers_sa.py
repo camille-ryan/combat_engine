@@ -1387,22 +1387,28 @@ def m3592a0(c: Cast) -> None:
         c.mark()
 
 
+def _ally_flanks_with_me(world: World, me: int, ev: MoveEnd) -> bool:
+    mate = ev.actor
+    return (mate != me and team(world, mate) is team(world, me)
+            and _flanked_by_us(world, me, mate) is not None)
+
+
+def _flanked_by_us(world: World, me: int, mate: int) -> int | None:
+    """An enemy with me on one side and `mate` across from me."""
+    from combat_engine.engine.query import enemies
+
+    return next((foe for foe in enemies(world, me)
+                 if flanked_by(world, foe, me) and flanked_by(world, foe, mate)), None)
+
+
 @power(
     "m3592a1", level=9, usage=AT_WILL, action=REACTION, reach=Melee(1), target=NO_TARGET,
     keywords=[Keyword.WEAPON],
     trigger="an ally moves into a flank with it",
-    on=Trigger(MoveEnd, _entered_flank_with_me, "an ally moves into a flank with it"),
+    on=Trigger(MoveEnd, _ally_flanks_with_me, "an ally moves into a flank with it"),
 )
 def m3592a1(c: Cast) -> None:
-    """Flanking asked generally rather than naming the exact partner --
-    whoever just moved adjacent to an enemy this creature also flanks is
-    close enough to "a flank with it" to count."""
-    actor = getattr(c.trigger, "actor", None)
-    if actor is None:
-        return
-    foe = next(
-        (f for f in c.enemies() if c.adjacent_to(f, actor) and flanked_by(c.world, f, c.me)), None
-    )
+    foe = _flanked_by_us(c.world, c.me, c.trigger.actor)
     if foe is not None:
         c.basic(on=foe)
 

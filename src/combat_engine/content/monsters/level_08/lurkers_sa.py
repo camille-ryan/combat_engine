@@ -49,6 +49,7 @@ from combat_engine.content.monsters.level_02.lurkers_sa import (
     _twice,
 )
 from combat_engine.content.monsters.level_03.skirmishers import _vanish_until_it_swings
+from combat_engine.content.monsters.veil import until_its_attack_is_over
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1141,18 +1142,8 @@ def m5363a0(c: Cast) -> None:
     attacked_this_turn: dict[str, bool] = {"v": False}
 
     def go_veiled() -> None:
-        held = c.invisible(until=When.EONT, on=me)
-        phase = c.phasing(on=me, until=When.EONT)
-
-        def reveal(ev: AttackRolled) -> None:
-            if ev.attacker != me:
-                return
-            if held is not None:
-                c.world.effects.end(held, "it attacked")
-            if phase is not None:
-                c.world.effects.end(phase, "it attacked")
-
-        c.watch(AttackRolled, reveal, until=When.EONT, on=me, label=f"{c.ref} reveal")
+        until_its_attack_is_over(c, c.invisible(until=When.EONT, on=me),
+                                 c.phasing(on=me, until=When.EONT))
 
     def mark_attack(ev: AttackRolled) -> None:
         if ev.attacker == me:
@@ -1845,7 +1836,7 @@ def m5632a3(c: Cast) -> None:
     kind word that tag would need to match is not one this project's
     `is_kind` vocabulary has been shown to use, and guessing its spelling
     risks a false negative forever rather than a true one."""
-    _vanish_until_it_swings(c, When.EONT)
+    until_its_attack_is_over(c, c.invisible(until=When.EONT))
 
 
 # ==========================================================================

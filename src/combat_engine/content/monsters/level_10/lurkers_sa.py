@@ -40,6 +40,7 @@ from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_
 from combat_engine.content.monsters.level_02.lurkers_sa import _twice
 from combat_engine.content.monsters.level_03.lurkers_sa import _restricted_to  # noqa: F401
 from combat_engine.content.monsters.level_08.brutes import _aura
+from combat_engine.content.monsters.veil import until_its_attack_is_over
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1505,22 +1506,13 @@ def m5910a2(c: Cast) -> None:
     "m5910a3",
     level=10,
     usage=AT_WILL,
-    action=ActionType.NONE,
+    action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.ILLUSION],
 )
 def m5910a3(c: Cast) -> None:
-    me = c.me
-    held = c.invisible(on=me, until=When.EONT)
-    if held is None:
-        return
-
-    def seen(ev: AttackRolled) -> None:
-        if ev.attacker == me:
-            c.world.effects.end(held, "she attacked")
-
-    c.watch(AttackRolled, seen, until=When.EONT, on=me, once=True, label=f"{c.ref} veil")
+    until_its_attack_is_over(c, c.invisible(on=c.me, until=When.EONT))
 
 
 @power(

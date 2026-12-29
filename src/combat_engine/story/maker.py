@@ -452,6 +452,7 @@ FEAT_ASKS = {
     "i2899x1": "Which spell is in the book?",
     "i2900x1": "Which spell is in the book?",
     "i1392p1": "Which power is in the armor?",
+    "i2345x1": "Which of your daily powers is bound to the rod?",
 }
 
 
@@ -534,18 +535,24 @@ def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
     return out
 
 
-def ask_items(answer: Answerer, blocks: Iterable[str], leg: str, key: str) -> set[str]:
-    """What the hero's own items leave open, as the records a sheet keeps. #2441."""
+def ask_items(answer: Answerer, blocks: Iterable[str], leg: str, key: str,
+              held: Iterable[str] = ()) -> set[str]:
+    """What the hero's own items leave open, as the records a sheet keeps. #2441.
+
+    `held` is `chargen.item_facts`: some offer only what the hero knows, or what the level
+    of this copy allows.
+    """
     records: set[str] = set()
     for ref in chargen.item_asks(blocks):
         usual = sorted(r[len(f"option:{ref}:"):]
-                       for r in chargen.item_choices([ref], leg, key))
-        if len(chargen.options_for(ref)) <= len(usual):
+                       for r in chargen.item_choices([ref], leg, key, held=held))
+        offers = chargen.options_for(ref, held)
+        if len(offers) <= len(usual):
             records |= {f"option:{ref}:{took}" for took in usual}
             continue
         picked: list[str] = []
         for nth in range(len(usual)):
-            options = [Option(ref=o) for o in chargen.options_for(ref) if o not in picked]
+            options = [Option(ref=o) for o in offers if o not in picked]
             many = f" ({nth + 1} of {len(usual)})" if len(usual) > 1 else ""
             question = Question(
                 key="opens", kind=ref, prompt=FEAT_ASKS[ref] + many, options=options,
@@ -883,7 +890,7 @@ def interview(
         broke = chargen.cannot_pay(legal, hand, held[len(hand):], cls)
         legal = [f for f in legal if f not in broke]
         found = ranking.feat_options(legal, cls, build, list(hand),
-                                     chargen.learned_arms(race, held), held)
+                                     chargen.learned_arms(race, held), held, chassis)
         ranked = _ranked(found, limit=show)
         fitting = frozenset(o.ref for o in ranked)
         if show is None:
@@ -1048,7 +1055,7 @@ def interview(
         )
     ]
     records |= ask_items(answer, [p for k in kit for p in k["powers"]], build.name,
-                         f"{seed}:{cls}:build-option")
+                         f"{seed}:{cls}:build-option", chargen.item_facts(kit, [*kept, *taken]))
     picked = sorted(forks(tuple(records)) | records
                     | chargen.deal_fork(race, taken, f"{seed}:{cls}", leg, also))
     return Sheet(
@@ -1248,7 +1255,7 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
     def feat(legal: list[str], usual: str) -> str:
         found = ranking.feat_options(
             legal, who.cls, build, who.powers,
-            chargen.learned_arms(who.race, who.feats), who.feats)
+            chargen.learned_arms(who.race, who.feats), who.feats, who.chassis)
         ranked = [o.ref for o in _ranked(found, limit=None)]
         # What a feat already held leads to suits the hero. The page puts it first. #1950.
         onward = [r for r in legal if chargen.builds_on(r) & set(who.feats)]

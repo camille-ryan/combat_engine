@@ -42,6 +42,7 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _recharge_on,
     _vanish_until_it_swings,
 )
+from combat_engine.content.monsters.veil import until_its_attack_is_over
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -243,7 +244,7 @@ def _unseen_rider(c: Cast, dice: str, bonus: int = 0) -> None:
         if ev.attacker != me:
             return
         if c.world.relations.holds(Relation.HIDDEN_FROM, me, ev.target):
-            c.damage(dice, bonus, on=ev.target, detail=ref)
+            c.damage(dice, bonus, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -2047,7 +2048,7 @@ def m880a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m880a3(c: Cast) -> None:
-    _vanish_until_it_swings(c, When.EONT)
+    until_its_attack_is_over(c, c.invisible(until=When.EONT))
 
 
 @power(

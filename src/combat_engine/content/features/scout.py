@@ -385,15 +385,18 @@ def scout_mastery_axe(c: Cast) -> None:
     """"While you wield an axe in your off hand, your p12668 deals 3 extra
     damage to the target."
 
-    A flat rider on one named row, so it is a `c.bonus` with a `power`
-    gate rather than a watch -- `ctx["power"]` is the ref and the off hand
-    is read live beside it, which is `-f3s0`'s arrangement.
-
-    Three, not `3 + anything`: the card prints a bare number.
+    The strike's damage is part of the blow that set it off (#2040), so the
+    three go on that blow, once the strike is used.
     """
-    c.bonus("damage", 3, on=c.me, until=When.ENCOUNTER, kind="untyped",
-            when=lambda ctx: (ctx.get("power") == STRIKE
-                              and _off_hand(c) == AXE))
+    def struck(ev: PowerResolved) -> None:
+        blow = ev.trigger
+        if ev.actor != c.me or ev.power != STRIKE or blow is None or _off_hand(c) != AXE:
+            return
+        c.bonus("damage", 3, on=c.me, until=When.EOT, kind="untyped", once=True,
+                when=lambda ctx: (ctx.get("target") == blow.target
+                                  and ctx.get("power") == blow.power))
+
+    c.watch(PowerResolved, struck, until=When.ENCOUNTER, on=c.me, label=c.ref)
 
 
 @power(
