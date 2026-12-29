@@ -617,6 +617,7 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
     aside: dict[str, dict[str, Any]] = {}
     last: set[str] = set()
     listed: list[set[str]] = []
+    over = 0
     #: A fight since the last night, and since the last rest of any kind.
     tired = winded = False
     rests = 0
@@ -637,14 +638,15 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
 
     def field_it(scene: dict[str, Any], page: int, title: str, got: Gist,
                  spot: int) -> None:
-        nonlocal tired, winded, last, listed
-        if got.listed:
+        nonlocal tired, winded, last, listed, over
+        if got.listed or page == over:
             them = [_stems(f["name"]) for f in got.foes + got.wary]
             if all(any(a <= b or b <= a for b in listed) for a in them):
-                # The numbers overleaf, headed "3 Barn Rats". #1821.
+                # Its foes' numbers are overleaf, headed "3 Barn Rats" or not. #1821.
                 say(f"p{page}: the fight before it again, not fielded twice")
                 return
-            listed = them
+        if got.listed:
+            listed, over = them, page + 1
         note = {"page": page, **asdict(got)}
         first = page == _pages(scene)[0]
         level = {"level": scene["level"]} if scene.get("level") else {}

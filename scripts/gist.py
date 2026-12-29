@@ -35,6 +35,7 @@ import heavy
 from combat_engine.story import (
     comings,
     gist,
+    hauled,
     hearing,
     importer,
     intake,
@@ -212,6 +213,9 @@ def main() -> int:
     raw = comings.put_in(raw, lambda n: intake.page_text(args.module, n, n)
                          if n in wanted else "", comes,
                          say=lambda line: print("  " + line, flush=True))
+    raw = hauled.put_in(raw, lambda n: intake.page_text(args.module, n, n)
+                        if n in wanted else "", sorted(wanted),
+                        say=lambda line: print("  " + line, flush=True))
     raw = printed_challenge.put_in(
         raw, lambda n: intake.page_text(args.module, n, n) if n in wanted else "",
         say=lambda line: print("  " + line, flush=True))

@@ -166737,9 +166737,12 @@ def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
         5: f"The Loft\n{head}12 yard dogs (D)\n1 nameless thing (N)\nThe dogs are hungry.\n",
         6: f"The Bank\n{head}5 otters (O)\nThey guard their nest.\n",
         7: "5 Otters (O)\nThe otters bite.\nCreatures:\n5 otters (O)\n",
+        8: f"The Barn\n{head}2 carters (C)\n3 yard dogs (D)\nThey are up to no good.\n",
+        9: "Carter (C) Level 2 Brute\nHe hits people.\n",
+        10: "The Road\nA cart stands here. The carter is awake on it.\n",
     }
     stances = {1: "fight", 2: "fight", 3: "talk", 4: "fight", 5: "avoid", 6: "talk",
-               7: "fight"}
+               7: "fight", 8: "talk", 9: "fight", 10: "fight"}
     #: What the model says of each: count, role, rank, nature.
     known = {"Old Bram": (1, "controller", "elite", "human"),
              "Yard Dog": (9, "skirmisher", "elite", "beast"),
@@ -166777,7 +166780,7 @@ def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
 
     raw = {"id": "list-probe", "party_level": 1, "start": "mill", "scenes": [
         {"id": "mill", "name": "The Mill", "kind": "roleplay", "brief": "A mill.",
-         "_pages": "1-7", "exits": []}]}
+         "_pages": "1-10", "exits": []}]}
     told: list[str] = []
     real = llm.structured
     llm.structured = answer  # ty: ignore[invalid-assignment]
@@ -166811,6 +166814,9 @@ def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
              and [n["name"] for n in scenes["mill-p3"]["npcs"]] == ["Otter", "Bede the Ferryman"],
              "where the page wants talk they are all there to talk to, and fight only as one",
              str(list(scenes)))
+    out.that("mill-p8" in scenes and "mill-p9" not in scenes and "mill-p10" in scenes,
+             "nor when the page overleaf has only somebody's numbers and no list, but the "
+             "same foe two pages on is a fight", str(list(scenes)))
     out.that([(t["count"], t["name"]) for t in scenes["mill"].get("traps", ())]
              == [(2, "falling sack traps")]
              and [t["name"] for t in scenes["mill-p3-if"].get("traps", ())]
@@ -166835,6 +166841,125 @@ def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
              and scenes["mill"]["difficulty"] == gist.HARDNESS["normal"],
              "how hard it is still has to be in the page's own words",
              str([scenes[k]["difficulty"] for k in ("mill", "mill-p5")]))
+
+
+def an_import_finds_the_treasure_its_pages_print(out: Result) -> None:
+    """Pages of our own with treasure on them, the ways books print it. #2556.
+
+    The magic items are ours to look up, so their names are taken from the database.
+    """
+    from pathlib import Path
+
+    from combat_engine.db import game
+    from combat_engine.story import hauled, loot, treasure
+    from combat_engine.story import module as mod
+
+    def rungs(name: str) -> list[tuple[int, int]]:
+        return game().execute("SELECT level, plus FROM item_step WHERE ref = ? ORDER BY level",
+                              (treasure.item_named(name),)).fetchall()
+
+    known = sorted(n for n in loot._by_name() if n.replace(" ", "").isalpha() and n.isascii()
+                   and treasure.item_named(n) and not n.startswith(("magic", "the ")))
+    boots = next(n for n in known if n.startswith("boots of") and rungs(n))
+    blade = next(n for n in known if n.endswith(" weapon") and n.count(" ") == 1
+                 and [r for r in rungs(n) if r[1] == 2]
+                 and not treasure.item_named(n.replace("weapon", "sabre")))
+    sabre = blade.replace("weapon", "sabre")
+    other = next(n for n in known if n.endswith(" weapon") and n.count(" ") == 1
+                 and n != blade).split()[0]
+    second = next(lv for lv, plus in rungs(blade) if plus == 2)
+    first = rungs(boots)[0][0]
+
+    def finds(text: str) -> list[tuple]:
+        return [(f.get("what", ""), f.get("gp", 0), f.get("level", 0), f.get("count", 1),
+                 tuple(f.get("of", ()))) for f in hauled.read(text).get("finds", ())]
+
+    for text, want in (
+            ("The rats have 12 gp, 45 sp and 2 pp.", 216.5),
+            ("A crate holds 1,200 gp.", 1200), ("He has 20 gp and an opal worth 200 gp.", 20),
+            ("Each character gets 30 gp.", 150), ("The miller has 6 gp per character.", 30),
+            ("The boots (value 840 gp) are his.", 0), ("He sells flour for 5 gp.", 0)):
+        got = hauled.read(text).get("coins", 0)
+        out.that(got == want, f"coins: {text}", str(got))
+    for text, want in (
+            ("He has 20 gp and an opal worth 200 gp.", [("an opal", 200, 0, 1, ())]),
+            ("A coffer contains eight gems worth 25 gp each.", [("gems", 25, 0, 8, ())]),
+            ("On the shelf are six gems worth a total of 600 gp.", [("gems", 600, 0, 1, ())]),
+            ("He wears a tin ring (50 gp).", [("a tin ring", 50, 0, 1, ())]),
+            ("There are tin mice (one for each hero), each worth 6 gp.",
+             [("something of value", 6, 0, 5, ())]),
+            ("It holds 500 gp worth of amber.", [("amber", 500, 0, 1, ())]),
+            ("They can sell the clock for 80 gp.", [("the clock", 80, 0, 1, ())]),
+            ("There is a level 5 suit of magic armor and gems worth 70 gp.",
+             [("something of value", 70, 0, 1, ()), ("", 0, 5, 1, ("armor",))]),
+            (f"Bram wears {boots}.", [(boots, 0, first, 1, ())]),
+            (f"There is a +2 {sabre} here.", [(blade, 0, second, 1, ())]),
+            (f"There is a {sabre} +2 here.", [(blade, 0, second, 1, ())]),
+            (f"There is a {sabre} +2 {other} in the straw.", [(blade, 0, second, 1, ())]),
+            (f"There is a {sabre} here.", []),
+            (f"The {boots} aren't magic: they are not magic at all.", [(boots, 0, first, 1, ())]),
+            (f"His {boots} is not magic.", []),
+            ("The chest has a level 4 magic weapon and a level 3 item.",
+             [("", 0, 4, 1, ("weapon",)), ("", 0, 3, 1, ())]),
+            (f"Bram wears {boots}. Alternatively, replace it with another level 9 item, or "
+             "its equivalent in coins (680 gp).", [(boots, 0, first, 1, ())])):
+        got = finds(text)
+        out.that(got == want, f"to be found: {text}".replace(boots, "the boots").replace(
+            sabre, "a kind of sabre").replace(other, "hidden"), str(got))
+
+    def fight(at: str, page: int, **more: object) -> dict:
+        return {"id": at, "kind": "combat", "name": at, "_pages": f"{page}-{page}",
+                "sets": "A room.", "exits": [],
+                "foes": [{"name": "rat", "count": 2, "role": "brute"}], **more}
+
+    def talk(at: str, page: int) -> dict:
+        return {"id": at, "kind": "roleplay", "name": at, "_pages": f"{page}-{page}",
+                "sets": "A room.", "exits": []}
+
+    pages = {
+        0: "TREASURE PARCELS\nThey are at the back of the book.\n",
+        1: "The Mill\nEncounter Level 1 (500 XP)\nThe rats bite.\nTREASURE\n"
+           "The rats have 12 gp.\nThe Boss: He has 30 gp more in his boot.\n"
+           "CONCLUSION OF IT\nThe miller pays 70 gp.\n",
+        2: "The Ford\nEncounter Level 1 (500 XP)\nOtters bite.\n",
+        3: "Otter Level 1 Brute\nTreasure: The otters have 5 gp.\nTactics: They guard 9 gp.\n",
+        4: "The Lane\nTreasure: A purse with 7 gp lies here.\n"
+           "Treasure: A purse with 7 gp lies here.\n",
+        5: "Treasure\nUse the following rules to divide 90 gp of it.\n",
+        6: "The Loft\nEncounter Level 1 (500 XP)\nTREASURE\nParcel Number: (Suggested: 2)\n"
+           "Parcel Number: (Suggested: 3)\nIt is in the hay.\n",
+        7: "TREASURE PARCELS\nParcel and Contents\n1. Level 5 magic item\n2.40 gp\n"
+           "3. Level 2 item\n",
+        8: "The dogs talk of treasure. They have 11 gp.\n",
+        9: "The Barn\nEncounter Level 1 (500 XP)\nCats bite.\n",
+        10: "The Inn\nEncounter Level 1 (500 XP)\nTreasure: The cook has 3 gp.\n",
+    }
+    raw = {"id": "b", "start": "mill", "scenes": [
+        fight("mill", 1), fight("ford", 2), talk("otters", 3), talk("lane", 4), talk("rules", 5),
+        fight("loft", 6), talk("table", 7), talk("dogs", 8), fight("barn", 9),
+        talk("inn", 10)]}
+    for one, after in zip(raw["scenes"], raw["scenes"][1:], strict=False):
+        one["exits"] = [after["id"]]
+    said: list[str] = []
+    hauled.put_in(raw, lambda n: pages.get(n, ""), pages, said.append)
+    made = mod.parse(raw, Path("x.json"))
+    got = {s["id"]: s["treasure"] for s in raw["scenes"] if "treasure" in s}
+    out.that(got.get("mill") == {"coins": 42},
+             "a page's treasure is its fight's, up to the next heading that isn't about it",
+             str(got))
+    out.that(got.get("ford") == {"coins": 5} and "otters" not in got,
+             "and what is printed overleaf from a fight is that fight's", str(got))
+    out.that(got.get("inn") == {"coins": 3} and "barn" not in got,
+             "but not when that page is an encounter of its own", str(got))
+    out.that(got.get("lane") == {"coins": 7}, "where nobody fights it lies in the scene, and a "
+             "page scanned twice over gives it once", str(got))
+    out.that(got.get("loft") == {"coins": 40, "finds": [{"level": 2}]},
+             "a parcel by its number is the one in the book's own list", str(got))
+    out.that(set(got) == {"mill", "ford", "lane", "loft", "inn"},
+             "rules for sharing it, that list, and mere talk of treasure give none", str(got))
+    haul = made.scene("loft").treasure
+    out.that(haul is not None and haul.coins == 40 and len(said) == 5,
+             "the game takes it as it is, and the import says what it found", f"{haul} {said}")
 
 
 def an_import_reads_what_a_fight_is_worth(out: Result) -> None:
@@ -225059,6 +225184,10 @@ DRIVERS = {
     "moment_shown": (
         the_page_says_whose_moment_it_is,
         "the page says which companion is about to speak, before the player is asked (#1776)",
+    ),
+    "import_treasure": (
+        an_import_finds_the_treasure_its_pages_print,
+        "an import finds the treasure its pages print, and where it lies (#2556)",
     ),
     "import_listed": (
         an_imported_fight_has_whoever_its_page_lists,
