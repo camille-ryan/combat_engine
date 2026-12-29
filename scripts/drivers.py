@@ -144197,6 +144197,12 @@ def a_jump_is_offered_and_told(out: Result) -> None:
         at = fight.world.need(me, Position).square
         out.that(f"jumps: {die}" in said and word in said and (at == far) == lands,
                  f"a {die} is told as a jump, and that {word}", f"{said} -> {at}")
+        steps = [render.event_dto(fight, e) for e in list(fight.world.bus.log)[since:]
+                 if e.kind == "Moved" and e.wire()["actor"] == me]
+        air = [bool(one.data.get("leapt")) for one in steps]
+        out.that(any(air) and air == sorted(air) and (not lands or sum(air) == key.length),
+                 "the page is told which steps are the jump, after the run-up",
+                 f"{air} of {key.length}")
     fight, me = board(pits=False)
     move = render.movement(fight, fight.options())
     out.that(move is not None and move.jumps == {},

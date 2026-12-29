@@ -988,6 +988,9 @@ def _check_leap(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                        and at() == spot[2], 20000)
         check.that(went, "and a click there jumps to it",
                    f"{at()} {spot} {log.inner_text()[-160:]}")
+        # Two squares or more are one arc, and higher than a walking mini hops.
+        check.that(_became(page, lambda: float(_table(page).get("high", 0)) > 0.6),
+                   "in one leap, up and over", str(_table(page).get("high")))
     page.close()
 
 

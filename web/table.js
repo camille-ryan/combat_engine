@@ -1541,6 +1541,31 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     });
   }
 
+  /** The steps of the jump this one is part of, as far as they have come. */
+  function sameJump(events, ev) {
+    let run = [];
+    for (const e of events) {
+      if (e.actor !== ev.actor || !["moved", "move_start"].includes(e.kind)) continue;
+      if (e.data?.leapt) run.push(e);
+      else if (run.includes(ev)) break;
+      else run = [];
+    }
+    return run;
+  }
+
+  /** One square of a jump, the `n`th of `of`: all of them together are one arc. #2555. */
+  function leap(s, ev, n, of, ms) {
+    const { dx, dz } = worldDelta(ev.data.from, ev.data.to);
+    const from = s.root.position.clone();
+    const high = 0.45 + 0.2 * of;
+    if (n === 1) faceTo(s, dx, dz, ms * 0.8);
+    return tween(ms, (t) => {
+      const y = n === of && t >= 1 ? 0 : Math.sin(((n - 1 + t) / of) * Math.PI) * high;
+      s.root.position.set(from.x + dx * t, y, from.z + dz * t);
+      host.dataset.high = Math.max(Number(host.dataset.high || 0), y).toFixed(2);
+    });
+  }
+
   async function strike(s, foe, ms) {
     const dx = foe.root.position.x - s.root.position.x;
     const dz = foe.root.position.z - s.root.position.z;
@@ -1639,7 +1664,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
           case "moved":
             if (s && data.from && data.to) {
               follow([squaresToWorld([data.to])]);
-              await step(s, ev, walking.has(ev.actor), ms);
+              if (data.leapt) {
+                const whole = sameJump(events, ev);
+                await leap(s, ev, whole.indexOf(ev) + 1, whole.length, ms);
+              } else await step(s, ev, walking.has(ev.actor), ms);
               report();
             }
             break;

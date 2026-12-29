@@ -1908,6 +1908,8 @@ def event_dto(session: Session, event: Event) -> dto.EventDTO:
         payload["from"] = payload.pop("from_")
     if thrown := _thrown(event):
         payload["dice"] = thrown
+    if getattr(event, "leapt_", False):
+        payload["leapt"] = True
     if event.kind == "DamageApplied" and (less := _less(data)):
         payload["less"] = less
     if changed := session.minis.after.get(event.seq):
