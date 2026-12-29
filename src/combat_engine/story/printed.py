@@ -38,6 +38,8 @@ class Printed:
     xp: int
     #: One way in of several. A party has one of them.
     hook: bool = False
+    #: Where on the page it stands.
+    at: int = 0
 
 
 def quests(page: str, party: int = 5, before: str = "") -> list[Printed]:
@@ -53,7 +55,8 @@ def quests(page: str, party: int = 5, before: str = "") -> list[Printed]:
             hook = not m["name"] and bool(
                 _HOOK.search(page[:m.start()]) or _HOOK.search(before))
             out.append(Printed(" ".join(m["name"].split()), kind,
-                               xp * party if xp < _LEAST[kind] else xp, hook))
+                               xp * party if xp < _LEAST[kind] else xp, hook,
+                               m.start()))
     return out
 
 

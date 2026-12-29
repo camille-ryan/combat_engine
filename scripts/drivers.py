@@ -213229,6 +213229,85 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
              "and without the sentence are never even compared")
 
 
+def an_import_places_the_quests_a_page_prints(out: Result) -> None:
+    """A quest is offered on its own page and done on the last page that has it done. #2398."""
+    from combat_engine.story import quested
+
+    pages = {
+        2: "The mayor waits.\nQUEST: FIND THE GILDED LAMP\n1st-Level Minor Quest (100 XP)\n"
+           "They complete this quest if they bring back the lamp.",
+        3: "On the road a hawker tells of the lamp.",
+        4: "The lamp hangs in the cellar.",
+        5: "The mill. Others complete this quest if they break the lamp.",
+        6: "They hand the lamp back.",
+        7: "QUEST: CROSS THE MARSH\n1st-Level Minor Quest (125 XP)\nThe marsh lies east.",
+        8: "Past the marsh. Now they com-\nplete the second quest.",
+        9: "More of the marsh."}
+    scenes = [{"id": i, "name": i, "kind": kind, "_pages": f"{n}-{n}"} for i, kind, n in (
+        ("hall", "roleplay", 2), ("road", "roleplay", 3), ("cellar", "roleplay", 4),
+        ("cellar-if", "combat", 4), ("mill", "roleplay", 5), ("back", "roleplay", 6),
+        ("back-fight", "combat", 6), ("sleep", "rest", 6), ("fen", "roleplay", 7),
+        ("shore", "roleplay", 8), ("end", "roleplay", 9))]
+    asked: list[int] = []
+
+    def model(yes: set[int], goal: dict | None = None):  # noqa: ANN202
+        def ask(which: str, body: str) -> dict | None:
+            if which == "goal":
+                return goal if goal is not None else (
+                    {"goal": "Bring back the lamp.", "about": ["the gilded lamp"]}
+                    if "LAMP" in body.split("PRINTED AT")[1]
+                    else {"goal": "Cross the marsh.", "about": ["marsh"]})
+            n = next(n for n, x in pages.items() if x in body)
+            asked.append(n)
+            return {"done_here": n in yes}
+        return ask
+
+    def put(yes: set[int], **more) -> tuple[list[dict], list[str]]:  # noqa: ANN003
+        asked.clear()
+        said: list[str] = []
+        got = quested.put_in({"scenes": scenes, "party_size": 5}, pages, model(yes, **more),
+                             said.append)
+        return got.get("quests", []), said
+
+    got, said = put({4, 6})
+    lamp, fen = [*got, {}, {}][:2]
+    out.that(lamp == {"id": "find-the-gilded-lamp", "kind": "minor", "xp": 100,
+                      "offered_by": "hall", "done_when": "back-fight",
+                      "says": "Bring back the lamp."},
+             "a quest starts in its page's scene and ends in the last scene that has it "
+             "done: the fight there, and no rest", str(lamp))
+    out.that(asked == [6], "pages without its thing aren't asked about, nor any before the "
+             "last yes", str(asked))
+    out.that(fen.get("done_when") == "shore" and fen.get("xp") == 125,
+             "a page that says itself that a quest is done there needs no question", str(fen))
+    got, said = put({4})
+    out.that([q["done_when"] for q in got] == ["cellar", "shore"] and asked == [6, 5, 4],
+             "with no yes after it an earlier page counts, and never the fight that "
+             "only breaks out if provoked", f"{got} {asked}")
+    got, said = put(set())
+    out.that([q["id"] for q in got] == ["cross-the-marsh"] and any("no scene" in s for s in said),
+             "a quest nobody can place is left out, and that is said", f"{got} {said}")
+    out.that(put({6}, goal={})[0] == [], "and so is one the model has no answer for", "")
+    bare = [s for s in scenes if s["id"] not in ("back", "back-fight")]
+    got = quested.put_in({"scenes": bare, "party_size": 5}, pages, model({6}),
+                         lambda _x: None).get("quests", [{}])
+    out.that(got[0].get("done_when") == "mill",
+             "one done on a page without a scene ends in the scene before that page", str(got))
+    long = [{**scenes[0], "_pages": "2-6"}, *scenes[-3:]]
+    got = quested.put_in({"scenes": long, "party_size": 5}, pages, model({6}),
+                         lambda _x: None).get("quests", [])
+    out.that([q["id"] for q in got] == ["cross-the-marsh"],
+             "one that is over in the scene that sets it is none", str(got))
+    hooks = {1: "Hook: The call\nQuest XP: 400 XP (major quest)\nHook: The debt\n"
+                "Quest XP: 500 XP (major quest)", **{n: pages[n] for n in (3, 4, 5)}}
+    way = [{"id": "start", "name": "s", "kind": "roleplay", "_pages": "1-1"}, *scenes[1:]]
+    both = quested.put_in({"scenes": way}, hooks, lambda which, _b: (
+        {"goal": "Find the lamp.", "about": ["lamp"]} if which == "goal"
+        else {"done_here": True}), lambda _x: None).get("quests", [])
+    out.that([q["xp"] for q in both] == [400],
+             "of the hooks on a page a party has one", str(both))
+
+
 def a_printed_rank_and_quest_are_read_off_the_page(out: Result) -> None:
     """A stat block's heading has the rank, and a quest has its XP beside it. #2398."""
     from combat_engine.story import printed
@@ -219240,6 +219319,11 @@ DRIVERS = {
     "scene_titles": (
         a_scene_whose_heading_was_lost_still_has_a_name,
         "an imported scene has a name a player can read, whatever the scan did to it (#2353)",
+    ),
+    "import_quests": (
+        an_import_places_the_quests_a_page_prints,
+        "an import has the quests its pages print, from where they are set to where they "
+        "are done (#2398)",
     ),
     "printed_shapes": (
         a_printed_rank_and_quest_are_read_off_the_page,
