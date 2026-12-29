@@ -203,7 +203,7 @@ class Plan:
         for letter, what, low in self.fences:
             for squares in _touching(self.at(letter)):
                 stands = bars.lay(
-                    world, bars.Bars(what, bars.FOES, 0, 0, 0, 0, "", "", low=low),
+                    world, bars.Bars(what, bars.FOES, 0, 0, 0, 0, "", "", plain=low),
                     sorted(squares), lambda: None, lambda _eid: "", alone=True)
                 world.add(stands, Scenery(kind=what))   # so that the page shows it
         for sq in self.at(ROUGH):
