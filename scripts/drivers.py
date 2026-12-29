@@ -148133,7 +148133,7 @@ def an_ending_says_what_it_ends(out: Result) -> None:
     from combat_engine.engine.components import Budget, Ident
     from combat_engine.engine.dsl import get
     from combat_engine.engine.durations import When
-    from combat_engine.engine.types import ActionType
+    from combat_engine.engine.types import ActionType, Condition
 
     SPIRIT, OWN, THEIRS, ROLLED, KEPT = "p6515", "p12196", "p384", "p10170", "p14167"
     old = set(SESSIONS)
@@ -148183,6 +148183,25 @@ def an_ending_says_what_it_ends(out: Result) -> None:
         held.sustain_cost, held.sustained = ActionType.MINOR, 0
         out.that(told("sustain") == [f"keep up {printed_name(KEPT)}"],
                  "and what is kept up is named", str(told("sustain")))
+
+        # Two of one row's: the page takes the same words for the same choice.
+        mine = Cast(world=world, me=me, ref=THEIRS)
+        for bad in (Condition.SLOWED, Condition.DAZED):
+            mine.condition(bad, until=When.ENCOUNTER, on=me, drop_cost=ActionType.MINOR,
+                           label=f"{THEIRS} {bad.value}")
+        said = [t for t in told("drop") if printed_name(THEIRS) in t and " on " not in t.replace(
+            printed_name(THEIRS), "")]
+        out.that(len(said) == 2 and sum("slowed" in t for t in said) == 1
+                 and sum("dazed" in t for t in said) == 1,
+                 "**two effects of one row on one creature say what each does**",
+                 f"{said} {told('drop')}")
+        here = Cast(world=world, me=me, ref=ROLLED)
+        spots = ((2, 2), (9, 8))
+        for spot in spots:
+            here.endable(here.zone({spot}, until=When.ENCOUNTER))
+        said = [t for t in told("drop") if printed_name(ROLLED) in t and "at (" in t]
+        out.that(sorted(said) == [f"end {printed_name(ROLLED)} at {spot}" for spot in spots],
+                 "**and two zones of one row where each lies**", str(told("drop")))
         fight.wire.show_names = False
         out.that(f"end {OWN}" in told("drop"), "with names off it is the ref", str(told("drop")))
     finally:
