@@ -1462,6 +1462,78 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
         page.goto(f"{base}/story.html")
 
 
+def _check_lines(page, check: Checks) -> None:  # noqa: ANN001
+    """Walls, bars, railings and doors that stand between two squares. #2416."""
+    base = page.url.split("/story.html")[0]
+    rows = ["##############",
+            "#p..........A#",
+            "#p...........#",
+            "#p..........A#",
+            "#p...........#",
+            "##############"]
+    runs = [((3, 1), (3, 3), "wall", ""), ((3, 3), (3, 4), "door", ""),
+            ((5, 1), (5, 3), "fence", "zz bars"), ((5, 3), (5, 4), "portcullis", "zz grate"),
+            ((5, 4), (7, 4), "railing", "zz rail")]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "l", "party_level": 3, "party_size": 4, "start": "f", "scenes": [{
+                "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A room.",
+                "foes": [{"count": 2, "name": "zz first", "role": "brute", "level": 3}],
+                "map": {"rows": rows, "key": {"A": "zz first"}, "lines": [
+                    {"from": a, "to": b, "is": kind, **({"what": what} if what else {})}
+                    for a, b, kind, what in runs]}}]}))
+        made = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "fights": True})
+        page.goto(f"{base}/story.html?story={made}")
+        offer = page.locator("#choices button", has_text="Play the fight")
+        on = page.locator("#advance")
+        for _ in range(60):
+            if offer.count():
+                break
+            if on.is_visible() and on.is_enabled():
+                on.click()
+            page.wait_for_timeout(250)
+        offer.click()
+        page.wait_for_url("**fight=*")
+
+        page.locator("#tabletop").uncheck()
+        edges = page.locator("#board .edge")
+        _became(page, lambda: edges.count() > 0)
+        kinds = sorted(re.sub(r"edge-?| ", "", c) for c in edges.evaluate_all(
+            "all => all.map(n => n.className)"))
+        check.that(kinds.count("wall") == 2 and kinds.count("fence") == 2
+                   and kinds.count("railing") == 2 and sum("door" in k for k in kinds) == 2,
+                   "the flat board draws each wall, bar, railing and door on its line", str(kinds))
+
+        page.locator("#tabletop").check()
+        _became(page, lambda: "lines" in _table(page), 30000)
+        now = _table(page)
+        want = {"2,1;3,1:wall", "2,2;3,2:wall", "4,1;5,1:fence", "4,2;5,2:fence",
+                "5,3;5,4:railing", "6,3;6,4:railing"}
+        check.that(set(now["lines"].split()) == want, "and so does the table", now["lines"])
+        hung = {one.rsplit(":", 1)[0] for one in now.get("doors", "").split()}
+        check.that(hung == {"2,3;3,3", "4,3;5,3"}, "with the doors hung on theirs", str(hung))
+
+        page.locator("#recentre").click()
+        card = page.locator("#card")
+        box = page.locator("#table canvas").bounding_box()
+        cards: dict[str, str] = {}
+        for i, j in itertools.product(range(8, 93, 2), range(12, 93, 2)):
+            page.mouse.move(box["x"] + box["width"] * i / 100, box["y"] + box["height"] * j / 100)
+            if card.is_visible():
+                said = card.inner_text()
+                cards.setdefault(said.split("\n")[0], said)
+        bars, rail = cards.get("zz bars", ""), cards.get("zz rail", "")
+        check.that("superior cover" in bars and "Blocks line of effect" not in bars,
+                   "bars on a line say they are shot through, for superior cover",
+                   f"{bars[:140]} of {sorted(cards)}")
+        check.that("partial cover" in rail and "superior" not in rail,
+                   "and a railing that it gives partial cover", rail[:140])
+        page.locator("#tabletop").uncheck()
+        page.goto(f"{base}/story.html")
+
+
 def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
     """A puzzle stays in sight and can be given up on, and a night too many loses the
     adventure once the player has been warned. #2206, #2207."""
@@ -2610,6 +2682,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_gate(page, check)
     _check_apart(page, check)
     _check_land(page, check)
+    _check_lines(page, check)
     _check_puzzle(page, check)
     _check_gear(page, check)
     _check_item_asks(page, check)
