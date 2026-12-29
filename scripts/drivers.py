@@ -44372,6 +44372,86 @@ def a_dominated_creature_does_as_it_is_told(out: Result) -> None:
                  f"{world.need(me, Position).square} {saves}")
 
 
+def looking_only_nearby_misses_no_wall(out: Result) -> None:
+    """With walls on lines a fight took five times as long: every square of every area was
+    asked about every wall. Now only walls nearby are asked about, and answers are kept.
+    Here each short answer is held against the long one. #2601.
+    """
+    import random
+
+    from combat_engine.engine import Grid
+    from combat_engine.engine.grid import _corners, _passes, spread
+    from combat_engine.engine.types import Cover
+
+    wrong: dict[str, list[Any]] = {"a line": [], "cover": [], "an area": []}
+    seen: dict[str, set[Any]] = {name: set() for name in wrong}
+    for seed in range(24):
+        dice = random.Random(seed)
+        grid, wide = Grid(14, 14), dice.choice((9, 14))
+        doors = []
+        for _ in range(dice.choice((2, 6, 14))):
+            x, y, down = dice.randrange(wide - 1), dice.randrange(wide - 1), dice.randrange(2)
+            pair, kind = ((x, y), (x + 1 - down, y + down)), dice.choice(
+                ("wall", "wall", "fence", "railing", "door", "portcullis"))
+            if pair in grid.edges:
+                continue
+            if kind in ("door", "portcullis"):
+                doors.append(grid.hang_between([pair], kind=kind))
+            else:
+                grid.draw(*pair, kind)
+        grid.blocking |= {(dice.randrange(14), dice.randrange(14))
+                          for _ in range(dice.choice((0, 5, 14)))}
+
+        def clear(a: tuple[int, int], b: tuple[int, int], solid: frozenset[Any],
+                  lines: frozenset[Any]) -> int:
+            """The most corners of `b` that one corner of `a` has a line to, the long way."""
+            return 4 if a == b else max(
+                sum(_passes(p, q, a, b, solid - {a, b}, lines) for q in _corners(b))
+                for p in _corners(a))
+
+        def shows(body: set[Any], sq: tuple[int, int], solid: frozenset[Any],
+                  lines: frozenset[Any]) -> bool:
+            return sq in body or any(
+                _passes(p, q, one, sq, solid - {one, sq}, lines)
+                for one in body for p in _corners(one) for q in _corners(sq))
+
+        if seed % 4 == 0:       # pillars, and the only line a long way off
+            doors, grid = [], Grid(40, 40)
+            grid.draw((38, 38), (39, 38), "wall")
+            grid.blocking |= {(dice.randrange(14), dice.randrange(14)) for _ in range(30)}
+        for turn in range(2):
+            if turn:        # the same questions with every door open
+                for door in doors:
+                    grid.swing(door, shut=False)
+            solid, every = frozenset(grid.blocking), frozenset(grid.edges)
+            high = frozenset(one for one, edge in grid.edges.items() if edge.kind != "railing")
+            dice.seed(seed)
+            for _ in range(25):
+                a, b = ((dice.randrange(14), dice.randrange(14)) for _ in range(2))
+                got: Any = grid.line_of_effect(a, b)
+                seen["a line"].add(got)
+                if got is not (clear(a, b, solid, frozenset(grid.opaque)) > 0):
+                    wrong["a line"].append((seed, turn, a, b))
+                body = {(dice.randrange(14), dice.randrange(14))}
+                full = grid.cover(a, b, blockers=body)
+                best, low = (clear(a, b, solid | body, lines) for lines in (high, every))
+                seen["cover"].add(full)
+                if a != b and (full is Cover.NONE) is not (best == low == 4):
+                    wrong["cover"].append((seed, turn, a, b, full))
+            for size, radius in ((1, 1), (1, 4), (2, 2), (3, 2)):
+                x, y = dice.randrange(12), dice.randrange(12)
+                body = {(x + dx, y + dy) for dx in range(size) for dy in range(size)}
+                area = grid.around(body, radius)
+                seen["an area"].add(len(area) == len(spread(body, radius)))
+                if area != {sq for sq in spread(body, radius) if not grid.opaque
+                            or shows(body, sq, solid, frozenset(grid.opaque))}:
+                    wrong["an area"].append((seed, turn, x, y, size, radius))
+    for name, faults in wrong.items():
+        out.that(not faults and len(seen[name]) > 1,
+                 f"**{name} by the walls nearby is what all the walls say**",
+                 f"{len(faults)} wrong, first {faults[:2]}, answers {seen[name]}")
+
+
 def a_wall_can_stand_on_a_line(out: Result) -> None:
     """A page's map often has its wall or fence between two squares. Ours could only fill
     one, so cages held nothing and rooms lost a row. #2416.
@@ -234178,6 +234258,10 @@ DRIVERS = {
     "dominated_turn": (
         a_dominated_creature_does_as_it_is_told,
         "whoever dominates a creature chooses its one action (#2587)",
+    ),
+    "walls_nearby": (
+        looking_only_nearby_misses_no_wall,
+        "asking only the walls nearby gives the same lines, cover and areas (#2601)",
     ),
     "thin_walls": (
         a_wall_can_stand_on_a_line,
