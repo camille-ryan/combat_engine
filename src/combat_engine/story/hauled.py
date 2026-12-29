@@ -213,28 +213,31 @@ def add(one: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
     return {**({"coins": coins} if coins else {}), **({"finds": finds} if finds else {})}
 
 
+_NEW_FIGHT = re.compile(r"\bencounter level \d", re.I)
+
+
+def whose(raw: dict[str, Any], page_text: Callable[[int], str], page: int) -> dict[str, Any] | None:
+    """The scene that something printed on this page belongs to.
+
+    The page's fight, or the fight just before when the page has none, as a fight runs
+    overleaf. Failing both, the first scene on that page.
+    """
+    scenes = [s for s in raw["scenes"] if s["kind"] != "rest"]
+    on = [s for s in scenes if page in _pages(s)]
+    before = [] if _NEW_FIGHT.search(page_text(page)) else [
+        s for s in scenes if page - 1 in _pages(s)]
+    fights = [s for s in on + before if s["kind"] == "combat"]
+    return next(iter(fights or on), None)
+
+
 def put_in(raw: dict[str, Any], page_text: Callable[[int], str], pages: Iterable[int],
            say: Callable[[str], None] = print) -> dict[str, Any]:
-    """The same adventure, with what each page has to be found where the page has it.
-
-    It goes to the page's fight, or to the fight just before when the page has none, as
-    a fight runs overleaf. Failing both, to the first scene on that page.
-    """
+    """The same adventure, with what each page has to be found where the page has it."""
     pages = list(pages)
     listed = parcels(page_text(n) for n in pages)
-    roads = [s for s in raw["scenes"] if s["kind"] != "rest"]
-
-    def whose(page: int) -> dict[str, Any] | None:
-        on = [s for s in roads if page in _pages(s)]
-        for these in (on, [] if _NEW_FIGHT.search(page_text(page)) else [
-                s for s in roads if page - 1 in _pages(s)]):
-            if fights := [s for s in these if s["kind"] == "combat"]:
-                return fights[0]
-        return on[0] if on else None
-
     for page in pages:
         for block in blocks(page_text(page)):
-            if (scene := whose(page)) is None:
+            if (scene := whose(raw, page_text, page)) is None:
                 continue
             got: dict[str, Any] = {}
             for n in _SUGGESTED.findall(block):
@@ -244,6 +247,3 @@ def put_in(raw: dict[str, Any], page_text: Callable[[int], str], pages: Iterable
                 scene["treasure"] = add(scene.get("treasure", {}), got)
                 say(f"{scene['name']}: treasure {got}")
     return raw
-
-
-_NEW_FIGHT = re.compile(r"\bencounter level \d", re.I)

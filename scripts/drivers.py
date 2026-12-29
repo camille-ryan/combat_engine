@@ -166843,6 +166843,101 @@ def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
              str([scenes[k]["difficulty"] for k in ("mill", "mill-p5")]))
 
 
+def an_import_finds_the_fires_and_pits_its_pages_print(out: Result) -> None:
+    """Rooms of our own, described the way books do it. #2557."""
+    from pathlib import Path
+
+    from combat_engine.story import PARTY, Party, danger, perils
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.save import Campaign
+
+    def told(page: str) -> list[tuple]:
+        """Name, when, damage, sort, count, prone, once, hidden, whom it spares."""
+        got = []
+        for heading, said in perils.features("Features of the Area\n" + page):
+            if (one := perils.danger(heading, said)) is None:
+                continue
+            problems: list[str] = []
+            made = danger.read(one, "x", problems)
+            assert made is not None, problems
+            got.append((made.name, made.when, made.damage, made.type, made.count, made.prone,
+                        made.once, made.hidden, made.spares))
+        return got
+
+    def fire(name: str, when: tuple, much: str, count: int = 1, sort: str = "fire") -> list:
+        return [(name, when, much, sort, count, False, False, False, ())]
+
+    def pit(name: str, much: str, count: int = 1, shut: bool = False, once: bool = False,
+            spares: tuple = ()) -> list:
+        return [(name, ("enter",), much, "", count, True, once or shut, shut, spares)]
+
+    for what, page, want in (
+            ("who begins a turn in it", "Oven: A creature that starts its turn in the oven "
+             "takes 1d6 fire damage.", fire("an oven", ("start",), "1d6")),
+            ("who goes in or ends a turn there", "Forge: Any character who enters the forge or "
+             "ends his or her turn there takes 7 fire damage.",
+             fire("a forge", ("enter", "end"), "7")),
+            ("more than one of them", "Lamps: The three oil lamps burn. A creature moving into "
+             "a lamp takes 1d4 + 1 fire damage.", fire("a lamp", ("enter",), "1d4+1", 3)),
+            ("several, and no number", "Vats: A creature that enters a vat takes 2d6 acid "
+             "damage.", fire("a vat", ("enter",), "2d6", 2, "acid")),
+            ("a fall", "Shaft: Whoever is careless falls and takes 2d10 damage.",
+             pit("a shaft", "2d10")),
+            ("a fall without a number", "The Well: It is dry and 20 feet deep. A creature "
+             "shoved over the rim can fall in.", pit("a well", "2d10")),
+            ("one that is covered", "Pit Trap (T): Any character moving into it falls, taking "
+             "1d10 damage. It is hidden until triggered.",
+             pit("a pit", "1d10", shut=True, spares=("foes",))),
+            ("one that works once", "Hole: It opens only once. Whoever falls takes 1d10 "
+             "damage.", pit("a hole", "1d10", once=True)),
+            ("two in one room", "Illumination: Bright light.\nOven: A creature that enters "
+             "the oven takes 5 fire damage. Shaft: A fall deals 1d10 damage.",
+             fire("an oven", ("enter",), "5") + pit("a shaft", "1d10"))):
+        got = told(page)
+        out.that(got == want, f"read off the page: {what}", str(got))
+    for what, page in (
+            ("a roll to hit", "Idol: A creature that starts its turn there is attacked: +5 vs. "
+             "Will, 1d8 psychic damage."),
+            ("a check", "Roof: A creature that ends its turn there without a good check takes "
+             "1d10 damage."),
+            ("a height to fall from", "Platform: A fall from the platform deals 1d10 damage."),
+            ("a net under it", "Pit: It is 30 feet deep. A creature that falls lands in a net "
+             "and takes no damage."),
+            ("a plain table", "Table: A creature can enter its square."),
+            ("a poker", "Poker: Used as a weapon on a creature that starts its turn here, it "
+             "deals 1d8 fire damage."),
+            ("what is no longer about the room", "Table: It is oak.\nTactics\nOven: A creature "
+             "that enters the oven takes 5 fire damage.")):
+        got = told(page)
+        out.that(not got, f"and left alone: {what}", str(got))
+    out.that(not perils.features("Oven: A creature that enters it takes 5 fire damage."),
+             "nor is anything read outside the list of a room's features")
+
+    pages = {1: "The Mill\nEncounter Level 1 (500 XP)\nRats bite.\n",
+             2: "Rat Level 1 Brute\nFeatures of the Area\nOven: A creature that enters the oven "
+                "takes 5 fire damage.\n",
+             3: "The Lane\nFeatures of the Area\nShaft: A fall deals 1d10 damage.\n",
+             4: "The Inn\nEncounter Level 1 (500 XP)\n"}
+    raw = {"id": "b", "start": "mill", "party_level": 1, "party_size": 5, "scenes": [
+        {"id": "mill", "kind": "combat", "name": "Mill", "_pages": "1-1", "sets": "A room.",
+         "exits": ["lane"], "foes": [{"name": "rat", "count": 2, "role": "brute"}]},
+        {"id": "lane", "kind": "roleplay", "name": "Lane", "_pages": "3-3", "sets": "A lane.",
+         "exits": []}]}
+    said: list[str] = []
+    perils.put_in(raw, lambda n: pages.get(n, ""), pages, said.append)
+    out.that([d["name"] for d in raw["scenes"][0].get("dangers", ())] == ["an oven"]
+             and "dangers" not in raw["scenes"][1] and len(said) == 1,
+             "what is overleaf is in the fight's room, and a talk has no dangers", str(raw))
+    made = mod.parse(raw, Path("x.json"))
+    step = run_mod.step(Campaign(module="b", seed=7, scene="mill",
+                                 party=Party.of(PARTY, 1, seed=7)), made)
+    out.that(step.dangers == ["an oven"]
+             and any(ln.shown == "There is an oven here." for ln in step.lines),
+             "and it is on the floor when that fight is played, and told of",
+             f"{step.dangers} {[ln.shown for ln in step.lines][:8]}")
+
+
 def an_import_finds_the_treasure_its_pages_print(out: Result) -> None:
     """Pages of our own with treasure on them, the ways books print it. #2556.
 
@@ -225184,6 +225279,10 @@ DRIVERS = {
     "moment_shown": (
         the_page_says_whose_moment_it_is,
         "the page says which companion is about to speak, before the player is asked (#1776)",
+    ),
+    "import_perils": (
+        an_import_finds_the_fires_and_pits_its_pages_print,
+        "an import finds the fires and pits its pages print among a room's features (#2557)",
     ),
     "import_treasure": (
         an_import_finds_the_treasure_its_pages_print,

@@ -41,6 +41,7 @@ from combat_engine.story import (
     intake,
     llm,
     meet,
+    perils,
     printed,
     printed_challenge,
     printed_checks,
@@ -214,6 +215,9 @@ def main() -> int:
                          if n in wanted else "", comes,
                          say=lambda line: print("  " + line, flush=True))
     raw = hauled.put_in(raw, lambda n: intake.page_text(args.module, n, n)
+                        if n in wanted else "", sorted(wanted),
+                        say=lambda line: print("  " + line, flush=True))
+    raw = perils.put_in(raw, lambda n: intake.page_text(args.module, n, n)
                         if n in wanted else "", sorted(wanted),
                         say=lambda line: print("  " + line, flush=True))
     raw = printed_challenge.put_in(
