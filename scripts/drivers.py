@@ -98319,7 +98319,7 @@ def a_kind_picks_one_power_a_slot(out: Result) -> None:
     seen: set[str] = set()
     double, off, plain = [], [], 0
     for cls, chassis in kinds:
-        for seed in range(4):
+        for seed in range(7):
             sheet = maker.interview(_of_kind(maker.take_default, chassis), cls=cls, level=10,
                                     seed=seed, show=None)
             world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
@@ -98341,7 +98341,7 @@ def a_kind_picks_one_power_a_slot(out: Result) -> None:
                     off.append((ref, seed))
     out.that(len(kinds) == 9 and seen == {*lists}, "every such list is in play by 10th level",
              f"{len(seen)} of {len(lists)}")
-    out.that(plain > 60, "CONTROL: most of them have no feat that trades powers", str(plain))
+    out.that(plain > 60, "CONTROL: over sixty lists are on a hero with no feat that trades powers", str(plain))
     out.that(not double, "nobody fights with a power off the list that they did not pick",
              f"{double[:4]}")
     out.that(not off, "and what is dealt is one off the page's list", f"{off[:4]}")
@@ -215644,6 +215644,78 @@ def unseen_until_the_attack_is_over(out: Result) -> None:
              "m5910a3 costs the standard action its card prints")
 
 
+def an_items_choice_goes_by_its_owner_and_its_level(out: Result) -> None:
+    """i2345x1 offers "one daily power you know", and nobody handed it the powers. The
+    two books hold spells "of a level equal to or lower than that of the tome", and a
+    copy of a higher bonus is of a higher level. #2525, #2521."""
+    from dataclasses import asdict
+
+    from combat_engine import chargen
+    from combat_engine.content.features.warlock import _GRANTED_VESTIGES
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Magic
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import maker
+
+    def copy(ref: str, plus: int) -> Magic:
+        return must(chargen.magic_for(ref, plus=plus, powers=chargen._blocks_of(ref)), ref)
+
+    def asked(kit: list[Magic], knows: list[str]) -> tuple[list[list[str]], set[str]]:
+        seen: list[list[str]] = []
+
+        def last(question: maker.Question) -> int:
+            seen.append([o.ref for o in question.options])
+            return len(question.options) - 1
+
+        blocks = [b for one in kit for b in one.powers]
+        return seen, maker.ask_items(last, blocks, "", "3", chargen.item_facts(kit, knows))
+
+    chargen.spawn(World(bus=Bus(), grid=Grid(9, 9), rng=Rng(1)),
+                  chargen.Character("wizard", 1, []), (4, 4))
+    # Read off the cards: the level of each copy, and the weakest one's spells.
+    for item, block, levels in (("i2899", "i2899x1", (3, 8)), ("i2900", "i2900x1", (2, 7))):
+        pools = [chargen.options_for(block, chargen.item_facts([copy(item, plus)]))
+                 for plus in (1, 2)]
+        tops = [max(must(REGISTRY.get(p), p).level for p in pool) for pool in pools]
+        out.that(set(pools[0]) < set(pools[1]) and tops[0] <= levels[0] < tops[1] <= levels[1],
+                 f"**{item} +2 offers spells up to level {levels[1]}, and +1 up to {levels[0]}**",
+                 f"{pools}")
+        out.that(not any(p.endswith("b") for pool in pools for p in pool),
+                 "and no second half of a card")
+        seen, took = asked([copy(item, 2)], [])
+        out.that(len(seen) == 2 and set(seen[0]) == set(pools[1]) and len(took) == 2,
+                 f"a new hero with {item} +2 is asked for two of them", f"{seen}")
+
+    mine = sorted(_GRANTED_VESTIGES)[:2]
+    seen, took = asked([copy("i2345", 1)], ["p1", *mine])
+    out.that(seen == [mine] and took == {f"option:i2345x1:{mine[1]}"},
+             "**the rod asks which of the hero's own powers it is bound to**", f"{seen} {took}")
+    seen, took = asked([copy("i2345", 1)], ["p1", mine[0]])
+    out.that(not seen and took == {f"option:i2345x1:{mine[0]}"}, "with one, it takes that one")
+    seen, took = asked([copy("i2345", 1)], ["p1"])
+    out.that(not seen and not took, "and with none there is nothing to ask")
+
+    def bound(who: chargen.Character, block: str, seed: int) -> list[str]:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
+        return Cast(world=w, me=chargen.spawn(w, who, (4, 6)), ref=block).chosen_options(block)
+
+    sheet = maker.dealt("warlock", level=10, seed=3)
+    sheet.powers = [*(p for p in sheet.powers if p not in _GRANTED_VESTIGES), mine[1]]
+    sheet.kit = [asdict(copy("i2345", 2))]
+    got = {tuple(bound(sheet.character, "i2345x1", seed)) for seed in (3, 4, 5)}
+    out.that(got == {(mine[1],)}, "**a rod found in play is bound to a power its owner knows**",
+             f"{got}")
+    sheet = maker.dealt("wizard", level=10, seed=3)
+    sheet.kit = [asdict(copy("i2899", 2))]
+    got = {tuple(bound(sheet.character, "i2899x1", seed)) for seed in (3, 4, 5)}
+    out.that(len(got) == 1 and len(next(iter(got))) == 2,
+             "and a +2 book found in play holds two spells, the same in every fight", f"{got}")
+
+
 def three_rows_answer_what_their_cards_say(out: Result) -> None:
     """Three rows whose trigger wasn't the card's: "at least half your speed" was asked of
     each step, a thunder power's foe had to stand beside you, and "an ally moves into a
@@ -224867,6 +224939,10 @@ DRIVERS = {
     "unseen_till_done": (
         unseen_until_the_attack_is_over,
         "unseen until it attacks lasts until that attack has done its damage (#2542)",
+    ),
+    "item_choice_facts": (
+        an_items_choice_goes_by_its_owner_and_its_level,
+        "an item's own choice goes by its owner's powers and its level (#2525, #2521)",
     ),
     "three_quiet_rows": (
         three_rows_answer_what_their_cards_say,
