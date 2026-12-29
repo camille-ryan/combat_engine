@@ -460,8 +460,8 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             **_body(world, eid, trap, dangers.trap(trap, awake, world.round)),
             # One that is spent or turned off hits nobody.
             covers=[] if trap.disabled or (trap.sprung and not awake)
-            else sorted((traps.plate if dangers.only_who_woke_it(trap)
-                         else traps.covers)(world, eid)),
+            else sorted((traps.plate(world, eid) or (pos.squares if pos else ()))
+                        if dangers.only_who_woke_it(trap) else traps.covers(world, eid)),
         ))
     for eid, prop in world.each(Scenery):
         pos = world.get(eid, Position)

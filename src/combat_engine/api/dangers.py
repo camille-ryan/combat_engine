@@ -24,6 +24,7 @@ _AGAINST = {"ac": "AC", "fortitude": "Fortitude", "reflex": "Reflex", "will": "W
 #: `next` and `start` are the end and the start of a turn, one round on.
 _LASTS = {"save": "save ends", "next": "until the end of their next turn",
           "start": "until the start of their next turn"}
+_MAGIC = {"arcane", "divine", "primal", "psionic", "shadow", "elemental"}
 #: How the first line starts of a thing that does nothing yet. Once lit, it is left out.
 UNLIT = "Harmless until"
 
@@ -129,6 +130,55 @@ def _hit(damage: str, sort: str, ongoing: int, ongoing_sort: str) -> list[str]:
     return said
 
 
+def _a(words: str) -> str:
+    return f"a{'n' * (words[0] in 'aeiou')} {words}"
+
+
+def _where(far: int | None) -> str:
+    return " anywhere" if far is None else f" {_near(far)}" if far else " on it"
+
+
+def _power(kinds: Iterable[str]) -> str:
+    """`a fire or radiant power`. Every sort of magic there is reads as `a magic power`."""
+    of = [k for k in kinds if k != "item"]
+    if {*of} >= _MAGIC:
+        of = ["magic", *(k for k in of if k not in _MAGIC)]
+    return f"{_a(_and(of, 'or'))} power{' or an item' if 'item' in kinds else ''}"
+
+
+def _wakers(it: Trap, who: str) -> str:
+    """What sets a trap off. `who` is "one of you ", or empty for anybody. #2252."""
+    step = f"coming {_near(it.wakes)}" if it.wakes else "stepping on it"
+    said, last = [], ""
+    woken = it.woken_on or (("step",),)
+    # The same powers, whether used there or taken there, are said once.
+    both = {tuple(how) for what, *how in woken if what == "uses"} & {
+        tuple(how) for what, *how in woken if what == "struck"}
+    for what, *how in woken:
+        if what == "step":
+            said.append(step)
+        elif what == "leaves":
+            said.append("walking off it")
+        elif what == "attacks":
+            said.append(f"attacking{_where(how[0])}")
+        elif what == "uses":
+            hit = ", or being hit by," if tuple(how) in both else ""
+            said.append(f"using{hit} {_power(how[0])}{_where(how[1])}")
+        elif what == "struck" and tuple(how) not in both:
+            said.append(f"being hit{f' by {_power(how[0])}' if how[0] else ''}{_where(how[1])}")
+        elif what == "bloodied":
+            said.append(f"{'' if who else 'anybody '}being bloodied")
+        elif what == "hurt":
+            but = f" but {_a(how[1])}" if how[1] else ""
+            said.append(f"{'' if who else f'anybody{but} '}taking damage{_where(how[0])}")
+        elif what == "caught":
+            last = f"{_power(how[0]) if how[0] else 'any power'} whose area covers it"
+    if said:
+        said[0] = who + said[0]
+    ways = [*said, *filter(None, (last,))]
+    return ", or ".join(filter(None, (", ".join(ways[:-1]), ways[-1])))
+
+
 def trap(it: Trap, awake: bool, now: int) -> list[str]:
     """What sets a trap off, whom it attacks and what a hit does. #2075."""
     if it.disabled:
@@ -138,19 +188,25 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
     said = ["Delayed for now"] if (it.delayed_until or 0) >= now > 0 else []
     if not awake:
         who = "one of you " if it.spares_foes or it.woken_by == "heroes" else ""
-        said.append(f"Set off by {who}"
-                    f"{f'coming {_near(it.wakes)}' if it.wakes else 'stepping on it'}")
+        said.append(f"Set off by {_wakers(it, who)}")
+        words = {what: how for what, *how in it.woken_on}
+        if words.get("bloodied") == [True]:
+            said.append("Then moves beside them")
         if it.initiative is not None:
-            said.append("Then attacks every round")
+            said.append("Then attacks at once, and every round" if "at once" in words
+                        else "Then attacks every round")
+        elif "again" in words:
+            said.append(f"Can go off once each {words['again'][0]}")
     else:
         said.append("Attacks every round")
-    who = "one creature" if it.aims == "trigger" else "each creature"
+    one = "one bloodied creature" if it.aims == "bloodied" else "one creature"
+    who = one if it.aims in ("trigger", "bloodied") else "each creature"
     if only_who_woke_it(it):
         whom = "whoever set it off"
     elif it.shape == "melee":
-        whom = f"one creature {_near(it.size) if it.size else 'on it'}"
+        whom = f"{one} {_near(it.size) if it.size else 'on it'}"
     elif it.shape == "ranged":
-        whom = f"one creature {_near(it.range)}"
+        whom = f"{one} {_near(it.range)}"
     elif it.shape == "blast":
         whom = f"{who} in a blast {it.size}"
     elif it.shape == "area":

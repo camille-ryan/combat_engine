@@ -116078,6 +116078,43 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
         said = next(t.does for t in render._things(session) if t.id == session.wire.thing(prop))
         out.that(said == [want], f"scenery says so: {want.lower()}", str(said))
 
+    # -- those that wait for something other than a step. #2252
+    energy = "cold, fire, lightning, necrotic, radiant or thunder power"
+    wants = {
+        "t:409": ["walking off it, attacking on it, or being hit on it",
+                  "Can go off once each turn"],
+        "t:169": [f"using, or being hit by, a {energy} within 10 squares",
+                  "Then attacks at once, and every round"],
+        "t:199": ["anybody being bloodied", "Then moves beside them", "Then attacks every round"],
+        "t:310": ["attacking anywhere", "Then attacks every round"],
+        "t:357": ["any power whose area covers it"],
+        "t:468": ["anybody but a demon taking damage within 1 square",
+                  "Can go off once each round"],
+        "t:504": ["one of you using a magic power or an item on it", "Can go off once each turn"],
+        "t:416": ["one of you coming within 2 squares, or using an arcane power within 3 squares",
+                  "Can go off once each turn"]}
+    odd, steps, dark = [], [], []
+    for ref in terrain.WOKEN_ON:
+        for gone, _ in list(world.each(Trap)):
+            world.despawn(gone)
+        eid, trap = lay(ref)
+        one = shown(eid)
+        first = [f"Set off by {w}" if n == 0 else w for n, w in enumerate(wants.get(ref, ()))]
+        if one is None or one.does[:len(first)] != first:
+            odd.append((ref, one and one.does[:3]))
+        if one and ("step" in one.does[0] or "coming" in one.does[0]) != (
+                ("step",) in trap.woken_on):
+            steps.append((ref, one.does[0]))
+        if one and not one.covers and trap.aims != "bloodied":
+            dark.append(ref)
+        if one and any("one bloodied creature" in d for d in one.does) != (
+                trap.aims == "bloodied"):
+            odd.append((ref, one.does))
+    out.that(not odd, "a trap that waits for something else says what", str(odd[:3]))
+    out.that(not steps, "and says a step sets it off only where one does", str(steps[:3]))
+    out.that(not dark, "and each lights the squares it hits", str(dark))
+
+
 
 def the_board_says_what_a_danger_does(out: Result) -> None:
     """A crevasse on the map says what it does to whoever goes in, by the page's numbers.
