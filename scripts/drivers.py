@@ -119890,20 +119890,26 @@ def a_spent_strike_leaves_the_forecast(out: Result) -> None:
     anew for those after it, so only the first in the list can be old. #2174."""
     from combat_engine.api import render
     from combat_engine.api.session import Session
+    from combat_engine.engine import get
     from combat_engine.engine.components import Powers
     from combat_engine.policy import threat
 
     strike, stale, looked, drops = "p12668", [], 0, 0
 
+    def lines(fight: Any, only: str = "") -> Iterator[Any]:
+        """The page's own lines for the attacks. Each step they could take is scored on the
+        page too, which was most of the two minutes this took. #2609."""
+        for i, a in enumerate(fight.options()):
+            if a.targets and (p := get(a.ref)) and p.attack and only in ("", a.ref):
+                line = render.option_dto(fight, i, a)
+                if line.forecast:
+                    yield line
+
     def swing(fight: Any) -> tuple[int, float] | None:
-        offered = fight.options()
-        return next(((i, o.forecast.expected_damage)
-                     for i, o in enumerate(render.state(fight).options)
-                     if offered[i].ref == "mba" and o.forecast), None)
+        return next(((o.index, o.forecast.expected_damage) for o in lines(fight, "mba")), None)
 
     def told(fight: Any) -> list[str]:
-        return [f"{o.label}: {o.forecast.summary}" for o in render.state(fight).options
-                if o.forecast]
+        return [f"{o.label}: {o.forecast.summary}" for o in lines(fight)]
 
     def settle(fight: Any) -> None:
         while fight.gate.question is not None:
