@@ -174226,6 +174226,61 @@ def a_price_counts_being_out_of_sight(out: Result) -> None:
              "control: a row that never asks is measured as before", f"{mba}")
 
 
+def a_price_of_two_swings_minds_the_target(out: Result) -> None:
+    """A power that "makes two claw attacks" rolls none of its own, and is still worth
+    less against somebody hard to hit. #2548."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Health, Mod
+    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Relation, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def laid(ref: str, harder: int, edge: bool, seed: int = 1) -> tuple[Any, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(20, 14), Rng(seed), Bus())
+        me = loader.spawn(w, ref.partition("a")[0], (5, 5))
+        foe = dummy.spawn(w, must(get(ref), ref).level, (6, 5), team=Team.PC)
+        h = w.need(foe, Health)
+        h.hp = h.max_hp = 9000
+        w.effects.apply(foe, me, When.ENCOUNTER, label="harder", mods=[
+            (foe, Mod(what=what, value=harder, kind="untyped", label="harder"))
+            for what in ("ac", "fort", "ref", "will")],
+            relations=[(Relation.GRANTS_CA_TO, foe, me)] if edge else [])
+        return w, me, foe
+
+    for ref in ("m249a3", "m2890a2", "m6672a3"):
+        for harder, edge, say in ((0, False, "control: even"), (-5, False, "**easy to hit**"),
+                                  (5, False, "**hard to hit**"),
+                                  (0, True, "**with combat advantage**")):
+            w, me, foe = laid(ref, harder, edge)
+            ai, dealt = T.expected_vs(w, me, ref, foe), 0
+            for seed in range(400):
+                w, me, foe = laid(ref, harder, edge, seed)
+                use(w, me, ref, targets=[foe])
+                dealt += 9000 - w.need(foe, Health).hp
+            real = dealt / 400
+            out.that(abs(ai - real) <= 0.1 * real, f"{ref}, {say}: priced as it lands",
+                     f"AI {ai:.1f}, real {real:.1f}")
+    # What the claw itself does more with combat advantage, asked of the row that swings it.
+    for ref in ("m265a3", "m326a2"):
+        w, me, foe = laid(ref, 0, True)
+        ai, dealt = T.expected_vs(w, me, ref, foe), 0
+        for seed in range(400):
+            w, me, foe = laid(ref, 0, True, seed)
+            use(w, me, ref, targets=[foe])
+            dealt += 9000 - w.need(foe, Health).hp
+        out.that(abs(ai - dealt / 400) <= 0.12 * dealt / 400,
+                 f"{ref}, **whose blows do more with combat advantage**: priced as it lands",
+                 f"AI {ai:.1f}, real {dealt / 400:.1f}")
+    out.that(T.swings_with("m249a2") == () and T.swings_with("m5910a3") == (),
+             "control: an attack of its own, and a power that attacks nobody, are not this",
+             f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
+
+
 def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
     """The book, on both numbers a weapon prints: past the second a square "can't
     be targeted", and past the first the attack "takes a -2 penalty". For a thrown
@@ -225118,6 +225173,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "price_two_swings": (
+        a_price_of_two_swings_minds_the_target,
+        "a power that makes other attacks is priced by their chance to hit (#2548)",
     ),
     "price_out_of_sight": (
         a_price_counts_being_out_of_sight,

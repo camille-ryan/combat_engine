@@ -1008,6 +1008,27 @@ def _code_asks(fn: Any, words: Callable[[Any], bool], deep: bool = True) -> bool
     return False
 
 
+def _names(ref: str, body: Any) -> list[str]:
+    """The other rows of the same creature that this one's code names."""
+    whose = ref.partition("a")[0]
+    return [c for c in body.__code__.co_consts
+            if isinstance(c, str) and c != ref and c.partition("a")[0] == whose]
+
+
+@cache
+def swings_with(ref: str) -> tuple[str, ...]:
+    """The attacks a row makes that rolls none of its own: "makes two claw attacks".
+
+    Without them it was worth the same against anybody, however hard to hit. #2548."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref) if ref else None
+    if p is None or p.body is None or p.attack is not None or p.target.side != "enemy":
+        return ()
+    return tuple(r for r in _names(ref, p.body)
+                 if (row := get(r)) is not None and row.attack is not None)
+
+
 def _row_asks(ref: str, words: Callable[[Any], bool]) -> bool:
     """Does this row ask it, or a row that it swings with? "Makes two of its claw attacks"
     names the claw, and it's the claw that asks. #2542."""
@@ -1022,8 +1043,7 @@ def _row_asks(ref: str, words: Callable[[Any], bool]) -> bool:
             continue
         if _code_asks(p.body, words):
             return True
-        todo += [c for c in p.body.__code__.co_consts if isinstance(c, str) and c != ref
-                 and c.partition("a")[0] == ref.partition("a")[0]]
+        todo += _names(name, p.body)
     return False
 
 
@@ -1279,7 +1299,8 @@ def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
     key = (getattr(world, "round", 0), eid, target, ref, OPEN)
     if key not in store:
         p = get(ref)
-        store[key] = p is not None and p.attack is not None and has_combat_advantage(
+        store[key] = p is not None and (
+            p.attack is not None or bool(swings_with(ref))) and has_combat_advantage(
             world, eid, target, ref, mode=p.reach.kind if p.reach else "")
     return sort | {OPEN} if store[key] else sort
 
@@ -2054,6 +2075,12 @@ def _chance(world: Any, eid: int, target: int, p: Any, arm: Arm) -> float | None
     if p is None:
         return None
     weapon, branch = arm or ("", 0)
+    if p.attack is None and (with_ := swings_with(p.ref)):
+        from combat_engine.engine.dsl import get
+
+        each = [c for r in with_ if (row := get(r)) is not None
+                and (c := row.hit_chance(world, eid, target, 0, weapon=weapon)) is not None]
+        return sum(each) / len(each) if each else None
     return p.hit_chance(world, eid, target, branch, weapon=weapon)
 
 
