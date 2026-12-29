@@ -568,7 +568,7 @@ def features(
         f["closes_distance"] = f.get("nearest_enemy", 0.0) - after
 
     if action.kind in _AT_DOORS and action.dest is not None and foes:
-        door = world.grid.door_at(action.dest)
+        door = world.grid.door_at(action.dest, action.side)
         if door is not None and door.shut:
             f["closes_distance"] = door_odds(world, actor, action) * opens_up(
                 world, actor, _square(world, actor), foes, door)

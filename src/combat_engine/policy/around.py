@@ -21,6 +21,8 @@ from typing import Any
 
 from combat_engine.engine.actions import door_held
 from combat_engine.engine.components import Barrier, Position
+from combat_engine.engine.grid import _meeting
+from combat_engine.engine.grid import side as shared
 from combat_engine.engine.movement import blocks_entry, drops, phasing, sheer
 from combat_engine.engine.query import speed, squares
 
@@ -45,7 +47,8 @@ def _store(world: Any) -> dict:
     edges, floor = world.grid.edges, world.grid.elevation
     now = (len(world.bus.log), len(solid), len(bridged), len(edges), len(floor))
     if store.get("asked") != now:
-        doors: list = [(d.squares, d.shut, d.stuck, d.barred) for d in world.grid.doors]
+        doors: list = [(d.squares, d.sides, d.shut, d.stuck, d.barred, d.lock)
+                       for d in world.grid.doors]
         doors.append(set(world.grid.locked))
         if (store.get("solid") != solid or store.get("bridged") != bridged
                 or store.get("doors") != doors or store.get("edges") != edges
@@ -59,14 +62,18 @@ def _store(world: Any) -> dict:
     return store
 
 
-def _ways(world: Any, actor: int, *, locked: bool, without: Any = None,
-          ) -> frozenset[Square]:
-    """The squares of shut doors that count as a way through for `actor`. #2300."""
+def _through(door: Any) -> frozenset:
+    """What a door stands in: its squares, or the sides of one on a line. #2416."""
+    return door.sides or door.squares
+
+
+def _ways(world: Any, actor: int, *, locked: bool, without: Any = None) -> frozenset:
+    """The squares and sides of shut doors that count as a way through for `actor`. #2300."""
     return frozenset(
         sq for d in world.grid.doors
         if d.shut and d is not without
         and (locked or d.stuck or not door_held(world, actor, d))
-        for sq in d.squares)
+        for sq in _through(d))
 
 
 def gates_against(world: Any, actor: int) -> frozenset[Square]:
@@ -92,17 +99,22 @@ def _body(sq: Square, side: int) -> list[Square]:
     return [(sq[0] + i, sq[1] + j) for i in range(side) for j in range(side)]
 
 
-def _barred(world: Any, actor: int, sq: Square, to: Square, side: int, blow: bool) -> bool:
+def _lined(grid: Any, body: list[Square], dx: int, dy: int, ways: frozenset) -> bool:
+    """`Grid.fenced`, with the sides in `ways` left open."""
+    return any(
+        pair in grid.edges and pair not in ways for x, y in body
+        for pair in (_meeting(x + (dx > 0), y + (dy > 0)) if dx and dy
+                     else (shared((x, y), (x + dx, y + dy)),)))
+
+
+def _barred(world: Any, actor: int, sq: Square, to: Square, side: int, blow: bool,
+            ways: frozenset) -> bool:
     """Does a line between two squares, or the height, stop this step? A blow goes over a
-    fence, and through no wall."""
+    fence, and through no wall. `ways` holds the sides of doors it could open."""
     grid, body = world.grid, _body(sq, side)
-    if grid.edges:
-        if blow:
-            if grid.opaque and not any(
-                    grid.line_of_effect(a, b) for a in body for b in _body(to, side)):
-                return True
-        elif grid.fenced(body, to[0] - sq[0], to[1] - sq[1]):
-            return True
+    if grid.edges and _lined(grid, body, to[0] - sq[0], to[1] - sq[1], ways) and not (
+            blow and any(grid.line_of_effect(a, b) for a in body for b in _body(to, side))):
+        return True
     return bool(grid.elevation) and (
         sheer(world, actor, body, _body(to, side)) or drops(world, actor, body, _body(to, side)))
 
@@ -146,7 +158,8 @@ def _steps(world: Any, actor: int, store: dict, goal: Square, side: int,
                     if (solid and far > 1 and sq[0] != x and sq[1] != y
                             and _cut(solid, x, y, sq[0], sq[1], side)):
                         continue
-                    if lines and _barred(world, actor, sq, (x, y), side, far == 1):
+                    if lines and _barred(world, actor, sq, (x, y), side, far == 1,
+                                         ways):
                         continue
                     got[sq] = far
                     after.append(sq)
@@ -231,7 +244,7 @@ def opens_up(world: Any, actor: int, sq: Square | None, foes: list[int],
             world, actor, store, world.need(foe, Position).square, side, ways, gates).get(sq))
             is not None), default=None)
 
-    through, round_ = nearest(others | door.squares), nearest(others)
+    through, round_ = nearest(others | _through(door)), nearest(others)
     if through is None:
         return 0
     walk = max(1, speed(world, actor))
