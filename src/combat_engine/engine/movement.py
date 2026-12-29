@@ -113,6 +113,9 @@ def place(world: World, eid: int, square: Square) -> None:
     # this size"; keeping the old spans would have `Position.squares`
     # name the squares it used to fill.
     pos.spans = frozenset()
+    from .falling import set_on_floor
+
+    set_on_floor(world, eid)
     world.grid.lift(eid)
     if not in_play(world, eid):
         return

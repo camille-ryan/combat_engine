@@ -56,6 +56,16 @@ def height(world: World, eid: int) -> int:
     return pos.height - world.grid.stand(pos.squares)
 
 
+def set_on_floor(world: World, eid: int) -> None:
+    """Whoever is put on a square stands at the height of its floor. They were left at 0,
+    and then fell off a ledge unhurt. One in the air stays there, above the floor. #2603."""
+    pos = world.get(eid, Position)
+    if pos is None or not world.grid.elevation:
+        return
+    floor = world.grid.stand(pos.squares)
+    pos.height = max(pos.height, floor) if airborne(world, eid) else floor
+
+
 def lift(world: World, eid: int, squares: int) -> int:
     """Raise a creature off the ground without moving it sideways.
 
