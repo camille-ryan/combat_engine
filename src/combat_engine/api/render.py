@@ -637,6 +637,11 @@ def _bonus(mod: Mod) -> str:
     return f"{much} {to}{', at times' if rolled and mod.when is not None else ''}"
 
 
+def _row_of(effect) -> str:  # noqa: ANN001
+    """The row an effect comes from: "p164 slowed", or "zone p164" for what holds a zone."""
+    return next(iter(effect.label.removeprefix("zone ").split()), "")
+
+
 def condition_dto(session: Session, effect) -> dto.ConditionDTO:  # noqa: ANN001
     wire = session.wire
     bits = [_READS.get(c.value, c.value) for c in effect.conditions]
@@ -655,7 +660,7 @@ def condition_dto(session: Session, effect) -> dto.ConditionDTO:  # noqa: ANN001
         # Said plainly, because the rule here is not the printed one: this
         # keeps itself going unless the action it names goes elsewhere.
         bits.append(f"holds unless you spend your {effect.sustain_cost.value}")
-    label = effect.label.split()[0] if effect.label else ""
+    label = _row_of(effect)
     by = wire.power(label) if label else ""
     if wire.show_names and by == label and get(label) is not None:
         by = ""  # a class's own rule with no printed name
@@ -1032,8 +1037,21 @@ def _ending(session: Session, action: Action, actor: int) -> str:
     does = ("keep up" if action.kind == "sustain"
             else "try to shake off" if effect.drop_check is not None else "end")
     said = f"{does} {known.name or known.text}"
-    if effect.owner != actor and session.wire.id(effect.owner):
+    borne = session.wire.id(effect.owner)
+    if effect.owner != actor and borne:
         said += f" on {_name(session, effect.owner)}"
+    # The page takes two choices with the same words for one, so a second effect of the same
+    # row says where its zone lies, or what it does.
+    cost = "sustain_cost" if action.kind == "sustain" else "drop_cost"
+    if any(e.id != effect.id and _row_of(e) == _row_of(effect) and e.source == effect.source
+           and getattr(e, cost) is not None
+           and (e.owner == effect.owner or not (borne or session.wire.id(e.owner)))
+           for e in session.world.effects.live.values()):
+        zone = session.world.get(effect.owner, Zone)
+        if zone is not None and zone.squares:
+            said += f" at {sorted(zone.squares)[len(zone.squares) // 2]}"
+        elif known.name and known.text != known.name:
+            said += f": {known.text}"
     return said
 
 
