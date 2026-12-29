@@ -1193,7 +1193,7 @@ def shop_page(story: Story, slot: int) -> dict[str, Any]:
             stock[-1]["helps"] = "This hero has the ritual already"
     # What beats something worn goes before what fills an empty place.
     stock.sort(key=lambda i: (bool(i["why_not"]), not i["better"],
-                              i["helps"].startswith("Nothing"), i["level"], i["name"]))
+                              str(i["helps"]).startswith("Nothing"), i["level"], i["name"]))
     once = _one_use(sheet.carried)
     pack = []
     for ref, _level, pays, why in shop.offers(sheet):

@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 import sys
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
@@ -23,7 +23,7 @@ CHECK = re.compile(
 PAUSE = 900
 
 
-def read(path: Path, days: dict[str, Counter]) -> None:
+def read(path: Path, days: dict[str, dict[str, float]]) -> None:
     """Add one session's record to the days."""
     last, asked = None, {}
     for line in path.open(errors="ignore"):
@@ -54,7 +54,7 @@ def main() -> int:
     want = int(sys.argv[1]) if len(sys.argv) > 1 else 7
     main_tree = Path(str(ROOT).split("/.claude/worktrees/")[0])
     home = Path.home() / ".claude" / "projects"
-    days: dict[str, Counter] = defaultdict(Counter)
+    days: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for path in home.glob(re.sub(r"[^A-Za-z0-9]", "-", str(main_tree)) + "*/*.jsonl"):
         read(path, days)
     for day in sorted(days)[-want:]:
