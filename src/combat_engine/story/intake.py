@@ -607,7 +607,7 @@ _A_TRAP = re.compile(r"\b(?:traps?|hazards?|sets of|statues?|"
 #: A line that ends by saying so is on the list with no count and no letter.
 _SAYS_TRAP = re.compile(r"\b(?:traps?|hazards?)$", re.I)
 #: On the list and neither.
-_NOT_A_FOE = re.compile(r"\b(?:prisoners?|captives?)\b", re.I)
+_NOT_A_FOE = re.compile(r"\b(?:prisoners?|captives?)\b|\bcorpses$", re.I)
 
 
 def traps_in(text: str) -> list[dict]:
@@ -615,6 +615,11 @@ def traps_in(text: str) -> list[dict]:
     return [{"count": row["count"], "name": re.sub(r"^sets of ", "", row["name"],
                                                    flags=re.I)}
             for row in _listed(text, traps=True)]
+
+
+def foes_listed(text: str) -> list[dict]:
+    """The foes on the page's own list of who is in the fight. Empty without one."""
+    return _listed(text)
 
 
 def _listed(text: str, *, traps: bool = False) -> list[dict]:

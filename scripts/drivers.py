@@ -166715,6 +166715,113 @@ def an_imported_foe_comes_and_goes_as_its_page_says(out: Result) -> None:
     out.that("- 6 x barn rat" in asked[0][1], "the model is shown who fights, and how many")
 
 
+def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
+    """Pages of our own that print who is in the fight, through the import. #2553.
+
+    The model is a stand-in that gets it wrong the way the real one does: it says one
+    of them attacks, one waits, forgets the third, and names somebody not on the list.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import gist, llm
+    from combat_engine.story import module as mod
+
+    head = "This encounter includes the following creatures.\n"
+    pages = {
+        1: f"The Mill\n{head}Old Bram, mill boss (B)\n2 yard dogs (D)\n4 barn rats (R)\n"
+           "3 dwarf corpses (C)\nThe boss sleeps by the stove.\n",
+        2: "4 Barn Rats (R)\nThe rats bite.\nCreatures:\n4 barn rats (R)\n",
+        3: f"The Ford\n{head}5 otters (O)\nBede the Ferryman (F)\nThey ask for a toll.\n",
+        4: "The Lane\nA cart stands here. The carter is asleep on it.\n",
+        5: f"The Loft\n{head}12 yard dogs (D)\n1 nameless thing (N)\nThe dogs are hungry.\n",
+        6: f"The Bank\n{head}5 otters (O)\nThey guard their nest.\n",
+        7: "5 Otters (O)\nThe otters bite.\nCreatures:\n5 otters (O)\n",
+    }
+    stances = {1: "fight", 2: "fight", 3: "talk", 4: "fight", 5: "avoid", 6: "talk",
+               7: "fight"}
+    #: What the model says of each: count, role, rank, nature.
+    known = {"Old Bram": (1, "controller", "elite", "human"),
+             "Yard Dog": (9, "skirmisher", "elite", "beast"),
+             "Barn Owl": (1, "artillery", "standard", "beast"),
+             "Barn Rat": (1, "lurker", "standard", "beast"),
+             "Otter": (2, "skirmisher", "standard", "beast"),
+             "Bede the Ferryman": (1, "soldier", "standard", "human"),
+             "Carter": (1, "soldier", "standard", "human")}
+    asked: list[tuple[int, str]] = []
+
+    def answer(_role: object, messages: list[dict], schema: dict,
+               *, tag: str = "") -> dict:
+        said = messages[1]["content"]
+        page = next(n for n, body in pages.items() if body in said)
+        have = schema["properties"]
+        inner = have.get("beings", {}).get("items", {}).get("properties", {})
+        which = ("starts" if "starts" in inner else "beings" if inner else
+                 next(k for k in ("night", "page", "hard", "answer", "stance",
+                                  "wants", "trigger") if k in have))
+        asked.append((page, which))
+        return {
+            "starts": {"beings": [{"name": n, "does": "The carter is asleep on it.",
+                                   "starts": "attacks"} for n in ("Carter",)]},
+            "beings": {"beings": [
+                {"name": n, "count": c, "side": "foe", "role": role, "rank": rank,
+                 "nature": kind, "theme": ""} for n, (c, role, rank, kind) in known.items()],
+                "danger": "easy", "arrives_later": "", "goal": "", "special": ""},
+            "night": {"night": "no", "quote": ""}, "page": {"page": "now", "clue": ""},
+            "hard": {"quote": "The dogs are hungry.", "hard": "hard"},
+            "answer": {"cause": "", "answer": "starts"},
+            "wants": {"wants": "a toll", "doing": "waiting", "hides": ""},
+            "trigger": {"quote": "", "trigger": ""},
+            "stance": {"stance": stances[page], "quote": pages[page].splitlines()[-1]},
+        }[which]
+
+    raw = {"id": "list-probe", "party_level": 1, "start": "mill", "scenes": [
+        {"id": "mill", "name": "The Mill", "kind": "roleplay", "brief": "A mill.",
+         "_pages": "1-7", "exits": []}]}
+    told: list[str] = []
+    real = llm.structured
+    llm.structured = answer  # ty: ignore[invalid-assignment]
+    try:
+        woven = gist.weave(raw, lambda n: pages[n], gist.reader(llm.Role(), 5), say=told.append)
+    finally:
+        llm.structured = real
+    mod.parse(woven, Path("x.json"))
+    scenes = {s["id"]: s for s in woven["scenes"]}
+
+    def who(at: str) -> list[tuple]:
+        return [(f["count"], f["name"], f["role"], f["rank"], tuple(f["words"]))
+                for f in scenes.get(at, {}).get("foes", ())]
+
+    out.that([w[:2] for w in who("mill")] == [(1, "Old Bram"), (2, "Yard Dog"), (4, "Barn Rat")],
+             "one fight has everybody the page lists, as many as it says, and nobody else",
+             str(who("mill")))
+    out.that([w[2:] for w in who("mill")] == [
+        ("controller", "elite", ("human",)), ("skirmisher", "standard", ("beast",)),
+        ("lurker", "standard", ("beast",))],
+             "what each of them is comes from the model, and a pair isn't elite", str(who("mill")))
+    out.that(scenes["mill"]["kind"] == "combat" and "mill-if" not in scenes
+             and (1, "starts") not in asked,
+             "it starts by itself, and nobody is asked who attacks", str(list(scenes)))
+    out.that("mill-p2" not in scenes and any("p2: the fight before it" in x for x in told),
+             "the numbers overleaf aren't a second fight", str(told))
+    out.that("mill-p6-if" in scenes and "mill-p7" not in scenes,
+             "nor when the first waits for the party to start it", str(list(scenes)))
+    out.that([w[:2] for w in who("mill-p3-if")] == [(5, "Otter"), (1, "Bede the Ferryman")]
+             and scenes["mill-p3"]["kind"] == "roleplay" and "mill-p3-fight" not in scenes
+             and [n["name"] for n in scenes["mill-p3"]["npcs"]] == ["Otter", "Bede the Ferryman"],
+             "where the page wants talk they are all there to talk to, and fight only as one",
+             str(list(scenes)))
+    out.that((4, "starts") in asked and [w[1] for w in who("mill-p4")] == ["Carter"],
+             "a page without a list is read as before", str(who("mill-p4")))
+    out.that([(w[0], w[1], w[3]) for w in who("mill-p5")] == [
+        (12, "Yard Dog", "minion"), (1, "nameless thing", "standard")],
+             "a crowd is minions, and one the model says nothing of is there all the same",
+             str(who("mill-p5")))
+    out.that(scenes["mill-p5"]["difficulty"] == gist.HARDNESS["hard"]
+             and scenes["mill"]["difficulty"] == gist.HARDNESS["normal"],
+             "how hard it is still has to be in the page's own words",
+             str([scenes[k]["difficulty"] for k in ("mill", "mill-p5")]))
+
+
 def an_import_reads_what_a_fight_is_worth(out: Result) -> None:
     """A fight whose page prints its price is worth that, and nobody in it is left out. #2552.
 
@@ -224918,6 +225025,10 @@ DRIVERS = {
     "moment_shown": (
         the_page_says_whose_moment_it_is,
         "the page says which companion is about to speak, before the player is asked (#1776)",
+    ),
+    "import_listed": (
+        an_imported_fight_has_whoever_its_page_lists,
+        "an imported fight has whoever its page lists, all in one fight (#2553)",
     ),
     "import_comings": (
         an_imported_foe_comes_and_goes_as_its_page_says,

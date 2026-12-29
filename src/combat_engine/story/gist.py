@@ -48,6 +48,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
 from .importer import _CHAPTER
+from .intake import foes_listed
 from .module import RANKS, ROLES, SETS_OFF, START_FIGHT
 from .sight import FIGHT, title_only
 
@@ -269,6 +270,8 @@ class Gist:
     night: str = "no"
     #: The page's words for the night. A rest is a gift, so no words, no rest.
     slept: str = ""
+    #: Who is in the fight is the page's own list, and not what the model made of it.
+    listed: bool = False
 
 
 def _foe(being: dict[str, Any], party: int, *,
@@ -362,6 +365,24 @@ def reader(role: llm.Role,
                 and any(_stems(b["name"]) & w for w in wanted)]
         return [_foe(b, party, company=len(them) > 1) for b in them]
 
+    def enrolled(rows: list[dict[str, Any]], body: str, out: Gist) -> list[dict[str, Any]]:
+        """Everybody on the page's list and nobody else, as many as it says.
+
+        The model only tells what each one is. Asked who attacks, it split half of
+        these fights in two, or left somebody out. #2553.
+        """
+        known = side([row["name"] for row in rows], body, out)
+        foes = []
+        for row in rows:
+            mine = _stems(row["name"])
+            like = min((f for f in known if _stems(f["name"]) & mine), default=None,
+                       key=lambda f: len(_stems(f["name"]) ^ mine))
+            foes.append(_foe({"name": row["name"], "nature": "", "theme": "", "role": "brute",
+                              "rank": "standard", **(like or {}), "count": row["count"]},
+                             party, company=len(rows) > 1) | (
+                                 {"words": like["words"]} if like else {}))
+        return foes
+
     def read(title: str, body: str) -> Gist | None:
         try:
             meant = ask(STANCE, title, body, first)
@@ -374,6 +395,18 @@ def reader(role: llm.Role,
             if said and slept["night"] != "no":
                 out.night, out.slept = slept["night"], said[0]
             if out.stance == "none":
+                return out
+            if rows := foes_listed(body):
+                out.listed = True
+                them = enrolled(rows, body, out)
+                if out.stance == "talk":
+                    out.wary = them
+                    out.people = [person(f["name"], body) for f in them[:SPEAKERS]]
+                else:
+                    out.foes = them
+                odds = ask(HARD, "", body, _ODDS)
+                out.difficulty = HARDNESS[
+                    odds["hard"] if ground(odds.get("quote", ""), body) else "normal"]
                 return out
             who = [b for b in ask(STARTS, "", body, _WHO).get("beings", ())
                    if b["starts"] != "no"]
@@ -413,7 +446,8 @@ def reader(role: llm.Role,
 
 def _stems(name: str) -> set[str]:
     """The words of a name, near enough to match a plural to its singular."""
-    return {re.sub(r"ves$", "f", w)[:5] for w in re.findall(r"[a-z]{3,}", name.lower())
+    return {re.sub(r"(?<=[^s])s$", "", re.sub(r"ies$", "y", re.sub(r"ves$", "f", w)))[:5]
+            for w in re.findall(r"[a-z]{3,}", name.lower())
             if w not in ("the", "and")}
 
 
@@ -562,6 +596,7 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
     #: Fights behind a choice, by the scene that offers them.
     aside: dict[str, dict[str, Any]] = {}
     last: set[str] = set()
+    listed: list[set[str]] = []
     #: A fight since the last night, and since the last rest of any kind.
     tired = winded = False
     rests = 0
@@ -582,7 +617,14 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
 
     def field_it(scene: dict[str, Any], page: int, title: str, got: Gist,
                  spot: int) -> None:
-        nonlocal tired, winded, last
+        nonlocal tired, winded, last, listed
+        if got.listed:
+            them = [_stems(f["name"]) for f in got.foes + got.wary]
+            if all(any(a <= b or b <= a for b in listed) for a in them):
+                # The numbers overleaf, headed "3 Barn Rats". #1821.
+                say(f"p{page}: the fight before it again, not fielded twice")
+                return
+            listed = them
         note = {"page": page, **asdict(got)}
         first = page == _pages(scene)[0]
         level = {"level": scene["level"]} if scene.get("level") else {}
