@@ -651,6 +651,19 @@ class World:
         instead of the normal 1"*): a creature with nothing to pay there has
         nothing to pay extra, so the waiver carries through.
         """
+        if self.grid.elevation:
+            from .components import Movement
+
+            mv = self.get(for_, Movement)
+            if mv is not None and mv.modes.get("climb"):
+                # A climb speed pays for the height too. #2360.
+                flat, floor = self._crossing(for_, kind, granted_by), self.grid.floor
+                return lambda frm, to: flat(frm, to) + max(
+                    0, abs(floor(to) - floor(frm)) - 1)
+        return self._crossing(for_, kind, granted_by)
+
+    def _crossing(self, for_: int, kind: str, granted_by: int) -> Callable[[Any, Any], int]:
+        """`crossing`, for flat ground."""
         from .grid import distance as _distance
 
         rough = self.difficult(for_, kind, granted_by=granted_by)

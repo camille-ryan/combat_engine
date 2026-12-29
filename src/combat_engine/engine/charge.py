@@ -15,7 +15,7 @@ from typing import Any
 
 from .components import Mod, Mods, Movement, Position, Powers
 from .ecs import World
-from .grid import Square, distance, spread
+from .grid import Square, distance
 from .types import Condition
 
 #: The `ref` of a charge that ends in a bull rush, which is nobody's row. #2371.
@@ -111,7 +111,7 @@ def _runs(world: World, actor: int, foes: Iterable[int] | None,
             more = row.charge_run(world, actor) if row and row.charge_run else 0
             # Per blow: one with reach may end at reach, not only beside.
             far = max(1, row.reach_of(0).size if row is not None and row.reach else 1)
-            near = spread(space, far)
+            near = world.grid.around(space, far)
             lands = near if not last else frozenset(
                 (x - dx, y - dy) for x, y in near
                 for dx in range(last + 1) for dy in range(last + 1))

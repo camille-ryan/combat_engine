@@ -27,7 +27,6 @@ from .cast import Cast, OutOfReach
 from .components import Build, Gear, Mods, Position, Powers, Stats
 from .grid import (
     Square,
-    area_burst,
     blast,
     blast_placements,
     distance,
@@ -3776,19 +3775,19 @@ def area_of(
             close |= own_squares(world, eye)
         close = close or set(mine)
     if r.kind == "close_burst":
-        out = spread(close, r.size)
+        out = world.grid.around(close, r.size)
     elif r.kind == "close_blast":
         aim = origin or next(iter(sorted(spread(close, 1) - close)))
-        out = blast(close, r.size, aim)
+        out = blast(close, r.size, aim) & world.grid.around(close, r.size)
     elif r.kind == "area_burst":
-        out = area_burst(origin or next(iter(sorted(mine))), r.size)
+        out = world.grid.around({origin or next(iter(sorted(mine)))}, r.size)
     elif r.kind == "wall":
         # Everywhere the wall may be put, which is what an interface lights
         # up and what `c.wall` picks its run of squares out of.
         out = spread(mine, within_of(world, actor, r,
                                      {"power": p.ref, "range_kind": r.kind}))
     elif r.kind in ("melee", "ranged"):
-        out = spread(mine, _reach_of(world, actor, r, p.ref, stretch=stretch))
+        out = world.grid.around(mine, _reach_of(world, actor, r, p.ref, stretch=stretch))
     elif r.kind == "sight":
         return frozenset((x, y) for x in range(world.grid.width)
                          for y in range(world.grid.height))
@@ -4037,11 +4036,10 @@ def leaves_an_opening(
     if foe is not None:
         who = [foe]
     else:
-        from .grid import spread
         from .query import can_answer
         from .query import squares as occupies
 
-        near = spread(occupies(world, actor), 1)
+        near = world.grid.around(occupies(world, actor), 1)
         who = [f for f in enemies(world, actor) if occupies(world, f) & near]
         who = [f for f in who if can_answer(world, f)] if who else [0]
     return bool(not_refused(world, actor, p.ref, who))
@@ -7677,11 +7675,10 @@ def _survive_provoking(world: World, actor: int, ref: str) -> bool:
     stops the power rather than merely hurting them on the way.
     """
     from .components import Position
-    from .grid import spread
     from .query import can_act
     from .query import squares as occupies
 
-    reach = spread(occupies(world, actor), 1)
+    reach = world.grid.around(occupies(world, actor), 1)
     # **The other side test, and it has to move with `movement.step`'s.**
     # A stance reading "your allies provoke opportunity attacks from you"
     # that covered a walk and not a ranged power would be half a clause

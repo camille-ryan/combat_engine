@@ -441,6 +441,10 @@ class Movement:
     #: Athletics checks to climb"*. #1300.
     climb_round: int = -1
     climb_squares: int = 0
+    #: Holding on to a side it is getting up or down: where to. #2200.
+    scaling: tuple[int, int] | None = None
+    #: The step under way is a climb, so a sheer side doesn't stop it.
+    climbing: bool = False
     #: Kinds of difficult terrain this creature crosses for nothing, by the
     #: label `Grid.difficult` gives them. `"*"` is all of it.
     ignores: set[str] = field(default_factory=set)
