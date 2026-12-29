@@ -220571,6 +220571,9 @@ def nobody_tells_a_note_about_themselves(out: Result) -> None:
         "The bell is guaranteed to be heard.", "The guards only know the most common tales.",
         "Two stand by the arch (at points 1a and 1b).", "Orla will soon contact you.",
         "In this portion of the adventure, the bell rings.",
+        "The old ringer can\u2019t provide any help with the well.",
+        "The ringers cannot offer any help with the well.",
+        "The ringers talk of the well to those who ask specific questions.",
         "\u2014 A ringer, late at night", "WORDS ABOUT A BELL AND A WELL")
     left = [x for x in notes if scrub.told("Orla", [x])[0]]
     out.that(not left, "how they behave and what the DM is told are not theirs to tell", str(left))
@@ -220580,7 +220583,8 @@ def nobody_tells_a_note_about_themselves(out: Result) -> None:
         "She's from the coast.", "Orla possesses the old key.", "The bell weighs a ton.",
         "Tam smiles at the guards.", "\"She smiles at everybody,\" they say.",
         "If asked, she tells you that the bell is cracked.", "Orla doubts that it will hold.",
-        "The bell is cracked \u2014 a thief did it.")
+        "The bell is cracked \u2014 a thief did it.", "The well can't hold any more water.",
+        "The bell (or the well/spring) is cracked.")
     lost = [x for x in news if scrub.told("Orla", [x]) != ([x], [])]
     out.that(not lost, "CONTROL: what they know, want, did and are stays, and so do others",
              str(lost))
@@ -220592,9 +220596,10 @@ def nobody_tells_a_note_about_themselves(out: Result) -> None:
     trimmed = scrub.told("Orla", [
         "One guard (Pl/F/3/N) saw it.", "One guard [Pl/F/3/N] saw it.",
         "I know your guild (the PCs' guild) well.", "It fell in spring. \u2014 A Ringer",
-        "It fell (so they say) in spring."])[0]
+        "It fell (so they say) in spring.", "Orla (Pl/bell/F5/Ringers, in fact, rang it."])[0]
     out.that(trimmed == ["One guard saw it.", "One guard saw it.", "I know your guild well.",
-                         "It fell in spring.", "It fell (so they say) in spring."],
+                         "It fell in spring.", "It fell (so they say) in spring.",
+                         "Orla, in fact, rang it."],
              "a code, a word to the DM and a credit go, and the rest of the line stays",
              str(trimmed))
     who = {"name": "Orla", "wants": "peace", "hides": ["The key is lost."],
