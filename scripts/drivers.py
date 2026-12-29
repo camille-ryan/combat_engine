@@ -177089,7 +177089,7 @@ def what_helps_later_blows_is_paid_for(out: Result) -> None:
     from combat_engine.content.loader import spawn
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine.actions import legal
-    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.engine.components import Budget, Gear, Powers
     from combat_engine.engine.types import ActionType, Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat as T
@@ -177145,6 +177145,22 @@ def what_helps_later_blows_is_paid_for(out: Result) -> None:
     T.memo(w, T.ROWS).clear()
     out.that(T.row_damage(w, me, blow) == before,
              "control: trying it changes no price of the blow itself", f"{before:.2f}")
+    # -- one switch for what is bought and gone once used -------------------
+    for on in (False, True):
+        w, me, oil, menu = armed("i835p1")
+        w.need(me, Gear).carried.append("i835")
+        was = D.USES_UP_OILS
+        try:
+            setattr(D, "USES_UP_OILS", on)  # noqa: B010 -- its type is the value
+            T.clear()
+            D.forget()
+            got = pol.act(w, w.encounter, me, [
+                a for a in menu if a.ref == "i835p1" or a.cost is not ActionType.MINOR])
+            out.that((D.later_blows(w, me, oil) > 0) is on and (got.ref == "i835p1") is on,
+                     f"with the switch {'on' if on else 'off'}, an oil it carries is "
+                     f"{'used' if on else 'kept'}", str(got))
+        finally:
+            setattr(D, "USES_UP_OILS", was)  # noqa: B010
     w, me, still, _ = armed("i2728p1")
     out.that(D.later_blows(w, me, still) == 0,
              "control: one that only guards adds nothing to a blow")

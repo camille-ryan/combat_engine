@@ -1111,6 +1111,18 @@ def guards(world: Any, actor: int, action: Action) -> bool:
             and not running(world, actor, action.ref))
 
 
+#: May the AI use up an oil or a poison it carries, for what that adds to its blows? Off
+#: until Camille has said so: they are bought, and gone for good in a campaign. #1102.
+USES_UP_OILS = False
+
+
+def used_up(world: Any, actor: int, ref: str) -> bool:
+    """Is this a thing it carries that is gone once used, and not one it wears?"""
+    from combat_engine.engine.dsl import _consumables_held
+
+    return _consumables_held(world, actor, ref) > 0
+
+
 def later_blows(world: Any, actor: int, action: Action) -> float:
     """Hit points that a power on its user alone adds to the blows still to come. #1102.
 
@@ -1121,7 +1133,8 @@ def later_blows(world: Any, actor: int, action: Action) -> float:
     if (p is None or action.kind != "power" or p.attack is not None or p.body is None
             or p.triggers or tuple(action.targets) not in ((), (actor,))
             or is_stance(world, actor, action.ref) or is_shape(world, actor, action.ref)
-            or running(world, actor, action.ref)):
+            or running(world, actor, action.ref)
+            or (not USES_UP_OILS and used_up(world, actor, action.ref))):
         return 0.0
     gain, stays = T.lifts(world, actor, action.ref)
     if gain < WORTH_A_BOOST:
