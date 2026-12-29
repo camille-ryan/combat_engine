@@ -8037,13 +8037,13 @@ def an_ability_modifier_can_be_raised_but_not_the_attack(out: Result) -> None:
     # the premise below rather than assumed.
     world, me, _ = _board("f419", 1)
     c = Cast(world=world, me=me, ref="drv")
-    out.that(c.total("ability:int", on=me) == 0
+    out.that(c.total("modifier:int", on=me) == 0
              and c.int_mod == c.stats.mod(Ability.INT),
              "the premise: nothing on this board has raised an ability"
              " modifier yet, so a before-and-after is clean. The board"
              " built for the row's OWN ref arms it, which made every arm"
              " below read 2 -> 2",
-             f"total={c.total('ability:int', on=me)}")
+             f"total={c.total('modifier:int', on=me)}")
 
     was = (c.int_mod, c.mod(Ability.INT), c.int_, c.score(Ability.INT),
            c.wis_mod)
@@ -78119,6 +78119,64 @@ def nobody_sees_who_is_inside(out: Result) -> None:
         if Condition.STUNNED in eff.conditions:
             world.effects.end(eff, "saved")
     out.that(p.requires(world, beast), "and does again after", "")
+
+
+def a_bonus_to_checks_is_only_that(out: Result) -> None:
+    """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
+    Dexterity attack. No card of the eight speaks of attacks. #2613."""
+    from combat_engine.engine import Cast, dsl
+    from combat_engine.engine.components import Movement, Stats
+    from combat_engine.engine.skills import ability_check
+    from combat_engine.engine.types import Ability
+
+    def mods(world: Any, me: int) -> dict[Ability, int]:
+        c = Cast(world=world, me=me, ref="drivers:m")
+        return {a: int(c.mod(a)) for a in Ability}
+
+    def check(world: Any, me: int, a: Ability, purpose: str = "") -> int:
+        world.rng.loaded = 10
+        total = int(ability_check(world, me, a, 10, purpose=purpose).total)
+        world.rng.loaded = None
+        return total
+
+    def lay(world: Any, me: int, ref: str) -> None:
+        p = dsl.get(ref)
+        assert p is not None
+        p.body(Cast(world=world, me=me, ref=ref, target=me, targets=[me]))
+
+    S, D, N, W = Ability.STR, Ability.DEX, Ability.CON, Ability.WIS
+    for ref, ability, much, purpose in (
+            ("i1385x1", S, 1, ""), ("i1895x1", S, 1, ""), ("i1427x1", D, 1, ""),
+            ("i1700x1", S, 5, "break objects"), ("p13515", N, 2, ""), ("p13521", W, 2, ""),
+            ("p14203", S, 4, ""), ("p16062", S, 2, "")):
+        world, me, _ = _board("f419", 1)
+        before, rolled = mods(world, me), check(world, me, ability, purpose)
+        lay(world, me, ref)
+        out.that(check(world, me, ability, purpose) == rolled + much,
+                 f"**{ref} gives its +{much} to the check**",
+                 f"{rolled} {check(world, me, ability, purpose)}")
+        out.that(mods(world, me) == before, "and leaves the modifier alone", "")
+
+    world, me, _ = _board("f419", 1)
+    rolled = check(world, me, S)
+    lay(world, me, "i1700x1")
+    out.that(check(world, me, S) == rolled, "i1700x1 only when it is to break something", "")
+
+    # -- "...or until you are no longer on the ground"
+    world, me, _ = _board("f419", 1)
+    rolled = check(world, me, S)
+    lay(world, me, "p16062")
+    world.need(me, Movement).using = "fly"
+    out.that(check(world, me, S) == rolled, "p16062 gives nothing off the ground", "")
+
+    world, me, _ = _board("f419", 1)
+    was, rolled = mods(world, me), check(world, me, Ability.INT)
+    lay(world, me, "i2814x1")
+    stats = world.need(me, Stats)
+    out.that(mods(world, me)[Ability.INT] == was[Ability.INT] + 1
+             and stats.mod(Ability.INT) == was[Ability.INT],
+             "**i2814x1 raises the modifier**, which is what it is for", "")
+    out.that(check(world, me, Ability.INT) == rolled, "and not the check", "")
 
 
 def the_hive_answers_for_its_own(out: Result) -> None:
@@ -233683,6 +233741,10 @@ DRIVERS = {
     "out_of_sight_inside": (
         nobody_sees_who_is_inside,
         "nobody has a line to somebody swallowed but what swallowed them (#2388)",
+    ),
+    "checks_only": (
+        a_bonus_to_checks_is_only_that,
+        "a bonus to ability checks adds nothing to attacks and damage (#2613)",
     ),
     "hive_kin": (
         the_hive_answers_for_its_own,

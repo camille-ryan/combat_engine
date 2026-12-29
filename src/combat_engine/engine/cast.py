@@ -4591,8 +4591,10 @@ class Cast:
         `c.mod` alone would miss every `c.int_mod` in the tree -- which is
         most of the call sites.
 
-        `ability:<value>` is the key, so "+1 to your Intelligence
-        modifier" is one modifier rather than a field on `Stats`. That
+        `modifier:<value>` is the key, so "+1 to your Intelligence
+        modifier" is one modifier rather than a field on `Stats`. It isn't
+        `ability:<value>`, which is a bonus to ability checks alone: a +1 to
+        Dexterity checks raised the damage of every such attack. #2613. That
         matters for the printed last sentence: *"this does not change your
         Intelligence modifier for any other purpose"*, so the score and
         the attack bonus are both untouched.
@@ -4610,8 +4612,8 @@ class Cast:
         # rule's own arm; it is the second time this default has caught
         # me inside the engine today.
         return part(self.stats.mod(a), "ability", a.value) + Sum(
-            raised := self.total(f"ability:{a.value}", on=self.me),
-            settled(mod_shares(self.world.get(self.me, Mods), f"ability:{a.value}", {}),
+            raised := self.total(f"modifier:{a.value}", on=self.me),
+            settled(mod_shares(self.world.get(self.me, Mods), f"modifier:{a.value}", {}),
                     raised))
 
     def ability_bonus(
@@ -4653,7 +4655,7 @@ class Cast:
         if who is None or not amount:
             return None
         return self.bonus(
-            f"ability:{a.value}", amount, on=who, until=until, kind=kind,
+            f"modifier:{a.value}", amount, on=who, until=until, kind=kind,
         )
 
     def score(self, a: Ability) -> int:
