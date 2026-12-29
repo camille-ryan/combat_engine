@@ -2352,6 +2352,14 @@ UNSWAPPED_KNOWN: dict[tuple[str, str, str], str] = {
         " which only coincidentally spell a companion ability minted by"
         " #1682; swapping it would put a familiar's ref inside a"
         " sentence about terrain -- #1697",
+    # **A rules term, read.** All three say what a hero may do with any
+    # object picked up and swung. One monster's ability happens to be
+    # named after that, and until #1239 its ref stood in the sentence.
+    **{(table, ref, "m6475a0"):
+        "the rules' own words for any object swung as a weapon, and not the"
+        " monster ability named after them -- #1239"
+       for table, ref in (("class_feature", "cf:fighter-weaponmaster-f3s0"),
+                          ("race", "r69"), ("racial_trait", "rt:r69-t2"))},
 }
 
 #: **60 spec rows when this walk was written; 10 now.** A per-row baseline
