@@ -116956,6 +116956,7 @@ def the_player_plays_whom_they_like(out: Result) -> None:
     from combat_engine.api import dto, render, session, whose
     from combat_engine.api import story as wire
     from combat_engine.engine.components import Health
+    from combat_engine.engine.resolve import deal_damage
 
     raw = {"id": "p", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
         {"id": "a", "kind": "combat", "name": "The yard", "exits": ["b"],
@@ -116964,8 +116965,6 @@ def the_player_plays_whom_they_like(out: Result) -> None:
         {"id": "b", "kind": "roleplay", "exits": []}]}
 
     def begin(fights: Any = "", seed: int = 5) -> Any:
-        # On seed 7 three of the four die in this fight, since a fight with no map of its
-        # own has a floor that fits its place (#2297). That one is played further down.
         return wire.start(str(path), seed=seed, scripted=True, fights=fights)
 
     def fight_of(story: Any) -> Any:
@@ -117094,6 +117093,7 @@ def the_player_plays_whom_they_like(out: Result) -> None:
                      story.id, wire_app.Whose(slot=9, plays=True))),
                  "nobody plays a foe, or somebody who is not there")
         # Somebody dies in the middle of a fight: they are off the lists, and asked nothing.
+        # Struck down here, since who falls by themselves goes by how they were dealt.
         grim = begin("all", 7)
         field = opened(grim)
         four = list(grim.seat.party)
@@ -117104,8 +117104,10 @@ def the_player_plays_whom_they_like(out: Result) -> None:
                     <= field.world.need(e, Health).dying_at}
 
         late: list[int | None] = []
-        while not field.over and len(late) < 400 and not dead():
+        while not field.over and len(late) < 400 and asked_for(field) != four[0]:
             late += on(field, until=1)
+        has = field.world.need(four[1], Health)
+        deal_damage(field.world, four[1], four[1], has.hp + has.max_hp)
         gone = dead()
         listed = {h.id for h in shown_hands(field).each if not h.ally}
         rest = on(field)
@@ -151003,7 +151005,8 @@ def a_once_per_board_latch_dies_with_the_board(out: Result) -> None:
         # Bare: the audit's board has this class hang a shroud while it is set up, and
         # the start of a fight arms the two watches for the feature. #2504.
         world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
-        me = chargen.spawn(world, chargen.Character("assassin", 1, []), (4, 6))
+        me = chargen.spawn(world, chargen.Character("assassin", 1, [], chassis="original"),
+                           (4, 6))  # the other kind has no shrouds
         foe = dummy.spawn(world, 1, (5, 6), team=Team.ENEMY)
         world.turn = me
         started_with = len(world.latches)
@@ -172834,6 +172837,7 @@ def the_player_picks_whom(out: Result) -> None:
         Gear,
         Health,
         Position,
+        PowerPoints,
         Powers,
         weapon_from_printed,
     )
@@ -172995,6 +172999,7 @@ def the_player_picks_whom(out: Result) -> None:
              "**`p13042` shifts to the square picked, beside a foe other than the target**",
              f"{shifts}, now {w.need(me, Position).square}")
     w, _enc, me, foes, _ = board("battlemind", (5, 7), (8, 10), (8, 4), rows=("p13042",))
+    w.add(me, PowerPoints(points=2, maximum=2))     # a feat may have taken them
     answering(w, {2, foes[2]})
     mark = len(w.bus.log)
     use(w, me, "p13042", targets=[foes[0]], spend=False)
@@ -178947,7 +178952,9 @@ def a_party_can_leave_a_fight(out: Result) -> None:
     slowest = "Ada"
     seen: Counter = Counter()
     wrong = []
-    for seed in range(1, 25):
+    for seed in range(1, 101):
+        if seed > 24 and len(seen) == 2:
+            break       # how often they are caught goes by how good at it they were dealt
         ours = camp(seed)
         made, seat, _ = play(ours, book())
         lost = sum(not t.success for t in made.challenge_tries if t.rolled) >= 3
@@ -181418,6 +181425,8 @@ def a_power_asks_when_the_player_wants_it_to(out: Result) -> None:
         policy = fight.policy
         fight.act(fight.options().index(
             policy.act(fight.world, fight.encounter, hero, fight.options())))
+        while fight.gate.question is not None and fight.gate.question.kind == "may":
+            fight.gate.answer(len(fight.gate.question.options) - 1)  # a feat's, before the roll
         q = fight.gate.question
         used = sum(isinstance(e, PowerUsed) and e.power == ref for e in fight.world.bus.log)
         now = render.state(fight)
