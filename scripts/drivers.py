@@ -175306,6 +175306,50 @@ def a_feat_named_in_monster_prose_resolves_to_the_feat(out: Result) -> None:
     )
 
 
+def an_import_says_which_printed_fight_it_lost(out: Result) -> None:
+    """An encounter headed with its XP, where no fight or challenge of ours stands. #2605."""
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import reached
+
+    HEAD = "Encounter Level {} ({} XP)\nSetup\nOrcs lie in wait.\n"
+    pages = {1: "A quiet inn.", 2: HEAD.format("5", "1,202"), 3: HEAD.format("l", "550"),
+             4: HEAD.format("1+", "500+"), 5: HEAD.format("5", "1,202"),
+             6: "Raise the encounter level. For instance, 500 XP is one more foe."}
+    AT = {"b": (2, 2), "c": (3, 3), "d": (4, 4), "e": (5, 5)}
+    XP = {"b": 1202, "c": 550, "d": 950, "e": 1202}
+
+    def lost(talks: str = "", where: Any = None, dares: str = "", **kw: Any) -> Any:
+        """The four, with these made talks or skill challenges."""
+        def scene(i: str, then: str) -> dict:
+            one = {"id": i, "name": i.upper(), "exits": [then] if then else [], "sets": "A hall."}
+            if i in dares:
+                return one | {"kind": "skill_challenge", "complexity": 1,
+                              "primary": [{"skill": "stealth", "band": "moderate"}]}
+            return one | ({"kind": "roleplay"} if i in talks else {
+                "kind": "combat", "xp": XP[i],
+                "foes": [{"count": 1, "name": "zz one", "role": "brute"}]})
+        raw = {"id": "probeL", "party_level": 3, "party_size": 5, "start": "b",
+               "scenes": [scene(i, t) for i, t in zip("bcde", ("c", "d", "e", ""), strict=True)]}
+        return reached.fights_lost(mod.parse(raw, Path("<driver>")), pages,
+                                   where=AT if where is None else where, **kw)
+    out.that(lost() == [], "nothing is said where every printed fight is there", f"{lost()}")
+    out.that(lost("b") == [(2, 1202)], "a fight that came in as a talk is named, with its page "
+             "and XP, though another pays the same", f"{lost('b')}")
+    out.that(lost("cd") == [(3, 550), (4, 500)],
+             "a heading the scanner misread counts, and one that says 'or more'", f"{lost('cd')}")
+    out.that(lost(dares="c") == [], "a skill challenge there is no loss", f"{lost(dares='c')}")
+    some = {k: v for k, v in AT.items() if k not in "be"}
+    out.that(lost(where=some) == [] and lost("b", where=some) == [(5, 1202)],
+             "a fight no page is known for answers for one of its own XP, and only one",
+             f"{lost(where=some)} {lost('b', where=some)}")
+    out.that(lost("be", read=4) == [(2, 1202)], "a page that was not read has lost nothing",
+             f"{lost('be', read=4)}")
+    out.that(reached.spanned("12-14") == [12, 13, 14] and reached.spanned("66, 79") == [66, 79]
+             and reached.spanned("7") == [7], "a scene's pages may be a run, two apart, or one")
+
+
 def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
     """A page prices its traps, and a scene could not name one. #2002.
 
@@ -233444,6 +233488,10 @@ DRIVERS = {
     "party_rests": (
         the_party_rests_when_nothing_stops_it,
         "a short rest after a fight, and a night when asked for (#1981)",
+    ),
+    "import_fights": (
+        an_import_says_which_printed_fight_it_lost,
+        "an import names a printed fight that has no fight in it (#2605)",
     ),
     "named_traps": (
         a_page_s_own_traps_are_the_ones_on_the_board,

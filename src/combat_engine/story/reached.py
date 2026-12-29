@@ -33,6 +33,7 @@ from combat_engine.db import ROOT
 from .graph import Fact
 from .importer import Heading, _slug, bounded_by, draft
 from .module import Module, Scene
+from .printed import fights
 
 if TYPE_CHECKING:
     from .save import Campaign
@@ -207,6 +208,48 @@ def place(module: Module, folder: Path | None = None,
         elif found:
             out[scene.id] = found[:2]
     _PLACED[folder] = out
+    return out
+
+
+def spanned(said: str) -> list[int]:
+    """The pages of "12-15", or of "66, 79"."""
+    out: list[int] = []
+    for lo, hi in re.findall(r"(\d+)(?: *- *(\d+))?", said):
+        out += range(int(lo), int(hi or lo) + 1)
+    return out
+
+
+#: For a book whose fights have no heading to look for.
+UNTOLD = "no page heads a fight with its XP, so a lost one can't be told"
+
+
+def fights_lost(module: Module, pages: Mapping[int, str], read: int | None = None,
+                where: Mapping[str, tuple[int, int]] | None = None) -> list[tuple[int, int]]:
+    """Page and XP of each printed encounter where no fight or challenge of ours is. #2605.
+
+    `read` is the last page that was imported.
+    """
+    headed = [(n, xp) for n, page in sorted(pages.items()) for xp in fights(page)
+              if read is None or n <= read]
+    if not headed:
+        return []
+    where = place(module) if where is None else where
+    ours: set[int] = set()
+    # A fight that stands on no such page may be one of these all the same. Each is one.
+    adrift: list[int] = []
+    for s in module.scenes.values():
+        if s.kind in ("combat", "skill_challenge"):
+            lo, hi = where.get(s.id, (0, -1))
+            ours |= {*range(lo, hi + 1)}
+            if s.kind == "combat" and not any(lo <= n <= hi for n, _ in headed):
+                adrift.append(s.xp)
+    out = []
+    for n, xp in headed:
+        if n not in ours:
+            if xp in adrift:
+                adrift.remove(xp)
+            else:
+                out.append((n, xp))
     return out
 
 

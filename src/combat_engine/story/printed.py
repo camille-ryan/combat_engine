@@ -32,8 +32,10 @@ _HOOK = re.compile(r"^\W*hook:", re.I | re.M)
 _LEAST = {"minor": 100, "major": 400}
 #: The foe's XP, on the line under its heading.
 _PAID = re.compile(r"\bXP (\d[\d,]*)")
-#: What a whole fight is worth, in its own heading.
-_TOTAL = re.compile(r"\bencounter level \d+ ?\((\d[\d,]*) ?XP\)", re.I)
+#: What a whole fight is worth, in its own heading. A scanner reads "Level 1" as "Levell".
+_TOTAL = re.compile(r"\bencounter level ?[\dl]+ ?\((\d[\d,]*) ?XP\)", re.I)
+#: The same, or the least it is worth: "Encounter Level 1+ (500+ XP)".
+_HEADED = re.compile(r"\bencounter level ?[\dl]+\+? ?\((\d[\d,]*)\+? ?XP\)", re.I)
 _LEVEL = re.compile(r"\blevel ?\d+ (?:(elite|solo|minion)\b)?(?=.*\b(?:artillery|brute|controller"
                     r"|lurker|minion|skirmisher|soldier)\b)", re.I)
 #: How big it is and what it is, on the line under its heading.
@@ -175,6 +177,11 @@ def size(name: str, page: str) -> str:
                 or (ours and said[-1] not in ours)):
         return ""
     return said[0]
+
+
+def fights(page: str) -> list[int]:
+    """What each encounter headed on this page is worth. #2605."""
+    return list(dict.fromkeys(int(x.replace(",", "")) for x in _HEADED.findall(page)))
 
 
 def worth(foes: list[dict[str, Any]], page: str, over: str = "",
