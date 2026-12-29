@@ -166572,6 +166572,115 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
     )
 
 
+def a_scanned_book_is_read_again_from_its_pictures(out: Result) -> None:
+    """**A scan with poor text is read again, and what is read out is marked.** #1791.
+
+    The layout is posed with lines as the reader reports them. The last part makes a small
+    PDF whose text is bad and whose picture is good, and sends it through the import.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import importer, sight
+    from combat_engine.story import pictures as pic
+
+    good = "The old mill stands by the pond and nobody has worked in it for years. " * 8
+    bad = "The o1d mi11 stands 8raspin8 by the p0nd and n0body has w0rked in it. " * 8
+    out.that(not pic.needed([good, good]) and pic.needed([good, bad]) and pic.needed(["", "3"]),
+             "a book is read again when its text is bad or missing, and else it is left alone")
+
+    def line(t: str, x: float, y: float, w: float = 0.38, h: float = 0.015,
+             ink: float = 0.0) -> pic.Line:
+        return pic.Line(t, x, y, w, h, ink)
+
+    left = [line(f"left {n}", 0.06, 0.2 + n / 50) for n in range(6)]
+    right = [line(f"right {n}", 0.52, 0.2 + n / 50) for n in range(6)]
+    page = pic.laid_out([
+        *right, *left, line("A TITLE", 0.06, 0.05, 0.8, 0.03),
+        line("RUNNING TITLE", 0.95, 0.1, 0.02, 0.3),
+        line("beside it", 0.3, 0.2 + 5 / 50, 0.1)])
+    out.that(page.splitlines() == ["A TITLE", *(f"left {n}" for n in range(5)),
+                                   "left 5 beside it", *(f"right {n}" for n in range(6))],
+             "one column is read and then the other, and the page's edge is left out", page)
+    split = pic.laid_out([*left, *right, line("A TITLE BETWEEN", 0.06, 0.25, 0.8, 0.01)])
+    out.that(split.index("right 1") < split.index("BETWEEN") < split.index("left 4"),
+             "a title across the page ends both columns above it", split)
+    one = [line(f"line {n}", 0.06, 0.2 + n / 50, 0.85) for n in range(6)]
+    after = [*one[::-1], line("and its end", 0.92, 0.2 + 5 / 50, 0.06)]
+    out.that(pic.laid_out(after).splitlines() == [*(a.t for a in one[:5]), "line 5 and its end"],
+             "a page with one column is read down", pic.laid_out(after))
+
+    def shown(*rows: tuple[str, float, float]) -> list[str]:
+        body = [line(f"Plain words {n}", 0.06, 0.6 + n / 50) for n in range(8)]
+        return pic.laid_out([*body, *(
+            line(t, 0.06, 0.1 + n / 50, h=h, ink=ink)
+            for n, (t, ink, h) in enumerate(rows))]).splitlines()[:len(rows)]
+
+    red, tall = 0.12, 0.024
+    out.that(shown(("Setup of", red, tall), ("the fight", red, tall), ("Read:", 0, 0.015),
+                   ("You see a mill", red, 0.015),
+                   ("and a pond.", red, 0.015), ("Then roll.", 0, 0.015))
+             == ["Setup of", "the fight", "Read:", "> You see a mill", "> and a pond.",
+                 "Then roll."],
+             "lines in coloured ink are marked as read out, and a heading is not")
+    out.that(shown(("Plain", 0, 0.015), ("One red line", red, 0.015), ("Plain", 0, 0.015))[1]
+             == "One red line", "one such line alone is not a text to read out")
+    out.that(shown(("You see a mill", red, 0.015), ("by a", 0.01, 0.015),
+                   ("dark pond.", red, 0.015))[1] == "> by a",
+             "a smudged line inside the text stays part of it")
+    out.that(shown(("You see a mill.", red, 0.015), ("When they go in, read:", 0, 0.015),
+                   ("It is dark.", red, 0.015))[1] == "When they go in, read:",
+             "but the DM's cue between two texts does not")
+
+    told = ("> The wheel turns slowly, and you see a lan-\n> tern burning behind the only "
+            "window that\n> still has its glass.")
+    out.that(sight.read_aloud(told).startswith("The wheel turns slowly, and you see a lantern"),
+             "the import finds a marked text, with a parted word whole", sight.read_aloud(told))
+    out.that(not sight.read_aloud("> You can tell the characters that there is more to be won "
+                                  "here,\n> if you think that your group would like to stay."),
+             "and leaves one that talks to the DM about the characters")
+    out.that(pic.boxed(told + "\nThen roll.\n> It is dark.") == [
+        "The wheel turns slowly, and you see a lantern burning behind the only window that "
+        "still has its glass.", "It is dark."], "each marked text is kept on its own")
+
+    def reads(pages: list[list[pic.Line]] | None) -> list[str] | None:
+        return pic.reread(Path("x.pdf"), [bad, bad], lambda _p: pages)
+
+    out.that(reads([one, []]) == [pic.laid_out(one), bad],
+             "a page the reader finds nothing on keeps what it had")
+    out.that(reads(None) is None and reads([one]) is None,
+             "with no reader, or one that misses a page, the book stays as it was")
+    out.that(pic.reread(Path("x.pdf"), [good, good], lambda _p: [one, one]) is None,
+             "a book with good text is never sent to the reader")
+
+    with tempfile.TemporaryDirectory() as folder:
+        pdf = Path(folder) / "scan.pdf"
+        show = [("The wheel of the old mill turns slowly", 700), ("and nobody is at home", 670)]
+        worse = "8raspin8 the w0rd " * 6
+        ink = "BT /F1 24 Tf " + " ".join(
+            f"1 0 0 1 60 {y} Tm ({t}) Tj" for t, y in show) + " 3 Tr " + " ".join(
+            f"1 0 0 1 60 {y} Tm ({worse}) Tj" for y in range(100, 400, 30)) + " ET"
+        parts = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+                 "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources"
+                 "<</Font<</F1 5 0 R>>>>>>", f"<</Length {len(ink)}>>stream\n{ink}\nendstream",
+                 "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+        body, starts = "%PDF-1.4\n", []
+        for n, part in enumerate(parts, 1):
+            starts.append(len(body))
+            body += f"{n} 0 obj{part}endobj\n"
+        body += ("xref\n0 6\n0000000000 65535 f \n"
+                 + "".join(f"{at:010d} 00000 n \n" for at in starts)
+                 + f"trailer<</Size 6/Root 1 0 R>>\nstartxref\n{len(body)}\n%%EOF")
+        pdf.write_text(body, encoding="latin-1")
+        if pic.read(pdf) is None:
+            out.skip("this machine has no program that reads pictures")
+            return
+        importer.extract(pdf, Path(folder))
+        got = (Path(folder) / "pages" / "0000.txt").read_text()
+        out.that("old mill turns slowly" in got and "8raspin8" not in got,
+                 "a scan dropped in is read off its picture, and not from its bad text", got)
+
+
 def a_companions_moment_has_something_in_it(out: Result) -> None:
     """Camille: *"“This is a moment for X character” should have some actual notable thing
     that they want to do."* What they want is asked first, and shown. #2355."""
@@ -224502,6 +224611,10 @@ DRIVERS = {
     "moment_shown": (
         the_page_says_whose_moment_it_is,
         "the page says which companion is about to speak, before the player is asked (#1776)",
+    ),
+    "scan_reread": (
+        a_scanned_book_is_read_again_from_its_pictures,
+        "a scan with poor text is read again off its pictures (#1791)",
     ),
     "moment_notable": (
         a_companions_moment_has_something_in_it,
