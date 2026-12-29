@@ -195,26 +195,6 @@ def _two_or_one(c: Cast, pair: str, single: str, *, step: int = 0) -> None:
         c.shift(step)
 
 
-def _shoot_on_the_move(c: Cast, ref: str, total: int) -> None:
-    """Move, loose one shot at any point along the way, move on.
-
-    The distance is spent in two halves rather than all at once, because "at
-    any point during the movement" is what brings a target into range that one
-    step to one destination would not. The printed exemption is from the
-    *target's* opportunity attack alone, so it is laid against that creature
-    and not against the board.
-    """
-    half = max(1, total // 2)
-    c.move(half)
-    victim = min(c.enemies(), key=c.distance, default=None)
-    if victim is not None:
-        c.no_provoke(from_=victim, on=c.me, until=When.EOT)
-        c.use_power(ref, on=victim)
-    rest = total - half
-    if rest > 0:
-        c.move(rest)
-
-
 def _half_from_hand(c: Cast, until: When) -> None:
     """"Takes half damage from melee and ranged attacks until ..."
 
@@ -2085,7 +2065,7 @@ def m5214a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5214a3(c: Cast) -> None:
-    _shoot_on_the_move(c, "m5214a2", max(1, c.speed_of() // 2))
+    c.in_passing(max(1, c.speed_of() // 2), "m5214a2")
 
 
 _M5214_MISSED = "a melee attack misses it"
@@ -3186,7 +3166,7 @@ def _arcane_hit(world: World, me: int, ev: Hit) -> bool:
     "m6509a3",
     level=4,
     usage=ENCOUNTER,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6509_ARCANE,

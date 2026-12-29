@@ -67,6 +67,7 @@ from combat_engine.engine.events import (
     Event,
     Hit,
     InitiativeRolled,
+    Moved,
     MoveEnd,
     TurnEnd,
 )
@@ -109,6 +110,7 @@ from . import (
     sale,
     shop,
     sight,
+    small_magic,
     tension,
     treasure,
     ways_through,
@@ -176,11 +178,11 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
-from .quits import Guest, Part, Quitting
+from .quits import Apart, Guest, Part, Quitting, take_sides
 from .reflavour import Dressed, Reflavour, Wave
 from .reflavour import apply as apply_flavour
 from .rite import Working
-from .save import Campaign, Finished, Persona
+from .save import ANY_WANT, DEFAULT_WANTS, Campaign, Finished, Persona
 from .seat import Seat, Tally, Way
 from .standing import stand
 from .sway import Swaying
@@ -622,8 +624,9 @@ def _enemy_eids(world: World) -> list[int]:
     different flavours.
     """
     return sorted(
-        eid for eid, side in world.each(Side) if side.team is Team.ENEMY
-        and world.get(eid, Barrier) is None
+        eid for eid, side in world.each(Side)
+        if side.team is Team.ENEMY or (world.get(eid, Apart) is not None
+        and world.get(eid, Barrier) is None)
     )
 
 
@@ -957,6 +960,9 @@ def _fight(
 
     for eid, flavour in zip(_enemy_eids(world), dressed.flavours, strict=False):
         apply_flavour(world, eid, flavour)
+        if flavour.apart:
+            world.add(eid, Apart())
+    take_sides(world)
     guests: dict[int, tuple[str, str, int]] = {}
     if joined > own:
         guests |= zip(_enemy_eids(world)[own:joined], whence, strict=False)
@@ -1091,8 +1097,9 @@ def _fight(
     calls = {ref: wave.name or wave.flavour.name
              for wave in dressed.waves for ref in wave.refs} | named
     gap = sorted(plan.gate) if plan else ways_through(room)[0] if room.kind == "gated" else []
-    if scene.bars is not None and gap:
-        kept = scene.bars
+
+    def bar(kept: bars_mod.Bars) -> None:
+        nonlocal shut
         shut = bars_mod.lay(
             world, kept, gap,
             lambda: step.say(f"Broken: {kept.what}.", "scene", kept.broken),
@@ -1101,11 +1108,32 @@ def _fight(
                  kept.says)
         if seat is not None:
             seat.called(shut, kept.what)
+
+    def dropped(ev: Moved) -> None:
+        """A hero on the wrong stone, and the gate is down before their next step. #2434."""
+        side = world.get(ev.actor, Side)
+        if (shut or scene.bars is None or plan is None or side is None
+                or side.team is not Team.PC
+                or not {*world.need(ev.actor, Position).squares} & plates):
+            return
+        plan.clear(world)
+        bar(scene.bars)
+
+    plates = frozenset(plan.of_trap("bars", plates=True)) if plan else frozenset()
+    if scene.bars is not None and gap:
+        if plates:
+            world.bus.on(Moved, dropped, late=True)
+        else:
+            bar(scene.bars)
+    after_quake: list[Callable[[], None]] = []
     if scene.dangers:
         for one in danger_mod.lay(world, scene.dangers, board_seed,
                                   danger_mod.ref_name(calls, world),
-                                  plan.at if plan and not plan.made else None):
-            step.dangers.append(world.need(one, Ident).ref.removeprefix("z:"))
+                                  plan.at if plan and not plan.made else None,
+                                  lambda d: step.say(f"Opens: {d.name}.", "scene", d.told),
+                                  after_quake):
+            step.dangers.append(world.need(one, Ident).ref.removeprefix("z:")
+                                .removesuffix(danger_mod.SHUT))
             quench += [one] * any(d.quenched and d.name == step.dangers[-1]
                                   for d in scene.dangers)
         for danger in scene.dangers:
@@ -1127,7 +1155,7 @@ def _fight(
     if scene.quake is not None:
         shakes = scene.quake
         quake_mod.lay(world, shakes, board_seed, lambda n: step.say(
-            f"The ground shakes, in round {n}.", "scene", shakes.says))
+            f"The ground shakes, in round {n}.", "scene", shakes.says), after_quake)
     watch = watcher(world, scene.objective, len(campaign.party.sheets),
                     named=named)
     # **How many milestones the party brings in.** A fact about the day, so
@@ -1447,6 +1475,8 @@ def _fight(
         coming=lambda: bool(unaware.foes) or any(
             w.worth and w.when is None and max(w.at, w.until) > world.round
             and coming(i) for i, w in enumerate(dressed.waves)))
+    # Before all that asks as a turn ends whether anybody is left to fight.
+    world.bus.on(TurnEnd, lambda _ev: take_sides(world), late=True)
     quitting.attach()
     working = Working(scene.rite, lambda line, shown: step.say(
         line, "scene", shown) if shown else step.notes.append(line)
@@ -1936,7 +1966,10 @@ def actors_for(campaign: Campaign) -> list[beat_mod.Actor]:
         who = campaign.persona(slot)
         out.append(beat_mod.Actor(
             slot=slot, name=who.name or sheet.cls.title(), cls=sheet.cls,
-            control=campaign.controls(slot), voice=who.voice, wants=who.wants,
+            control=campaign.controls(slot), voice=who.voice,
+            # A story begun before every class had its own holds the old line.
+            wants=(DEFAULT_WANTS.get(sheet.cls.lower(), who.wants)
+                   if who.wants == ANY_WANT else who.wants),
             sheet=sheet_line(sheet, who),
             # Structured as well as prose: `beat.stake_in` intersects these
             # with the skills a scene's open affordances ask for, to decide
@@ -1951,15 +1984,16 @@ def actors_for(campaign: Campaign) -> list[beat_mod.Actor]:
     return out
 
 
-def who_is_asked(campaign: Campaign, scene: Scene, line: str) -> list[str]:
-    """The companions a typed line asks to do something, by name. #2373.
+def who_is_asked(campaign: Campaign, scene: Scene, line: str) -> list[list[str]]:
+    """The companions a typed line asks to do something: names, a list to a request. #2373.
 
-    For a page to show before the line is sent. Which of them rolls is settled once the
-    skill is known: whoever is best at it.
+    More than one in a list is one thing put to any of them. For a page to show before
+    the line is sent. Which of them rolls is settled once the skill is known: whoever is
+    best at it.
     """
     people = actors_for(campaign)
-    got = heard.asked_of(line, beat_mod.askable(scene, people), crowd=bool(scene.npcs))
-    return [a.name for a in people if got is not None and a.slot in got.who]
+    got = heard.requests(line, beat_mod.askable(scene, people), crowd=bool(scene.npcs))
+    return [[a.name for a in people if a.slot in asked.who] for asked in got]
 
 
 def race_word(ref: str) -> str:
@@ -2014,12 +2048,13 @@ def sheet_line(sheet: Sheet, who: Persona) -> str:
     nothing to say leaves the prompt byte-identical to the one that was
     measured. `Actor.sheet` says why that matters.
 
-    Three things go in and the choice of three is the whole design:
+    Four things go in, and the choice of them is the whole design:
 
     * **trained skills**, which say what a character is good at and are the
       one thing asked for that is genuinely on the sheet;
     * **race**, as its printed word -- the only sheet field that says who
       somebody is rather than what they can do;
+    * **what magic they have in a talk**, or a wizard makes some up (#1787);
     * **temperament**, from `Persona.personality`, because `chargen` models
       none of it and `Sheet.background` is a ref with no prose behind it.
 
@@ -2041,6 +2076,8 @@ def sheet_line(sheet: Sheet, who: Persona) -> str:
         bits.append(f"You are {race}.")
     elif trained:
         bits.append(f"You are trained in {_and_list(trained)}.")
+    if magic := small_magic.line(sheet.powers):
+        bits.append(magic)
     if who.personality:
         bits.append(who.personality)
     if who.tie:
@@ -2115,6 +2152,7 @@ def _canon(module: Module, past: tuple[str, ...] = ()) -> object | None:
             for which in read:
                 graph_mod.join(got, graph_mod.load(book(which), ended=True),
                                which)
+            graph_mod.one_name(got)
         _CANON[key] = got
     return _CANON[key]
 
@@ -4126,6 +4164,8 @@ def reinforce(
                 world.despawn(eid)      # too big for what is left. #1887
                 continue
             apply_flavour(world, eid, wave.flavour)
+            if wave.flavour.apart:
+                world.add(eid, Apart())
             if wave.whence:
                 world.add(eid, Guest(*wave.whence))
                 still_hurt(world, eid, wave.whence[2])
@@ -4138,6 +4178,7 @@ def reinforce(
                 # The place is behind them already. This is for who joins later.
                 world.need(eid, Initiative).rolled -= 1
             arrived.append((ref, wave.worth))
+    take_sides(world)
     return arrived
 
 
@@ -5318,6 +5359,34 @@ def travel(campaign: Campaign, module: Module, scene: Scene,
         "note",
         f"The party travels {far:g} miles in {plain.some(hours, 'hour')}.",
     )
+    owed = journey.overlong(hours)
+    if not owed:
+        return
+    # A board of their own, struck before anybody pays: see `weather`.
+    marching = table_mod.lay(campaign.party, seed=seed_for(campaign, scene, "march"))
+    try:
+        tired = [(slot, target) for target in owed
+                 for slot in range(len(campaign.party.sheets))
+                 if not marching.check(slot, "endurance", target, purpose="march")]
+    finally:
+        marching.strike()
+    made.say(f"Beyond {journey.DAY_HOURS}h: {len(owed)} Endurance check(s) each, "
+             f"DC {owed[0]} to {owed[-1]}.", "note",
+             "That is more than a day's march, and it wears everybody down.")
+    for slot, target in tired:
+        sheet = campaign.party.sheets[slot]
+        if (sheet.surges or 0) > 0:
+            sheet.surges = (sheet.surges or 0) - 1
+            made.say(f"{sheet.cls} fails Endurance {target} on the march and spends a "
+                     "healing surge.", "note",
+                     f"{_who(campaign, slot)} is worn out by the march, and loses a "
+                     "healing surge.")
+            continue
+        sheet.hp = (sheet.max_hp if sheet.hp is None else sheet.hp) - sheet.level
+        made.say(f"{sheet.cls} fails Endurance {target} on the march with no surges left "
+                 f"and takes {sheet.level} damage.", "note",
+                 f"{_who(campaign, slot)} has no healing surges left, and the march does "
+                 f"{sheet.level} damage.")
 
 
 def _out_of_the_cold(campaign: Campaign, scene: Scene, made: Step) -> None:
@@ -5790,6 +5859,15 @@ def _already_rested(campaign: Campaign, module: Module) -> bool:
     return False
 
 
+def morning(campaign: Campaign, module: Module) -> bool:
+    """Is it the morning after a night's sleep that did them good?
+
+    From the night until the next scene, which is when a hero may change what is ready.
+    **A night a lost scene cost them is not one**: they slept, and got nothing from it.
+    """
+    return campaign.woke_fresh and _already_rested(campaign, module)
+
+
 def _back(campaign: Campaign, module: Module) -> Iterator[tuple[str, bool]]:
     """Each scene's kind and each rest, newest first, and was it a night."""
     # 2 is a fight the party ran from, which `visited` does not have. #2245.
@@ -5991,6 +6069,7 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
     campaign.camps.append([len(campaign.visited), int(night)])
     if campaign.denied:
         campaign.denied = False
+        campaign.woke_fresh = campaign.woke_fresh and not night
         made.say("Refused: the scene the party lost cost them this rest, "
                  "so nothing comes back.", "note",
                  "The party gets nothing from this rest, because of what it "
@@ -6014,6 +6093,7 @@ def _sleep(campaign: Campaign, module: Module, here: Scene, made: Step, *,
     campaign.party.rest(extended=night)
     friends.rest(campaign, night=night)
     if night:
+        campaign.woke_fresh = True
         they_sleep_too(campaign)
         campaign.encounters = 0
         campaign.rests += 1
@@ -6544,8 +6624,13 @@ def step(
     # several paragraphs and `importer.read_aloud` keeps the breaks, so
     # saying it as a single line puts a bare newline in the middle of an
     # indented block and loses the indent for everything after it.
+    # A challenge cut out of the talk before it opens on the same words, which the DM still
+    # needs and the player has just read. #2500.
+    last = campaign.visited[-1] if campaign.visited else ""
+    shown = module.scenes[last].seen.split("\n\n") if (
+        scene.kind == "skill_challenge" and last in module.scenes) else []
     for paragraph in scene.seen.split("\n\n"):
-        if paragraph.strip():
+        if paragraph.strip() and paragraph not in shown:
             made.say(paragraph.strip(), "scene")
 
     stake(scene, made)
@@ -6636,6 +6721,8 @@ def step(
         # A flag nothing clears is a party that never rests again. #975.
         denied = campaign.denied
         campaign.denied = False
+        if scene.extended and not refused:
+            campaign.woke_fresh = not denied
         if denied:
             made.say(
                 "Refused: the scene the party lost cost them this rest, "
@@ -6967,6 +7054,7 @@ def _beaten(campaign: Campaign, module: Module, scene: Scene, made: Step, *,
     nights = (page.nights if page else 0) or dice.randint(1, away_mod.PRISONER_NIGHTS)
     campaign.party.rest(extended=True)
     campaign.rests += nights
+    campaign.woke_fresh = True
     campaign.camps.append([len(campaign.visited), 1])
     if scene.id not in campaign.left:
         campaign.left.append(scene.id)

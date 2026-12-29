@@ -590,7 +590,7 @@ def i763x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def i763p1(c: Cast) -> None:
     c.mode("climb", c.speed_of(), on=c.me, until=When.EOT)
-    c.move(c.speed_of(), at="climb")
+    c.move(c.speed_of(at="climb"), at="climb")
 
 
 @power("i772x1", level=5, cls=ITEM, action=ActionType.NONE,
@@ -999,11 +999,11 @@ def i2734p1(c: Cast) -> None:
 
 
 @power("i2734p2", level=8, cls=ITEM, usage=DAILY, action=MOVE,
-       reach=PERSONAL, target=SELF, no_provoke=True)
+       reach=PERSONAL, target=SELF)
 def i2734p2(c: Cast) -> None:
     """Height is a number the grid keeps, so "moving vertically if you
     wish" and the fall that follows are the engine's own business."""
-    c.move(c.speed_of())
+    c.move(c.speed_of(), no_provoke=True)
 
 
 @power("i3219x1", level=8, cls=ITEM, action=ActionType.NONE,
@@ -1106,9 +1106,9 @@ def i3215x1(c: Cast) -> None:
 
 
 @power("i3215p1", level=9, cls=ITEM, usage=ENCOUNTER, action=MOVE,
-       reach=PERSONAL, target=SELF, no_provoke=True)
+       reach=PERSONAL, target=SELF)
 def i3215p1(c: Cast) -> None:
-    c.jump(10)
+    c.jump(10, no_provoke=True)
 
 
 @power("i3216p1", level=9, cls=ITEM, usage=ENCOUNTER, action=MOVE,

@@ -753,19 +753,19 @@ def m5811a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(0),
-    target=ONE_CREATURE,
+    target=NO_TARGET,
     keywords=[Keyword.THUNDER],
     attack=Attack(vs=WILL, printed=13),
     damage=Damage("", 8, kind=MINION, dtype=DamageType.THUNDER),
 )
 def m5811a1(c: Cast) -> None:
-    """The fly-and-strike-once shape is written as move-then-attack rather
-    than an attack mid-flight, which the engine has no finer unit for."""
-    c.no_provoke(on=c.me, until=When.EOT)
-    c.move(c.speed_of(), at="fly")
-    if c.strike():
-        c.hit()
-        c.penalty("attack", 2, until=When.EONT)
+    """Melee 0 is flying through it, and beside it is as near as a flier may stop."""
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+            c.penalty("attack", 2, on=foe, until=When.EONT)
+
+    c.in_passing(c.speed_of(at="fly"), swing, at="fly", quiet="all")
 
 
 def _ally_near_me_hurt(world: World, me: int, ev: DamageRolled) -> bool:

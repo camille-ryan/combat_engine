@@ -41,7 +41,6 @@ from combat_engine.content.monsters.level_01.artillery_sa import (
 )
 from combat_engine.content.monsters.level_01.skirmishers_sa import (
     _adjacent_foes,
-    _mobile_attack,
 )
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _edge_damage,
@@ -904,14 +903,11 @@ def m4737a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 8),
     charges=False,
 )
 def m4737a1(c: Cast) -> None:
-    """The flight is spent in two halves rather than all at once, because "at
-    any point during that movement" is what puts a creature in reach that one
-    step to one destination would not. The waiver of the opening is laid
-    against the victim only, as printed."""
-    _mobile_attack(c, 8)
+    c.in_passing(8, at="fly")
 
 
 @power(
@@ -1310,9 +1306,11 @@ def m6038a0(c: Cast) -> None:
 def m6038a1(c: Cast) -> None:
     """"Or 2d8 + 10" replaces the printed damage rather than adding to it, so
     it is one expression or the other and the header's line is skipped."""
+    # Asked before the blow, which gives it away. #2545.
+    unseen = c.target in hidden_from(c.world, c.me)
     if not c.strike():
         return
-    if c.target in hidden_from(c.world, c.me):
+    if unseen:
         c.damage("2d8", 10, dtype=DamageType.POISON)
     else:
         c.hit()
@@ -1681,9 +1679,10 @@ def m6584a1(c: Cast) -> None:
     """The extra die is added to the printed line rather than replacing it,
     which is what "plus" says -- the sibling block's card says "or" and is
     written the other way."""
+    unseen = c.target in hidden_from(c.world, c.me)     # before the blow. #2545.
     if c.strike():
         c.hit()
-        if c.target in hidden_from(c.world, c.me):
+        if unseen:
             c.damage("1d8")
 
 

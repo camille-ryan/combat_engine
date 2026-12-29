@@ -48,6 +48,7 @@ from combat_engine.content.monsters.level_03.brutes_sa import (
     _recharge_and_fire,
 )
 from combat_engine.content.monsters.level_06.controllers import DEFENCES, _all_defences
+from combat_engine.content.monsters.pack import kin_charges
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -123,6 +124,7 @@ from combat_engine.engine.triggers import (
     about_somebody_adjacent,
     both,
     by_melee,
+    can_be_charged,
     targets_me,
 )
 from combat_engine.engine.types import Relation
@@ -343,10 +345,6 @@ def m1007a6(c: Cast) -> None:
 # ==========================================================================
 
 
-def _i_am_charging(world: World, me: int, ev: Any) -> bool:
-    return ev.attacker == me and bool(getattr(ev, "charge", False))
-
-
 @power(
     "m1011a0",
     level=6,
@@ -397,28 +395,13 @@ def m1011a2(c: Cast) -> None:
 
 
 @power(
-    "m1011a3",
-    level=6,
-    usage=ENCOUNTER,
-    action=ActionType.IMMEDIATE_REACTION,
-    reach=PERSONAL,
-    target=NO_TARGET,
-    trigger="it charges",
-    on=Trigger(AttackDeclared, _i_am_charging, "it charges"),
+    "m1011a3", level=6, usage=ENCOUNTER, action=ActionType.IMMEDIATE_REACTION, reach=PERSONAL,
+    target=NO_TARGET, trigger="another m1011 within 5 squares charges",
+    on=Trigger(AttackDeclared, both(kin_charges("m1011a3"), can_be_charged("target")),
+               "another m1011 within 5 squares charges"),
 )
 def m1011a3(c: Cast) -> None:
-    ev = c.trigger
-    victim = getattr(ev, "target", None)
-    if victim is None:
-        return
-    mate = next(
-        (a for a in c.allies() if a != c.me and _same_stock(c, a)
-         and distance_between(c.world, c.me, a) <= 5 and c.can_charge(victim, a)),
-        None,
-    )
-    if mate is not None:
-        c.charge_at(victim, who=mate)
-
+    c.charge_at(c.trigger.target)
 
 # ==========================================================================
 # m1025
@@ -1625,40 +1608,14 @@ def m1680a0(c: Cast) -> None:
     "m1680a1",
     level=6,
     usage=AT_WILL,
-    action=MOVE,
+    action=ActionType.STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", lambda c: max(1, c.speed_of(at="fly") // 2)),
     keywords=[Keyword.NECROTIC],
 )
 def m1680a1(c: Cast) -> None:
-    """A flyby: half its speed either side of **one melee basic attack**.
-
-    **The attack line here was invented and is gone.** The card prints no
-    attack of its own -- "while flying, it can move up to half its speed and
-    make one melee basic attack at any point during that movement" -- and
-    this row declared `Attack(vs=AC, printed=12)` with
-    `Damage("1d6", 4, NECROTIC)` copied off `m1680a0`. Two things were wrong
-    with the copy: the swing is not this card's to make, and `m1680a0`'s own
-    damage is "1d6+4 damage **plus** 1d4 necrotic", so the typed total was
-    not even a faithful copy -- it dealt 1d6+4 *necrotic* where the basic
-    attack deals 1d6+4 untyped.
-
-    `m977a1` is the identical card and gets it right: no header attack, the
-    printed Effect written, and `dropped=("compendium.attack_defence",)` for
-    the line the extraction mangled. This follows it. `c.basic` is the
-    printed swing and reads the creature's own basic attack, so no number is
-    guessed anywhere.
-
-    The self-reference is read plainly -- the block names itself "m977" and
-    "m1680-m1680's m1680" throughout, both garbled copies of "it"."""
-    half = max(1, c.speed_of() // 2)
-    c.move(half, at="fly")
-    foe = c.whom([f for f in c.within(1, side="enemy") if c.can_see(f)],
-                 "who to attack", to="swing")
-    if foe is not None:
-        c.no_provoke(from_=foe, on=c.me, until=When.EOT)
-        c.basic(on=foe)
-    c.move(half, at="fly")
+    c.in_passing(max(1, c.speed_of(at="fly") // 2), at="fly")
 
 
 @power(

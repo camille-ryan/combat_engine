@@ -482,9 +482,9 @@ def p15896(c: Cast) -> None:
     """Both clauses play now. The light is a free action the card offers
     rather than requires, and a shed radius costs its bearer nothing, so it
     is laid with the sense rather than held for a second action nobody would
-    decline."""
+    decline. Putting it out is one."""
     c.darkvision()
-    c.light(2)
+    c.endable(c.light(2), FREE)
 
 
 @power(
@@ -498,9 +498,8 @@ def p15896(c: Cast) -> None:
     keywords=SHADOW,
 )
 def p15897(c: Cast) -> None:
-    """"Until you attack" is free: `resolve.attack` clears HIDDEN_FROM for
-    whoever swung. "Until you move" is not, so it is watched."""
-    unseen = c.invisible(on=c.me, until=When.ENCOUNTER)
+    """"Until you attack" is the veil's own word; "until you move" is watched."""
+    unseen = c.invisible(on=c.me, until=When.ENCOUNTER, until_it_attacks=True)
     if unseen is None:
         return
 
@@ -1965,8 +1964,7 @@ def p16031(c: Cast) -> None:
     summoner's statistics and which takes no turn -- it acts only when the
     summoner spends an action on it.
 
-    The watch is what the drop costs, and `c.endable` hangs the printed
-    minor action to dismiss it on the same hold."""
+    The watch is what the drop costs."""
     defender = c.call_companion()
     if not defender:
         return
@@ -1975,5 +1973,4 @@ def p16031(c: Cast) -> None:
         if ev.actor == defender and not c.spend_surge(on=c.me):
             c.flat(c.surge_value(of=c.me), on=c.me)
 
-    watching = c.watch(Dropped, fell, until=When.ENCOUNTER)
-    c.endable(watching, MINOR, then=c.dismiss_companion)
+    c.watch(Dropped, fell, until=When.ENCOUNTER)

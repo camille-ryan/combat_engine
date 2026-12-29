@@ -2040,13 +2040,10 @@ _M5219_HELD = "it is immobilized, restrained, pulled, pushed or slid"
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.jump(no_provoke=)",),
+    todo=("actions.jump",),
 )
 def m5219a0(c: Cast) -> None:
-    """A jump is a move with the rough going and the bodies ignored for its
-    length, and nothing waives the opening it gives. `c.no_provoke` is
-    board-wide and for a duration, so laying it would exempt every ordinary
-    walk as well -- the gap is the jump's own exemption."""
+    """It has no jump to make: only a power can jump, and none of its own does. #2555."""
 
 
 @power(

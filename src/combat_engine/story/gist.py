@@ -280,6 +280,9 @@ def _foe(being: dict[str, Any], party: int, *,
 
     **Nor is anybody a solo in company.** A solo is built to face the whole
     party by itself; one with eight helpers was the fight nobody survived.
+
+    **Two for each hero is a crowd, and a crowd is minions.** The hardest fight has no
+    room for that many of anything else, so twenty came out as five. #1840.
     """
     count = int(being.get("count") or 0)
     count = party if count < 0 else count or HORDE
@@ -288,6 +291,8 @@ def _foe(being: dict[str, Any], party: int, *,
         rank = "standard"
     elif company and rank == "solo":
         rank = "elite"
+    if count >= 2 * party:
+        rank = "minion"
     words = dict.fromkeys(w for w in (being["nature"], being["theme"]) if w)
     return {"count": count,
             "name": " ".join(being["name"].split()), "words": list(words),

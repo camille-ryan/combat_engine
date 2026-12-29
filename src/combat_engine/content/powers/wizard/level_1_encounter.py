@@ -63,7 +63,7 @@ def p185(c: Cast) -> None:
     if c.first:
         # The burst leaves the ground frozen behind it. `hazard` carries the
         # whole "enters or starts its turn there, once per turn" clause.
-        c.hazard(c.area(), 5, DamageType.COLD, until=When.SUSTAIN)
+        c.endable(c.hazard(c.area(), 5, DamageType.COLD, until=When.SUSTAIN))
 
 
 @power(

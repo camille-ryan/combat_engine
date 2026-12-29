@@ -1123,29 +1123,13 @@ def m4124a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 8),
 )
 def m4124a1(c: Cast) -> None:
-    """No attack or damage is declared: the swing is a melee basic attack, so
-    `c.basic` rolls whichever of this creature's rows that is.
-
-    The printed recharge is a sentence on top of the die the database files,
-    and `PowerUsed` carries the ref of whatever just fired. "Without provoking
-    an opportunity attack from the target" is narrower than the header's
-    `no_provoke`, which is about using the power rather than about the flight,
-    so it is `c.no_provoke(from_=)` aimed at the one creature named.
-
-    The flight itself is aimed as well: "at any point during the move" has no
-    finer unit than fly-then-swing, so the flight is what must close.
-    """
+    """The printed recharge is on top of the die the database files."""
     me = c.me
     _recharge_on(c, PowerUsed, lambda ev: ev.actor == me and ev.power == "m4124a2")
-    victim = c.target
-    if victim is None:
-        return
-    c.no_provoke(from_=victim, on=me, until=When.EOT)
-    c.move(8, at="fly", toward=victim)
-    if c.basic(on=victim) and c.landed:
-        c.prone(on=victim)
+    c.in_passing(8, at="fly", after=lambda foe: c.prone(on=foe))
 
 
 @power(

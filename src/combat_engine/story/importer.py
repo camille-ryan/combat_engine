@@ -52,7 +52,7 @@ from pathlib import Path
 
 from combat_engine.db import ROOT
 
-from . import more
+from . import more, pictures
 from .module import DIFFICULTY, KINDS, RANKS, ROLES, ModuleError, complexity_table
 from .objective import KINDS as OBJECTIVES
 from .objective import POSITIONS
@@ -502,9 +502,14 @@ def extract(pdf: Path, into: Path) -> tuple[int, list[Heading]]:
     pages = into / "pages"
     pages.mkdir(parents=True, exist_ok=True)
     boxed: dict[str, list[str]] = {}
+    texts = [page.extract_text() or "" for page in reader.pages]
+    if again := pictures.reread(pdf, texts):
+        print(f"{pdf.name} is a scan with poor text: its pages were read again")
+    elif pictures.needed(texts):
+        print(f"{pdf.name} is a scan with poor text, and nothing here can read it better")
     for i, page in enumerate(reader.pages):
-        (pages / f"{i:04d}.txt").write_text(page.extract_text() or "")
-        found = read_aloud(page)
+        (pages / f"{i:04d}.txt").write_text((again or texts)[i])
+        found = pictures.boxed(again[i]) if again else read_aloud(page)
         if found:
             boxed[str(i)] = found
     (into / "read-aloud.json").write_text(

@@ -11,9 +11,8 @@ and the conventions are the ones those files settled:
 * a **trait** is a row that costs no action, has no target, and arms the
   watches that hold it for the rest of the fight;
 * being unseen is one state. `c.invisible` and `c.hide` set the same
-  `HIDDEN_FROM` relation and differ only in how it runs out, and
-  `resolve.attack` clears it for whoever swung -- which is the printed
-  "until it attacks" for free.
+  `HIDDEN_FROM` relation and differ only in how it runs out: attacking ends
+  hiding, and ends invisibility only with `until_it_attacks=True`.
 """
 
 from __future__ import annotations
@@ -335,13 +334,12 @@ def m5752a1(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=NO_TARGET,
-    no_provoke=True,
 )
 def m5752a2(c: Cast) -> None:
     """`at="fly"` rather than a bare `c.move`: the pathfinder measures
     `query.speed`, which is the ground speed, and this creature's is slower
     than its wings."""
-    c.move(3, at="fly")
+    c.move(3, at="fly", no_provoke=True)
 
 
 @power(
@@ -355,10 +353,7 @@ def m5752a2(c: Cast) -> None:
     requires_text="must have cover, concealment, or no enemies within 5 squares",
 )
 def m5752a3(c: Cast) -> None:
-    """"Until it attacks" needs nothing said: `resolve.attack` clears
-    `HIDDEN_FROM` for whoever swung, so the clock is the only half left to
-    declare."""
-    c.invisible(until=When.EONT)
+    c.invisible(until=When.EONT, until_it_attacks=True)
 
 
 # --------------------------------------------------------------------------
@@ -403,7 +398,7 @@ def m6670a1(c: Cast) -> None:
     """Unseen first, then the move, in that order: a creature that vanishes
     before it goes is not watched on the way. The "until it hits or misses"
     half is `resolve.attack`'s own doing."""
-    c.invisible(until=When.EONT)
+    c.invisible(until=When.EONT, until_it_attacks=True)
     c.shift(3)
 
 

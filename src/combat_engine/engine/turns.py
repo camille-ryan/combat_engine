@@ -1155,6 +1155,7 @@ def short_rest(world: World, *, surges: bool = True) -> None:
     Healing surges are *spent* over a short rest to get hit points back;
     the pool itself does not refill. That is `Cast.surge`, not this.
     """
+    from .components import PowerPoints
     from .dsl import get
     from .events import ShortRested
 
@@ -1186,6 +1187,8 @@ def short_rest(world: World, *, surges: bool = True) -> None:
         # window exactly as an extended one does.
         powers.vestiges_used.clear()
         rested.append(eid)
+    for _, pool in world.each(PowerPoints):
+        pool.refresh()          # "you regain all your power points". #2563.
     # **After the restore, and in a second pass.** A row answering the rest
     # asks what it has available -- an artificer's banked charge, a
     # sorcerer's phase -- so it has to see the refreshed list. Collected

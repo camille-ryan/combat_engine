@@ -21,6 +21,7 @@ from __future__ import annotations
 from combat_engine.engine import (
     AC,
     ENCOUNTER,
+    FREE,
     MINOR,
     YOU_OR_ONE_ALLY,
     Cast,
@@ -124,7 +125,8 @@ def p10187(c: Cast) -> None:
     dtype = c.choose(RESISTABLE, "damage type to resist")
     if dtype is None:
         return
-    c.resist(5 + 5 * _tier(c.level), dtype, until=When.ENCOUNTER, on=who)
+    c.endable(c.resist(5 + 5 * _tier(c.level), dtype, until=When.ENCOUNTER, on=who),
+              FREE, then=lambda: c.immune(dtype=dtype, on=who, until=When.EOTNT))
 
 
 @power(
@@ -166,10 +168,11 @@ def p4128(c: Cast) -> None:
     requires_text="an infusion left, and none used this round",
 )
 def p7635(c: Cast) -> None:
-    """Only the bonus. Trading it in is the free action nothing holds open."""
     who = c.target
     if who is None:
         return
     if not _spend_infusion(c):
         return
-    c.bonus(AC, 1, until=When.ENCOUNTER, on=who, kind="power")
+    c.endable(c.bonus(AC, 1, until=When.ENCOUNTER, on=who, kind="power"), FREE,
+              then=lambda: c.temp_hp(c.surge_value(who) + c.con_mod * (1 + _tier(c.level)),
+                                     on=who))

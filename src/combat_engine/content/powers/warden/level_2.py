@@ -38,6 +38,7 @@ def p13603(c: Cast) -> None:
     """The mark it spreads is itself a mark, so the watch has to refuse to
     answer its own work or it would mark the whole board."""
     faerie = c.conjure(c.origin, until=When.ENCOUNTER, sustain=None, speed=5)
+    c.endable(faerie)
     busy = {"now": False}
 
     def on_mark(ev: RelationSet) -> None:

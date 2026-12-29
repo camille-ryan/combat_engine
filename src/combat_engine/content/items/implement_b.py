@@ -1610,8 +1610,11 @@ def i1533p1(c: Cast) -> None:
 
     The bright light it sheds out to 5 squares is written and carried, so it
     moves with the wielder."""
-    c.deals(DamageType.FIRE, on=c.me, until=When.ENCOUNTER, implement=True)
-    c.light(5, on=c.me, until=When.ENCOUNTER)
+    fire = c.deals(DamageType.FIRE, on=c.me, until=When.ENCOUNTER, implement=True)
+    light = c.light(5, on=c.me, until=When.ENCOUNTER)
+    if fire is not None and light is not None:
+        fire.on_end.append(lambda: c.world.effects.end(light, "put out"))
+    c.endable(fire, ActionType.FREE)
 
 
 @power(

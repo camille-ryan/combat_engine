@@ -33,7 +33,7 @@ from combat_engine.engine.components import (
 from combat_engine.engine.events import Dropped, EffectApplied, ForcedMove, MoveStart, TurnStart
 from combat_engine.engine.grid import distance
 from combat_engine.engine.movement import FAST
-from combat_engine.engine.types import DEFENCES, DamageType, Defense, Team
+from combat_engine.engine.types import DEFENCES, Cover, DamageType, Defense, Team
 
 FOES, PARTY = HOLDS = ("foes", "party")
 NUMBERS = {"ac": Defense.AC, "fortitude": Defense.FORT,
@@ -99,9 +99,11 @@ def read(raw: Any, where: str, foes: tuple[str, ...], problems: list[str]) -> Ba
 
 
 def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
-        gone: Callable[[], None], name: Callable[[int], str]) -> int:
+        gone: Callable[[], None], name: Callable[[int], str], *,
+        alone: bool = False) -> int:
     """Stand it in `gap`. Returns the thing; `gone` is called once it breaks,
-    and `name` is what the scene calls a creature."""
+    and `name` is what the scene calls a creature. `alone` is with open floor round it,
+    so there is a line past it and the printed rule for cover decides."""
     def thin(eid: int) -> bool:
         return bool(bars.slips) and name(eid).lower() in bars.slips
 
@@ -119,7 +121,7 @@ def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
         Mods(items=[Mod("blocks_entry", FAST, label="bars",
                         when=lambda ctx: not thin(ctx["mover"]))]))
     world.grid.place(thing, frozenset(gap))
-    bar = frozenset(gap)
+    bar, label = frozenset(gap), f"bars:{thing}"
 
     def across(ctx: dict[str, Any]) -> bool:
         a, b = (world.get(ctx.get(k, 0), Position) for k in ("attacker", "target"))
@@ -128,6 +130,9 @@ def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
         if bars.clear_beside and any(
                 distance(sq, at) <= 1 for sq in gap for at in a.squares):
             return False
+        if alone:
+            return all(world.grid.cover(x, y, blockers=set(bar)) is not Cover.NONE
+                       for x in a.squares for y in b.squares)
         # With the walls, or a line would slip between them and the bars.
         return not any(world.grid.unobstructed(x, y, bar | world.grid.blocking)
                        for x in a.squares for y in b.squares)
@@ -137,11 +142,11 @@ def lay(world: World, bars: Bars, gap: list[tuple[int, int]],
         for eid, _ in list(world.each(Side)):
             mods = world.get(eid, Mods)
             if eid != thing and mods is not None and not any(
-                    m.label == "bars" for m in mods.items):
-                mods.items.append(Mod("cover", 2, label="bars", when=across))
+                    m.label == label for m in mods.items):
+                mods.items.append(Mod("cover", 2, label=label, when=across))
                 if thin(eid):
                     mods.items.append(Mod(
-                        "may_enter", 1, label="bars",
+                        "may_enter", 1, label=label,
                         when=lambda ctx: ctx["occupant"] == thing))
 
     def fell(ev: Dropped) -> None:

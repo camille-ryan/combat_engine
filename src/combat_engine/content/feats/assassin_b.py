@@ -386,7 +386,7 @@ def f1806(c: Cast) -> None:
     what this printed line is -- the Stealth check and the cover it
     depends on are both out of a fight's reach, so the hide is granted
     against that target and no other."""
-    c.invisible(to=c.trigger.target, on=c.me, until=When.SONT)
+    c.invisible(to=c.trigger.target, on=c.me, until=When.SONT, how="hidden")
 
 
 @power("f1811", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

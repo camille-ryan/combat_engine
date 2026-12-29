@@ -2631,6 +2631,7 @@ def i2714p1(c: Cast) -> None:
     # rather than assumed.
     c.world.add(beast, Commanded(owner=me, ref=c.ref, kind="summon"))
     c.world.bus.emit(Summoned(actor=me, summon=beast, ref=c.ref))
+    c.dismissable(beast)
     c.cast_from(me, on=beast, until=When.ENCOUNTER)
 
     def unattended(ev: TurnEnd) -> None:

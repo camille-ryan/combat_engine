@@ -57,8 +57,9 @@ from combat_engine.engine import (
     spread,
     would_hit_me,
 )
-from combat_engine.engine.events import AdjacencyGained
-from combat_engine.engine.query import has_combat_advantage, hidden_from
+from combat_engine.engine.events import AdjacencyGained, EnterSquare
+from combat_engine.engine.grid import Square
+from combat_engine.engine.query import RUN_UP, has_combat_advantage, hidden_from
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.types import ActionType
 
@@ -216,6 +217,34 @@ def p1426(c: Cast) -> None:
     )
 
 
+def _runs_and_jumps(c: Cast) -> int:
+    """How many squares of your speed you jumped. The jump gives nobody an opening."""
+    squares = max(0, c.check("athletics", bonus=10).total)
+    speed, victim = c.speed_of(), c.target
+    at_once = min(speed, squares // 10)
+    ways = ["run 2 squares, then jump"]
+    if at_once and (victim is None or c.distance(victim) <= at_once + 1):
+        ways.insert(0 if c.within(1, side="enemy") else 1, "jump at once")
+    if c.choose(ways, "p10771: how to jump") == "jump at once":
+        return c.jump(at_once, toward=victim, no_provoke=True)
+
+    went: list[Square] = []
+    jump = squares // 5
+
+    def stepped(ev: EnterSquare) -> None:
+        if ev.actor == c.me:
+            went.append(ev.square)
+
+    count = c.watch(EnterSquare, stepped, until=When.EOT, on=c.me)
+    quiet = c.no_provoke(until=When.EOT, when=lambda ctx: bool(ctx["move_kind"])
+                         and RUN_UP <= len(went) < RUN_UP + jump)
+    c.move(speed)
+    for held in (count, quiet):
+        if held is not None:
+            c.end_effect(held)
+    return min(jump, max(0, len(went) - RUN_UP))
+
+
 @power(
     "p10771",
     level=9,
@@ -231,12 +260,13 @@ def p1426(c: Cast) -> None:
     moves_first=("move", lambda c: c.speed_of()),
 )
 def p10771(c: Cast) -> None:
-    """The Effect line is a move and a jump. A jump is not a thing the model
-    does, so neither it nor the combat advantage it would have bought is
-    here; what is left is the run."""
-    if c.first:
-        c.move(c.speed_of())
-    if c.strike():
+    """The jump is part of the move: a third of the check's squares from standing, and
+    twice that after a run of 2. It counts against your speed. #2503.
+
+    After a run the jump goes round what is in the way, and doesn't clear it.
+    """
+    jumped = _runs_and_jumps(c) if c.first else 0
+    if c.strike(advantage=True if jumped >= 3 else None):
         c.damage(c.w(3), c.dex_mod)
     else:
         c.half_damage(c.w(3), c.dex_mod)

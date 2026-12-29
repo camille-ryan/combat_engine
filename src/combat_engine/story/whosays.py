@@ -45,14 +45,17 @@ sentences in "happens".
 
 The first sentence shows the deed under WHAT WAS TRIED while it is done, and
 whether it works or fails, as told there. Say it to the player, as "you", and in
-other words than theirs. The second sentence is what is different around them
-now because of it.
+other words than theirs. The second sentence is one small thing they see, hear
+or feel at that spot while they do it.
 
 The party is at the place under WHERE THEY ARE, or where the deed has taken
 them from there. Everything you write about is there already: nobody finds a
-thing, a door or a way that you have not been told of. Do not name anybody in
-the party, and do not write what they say, think or feel. Do not say that they
-are through, or that it is over. Make up no names and no new places."""
+thing, a door or a way that you have not been told of. Nothing else changes:
+nothing opens, breaks, wakes, glows or goes away, and nobody there changes their
+mind, unless you have been told so. Do not name anybody in the party, and do not
+write what they say, think or feel. Do not say that they are through, or that it
+is over. Do not talk about success, luck or the task. Make up no names and no
+new places."""
 
 HAPPENS = {
     "type": "object", "properties": {"happens": {"type": "string"}},
@@ -103,6 +106,28 @@ def new_only(text: str, before: Iterable[str]) -> str:
                     if not any(_runs(b, x, 7) for b in before)).replace("  ", " ").strip()
 
 
+#: What a small model makes happen so that a deed has done something. Fine where the page
+#: or a roll says so, and else nobody won it. #2377.
+_CLAIMS = re.compile(
+    r"\b(?:hidden|secret|faint|worn|narrow) (?:\w+ )?(?:passage|lever|door|path|trail|way)\b"
+    r"|\bunlock\w*|\breveal\w*|\bglow\w*|\bpuls(?:es?|ing)\b"
+    r"|\bg(?:ives?|iving|ave) way\b|\bcollaps\w*|\bcrumbl\w*|\bvanish\w*|\bdisappear\w*"
+    r"|\bfad(?:es?|ing|ed)\b|\blower(?:s|ed|ing)? (?:its|his|her|their) \w+", re.I)
+_NO = re.compile(r"\b(?:no|not|nothing|nobody|never|without)\b|n't\b", re.I)
+#: The dice, told as a story.
+_OF_DICE = re.compile(r"\b(?:success|successful|narrowness|the task)\b", re.I)
+
+
+def unearned(happens: str, place: str) -> str:
+    """What a reply has happen that nothing says did, or `""`."""
+    told = _roots(place)
+    for one in _sentences(happens):
+        for hit in _CLAIMS.finditer(one):
+            if not _NO.search(one[:hit.start()]) and _roots(hit[0]) - told:
+                return hit[0].lower()
+    return ""
+
+
 def amiss(happens: str, *, place: str, party: Iterable[str], kinds: Iterable[str],
           notes: str, typed: Iterable[str]) -> str:
     """What is wrong with a reply about the place, or `""`."""
@@ -120,6 +145,10 @@ def amiss(happens: str, *, place: str, party: Iterable[str], kinds: Iterable[str
         return "somebody spoke in it"
     if _runs(notes, happens, 5):
         return "it read out its instructions"
+    if claim := unearned(happens, place):
+        return f"nobody told you of this: {claim}"
+    if dice := _OF_DICE.search(happens):
+        return f"it spoke of {dice[0].lower()}, and the player wants to see the place"
     # A deed is shown in some of the same words. Those and nothing else is an echo.
     if any(_runs(x, happens, 5) for x in typed) and len(
             _roots(happens) - _roots(" ".join(typed))) < 4:

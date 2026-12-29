@@ -63,15 +63,36 @@ SAVES = ROOT / "saves"
 #: party built before personas existed still plays -- a nameless companion is
 #: a worse companion and not a broken one.
 DEFAULT_WANTS = {
+    "ardent": "to leave everybody here in better heart than you found them",
+    "artificer": "to see how the thing was made, and make a better one",
+    "assassin": "to know everybody's secret and give away none",
+    "avenger": "to find out who is behind this and see them answer for it",
+    "barbarian": "to win a name that is told at the fire",
+    "bard": "to have the whole tale, above all the part people leave out",
+    "battlemind": "to be tested by something worthy of it",
+    "cleric": "to know the people you travel with are worth saving",
+    "druid": "to find what has upset the wild here and set it right",
     "fighter": "to be where the fighting is and be paid for it",
-    "cleric": "to know the people she travels with are worth saving",
-    "rogue": "a bigger share than anyone has offered",
-    "wizard": "to understand the thing nobody else has noticed",
-    "ranger": "to be outdoors and moving",
+    "invoker": "to learn what the gods want with this place",
+    "monk": "to understand before striking",
     "paladin": "to do this the right way, whatever it costs",
-    "warlord": "to get everyone home",
+    "psion": "to find out what people here are not saying",
+    "ranger": "to be outdoors and moving",
+    "rogue": "a bigger share than anyone has offered",
+    "runepriest": "to read the old writing here before somebody ruins it",
+    "seeker": "to find what does not belong here and send it back",
+    "shaman": "to hear what the dead of this place have to say",
+    "sorcerer": "to see how far your power goes, and be admired for it",
+    "swordmage": "to protect somebody who cannot protect themselves",
+    "vampire": "to be trusted in spite of what you are",
+    "warden": "to keep this land and its people standing",
     "warlock": "to find out what the bargain is really for",
+    "warlord": "to get everyone home",
+    "wizard": "to understand the thing nobody else has noticed",
 }
+
+#: What a class not in the table wants, and what stories begun before #2355 hold for most.
+ANY_WANT = "to come out of this better off"
 
 
 #: Invented given names for a dealt party. **Every one checked by hand
@@ -174,7 +195,7 @@ class Persona:
         return cls(
             name=name,
             voice="",
-            wants=DEFAULT_WANTS.get(word, "to come out of this better off"),
+            wants=DEFAULT_WANTS.get(word, ANY_WANT),
         )
 
     @classmethod
@@ -190,7 +211,7 @@ class Persona:
         return cls(
             name=word.title() if nth == 0 else f"{word.title()} {nth + 1}",
             voice="",
-            wants=DEFAULT_WANTS.get(word, "to come out of this better off"),
+            wants=DEFAULT_WANTS.get(word, ANY_WANT),
         )
 
 
@@ -369,6 +390,8 @@ class Campaign:
     #: Rests taken between scenes: `[scenes played by then, a night's sleep?]`.
     #: A rest scene is in `visited` and is not repeated here. #1981.
     camps: list[list[int]] = field(default_factory=list)
+    #: The last night gave the party something. Read through `run.morning`.
+    woke_fresh: bool = True
     #: `"short"` or `"night"`, asked for during a scene and taken after it.
     wants_rest: str = ""
     #: The players have been told somebody needs a night. A night clears it.
@@ -708,6 +731,7 @@ def to_dict(campaign: Campaign) -> dict:
         "encounters": campaign.encounters,
         "rests": campaign.rests,
         "camps": [list(c) for c in campaign.camps],
+        "woke_fresh": campaign.woke_fresh,
         "wants_rest": campaign.wants_rest,
         "told_worn": campaign.told_worn,
         "changed": list(campaign.changed),
@@ -855,6 +879,7 @@ def from_dict(raw: dict) -> Campaign:
         },
         denied=bool(raw.get("denied", False)),
         camps=[[int(n) for n in c] for c in raw.get("camps") or []],
+        woke_fresh=bool(raw.get("woke_fresh", True)),
         wants_rest=str(raw.get("wants_rest", "")),
         told_worn=bool(raw.get("told_worn", False)),
         changed=[*raw.get("changed", ()), *_changed(raw)],

@@ -742,17 +742,16 @@ def m3938a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 8),
     attack=Attack(vs=REF, printed=15),
     damage=Damage(bonus=9, kind=MINION),
 )
 def m3938a1(c: Cast) -> None:
-    """The flight comes first and the blow second. "It attacks once at any
-    time during its movement" is a choice nothing on the board makes, and
-    arriving beside the victim is the use the line is for."""
-    c.no_provoke(until=When.EOT)
-    c.move(8, at="fly")
-    if c.strike():
-        c.hit()
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+
+    c.in_passing(8, swing, at="fly", quiet="all")
 
 
 @power(

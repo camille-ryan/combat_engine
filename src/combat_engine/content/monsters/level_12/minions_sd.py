@@ -973,7 +973,7 @@ def m5230a1(c: Cast) -> None:
     creature is facing, so "directly forward or diagonally forward, and it
     cannot turn" has nowhere to be asked -- the distance is exact and the
     facing is the named gap."""
-    c.move(c.speed_of(), at="fly")
+    c.move(c.speed_of(at="fly"), at="fly")
 
 
 @power(
@@ -987,7 +987,7 @@ def m5230a1(c: Cast) -> None:
 )
 def m5230a2(c: Cast) -> None:
     """Half its speed, and the one turn it is allowed is the same gap."""
-    c.move(max(1, c.speed_of() // 2), at="fly")
+    c.move(max(1, c.speed_of(at="fly") // 2), at="fly")
 
 
 @power(

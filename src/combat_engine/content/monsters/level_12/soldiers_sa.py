@@ -4930,7 +4930,7 @@ def _ally_killed_within(squares_: int) -> Any:
     "m6523a3",
     level=12,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=CloseBurst(5),
     target=NO_TARGET,
     trigger=_M6523_LOST,

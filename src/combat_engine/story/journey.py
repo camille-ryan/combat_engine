@@ -49,7 +49,7 @@ another point off a character wearing chain, plate or scale, so a real
 board speed reaches **3**, below the table's first row. A lookup would
 have had no answer there.
 
-## The over-ten-hours rule is printed, and is not implemented
+## A day longer than ten hours costs surges
 
 On the same page, and it is a **surge cost rather than a shorter
 distance**: beyond ten hours an Endurance check falls due at the end of
@@ -57,9 +57,8 @@ each hour, DC 20 for the first and **+5 each hour after**, and a failure
 costs a healing surge or damage equal to the character's level.
 
 So `miles()` not scaling a long day is **right** -- the page charges the
-hours, it does not shorten them -- and the cost is simply not charged.
-`Scene.exposure` is the mechanism already shaped for it: a check per
-danger, rolled on the board and spent after it is struck.
+hours, it does not shorten them. `overlong` says which checks fall due and
+`run.travel` rolls them, the way `run.weather` does. #1854.
 """
 
 from __future__ import annotations
@@ -107,10 +106,18 @@ def miles(speed: int, hours: int = DAY_HOURS, going: str = CLEAR) -> float:
     `hours` beyond `DAY_HOURS` is **not** scaled down, and that is what the
     page says: the printed rule charges an Endurance check per hour past
     ten rather than shortening the day, so sixteen hours is sixteen hours'
-    distance. **What is missing is the charge, not the distance** -- see
-    the module docstring.
+    distance. `overlong` is the charge.
     """
     return miles_per_hour(speed) * max(hours, 0) * GOING.get(going, 1.0)
+
+
+def overlong(hours: int) -> list[int]:
+    """The DC of each Endurance check a march of that many hours owes. #1854.
+
+    **More than a day and it owes none.** A march that long has nights in it, the page
+    starts the count again after an extended rest, and a scene doesn't say where they fall.
+    """
+    return [20 + 5 * n for n in range(hours - DAY_HOURS)] if hours <= 24 else []
 
 
 def pace(board: object) -> int:

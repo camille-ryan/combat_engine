@@ -57,6 +57,25 @@ class Guest:
     hp: int
 
 
+@dataclass(frozen=True)
+class Apart:
+    """On nobody's side: it fights the heroes and their other foes alike. #2393."""
+
+
+def take_sides(world: World) -> None:
+    """Those on nobody's side are the heroes' foes once no other foe is up.
+
+    The rules ask only the heroes and their foes whether a fight is over, so it would
+    end with one of these still coming for them.
+    """
+    others = any(side.team is Team.ENEMY and world.get(eid, Apart) is None
+                 and eid in combatants(world) and alive(world, eid)
+                 and not is_(world, eid, Condition.SURRENDERED)
+                 for eid, side in world.each(Side))
+    for eid, _ in world.each(Apart):
+        world.need(eid, Side).team = Team.NEUTRAL if others else Team.ENEMY
+
+
 @dataclass
 class Quitting:
     """Watches one fight. `say` is handed the record's line and the players'."""
@@ -152,7 +171,9 @@ class Quitting:
 
     def all_stop(self, note: str, told: str) -> None:
         """Everybody still here is out of the fight, and paid for like the dead."""
-        for eid in self._foes():
+        for eid in {*self._foes(), *(e for e, _ in self.world.each(Apart)
+                                     if alive(self.world, e))}:
+            self.world.drop(eid, Apart)
             self.ran.append(self._who(eid))
             self.left[eid] = self._who(eid)
             self.world.add(eid, Side(Team.NEUTRAL))

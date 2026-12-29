@@ -233,6 +233,9 @@ class Intent:
     #: the driver that holds a live model to 3 of 3. Nothing went red;
     #: `ty` named it.
     played: bool = False
+    #: What a companion is out to do, to go after "Fiora wants to". Empty when it is
+    #: nothing to announce. #2355.
+    wants: str = ""
     #: What a player's line asks, in the third person. A question
     #: that names nobody reads as typed. Empty when it asks nothing. #1917.
     asks: str = ""
@@ -305,6 +308,20 @@ FOUND_OUT = """\
 THE PARTY HAS JUST FOUND THIS OUT, and has been told it in plain words. Do not
 tell it again. The last clause of each line is how narrowly it went: let what
 you write look like that.
+"""
+
+
+#: After "It works" or "It fails", where the deed itself is told. #943.
+NARROWLY = {
+    (True, "barely"): ", but only just",
+    (True, "clearly"): ", and easily",
+    (False, "barely"): ", but only by a little",
+    (False, "nowhere near"): ", by a long way",
+}
+#: The same for a reply about the place, which reads out what it is told of the dice.
+NOW_TRUE = """\
+THE ONE THING THAT IS DIFFERENT NOW. The player has been told it in plain words, so do not
+tell it again:
 """
 
 
@@ -1058,6 +1075,25 @@ def printed(playing: Playing) -> tuple[list[str], list[str]]:
     return open_, shut
 
 
+def settled(playing: Playing) -> list[str]:
+    """What this party's own story has established, a line each. #1934.
+
+    A line is kept as it was said, "He keeps bees", under the name it is about. Read
+    back by itself it has to say who.
+    """
+    here = {n.name for n in playing.scene.npcs}
+    out = []
+    for e in playing.told.entities.values() if playing.told else ():
+        for f in e.facts if e.name not in here else ():
+            if f.source == "page":
+                continue
+            text = re.sub(r"^(?:He|She|It)\b(?!')", e.name, f.text)
+            text = " ".join(re.sub(r"^(?:His|Her|Its)\b", f"{e.name}'s", text).split())
+            line = _on_record(replace(f, text=text))
+            out.append(line if text.startswith(e.name) else f"{e.name}: {line}")
+    return out
+
+
 def _bare(text: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", text.lower())
 
@@ -1436,6 +1472,47 @@ _SPEAK_SCHEMA = {
     "required": ["speech", "doing"],
     "additionalProperties": False,
 }
+
+
+#: What a companion is asked when nobody has told them what to do. #2355.
+#: **A verbatim literal**, measured on 30 scenes.
+_OWN_IDEA = """\
+{name}, first decide on one thing you want to get done here. It has to be something in \
+this scene, and your own idea: a question to somebody here, an offer, an objection, a \
+thing to look into or to try. Following along, agreeing, thanking, keeping watch and \
+being ready are not things to get done. If nothing here is any business of yours, \
+write "nothing".
+
+Write it to finish the sentence "{name} wants to ...", in five to fifteen words, and \
+say exactly who or what it is about.
+
+Then what do you say, and what do you do to get it done? One sentence each, in \
+{name}'s voice.\
+"""
+
+_OWN_IDEA_SCHEMA = {
+    **_SPEAK_SCHEMA,
+    "properties": {"wants_to": {"type": "string"}, **_SPEAK_SCHEMA["properties"]},
+    "required": ["wants_to", *_SPEAK_SCHEMA["required"]],
+}
+
+#: Going along is nothing to announce.
+_NO_IDEA = re.compile(
+    r"(?:nothing|none|no\b|follow|agree|thank|keep watch|keep an eye|stay|wait|be ready"
+    r"|remain|stand guard)", re.I)
+
+
+def notable(wants_to: str, always: str = "") -> str:
+    """What comes after "Fiora wants to", or "" when it is nothing to announce: no idea,
+    going along, or only what this hero wants everywhere (`always`)."""
+    said = " ".join(wants_to.split()).strip(" .\"'")
+    said = re.sub(r"^(?:\S+ )?wants? to |^to ", "", said, flags=re.I)
+    mine = {w[:5] for w in re.findall(r"[a-z]{4,}", said.lower())}
+    ever = {w[:5] for w in re.findall(r"[a-z]{4,}", always.lower())}
+    if (len(said.split()) < 3 or _NO_IDEA.match(said) or in_another_script(said)
+            or len(mine & ever) * 2 > len(mine)):
+        return ""
+    return said[0].lower() + said[1:]
 
 
 #: Scripts a reply must not be written in. **A deterministic catch instead
@@ -1978,6 +2055,10 @@ class Director:
     #: Told which companions are about to speak, by slot, before the player is
     #: asked, so the page can say whose moment it is. #1776.
     moment: Callable[[list[int]], None] | None = None
+    #: Told what each of them is out to do, once they know: a slot, and what goes after
+    #: "Fiora wants to", or "" for nothing worth waiting for. From a worker thread, and
+    #: never after the player has answered. #2355.
+    wanting: Callable[[int, str], None] | None = None
     #: **Where the DM's phase goes, when anybody is listening.** #931.
     #:
     #: `on(phase, chunk)` with `phase` one of `llm.PHASES`. Set it and
@@ -2199,15 +2280,19 @@ class Director:
         # **Last, and it has to be last.** See `_COMPANION`: whatever ends the
         # prompt is the voice the model continues, so the prompt ends by
         # naming this character and asking them.
+        way = None
         if words := playing.asked_to.get(actor.slot):
             told.append(f"Somebody in the party has just asked {actor.name}: \"{words}\" "
                         f"{actor.name} says yes and does that now, and nothing else.")
         elif (way := playing.taking.get(actor.slot)) is not None:
             told.append(f"What {actor.name} does now: {way.what or way.id}.")
+        own = not words and way is None and scene.vignette is None
         told.append(
+            _OWN_IDEA.format(name=actor.name) if own else
             f"{actor.name}, what do you say, and what do you do? "
             "One sentence each, in their voice."
         )
+        shape = _OWN_IDEA_SCHEMA if own else _SPEAK_SCHEMA
         messages = [
             {"role": "system", "content": _COMPANION.format(
                 name=actor.name, cls=actor.cls,
@@ -2216,8 +2301,7 @@ class Director:
             )},
             {"role": "user", "content": "\n\n".join(told)},
         ]
-        got = llm.structured(self.roles["companion"], messages,
-                             _SPEAK_SCHEMA, tag="companion")
+        got = llm.structured(self.roles["companion"], messages, shape, tag="companion")
         # **One re-ask when the reply is in another script, and only then.**
         # The instruction this replaced was paid for on every call and
         # caught none of the 3 in 24 that came back with CJK in them.
@@ -2229,8 +2313,8 @@ class Director:
         # without this character -- a quiet turn rather than a hang.
         if in_another_script(str(got.get("speech", ""))
                              + str(got.get("doing", ""))):
-            got = llm.structured(self.roles["companion"], messages,
-                                 _SPEAK_SCHEMA, tag="companion")
+            got = llm.structured(self.roles["companion"], messages, shape,
+                                 tag="companion")
             if in_another_script(str(got.get("speech", ""))
                                  + str(got.get("doing", ""))):
                 self.spend.note("companion", ok=False)
@@ -2263,6 +2347,8 @@ class Director:
             slot=actor.slot, name=actor.name, played=True,
             speech=str(got.get("speech", "")).strip(),
             doing=str(got.get("doing", "")).strip(),
+            wants=(way.what if way is not None
+                   else notable(str(got.get("wants_to", "")), actor.wants)),
         )
 
     # -- matching ----------------------------------------------------------
@@ -2378,6 +2464,16 @@ class Director:
         near = nearest(intent.asks, [*open_, *shut])
         notes += [n for n in near if n in open_]
         held = (*held, *(n for n in near if n not in open_))
+        # What was established in play, by the same search and on a list of its
+        # own: "that key we found" does not say the name it is filed under. #1934.
+        # **Looked at before the rest are picked from.** Among them one was picked for
+        # sharing a word: "do wolves come here?" got who pays for wolf skins.
+        ours = nearest(intent.asks, settled(playing))
+        if (got := self._which(ours, intent.asks)) and self._fits(ours[got - 1], intent.asks):
+            if _gives_away(ours[got - 1], hides):
+                held = (*held, ours[got - 1])
+            else:
+                notes.append(ours[got - 1])
         notes = [" ".join(n.split()) for n in dict.fromkeys(notes)]
         about = standing[0].about if standing else ""
         # **What was said to an earlier question answers it again.** A note
@@ -2499,7 +2595,8 @@ class Director:
         # good answers in 16 were thrown out.
         open_, shut = printed(playing)
         record = [" ".join(x.split()) for x in (
-            notes if intent.note else (*notes, *held, *open_, *shut))]
+            notes if intent.note else (
+                *notes, *held, *open_, *shut, *settled(playing)))]
         mine = not intent.note and intent.unsaid != "later" and self.own(
             npc.name, intent.wondered)
         near = nearest(intent.speech.replace(npc.name.split()[0], ""),
@@ -3230,7 +3327,7 @@ class Director:
         elif playing.carried:
             told.append(f"BEFORE THIS: {playing.carried}")
         did = {r.slot for r in rulings if r.affordance and r.affordance != "none"}
-        helper = next((i.name for i in intents if i.slot in playing.asked_to), "")
+        helper = " and ".join(i.name for i in intents if i.slot in playing.asked_to)
         now = [f'{i.name} asks {helper}, of the party: "{i.speech or i.doing}"'
                if helper and not i.played else f"{i.name} " + "; ".join(x for x in (
             f'says: "{i.speech}"' if i.speech else "",
@@ -3339,8 +3436,10 @@ class Director:
         said = [x for b in playing.beats for i in b.intents if not i.played
                 for x in (i.speech, i.doing)]
         place = " ".join((scene.seen, scene.brief, *scene.details, ways,
+                          *(r.fact for r in rulings if r.fact),
                           *playing.learnt, *typed, *said))
         ruled = {r.slot: r for r in rulings}
+        floor = ""
         told = [f"WHERE THEY ARE: {tabletalk.told(scene.seen)}"]
         if mine := playing.recent():
             told.append("WHAT WAS WRITTEN BEFORE, all of it at that place:\n" + mine)
@@ -3365,12 +3464,17 @@ class Director:
             how = "It changes nothing" if r is None or way is None else (
                 "It works" if r.won else "It fails") if r.rolled else (
                 "It works" if r.fact else "Nothing more comes of it")
+            if r is not None and way is not None and r.rolled and r.roll is not None and r.dc:
+                how += NARROWLY.get((r.won, margin(r.roll.total, r.dc)), "")
             own = own.rstrip(".") or f"tries to {way.what or way.id}" if way else own
+            if not i.played or i.slot in playing.asked_to:
+                floor = f"{how}."
             tried.append(f"{who}: {own}. {how}.")
         told.append("WHAT WAS TRIED:\n" + "\n".join(tried) if tried else
                     "NOBODY IN THE PARTY SAID OR DID ANYTHING. Time passes there.")
-        if facts := _now_true(rulings):
-            told.append(FOUND_OUT + "\n".join(f"- {f}" for f in facts))
+        # How narrowly is up with the deed: "the narrowness of your success is evident". #2377.
+        if facts := [r.fact for r in rulings if r.fact and not r.exit]:
+            told.append(NOW_TRUE + "\n".join(f"- {f}" for f in facts))
         # Not how the tally stands. It was read out ("the way through is closer"), and
         # the page shows it. #2377.
         told += _one_detail(playing)
@@ -3379,7 +3483,10 @@ class Director:
             told.append("TRUE ABOUT WHAT THEY SPOKE OF, and you do not contradict it:\n"
                         + "\n".join(f"  {st}" for st in standing))
         asked = [i.name for i in intents if i.slot in playing.asked_to]
-        if asked:
+        if len(asked) > 1:
+            told.append(f"The first sentences show {' and '.join(asked)} each doing what "
+                        "they were asked, by name, and not the player.")
+        elif asked:
             told.append(f"The first sentence shows {asked[0]} doing it, by name, and not "
                         "the player.")
         known: dict[str, Any] = {
@@ -3412,7 +3519,8 @@ class Director:
             if asked and whosays.not_by(happens, asked[0]):
                 # The player gave it to somebody, and "you" would take it back. #2373.
                 happens = whosays.given_to(happens, asked[0])
-        return sentence(happens) if happens else ""
+        # With nothing left of it, somebody who had typed a line got no answer at all.
+        return sentence(happens) if happens else floor
 
     def _news(self, npc: Any, note: str) -> str:
         """One note of the page's as this person says it, or `""` if it won't come right."""
@@ -3625,18 +3733,14 @@ def askable(scene: Scene, actors: list[Actor]) -> dict[int, list[str]]:
 
 
 def _handed(playing: Playing, table: Table, actors: list[Actor], director: Director,
-            typed: Intent) -> tuple[Affordance | None, str, int | None]:
-    """Whose check a typed line is, when it asks a companion: `(way, why not, slot)`. #2373.
+            typed: Intent, asked: heard.Asked) -> tuple[Affordance | None, str, int | None]:
+    """Whose check a request in a typed line is: `(way, why not, slot)`. #2373.
 
     Of several who were asked, the one who is best at it. A name, a class or an ancestry
     that somebody of the scene also goes by is theirs. The slot is `None` when the line is
     the player's own, and so is a line that would take the party out of the scene.
     """
     party = askable(playing.scene, actors)
-    asked = heard.asked_of(f"{typed.speech} {typed.doing}", party,
-                           crowd=bool(playing.cast()))
-    if asked is None:
-        return None, "", None
     wanted = director.match(playing, [replace(
         typed, speech="", doing=asked.deed)]).get(typed.slot, "none")
     way = playing.affordance(wanted) if wanted != "none" else None
@@ -3659,6 +3763,26 @@ def _handed(playing: Playing, table: Table, actors: list[Actor], director: Direc
                 max((n for n, s in enumerate(spoke) if s == i), default=-1), i))
         return None, "", best if asked.one or len(asked.who) < len(party) else None
     return (way, "", best) if way.skill and not way.leads_to else (None, "", None)
+
+
+def _and_the_rest(playing: Playing, table: Table, actors: list[Actor], director: Director,
+                  typed: Intent, asks: list[heard.Asked], first: int) -> None:
+    """The other companions a line asks something of, each with their own check. #2380.
+
+    Each is then told only their own part of it. One who can't do it is said to the
+    player, and holds nobody else up.
+    """
+    called = {a.slot: a.name for a in actors}
+    for asked in asks[1:]:
+        way, why, whom = _handed(playing, table, actors, director, typed, asked)
+        if why and playing.tells is not None:
+            playing.tells(replace(typed, speech="", doing=asked.deed), why)
+        if why or whom is None or whom in playing.asked_to:
+            continue
+        playing.asked_to[first] = f"{called[first]}, {asks[0].deed}"
+        playing.asked_to[whom] = f"{called[whom]}, {asked.deed}"
+        if way is not None:
+            playing.taking[whom] = way
 
 
 def one_beat(
@@ -3714,9 +3838,16 @@ def one_beat(
     playing.taking = {} if playing.way is None else {
         a.slot: way for a in chosen if (way := playing.way(a.slot)) is not None}
 
+    answered = all(a.played for a in actors)
+
+    def think(actor: Actor) -> Intent:
+        got = director.declare(actor, playing, situation)
+        if director.wanting is not None and not answered:
+            director.wanting(actor.slot, got.wants)
+        return got
+
     pending = llm.start(lambda: llm.fan_out([
-        (lambda a=a: director.declare(a, playing, situation))
-        for a in chosen
+        (lambda a=a: think(a)) for a in chosen
     ]))
 
     #: What each player's own line comes to, by slot, where `takes` has said.
@@ -3735,8 +3866,11 @@ def one_beat(
             if playing.hints is not None and hinted < LONGEST and playing.hints(typed):
                 hinted += 1
                 continue
-            way, why, whom = (None, "", None) if any(mine) else _handed(
-                playing, table, actors, director, typed)
+            asks = [] if any(mine) else heard.requests(
+                f"{typed.speech} {typed.doing}", askable(scene, actors),
+                crowd=bool(playing.cast()))
+            way, why, whom = _handed(
+                playing, table, actors, director, typed, asks[0]) if asks else (None, "", None)
             if whom is None and playing.takes is None:
                 beat.intents.append(typed)
                 break
@@ -3748,6 +3882,8 @@ def one_beat(
                 if whom is not None:
                     playing.asked_to = {whom: f"{speech} {doing}".strip()}
                     playing.taking = {} if way is None else {whom: way}
+                    if not why:
+                        _and_the_rest(playing, table, actors, director, typed, asks, whom)
                     break
                 own[actor.slot] = "none" if way is None else way.id
                 if way is not None and playing.affordance(way.id) is None:
@@ -3757,6 +3893,7 @@ def one_beat(
             if playing.tells is not None:
                 playing.tells(typed, why)
 
+    answered = True
     playing.resting = {
         i.slot: told for i in beat.intents if playing.rests is not None
         and (told := playing.rests(f"{i.speech} {i.doing}"))}
@@ -3981,7 +4118,18 @@ def one_beat(
     # were in it: people went on answering, and it acted for the player's own
     # hero. What the companions tried and knew is said by code. #1917.
     # Resting is the exception: only the DM is told what came of asking.
-    if answers and not playing.resting:
+    # **A quiet word to a companion is not heard by whom it's about.** Shown the request,
+    # they said "I appreciate the extra eye". A friend who goes and speaks to them, "Asel,
+    # what are you hiding?", is answered. #2433.
+    first = "|".join(re.escape(w) for n in playing.cast() for w in n.name.split())
+    quiet = beside and not any(
+        i.played and ("?" in i.speech or re.match(rf"\W*(?:{first})\b", i.speech))
+        for i in beat.intents) and playing.cast() and playing.asked_to and not any(
+        r.affordance != "none" for r in beat.rulings) and all(
+        i.slot in playing.asked_to if i.played else heard.behind_their_back(
+            f"{i.speech} {i.doing}", [w for n in playing.cast() for w in (n.name, n.looks)])
+        for i in beat.intents)
+    if quiet or (answers and not playing.resting):
         beat.reaction = " ".join(_besides(playing, beat))
     else:
         beat.reaction = director.react(

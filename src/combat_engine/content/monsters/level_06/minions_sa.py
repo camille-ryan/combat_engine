@@ -29,7 +29,6 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
-from combat_engine.content.monsters.level_03.skirmishers_sa import _mobile_attack
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -549,15 +548,14 @@ def m5493a2(c: Cast) -> None:
     "m5493a3",
     level=6,
     usage=AT_WILL,
-    action=ActionType.IMMEDIATE_REACTION,
+    action=ActionType.FREE,
     reach=PERSONAL,
     target=NO_TARGET,
-    no_provoke=True,
     trigger="it is missed by an attack",
     on=Trigger(Miss, targets_me, "it is missed by an attack"),
 )
 def m5493a3(c: Cast) -> None:
-    c.jump(3)
+    c.jump(3, no_provoke=True)
 
 
 # ==========================================================================
@@ -723,7 +721,7 @@ def m6431a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6431a2(c: Cast) -> None:
-    _mobile_attack(c, 3, shifting=True)
+    c.in_passing(3, shifting=True, quiet="")
 
 
 # ==========================================================================

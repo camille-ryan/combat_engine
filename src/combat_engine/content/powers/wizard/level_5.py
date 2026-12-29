@@ -981,8 +981,7 @@ def p13984(c: Cast) -> None:
 
     The surge the drop costs and the minor action to dismiss are
     `p16026`'s arrangement, which prints the same two sentences: one
-    watch, with `c.endable` hanging the dismissal on the same hold so
-    dismissing it also retires the clause about it falling. Placed with no
+    watch, and `c.summon` offers the dismissal. Placed with no
     square, so a passable empty one is picked -- the printed "an
     unoccupied space".
     """
@@ -1003,8 +1002,7 @@ def p13984(c: Cast) -> None:
         if ev.actor == made and not c.spend_surge(on=me):
             c.flat(c.surge_value(of=me), on=me)
 
-    watching = c.watch(Dropped, fell, until=When.ENCOUNTER)
-    c.endable(watching, MINOR, then=lambda: c.world.despawn(made))
+    c.watch(Dropped, fell, until=When.ENCOUNTER)
 
 
 @power(

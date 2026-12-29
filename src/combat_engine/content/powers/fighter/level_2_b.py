@@ -202,7 +202,8 @@ def p10333(c: Cast) -> None:
     """
     me = c.me
     step = 6 if c.level >= 21 else 4 if c.level >= 11 else 2
-    stance = c.stance(label=c.ref)
+    stance, laid = c.stance(label=c.ref), c.world.round
+    c.endable(stance, FREE, when=lambda w, _who: w.round != laid)
 
     def drop(ev: SurgeSpent) -> None:
         if ev.actor == me:
@@ -232,6 +233,7 @@ def p4318(c: Cast) -> None:
     """Rooted and armoured, with a step bought off every miss."""
     me = c.me
     stance = c.stance(conditions=[Condition.SLOWED], label=c.ref)
+    c.endable(stance, FREE)
 
     def sidestep(ev: Miss) -> None:
         if ev.target == me and by_melee(c.world, me, ev) and c.may("sidestep", who=me):

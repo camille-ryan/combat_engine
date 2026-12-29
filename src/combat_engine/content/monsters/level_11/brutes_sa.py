@@ -483,7 +483,7 @@ def m115827a4(c: Cast) -> None:
     captive = sorted(_holding(c.world, c.me))
     for who in captive:
         c.no_provoke(from_=who, on=c.me, until=When.EOT)
-    c.move(max(1, c.speed_of() // 2), at="fly")
+    c.move(max(1, c.speed_of(at="fly") // 2), at="fly")
     for who in captive:
         if not c.adjacent(who):
             _put_beside(c, who, c.me)
