@@ -291,7 +291,7 @@ from . import (
     spending,
 )
 from . import threat as T
-from .around import detours, extra, gates_against, saved_by, walled_off
+from .around import climbs_in, detours, extra, gates_against, saved_by, walled_off
 from .bidden import COUNTS, TURNS_ROUND, WALKS_IN, chooser, counted_in, master_of
 
 #: The doctrine half of the weight table. Merged with `policy.WEIGHTS`'s 37 into the
@@ -812,6 +812,7 @@ COVER = "cover"
 TRAPS = "traps"
 #: Where each creature can jump to, kept while its menu is weighed. #2555.
 LEAPS = "leaps"
+CLIMBS = "climbs"
 INERT = "inert"
 
 
@@ -2350,6 +2351,32 @@ def landings(world: Any, actor: int, action: Action) -> list[tuple[float, Action
     return out
 
 
+def climbings(world: Any, actor: int, action: Action) -> list[tuple[float, Action]]:
+    """Where this climb leaves it, each with its chance, as a walk that ends there: at the
+    top, or still at the foot. A climb of several turns counts for the part done. #2200."""
+    from combat_engine.engine.movement import climb_offers
+
+    store = T.memo(world, CLIMBS)
+    key = (len(world.bus.log), world.turn, actor)
+    ways = store.get(key)
+    if ways is None:
+        store.clear()
+        ways = store[key] = climb_offers(world, actor)
+    offer, pos = ways.get(action.dest), world.get(actor, Position)
+    if offer is None or pos is None:
+        return [(1.0, replace(action, kind="move"))]
+    foot = offer.path[-1] if offer.path else pos.square
+    side = range(pos.size.squares)
+
+    def body(sq: Any) -> list[Any]:
+        return [(sq[0] + i, sq[1] + j) for i in side for j in side]
+
+    up = climbs_in(world, actor, body(foot), body(offer.to)) * min(
+        1.0, offer.far / max(1, offer.left))
+    return [(up, replace(action, kind="move")),
+            (1.0 - up, replace(action, kind="move", dest=foot, path=offer.path))]
+
+
 def _falls(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     """What the falls on this way put at risk: 1d10 for every two squares down. #2555."""
     from combat_engine.engine.falling import SQUARES_PER_DIE, airborne
@@ -2357,8 +2384,9 @@ def _falls(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     pos = world.get(actor, Position)
     if pos is None or not world.grid.elevation or airborne(world, actor):
         return 0.0
-    at, dice = pos.height, 0
-    for sq in (*path, dest):
+    # Whoever starts on a ledge has no height of its own yet. #2360.
+    at, dice = max(pos.height, world.grid.stand(pos.squares)), 0
+    for sq in (*path, *(() if dest is None else (dest,))):
         low = world.grid.floor(sq)
         dice += max(0, at - low) // SQUARES_PER_DIE
         at = low
@@ -3853,6 +3881,22 @@ class DoctrinePolicy:
         f["is_jump"] = 1.0
         return f
 
+    def _climbed(
+        self, world: Any, encounter: Encounter, actor: int, action: Action
+    ) -> dict[str, float]:
+        """A climb: a walk to the top or to the foot, by the chance of each. #2200."""
+        f: dict[str, float] = {}
+        for odds, ends in climbings(world, actor, action):
+            got = self.weighed(world, encounter, actor, ends)
+            if ends.dest == action.dest and "into_hazard" in got:
+                # It holds on all the way down, so that is no fall.
+                got["into_hazard"] -= (_falls(world, actor, ends.dest, ends.path)
+                                       - _falls(world, actor, None, ends.path[:-1]))
+            for k, v in got.items():
+                f[k] = f.get(k, 0.0) + odds * v
+        f["is_climb"] = 1.0
+        return f
+
     def weighed(
         self, world: Any, encounter: Encounter, actor: int, action: Action
     ) -> dict[str, float]:
@@ -3874,6 +3918,8 @@ class DoctrinePolicy:
             return self._made_to(world, encounter, actor, action, master)
         if action.kind == "jump":
             return self._leapt(world, encounter, actor, action)
+        if action.kind == "climb":
+            return self._climbed(world, encounter, actor, action)
         f = features(world, encounter, actor, action)
         if action.ref and benefits(action.ref):
             # **Help is not friendly fire.** A heal or a buff names allies on

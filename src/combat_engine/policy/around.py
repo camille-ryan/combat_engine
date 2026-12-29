@@ -21,10 +21,11 @@ from typing import Any
 
 from combat_engine.engine.actions import door_held
 from combat_engine.engine.components import Barrier, Position
-from combat_engine.engine.grid import _meeting
+from combat_engine.engine.grid import CLIMB_DC, _meeting
 from combat_engine.engine.grid import side as shared
 from combat_engine.engine.movement import blocks_entry, drops, phasing, sheer
 from combat_engine.engine.query import speed, squares
+from combat_engine.engine.skills import modifier
 
 from . import threat as T
 
@@ -107,16 +108,34 @@ def _lined(grid: Any, body: list[Square], dx: int, dy: int, ways: frozenset) -> 
                      else (shared((x, y), (x + dx, y + dy)),)))
 
 
+def climbs_in(world: Any, actor: int, here: list[Square], there: list[Square]) -> float:
+    """The chance that `actor` climbs from one to the other at the first try. #2200."""
+    grid = world.grid
+    high = max((there, here), key=grid.stand)
+    dc = max((grid.climbs.get(sq, CLIMB_DC["rough"]) for sq in high
+              if grid.floor(sq) == grid.stand(high)), default=CLIMB_DC["rough"])
+    more = modifier(world, actor, "athletics", purpose="climb")
+    return max(0.0, min(1.0, (21 - dc + more) / 20))
+
+
+def _climb(world: Any, actor: int, sq: Square, to: Square, side: int) -> int:
+    """How many steps this one costs in time: 1 for a step, more for a climb, and 0 for no
+    way. A climb is at half speed, and as often again as it takes to succeed."""
+    grid, body, top = world.grid, _body(sq, side), _body(to, side)
+    if not grid.elevation or not (
+            sheer(world, actor, body, top) or drops(world, actor, body, top)):
+        return 1
+    chance = climbs_in(world, actor, body, top)
+    return round(2 * abs(grid.stand(top) - grid.stand(body)) / chance) if chance else 0
+
+
 def _barred(world: Any, actor: int, sq: Square, to: Square, side: int, blow: bool,
             ways: frozenset) -> bool:
-    """Does a line between two squares, or the height, stop this step? A blow goes over a
-    fence, and through no wall. `ways` holds the sides of doors it could open."""
+    """Does a line between two squares stop this step? A blow goes over a fence, and
+    through no wall. `ways` holds the sides of doors it could open."""
     grid, body = world.grid, _body(sq, side)
-    if grid.edges and _lined(grid, body, to[0] - sq[0], to[1] - sq[1], ways) and not (
-            blow and any(grid.line_of_effect(a, b) for a in body for b in _body(to, side))):
-        return True
-    return bool(grid.elevation) and (
-        sheer(world, actor, body, _body(to, side)) or drops(world, actor, body, _body(to, side)))
+    return _lined(grid, body, to[0] - sq[0], to[1] - sq[1], ways) and not (
+        blow and any(grid.line_of_effect(a, b) for a in body for b in _body(to, side)))
 
 
 def _steps(world: Any, actor: int, store: dict, goal: Square, side: int,
@@ -141,14 +160,16 @@ def _steps(world: Any, actor: int, store: dict, goal: Square, side: int,
             (x, y) for x, y in free
             if all((x + i, y + j) in free for i in range(side) for j in range(side))}
     solid = grid.blocking - grid.bridged - ways
-    lines = bool(grid.edges or grid.elevation)
     x, y = goal
     edge = [(x - i, y - j) for i in range(side) for j in range(side)]
     got = store[key] = dict.fromkeys(edge, 0)
     far = 0
-    while edge:
+    # The squares a climb gets to later than a step would.
+    later: dict[int, dict[Square, None]] = {}
+    while edge or later:
         far += 1
-        after = []
+        after = [sq for sq in later.pop(far, ()) if sq not in got]
+        got.update(dict.fromkeys(after, far))
         for x, y in edge:
             for sq in ((x - 1, y - 1), (x, y - 1), (x + 1, y - 1), (x - 1, y),
                        (x + 1, y), (x - 1, y + 1), (x, y + 1), (x + 1, y + 1)):
@@ -158,8 +179,13 @@ def _steps(world: Any, actor: int, store: dict, goal: Square, side: int,
                     if (solid and far > 1 and sq[0] != x and sq[1] != y
                             and _cut(solid, x, y, sq[0], sq[1], side)):
                         continue
-                    if lines and _barred(world, actor, sq, (x, y), side, far == 1,
-                                         ways):
+                    if grid.edges and _barred(world, actor, sq, (x, y), side, far == 1,
+                                              ways):
+                        continue
+                    if grid.elevation and (took := _climb(
+                            world, actor, sq, (x, y), side)) != 1:
+                        if took:
+                            later.setdefault(far + took - 1, {})[sq] = None
                         continue
                     got[sq] = far
                     after.append(sq)

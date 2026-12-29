@@ -126551,7 +126551,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     # struck now, so that weight may move it; `showed` holds that no step sees it.
     planning = {"reach_gained", "takes_flank", "sets_up_flank", "becomes_flanked",
                 "cover_change", "leaves_melee", "reserve_cost", "shoved_from_prey",
-                "is_total_defence", "is_hide", "is_delay", "stance_gain"}
+                "is_total_defence", "is_hide", "is_delay", "stance_gain", "hold_lost"}
     later = planning - {"takes_flank"}
     wild = [DoctrinePolicy(weights={**pol.weights, **dict.fromkeys(later, x)})
             for x in (-1000.0, 1000.0)]
@@ -179911,8 +179911,122 @@ def what_helps_later_blows_is_paid_for(out: Result) -> None:
              "control: one that only guards adds nothing to a blow")
 
 
+def a_climb_is_worth_where_it_ends(out: Result) -> None:
+    """The AI had no price for a climb, and took a ledge for no way at all. #2200, #2360."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import distance_between
+    from combat_engine.engine.skills import modifier
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import around
+    from combat_engine.policy import doctrine as D
+
+    pol = D.DoctrinePolicy()
+
+    def board(up: int, dc: int, *, step: bool = False, above: bool = False,
+              ) -> tuple[Any, Any, int, int]:
+        """A ledge from x = 8 on. `step` leaves a way up it in the south, one square high."""
+        grid = Grid(15, 12, elevation={(x, y): up for x in range(8, 15) for y in range(12)})
+        if step:
+            grid.elevation |= {(x, y): 1 for x in range(8, 15) for y in range(10, 12)}
+        grid.climbs = {(8, y): dc for y in range(12)}
+        w = World(bus=Bus(), grid=grid, rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character("fighter", 5, []), (9, 2) if above else (6, 2))
+        foe = loader.spawn(w, "m1007", (6, 2) if above else (9, 2), team=Team.ENEMY)
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        while w.turn != hero:
+            enc.advance()
+        D.forget()
+        return w, enc, hero, foe
+
+    def rounds(up: int, dc: int, *, step: bool = False) -> tuple[int, int]:
+        """The round it first stands beside the foe and strikes, 0 for never in ten, and how
+        often it climbed."""
+        w, enc, hero, foe = board(up, dc, step=step)
+        climbed = 0
+        for _ in range(40):
+            if w.round > 10:
+                break
+            if w.turn == hero:
+                for _ in range(8):
+                    act = pol.act(w, enc, hero, legal(w, enc, hero))
+                    if (act.kind in ("power", "charge") and foe in act.targets
+                            and distance_between(w, hero, foe) <= 1):
+                        return w.round, climbed
+                    if act.kind == "end":
+                        break
+                    climbed += act.kind == "climb"
+                    perform(w, enc, hero, act)
+            enc.advance()
+        return 0, climbed
+
+    # -- the chance, and what each ending is worth
+    w, enc, hero, _ = board(2, 15)
+    up = next(a for a in legal(w, enc, hero) if a.kind == "climb" and a.dest == (8, 2))
+    ends = D.climbings(w, hero, up)
+    more = modifier(w, hero, "athletics", purpose="climb")
+    chance = sum(die + more >= 15 for die in range(1, 21)) / 20
+    out.that(0 < chance < 1 and [round(o, 4) for o, _ in ends]
+             == [round(chance, 4), round(1 - chance, 4)]
+             and [a.dest[0] for _, a in ends] == [8, 7],
+             "**it ends at the top by the chance of the check, and else at the foot**", str(ends))
+    each = [pol.score(w, enc, hero, a) for _, a in ends]
+    got = pol.score(w, enc, hero, up)
+    out.that(abs(got - sum(o * v for (o, _), v in zip(ends, each, strict=True))) < 1e-9
+             and each[1] < got < each[0],
+             "**and is worth each of them by its chance**", f"{got:.2f} of {each}")
+    w, enc, hero, _ = board(6, 0)
+    place(w, hero, (7, 2))      # Such a side is begun only from its foot.
+    D.forget()
+    tall = next(a for a in legal(w, enc, hero) if a.kind == "climb")
+    odds = D.climbings(w, hero, tall)[0][0]
+    out.that(0 < odds < 1, "one too high for a single turn counts for the part done",
+             f"{odds:.2f}")
+
+    # -- down again: holding on is no fall
+    w, enc, hero, _ = board(4, 0, above=True)
+    place(w, hero, (8, 2))
+    D.forget()
+    down = [a for a in legal(w, enc, hero) if a.kind == "climb" and a.dest[0] == 7]
+    out.that(bool(down) and all(
+        pol.weighed(w, enc, hero, a).get("into_hazard", 0.0) == 0 for a in down),
+        "a climb down is no fall", str(len(down)))
+    out.that(bool(down) and D._falls(w, hero, down[0].dest, down[0].path) > 0,
+             "premise: to walk off there would be one", "")
+
+    # -- the way to a foe
+    def far(dc: int, *, step: bool) -> int:
+        w, _, hero, foe = board(2, dc, step=step)
+        at = w.need(hero, Position).square
+        return distance(at, (9, 2)) + around.extra(w, hero, at, foe)
+
+    easy, hard, never = (far(dc, step=True) for dc in (0, 20, 99))
+    out.that(3 < easy < hard <= never, "**the harder the climb the longer the way**",
+             f"{easy}, {hard}, {never}")
+    out.that(far(99, step=False) == 3, "and with no way at all nothing is added", "")
+
+    # -- and it goes
+    got = rounds(2, 0)
+    out.that(0 < got[0] <= 3 and got[1] > 0, "**a hero climbs up to a foe and strikes**",
+             str(got))
+    got = rounds(2, 99, step=True)
+    out.that(0 < got[0] <= 5 and got[1] == 0, "**and goes round where the side can't be"
+             " climbed**", str(got))
+    got = rounds(4, 0)
+    out.that(0 < got[0] <= 5 and got[1] > 1, "and takes several turns up a tall one", str(got))
+
+
 def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
     """The AI scored a jump as if it went nowhere, and a fall as costing nothing. #2555."""
+    from dataclasses import replace
+
     from combat_engine import chargen
     from combat_engine.content import terrain
     from combat_engine.content.loader import spawn
@@ -179953,9 +180067,13 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
 
     for gap in ("pit", "drop"):
         w, me, on, menu = board("fighter", gap)
-        jump, step = worth(w, me, on["jump", (9, 6)]), worth(w, me, on["move", (9, 6)])
-        out.that(jump > step, f"over a {gap}, a jump is worth more than the walk through it",
-                 f"{jump:.2f}, {step:.2f}")
+        jump = worth(w, me, on["jump", (9, 6)])
+        if gap == "pit":
+            step = worth(w, me, on["move", (9, 6)])
+            out.that(jump > step, "over a pit, a jump is worth more than the walk through it",
+                     f"{jump:.2f}, {step:.2f}")
+        else:
+            out.that(("move", (9, 6)) not in on, "nobody walks off a drop that hurts", "")
         got = pol.act(w, w.encounter, me, menu)
         out.that(got.kind == "jump", f"**and a fighter past a {gap} jumps**", str(got))
     w, me, on, _ = board("wizard", "pit")
@@ -179971,7 +180089,7 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
              and each[0] < got < each[1],
              "**so a jump is worth its landings, each by its chance**", f"{got:.2f} of {each}")
     w, me, on, _ = board("fighter", "drop")
-    way = on["move", (9, 6)]
+    way = replace(on["jump", (9, 6)], path=((6, 6), (7, 6), (8, 6), (9, 6)))
     fell = D._falls(w, me, way.dest, way.path)
     out.that(abs(fell - T.risked(w, me, 11.0)) < 1e-9 and fell > 0,
              "**four squares down is two dice, walked into on the way as well**", f"{fell:.2f}")
@@ -198155,6 +198273,8 @@ UNPRICED_KINDS_OWED = frozenset(
         # Done, too: `doctrine.landings` scores a walk to each square it may land in,
         # by its chance, and `jump_worth` checks it. #2555.
         "jump",
+        # And so is a climb: `doctrine.climbings`, and `climb_worth` checks it. #2200.
+        "climb",
         # **The one that is DONE rather than deferred**, and it should
         # not be read as debt. `doctrine.py:1739` prices a run as
         # `ca_conceded` plus a figure that scales with the attack
@@ -234243,6 +234363,10 @@ DRIVERS = {
     "later_blows": (
         what_helps_later_blows_is_paid_for,
         "a power that helps its user's later blows is worth that help (#1102)",
+    ),
+    "climb_worth": (
+        a_climb_is_worth_where_it_ends,
+        "the AI scores a climb by where it ends, and finds its way up one (#2200, #2360)",
     ),
     "jump_worth": (
         a_jump_is_worth_where_it_comes_down,

@@ -141,6 +141,7 @@ def features(
     f["is_run"] = float(action.kind == "run")
     # Unpriced: a jump is worth the walks to where it may land. `doctrine.landings`.
     f["is_jump"] = float(action.kind == "jump")
+    f["is_climb"] = float(action.kind == "climb")
     # Named, like every other kind, because an unnamed one scores zero.
     f["is_action_point"] = float(action.kind == "action_point")
     # **Which extra action it buys, ranked explicitly.** The three grants all scored
