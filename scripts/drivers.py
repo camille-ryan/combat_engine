@@ -154734,11 +154734,26 @@ def everybody_speaks_for_themselves(out: Result) -> None:
             ("The mill burnt down.", "Halvard tells you this: The mill burnt down."),
             ('The smith said "never" to it.',
              'Halvard tells you this: The smith said "never" to it.'),
-            ('"Not I," says Orsa.', 'Halvard tells you this: "Not I," says Orsa.')):
+            ('"Not I," says Orsa.', 'Halvard tells you this: "Not I," says Orsa.'),
+            ('"Go home," Halvard says, "and stay there."',
+             'Good day to you. Go home, and stay there."'),
+            ('"Go home," Halvard says. "Now."', 'Good day to you. Go home. Now."'),
+            ('"Go home," Halvard says, "Orsa."', 'Good day to you. Go home. Orsa."'),
+            ("He hates the new mill.", "He hates the new mill."),
+            ("Here is the new mill.", "Halvard tells you this: Here is the new mill.")):
         got = Talk([good], scene(npcs=[{"name": "Halvard", "wants": "peace", "knows": [note]}]),
                    retold="The weather is fine.").says("Hello.")
         out.that(got.endswith(want) and ("tells you" in want or "tells you" not in got),
                  f"a page's sentence is told as what it is: {note}", got)
+    for note, back, want in (
+            ("He hates the new mill.", "You hate the new mill.", ' He hates the new mill.'),
+            ("He was at the new mill with you.", "You were at the new mill.",
+             ' I was at the new mill with you."'),
+            ("The new mill is yours.", "You have the new mill now.",
+             ' You have the new mill now."')):
+        got = Talk([good], scene(npcs=[{"name": "Halvard", "wants": "peace", "knows": [note]}]),
+                   retold=back).says("Hello.")
+        out.that(got.endswith(want), f"\"{back}\" is not said for {note}", got)
     for note, said in (
             ("In either case, he introduces himself as a friend and offers a reward.", False),
             ("You are given a drawing of the mill and promised a reward.", False),
@@ -154771,8 +154786,9 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              and len(lost.asked) == 2,
              "and after two wrong ones the page's own news is still told", got)
     mum = Talk([good], retold="The weather is fine.")
-    out.that('tells you this: He found a broken lantern under the wheel.' in mum.says("Hm."),
-             "news that comes back as something else is given as the page has it")
+    got = mum.says("Hm.")
+    out.that('you." He found a broken lantern under the wheel.' in got,
+             "news that comes back as something else is given as the page has it", got)
 
     # -- the companions
     for own, heard in (("I am Hill Elf, a wizard of old.", "I am Mira, a wizard of old."),
@@ -169848,7 +169864,9 @@ def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
                 "danger": "easy", "arrives_later": "", "goal": "", "special": ""},
             "night": {"night": "no", "quote": ""}, "page": {"page": "now", "clue": ""},
             "hard": {"quote": "The dogs are hungry.", "hard": "hard"},
-            "answer": {"cause": "", "answer": "starts"},
+            # To each of the three questions about who comes, the first answer is yes.
+            "answer": {"cause": "", "quote": "",
+                       "answer": have.get("answer", {"enum": [""]})["enum"][0]},
             "wants": {"wants": "a toll", "doing": "waiting", "hides": ""},
             "trigger": {"quote": "", "trigger": ""},
             "stance": {"stance": stances[page], "quote": pages[page].splitlines()[-1]},
@@ -226097,7 +226115,11 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
         9: "# The Bridge\nTwo reavers hold the bridge. If the party steps on "
            "it, they strike. Mourners fall on the party, but only fools "
            "would attack them first.",
+        10: "# The Loft\nA sentry sleeps up here, sword in hand.",
+        11: "# The Store\nThe foreman calls. His porters fall on the party.",
     }
+    # Who does nothing to heroes who only stand there, and starts nothing either.
+    meek = {"sentry": ("else", "no"), "foreman": ("attacks", "no"), "porters": ("else", "no")}
     # name: (count, rank, what the model says starts it, the words, the proof)
     beings: dict[int, dict[str, tuple[int, str, str, str, str]]] = {
         1: {"wardens": (3, "elite", "attacks", "wardens attack at once",
@@ -226120,6 +226142,9 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
         9: {"reavers": (10, "standard", "if", "hold the bridge", ""),
             "Mourners": (9, "standard", "attacks", "fall on the party",
                          "starts")},
+        10: {"sentry": (1, "standard", "attacks", "sword in hand", "starts")},
+        11: {"porters": (4, "standard", "attacks", "fall on the party", "starts"),
+             "foreman": (1, "standard", "attacks", "The foreman calls", "starts")},
     }
     odds = {6: ("badly outmatched", "hard"), 1: ("an evil fate", "hard")}
     # name: (the words, what a hero does)
@@ -226162,6 +226187,11 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
         if which == "answer" and "THE HEROES: " in said:
             who, does = said.rsplit("THE BEING: ", 1)[1].split("\nTHE HEROES: ")
             return {"quote": sparks[who][0], "answer": "yes"}
+        if which == "answer" and "quote" in have:
+            still = "attacks" in have["answer"]["enum"]
+            return {"quote": "", "answer": meek.get(
+                said.rsplit("THE BEING: ", 1)[1],
+                ("else", "yes") if page == 1 else ("attacks", "no"))[not still]}
         if which == "answer":
             return {"cause": "", "answer": them[
                 said.rsplit("THE BEING: ", 1)[1]][4]}
@@ -226180,7 +226210,7 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
         {"id": "gate", "name": "The Gate", "kind": "roleplay",
          "brief": "A gate.", "_pages": "1-1", "exits": ["yard"]},
         {"id": "yard", "name": "The Yard", "kind": "roleplay",
-         "brief": "A yard.", "_pages": "2-9", "exits": []}]}
+         "brief": "A yard.", "_pages": "2-11", "exits": []}]}
     real = llm.structured
     llm.structured = answer  # ty: ignore[invalid-assignment]
     try:
@@ -226205,6 +226235,11 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
     out.that(kinds["gate"] == "combat" and kinds.get("yard-p3") == "combat",
              "somebody who attacks whatever the party does is a fight, and on "
              "a later page it is a fight of its own", f"{kinds}")
+    out.that(kinds.get("yard-p10") == "roleplay" and names("yard-p10-if") == ["sentry"],
+             "somebody who leaves heroes who only stand there alone doesn't start it", f"{kinds}")
+    out.that(kinds.get("yard-p11") == "combat" and set(names("yard-p11")) == {
+        "porters", "foreman"}, "where one of them does, all who came with them do",
+             str(names("yard-p11")))
     out.that(kinds["yard"] == "roleplay" and names("yard-if") == ["Vorlan"]
              and "yard-if" not in walk,
              "somebody whose own sentence begins with an if is talked to, and "
@@ -226240,7 +226275,8 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
              and "yard-p9-fight" not in kinds,
              "somebody the page only has fight back does not start it",
              f"{names('yard-p9-if')}")
-    out.that(len(ways) == 2 and len(scenes["yard-p6"]["affordances"]) == 2,
+    out.that(set(ways.values()) == {"yard-p9-if", "yard-p10"} and len(ways) == 3
+             and len(scenes["yard-p6"]["affordances"]) == 2,
              "and being attacked is not a second trigger, nor is one the page "
              "does not have", f"{ways}")
     out.that([(n["name"], n["wants"]) for n in bridge.get("npcs", ())]
@@ -226351,7 +226387,9 @@ def an_imported_book_lets_the_party_rest_and_skips_its_summaries(
         return {
             "starts": {"beings": [{"name": f"warden {page}", "does": "",
                                    "starts": "attacks"}]},
-            "answer": {"cause": "", "answer": "starts"},
+            # To each of the three questions about who comes, the first answer is yes.
+            "answer": {"cause": "", "quote": "",
+                       "answer": have.get("answer", {"enum": [""]})["enum"][0]},
             "hard": {"quote": "", "hard": "normal"},
             "trigger": {"quote": "", "trigger": ""},
             "beings": {"beings": [{
@@ -226463,7 +226501,8 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
                 return {"quote": copied, "trigger": does}
             if "wants" in have:
                 return {"wants": "quiet", "doing": "", "hides": ""}
-            return {"stance": "fight", "quote": "", "answer": "starts",
+            return {"stance": "fight", "quote": "",
+                    "answer": have.get("answer", {"enum": [""]})["enum"][0],
                     "cause": "", "page": "now", "clue": "", "night": "no",
                     "hard": "normal"}
 
