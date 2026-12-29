@@ -122350,10 +122350,14 @@ def a_person_plays_their_hero_in_a_storys_fight(out: Result) -> None:
              "want to: the limit of one is for heroes the computer plays",
              f"{by} {went.challenge_spent}")
     # Each time they are asked, against what they had rolled by then. #2277.
-    hard = dict(CHALLENGE, primary=[{**w, "dc": 14} for w in CHALLENGE["primary"]])
-    counts = Mine(lambda _ways: 0, who=lambda heroes: heroes)
-    after = play(scene(**hard), counts)
-    seen_so = [tuple(x or (0, 0, 0, 0)) for x in counts.tallies]
+    # The first number that this party both makes and misses: the dealt heroes change.
+    for dc in range(14, 24):
+        hard = dict(CHALLENGE, primary=[{**w, "dc": dc} for w in CHALLENGE["primary"]])
+        counts = Mine(lambda _ways: 0, who=lambda heroes: heroes)
+        after = play(scene(**hard), counts)
+        seen_so = [tuple(x or (0, 0, 0, 0)) for x in counts.tallies]
+        if any(x[0] for x in seen_so) and any(x[2] for x in seen_so):
+            break
     steps = [(b[0] - a[0]) + (b[2] - a[2]) for a, b in pairwise(seen_so)]
     # A line of the log for each roll: "+" for one that counts, "-" for a miss.
     marks = [hit[1] for ln in told(after)
@@ -188595,6 +188599,7 @@ def some_foes_wait_for_others(out: Result) -> None:
                 if late and got["seen"] is None:
                     got["seen"] = (len(got["turns"]) - 1, late,
                                    [w.need(e, Position).square for e in late])
+                    got["stood"] = {p.square for e, p in w.each(Position) if e not in late}
                 if ev.round == 2:       # that is all we want to know
                     for e in foes():
                         w.need(e, Health).hp = 0
@@ -188616,6 +188621,7 @@ def some_foes_wait_for_others(out: Result) -> None:
         return got
 
     good, where, order, told, first = [], [], [], [], []
+    plainly: list[bool] = []
     for seed in range(1, 9):
         one = hidden(seed)
         if one["seen"] is None:
@@ -188624,14 +188630,18 @@ def some_foes_wait_for_others(out: Result) -> None:
         before = {a for _, a in one["turns"][:n]}
         lived = {a for _, a in one["turns"]} & set(one["small"])
         good.append(lived <= before)
-        where.append(sorted(at) == [(8, 2), (8, 4)])
+        # A letter somebody stands on by then is nobody's: the newcomer goes beside. Seed 8.
+        letters = {(8, 2), (8, 4)}
+        where.append(len(set(at)) == 2 and letters - one["stood"] <= set(at)
+                     and not set(at) & one["stood"])
+        plainly.append(set(at) == letters)
         rolls = [one["w"].need(e, Initiative).rolled for e in one["small"]]
         # A hero on the very same count as the last of them is before them too.
         first.append(next(a for _, a in one["turns"][n:] if a in late_ or one["w"].need(
             a, Initiative).rolled != min(rolls)) in late_)
         order.append([min(rolls) - one["w"].need(e, Initiative).rolled for e in late_])
         told.append(sum("zz two more" in line.shown for line in one["made"].lines))
-    out.that(len(good) > 3 and all(good) and all(where),
+    out.that(len(good) > 3 and all(good) and all(where) and sum(plainly) > 3,
              "`acted`: they are not on the board until every one they wait for has had a "
              "turn, and then stand on their own letters", f"{good} {where}")
     out.that(bool(first) and all(first) and all(o == [1, 1] for o in order),
@@ -219058,7 +219068,7 @@ def everybody_starts_somewhere_they_fit(out: Result) -> None:
         return {world.need(who, Position).size.squares for who in creatures(world)}
 
     big = set()
-    for seed, level in ((510, 10), (551, 10)):
+    for seed, level in ((510, 10), (551, 10), (559, 10)):       # 559 deals a Huge one
         world = story.field_encounter(seed, level, scaling="full").world
         big |= sizes(world)
         out.that(not wrong(world),
