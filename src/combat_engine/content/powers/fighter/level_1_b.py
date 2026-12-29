@@ -52,7 +52,6 @@ from combat_engine.engine import (
     by_melee,
     get,
     power,
-    spread,
 )
 from combat_engine.engine.events import DamageRolled, Hit, Miss, MoveStart
 from combat_engine.engine.query import adjacent, allies, distance_between, team
@@ -93,8 +92,7 @@ def _ward(c: Cast, against: int, amount: int, *, until: When = When.EONT) -> Non
 
 def _against_a_wall(c: Cast, who: int) -> bool:
     """Is that creature standing next to blocking terrain?"""
-    theirs = squares_of(c.world, who)
-    return any(sq in c.world.grid.blocking for sq in spread(theirs, 1) - theirs)
+    return c.world.grid.by_a_wall(squares_of(c.world, who))
 
 
 def _melee_at_me_or_mine(world: World, me: int, ev: object) -> bool:

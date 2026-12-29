@@ -133,7 +133,9 @@ def _nearest_room(world: World, eid: int) -> Square | None:
     pos = world.need(eid, Position)
     here = pos.square
     for radius in range(1, max(world.grid.width, world.grid.height)):
-        for sq in sorted(spread({here}, radius)):
+        # This side of a wall first. #2416.
+        ours = world.grid.around({here}, radius)
+        for sq in sorted(spread({here}, radius), key=lambda sq: (sq not in ours, sq)):
             if distance(sq, here) == radius and _clear(world, eid, standing_at(pos, sq)):
                 return sq
     return None
@@ -625,7 +627,7 @@ def _retreat(world: World, eid: int) -> bool:
     pos = world.get(eid, Position)
     if pos is None:
         return False
-    for sq in sorted(spread(pos.squares, 1)):
+    for sq in sorted(world.grid.around(pos.squares, 1)):
         if _clear(world, eid, footprint(sq, pos.size)) and sq != pos.square:
             return step(world, eid, sq, kind="teleport")
     return False
@@ -712,6 +714,8 @@ def _clear(
     `room` lets the ordinary rule for occupied squares answer as well as a
     card's permission -- see `EMPTY` and `opens_to`."""
     ghost = phasing(world, eid)
+    if world.grid.edges and not ghost and world.grid.split(target):
+        return False        # no wall through the middle of a body. #2416.
     for sq in target:
         # Phasing walks through earth and rock. It still has to *stop*
         # somewhere legal, which `settle` enforces -- this only says the
@@ -753,14 +757,19 @@ def cuts_corner(
     door. A creature is no obstacle here, and ground that is merely rough is none.
     Whatever lets `eid` through the solid square itself lets it past the corner.
 
+    A wall or a fence on the line between two squares stops the step across it as well,
+    and a diagonal past its end. #2416.
+
     One rule for `step`, `reachable`, `forced_squares` and the policy's own search.
     """
-    solid = world.grid.blocking
-    if not solid:
+    solid, edges = world.grid.blocking, world.grid.edges
+    if not solid and not edges:
         return False
     here, there = frozenset(here), frozenset(there)
     (x, y), (to_x, to_y) = min(here), min(there)
     dx, dy = to_x - x, to_y - y
+    if edges and max(abs(dx), abs(dy)) == 1 and world.grid.fenced(here, dx, dy):
+        return not phasing(world, eid)
     if abs(dx) != 1 or abs(dy) != 1:
         return False
     # What a body passes over on the way and stands in at neither end: for one square
@@ -1671,7 +1680,7 @@ def bring_along(world: World, hauler: int, held: int) -> bool:
     here = squares(world, hauler)
     ring = {sq for one in spread(frozenset(here), 1 + len(pos.squares)) for sq in [one]}
     spots = [sq for sq in ring
-             if min(distance(a, b) for a in standing_at(pos, sq) for b in here) == 1
+             if world.grid.apart(standing_at(pos, sq), here) == 1
              and _clear(world, held, standing_at(pos, sq))]
     for to in sorted(spots, key=lambda sq: (distance(pos.square, sq), sq)):
         for sq in _line(pos.square, to)[1:]:
@@ -2290,6 +2299,7 @@ def reachable(
 
     small = len(footprint(start, pos.size)) == 1
     solid, high = world.grid.blocking, bool(world.grid.elevation)
+    edges = world.grid.edges
     #: Squares this walk would fall into. #2360.
     fell: set[Square] = set()
     # A price only changes along with an arrival, so in between the order stands.
@@ -2320,7 +2330,11 @@ def reachable(
                 continue
             # The two squares beside a diagonal are looked at first, as this runs for
             # every step of every search.
-            if (solid and nxt[0] != here[0] and nxt[1] != here[1]
+            if edges:
+                if not (linked and nxt in linked) and cuts_corner(
+                        world, eid, standing_at(pos, here), standing_at(pos, nxt)):
+                    continue
+            elif (solid and nxt[0] != here[0] and nxt[1] != here[1]
                     and (not small or (here[0], nxt[1]) in solid or (nxt[0], here[1]) in solid)
                     and not (linked and nxt in linked)
                     and cuts_corner(world, eid, standing_at(pos, here), standing_at(pos, nxt))):

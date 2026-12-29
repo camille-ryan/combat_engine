@@ -44315,6 +44315,187 @@ def a_dominated_creature_does_as_it_is_told(out: Result) -> None:
                  f"{world.need(me, Position).square} {saves}")
 
 
+def a_wall_can_stand_on_a_line(out: Result) -> None:
+    """A page's map often has its wall or fence between two squares. Ours could only fill
+    one, so cages held nothing and rooms lost a row. #2416.
+    """
+    from itertools import pairwise
+
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Movement, Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import OpportunityWindow
+    from combat_engine.engine.movement import (
+        _nearest_room,
+        _retreat,
+        forced,
+        place,
+        step,
+        walk,
+    )
+    from combat_engine.engine.query import adjacent, distance_between, flanked_by, line_of_effect
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Cover, Forced, Size, Team
+
+    def grid(*lines: tuple[tuple[int, int], tuple[int, int]], kind: str = "wall",
+             solid: tuple[tuple[int, int], ...] = ()) -> Grid:
+        made = Grid(20, 20)
+        made.blocking |= set(solid)
+        for a, b in lines:
+            made.draw(a, b, kind)
+        return made
+
+    def upright(x: int, ys: range) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+        """A run between column x and the next."""
+        return [((x, y), (x + 1, y)) for y in ys]
+
+    # -- the lines themselves
+    for a, b, kind in (((1, 1), (2, 2), "wall"), ((1, 1), (3, 1), "wall"),
+                       ((1, 1), (1, 1), "wall"), ((1, 1), (2, 1), "hedge")):
+        try:
+            grid().draw(a, b, kind)
+            took = True
+        except ValueError:
+            took = False
+        out.that(not took, f"no {kind} between {a} and {b}", "")
+    one = grid(((2, 1), (1, 1)))
+    out.that(list(one.edges) == [((1, 1), (2, 1))], "the smaller square comes first", "")
+    try:
+        one.draw((1, 1), (2, 1), "fence")
+        out.that(False, "one line holds one thing", "")
+    except ValueError:
+        out.that(True, "one line holds one thing", "")
+
+    # -- sight. A run between columns 5 and 6, for rows 3 to 7.
+    run = upright(5, range(3, 8))
+    wall, fence = grid(*run), grid(*run, kind="fence")
+    for a, b, seen in (((5, 5), (6, 5), False), ((5, 5), (6, 6), False), ((2, 5), (9, 5), False),
+                       ((5, 5), (5, 9), True), ((5, 7), (6, 8), True), ((5, 2), (6, 2), True),
+                       ((5, 7), (6, 7), False), ((5, 3), (6, 3), False),
+                       ((4, 5), (5, 5), True), ((5, 8), (6, 8), True), ((3, 4), (9, 6), False)):
+        out.that(wall.line_of_effect(a, b) is seen and wall.line_of_effect(b, a) is seen,
+                 f"**{a} {'sees' if seen else 'does not see'} {b}**", "")
+        out.that(fence.line_of_effect(a, b), "and a fence stops nobody's eyes", "")
+    out.that(wall.cover((5, 1), (5, 9)) == Cover.NONE, "along a wall there is no cover", "")
+    out.that(wall.cover((5, 6), (6, 8)) == Cover.PARTIAL, "round the end of it there is", "")
+    out.that(fence.cover((5, 5), (6, 5), melee=True) == Cover.SUPERIOR,
+             "**between bars there is superior cover, in melee too**", "")
+    shut = grid(((5, 5), (6, 5)), ((5, 5), (4, 5)), ((5, 5), (5, 4)), ((5, 5), (5, 6)))
+    out.that(not any(shut.line_of_effect((5, 5), (x, y)) for x in range(20) for y in range(20)
+                     if (x, y) != (5, 5)), "**nobody sees into a closet of four lines**", "")
+    # a line that meets a wall filling its square leaves no gap
+    met = grid(((5, 5), (6, 5)), solid=((5, 4), (6, 4), (5, 6), (6, 6)))
+    out.that(not met.line_of_effect((5, 5), (6, 5)), "nor between a line and a filled square", "")
+    out.that(not met.line_of_effect((4, 5), (7, 5)), "nor from farther off", "")
+    met = grid(((5, 5), (6, 5)), solid=((5, 4), (5, 6)))
+    out.that(not met.line_of_effect((4, 5), (7, 5)), "nor when only one side is filled", "")
+    out.that(fence.flanks((5, 5), (7, 5), frozenset({(6, 5)}))
+             and not wall.flanks((5, 5), (7, 5), frozenset({(6, 5)})),
+             "nobody flanks from behind a wall", "")
+    also = grid()
+    also.aims["zz"] = ()
+    also.draw((1, 1), (2, 1), "wall")
+    out.that(not also.aims, "and what was worked out before a line is forgotten", "")
+    plain = [(a, b) for a in ((3, 3), (5, 5), (8, 2)) for x in range(12) for y in range(12)
+             if (b := (x, y)) != a]
+    rock, also = Grid(20, 20), Grid(20, 20)
+    rock.blocking = also.blocking = {(4, 4), (6, 3), (6, 4), (3, 7)}
+    also.draw((18, 18), (19, 18), "wall")
+    out.that(all(rock.line_of_effect(a, b) == also.line_of_effect(a, b)
+                 and rock.cover(a, b) == also.cover(a, b) for a, b in plain),
+             "a line far off changes nothing", "")
+
+    # -- a fight on it
+    def board(kind: str | None, foe: tuple[int, int] = (6, 5), ends: range = range(20),
+              size: Size | None = None) -> tuple[World, Encounter, int, int]:
+        world = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(3))
+        if kind:
+            for a, b in upright(5, ends):
+                world.grid.draw(a, b, kind)
+        me = chargen.spawn(world, chargen.Character("fighter", 1, []), (5, 5))
+        two = spawn(world, "m80", foe, team=Team.ENEMY)
+        for who in (me, two):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 500
+        if size:
+            place(world, me, (2, 5))
+            world.need(me, Position).size = size
+            place(world, me, (3, 5))
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        for _ in range(3):
+            if world.turn != me:
+                enc.advance()
+        return world, enc, me, two
+
+    for kind, next_to in ((None, True), ("fence", True), ("wall", False)):
+        world, enc, me, two = board(kind)
+        out.that(adjacent(world, me, two) is next_to
+                 and distance_between(world, me, two) == (1 if next_to else 2)
+                 and line_of_effect(world, me, two) is next_to,
+                 f"**across {kind or 'nothing'} they are {'' if next_to else 'not '}"
+                 "next to each other**", "")
+        out.that(any(a.ref == "mba" and two in a.targets for a in legal(world, enc, me))
+                 is next_to, "and a sword goes by that", "")
+        cast = Cast(world=world, me=me, ref="zz")
+        out.that((two in cast.within(1)) is next_to, "and a burst", "")
+        eid = world.zones.aura(me, "zz", 2, when=When.ENCOUNTER)
+        out.that((two in world.zones.inside.get(eid, ())) is next_to, "and an aura", "")
+        ally = spawn(world, "m80", (7, 5), team=Team.PC)
+        out.that(flanked_by(world, two, me) is next_to, "and a flank", "")
+        world.grid.lift(ally)
+        walk(world, me, [(4, 5), (3, 5)])
+        out.that(any(isinstance(e, OpportunityWindow) and e.actor == two for e in world.bus.log)
+                 is next_to, "and an opening", "")
+
+    # -- walking and being moved
+    for kind in ("wall", "fence"):
+        world, enc, me, _ = board(kind, foe=(15, 15), ends=range(3, 8))
+        ways = {a.dest: a.path for a in legal(world, enc, me) if a.kind == "move"}
+        far = {a.dest: a.path for a in legal(world, enc, me) if a.kind in ("move", "run")}
+        out.that((6, 5) not in ways, f"**nobody walks through a {kind}**", str(ways.get((6, 5))))
+        out.that(all(b[0] - a[0] == 0 or min(a[0], b[0]) != 5
+                     or not (3 <= a[1] < 8 or 3 <= b[1] < 8)
+                     for path in far.values() for a, b in pairwise([(5, 5), *path])),
+                 "and all go round, not diagonally past the end", "")
+        out.that(not step(world, me, (6, 5)) and not step(world, me, (6, 6)),
+                 "nor by a path of somebody else's", "")
+        out.that(forced(world, me, me, Forced.SLIDE, 1, to=(6, 5)) == 0
+                 and world.need(me, Position).square == (5, 5), "nor by a shove", "")
+        world.need(me, Movement).modes["fly"] = 6
+        out.that(not step(world, me, (6, 5), mode="fly"), "nor by flying", "")
+        world.need(me, Movement).modes = {"phasing": 6}
+        out.that(step(world, me, (6, 5)), "but whoever walks through walls does", "")
+    world, _, me, _ = board("fence", foe=(15, 15), ends=range(3, 8), size=Size.LARGE)
+    out.that(step(world, me, (4, 5)) and not step(world, me, (5, 5))
+             and not step(world, me, (5, 5), kind="teleport")
+             and step(world, me, (6, 5), kind="teleport"),
+             "**a big one doesn't stand with a fence through it**",
+             str(world.need(me, Position).square))
+
+    # -- whoever has to make room stays on this side. The far one comes first in a plain order.
+    for shuffle in (True, False):
+        world, _, me, _ = board("wall", foe=(15, 15))
+        place(world, me, (6, 5))
+        there = spawn(world, "m80", (12, 12))
+        world.grid.share(there, frozenset({(6, 5)}))
+        if shuffle:
+            _retreat(world, me)
+            to = world.need(me, Position).square
+        else:
+            to = _nearest_room(world, me)
+        out.that(to is not None and to[0] >= 6, "**making room doesn't take one through a wall**",
+                 str(to))
+
+    # -- next to a wall
+    out.that(wall.by_a_wall({(6, 5)}) and not wall.by_a_wall({(7, 5)})
+             and not fence.by_a_wall({(6, 5)}) and met.by_a_wall({(5, 5)}),
+             "a card that asks for a wall beside you finds one on a line", "")
+
+
 def a_blow_at_a_trap_is_no_blow_at_an_enemy(out: Result) -> None:
     """*"You hit an enemy with a melee basic attack."* A trap can be attacked since #2076,
     and is nobody's enemy, but the powers that wait for that were offered for it. #2583.
@@ -233524,6 +233705,10 @@ DRIVERS = {
     "dominated_turn": (
         a_dominated_creature_does_as_it_is_told,
         "whoever dominates a creature chooses its one action (#2587)",
+    ),
+    "thin_walls": (
+        a_wall_can_stand_on_a_line,
+        "a wall or a fence on the line between two squares (#2416)",
     ),
     "no_enemy_of_mine": (
         a_blow_at_a_trap_is_no_blow_at_an_enemy,

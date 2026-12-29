@@ -42,7 +42,8 @@ from .conditions import (
     rules_for,
 )
 from .conditions import rules_for as _rules_for
-from .grid import Square, footprint, linked_spread, spread
+from .grid import Square, footprint, linked_spread
+from .grid import spread as spread  # content asks for it here
 from .types import (
     DEFENCES,
     Ability,
@@ -3860,7 +3861,7 @@ def _flank_stand_ins(
     grid = world.grid
     return frozenset(
         stand
-        for stand in spread(mine, gap) & spread(space, 1)
+        for stand in grid.around(mine, gap) & grid.around(space, 1)
         if stand not in mine
         and grid.passable(stand)
         and grid.occupant(stand) is None

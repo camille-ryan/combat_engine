@@ -24,7 +24,6 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.components import Gear
-from combat_engine.engine.grid import spread
 from combat_engine.engine.query import distance_between, squares
 from combat_engine.engine.triggers import Trigger
 
@@ -42,8 +41,7 @@ def _bow_in_hand(world: World, eid: int) -> bool:
 def _falls_by_a_wall(world: World, me: int, ev: Fell) -> bool:
     if distance_between(world, me, ev.actor) > 10:
         return False
-    theirs = squares(world, ev.actor)
-    return any(sq in world.grid.blocking for sq in spread(theirs, 1) - theirs)
+    return world.grid.by_a_wall(squares(world, ev.actor))
 
 
 @power(

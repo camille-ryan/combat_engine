@@ -1900,7 +1900,6 @@ def p16434(c: Cast) -> None:
     rather than assuming it, because the pillar the holder is standing
     beside may be giving traced cover too and the card asks only whether
     there *is* partial cover."""
-    from combat_engine.engine.grid import neighbours
     from combat_engine.engine.query import Cover, cover_between
 
     me = c.me
@@ -1915,10 +1914,7 @@ def p16434(c: Cast) -> None:
         here = c.world.get(me, Position)
         if here is None:
             return False
-        blocked = c.world.grid.blocking
-        return any(sq in blocked
-                   for mine in here.squares
-                   for sq in neighbours(mine))
+        return c.world.grid.by_a_wall(here.squares)
 
     c.cover(on=me, until=When.EONT, when=beside_blocking)
 
