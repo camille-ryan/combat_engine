@@ -34,9 +34,9 @@ from __future__ import annotations
 from random import Random
 from typing import TYPE_CHECKING, Any
 
-from .components import Health, Initiative, Position, Side, Trap
+from .components import Defences, Defenses, Health, Initiative, Mod, Mods, Position, Side, Trap
 from .durations import When
-from .events import Note, TrapSprung
+from .events import Dropped, EffectApplied, Note, TrapSprung
 from .grid import area_burst, blast_placements, distance, spread
 from .resolve import attack
 from .rng import dice_or_flat
@@ -207,6 +207,41 @@ def _secondary(world: World, eid: int, victim: int, trap: Trap) -> bool:
     return True
 
 
+def give_body(world: World, eid: int, body: tuple[Health, Defenses, Defences],
+              *, no_miss: bool = False) -> None:
+    """This trap can be attacked, and at 0 hit points it is done for. #2076.
+
+    It has no `Side`, so it is nobody's foe: `breakable` says who may aim at it.
+    """
+    for part in body:
+        world.add(eid, part)
+    world.add(eid, Mods(items=[Mod("no_miss_damage", 1, label="trap")] if no_miss else []))
+
+    def fell(ev: Dropped) -> None:
+        if ev.actor == eid:
+            disable(world, eid)
+
+    def sheds(ev: EffectApplied) -> None:
+        """It never saves, so nothing that waits for a save stays on it."""
+        if ev.target == eid and ev.save_ends:
+            for effect in list(world.effects.of(eid)):
+                world.effects.end(effect, "a thing")
+
+    world.bus.on(Dropped, fell, owner=eid)
+    world.bus.on(EffectApplied, sheds, owner=eid)
+
+
+def breakable(world: World, actor: int) -> list[int]:
+    """The traps this creature may pick as a target: a hero's, and only known ones. #2076."""
+    side = world.get(actor, Side)
+    if side is None or side.team is not Team.PC:
+        return []
+    return [eid for eid, trap in world.each(Trap)
+            if trap.found and not trap.disabled and world.get(eid, Health) is not None
+            and not (trap.sprung and trap.initiative is None)
+            and not (trap.each_square and len(world.need(eid, Position).squares) > 1)]
+
+
 def covers(world: World, eid: int) -> frozenset[Square]:
     """Every square this trap can hit from where it is. #2075.
 
@@ -286,7 +321,7 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
     if victim is not None and (trap.shape in ("", "melee") or trap.aims == "trigger"):
         return [victim]
     spared = trap.aims == "enemies" or trap.spares_foes
-    left_out = frozenset(trap.spares)
+    left_out = frozenset(trap.spares or ())
 
     def among(area: frozenset[Square]) -> list[int]:
         return [e for e in sorted(creatures(world)) if alive(world, e)
@@ -340,6 +375,7 @@ def go_off(
     trap = world.get(eid, Trap)
     if trap is None or suppressed(world, eid):
         return 0
+    trap.found = True       # it has shown itself
     hits = 0
     dice = damage or trap.damage
     marks = prey(world, eid, victim)

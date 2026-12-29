@@ -31,6 +31,8 @@ from typing import Any
 
 from combat_engine.engine import AC, FORT, REF, WILL, World, traps
 from combat_engine.engine.components import (
+    Condition,
+    Defences,
     Defenses,
     Health,
     Ident,
@@ -49,7 +51,7 @@ from combat_engine.engine.events import (
 from combat_engine.engine.grid import Square
 from combat_engine.engine.movement import place
 from combat_engine.engine.traps import suppressed
-from combat_engine.engine.types import Size
+from combat_engine.engine.types import DamageType, Size
 
 #: What rough going is made of. `Grid.difficult` carries a label and
 #: `c.ignores_difficult(kind)` reads it, so a board where every rough
@@ -79,7 +81,54 @@ _TRAP_COLUMNS = (
     "ref, level, perception_dc, attack, defence, damage, damage_types, "
     "initiative, disable_skill, disable_dc, rider, "
     "secondary_attack, secondary_defence, secondary_rider, "
-    "shape, size, range, aims, spares, wakes, woken_by")
+    "shape, size, range, aims, spares, wakes, woken_by, hp, hp_each, body, plain")
+
+#: The older cards whose sentence with the hit points is about the whole trap: once that
+#: is broken, the trap is over. The rest print a part of several, or something more that
+#: happens then, and can't be attacked yet (#2579). #2076.
+BREAKS = frozenset({
+    "t:10", "t:20", "t:22", "t:39", "t:40", "t:45", "t:46", "t:47", "t:48", "t:58", "t:96",
+    "t:97", "t:98", "t:141", "t:159", "t:173", "t:179", "t:206", "t:208", "t:264", "t:265",
+    "t:266", "t:270", "t:299", "t:308", "t:316", "t:317", "t:319", "t:367", "t:368",
+    "t:371", "t:372", "t:373", "t:374", "t:382", "t:383", "t:468", "t:470", "t:472",
+    "t:479", "t:511", "t:512", "t:515", "t:516", "t:522", "t:528", "t:529", "t:531",
+})
+#: And those where it is one square of it.
+BREAKS_BY_SQUARE = frozenset({
+    "t:14", "t:259", "t:311", "t:365", "t:366", "t:414", "t:446", "t:524", "t:527",
+})
+#: Stat blocks with hit points where more happens at 0, or it is one part of several.
+NOT_YET_BROKEN = frozenset({
+    "t:902", "t:1008", "t:1015", "t:1023", "t:1032", "t:1054", "t:1055", "t:1062",
+    "t:1103", "t:1107", "t:1115", "t:1124", "t:1137",
+})
+#: No attack reaches a defence the card has none of.
+_OUT_OF_REACH = 99
+
+
+def _embody(world: World, eid: int, printed: dict) -> None:
+    """Let a trap be attacked, if its card says what that takes. #2076."""
+    from combat_engine.content.loader import _by_type
+
+    ref, said = printed["ref"], json.loads(printed.get("body") or "null")
+    whole = ref in BREAKS or (printed.get("hp") is not None and ref not in NOT_YET_BROKEN)
+    if said is None or not (whole or ref in BREAKS_BY_SQUARE):
+        return
+    level = world.scaling.printed_monster(printed["level"] or 1)
+    traps.give_body(world, eid, (
+        Health(max_hp=said["hp"], dies_at_zero=True),
+        Defenses(values={d: said[key] - level if said[key] is not None else _OUT_OF_REACH
+                         for d, key in ((AC, "ac"), (FORT, "fort"), (REF, "ref"),
+                                        (WILL, "will"))}, scale="monster"),
+        Defences(
+            resist=_by_type(json.dumps(said["resist"])),
+            vulnerable=_by_type(json.dumps(said["vulnerable"])),
+            immune={DamageType(w) for w in said["immune"] if w in DamageType._value2member_map_},
+            immune_conditions=frozenset(Condition)),
+    ), no_miss=said["no_miss"])
+    world.need(eid, Trap).each_square = ref in BREAKS_BY_SQUARE or (
+        "square" in (printed.get("hp_each") or ""))
+
 
 
 def named_trap(ref: str) -> dict | None:
@@ -1302,6 +1351,10 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
         ),
     )
     trap = world.need(eid, Trap)
+    if printed:
+        # Its card says that nobody needs to look for it. #2578.
+        trap.found = bool(printed.get("plain")) and trap.perception_dc is None
+        _embody(world, eid, printed)
     # **Off the row where there is one.** These three numbers were invented
     # -- `level + 5` to hit, `1d10 + level` damage, Reflex always -- because
     # the `Trap` table was never imported and this had nothing to read. It

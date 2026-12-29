@@ -168,8 +168,10 @@ def creatures(world: World) -> list[int]:
 
     A companion is one of these. It has hit points and a square and is a
     legitimate target, which is the whole reason it is not a `Conjuration`.
+
+    A trap that can be broken has both too and is not one: `dsl.candidates` offers it. #2076.
     """
-    return list(world.having(Health, Position))
+    return [e for e in world.having(Health, Position) if world.get(e, Trap) is None]
 
 
 def combatants(world: World) -> list[int]:

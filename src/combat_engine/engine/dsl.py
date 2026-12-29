@@ -5365,6 +5365,12 @@ def candidates(
         already = set(pool)
         pool = [*pool, *(e for e in scenery(world, "object", loose=aim.loose)
                          if e not in already)]
+    if p.attack is not None and not aim.everyone and aim.side in ("enemy", "any", "other"):
+        # A hero may pick a trap that can be broken. Last, so nobody gets one by default,
+        # and never as one of "each creature". #2076.
+        from .traps import breakable
+
+        pool = [*pool, *breakable(world, actor)]
     # **`holding` and `max_size` used to be filtered here and nowhere else**,
     # which made them the exact disagreement `_stands_right` exists to
     # prevent: 24 rows refused an oversized creature on the menu and struck
