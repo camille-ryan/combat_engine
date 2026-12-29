@@ -435,6 +435,8 @@ FEAT_ASKS = {
     "f2694": "Which of these powers do you learn?",
     # And on a theme. #2011.
     "x7_849f0": "Which recipe do you know?",
+    "x7_867f0": "Which blessing do you have?",
+    "x7_867f5": "Which other blessing do you have?",
     "x7_876f0": "Which of these can you do?",
     "x7_915f0": "Which animal comes with you?",
     "x7_917f0": "Which skill do you roll twice?",
@@ -456,12 +458,17 @@ FEAT_ASKS = {
 }
 
 
+#: A later feature that picks again from what an earlier one left.
+SECOND_OF = {"x7_867f5": "x7_867f0", "x7_876f10": "x7_876f0"}
+
+
 def theme_offer(ref: str, who: chargen.Character, build: chargen.Build,
                 records: Iterable[str]) -> list[str]:
     """The list for one of `chargen.OPEN_PICKS`, the usual one first."""
-    if ref == "x7_876f10":
-        return [o for o in chargen.options_for("x7_876f0")
-                if f"option:x7_876f0:{o}" not in records]
+    if ref in SECOND_OF:
+        first = SECOND_OF[ref]
+        return [o for o in chargen.options_for(first)
+                if f"option:{first}:{o}" not in records]
     if ref == "x7_917f10":
         flies = "x7_917f10a", "x7_917f10b"
         return list(flies if "p15890" in (who.powers or ()) else flies[::-1])

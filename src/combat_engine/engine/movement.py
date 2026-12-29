@@ -1242,15 +1242,18 @@ def threats_to(world: World, eid: int) -> dict[int, frozenset[Square]]:
 
 def provoked_along(world: World, eid: int, path: Iterable[Square],
                    threats: dict[int, frozenset[Square]] | None = None,
-                   kind: str = "walk", able: bool = False) -> list[int]:
+                   kind: str = "walk", able: bool = False, leap: int = 0) -> list[int]:
     """Who gets an opening when this creature walks that path, each of them once.
 
     Not those who have no opportunity action left, nor where something standing says that
     this step gives none. #2366, #2390. `able`: `threats` holds only those who have one left.
+    The last `leap` squares are a jump, as in `walk`. #2555.
     """
     pos, out = world.get(eid, Position), []
     if pos is None:
         return out
+    if leap and _leaps_safely(world, eid):
+        path = list(path)[:-leap]
     threats = threats_to(world, eid) if threats is None else threats
     here, mode = pos.squares, mode_of(world, eid, None)
     flies, first = mode == "fly", True
@@ -1559,7 +1562,7 @@ def walk(
     return spent
 
 
-def risk_along(world: World, eid: int, path: list[Square]) -> str:
+def risk_along(world: World, eid: int, path: list[Square], *, leap: int = 0) -> str:
     """What walking this path would cost you that is not movement.
 
     Answered here because it is a rule, and the page is not allowed to know
@@ -1569,6 +1572,9 @@ def risk_along(world: World, eid: int, path: list[Square]) -> str:
     Returns a short reason, or "" when the way is clear. A reason rather
     than a flag because the interface shows it: "provokes" and "crosses a
     zone" are different warnings and a player weighs them differently.
+
+    The last `leap` squares are a jump, as in `walk`. A trap or a fire counts only if
+    this creature can see it. #2584.
     """
     pos = world.get(eid, Position)
     if pos is None or not path:
@@ -1580,11 +1586,22 @@ def risk_along(world: World, eid: int, path: list[Square]) -> str:
         if zone.owner in threats:
             hostile |= zone.squares
 
-    provokes = bool(provoked_along(world, eid, path, threats=threats))
+    dangers, nearby = _burns_on_entry(world, eid), _wakes_nearby(world, eid)
+    flies = mode_of(world, eid, None) == "fly"
+    provokes = bool(provoked_along(world, eid, path, threats=threats, leap=leap))
+    at, height = pos.squares, pos.height
     for i, nxt in enumerate(path):
         there = footprint(nxt, pos.size)
         if provokes and provoked_along(world, eid, path[:i + 1], threats=threats):
             return "provokes an opportunity attack"
+        over = i + 1 < len(path) and (flies or i >= len(path) - leap)
+        if any(there & hurts and not at & hurts for hurts in (nearby if over else dangers)):
+            return "walks into a danger you can see"
+        if over:
+            continue
+        if not flies and world.grid.floor(nxt) < height:
+            return "walks off a drop"
+        at, height = there, world.grid.floor(nxt)
         if there & hostile:
             return "walks into an enemy zone"
     return ""
@@ -2494,6 +2511,15 @@ def threatening_squares(world: World, eid: int) -> frozenset[Square]:
     return squares(world, eid) | lent_squares(world).get(eid, frozenset())
 
 
+def _wakes_nearby(world: World, eid: int) -> list[frozenset[Square]]:
+    """The found traps that go off when somebody comes near: over them as well. #2584."""
+    from . import traps
+
+    return [traps.plate(world, tid) for tid, trap in world.each(Trap)
+            if trap.wakes > 0 and trap.found and not trap.sprung and not trap.disabled
+            and world.get(tid, Initiative) is None and traps.sets_off(world, tid, eid)]
+
+
 def _burns_on_entry(world: World, eid: int) -> list[frozenset[Square]]:
     """The dangers this creature can see that strike whoever comes in. #2157.
 
@@ -2551,13 +2577,12 @@ def leaps(world: World, eid: int) -> dict[Square, Leap]:
     budget = speed(world, eid)
     best = 20 + modifier(world, eid, "athletics", purpose="jump")
     price, shut = world.crossing(eid, "walk"), world.barred(eid, "walk")
-
-    def unsafe(way: list[Square]) -> bool:
-        return any(standing_at(pos, sq) & gaps for sq in way)
+    shut |= frozenset().union(*_wakes_nearby(world, eid))
 
     ways = reachable(world, eid, budget)
     paid = costs(world, eid, budget)
-    walked = {sq for sq, way in ways.items() if not unsafe(way)}
+    walked = {sq for sq, way in ways.items()
+              if not any(standing_at(pos, at) & gaps for at in way)}
     out: dict[Square, tuple[tuple[int, int, Square], Leap]] = {}
     for off, way, cost in [(pos.square, [], 0),
                            *((sq, ways[sq], paid[sq]) for sq in sorted(walked))]:

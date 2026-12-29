@@ -43546,7 +43546,7 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
     from combat_engine.engine.components import Budget, Defenses, Movement, Position, Trap
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import Fell, OpportunityWindow
-    from combat_engine.engine.movement import leaps, walk
+    from combat_engine.engine.movement import leaps, risk_along, walk
     from combat_engine.engine.query import is_, speed
     from combat_engine.engine.skills import modifier
     from combat_engine.engine.turns import Encounter
@@ -43646,6 +43646,45 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
     out.that(spot(world, who) == (10, 6) and not world.need(eid, Trap).sprung,
              "**a power that jumps goes over a pit as well**", str(spot(world, who)))
 
+    # -- what the page is told of the way there. #2584.
+    world, enc, who, eid = board()
+    way = list(leaps(world, who)[9, 6].path)
+    out.that("danger" in risk_along(world, who, way)
+             and not risk_along(world, who, way, leap=2)
+             and not risk_along(world, who, way[:2]),
+             "**walking into a pit they can see is told of, and jumping it is not**",
+             risk_along(world, who, way))
+    out.that("danger" in risk_along(world, who, way[:3], leap=2),
+             "nor is a jump that ends in it called safe", "")
+    world.need(eid, Trap).found = False
+    out.that(not risk_along(world, who, way), "**a pit they don't know of isn't given away**", "")
+    world, enc, who, eid = board()
+    world.need(who, Movement).modes["fly"] = 6
+    out.that(not leaps(world, who) and not risk_along(world, who, way),
+             "one who flies has nothing to jump and nothing to fear", risk_along(world, who, way))
+    world, enc, who, eid = board(at=6)
+    Cast(world=world, me=who, ref="zz").running_start(on=who)
+    world.need(eid, Trap).wakes = 1
+    way = [(7, 6), (8, 6), (9, 6), (10, 6)]
+    out.that(not jumps(world, enc, who) and "danger" in risk_along(world, who, way, leap=4),
+             "a trap that goes off when they come near isn't got round by jumping",
+             str(sorted(jumps(world, enc, who))))
+    world, enc, who, eid = board(at=9)
+    out.that(not risk_along(world, who, [(10, 6)]), "a pit behind them is no matter", "")
+    world, enc, who, eid = board(at=8)
+    out.that(not risk_along(world, who, [(9, 6)]) and not risk_along(world, who, [(8, 6)]),
+             "nor is leaving one", risk_along(world, who, [(9, 6)]))
+    for beast, told in (("m80", True), ("m2988", False)):
+        world, enc, who, eid = board(at=20, foe=beast, foe_at=(7, 6))
+        beast_eid = next(e for e, _ in world.each(Position) if spot(world, e) == (7, 6))
+        world.grid.blocking.discard((7, 5))
+        world.grid.lift(who)
+        world.need(who, Position).square = (7, 5)
+        world.grid.place(who, frozenset({(7, 5)}))
+        got = risk_along(world, beast_eid, [(8, 6), (9, 6)], leap=2)
+        out.that(("opportunity" in got) is told,
+                 f"{beast}: {'its jump gives an opening' if told else 'its jump gives none'}", got)
+
     # -- when it isn't offered
     def none(why: str, **how: Any) -> None:
         world, enc, who, _ = board(**how)
@@ -43676,6 +43715,16 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
     # -- a hollow in the floor
     world, enc, who, eid = board(pit=None)
     world.grid.elevation[8, 6] = -2
+    way = [(6, 6), (7, 6), (8, 6), (9, 6)]
+    out.that("drop" in risk_along(world, who, way) and not risk_along(world, who, way, leap=2)
+             and not risk_along(world, who, way[:2]),
+             "walking off a drop is told of, and jumping it is not",
+             risk_along(world, who, way))
+    world.need(who, Position).height = -2
+    out.that(not risk_along(world, who, [(8, 6), (9, 6)])
+             and "drop" in risk_along(world, who, [(9, 6), (8, 6)]),
+             "nor is climbing out of one, though walking back in is", "")
+    world.need(who, Position).height = 0
     on = jumps(world, enc, who)
     world.rng.loaded = 15
     if (9, 6) in on:
@@ -43819,6 +43868,72 @@ def whoever_rules_from_inside_may_come_out(out: Result) -> None:
     must(mine, "an effect").drop_cost = ActionType.FREE
     out.that([a.kind for a in legal(world, enc, foe)] == ["end"],
              "one sent off the board can't end its other effects from there", "")
+
+
+def a_themes_item_grows_with_its_hero(out: Result) -> None:
+    """*"You gain one blessing of your choice ... You gain a second blessing to choose from
+    at 5th level and a third blessing at 10th level."* One card spends them all. #2119.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.items.wondrous import BLESSINGS
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get, usable, use
+    from combat_engine.engine.turns import Encounter, short_rest
+    from combat_engine.story import maker
+
+    first, second, third = BLESSINGS
+
+    def hero(level: int, *said: str) -> tuple[World, int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        who = chargen.spawn(world, chargen.Character(
+            "fighter", level, [], race="r7", theme="x7_867", choices_pinned=said), (5, 6))
+        Encounter(world).start()
+        return world, who
+
+    def held(level: int, *said: str) -> list[str]:
+        world, who = hero(level, *said)
+        return [b for b in BLESSINGS if b in world.need(who, Powers).all]
+
+    one, two = f"option:x7_867f0:{third}", f"option:x7_867f5:{second}"
+    out.that(held(1, one) == [third] and held(4, one) == [third],
+             "**the blessing on the sheet is the one held**", str(held(1, one)))
+    out.that(held(5, one, two) == [second, third], "**a second comes at level 5, as said**",
+             str(held(5, one, two)))
+    out.that(held(5, one) == [first, third], "and the usual one where nobody said",
+             str(held(5, one)))
+    out.that(held(9, one, two) == [second, third] and held(10, one, two) == [*BLESSINGS],
+             "and the third at 10", str(held(10, one, two)))
+    dealt = {tuple(held(1, *chargen._build_options(["x7_867f0"], None, key=str(n))))
+             for n in range(20)}
+    out.that(len(dealt) == 3, "the dealer deals each of the three", str(dealt))
+
+    world, who = hero(10, one, two)
+
+    def open_() -> list[str]:
+        return [b for b in BLESSINGS if usable(world, who, must(get(b), b))[0]]
+
+    before = open_()
+    use(world, who, second, targets=[who])
+    out.that(before == [*BLESSINGS] and not open_(),
+             "**using one spends the others**", f"{before} {open_()}")
+    short_rest(world, surges=False)
+    Encounter(world).start()
+    out.that(open_() == [*BLESSINGS], "and a rest brings them all back", str(open_()))
+
+    # -- the choice at level 5
+    asked: list[Any] = []
+
+    def answer(question: Any) -> int:
+        asked.append(question)
+        return len(question.options) - 1
+
+    who_ = chargen.Character("fighter", 5, [], race="r7", theme="x7_867", choices_pinned=(one,))
+    got = maker.ask_feats(answer, ["x7_867f5"], {one}, who_, who_.chosen)
+    out.that([o.ref for q in asked for o in q.options] == [first, second]
+             and got["x7_867f5"][0] == second,
+             "**the player is asked at level 5, and not offered the one they have**",
+             f"{[[o.ref for o in q.options] for q in asked]} {got}")
 
 
 def a_trap_with_hit_points_can_be_broken(out: Result) -> None:
@@ -232548,6 +232663,10 @@ DRIVERS = {
     "come_out_again": (
         whoever_rules_from_inside_may_come_out,
         "a monster that rules a hero from inside may come out by choice (#2566)",
+    ),
+    "item_that_grows": (
+        a_themes_item_grows_with_its_hero,
+        "a theme's item brings a second and a third choice as its hero rises (#2119)",
     ),
     "break_a_trap": (
         a_trap_with_hit_points_can_be_broken,
