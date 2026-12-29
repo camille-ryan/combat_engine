@@ -102,6 +102,23 @@ function sentence(words) {
   return words.filter(Boolean).join(" ");
 }
 
+/** What a number in the log is made of: each roll or blow, a part to a line. #2383. */
+export function sumCard(sums) {
+  const card = div("card-body sum-card");
+  for (const one of sums) {
+    const head = div("card-head");
+    head.appendChild(div("card-name", one.head));
+    card.appendChild(head);
+    for (const part of one.parts) {
+      const r = div("sum-part");
+      r.appendChild(div("sum-amount", part.amount));
+      r.appendChild(div("sum-says", part.says));
+      card.appendChild(r);
+    }
+  }
+  return card;
+}
+
 // ---------------------------------------------------------------- creature
 
 /**
@@ -116,7 +133,7 @@ export function creatureCard(a, names = (t) => t) {
   const card = div("card-body");
 
   const head = div("card-head");
-  head.appendChild(div(`card-name side-${a.side || "npc"}`, a.label || a.id));
+  head.appendChild(div(`card-name side-${a.side || "npc"}${a.apart ? " apart" : ""}`, a.label || a.id));
   card.appendChild(head);
 
   const rank = a.rank && a.rank !== "standard" ? ` (${a.rank})` : "";
@@ -126,6 +143,7 @@ export function creatureCard(a, names = (t) => t) {
   card.appendChild(div("card-lead", still ? "In the way until it breaks"
     : `${sentence([`Level ${a.level ?? "?"}`, a.calling || a.role])}${rank}`));
   if (a.does?.length) card.appendChild(terms(a.does));
+  if (a.apart) card.appendChild(terms(["on nobody's side", "fights your foes too"]));
 
   const kind = sentence([a.origin, a.mtype]);
   const sub = a.subtypes ? ` (${a.subtypes})` : "";
@@ -203,7 +221,7 @@ function effectsBlock(a, names) {
     if (e.name && !(e.text || e.name).includes(e.name)) row.appendChild(div("effect-from", e.name));
     box.appendChild(row);
   }
-  const loose = (a.conditions || []).filter((c) => !spoken.has(c));
+  const loose = (a.conditions || []).map((c) => (c === "removed" ? "off the board" : c)).filter((c) => !spoken.has(c));
   if (loose.length) {
     const chips = div("conds");
     for (const c of loose) chips.appendChild(div("cond", c));
@@ -280,7 +298,11 @@ export function thingCard(thing) {
     : thing.kind));
   const wide = (thing.squares || []).length;
   if (!thing.land) card.appendChild(div("card-lead", `${wide} square${wide === 1 ? "" : "s"}`));
+  if (thing.hp_max) card.appendChild(hpBlock(thing));
   if (thing.does?.length) card.appendChild(terms(thing.does));
+  if (thing.resist) card.appendChild(row("Resist", thing.resist));
+  if (thing.immune) card.appendChild(row("Immune", thing.immune));
+  if (thing.vulnerable) card.appendChild(row("Vulnerable", thing.vulnerable));
   return card;
 }
 

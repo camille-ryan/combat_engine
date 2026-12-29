@@ -21,6 +21,8 @@ import {
   moveCard,
   powerCard,
   showCard,
+  showCardAbove,
+  sumCard,
   zoneCard,
   thingCard,
 } from "./card.js";
@@ -44,6 +46,7 @@ import {
 import { clear, div, refusal } from "./dom.js";
 import { onFeedback } from "./feedback.js";
 import { drawHands } from "./hands.js";
+import { askSpends } from "./spend.js";
 import { kept, onRestart, putBack } from "./restart.js";
 import { createStage } from "./stage.js";
 
@@ -119,10 +122,10 @@ let picking = null;
 // A thing with nothing to aim, pressed once by its number key and waiting for the second.
 let armed = null;
 
-//: The three ways of moving, as the page names them, against the `Action.kind`
+//: The ways of moving, as the page names them, against the `Action.kind`
 //: each one resolves to. Walking is called "walk" here and "move" on the wire
 //: because "move" is also the name of the action it costs.
-const MOVE_MODES = { walk: "move", run: "run", shift: "shift" };
+const MOVE_MODES = { walk: "move", run: "run", shift: "shift", jump: "jump" };
 
 function isMoveMode(mode) {
   return typeof mode === "string" && Object.hasOwn(MOVE_MODES, mode);
@@ -271,14 +274,15 @@ function previewPath(at) {
     return;
   }
   const move = (state && state.movement) || {};
-  const path = at ? (move.paths || {})[at] : null;
+  const leap = aiming === "jump" ? (move.jumps || {})[at] : null;
+  const path = !at ? null : aiming === "jump" ? leap?.path : (move.paths || {})[at];
   if (at === shownPath) return;
   shownPath = at;
   clear(el.highlights);
   if (!path) return;
   for (const sq of path) tint(el.highlights, "hl hl-path", sq);
-  const why = (move.warnings || {})[at];
-  if (why) say(why, "warn");
+  const why = leap ? leap.says : (move.warnings || {})[at];
+  if (why) say(why, leap && !leap.risky ? "" : "warn");
 }
 
 // Whether to show a creature as out of the fight.
@@ -694,6 +698,10 @@ function movementRows(s) {
   if ((move.shift || []).length) {
     rows.push(["Shift", "shift", move.shift, `one square, provokes nothing${traded}`]);
   }
+  const jumps = Object.values(move.jumps || {});
+  if (jumps.length) {
+    rows.push(["Jump", "jump", jumps.map((j) => j.path.at(-1)), `over a pit or another danger, with an Athletics check${traded}`]);
+  }
   return rows;
 }
 
@@ -974,13 +982,16 @@ function putDown() {
 /** Whether pointing at this square could mean this option. A join on what the server sent. */
 function reaches(o, square) {
   const at = key(square);
-  if (o.dest) return placesOf(o).some((sq) => key(sq) === at) || standsOn(o.targets, at);
+  if (o.dest) return placesOf(o).some((sq) => key(sq) === at) || (o.kind !== "drag" && standsOn(o.targets, at));
   if (o.origin) return key(o.origin) === at;
   return standsOn(usableOn(o), at);
 }
 
-/** Everybody an option may be used on. For "up to N creatures" that is more than it lists. */
-const usableOn = (o) => (o.pool?.length ? o.pool : o.targets || []);
+/**
+ * Everybody an option may be used on. For "up to N creatures" that is more than it lists.
+ * Whoever is dragged along is only taken there: the square is the choice. #2415.
+ */
+const usableOn = (o) => (o.kind === "drag" ? [] : o.pool?.length ? o.pool : o.targets || []);
 
 /**
  * Take an option. One on "up to N creatures" asks for them first, and a creature that was
@@ -1126,6 +1137,8 @@ function priced(s, i) {
 function askWhich(s) {
   if (offered.every((i) => priced(s, i) && s.options[i].label === s.options[offered[0]].label)) return "Which action pays for it?";
   if (offered.length === 1) return "Are you sure?";
+  const about = { drop: "End which?", sustain: "Keep up which?" }[state.options[offered[0]].kind];
+  if (about) return about;
   const arms = new Set(offered.map((i) => s.options[i].weapon));
   return arms.size > 1 ? "Which weapon?" : "Which way?";
 }
@@ -1150,7 +1163,9 @@ function lightOptions(indices) {
   const who = new Set(options.flatMap(usableOn));
   // A thing that is sent somewhere: the squares are the choice.
   if (spots.size && !(state.actors || []).some((a) => who.has(a.id))) who.clear();
-  if (!who.size) for (const sq of spots.values()) tint(el.highlights, "hl hl-affected", sq);
+  // Red is for what gets hurt, and these only say where one ends up. #2415.
+  const tone = options.every((o) => o.kind === "drag") ? "hl-place" : "hl-affected";
+  if (!who.size) for (const sq of spots.values()) tint(el.highlights, `hl ${tone}`, sq);
   for (const id of who) for (const sq of onBoard(id)?.squares || []) tint(el.highlights, "hl hl-target", sq);
 }
 
@@ -1376,6 +1391,25 @@ function appendEvent(ev) {
   appendLog(row);
 }
 
+/** A line of the log. A roll or a damage number in it lists its parts when pointed at. */
+function narrationLine(n) {
+  if (!n.bits?.length) return div("narration", n.text);
+  const line = div("narration");
+  for (const bit of n.bits) {
+    const piece = document.createElement("span");
+    piece.textContent = bit.text;
+    if (bit.sums.length) {
+      piece.className = "sum";
+      piece.tabIndex = 0;
+      const show = () => showCardAbove(sumCard(bit.sums), piece);
+      for (const on of ["mouseenter", "focus", "click"]) piece.addEventListener(on, show);
+      for (const off of ["mouseleave", "blur"]) piece.addEventListener(off, hideCard);
+    }
+    line.appendChild(piece);
+  }
+  return line;
+}
+
 // A narration frame borrows the seq of the last event in its span, so two of
 // them never share one and a strictly-increasing check dedupes a reconnect the
 // same way `appendEvent` does. It is a separate counter because narration
@@ -1393,7 +1427,7 @@ function appendNarration(n) {
     shownRound = n.round;
     tellLater(n.seq, div("log-round", `Round ${n.round}`));
   }
-  tellLater(n.seq, div("narration", n.text));
+  tellLater(n.seq, narrationLine(n));
 }
 
 // Lines about what the table has still to act out, oldest first. Shown as they came, a
@@ -1704,7 +1738,8 @@ function render() {
       el.turn.textContent = `${asked ? asked.label || asked.id : who} — your call`;
       el.turn.className = "turn yours deciding";
     } else {
-      el.turn.textContent = s.awaiting_input ? `Your turn — ${who}` : `${who} is acting`;
+      const by = s.ruled_by ? ` (${s.ruled_by} decides)` : "";
+      el.turn.textContent = s.awaiting_input ? `Your turn — ${who}${by}` : `${who} is acting${by}`;
       el.turn.className = s.awaiting_input ? "turn yours" : "turn";
     }
   }
@@ -2064,7 +2099,7 @@ async function openEncounter(encounterId) {
 const asked = new URLSearchParams(location.search);
 const tale = asked.get("fight") && asked.get("story")
   ? { fight: asked.get("fight"), story: asked.get("story") } : null;
-const storyBar = Object.fromEntries(["story-bar", "story-says", "story-run", "story-ways", "story-who", "story-hands", "story-auto", "story-back"]
+const storyBar = Object.fromEntries(["story-bar", "story-says", "story-run", "story-ways", "story-who", "story-hands", "story-spend", "story-auto", "story-back"]
   .map((id) => [id.slice(6), document.getElementById(id)]));
 
 const toStory = () => { location.href = `./story.html?story=${tale.story}`; };
@@ -2086,7 +2121,20 @@ function renderStoryBar(s) {
   storyBar.who.hidden = over || !s.hands;
   storyBar.hands.hidden = storyBar.who.hidden || storyBar.who.getAttribute("aria-expanded") !== "true";
   if (s.hands) drawHands(storyBar.hands, s.hands.who, s.hands.each, changeHands);
+  if (over) storyBar.spend.hidden = true;
+  else askLate(s);
   storyBar.back.textContent = over ? "Go on with the story" : "Back to the story";
+}
+
+/** Asked of already, though nobody has said. */
+const lately = new Set();
+
+/** The fight has turned hard since the computer took them. #1102. */
+function askLate(s) {
+  const late = (s.spends || []).filter((h) => !h.plays && !lately.has(h.id));
+  if (!late.length || !storyBar.spend.hidden) return;
+  for (const h of late) lately.add(h.id);
+  askFirst(late);
 }
 
 /** Is the choice of how to run open? */
@@ -2125,8 +2173,14 @@ storyBar.who.addEventListener("click", () => {
   storyBar.hands.hidden = !open;
 });
 
-const changeHands = ({ who, one, plays }) => {
+/** Before the computer plays a hero of the player's own: may they use up what they carry? */
+const askFirst = (heroes) => askSpends(storyBar.spend, heroes, (hero, yes) => tellFight("spend", { actor_id: hero.id, yes }));
+
+const changeHands = async ({ who, one, plays }) => {
   delete storyBar.hands.dataset.now; // refused or not, it shows what is so
+  const handed = plays || who ? [] : (state.spends || []).filter((h) => h.plays && (!one || one.id === h.id));
+  if (!(await askFirst(handed))) return render();
+  delete storyBar.hands.dataset.now;
   return tellFight("hands", one ? { actor_id: one.id, plays } : { who });
 };
 
@@ -2137,14 +2191,16 @@ const runAway = (how) => {
 
 /** Tell a story's fight something that is no move on the board. */
 async function tellFight(what, body) {
-  if (busy) return;
+  if (busy) return false;
   busy = true;
   render();
   say("");
   try {
     commit(await postJSON(`/api/encounter/${state.id}/${what}`, body));
+    return true;
   } catch (e) {
     say(e.message, "bad");
+    return false;
   } finally {
     busy = false;
     if (!anim.busy()) render();
@@ -2168,7 +2224,9 @@ async function tellStory(pick) {
   toStory();
 }
 
-storyBar.auto.addEventListener("click", () => tellStory(1));
+storyBar.auto.addEventListener("click", async () => {
+  if (await askFirst(state.spends || [])) tellStory(1);
+});
 storyBar.back.addEventListener("click", () => (
   state?.status === "finished" ? tellStory(0) : toStory()));
 
@@ -2275,7 +2333,7 @@ document.addEventListener("click", (ev) => {
 // somewhere to hand the board back when it has finished playing.
 anim.init({
   tokenFor: (actorId) =>
-    el.board.querySelector(`.token[data-actor="${CSS.escape(actorId)}"]`),
+    el.board.querySelector(`.token[data-actor="${CSS.escape(actorId)}"], .thing[data-thing="${CSS.escape(actorId)}"]`),
   onReached: tellUpTo,
   onIdle() {
     tellUpTo(Infinity);
@@ -2328,7 +2386,7 @@ function pick([x, y]) {
     return;
   }
   if (aiming === null) {
-    say("Pick Move, Run, Shift or a power first, then click a square.", "warn");
+    say("Pick a way to move or a power first, then click a square.", "warn");
     return;
   }
   const square = [x, y];
@@ -2346,6 +2404,7 @@ function pick([x, y]) {
       say(
         aiming === "shift"
           ? "A shift is one square, and not onto somebody else."
+          : aiming === "jump" ? "No jump lands there."
           : "You cannot reach that square.",
         "warn",
       );

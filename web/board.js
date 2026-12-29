@@ -122,6 +122,10 @@ function movementTones(movement, mode) {
       ["free", m.shift || []],
     ];
   }
+  if (mode === "jump") {
+    const jumps = Object.values(m.jumps || {});
+    return ["risky", "free"].map((tone) => [tone, jumps.filter((j) => j.risky === (tone === "risky")).map((j) => j.path.at(-1))]);
+  }
   if (mode === "run") {
     const warned = m.warnings || {};
     const risky = [];
@@ -229,8 +233,9 @@ export function renderBoard(s) {
   const things = [...doorsOf(board), ...(board.things || [])].sort((a, b) => (a.kind === "trap") - (b.kind === "trap"));
   for (const thing of things) {
     for (const sq of thing.squares || []) {
-      const t = div(`thing thing-${thing.kind}${thing.sprung ? " sprung" : ""}${thing.shut ? " shut" : ""}`);
+      const t = div(`thing thing-${thing.kind}${thing.over ? " over" : thing.sprung ? " sprung" : ""}${thing.shut ? " shut" : ""}`);
       place(t, squareRect(sq[0], sq[1]));
+      t.dataset.thing = thing.id;
       hovers(t, () => thingCard(thing));
       t.addEventListener("mouseenter", () => showReach(thing));
       t.addEventListener("mouseleave", () => showReach(null));
@@ -248,9 +253,10 @@ export function renderBoard(s) {
     if (!squares.length) continue;
 
     const down = isDown(actor);
-    const token = div(`token side-${actor.side || "npc"}`);
+    const token = div(`token side-${actor.side || "npc"}${actor.apart ? " apart" : ""}`);
     if (actor.is_current) token.classList.add("current");
     if (down) token.classList.add("dead");
+    else if ((actor.conditions || []).includes("removed")) token.classList.add("gone");
     if (actor.bloodied && !down) token.classList.add("bloodied");
     place(token, squaresRect(squares));
     token.dataset.actor = actor.id;
@@ -275,7 +281,7 @@ export function renderOrder(s) {
   for (const a of s.actors || []) {
     if (standsStill(a)) continue;
     const down = isDown(a);
-    const chip = div(`unit side-${a.side || "npc"}`);
+    const chip = div(`unit side-${a.side || "npc"}${a.apart ? " apart" : ""}`);
     chip.dataset.actor = a.id;
     if (a.is_current) chip.classList.add("current");
     // A hero at 0 may still get up.

@@ -45,6 +45,7 @@ is not the whole of what makes a creature dangerous.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import copy
 import inspect
@@ -71,10 +72,18 @@ from combat_engine.engine.components import (
     Side,
 )
 from combat_engine.engine.durations import When, keywords_of
-from combat_engine.engine.events import Note
+from combat_engine.engine.events import Note, SurgeSpent
 from combat_engine.engine.expect import Way
-from combat_engine.engine.query import alive, creatures, has_combat_advantage, kinds_of
+from combat_engine.engine.query import (
+    alive,
+    creatures,
+    has_combat_advantage,
+    is_,
+    kinds_of,
+    unseen_by,
+)
 from combat_engine.engine.types import (
+    DEFENCES,
     ActionType,
     Condition,
     DamageType,
@@ -96,16 +105,23 @@ def save_chance(world: Any, eid: int, *, penalty: int = 0,
                 conditions: tuple = (), keywords: frozenset = frozenset()) -> float:
     """`SAVE_CHANCE` for this creature, against an effect like this. #2051.
 
-    Its bonuses are asked what a real save at the end of its turn asks them. A save
-    rolled twice is left out.
+    Its bonuses are asked what a real save at the end of its turn asks them. One rolled
+    twice, because of a condition in it, keeps the better roll. #2073.
     """
+    from combat_engine.engine.components import Powers
+
     held = world.get(eid, Mods)
     bonus = penalty + (held.total("save", {
         "actor": eid, "effect": None, "label": "", "when_": "end",
         "conditions": frozenset(conditions), "keywords": keywords,
         "ongoing": bool(burns), "dtype": min(burns, default=None), "dtypes": tuple(sorted(burns)),
         "granted_via": "", "granted_by": -1}) if held is not None else 0)
-    return min(1.0, max(1 / 20, SAVE_CHANCE + bonus / 20))
+    once = min(1.0, max(0.0, SAVE_CHANCE + bonus / 20))
+    known = world.get(eid, Powers)
+    twice = known.saves_twice if known is not None else ()
+    if "*" in twice or not set(twice).isdisjoint(conditions):
+        once = 1 - (1 - once) ** 2
+    return max(1 / 20, once)
 
 
 def _turns(world: Any, eid: int, one: Laid, table: dict[When, float]) -> float:
@@ -198,6 +214,18 @@ def memo(world: Any, which: str) -> dict:
     return got
 
 
+def other_stores(world: Any, key: Any) -> dict[str, dict]:
+    """Go over to a second set of stores for this board, kept inside the first, and give
+    back the first. For a creature weighed as one of the other side. #2587."""
+    first = _MEMOS.setdefault(world, {})
+    _MEMOS[world] = first.setdefault("other", {}).setdefault(key, {})
+    return first
+
+
+def put_stores(world: Any, stores: dict[str, dict]) -> None:
+    _MEMOS[world] = stores
+
+
 #: The store names. Strings rather than module-level dicts, because the dict
 #: now hangs off the board and the name is all that has to be global.
 #:
@@ -214,6 +242,9 @@ STRANGER = 1_000_000
 #: The second enemy that `_crowd` stands on a measuring board.
 BYSTANDER = STRANGER + 500_000
 PUSH = "push"
+#: Per (creature, row, branch, ally): the attacks it hands that ally. #2020.
+LENT = "lent"
+LIFTED = "lifted"
 #: What a creature was worth in each state it has left.
 STATES = "states"
 SEEN = "seen"
@@ -306,7 +337,7 @@ def _put_by(world: Any, eid: int, was: tuple, now: tuple) -> None:
     """
     states = memo(world, STATES).setdefault(eid, [])
     mine: dict[str, dict] = {}
-    for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES):
+    for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES, LENT):
         store = memo(world, which)
         mine[which] = {k: store.pop(k) for k in [k for k in store if k[0] == eid]}
     # Not the board it was tried on: that is big, and only wanted for a new price.
@@ -707,7 +738,7 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
                 features=frozenset(_listeners(world if begun else w, eid).values())))
         # It moves as it would in the fight, or it walks off and swings at nobody.
         # A row naming no weapon is priced with the one it would use anyway.
-        ask = partial(DoctrinePolicy().decide, w)
+        ask = partial(DoctrinePolicy(weighs_steps=False).decide, w)
         w.decider = lambda who, kind, options, prompt: (
             options[0] if kind == "weapon" else ask(who, kind, options, prompt))
     except Exception:
@@ -757,6 +788,33 @@ def swings(world: Any, eid: int) -> list[str]:
     shoots = gear is not None and gear.ranged is not None
     return [r for r in known.all
             if r in known.known or r != known.ranged or shoots]
+
+
+def how_far(world: Any, eid: int, p: Any) -> int:
+    """How far this creature's `p` goes with what it holds, in squares. #1996.
+
+    "Melee weapon" and "ranged weapon" print no number, and the one on the row is a
+    stand-in. For a shot it is the normal range: past that it is a worse shot.
+    """
+    if not p.reach.kind.startswith(("melee", "ranged")):
+        return p.reach.size
+    store, key = memo(world, ROWS), (eid, p.ref, "how far")
+    if key not in store:
+        from combat_engine.engine.dsl import _reach_of
+
+        far = _reach_of(world, eid, p.reach, p.ref)
+        if p.reach.kind == "ranged" and p.reach.by_weapon:
+            gear = world.get(eid, Gear)
+            arm = gear.aimed if gear is not None else None
+            band = (arm.ranged or arm.thrown) if arm is not None else None
+            far -= band[1] - band[0] if band is not None else 0
+        store[key] = far
+    return store[key]
+
+
+#: Squares nobody crosses and then hits with a melee attack in one row. As far as the
+#: measuring board goes from `HOME`.
+ACROSS = 11
 
 
 def _afresh(w: Any, me: int, foe: int) -> None:
@@ -815,6 +873,12 @@ CHARGE_ROOM = 4
 
 #: How often `scrub` looks. Bounded, for a pair that would lay each other for ever.
 SWEEPS = 5
+
+
+def _beside(me: int) -> int:
+    """The number a bystander has on `me`'s board. A bystander asked whom to attack is
+    measured too, on a board of its own, and mustn't be swept off that. #2020."""
+    return BYSTANDER + (me == BYSTANDER)
 
 
 def scrub(w: Any, me: int, foe: int) -> None:
@@ -880,6 +944,9 @@ def scrub(w: Any, me: int, foe: int) -> None:
 
 
 
+#: How often the enemy strikes to see what that brings back.
+BLOWS = 6
+
 #: Refs that reach these two readers and name no row with a body. Measured
 #: rather than guessed: instrumenting all four `except Exception` sites here
 #: and running the seven `replay` fixtures absorbed **125 exceptions, every
@@ -915,10 +982,12 @@ def _expect(w: Any, me: int, ref: str, foe: int,
         """What stands there, but for its features: `_switch_on` sees to those."""
         return set(w.effects.live) - set(kept.listening if kept is not None else ())
 
-    stood = laid()
+    stood, unseen = laid(), unseen_by(w, foe, me)
 
     def again() -> None:
-        if lay is not None and not stood <= set(w.effects.live):
+        # Its first blow gives it away, and the next outcome begins before that. #2542.
+        if lay is not None and (not stood <= set(w.effects.live)
+                                or unseen_by(w, foe, me) != unseen):
             _afresh(w, me, foe)
             lay()
             stood.clear()
@@ -962,6 +1031,11 @@ POSED = "measured origin:"
 OPEN = "open to the attacker"
 #: In a `sort`: the target has lost some hit points already. #2312.
 HURT = "hurt already"
+#: In a `sort`: the target can't see the attacker. #2542.
+UNSEEN = "can't see the attacker"
+#: And won't when the first blow has landed: a veil that lasts the whole attack, or a blind
+#: enemy. One who only hides is seen from then on.
+STILL_UNSEEN = "can't see the attacker at all"
 #: In a `sort`: the attacker has laid this row on the target, a quarry or a curse or an
 #: oath. And that another enemy stands beside the attacker, which some of them mind. #2401.
 MARKED = "marked by the attacker:"
@@ -994,6 +1068,45 @@ def _code_asks(fn: Any, words: Callable[[Any], bool], deep: bool = True) -> bool
     return False
 
 
+def _names(ref: str, body: Any) -> list[str]:
+    """The other rows of the same creature that this one's code names."""
+    whose = ref.partition("a")[0]
+    return [c for c in body.__code__.co_consts
+            if isinstance(c, str) and c != ref and c.partition("a")[0] == whose]
+
+
+@cache
+def swings_with(ref: str) -> tuple[str, ...]:
+    """The attacks a row makes that rolls none of its own: "makes two claw attacks".
+
+    Without them it was worth the same against anybody, however hard to hit. #2548."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref) if ref else None
+    if p is None or p.body is None or p.attack is not None or p.target.side != "enemy":
+        return ()
+    return tuple(r for r in _names(ref, p.body)
+                 if (row := get(r)) is not None and row.attack is not None)
+
+
+def _row_asks(ref: str, words: Callable[[Any], bool]) -> bool:
+    """Does this row ask it, or a row that it swings with? "Makes two of its claw attacks"
+    names the claw, and it's the claw that asks. #2542."""
+    from combat_engine.engine.dsl import get
+
+    todo, seen = [ref], set()
+    while todo:
+        name = todo.pop()
+        p = get(name) if name and name not in seen else None
+        seen.add(name)
+        if p is None or p.body is None:
+            continue
+        if _code_asks(p.body, words):
+            return True
+        todo += _names(name, p.body)
+    return False
+
+
 def _reads_the_edge(word: str) -> bool:
     return word == "advantage" or word in {
         "had_advantage", "has_advantage", "has_combat_advantage", "advantage_on_roll"}
@@ -1002,10 +1115,7 @@ def _reads_the_edge(word: str) -> bool:
 @cache
 def _asks_the_sort(ref: str) -> bool:
     """Does this row ask what sort of creature it is aimed at?"""
-    from combat_engine.engine.dsl import get
-
-    p = get(ref) if ref else None
-    return p is not None and p.body is not None and _code_asks(p.body, _reads_the_sort)
+    return _row_asks(ref, _reads_the_sort)
 
 
 def _reads_the_sort(word: str) -> bool:
@@ -1015,13 +1125,10 @@ def _reads_the_sort(word: str) -> bool:
 @cache
 def _asks_the_edge(ref: str) -> bool:
     """Does this row do something else to an enemy its user has the edge on?"""
-    from combat_engine.engine.dsl import get
-
-    p = get(ref) if ref else None
-    return p is not None and p.body is not None and _code_asks(p.body, _reads_the_edge)
+    return _row_asks(ref, _reads_the_edge)
 
 
-def _minds_the_edge(world: Any, eid: int, ref: str) -> bool:
+def minds_the_edge(world: Any, eid: int, ref: str) -> bool:
     """Is this row worth more, by `eid`, than its better odds against an enemy it has
     the edge on? By the row, by a feature that listens, or by a bonus that asks."""
     if _asks_the_edge(ref):
@@ -1032,14 +1139,21 @@ def _minds_the_edge(world: Any, eid: int, ref: str) -> bool:
 @cache
 def _asks_the_hurt(ref: str) -> bool:
     """Does this row ask if somebody has lost any hit points?"""
-    from combat_engine.engine.dsl import get
-
-    p = get(ref) if ref else None
-    return p is not None and p.body is not None and _code_asks(p.body, _reads_the_hurt)
+    return _row_asks(ref, _reads_the_hurt)
 
 
 def _reads_the_hurt(word: str) -> bool:
     return word == "wounded"
+
+
+@cache
+def _asks_the_unseen(ref: str) -> bool:
+    """Does this row ask who can see its user?"""
+    return _row_asks(ref, _reads_the_unseen)
+
+
+def _reads_the_unseen(word: str) -> bool:
+    return word in {"unseen_by", "_unseen_by", "unseen_by_it", "hidden_from"}
 
 
 @cache
@@ -1216,6 +1330,14 @@ def sort_of(world: Any, ref: str, target: int) -> frozenset[str]:
     return kinds_of(world, target) if _asks_the_sort(ref) else frozenset()
 
 
+def _stays_unseen(world: Any, eid: int, target: int) -> bool:
+    """Would this target still not see it after its first blow?"""
+    pair = (Relation.HIDDEN_FROM, eid, target)
+    return is_(world, target, Condition.BLINDED) or any(
+        pair in e.relations and not e.shown_by_attack and not e.suspended
+        for e in world.effects.live.values())
+
+
 def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
     """`sort_of`, and whether `eid` has the edge on this target, if this row by this
     creature does more for it than land more often. #2033."""
@@ -1230,13 +1352,17 @@ def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
     if health is not None and health.hp < health.max_hp and (
             _asks_the_hurt(ref) or _heeds(world, eid, "hurt", _asks_the_hurt, _reads_the_hurt)):
         sort |= {HURT}
-    if not _minds_the_edge(world, eid, ref):
+    if (_asks_the_unseen(ref) or _heeds(world, eid, "unseen", _asks_the_unseen,
+                                        _reads_the_unseen)) and unseen_by(world, target, eid):
+        sort |= {STILL_UNSEEN if _stays_unseen(world, eid, target) else UNSEEN}
+    if not minds_the_edge(world, eid, ref):
         return sort
     store = memo(world, CHANCE)
     key = (getattr(world, "round", 0), eid, target, ref, OPEN)
     if key not in store:
         p = get(ref)
-        store[key] = p is not None and p.attack is not None and has_combat_advantage(
+        store[key] = p is not None and (
+            p.attack is not None or bool(swings_with(ref))) and has_combat_advantage(
             world, eid, target, ref, mode=p.reach.kind if p.reach else "")
     return sort | {OPEN} if store[key] else sort
 
@@ -1277,6 +1403,11 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
             hurt = w.get(foe, Health)
             hurt.hp = hurt.max_hp - 1
             continue
+        if word in (UNSEEN, STILL_UNSEEN):
+            veil = w.effects.apply(me, me, When.ENCOUNTER, by="measured",
+                                   relations=[(Relation.HIDDEN_FROM, me, foe)])
+            veil.shown_by_attack = word == UNSEEN       # #2547
+            continue
         if word == OPEN:
             w.effects.apply(foe, me, When.ENCOUNTER, by="measured",
                             relations=[(Relation.GRANTS_CA_TO, foe, me)])
@@ -1290,7 +1421,7 @@ def _crowd(w: Any, me: int, beyond: Team | None = None, gap: int = 1, many: int 
     from combat_engine.content import dummy
 
     x, y = HOME[0] if beyond is None else HOME[1]
-    had, w._next = w._next, BYSTANDER - 1
+    had, w._next = w._next, _beside(me) - 1
     for at in ([(x, y + 1)] if beyond is None
                else [(x + gap, y + 1), (x + gap, y - 1)][:many]):
         # As hard to hit as the baseline: a burst beside the target rolls against it. #2518.
@@ -1428,16 +1559,17 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
         out, paths = 0.0, []
     store[key] = out
     store[_key(eid, ref, arm, sort, "burns")] = frozenset(kinds)
-    # One roll that does nothing on a miss is what most rows are, and needs no paths.
+    # One roll that does the same on every hit, and nothing on a miss, needs no paths.
     store[*key, "paths"] = tuple(paths)
-    store[*key, "plain"] = all((w.hits, w.misses, w.near) == (1, 0, ()) for w in paths)
+    store[*key, "plain"] = len({w.dealt for w in paths}) < 2 and all(
+        (w.hits, w.misses, w.near) == (1, 0, ()) for w in paths)
     return out
 
 
 def spreads(world: Any, eid: int, ref: str, side: Team, arm: Arm = None,
             gap: int = 1, more: bool = False) -> float:
     """The hit points `ref` takes off one more of `side`, `gap` squares from its target,
-    or off two of them if `more`. #2430, #2518.
+    or off two of them if `more`. Under 0 is on the user's side of it. #2430, #2518.
 
     What *they* take, and not what the row does more of with them there: a friend across
     the target makes a flank, and that read as harm to the friend.
@@ -1445,13 +1577,14 @@ def spreads(world: Any, eid: int, ref: str, side: Team, arm: Arm = None,
     `side` is as the measuring board has it, where the user is a hero."""
     sort = frozenset({f"{BESIDE[side]}, {gap}{'+' * more}"})
     return _tried(world, eid, ref, _key(eid, ref, arm, sort, "spread"), arm, sort,
-                  only=(BYSTANDER, BYSTANDER + 1))
+                  only=(_beside(eid), _beside(eid) + 1))
 
 
 def takes_one(world: Any, eid: int, ref: str, side: Team, arm: Arm = None) -> bool:
     """With two of `side` there, does `ref` still hurt only one? #2518."""
-    return (spreads(world, eid, ref, side, arm, more=True)
-            < 1.5 * spreads(world, eid, ref, side, arm))
+    at = -2 if round_its_user(world, eid, ref, side, arm) else 1
+    return (spreads(world, eid, ref, side, arm, at, more=True)
+            < 1.5 * spreads(world, eid, ref, side, arm, at))
 
 
 @cache
@@ -1472,13 +1605,52 @@ def _may_reach_on(ref: str) -> bool:
 SPLASH = 5
 
 
-def splash_at(world: Any, eid: int, ref: str, side: Team, gap: int, arm: Arm = None) -> float:
-    """`spreads` for somebody `gap` squares from the target. One that hurts nobody beside
-    its target is not tried farther off."""
+def round_its_user(world: Any, eid: int, ref: str, side: Team, arm: Arm = None) -> bool:
+    """Does the rest of this blow go off round the one who strikes it? #2518.
+
+    It then hurts somebody at their back, two squares from the target, and nobody two
+    squares behind the target.
+    """
+    return (_may_reach_on(ref) and spreads(world, eid, ref, side, arm, -2) > 0
+            and not spreads(world, eid, ref, side, arm, 2))
+
+
+def splash_at(world: Any, eid: int, ref: str, side: Team, gap: int, arm: Arm = None,
+              mine: int = 0) -> float:
+    """`spreads` for somebody `gap` squares from the target, and `mine` from the user if it
+    may go off round them. One that hurts nobody beside its target is not tried farther
+    off."""
+    if mine and round_its_user(world, eid, ref, side, arm):
+        # Counted from the user, so tried at their back, one farther from the target.
+        at = 1 if gap <= 1 and mine == 1 else mine + 1
+        return spreads(world, eid, ref, side, arm, -at) if at <= HOME[1][0] else 0.0
     near = spreads(world, eid, ref, side, arm)
     if gap <= 1 or not near:
         return near
     return spreads(world, eid, ref, side, arm, gap) if _may_reach_on(ref) else 0.0
+
+
+def still_to_swing(world: Any, eid: int, ref: str) -> bool:
+    """Is `eid` in the middle of `ref` with a melee attack of it yet to make? #2386.
+
+    How many it makes is what it made on the measuring board, where the one enemy is
+    beside it, so a second at "a different target" is not counted. A row that does as
+    much from across the board needs nobody close.
+    """
+    from combat_engine.engine.events import AttackDeclared, PowerUsed
+
+    made = 0
+    for ev in reversed(world.bus.log):
+        if isinstance(ev, AttackDeclared) and ev.attacker == eid:
+            made += 1
+        elif isinstance(ev, PowerUsed) and ev.actor == eid and ev.power == ref:
+            break
+    else:
+        return False
+    row_damage(world, eid, ref)
+    paths = memo(world, ROWS).get((*_key(eid, ref, None, frozenset()), "paths"), ())
+    most = max((way.hits + way.misses for way in paths), default=0)
+    return made < most and not lands_from(world, eid, ref, ACROSS)
 
 
 def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
@@ -1654,6 +1826,208 @@ def stance_gain(world: Any, eid: int, ref: str, blow: str = "",
         held.items = kept
     store[key] = max(0.0, gain)
     return store[key]
+
+
+def lifts(world: Any, eid: int, ref: str) -> tuple[float, bool]:
+    """What `ref`, once used, adds to each later blow of its user, and whether it goes on
+    doing so: oil on the blade for the fight, or a poison the next hit uses up. #1102.
+
+    Nothing for one that is over by the next turn. `boost_gain` sees to those.
+    """
+    store, key = memo(world, STANCES), (eid, ref, "lifts")
+    if key in store:
+        return store[key]
+    blow = _plain_blow(world, eid)
+    gain = stance_gain(world, eid, ref, blow) if blow else 0.0
+    stays = False
+    if gain > 0 and (made := _bench(world, eid)) is not None:
+        w, me, foe = made
+        _afresh(w, me, foe)
+        stood = set(w.effects.live)
+        try:
+            _expect(w, me, ref, foe)
+            laid = {i for i, e in w.effects.live.items()
+                    if i not in stood and e.when is When.ENCOUNTER}
+            gain = gain if laid else 0.0
+            _expect(w, me, blow, foe)
+            stays = bool(laid) and laid <= set(w.effects.live)
+        except Exception:
+            gain = 0.0
+        _afresh(w, me, foe)
+    store[key] = gain, stays
+    return store[key]
+
+
+def _needs_a_hold(world: Any, eid: int, ref: str) -> bool:
+    """Is this an attack that only works while its user holds somebody?"""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    return p is not None and p.attack is not None and (
+        p.target.relation is Relation.GRABBED_BY
+        or ("grab" in (p.requires_text or "") and p.requires is not None
+            and p.requires(world, eid)))
+
+
+def hold_worth(world: Any, eid: int, victim: int) -> float:
+    """What holding `victim` is still worth to `eid`, in hit points. #2592."""
+    rows = swings(world, eid)
+    need = [r for r in rows if _needs_a_hold(world, eid, r)]
+    more = 0.0
+    if need:
+        other = max((risked(world, victim, expected_vs(world, eid, r, victim))
+                     for r in rows if r not in need), default=0.0)
+        more = max(0.0, max(risked(world, victim, expected_vs(world, eid, r, victim))
+                            for r in need) - other)
+    held = Laid(when=When.EONT, conditions=(Condition.GRABBED,))
+    kept = potential(world, victim) * denial(world, victim, (held,))
+    return more * min(rounds_left(world, eid), rounds_left(world, victim)) + kept
+
+
+def _guards_of(world: Any, eid: int) -> tuple[dict[Any, int], dict[Any, int]]:
+    """Its defences, and what it takes off each kind of damage."""
+    from combat_engine.engine.components import Defences
+    from combat_engine.engine.query import defence
+    from combat_engine.engine.resolve import _resists
+
+    held = world.get(eid, Defences) or Defences()
+    return ({d: defence(world, eid, d) for d in DEFENCES},
+            {t: _resists(world, eid, t, held, {}) for t in DamageType})
+
+
+def guard(world: Any, eid: int, ref: str) -> tuple[dict[Any, int], dict[Any, int], bool]:
+    """What using `ref` adds to its user's defences and takes off damage, and whether that
+    lasts the fight. Tried on the measuring board, so what doesn't add up doesn't. #2560.
+
+    Nothing for one that takes a healing surge: that is a heal, and unhurt a waste."""
+    store = memo(world, STANCES)
+    key = (eid, ref, "guard")
+    if key in store:
+        return store[key]
+    made = _bench(world, eid) if _runnable(ref) else None
+    up: dict[Any, int] = {}
+    off: dict[Any, int] = {}
+    stays = False
+    if made is not None:
+        w, me, foe = made
+        _afresh(w, me, foe)
+        stood, (defences, resists) = set(w.effects.live), _guards_of(w, me)
+        told = len(w.bus.log)
+        try:
+            _expect(w, me, ref, foe)
+            now, less = _guards_of(w, me)
+            up = {d: n - defences[d] for d, n in now.items() if n > defences[d]}
+            off = {t: n - resists[t] for t, n in less.items() if n > resists[t]}
+            holds = [e for i, e in w.effects.live.items() if i not in stood and any(
+                who == me and m.what.startswith(("resist", *(d.value for d in up)))
+                for who, m in e.mods)]
+            stays = bool(holds) and all(e.when in (When.ENCOUNTER, When.STANCE) for e in holds)
+            if any(isinstance(ev, SurgeSpent) for ev in w.bus.log[told:]):
+                up, off = {}, {}
+        except Exception:
+            up, off = {}, {}
+        _afresh(w, me, foe)
+    store[key] = up, off, stays
+    return store[key]
+
+
+def struck_back(world: Any, eid: int, ref: str) -> tuple[float, bool]:
+    """What an enemy beside the user of `ref` takes for one plain blow at it, and whether
+    that lasts the fight. #2564."""
+    from combat_engine.engine import Rng
+    from combat_engine.engine.dsl import use
+
+    store = memo(world, STANCES)
+    key = (eid, ref, "back")
+    if key in store:
+        return store[key]
+    made = _bench(world, eid) if _runnable(ref) else None
+    took, stays = 0, False
+    if made is not None:
+        w, me, foe = made
+        rng, health = w.rng, w.need(foe, Health)
+        try:
+            # Afresh for each, since many pay once a round.
+            for seed in range(BLOWS):
+                _afresh(w, me, foe)
+                w.rng, stood = Rng(seed), set(w.effects.live)
+                use(w, me, ref, spend=False)
+                stays = any(e.when in (When.ENCOUNTER, When.STANCE)
+                            for i, e in w.effects.live.items() if i not in stood)
+                left = health.hp
+                use(w, foe, "dummy:mba", targets=[me], spend=False)
+                took += left - health.hp
+        except Exception:
+            took = 0
+        w.rng = rng
+        _afresh(w, me, foe)
+    store[key] = max(0, took) / BLOWS, stays
+    return store[key]
+
+
+def _blows_at(world: Any, eid: int) -> list[tuple[int, Any, float, float, int]]:
+    """For every enemy that can get at `eid`: who, its best attack, what that does on
+    average, how often it hits, and how many it could go for instead."""
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.grid import distance
+
+    side, at = world.get(eid, Side), world.get(eid, Position)
+    if side is None or at is None:
+        return []
+    ours = [world.need(e, Position).square for e in creatures(world)
+            if alive(world, e) and (s := world.get(e, Side)) is not None
+            and s.team is side.team and world.get(e, Position) is not None]
+    out = []
+    for foe in creatures(world):
+        them, stand, known = world.get(foe, Side), world.get(foe, Position), world.get(foe, Powers)
+        if (them is None or them.team is side.team or stand is None or known is None
+                or not alive(world, foe)):
+            continue
+        best = None
+        for blow in swings(world, foe):
+            p = get(blow)
+            if (p is None or p.attack is None or p.reach is None or not known.available(blow)
+                    or distance(stand.square, at.square)
+                    > (span := max(1, p.reach.size) + _speed_under(world, foe, None))):
+                continue
+            does, odds = expected_vs(world, foe, blow, eid), chance(world, foe, eid, p)
+            if not odds or does <= (best[2] if best else 0.0):
+                continue
+            others = 1 if p.target.everyone else sum(
+                distance(stand.square, square) <= span for square in ours)
+            best = foe, p, does, odds, max(1, others)
+        if best is not None:
+            out.append(best)
+    return out
+
+
+def kept_off(world: Any, eid: int, ref: str) -> float:
+    """What guarding its user is worth: the hit points of its own output that `ref` saves,
+    and what whoever attacks it loses by that. #2560, #2564."""
+    rounds = rounds_left(world, eid) if guard(world, eid, ref)[2] else 1.0
+    saved = risked(world, eid, kept_off_a_round(world, eid, ref) * rounds)
+    back, stays = struck_back(world, eid, ref)
+    if not back:
+        return saved
+    rounds = rounds_left(world, eid) if stays else 1.0
+    return saved + sum(risked(world, foe, back * rounds / others)
+                       for foe, p, _, _, others in _blows_at(world, eid)
+                       if p.reach.kind == "melee")
+
+
+def kept_off_a_round(world: Any, eid: int, ref: str) -> float:
+    """The damage `ref` keeps off its user in one round: how much less often each enemy's
+    best attack hits, and how much less it does. An enemy with others in reach may well
+    go for them."""
+    up, off, _ = guard(world, eid, ref)
+    if not (up or off):
+        return 0.0
+    saved = 0.0
+    for _, p, does, odds, others in _blows_at(world, eid):
+        now = max(0.05, odds - up.get(p.attack.vs, 0) / 20)
+        spares = min((off.get(t, 0) for t in row_types(p.ref)), default=0)
+        saved += (does - now * max(0.0, does / odds - spares)) / others
+    return saved
 
 
 def shut_out(world: Any, eid: int, ref: str) -> bool:
@@ -1916,6 +2290,7 @@ def row_effects(world: Any, eid: int, ref: str, arm: Arm = None,
     caller knowing which conditions imply it.
     """
     from combat_engine.engine.conditions import RULES
+    from combat_engine.engine.events import ForcedMove
 
     # **Two stores, because this one function fills both.** `row_push` reads
     # `PUSH` and never computes it -- it calls back into here -- so the two
@@ -1951,6 +2326,11 @@ def row_effects(world: Any, eid: int, ref: str, arm: Arm = None,
     shoves[key] = (max(abs(landed.square[0] - HOME[1][0]),
                        abs(landed.square[1] - HOME[1][1]))
                    if landed is not None else 0)
+    # A slide goes anywhere, and a push only away. #2158.
+    if shoves[key]:
+        shoves[(*key, "how")] = next(
+            (ev.how for ev in reversed(w.bus.log)
+             if isinstance(ev, ForcedMove) and ev.target == foe), None)
     out: dict[tuple, Laid] = {}
     for eff in w.effects.of(foe):
         if eff.label.startswith(POSED):
@@ -1994,21 +2374,228 @@ def row_push(world: Any, eid: int, ref: str, arm: Arm = None,
     return store.get(key, 0)
 
 
-def _chance(world: Any, eid: int, target: int, p: Any, arm: Arm) -> float | None:
+def row_shoves(world: Any, eid: int, ref: str, arm: Arm = None,
+               sort: frozenset[str] = frozenset()) -> Any:
+    """Is it a push, a pull or a slide? None for a row that shoves nobody. #2158."""
+    if not row_push(world, eid, ref, arm, sort):
+        return None
+    return memo(world, PUSH).get((*_key(eid, ref, arm, sort), "how"))
+
+
+@cache
+def may_lend(ref: str) -> bool:
+    """Could this row hand somebody else an attack? Read off its text, so that only those
+    that could are tried with an ally on the board."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    if p is None or p.body is None or p.action is ActionType.NONE:
+        return False
+    try:
+        text = inspect.getsource(p.body)
+    except (OSError, TypeError):
+        return False
+    return any(word in text for word in (
+        ".basic(", ".grant_attack(", ".grant_basic(", ".use_on_a_foe("))
+
+
+@cache
+def may_lift(ref: str) -> bool:
+    """Could this row, with no attack of its own, make a friend's blows better? Read off its
+    text, so that only those that could are tried with a friend on the board."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    if (p is None or p.body is None or p.attack is not None or p.triggers
+            or p.action is ActionType.NONE):
+        return False
+    try:
+        text = inspect.getsource(p.body)
+    except (OSError, TypeError):
+        return False
+    return any(word in text for word in (
+        ".bonus(", ".grants_in(", "GRANTS_CA_TO", "Mod(", ".invisible(", "HIDDEN_FROM"))
+
+
+def lifted(world: Any, eid: int, ref: str, mate: int, named: bool,
+           branch: int = 0) -> tuple[float, float, float]:
+    """What this row does for `mate`'s own blows: points on the roll, points of damage, and
+    for how many rounds. #2278.
+
+    Tried like `lent`, with a copy of that very friend beside the baseline. What it does to
+    the baseline itself, like making it easy to hit, is `enabled`'s and isn't counted here.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.rng import average, dice_or_flat
+
+    none = (0.0, 0.0, 0.0)
+    if not may_lift(ref):
+        return none
+    store, key = memo(world, LIFTED), (eid, ref, branch, mate, named)
+    if key in store:
+        return store[key]
+    store[key] = none
+    blow, made = get(_plain_blow(world, mate)), _bench(world, eid)
+    if blow is None or made is None:
+        return none
+    w, me, foe = made
+    row = get(ref)
+    _afresh(w, me, foe)
+    had, w._next = w._next, _beside(me) - 1
+    pal = w.spawn(*[copy.deepcopy(c) for c in world.components_of(mate)])
+    w._next = had
+    w.need(pal, Side).team = w.need(me, Side).team
+    place(w, pal, (HOME[1][0], HOME[1][1] + 1))
+    stood = set(w.effects.live)
+    w.rng = _Always(10)
+    try:
+        before = blow.hit_chance(w, pal, foe)
+        at = pal if named else foe
+        (row.body_of(branch) or row.body)(
+            Cast(world=w, me=me, ref=ref, target=at, targets=[at], branch=branch))
+        new = [e for i, e in w.effects.live.items() if i not in stood]
+        for eff in [e for e in new if e.owner == foe and (e.mods or e.conditions)]:
+            w.effects.end(eff, "measured")
+        after = blow.hit_chance(w, pal, foe)
+        ctx = {"source": pal, "attacker": pal, "target": foe, "power": blow.ref}
+        hurt, helps = 0.0, []
+        for eff in new:
+            its = [m for who, m in eff.mods if who == pal and m.what in ("attack", "damage")]
+            if its or any(pal in ends for _, *ends in eff.relations):
+                # One that the next attack uses up helps once, and so does being unseen.
+                rounds = ENABLE_ROUNDS.get(eff.when, 1.0)
+                spent = eff.subs or any(k is Relation.HIDDEN_FROM for k, *_ in eff.relations)
+                helps.append(min(1.0, rounds) if spent else rounds)
+            hurt += sum((sum(average(dice_or_flat(d)) for d in m.dice) or m.value)
+                        for m in its if m.what == "damage" and m.applies(ctx))
+        if helps and before and after:
+            store[key] = (after - before) * 20, hurt, max(helps)
+    except Exception:
+        store[key] = none
+    finally:
+        _afresh(w, me, foe)
+    return store[key]
+
+
+class _Always:
+    """Dice that show one face on every d20, and the middle of everything else."""
+
+    def __init__(self, face: int) -> None:
+        self.face = face
+
+    def roll(self, expr: str | int) -> Any:
+        from combat_engine.engine.rng import Roll, average, dice_or_flat
+
+        if str(expr).startswith("1d20"):
+            return Roll(expr="1d20", dice=[self.face], bonus=0)
+        return Roll(expr=str(expr), dice=[round(average(dice_or_flat(expr)))], bonus=0)
+
+    def d20(self) -> Any:
+        return self.roll("1d20")
+
+    def to_hit(self, need: Any) -> Any:
+        return self.d20()
+
+    def die(self, faces: int) -> int:
+        return (faces + 1) // 2
+
+    def choice(self, seq: Any) -> Any:
+        return seq[0]
+
+
+def _its_own_attack(ref: str) -> bool:
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    return p is not None and p.attack is not None and not p.triggers
+
+
+def lent(world: Any, eid: int, ref: str, mate: int, named: bool,
+         branch: int = 0) -> tuple[tuple[str, int, int, bool, bool], ...]:
+    """The attacks this row hands to `mate`: which row, what it adds to the roll and to
+    the damage, and whether it comes when the row's own attack hits, and when it misses.
+
+    Tried with a copy of that very ally beside the baseline, so a row that asks what the
+    ally is gets its answer. `named` is that the row is aimed at the ally. #2020.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import PowerUsed
+    from combat_engine.engine.movement import place
+
+    if not may_lend(ref):
+        return ()
+    store, key = memo(world, LENT), (eid, ref, branch, mate, named)
+    if key in store:
+        return store[key]
+    store[key] = ()
+    made = _bench(world, eid)
+    if made is None:
+        return ()
+    w, me, foe = made
+    row = get(ref)
+    body = row.body_of(branch) or row.body
+    seen: dict[tuple[str, int, int], set[bool]] = {}
+    for hits in (True, False):
+        _afresh(w, me, foe)
+        had, w._next = w._next, _beside(me) - 1
+        pal = w.spawn(*[copy.deepcopy(c) for c in world.components_of(mate)])
+        w._next = had
+        w.need(pal, Side).team = w.need(me, Side).team
+        place(w, pal, (HOME[1][0], HOME[1][1] + 1))
+
+        def told(ev: Any, pal: int = pal, hits: bool = hits) -> None:
+            # A row that names no victim makes it hit itself. That is worth nothing.
+            # An at-will it is let use is its own, and says nobody granted it.
+            if ev.actor == pal and pal not in ev.targets and (ev.granted_by == me or (
+                    foe in ev.targets and _its_own_attack(ev.power))):
+                more = [m for e in w.effects.of(pal) if e.by == ref
+                        for who, m in e.mods if who == pal]
+                seen.setdefault((ev.power, *(
+                    sum(m.value for m in more if m.what == what and isinstance(m.value, int))
+                    for what in ("attack", "damage"))), set()).add(hits)
+
+        ear = w.bus.on(PowerUsed, told)
+        at = pal if named else foe
+        w.rng = _Always(19 if hits else 1)
+        try:
+            body(Cast(world=w, me=me, ref=ref, target=at, targets=[at], branch=branch))
+        except Exception:
+            seen.clear()
+        finally:
+            w.bus.off(ear)
+            _afresh(w, me, foe)
+    store[key] = tuple((*what, True in when, False in when)
+                       for what, when in sorted(seen.items()))
+    return store[key]
+
+
+def _chance(world: Any, eid: int, target: int, p: Any, arm: Arm,
+            how: str = "") -> float | None:
     if p is None:
         return None
     weapon, branch = arm or ("", 0)
-    return p.hit_chance(world, eid, target, branch, weapon=weapon)
+    if p.attack is None and (with_ := swings_with(p.ref)):
+        from combat_engine.engine.dsl import get
+
+        each = [c for r in with_ if (row := get(r)) is not None
+                and (c := row.hit_chance(world, eid, target, 0, weapon=weapon,
+                                         how=how)) is not None]
+        return sum(each) / len(each) if each else None
+    return p.hit_chance(world, eid, target, branch, weapon=weapon, how=how)
 
 
-def chance(world: Any, eid: int, target: int, p: Any, arm: Arm = None) -> float | None:
+def chance(world: Any, eid: int, target: int, p: Any, arm: Arm = None,
+           how: str = "") -> float | None:
     """`_chance` in the fight itself, asked once until something changes. #2173."""
     if p is None:
         return None
     store = memo(world, CHANCE)
-    key = (getattr(world, "round", 0), eid, target, _with(p.ref, arm))
+    key = (getattr(world, "round", 0), eid, target, _with(p.ref, arm), how)
     if key not in store:
-        store[key] = _chance(world, eid, target, p, arm)
+        store[key] = _chance(world, eid, target, p, arm, how)
     return store[key]
 
 
@@ -2077,7 +2664,8 @@ def row_types(ref: str) -> tuple[DamageType, ...]:
 
 
 def after_defences(world: Any, target: int, types: tuple[DamageType, ...],
-                   dmg: float, by: int | None = None) -> float:
+                   dmg: float, by: int | None = None, ref: str = "",
+                   branch: int = 0) -> float:
     """`dmg` as the target would actually take it. #317.
 
     **The scorer consulted none of this.** `expected_vs` scaled by hit chance and
@@ -2118,7 +2706,10 @@ def after_defences(world: Any, target: int, types: tuple[DamageType, ...],
 
     if dmg <= 0:
         return 0.0
-    ctx = {"source": by, "target": target}
+    ctx: dict[str, Any] = {"source": by, "target": target}
+    if ref:
+        # Some take half from one kind of attack only. #2579.
+        ctx |= {"power": ref, "branch": branch, "from_attack": True}
     if takes_half(world, target, frozenset(types), ctx) and not (
             by is not None and _mods(world, by, "ignore insubstantial", ctx)):
         dmg /= 2
@@ -2201,7 +2792,7 @@ def capacity(world: Any, of: Team) -> float:
 
 
 def expected_vs(world: Any, eid: int, ref: str, target: int,
-                *, attack: int = 0, arm: Arm = None) -> float:
+                *, attack: int = 0, arm: Arm = None, how: str = "") -> float:
     """What one row would deal to a **real** target, in hit points.
 
     `row_damage` prices a row against the baseline, which is what makes two rows
@@ -2216,21 +2807,24 @@ def expected_vs(world: Any, eid: int, ref: str, target: int,
     hits, so the reachable range is 1/20 to 19/20 and a linear shift outside it
     would invent damage or forgive it.
 
+    `how` is "charge" or "opportunity" for a blow struck as one, whose chance to land
+    is its own. #2219.
+
     A row with no attack line at all is damage that does not need to land, so it
     is returned unscaled rather than being scaled by a hit chance of `None`.
     """
     store = memo(world, VS)
-    key = (getattr(world, "round", 0), eid, _with(ref, arm), target, attack)
+    key = (getattr(world, "round", 0), eid, _with(ref, arm), target, attack, how)
     seen = store.get(key)
     if seen is not None:
         return seen
-    got = _expected_vs(world, eid, ref, target, attack=attack, arm=arm)
+    got = _expected_vs(world, eid, ref, target, attack=attack, arm=arm, how=how)
     store[key] = got
     return got
 
 
 def _expected_vs(world: Any, eid: int, ref: str, target: int,
-                 *, attack: int = 0, arm: Arm = None) -> float:
+                 *, attack: int = 0, arm: Arm = None, how: str = "") -> float:
     """`expected_vs` without the memo. Split so the cache has one entry point."""
     from combat_engine.engine.dsl import get
 
@@ -2238,7 +2832,7 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
     if dmg <= 0:
         return 0.0
     p = get(ref)
-    live = chance(world, eid, target, p, arm)
+    live = chance(world, eid, target, p, arm, how)
     base = _baseline_hit(world, eid, ref, arm, _sort_for(world, eid, ref, target))
     if live is None or base is None or base <= 0:
         return dmg
@@ -2272,7 +2866,8 @@ def _over_the_ways(world: Any, eid: int, ref: str, target: int, arm: Arm, dmg: f
                for way in paths if not (spared and missed(way)))
 
 
-def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> float:
+def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None,
+              how: str = "") -> float:
     """The hit points `ref` is expected to take off `target`, which has only so many.
 
     `expected_vs`, until a hit does more than is left. The cap belongs on each way the
@@ -2282,7 +2877,7 @@ def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> f
     from combat_engine.engine.dsl import get
 
     left = float(effective_hp(world, target))
-    whole = expected_vs(world, eid, ref, target, arm=arm)
+    whole = expected_vs(world, eid, ref, target, arm=arm, how=how)
     sort = _sort_for(world, eid, ref, target)
     paths = memo(world, ROWS).get(_key(eid, ref, arm, sort, "paths"), ())
     if whole <= 0 or left <= 0 or not paths:
@@ -2291,7 +2886,7 @@ def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> f
     most = max(way.dealt for way in paths) * dmg
     if most <= left * row_damage(world, eid, ref, arm, sort):
         return min(whole, left)
-    live = chance(world, eid, target, get(ref), arm)
+    live = chance(world, eid, target, get(ref), arm, how)
     base = _baseline_hit(world, eid, ref, arm, sort)
     if live is None or base is None:
         live = base = 0.5
@@ -2334,7 +2929,7 @@ def _against(world: Any, eid: int, ref: str, target: int,
             now = _at_once(world, eid, ref, arm, sort)
             dmg = now + (dmg - now) * SAVE_CHANCE / chance
     # **What the target would actually take**, which this did not ask. #317.
-    return after_defences(world, target, row_types(ref), dmg, eid)
+    return after_defences(world, target, row_types(ref), dmg, eid, ref, arm[1] if arm else 0)
 
 
 @dataclass(frozen=True)
@@ -2380,6 +2975,8 @@ class Pinned:
     #: hand-set constant #314 exists to remove. Pricing `no_reactions` is the real
     #: fix and it wants a term for conceded opportunity attacks.
     one_action: bool = False
+    #: Somebody else chooses what it does, and makes it hit its own friends. #2587.
+    turned: bool = False
 
 
 def from_rules(conds: Sequence[Condition], mods: Sequence[Any] = ()) -> Pinned:
@@ -2409,6 +3006,7 @@ def from_rules(conds: Sequence[Condition], mods: Sequence[Any] = ()) -> Pinned:
             weakened=out.weakened or r.weakened,
             attack=out.attack + r.attack,
             one_action=out.one_action or r.one_action,
+            turned=out.turned or cond is Condition.DOMINATED,
         )
     extra = sum(m.value for m in mods if getattr(m, "what", "") == "attack")
     if extra:
@@ -2555,7 +3153,7 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
             continue
         if pin is not None and pin.no_standard and p.action is ActionType.STANDARD:
             continue
-        span = max(1, p.reach.size) + speed
+        span = max(1, how_far(world, eid, p)) + speed
         area = p.reach.kind in ("close_burst", "close_blast", "area_burst", "wall")
         for target in foes:
             them = world.get(target, Position)
@@ -2575,6 +3173,37 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
         best = max(best, got)
     # `Rules.weakened`: the damage it deals is halved
     return best / 2 if pin is not None and pin.weakened else best
+
+
+def against_its_own(world: Any, eid: int) -> float:
+    """What this creature would do to its own friends in a round, if made to. #2587.
+
+    One action and an at-will: an attack from where it stands, or a charge.
+    """
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.types import Usage
+
+    known, me, mine = world.get(eid, Powers), world.get(eid, Position), world.get(eid, Side)
+    if known is None or me is None or mine is None:
+        return 0.0
+    mates = [m for m in creatures(world) if m != eid and alive(world, m)
+             and (s := world.get(m, Side)) is not None and s.team is mine.team
+             and (h := world.get(m, Health)) is not None and h.hp > 0]
+    basic, best = known.basic or "mba", 0.0
+    for ref in swings(world, eid):
+        p = get(ref)
+        if p is None or p.reach is None or p.usage is not Usage.AT_WILL or not p.target \
+                or p.target.everyone:
+            continue
+        span = max(1, how_far(world, eid, p))
+        if ref == basic and p.reach.kind == "melee":
+            span += _speed_under(world, eid, None)
+        for mate in mates:
+            at = world.get(mate, Position)
+            if at is not None and distance(me.square, at.square) <= span:
+                best = max(best, expected_vs(world, eid, ref, mate))
+    return best
 
 
 def potential(world: Any, eid: int) -> float:
@@ -2703,10 +3332,85 @@ def _denial(world: Any, target: int, laid: Sequence[Laid], pushed: int) -> float
         pin = from_rules(one.conditions, one.mods)
         if pin == Pinned() and where is None:
             continue      # the effect does nothing to what it can do
-        pinned = per_round(world, target, pin, where=where)
+        # Dominated, it does nothing for its own side, and strikes at it. #2587.
+        pinned = (-against_its_own(world, target) if pin.turned
+                  else per_round(world, target, pin, where=where))
         lost = max(0.0, 1.0 - pinned / free)
         best = max(best, min(float(ROUNDS), turns) * lost)
     return best
+
+
+@cache
+def hands_a_save(ref: str) -> tuple[str, int, str] | None:
+    """The saving throw that using this row gives: who rolls it, with what bonus, and
+    against what if not anything. Read off its code, as no header says so. #2561.
+
+    "me", "target", or "friend" where the row picks one of its side itself.
+    """
+    from combat_engine.engine.dsl import get
+
+    p = get(ref) if ref else None
+    if p is None or p.body is None or p.attack is not None or p.triggers:
+        return None
+    try:
+        made = ast.parse(inspect.getsource(p.body)).body[0]
+    except (OSError, TypeError, SyntaxError):
+        return None
+    for call in ast.walk(made):
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                and call.func.attr == "save" and ast.unparse(call.func.value) == "c"):
+            continue
+        said = {k.arg: ast.unparse(k.value) for k in call.keywords}
+        on, against = said.get("on", "c.target"), said.get("against", "''")
+        whose = ("me" if on in ("c.me", "me") or p.target.side == "self" else
+                 "target" if on == "c.target" else
+                 "friend" if on in ("who", "mate", "ally", "friend") else "")
+        if not whose or "bare" in said or "against_trap" in said or against[0] not in "'\"":
+            continue
+        plus = said.get("bonus", "0")
+        return whose, int(plus) if plus.lstrip("-").isdigit() else 0, against.strip("'\"")
+    return None
+
+
+def _answers_to(eff: Any, against: str) -> bool:
+    """Is this the kind of effect such a throw is made against?"""
+    if against == "ongoing":
+        return eff.ongoing is not None
+    return not against or against in eff.label or against in {
+        word.value for word in (*eff.conditions, *keywords_of(eff))}
+
+
+def save_worth(world: Any, ref: str, who: int) -> float:
+    """Hit points of `who`'s own output that a saving throw from `ref` is worth. #2561."""
+    given = hands_a_save(ref)
+    return 0.0 if given is None else a_save(world, who, given[1], given[2])
+
+
+def a_save(world: Any, who: int, plus: int = 0, against: str = "") -> float:
+    """The same for one saving throw now, with this bonus, against this or against anything.
+
+    What an effect costs is counted over all the turns it may last, so ending it now saves
+    all of that, as often as the save is made.
+    """
+    if not alive(world, who):
+        return 0.0
+    # The first it finds is the one the throw is made against.
+    eff = next((e for e in world.effects.of(who) if e.when is When.SAVE_ENDS
+                and _answers_to(e, against)), None)
+    if eff is None:
+        return 0.0
+    burns = frozenset((eff.ongoing[1], *eff.ongoing_types)) if eff.ongoing else frozenset()
+    words = frozenset(keywords_of(eff))
+    odds = save_chance(world, who, penalty=eff.save_mod, burns=burns,
+                       conditions=eff.conditions, keywords=words)
+    mods = tuple(m for owner, m in eff.mods if owner == who)
+    laid = Laid(when=When.SAVE_ENDS, conditions=eff.conditions, mods=mods,
+                save=eff.save_mod, keywords=words)
+    costs = output(world, who) * min(denial(world, who, (laid,)), float(ROUNDS)) / ROUNDS
+    if eff.ongoing:
+        a_turn = after_defences(world, who, tuple(burns), float(eff.ongoing[0]), eff.source)
+        costs += risked(world, who, a_turn / odds)
+    return min(costs, output(world, who)) * min(1.0, odds + plus / 20)
 
 
 def enabled(world: Any, target: int, laid: Sequence[Laid]) -> float:
@@ -2834,7 +3538,16 @@ def rounds_left(world: Any, eid: int) -> float:
     return min(float(ROUNDS), _survives(world, eid))
 
 
-def _survives(world: Any, eid: int) -> float:
+def once_up(world: Any, eid: int, hp: float) -> float:
+    """What somebody who is down would still deal, back on its feet with `hp`. #324.
+
+    `output` says nothing for one who is down, so a heal that brought it back read as
+    worth nothing too.
+    """
+    return potential(world, eid) * min(float(ROUNDS), _survives(world, eid, hp))
+
+
+def _survives(world: Any, eid: int, hp: float | None = None) -> float:
     """Rounds `eid` has left before the other side kills it, capped at `ROUNDS`.
 
     `effective_hp` over what the other side can put into it in one round. The job is
@@ -2849,7 +3562,7 @@ def _survives(world: Any, eid: int) -> float:
     Cheap: `per_round` is memoised per creature per round, so this is a handful of
     dict hits after the first caller on each board.
     """
-    left = float(effective_hp(world, eid))
+    left = float(effective_hp(world, eid)) if hp is None else hp
     if left <= 0:
         return 0.0
     mine = world.get(eid, Side)
@@ -2886,7 +3599,7 @@ def _for_friends(ref: str) -> bool:
 
 
 def taken_from(world: Any, eid: int, ref: str, target: int,
-               arm: Arm = None) -> float:
+               arm: Arm = None, how: str = "") -> float:
     """Hit points of `target`'s own future output that `ref` takes away.
 
     Damage and control in **one** number, because they come out of the same budget
@@ -2909,7 +3622,7 @@ def taken_from(world: Any, eid: int, ref: str, target: int,
     friend = mine is not None and theirs is not None and mine.team is theirs.team
     if budget <= 0 or (friend and _for_friends(ref)):
         return 0.0
-    hurt = risked(world, target, takes_off(world, eid, ref, target, arm))
+    hurt = risked(world, target, takes_off(world, eid, ref, target, arm, how))
     sort = sort_of(world, ref, target)
     rounds = denial(world, target, row_effects(world, eid, ref, arm, sort),
                    pushed=row_push(world, eid, ref, arm, sort))
@@ -2944,6 +3657,52 @@ def risked(world: Any, eid: int, incoming: float) -> float:
     if left <= 0:
         return 0.0
     return output(world, eid) * min(incoming, left) / left
+
+
+#: Each death halves the day, and losing the whole party is losing it. So one costs half
+#: of what the others would still do. The day score's own rule, and not a tuned number.
+A_DEATH = 0.5
+#: A natural 20 on a death save, which puts the hero back on their feet.
+BACK_UP = 1 / 20
+
+
+def near_death(world: Any, who: int) -> float:
+    """The chance that somebody who is dying ends up dead, if nobody helps. #2439.
+
+    By failed saves, over the rounds the fight still lasts. Nothing for one who stands,
+    since falling isn't dying, and nothing for one who is stable. Harm taken while down
+    isn't counted.
+    """
+    from combat_engine.engine.query import is_
+
+    health = world.get(who, Health)
+    if (health is None or not is_(world, who, Condition.DYING)
+            or is_(world, who, Condition.STABLE)):
+        return 0.0
+    mine = world.need(who, Side).team
+    rounds = max((rounds_left(world, e) for e in creatures(world)
+                  if (s := world.get(e, Side)) is not None and s.team is not mine
+                  and alive(world, e)), default=0.0)
+    fails = 1.0 - save_chance(world, who)
+    # How likely each count of failures is, for one who is still lying there.
+    at, dead = {health.failures: 1.0}, 0.0
+    for _ in range(math.ceil(rounds)):
+        then: dict[int, float] = {}
+        for n, odds in at.items():
+            then[n] = then.get(n, 0.0) + odds * max(0.0, 1.0 - fails - BACK_UP)
+            if n + 1 >= health.dies_at_failures:
+                dead += odds * fails
+            else:
+                then[n + 1] = then.get(n + 1, 0.0) + odds * fails
+        at = then
+    return dead
+
+
+def a_death(world: Any, who: int) -> float:
+    """What it costs the others if `who` dies, in hit points of their own output. #2439."""
+    mine = world.need(who, Side).team
+    return A_DEATH * sum(output(world, e) for e in creatures(world)
+                         if e != who and (s := world.get(e, Side)) is not None and s.team is mine)
 
 
 def threat(world: Any, eid: int) -> float:

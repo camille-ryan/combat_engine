@@ -64,8 +64,13 @@ class Sum(int):
 
 
 def part(amount: int, what: str, ref: str = "", dice: str = "",
-         faces: Iterable[int] = ()) -> Sum:
-    """A number with one part."""
+         faces: Iterable[int] = ()) -> int:
+    """A number with one part.
+
+    The AI's prices are averages, such as 5.5. A `Sum` is whole, so those stay as they are.
+    """
+    if not isinstance(amount, int):
+        return amount
     return Sum(amount, (Share(int(amount), what, ref, dice, tuple(faces)),))
 
 

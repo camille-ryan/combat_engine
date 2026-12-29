@@ -70,6 +70,14 @@ class ThingDTO(BaseModel):
     sprung: bool = False
     #: What sets a trap off and what it does, or whether scenery is in the way.
     does: list[str] = Field(default_factory=list)
+    #: Trap only: it is broken or turned off, for good.
+    over: bool = False
+    #: Trap only, and only one that can be attacked. #2076.
+    hp: int | None = None
+    hp_max: int | None = None
+    resist: str | None = None
+    immune: str | None = None
+    vulnerable: str | None = None
     #: Trap only: the squares it is not safe to stand on. #2075.
     covers: list[Square] = Field(default_factory=list)
 
@@ -254,6 +262,8 @@ class ActorDTO(BaseModel):
     #: A gate or bars: whom it holds back, and how to be rid of it. Empty for a creature.
     does: list[str] = Field(default_factory=list)
     side: str
+    #: On nobody's side: it fights the heroes and their other foes alike. #2393.
+    apart: bool = False
     square: Square
     squares: list[Square]
     hp: int
@@ -358,6 +368,38 @@ class EventDTO(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+class PartDTO(BaseModel):
+    """One part of a number: "+4", and what gave it."""
+
+    amount: str
+    says: str
+
+
+class SumDTO(BaseModel):
+    """What one attack roll or one blow comes to, and its parts. #2383."""
+
+    head: str
+    parts: list[PartDTO]
+
+
+class BitDTO(BaseModel):
+    """A piece of a line in the log. A number that sums up several blows has several sums."""
+
+    text: str
+    sums: list[SumDTO] = Field(default_factory=list)
+
+
+class JumpDTO(BaseModel):
+    """One jump on offer. It has its own route: a walk to the same square goes another way
+    or falls in. #2555."""
+
+    path: list[Square]
+    #: Whether it may fall short, or gives somebody a swing.
+    risky: bool
+    #: The chance to land there, and what else may happen on the way.
+    says: str
+
+
 class MovementDTO(BaseModel):
     """Where this creature may walk, and what it would cost it to.
 
@@ -375,6 +417,8 @@ class MovementDTO(BaseModel):
     #: offered one `run` option per square for a while and this list was
     #: missing, so the only surface that could run was the enumerated one.
     run: list[Square] = Field(default_factory=list)
+    #: Where a jump lands that a safe walk doesn't get to, keyed "x,y". #2555.
+    jumps: dict[str, JumpDTO] = Field(default_factory=dict)
     #: The route to each reachable square, keyed "x,y". What the page draws
     #: when the player points at one.
     paths: dict[str, list[Square]] = Field(default_factory=dict)
@@ -498,6 +542,17 @@ class HandsDTO(BaseModel):
     each: list[HandDTO]
 
 
+class SpendDTO(BaseModel):
+    """A hero of the player's own who carries what is gone once used, in a hard fight. The
+    page asks before the computer plays them, and until then they keep it. #1102."""
+
+    id: str
+    name: str
+    what: list[str]
+    #: The player plays them now, and so uses it or not without being asked.
+    plays: bool
+
+
 class EncounterStateDTO(BaseModel):
     id: str
     round: int
@@ -505,6 +560,8 @@ class EncounterStateDTO(BaseModel):
     status: str
     current: str | None
     awaiting_input: bool
+    #: Who decides for the one whose turn it is, if they are dominated. #2587.
+    ruled_by: str = ""
     winner: str | None = None
     rounds: int | None = None
     board: BoardDTO
@@ -517,6 +574,7 @@ class EncounterStateDTO(BaseModel):
     pending: PendingDTO | None = None
     run: RunDTO | None = None
     hands: HandsDTO | None = None
+    spends: list[SpendDTO] = Field(default_factory=list)
     #: When the powers of the hero in hand ask first. #2447.
     habits: list[HabitDTO] = Field(default_factory=list)
     seq: int = 0
@@ -810,6 +868,9 @@ class HeroOptionDTO(BaseModel):
     leads: list[str] = Field(default_factory=list)
     #: The pick already made that this one builds on.
     follows: str = ""
+    #: Whose cards it goes well with, for a tag, and how, a line to each way. #1782.
+    combo: str = ""
+    combos: list[str] = Field(default_factory=list)
     #: Which shelf of a long list it goes on.
     shelf: str = ""
     #: What to write above it and those like it, where the list is in parts.

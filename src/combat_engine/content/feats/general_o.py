@@ -281,6 +281,8 @@ def f2901b(c: Cast) -> None:
     is handed the live effect and rewrites its burn."""
 
     def worse(eff: Any) -> None:
+        if eff.ongoing is None:     # a stronger poison has taken its place
+            return
         amount, dtype = eff.ongoing
         eff.ongoing = (min(20, amount + 5), dtype)
 

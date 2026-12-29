@@ -47,7 +47,8 @@ const LENS = 20;
 //: a fight opens on makes it this wide if everybody still fits.
 const SMALL = 32;
 const NEAR = 52;
-const SIDE = { pc: "#4b9bff", npc: "#ff6a4d" };
+const SIDE = { pc: "#4b9bff", npc: "#ff6a4d", apart: "#b987ff" };
+const sideOf = (actor) => (actor.apart && SIDE.apart) || SIDE[actor.side] || SIDE.npc;
 const ZONES = ["#8f6bff", "#39c0a5", "#ffb02e", "#ff5f9e"];
 /** What a danger of the room is made of, where its page's numbers say. */
 const STUFF = {
@@ -67,6 +68,7 @@ const TONES = {
   "mv-answer": { colour: "#4b8dff", fill: 0.42, lift: 0.05, pick: true },
   "mv-about": { colour: "#ffd23f", fill: 0.6, lift: 0.05 },
   "hl-affected": { colour: "#ff5a5a", fill: 0.36, lift: 0.056, pick: true },
+  "hl-place": { colour: "#4b8dff", fill: 0.42, lift: 0.056, pick: true },
   "hl-target": { colour: "#ffd23f", fill: 0.6, lift: 0.059, pick: true },
   "hl-reach": { colour: "#ff8a3c", fill: 0.34, lift: 0.054 },
   "hl-path": { colour: "#4aa3ff", fill: 0.5, lift: 0.062 },
@@ -338,6 +340,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   scene.add(cursor);
 
   const stands = new Map();
+  /** The traps in sight, with as much of a stand as a blow at one needs. #2076. */
+  const plates = new Map();
   const prints = new Map();
   const view = { yaw: Math.PI / 4, zoom: 1, panX: 0, panZ: 0 };
   //: Which fight the view was set for, and whether it is still as it was set.
@@ -727,7 +731,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     root.add(yaw);
     yaw.add(tip);
     tip.add(run);
-    const health = put(new THREE.BoxGeometry(1, 0.05, 0.12), new THREE.MeshBasicMaterial({ color: SIDE[actor.side] || SIDE.npc }), 0, tall + 0.08);
+    const health = put(new THREE.BoxGeometry(1, 0.05, 0.12), new THREE.MeshBasicMaterial({ color: sideOf(actor) }), 0, tall + 0.08);
     const glow = new THREE.Group();
     const tray = new THREE.Group();
     root.add(glow, tray);
@@ -765,7 +769,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     base.castShadow = base.receiveShadow = true;
     const health = new THREE.Mesh(
       new THREE.BufferGeometry(),
-      new THREE.MeshBasicMaterial({ color: SIDE[actor.side] || SIDE.npc }),
+      new THREE.MeshBasicMaterial({ color: sideOf(actor) }),
     );
     health.rotation.x = -Math.PI / 2;
     health.position.y = BASE_THICK + 0.006;
@@ -1261,6 +1265,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     }
     host.dataset.gates = gates.map((t) => t.squares.join(";")).join(" ");
     const rails = [];
+    plates.clear();
     for (const thing of (board.things || []).filter((t) => !t.land && t.kind !== "gate")) {
       for (const sq of thing.squares || []) {
         const { x, z } = squaresToWorld([sq]);
@@ -1282,9 +1287,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         }
         let mesh;
         if (thing.kind === "trap") {
+          const { x: mx, z: mz } = squaresToWorld(thing.squares);
+          plates.set(thing.id, { root: { position: new THREE.Vector3(mx, 0, mz) }, tall: 0.3, radius: 0.5, span: 1, over: thing.over });
           mesh = new THREE.Mesh(
             new THREE.BoxGeometry(0.8, 0.04, 0.8),
-            new THREE.MeshStandardMaterial({ map: trapFace, color: thing.sprung ? "#8d8d8d" : "#ffffff", roughness: 0.9 }),
+            new THREE.MeshStandardMaterial({ map: trapFace, color: thing.sprung || thing.over ? "#8d8d8d" : "#ffffff", roughness: 0.9 }),
           );
           mesh.position.set(x, 0.03, z);
         } else if (thing.kind === "scenery") {
@@ -1304,6 +1311,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       }
     }
     host.dataset.fences = rails.join(" ");
+    host.dataset.traps = [...plates].map(([id, p]) => `${id}${p.over ? ":over" : ""}`).join(" ");
   }
 
   // ----------------------------------------------------------------- showing
@@ -1313,6 +1321,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   function report() {
     host.dataset.stands = String([...stands.values()].filter((s) => !s.still).length);
     host.dataset.foes = [...stands.values()].filter((s) => `#${s.health.material.color.getHexString()}` === SIDE.npc).map((s) => s.id).join(" ");
+    host.dataset.apart = [...stands.values()].filter((s) => `#${s.health.material.color.getHexString()}` === SIDE.apart).map((s) => s.id).join(" ");
+    host.dataset.gone = [...stands.values()].filter((s) => s.gone).map((s) => s.id).join(" ");
     host.dataset.doorways = String(doorways);
     host.dataset.barriers = [...stands.values()].filter((s) => s.still && !s.down).map((s) => s.id).join(" ");
     host.dataset.down = String([...stands.values()].filter((s) => s.down).length);
@@ -1358,11 +1368,14 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       s.root.position.set(at.x, 0, at.z);
       s.full = actor.hp_max || 1;
       dress(s, actor);
-      s.health.material.color.set(SIDE[actor.side] || SIDE.npc);
+      s.health.material.color.set(sideOf(actor));
       setHealth(s, actor.hp);
       lay(s, countersFor(actor));
       const out = actor.dead || actor.hp <= 0;
       fade(s, out);
+      // Taken off the board: its base stays, and says where.
+      s.gone = !out && (actor.conditions || []).includes("removed");
+      if (s.card) s.card.visible = !s.gone;
       tipTo(s, out || (!s.still && (actor.conditions || []).includes("prone")), 0);
       s.glow.visible = Boolean(actor.is_current) && !out;
     }
@@ -1529,6 +1542,31 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     });
   }
 
+  /** The steps of the jump this one is part of, as far as they have come. */
+  function sameJump(events, ev) {
+    let run = [];
+    for (const e of events) {
+      if (e.actor !== ev.actor || !["moved", "move_start"].includes(e.kind)) continue;
+      if (e.data?.leapt) run.push(e);
+      else if (run.includes(ev)) break;
+      else run = [];
+    }
+    return run;
+  }
+
+  /** One square of a jump, the `n`th of `of`: all of them together are one arc. #2555. */
+  function leap(s, ev, n, of, ms) {
+    const { dx, dz } = worldDelta(ev.data.from, ev.data.to);
+    const from = s.root.position.clone();
+    const high = 0.45 + 0.2 * of;
+    if (n === 1) faceTo(s, dx, dz, ms * 0.8);
+    return tween(ms, (t) => {
+      const y = n === of && t >= 1 ? 0 : Math.sin(((n - 1 + t) / of) * Math.PI) * high;
+      s.root.position.set(from.x + dx * t, y, from.z + dz * t);
+      host.dataset.high = Math.max(Number(host.dataset.high || 0), y).toFixed(2);
+    });
+  }
+
   async function strike(s, foe, ms) {
     const dx = foe.root.position.x - s.root.position.x;
     const dz = foe.root.position.z - s.root.position.z;
@@ -1590,6 +1628,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         if (mine !== turn) return false;
         const s = stands.get(ev.actor);
         const foe = stands.get(ev.target);
+        const mark = foe || plates.get(ev.target); // a trap can be struck too
         const data = ev.data || {};
         // Whatever came before this one has been shown.
         reached(ev.seq - 1);
@@ -1626,18 +1665,21 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
           case "moved":
             if (s && data.from && data.to) {
               follow([squaresToWorld([data.to])]);
-              await step(s, ev, walking.has(ev.actor), ms);
+              if (data.leapt) {
+                const whole = sameJump(events, ev);
+                await leap(s, ev, whole.indexOf(ev) + 1, whole.length, ms);
+              } else await step(s, ev, walking.has(ev.actor), ms);
               report();
             }
             break;
           case "attack_rolled":
-            if (foe) {
-              follow([s || foe, foe].map((one) => one.root.position));
+            if (mark) {
+              follow([s || mark, mark].map((one) => one.root.position));
               // A trap has no mini, so its die rolls up beside whoever it caught.
               const sum = `${data.total} vs ${String(data.vs).toUpperCase()} ${data.defence}`;
-              await rollDice(s || foe, foe, ev.seq, 20, [data.natural], sum, data.natural === 20 ? "#ffd75e" : "#fff6e2", ms);
+              await rollDice(s || mark, mark, ev.seq, 20, [data.natural], sum, data.natural === 20 ? "#ffd75e" : "#fff6e2", ms);
               if (mine !== turn) return false;
-              if (s && s !== foe) await strike(s, foe, ms);
+              if (s && s !== mark) await strike(s, mark, ms);
             }
             break;
           case "saving_throw":
@@ -1645,24 +1687,24 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
             break;
           case "attack_hit":
             if (foe) rock(foe, ms);
-            if (foe && data.critical) say(foe, "critical!", "#ffd75e", ms);
+            if (mark && data.critical) say(mark, "critical!", "#ffd75e", ms);
             break;
           case "damage_rolled":
-            if (foe && data.dice) {
+            if (mark && data.dice) {
               const { sides, rolled } = data.dice;
-              await rollDice(s || foe, foe, ev.seq, sides, rolled, addsUp(rolled, data.amount), "#ff9a8a", ms);
+              await rollDice(s || mark, mark, ev.seq, sides, rolled, addsUp(rolled, data.amount), "#ff9a8a", ms);
             }
             break;
           case "attack_miss":
-            if (foe) say(foe, "miss", "#e9e2d0", ms);
+            if (mark) say(mark, "miss", "#e9e2d0", ms);
             await tween(ms, () => {});
             break;
           case "damage_taken":
-            if (foe && data.amount) {
+            if (mark && data.amount) {
               // Why it did less is wide, and goes over the sum that lies beside the dice.
-              if (data.less) say(foe, `-${data.amount}, ${data.less}`, "#ff6a5a", ms, 1);
-              else say(foe, `-${data.amount}`, "#ff6a5a", ms);
-              if (data.hp !== undefined) setHealth(foe, data.hp);
+              if (data.less) say(mark, `-${data.amount}, ${data.less}`, "#ff6a5a", ms, 1);
+              else say(mark, `-${data.amount}`, "#ff6a5a", ms);
+              if (foe && data.hp !== undefined) setHealth(foe, data.hp);
               await tween(ms * 1.6, () => {});
             }
             break;

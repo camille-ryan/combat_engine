@@ -1531,7 +1531,8 @@ def _fight_now(question: Any) -> dict[str, Any] | None:
         return None
     fight = SESSIONS.get(question.options[0]["id"])
     return {"id": question.options[0]["id"],
-            "over": not isinstance(fight, StoryFight) or fight.over}
+            "over": not isinstance(fight, StoryFight) or fight.over,
+            "spends": fight.spends() if isinstance(fight, StoryFight) else []}
 
 
 _HELD = {
@@ -1640,6 +1641,7 @@ def state(story: Story) -> dict[str, Any]:
              # to bring back one who is, `puzzle` for a
              # typed answer to `prompt`,
              # `door` for the way out of a room, `back` when it is in another one,
+             # `spend` for whether a hero may use up what they carry in a hard fight,
              # `near` for going in, past or back before a fight in a town.
              "kind": question.kind, "options": question.options}
             if question else None

@@ -38,6 +38,7 @@ from combat_engine.engine.query import (
     distance_between,
     enemies,
     free_swings,
+    mind,
     speed,
 )
 from combat_engine.engine.types import ActionType, Keyword, Team, Usage
@@ -138,6 +139,8 @@ def features(
     # A run is a move that gives the enemy combat advantage, so it is
     # worth strictly less than walking the same way.
     f["is_run"] = float(action.kind == "run")
+    # Unpriced: a jump is worth the walks to where it may land. `doctrine.landings`.
+    f["is_jump"] = float(action.kind == "jump")
     # Named, like every other kind, because an unnamed one scores zero.
     f["is_action_point"] = float(action.kind == "action_point")
     # **Which extra action it buys, ranked explicitly.** The three grants all scored
@@ -1210,13 +1213,17 @@ def install(
     # Imported here rather than at the top because `doctrine` imports this module
     # for `features`, `WEIGHTS` and the helpers. There is one policy now, so this is
     # the only concrete one there is.
+    from .bidden import OWNERS
     from .doctrine import DoctrinePolicy
 
     fallback = default or DoctrinePolicy()
 
     def owner(eid: int) -> Policy:
-        side = world.get(eid, Side)
+        # Whoever dominates it chooses for it, on its turn. #2587.
+        side = world.get(mind(world, eid), Side)
         return policies.get(side.team, fallback) if side else fallback
+
+    OWNERS[world] = owner
 
     def decide(actor: int, kind: str, options: list[Any], prompt: str) -> Any:
         # **`"trigger"` is routed to its own hook because it needs the
@@ -1252,6 +1259,8 @@ def take_turn(
     from combat_engine.engine.actions import recharge
     from combat_engine.engine.components import Trap
 
+    from .bidden import OWNERS
+
     # **A trap's turn is the engine's, not the AI's.** `#956` gave an
     # ongoing-attack trap a slot in the initiative order, and its attack
     # fires from a `TurnStart` watcher that `terrain.arm` installs -- so by
@@ -1267,6 +1276,8 @@ def take_turn(
         return
 
     recharge(world, actor)
+    if mind(world, actor) != actor and (owner := OWNERS.get(world)) is not None:
+        policy = owner(actor)
     for _ in range(cap):
         options = legal(world, encounter, actor)
         choice = policy.act(world, encounter, actor, options)

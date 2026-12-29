@@ -127,13 +127,20 @@ class Way(NamedTuple):
     #: The rolls a bonus afterwards made or could have made a hit, each by the share of the
     #: die it saves: above 0 for a miss that was saved, below for one too low. #2526.
     near: tuple[float, ...] = ()
+    #: For each hit, how often its roll is a critical: above 0 where it was one, below
+    #: where it was an ordinary hit. #2544.
+    crits: tuple[float, ...] = ()
 
     def at(self, live: float, base: float) -> float:
         """How likely this way is where a roll hits `live` of the time, and not `base`.
 
         A bonus saves the same faces whoever is struck, so a saved miss keeps its odds.
+        And a 20 comes up as often against anybody, so a critical does too.
         """
-        out = self.odds * (live / base) ** self.hits * ((1 - live) / (1 - base)) ** self.misses
+        out = self.odds * ((1 - live) / (1 - base)) ** self.misses
+        for often in self.crits or (0.0,) * self.hits:
+            out *= (min(1.0, live / often) if often > 0
+                    else max(0.0, live + often) / max(0.05, base + often))
         for share in self.near:
             wide = abs(share)
             # A 1 always misses, so against an easy target there is less to save.
@@ -270,6 +277,10 @@ def _standing(world: Any, me: int, what: str, ctx: dict[str, Any]) -> Fraction:
             continue
         flat.append(replace(m, value=m.value + more, when=None, roll=None))
     return Fraction(sum(Mods(items=flat).split(what, {}).values()))
+
+
+#: The rows being run just now, the innermost last.
+_RUNNING: list[Ledger] = []
 
 
 class Ledger(Cast):
@@ -546,9 +557,19 @@ class Ledger(Cast):
 
     def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
                                            str | int]) -> None:
-        """Write a line down, unless it is a price this creature pays itself. #2013."""
-        if who != self.me if self.only is None else who in self.only:
-            self.lines.append(line)
+        """Write a line down, unless it is a price this creature pays itself. #2013.
+
+        In the notes of the row being run. A row tried before it may still be answering its
+        hits, as an oil on the blade does, and wrote that in its own, which nobody read.
+        """
+        into = _RUNNING[-1] if _RUNNING and _RUNNING[-1].me == self.me else self
+        if who != into.me if into.only is None else who in into.only:
+            into.lines.append(line)
+            if into is not self:
+                from .events import Note
+
+                # `watch(once=True)` asks the log whether its answer did anything.
+                self.world.bus.emit(Note(text=f"{self.ref} answers"))
 
     def damage(self, dice: str | int = 0, bonus: int = 0, *,
                on: int | None = None, **kw: Any) -> int:
@@ -826,12 +847,14 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             world.rng = _Mean(was, c)
             one = settle.begin(world, me, [target] if row.target.count else (),
                                many_at_once(row, branch))
+            _RUNNING.append(c)
             try:
                 body(c)
                 settle.play(one)
             except _Rolled as r:
                 return None, r, c._saved
             finally:
+                _RUNNING.pop()
                 settle.end(world, one)
             # What this Ledger lays it only notes down. One left standing was laid by
             # another power, or by a rider. #2041.
@@ -855,7 +878,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             if (had := world.get(me, kind)) is not None]
 
     def walk(prefix: list[tuple[bool, bool, int]],
-             odds: Fraction = Fraction(1), near: tuple[float, ...] = ()) -> Fraction:
+             odds: Fraction = Fraction(1), near: tuple[float, ...] = (),
+             crit_odds: tuple[float, ...] = ()) -> Fraction:
         # Every path starts from the same board, or one that moved swings at nobody.
         # Not after the last: `threat.stance_gain` wants the stance left standing.
         if prefix:
@@ -881,20 +905,22 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             faces_missed = prefix[-1][2]
             far, wide = Fraction(low - 1, faces_missed), (faces_missed - low + 1) / 20
             rest = far * walk([*prefix[:-1], (False, False, low - 1)], odds * far,
-                              (*near, -wide))
+                              (*near, -wide), crit_odds)
             share, odds, near = 1 - far, odds * (1 - far), (*near, wide)
         if rolled is None:
             if paths is not None and value:
                 hits = sum(hit for hit, _, _ in prefix)
                 paths.append(Way(float(odds), hits, len(prefix) - hits - len(near),
-                                 float(value), near))
+                                 float(value), near, crit_odds))
             return rest + share * (value or 0)
         if len(prefix) >= cap:
             return rest
+        ways = faces(rolled.need, rolled.crit_range, crits, rolled.twice)
+        often = float(sum(p for p, _, crit, _ in ways if crit))
         return rest + share * sum(
-            (p * walk([*prefix, (hit, crit, nat)], odds * p, near)
-             for p, hit, crit, nat in faces(
-                 rolled.need, rolled.crit_range, crits, rolled.twice)),
+            (p * walk([*prefix, (hit, crit, nat)], odds * p, near,
+                      (*crit_odds, often if crit else -often) if hit else crit_odds)
+             for p, hit, crit, nat in ways),
             Fraction(0),
         )
 
