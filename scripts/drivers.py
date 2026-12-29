@@ -157586,6 +157586,22 @@ def the_party_finds_what_the_book_prints(out: Result) -> None:
     out.that(camp.found == worth > 0, "items count at what they cost",
              f"{camp.found} against {worth}")
 
+    # Of what has no plus, whoever has the use of it goes first. #2610.
+    def goes(ref: str, to: int) -> list[int]:
+        built = book(scene("a", {"finds": [{"what": ref, "level": 2}]}))
+        camp = run_mod.begin(built, seed=3)
+        for n, sheet in enumerate(camp.party.sheets):
+            sheet.kit = [k for k in sheet.kit if k["slot"] != "hands"]
+            sheet.skills = ["thievery" if n == to else "arcana"]
+            sheet.finds = 9 if n == to else 5 - n
+        before = [s.finds for s in camp.party.sheets]
+        after(built, camp, "a")
+        return [n for n, s in enumerate(camp.party.sheets) if s.finds > before[n]]
+    GLOVES, GRAB = "i824", "i3098"      # +1 to Thievery; better at holding somebody
+    got = [goes(GLOVES, to=2), goes(GLOVES, to=3), goes(GRAB, to=2)]
+    out.that(got == [[2], [3], [3]], "what helps with one skill goes to who is trained in it, "
+             "and what helps nobody much to who was given least", f"{got}")
+
     # -- how much a party should have --------------------------------------
     lot = 720 + 520 + 680 + 840 + 1000
     out.that(tr.level_worth(1, 5) == lot,

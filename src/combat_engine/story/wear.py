@@ -248,10 +248,14 @@ def gain(sheet: Sheet, ref: str, plus: int, gear: Gear | None = None) -> int:
 
 def who_for(party: Party, ref: str, level: int, otherwise: int) -> int:
     """Which hero a find goes to: of those it helps, who was given least so far, and
-    then whom it helps most. `otherwise` if it helps nobody."""
+    then whom it helps most. `otherwise` if it helps nobody. What has no plus fits
+    many and helps few, so whoever has the use of it goes first. #2610."""
     plus = plus_at(ref, level)
     helped = [(s.finds + len(s.rewards), -up, n) for n, s in enumerate(party.sheets)
               if (up := gain(s, ref, plus))]
+    if len(helped) > 1 and not has_plus(ref):
+        helped = [one for one in helped if helps(
+            party.sheets[one[2]], ref, level, able(party.sheets[one[2]]))] or helped
     return min(helped)[2] if helped else otherwise
 
 
