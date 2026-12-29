@@ -2724,7 +2724,6 @@ def _check_asks(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     wrong: list[str] = []
     page.on("pageerror", lambda e: wrong.append(str(e)))
     power, party = "p12668", ["ranger", "rogue", "cleric", "fighter"]
-    blow = 165  # on seed 4: a charge that hits
     told: list[dict] = []
     settle = {"said": ""}
 
@@ -2739,6 +2738,8 @@ def _check_asks(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         if settle["said"]:
             page.request.post(f"{fight}/habit", data={
                 "actor": me, "power": power, "line": "attack.hit", "said": settle["said"]})
+        # On seed 4 it hits. By its name: its place in the list moves with every new row.
+        blow = next(o["index"] for o in now["options"] if o["kind"] == "charge")
         now = page.request.post(f"{fight}/act", data={
             "actor_id": me, "action_index": blow}).json()
         told.append(now)
