@@ -311,6 +311,8 @@ def main() -> int:
         _check_full_bars(server.base, browser, check)
         _check_endings(server.base, browser, check)
         _check_gone(server.base, browser, check)
+        _check_leap(server.base, browser, check)
+        _check_broken_trap(server.base, browser, check)
         _check_sums(server.base, browser, check)
         _check_from_start(server.base, browser, check)
 
@@ -926,6 +928,110 @@ def _check_gone(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     told = _became(page, lambda: "off the board" in says.inner_text())
     check.that(told and "removed" not in says.inner_text(),
                "and the card says they are off the board", says.inner_text()[-120:])
+    page.close()
+
+
+def _check_leap(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A jump over a trap: its button, the squares it lands on, and the log's line. #2555."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    served: list[dict] = []
+    sent: list[str] = []
+
+    def keep(r) -> None:  # noqa: ANN001
+        if r.request.method == "POST":
+            sent.append(r.url.rsplit("/", 1)[-1])
+        if _board_now(r.url):
+            with contextlib.suppress(Exception):
+                if "board" in (body := r.json()):
+                    served.append(body)
+
+    page.on("response", keep)
+    page.route("**/api/encounter", lambda route: route.continue_(
+        post_data=json.dumps({"seed": 1, "level": 1, "pcs": ["fighter"] * 3}))
+        if route.request.method == "POST" else route.continue_())
+    page.goto(base)
+    page.locator("#bar .bar-icon").first.wait_for()
+    _became(page, lambda: bool(served) and served[-1]["awaiting_input"])
+    lands = set((served[-1]["movement"] or {}).get("jumps") or ()) if served else set()
+    if not lands:
+        check.skip("a jump to make", "pick another seed for _check_leap")
+        return page.close()
+    icon = page.locator('#bar .bar-icon[aria-label="Jump"]')
+    tray = {name: where for where, name, _ in _bar_icons(page)}.get("Jump")
+    if tray:
+        page.locator(f'#bar .bar-open[data-tray="{tray}"]').click()
+    icon.click()
+    lit = lambda: sum(int(t.split(":")[1]) for t in _table(page)["lit"].split()  # noqa: E731
+                      if t.startswith("mv-"))
+    check.that(_became(page, lambda: lit() == len(lands)),
+               "Jump lights the squares a jump lands on, and no other",
+               f"{_table(page)['lit']} {sorted(lands)}")
+    before = len(sent)
+    here = next(a for a in served[-1]["actors"] if a["id"] == served[-1]["current"])["square"]
+    beside = {f"{here[0] + dx},{here[1] + dy}" for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+    spot = _point_until(page, beside - lands - {f"{here[0]},{here[1]}"})
+    if spot:
+        page.mouse.click(spot[0], spot[1])
+    page.wait_for_timeout(400)
+    check.that(spot is not None and len(sent) == before,
+               "a click where no jump lands does nothing", f"{spot} {sent[before:]}")
+    spot = _point_until(page, lands)
+    says = page.locator("body").inner_text()
+    check.that(spot is not None and "land there" in says,
+               "pointing at one says how likely it is", str(spot))
+    if spot:
+        page.mouse.click(spot[0], spot[1])
+        at = lambda: "{},{}".format(*next(  # noqa: E731
+            a for a in served[-1]["actors"] if a["id"] == served[-1]["current"])["square"])
+        log = page.locator("#log")
+        went = _became(page, lambda: " jumps, far enough" in log.inner_text()
+                       and at() == spot[2], 20000)
+        check.that(went, "and a click there jumps to it",
+                   f"{at()} {spot} {log.inner_text()[-160:]}")
+    page.close()
+
+
+def _check_broken_trap(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A trap that can be hit shows its hit points, and goes grey once broken. #2076."""
+    _one_trap(base, browser, check, broken=False)
+    _one_trap(base, browser, check, broken=True)
+
+
+def _one_trap(base: str, browser, check: Checks, *, broken: bool) -> None:  # noqa: ANN001
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    which: list[dict] = []
+
+    def dealt(route) -> None:  # noqa: ANN001
+        if route.request.method != "POST":
+            return route.continue_()
+        answer = route.fetch(
+            post_data=json.dumps({"seed": 75, "level": 1, "pcs": ["fighter"] * 3}))
+        now = answer.json()
+        which[:] = [t for t in now["board"]["things"] if t.get("hp_max")][:1]
+        for one in which if broken else ():
+            one.update(over=True, hp=0, does=["Broken"])
+        return route.fulfill(response=answer, json=now)
+
+    page.route("**/api/encounter", dealt)
+    page.goto(base)
+    page.locator("#bar .bar-icon").first.wait_for()
+    if not which:
+        check.skip("a trap with hit points", "pick another seed for _check_broken_trap")
+        return page.close()
+    name = which[0]["id"] + (":over" if broken else "")
+    check.that(_became(page, lambda: name in _table(page).get("traps", "").split(), 20000),
+               "a broken trap is grey on the table" if broken else "a whole one is not",
+               f"{_table(page).get('traps')} {name}")
+    page.locator("#tabletop").uncheck()
+    flat = page.locator(f'#board [data-thing="{which[0]["id"]}"]').first
+    flat.hover()
+    card = page.locator("#card")
+    _became(page, lambda: "HP" in card.inner_text())
+    says = card.inner_text()
+    check.that(f"HP {which[0]['hp']} / {which[0]['hp_max']}" in says
+               and ("Broken" in says) == broken == ("over" in flat.get_attribute("class").split()),
+               "its card and its square say it is broken" if broken else
+               "its card shows its hit points, and nothing about breaking", says[:200])
     page.close()
 
 
