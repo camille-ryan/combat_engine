@@ -43552,7 +43552,7 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
         Trap,
     )
     from combat_engine.engine.durations import When
-    from combat_engine.engine.events import Fell, OpportunityWindow
+    from combat_engine.engine.events import Fell, Moved, OpportunityWindow
     from combat_engine.engine.movement import leaps, risk_along, walk
     from combat_engine.engine.query import is_, speed
     from combat_engine.engine.skills import modifier
@@ -43616,6 +43616,9 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
              and not is_(world, who, Condition.PRONE),
              "**they come down past it, and the pit never opens**", str(spot(world, who)))
     out.that(had - world.need(who, Budget).move == 1, "it is their move", str(had))
+    went = [(e.to, e.leapt_) for e in world.bus.log if isinstance(e, Moved) and e.actor == who]
+    out.that(went == [((6, 6), False), ((7, 6), False), ((8, 6), True), ((9, 6), True)],
+             "and its log says which steps were the jump", str(went))
     mv = world.need(who, Movement)
     out.that(not mv.passing and not mv.leaping, "and it is over when it is over", "")
 
