@@ -120942,6 +120942,10 @@ def the_fight_page_has_a_way_to_run(out: Result) -> None:
         story, fight, party = asked_again("prisoner")
         rounds = []
         for _ in range(3):
+            if fight.gate.question is None and not fight.over:
+                # A friend got them up within the round, so they had a turn. Down again.
+                falls(fight, party[0])
+                fight.end_turn()
             q = fight.gate.question
             if q is None or q.kind != "run":
                 break
