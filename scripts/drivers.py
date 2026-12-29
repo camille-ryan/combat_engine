@@ -166572,6 +166572,87 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
     )
 
 
+def an_import_reads_what_a_fight_is_worth(out: Result) -> None:
+    """A fight whose page prints its price is worth that, and nobody in it is left out. #2552.
+
+    Through `printed.put_right`, which the import runs, and `cast_list.resolve`, which
+    fields a scene. The page is our own, in the shape such pages have.
+    """
+    from pathlib import Path
+    from random import Random
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import printed
+    from combat_engine.story.cast_list import resolve
+
+    head = "THE BARN\nEncounter Level 4 (1,125 XP)\nSetup\n12 barn hounds\n"
+    cards = ("12 Barn Hounds (H) Level 2 Skirmisher\nMedium natural beast XP 75 each\n"
+             "Odra, Keeper of the Long Level 3 Soldier\nBarn (O)\nMedium natural humanoid XP 125\n"
+             "Low Barn Level 1 Lurker\nDoor Creeper\nSmall natural beast XP 50\n"
+             "Ulla, Twin Miller Level 1 Brute\nMedium natural humanoid XP 60\n"
+             "Falling Beam Level 3 Obstacle\nTrap XP 100\n")
+
+    def scene(name: str, pages: str, *foes: tuple[str, int]) -> dict:
+        return {"id": name, "kind": "combat", "name": name, "_pages": pages, "sets": "A barn.",
+                "exits": [], "foes": [{"name": n, "count": c, "role": "skirmisher",
+                                       "rank": "standard"} for n, c in foes]}
+
+    def read(book: dict[int, str], *scenes: dict) -> list[dict]:
+        return printed.put_right({"scenes": list(scenes)}, lambda n: book.get(n, ""),
+                                 lambda _line: None)["scenes"]
+
+    hounds, odra = ("barn hound", 12), ("Odra", 1)
+    whole, = read({3: head + cards}, scene("a", "3-3", hounds, odra))
+    out.that(whole.get("xp") == 1125, "a fight is worth what its heading says, trap and all",
+             str(whole.get("xp")))
+    first, second = read({3: head + cards}, scene("a", "3-3", hounds), scene("b", "3-3", odra))
+    out.that((first.get("xp"), second.get("xp")) == (900, 125),
+             "two fights made of one page are each worth their own foes",
+             f"{first.get('xp')} and {second.get('xp')}")
+    first, second = read({3: head, 4: "Another page.\n" + cards},
+                         scene("a", "3-3", hounds), scene("b", "3-3", odra))
+    out.that((first.get("xp"), second.get("xp")) == (900, 125),
+             "and so when the cards are overleaf", f"{first.get('xp')} and {second.get('xp')}")
+    _, ulla = read({3: cards}, scene("a", "3-3", odra),
+                   scene("b", "3-3", ("Ulla, Twin Miller", 1)))
+    out.that(ulla.get("xp") == 60, "somebody named in full is found by all of it",
+             str(ulla.get("xp")))
+    alone, = read({3: head, 4: "THE LOFT\nEncounter Level 9 (4,000 XP)\n" + cards},
+                  scene("a", "3-3", hounds))
+    out.that(alone.get("xp") == 1125, "the next page's heading is another fight's",
+             str(alone.get("xp")))
+    first, second = read({3: cards}, scene("a", "3-3", hounds, ("stable boy", 2)),
+                         scene("b", "3-3", odra))
+    out.that("xp" not in first, "a foe without a card leaves the price open", str(first.get("xp")))
+    two, = read({3: head + "Encounter Level 5 (2,000 XP)\n" + cards}, scene("a", "3-3", odra))
+    out.that(two.get("xp") == 125, "with two headings on a page the cards decide",
+             str(two.get("xp")))
+    talk = dict(scene("t", "3-3"), kind="roleplay")
+    talk.pop("foes")
+    said, beside = read({3: head + cards}, talk, scene("a", "3-3", hounds))
+    out.that("xp" not in said and beside.get("xp") == 1125,
+             "a talk on the page is worth nothing, and takes nothing off the fight",
+             f"{said.get('xp')} and {beside.get('xp')}")
+    long, _ = read({3: cards}, scene("a", "3-3", ("low barn door creeper", 3)),
+                   scene("b", "3-3", odra))
+    out.that(long.get("xp") == 150, "a name that runs onto the next line is read whole",
+             str(long.get("xp")))
+    had, = read({3: head + cards}, dict(scene("a", "3-3", hounds), xp=700))
+    out.that(had["xp"] == 700, "a price somebody put in stays", str(had["xp"]))
+
+    def fielded(one: dict) -> int:
+        made = mod.parse({"id": "barn", "start": one["id"], "scenes": [one], "party_level": 1,
+                          "party_size": 5}, Path("x.json"))
+        return len(resolve(made.scene(one["id"]), party_level=1, draw=Random(7), party_size=5,
+                           stated_size=5).refs)
+
+    few = fielded(scene("a", "3-3", hounds))
+    priced, = read({3: head + cards}, scene("a", "3-3", hounds))
+    out.that(few < 12 == fielded(priced),
+             "our budget would cut them, and with the page's price all twelve come",
+             f"{few} and {fielded(priced)}")
+
+
 def an_import_reads_what_level_the_book_is_for(out: Result) -> None:
     """The heroes begin where the book says, and not at 1 whatever it says. #2550.
 
@@ -224693,6 +224774,10 @@ DRIVERS = {
     "moment_shown": (
         the_page_says_whose_moment_it_is,
         "the page says which companion is about to speak, before the player is asked (#1776)",
+    ),
+    "import_price": (
+        an_import_reads_what_a_fight_is_worth,
+        "a fight is worth what its page prints, and nobody in it is left out (#2552)",
     ),
     "import_level": (
         an_import_reads_what_level_the_book_is_for,

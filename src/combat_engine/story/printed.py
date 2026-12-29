@@ -6,6 +6,7 @@ model is needed for either, and a small one asked for the rank often gets it wro
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -25,6 +26,10 @@ _QUESTS = (
 _HOOK = re.compile(r"^\W*hook:", re.I | re.M)
 #: What a quest is worth to a whole party at first level. Under it, a page prints a share.
 _LEAST = {"minor": 100, "major": 400}
+#: The foe's XP, on the line under its heading.
+_PAID = re.compile(r"\bXP (\d[\d,]*)")
+#: What a whole fight is worth, in its own heading.
+_TOTAL = re.compile(r"\bencounter level \d+ ?\((\d[\d,]*) ?XP\)", re.I)
 _LEVEL = re.compile(r"\blevel ?\d+ (?:(elite|solo|minion)\b)?(?=.*\b(?:artillery|brute|controller"
                     r"|lurker|minion|skirmisher|soldier)\b)", re.I)
 
@@ -101,19 +106,43 @@ def _words(name: str) -> set[str]:
     return {w[:5].rstrip("s") for w in re.findall(r"[a-z]{3,}", name.lower())}
 
 
-def rank(name: str, page: str) -> str:
-    """The rank in the foe's own heading, or `""` when no heading is surely theirs."""
-    mine, found = _words(name), {}
-    for line in page.splitlines():
+def _card(name: str, page: str) -> tuple[str, int]:
+    """The rank and the XP on the foe's own card, or `("", 0)` when no card is surely theirs."""
+    mine, found, lines = _words(name), {}, page.splitlines()
+    for n, line in enumerate(lines):
         if not (hit := _LEVEL.search(line)) or not mine:
             continue
-        theirs = _words(line[:hit.start()])
+        # A long name runs on, and "Name, what they are" is them by the name alone.
+        named = line[:hit.start()]
+        theirs = min(map(_words, (named, named.split(",")[0], " ".join(
+            [named, *lines[n + 1:n + 2]]))), key=lambda w: len(w ^ mine))
         if mine <= theirs or (theirs <= mine and len(theirs) > 1):
             minion = re.search(r"\bminion\b", line[hit.start():], re.I)
-            found.setdefault(len(mine ^ theirs), set()).add(
-                "minion" if minion else (hit[1] or "standard").lower())
+            paid = _PAID.search(" ".join(lines[n:n + 3]))
+            found.setdefault(len(mine ^ theirs), set()).add((
+                "minion" if minion else (hit[1] or "standard").lower(),
+                int(paid[1].replace(",", "")) if paid else 0))
     best = found.get(min(found, default=0), set())
-    return next(iter(best)) if len(best) == 1 and min(found) < 2 else ""
+    return next(iter(best)) if len(best) == 1 and min(found) < 2 else ("", 0)
+
+
+def rank(name: str, page: str) -> str:
+    """The rank in the foe's own heading, or `""` when no heading is surely theirs."""
+    return _card(name, page)[0]
+
+
+def worth(foes: list[dict[str, Any]], page: str, over: str = "",
+          alone: bool = True) -> int:
+    """What a fight pays by its page, or 0 when the page doesn't say. #2552.
+
+    The heading's figure counts the traps too, so it goes first. Where the import made
+    two fights of the page (`alone` is false) each is worth what its own foes' cards say.
+    """
+    if alone and len(whole := {got.replace(",", "") for got in _TOTAL.findall(page)}) == 1:
+        return int(whole.pop())
+    each = [_card(f["name"], f"{page}\n{over}")[1] for f in foes]     # often overleaf
+    return sum(x * f.get("count", 1) for x, f in zip(each, foes, strict=True)
+               ) if all(each) else 0
 
 
 _US = re.compile(r"\b(?:PCs?|characters?|adventurers?|party|intruders?)\b", re.I)
@@ -226,12 +255,19 @@ def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
     """The same adventure with every foe the rank its own heading gives it, every fight
     as light as its page has it, and with what the page says of surprise on a fight that
     has nothing yet. #2404."""
+    fights = Counter(n for s in raw["scenes"] if s["kind"] == "combat" for n in _pages(s))
     for scene in raw["scenes"]:
         text = "\n".join(page_text(n) for n in _pages(scene))
         for foe in scene.get("foes", ()):
             if (said := rank(foe["name"], text)) and said != foe.get("rank", "standard"):
                 say(f"{foe['name']} is {said} by the page, not {foe.get('rank', 'standard')}")
                 foe["rank"] = said
+        # With a price of its own a fight is fielded whole, and not cut to our budget.
+        over = page_text(_pages(scene)[-1] + 1) if _pages(scene) else ""
+        if scene["kind"] == "combat" and not scene.get("xp") and (
+                paid := worth(scene.get("foes") or [], text, over,
+                              all(fights[n] == 1 for n in _pages(scene)))):
+            scene["xp"] = paid
         if scene["kind"] == "combat" and (how := light(text)) and how != lit(scene):
             say(f"{scene['name']}: {how} by the page, not {lit(scene)}")
             scene["terrain"] = [w for w in scene.get("terrain", ()) if w not in (DARK, DIM)] + (
@@ -239,8 +275,7 @@ def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
         if scene["kind"] == "combat":
             for line in called(scene.get("foes") or []):
                 say(f"{scene['name']}: {line}")
-            # How they fight is often overleaf. Both must be foes here, so it can't mislead.
-            over = page_text(_pages(scene)[-1] + 1) if _pages(scene) else ""
+            # How they fight is overleaf too. Both must be foes here, so it can't mislead.
             for line in mount_up(scene.get("foes") or [], f"{text}\n{over}"):
                 say(f"{scene['name']}: {line}")
         # Whoever provokes a fight isn't creeping up on it.
