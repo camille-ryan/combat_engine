@@ -293,11 +293,15 @@ class Encounter:
         # can hear the opening ones. Arming after meant the only initiative
         # rolls a row could ever answer were rerolls, which is not what any
         # printed line says.
+        from .falling import set_on_floor
+
         # The rest is over the moment the fight starts -- see
         # `World.resting`, which `short_rest` opens.
         self.world.resting = ""
         self.triggers.arm()
         self._refresh_pools()
+        for eid in self.world.entities:
+            set_on_floor(self.world, eid)       # the map may be drawn after they came
         self.order = self._roll_initiative()
         self._arm_traits()
         self.started = True
