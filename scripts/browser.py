@@ -676,7 +676,16 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     offer.click()
     turn, bar = page.locator("#turn"), page.locator("#story-bar")
     ours = "Your turn \u2014 Fighter"
-    check.that(_became(page, lambda: turn.inner_text() == ours, 20000)
+    # A foe may go first, and then the hero's first word is an answer to it. With the
+    # hero last in the order, everybody else is played out before: some 40 seconds.
+    asks = page.locator(".pending-answer:visible:enabled, .bar-choice:visible:enabled")
+
+    def opened() -> bool:
+        if turn.inner_text() == "Fighter \u2014 your call" and asks.count():
+            asks.last.click()
+        return turn.inner_text() == ours
+
+    check.that(_became(page, opened, 90000)
                and bar.is_visible() and page.locator("#config").is_hidden(),
                "the board opens on the player's hero, and says it is a story's fight",
                turn.inner_text())
@@ -1267,6 +1276,7 @@ def _check_apart(page, check: Checks) -> None:  # noqa: ANN001
             page.wait_for_timeout(250)
         offer.click()
         page.wait_for_url("**fight=*")
+        page.locator("#tabletop").check()       # the check before this one leaves it off
         fight = page.url.split("fight=")[1].split("&")[0]
         state = page.request.get(f"{base}/api/encounter/{fight}").json()
         own = [a["id"] for a in state["actors"] if a["apart"]]
@@ -1297,6 +1307,7 @@ def _check_apart(page, check: Checks) -> None:  # noqa: ANN001
                    f"{told[:200]} {hue}")
         page.locator("#tabletop").check()
         page.wait_for_timeout(300)
+        page.goto(f"{base}/story.html")          # where the next check starts
 
 
 def _check_land(page, check: Checks) -> None:  # noqa: ANN001
