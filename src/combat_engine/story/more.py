@@ -383,6 +383,8 @@ EXTRAS = (
           {"failures": 4, "ahead": 1}),
     Extra("challenge", "The level it is pitched at, if not the party's.", {"level": 6}),
     Extra("challenge", "How many successes one skill may give.", {"caps": {"arcana": 5}}),
+    Extra("challenge", "A skill the page says always fails here, and what is told of it.",
+          {"fails": {"intimidate": "Nothing you say can frighten him."}}),
     Extra("challenge", "It pays its XP to a party that loses, too.", {"xp_if_lost": True}),
     Extra("challenge", "What a won talk costs in gold, and which skill brings it down.",
           {"gift": {"gp": 400, "skill": "arcana", "less": [{"at": 2, "gp": 250}]}}),

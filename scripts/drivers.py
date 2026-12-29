@@ -159780,6 +159780,30 @@ def a_typed_challenge_ends_by_its_tally(out: Result) -> None:
              f"{[str(a) for a in wild.challenge_tries]}")
     out.that(wild.challenge[0] + wild.challenge[1] == len(wild.challenge_tries),
              "and it counts like any other", f"{wild.challenge}")
+    # -- one the page says always fails ---------------------------------------
+    raw = two(2, 2, 5)
+    raw["scenes"][0]["fails"] = {"nature": "Nothing grows on it."}
+    sure = [play(raw | {"id": f"p{n}"}, ["survival", "survival", "endurance"])[0]
+            for n in range(6)]
+    out.that(all(s.challenge_tries[0].skill == "nature" and not s.challenge_tries[0].success
+                 and s.challenge[1] == 1 for s in sure),
+             "a skill the page says always fails does, whatever is rolled, and once",
+             f"{[str(s.challenge_tries[0]) for s in sure]}")
+    out.that([b.rulings[0].fact for b in sure[0].played.beats].count("Nothing grows on it.") == 1
+             and any("that can't work here" in (x.shown or str(x)) for x in sure[0].lines),
+             "and the player hears why", f"{[x.shown or str(x) for x in sure[0].lines][:8]}")
+    raw["scenes"][0] |= {"failures": 1}
+    last, asked = play(raw, "survival")
+    out.that(last.outcome == "lost" and asked == 1, "it can lose the challenge",
+             f"{last.outcome} after {asked}")
+    for bad, why in (({"athletics": ""}, "one it lists"), ({"zz": ""}, "no skill"),
+                     (["nature"], "a list")):
+        raw["scenes"][0]["fails"] = bad
+        try:
+            mod.parse(raw, Path("<driver>"))
+            out.that(False, f"{why} is refused there")
+        except mod.ModuleError:
+            out.that(True, f"{why} is refused there")
     # -- "what could I try?" ---------------------------------------------------
     raw = two(2, 12)
     raw["scenes"][0]["secondary"] = [{"skill": "insight", "what": "read it", "dc": 2}]
@@ -179787,6 +179811,20 @@ def a_printed_challenge_is_a_scene(out: Result) -> None:
     out.that(got.get("caps") == {"athletics": 1}, "as often as it says", str(got.get("caps")))
     out.that("intimidate" not in first and "intimidate" not in second,
              "a skill that only ever fails is not offered")
+    out.that(got.get("fails") == {"intimidate": ""}, "but it is written down that it does",
+             str(got.get("fails")))
+    scores = pc.read(later.replace(
+        "Use of this skill earns a failure.",
+        "Use of this skill earns a failure. Nothing frightens the miller.")
+        .replace("the miller is afraid.\n", "the miller is afraid, and they gain a success. Only "
+                 "one success can be had so.\nOn the first failure with this skill, he sulks.\n"))
+    scores = scores or {"primary": []}
+    out.that(scores.get("fails") == {"intimidate": "Nothing frightens the miller."},
+             "with the page's reason, and not the rule", str(scores.get("fails")))
+    asked = {r["skill"]: r for r in scores["primary"]}.get("insight", {})
+    out.that(asked.get("misses") == 1 and (scores.get("caps") or {}).get("insight") == 1,
+             "one that gains a success counts, in the second list too, and one failure can end it",
+             str(scores)[:600])
     out.that(first["athletics"]["what"].endswith("turns the wheel by hand")
              and first["athletics"]["win"] == "One of you turns the wheel by hand.",
              "what they try is the page's, and how it counts is not told", str(first))
