@@ -134,6 +134,8 @@ class Action:
     #: Only for a rejected option: why the interface should grey it out.
     blocked: str = ""
     path: tuple[Square, ...] = field(default=(), repr=False)
+    #: The side of a square a door hangs on, when it fills none. #2416.
+    side: tuple[Square, Square] | None = None
 
     @property
     def available(self) -> bool:
@@ -3877,7 +3879,8 @@ def _picking(world: World, encounter: Encounter, actor: int) -> list[Action]:
     from .query import squares as occupies
     from .query import works_doors
 
-    if not world.grid.locked or not encounter.can_spend(
+    hung = [d for d in world.grid.doors if d.lock and d.shut]
+    if not (world.grid.locked or hung) or not encounter.can_spend(
         actor, ActionType.STANDARD
     ) or not works_doors(world, actor):
         return []
@@ -3886,7 +3889,19 @@ def _picking(world: World, encounter: Encounter, actor: int) -> list[Action]:
         Action(kind="open_lock", cost=ActionType.STANDARD, dest=sq)
         for sq in sorted(world.grid.locked)
         if sq in near and _once_a_door(world, actor, sq, near)
-    ]
+    ] + [Action(kind="open_lock", cost=ActionType.STANDARD, dest=at[0], side=at[1])
+         for d in hung if (at := _across(world, actor, d))]
+
+
+def _across(world: World, actor: int, door: Door
+            ) -> tuple[Square, tuple[Square, Square]] | None:
+    """The square beyond a door on a line, and the side it hangs on there, for whoever
+    stands right at it. #2416."""
+    from .query import squares as occupies
+
+    mine = occupies(world, actor)
+    return min((((b if a in mine else a), (a, b)) for a, b in door.sides
+                if a in mine or b in mine), default=None)
 
 
 def _nearest(world: World, actor: int, some: Iterable[Square]) -> Square:
@@ -3911,7 +3926,7 @@ def door_held(world: World, actor: int, door: Door) -> bool:
         return True
     if door.keys is not None and side is not None and side.team is door.keys:
         return False
-    return door.barred or any(sq in world.grid.locked for sq in door.squares)
+    return door.barred or world.grid.lock_on(door) > 0
 
 
 #: What the roll is for, as a row gates a bonus on it and the log tells it. #2300.
@@ -3934,7 +3949,7 @@ def break_dc(world: World, actor: int, door: Door) -> int:
 
     if works_doors(world, actor):
         return _forcing(world, door)[0] if door_held(world, actor, door) else 0
-    held = door.barred or any(sq in world.grid.locked for sq in door.squares)
+    held = door.barred or world.grid.lock_on(door) > 0
     if door.stuck and not held:
         return door.stuck
     return door.breaks if door.breaks_printed else 0
@@ -3942,7 +3957,7 @@ def break_dc(world: World, actor: int, door: Door) -> int:
 
 def _forcing(world: World, door: Door) -> tuple[int, str]:
     """The DC and the purpose: to get a stuck one moving, or to break any other."""
-    held = door.barred or any(sq in world.grid.locked for sq in door.squares)
+    held = door.barred or world.grid.lock_on(door) > 0
     if door.stuck and not held:
         return door.stuck, SHOVE_PURPOSE
     return door.breaks, BREAK_PURPOSE
@@ -3952,14 +3967,14 @@ def door_odds(world: World, actor: int, action: Action) -> float:
     """The chance that this gets its door out of the way. #2300."""
     from .skills import modifier
 
-    door = world.grid.door_at(action.dest) if action.dest else None
+    door = world.grid.door_at(action.dest, action.side) if action.dest else None
     if door is None or action.kind == "door":
         return 1.0
     mods = world.get(actor, Mods)
     if action.kind == "open_lock":
         has = modifier(world, actor, "thievery", purpose=LOCK_PURPOSE) + (
             mods.total("open_lock", {}) if mods is not None else 0)
-        need = max(world.grid.locked.get(sq, 0) for sq in door.squares)
+        need = world.grid.lock_on(door)
     else:
         stats = world.get(actor, Stats)
         need, purpose = _forcing(world, door)
@@ -3990,16 +4005,26 @@ def _doors(world: World, encounter: Encounter, actor: int) -> list[Action]:
     out: list[Action] = []
     near = world.grid.around(occupies(world, actor), 1)
     for door in grid.doors:
-        beside = door.squares.intersection(near)
-        if not beside or door.broken:
-            continue
-        at = _nearest(world, actor, beside)
+        side: tuple[Square, Square] | None = None
+        if door.sides:
+            hung = _across(world, actor, door)
+            if hung is None or door.broken:
+                continue
+            at, side = hung
+            clear = not any(set(grid.bodies(a)) & set(grid.bodies(b)) for a, b in door.sides)
+        else:
+            beside = door.squares.intersection(near)
+            if not beside or door.broken:
+                continue
+            at = _nearest(world, actor, beside)
+            clear = not any(grid.bodies(s) for s in door.squares)
         if door.shut and not can_open(world, actor, door):
             if break_dc(world, actor, door) and encounter.can_spend(actor, ActionType.STANDARD):
-                out.append(Action(kind="force_door", cost=ActionType.STANDARD, dest=at))
+                out.append(Action(kind="force_door", cost=ActionType.STANDARD, dest=at,
+                                  side=side))
         elif works_doors(world, actor) and encounter.can_spend(actor, ActionType.MINOR) and (
-                door.shut or not any(grid.bodies(s) for s in door.squares)):
-            out.append(Action(kind="door", cost=ActionType.MINOR, dest=at,
+                door.shut or clear):
+            out.append(Action(kind="door", cost=ActionType.MINOR, dest=at, side=side,
                               ref="open" if door.shut else "shut"))
     return out
 
@@ -5611,22 +5636,24 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         # skill would raise every other use of it.
         from .skills import check
 
-        dc = world.grid.locked.get(action.dest, 0)
+        door = world.grid.door_at(action.dest, action.side) if action.dest else None
+        dc = world.grid.lock_on(door) if door else world.grid.locked.get(action.dest, 0)
         mods = world.get(actor, Mods)
         helped = mods.total("open_lock", {}) if mods is not None else 0
         if check(world, actor, "thievery", dc, bonus=helped, purpose=LOCK_PURPOSE):
             # Only the lock goes. A door stays shut until somebody opens it, as a
             # minor action. #1936.
-            door = world.grid.door_at(action.dest) if action.dest else None
-            for sq in door.squares if door is not None else (action.dest,):
-                world.grid.locked.pop(sq, None)
+            if door is not None:
+                world.grid.unlock(door)
+            else:
+                world.grid.locked.pop(action.dest, None)
         return True
 
     if action.kind in ("door", "force_door"):
         from .events import DoorMoved
         from .skills import ability_check
 
-        door = world.grid.door_at(action.dest) if action.dest else None
+        door = world.grid.door_at(action.dest, action.side) if action.dest else None
         if door is None:
             return False
         shut = action.kind == "door" and not door.shut

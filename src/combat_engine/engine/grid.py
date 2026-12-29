@@ -356,11 +356,21 @@ class Door:
     keys: Team | None = None
     #: In pieces. It stays in `Grid.doors` as the way through that it now is.
     broken: bool = False
+    #: The sides it hangs on, for one on the line between squares. `squares` are then the
+    #: ones on both sides of it, and it fills none of them. #2416.
+    sides: frozenset[tuple[Square, Square]] = frozenset()
+    #: "door" or "portcullis", which is seen and shot through. And the map's own word.
+    kind: str = "door"
+    what: str = ""
+    #: The Thievery DC of one on a line. One that fills squares has it in `Grid.locked`.
+    lock: int = 0
 
 
 #: What can stand on the line between two squares, and whether it can be seen and shot
 #: through. #2416.
-LINES: dict[str, bool] = {"wall": False, "fence": True}
+LINES: dict[str, bool] = {"wall": False, "fence": True, "door": False, "portcullis": True}
+#: The ones that open, so `Grid.hang_between` lays them.
+HUNG = ("door", "portcullis")
 
 
 @dataclass(frozen=True)
@@ -574,9 +584,55 @@ class Grid:
                 self.locked.update(dict.fromkeys(door.squares, locked))
         return door
 
+    def hang_between(self, sides: Iterable[tuple[Square, Square]], *, kind: str = "door",
+                     what: str = "", shut: bool = True, locked: int = 0, stuck: int = 0,
+                     breaks: int = 0, barred: bool = False, keys: Team | None = None) -> Door:
+        """Hang a door or a portcullis on the line between squares. The words are those of
+        `hang`. #2416."""
+        if kind not in HUNG:
+            raise ValueError(f"{kind!r} is not one of {', '.join(HUNG)}")
+        pairs = frozenset(side(a, b) for a, b in sides)
+        for a, b in pairs:
+            if abs(a[0] - b[0]) + abs(a[1] - b[1]) != 1:
+                raise ValueError(f"{a} and {b} don't share a side")
+            if (a, b) in self.edges or any((a, b) in d.sides for d in self.doors):
+                raise ValueError(f"there is something between {a} and {b} already")
+        door = Door(frozenset(sq for pair in pairs for sq in pair), stuck=stuck, barred=barred,
+                    keys=keys, breaks=breaks or (BARRED if barred else BREAKS),
+                    breaks_printed=breaks > 0, sides=pairs, kind=kind, what=what)
+        self.doors.append(door)
+        if shut:
+            self.swing(door, shut=True)
+            door.lock = locked
+        return door
+
+    def lock_on(self, door: Door) -> int:
+        """The Thievery DC of what holds it, 0 for no lock."""
+        if door.sides:
+            return door.lock
+        return max((self.locked.get(sq, 0) for sq in door.squares), default=0)
+
+    def unlock(self, door: Door) -> None:
+        """Take its lock away. It stays shut."""
+        door.lock = 0
+        if not door.sides:
+            for sq in door.squares:
+                self.locked.pop(sq, None)
+
     def swing(self, door: Door, *, shut: bool) -> None:
         """Open or shut it. The caller has settled whether that may be done."""
         door.shut = shut
+        if door.sides:
+            for a, b in door.sides:
+                if shut:
+                    self._put(a, b, door.kind, door.what)
+                else:
+                    self.edges.pop((a, b), None)
+            self.aims.clear()
+            if not shut:
+                self.opaque -= door.sides
+                door.stuck, door.barred, door.lock = 0, False, 0
+            return
         if shut:
             self.blocking |= door.squares
             self.porous.update(dict.fromkeys(door.squares, "door"))
@@ -587,8 +643,10 @@ class Grid:
             self.porous.pop(sq, None)
             self.locked.pop(sq, None)
 
-    def door_at(self, sq: Square) -> Door | None:
-        return next((d for d in self.doors if sq in d.squares), None)
+    def door_at(self, sq: Square, between: tuple[Square, Square] | None = None) -> Door | None:
+        """The door that fills this square, or the one that hangs on that side."""
+        return next((d for d in self.doors if (
+            between in d.sides if between else sq in d.squares and not d.sides)), None)
 
     def floor(self, sq: Square) -> int:
         if sq in self.bridged:
@@ -597,8 +655,11 @@ class Grid:
 
     def draw(self, a: Square, b: Square, kind: str, what: str = "") -> None:
         """Put a wall or a fence on the line between two squares that share a side."""
-        if kind not in LINES:
-            raise ValueError(f"{kind!r} is not one of {', '.join(LINES)}")
+        if kind not in LINES or kind in HUNG:
+            raise ValueError(f"{kind!r} is not a wall or a fence")
+        self._put(a, b, kind, what)
+
+    def _put(self, a: Square, b: Square, kind: str, what: str) -> None:
         if abs(a[0] - b[0]) + abs(a[1] - b[1]) != 1:
             raise ValueError(f"{a} and {b} don't share a side")
         pair = side(a, b)
@@ -625,6 +686,12 @@ class Grid:
             if any(pair in self.edges for pair in pairs):
                 return True
         return False
+
+    def gaps(self, here: Iterable[Square], dx: int, dy: int) -> list[str]:
+        """What stands in the way of a straight step, as `porous` names it: "door",
+        "portcullis", or "" for what has no gap in it."""
+        found = [self.edges.get(side((x, y), (x + dx, y + dy))) for x, y in here]
+        return [it.kind if it.kind in HUNG else "" for it in found if it]
 
     def by_a_wall(self, body: Iterable[Square]) -> bool:
         """Is this next to a wall, one that fills a square or one on a line?"""

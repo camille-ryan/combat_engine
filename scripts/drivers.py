@@ -44496,6 +44496,154 @@ def a_wall_can_stand_on_a_line(out: Result) -> None:
              "a card that asks for a wall beside you finds one on a line", "")
 
 
+def a_door_hangs_on_a_line(out: Result) -> None:
+    """Doors, cage doors and portcullises between two squares. #2416."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.actions import door_odds, legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Health, Movement
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import Door
+    from combat_engine.engine.movement import place, step
+    from combat_engine.engine.query import adjacent, line_of_effect
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+
+    def board(hero: tuple[int, int] = (5, 5), **how: Any
+              ) -> tuple[World, Encounter, int, int, Door]:
+        """A wall between columns 5 and 6 with a door in it at row 5."""
+        world = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(3))
+        for y in range(20):
+            if y != 5:
+                world.grid.draw((5, y), (6, y), "wall")
+        door = world.grid.hang_between([((6, 5), (5, 5))], **how)
+        me = chargen.spawn(world, chargen.Character("fighter", 1, []), hero)
+        foe = spawn(world, "m80", (6, 5), team=Team.ENEMY)
+        for who in (me, foe):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 500
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        for _ in range(3):
+            if world.turn != me:
+                enc.advance()
+        return world, enc, me, foe, door
+
+    def at_it(world: World, enc: Encounter, who: int) -> list[Action]:
+        return [a for a in legal(world, enc, who)
+                if a.kind in ("door", "force_door", "open_lock")]
+
+    side = ((5, 5), (6, 5))
+    for kind, seen in (("door", False), ("portcullis", True)):
+        world, enc, me, foe, door = board(kind=kind, what="zz")
+        edge = world.grid.edges[side]
+        out.that(edge.kind == kind and edge.sees is seen and edge.what == "zz",
+                 f"a shut {kind} stands on its line", "")
+        out.that(line_of_effect(world, me, foe) is seen and adjacent(world, me, foe) is seen
+                 and not step(world, me, (6, 5)), f"**a shut {kind} stops "
+                 f"{'only walking' if seen else 'walking and sight'}**", "")
+        out.that((5, 5) not in world.grid.blocking and world.grid.door_at((5, 5)) is None
+                 and world.grid.door_at((6, 5), side) is door, "it fills no square", "")
+        got = at_it(world, enc, me)
+        out.that([(a.kind, a.ref, a.dest, a.side) for a in got] == [("door", "open", (6, 5), side)],
+                 "**whoever stands at it may open it**", str(got))
+        perform(world, enc, me, got[0])
+        out.that(not door.shut and side not in world.grid.edges and side not in world.grid.opaque
+                 and adjacent(world, me, foe) and line_of_effect(world, me, foe),
+                 "**and then it is open**", "")
+        world.need(me, Budget).refresh()
+        got = at_it(world, enc, me)
+        out.that([a.ref for a in got] == ["shut"], "it can be shut again", str(got))
+        perform(world, enc, me, got[0])
+        out.that(door.shut and side in world.grid.edges
+                 and (side in world.grid.opaque) is not seen, "and is", "")
+        world.need(me, Budget).refresh()
+        out.that(not [a for a in at_it(world, enc, me) if a.kind == "open_lock"],
+                 "with no lock on it", "")
+
+    # -- from where
+    for hero, may in (((5, 5), True), ((4, 5), False), ((5, 4), False), ((6, 4), False)):
+        world, enc, me, _, _ = board(hero=hero)
+        out.that(bool(at_it(world, enc, me)) is may,
+                 f"from {hero} it {'can' if may else 'can not'} be reached", "")
+    # -- a body in the doorway
+    world, enc, me, _, door = board(shut=False)
+    world.grid.share(me, frozenset({(5, 5), (6, 5)}))
+    out.that(not at_it(world, enc, me), "nobody shuts it on a body that stands in it", "")
+
+    # -- locks, bars and breaking
+    world, enc, me, _, door = board(locked=15, breaks=18, keys=Team.ENEMY)
+    got = {a.kind: a for a in at_it(world, enc, me)}
+    out.that(set(got) == {"open_lock", "force_door"} and world.grid.lock_on(door) == 15
+             and not world.grid.locked, "**a locked one is picked or broken**", str(got))
+    out.that(all(a.side == side and a.dest == (6, 5) for a in got.values()),
+             "and the choice says which door", "")
+    out.that(0 < door_odds(world, me, got["force_door"]) < 1
+             and 0 < door_odds(world, me, got["open_lock"]) < 1, "with odds of its own", "")
+    world.rng.loaded = 20
+    perform(world, enc, me, got["open_lock"])
+    out.that(world.grid.lock_on(door) == 0 and door.shut, "picked, it is still shut", "")
+    world.need(me, Budget).refresh()
+    out.that([a.kind for a in at_it(world, enc, me)] == ["door"], "and only wants opening", "")
+    for roll, falls in ((20, True), (1, False)):
+        world, enc, me, _, door = board(locked=15, breaks=18)
+        world.rng.loaded = roll
+        perform(world, enc, me,
+                next(a for a in at_it(world, enc, me) if a.kind == "force_door"))
+        out.that(door.broken is falls and door.shut is not falls
+                 and (side in world.grid.edges) is not falls,
+                 f"**a {roll} {'breaks it' if falls else 'does nothing'}**", "")
+        world.need(me, Budget).refresh()
+        out.that(bool(at_it(world, enc, me)) is not falls,
+                 "in pieces it is done with" if falls else "and it can be tried again", "")
+    # an animal in a cage breaks what the page gives a number for, and opens nothing
+    for breaks, may in ((12, ["force_door"]), (0, [])):
+        world, enc, me, _, _ = board(breaks=breaks)
+        world.need(me, Movement).opens_doors = False
+        out.that([a.kind for a in at_it(world, enc, me)] == may,
+                 "**an animal can only break it, by a number of the page**", "")
+
+    # -- two on one square, and one two squares wide
+    world, enc, me, _, door = board()
+    other = world.grid.hang_between([((5, 5), (5, 4))], kind="portcullis")
+    place(world, me, (5, 5))
+    got = {a.side: a for a in at_it(world, enc, me)}
+    out.that(set(got) == {side, ((5, 4), (5, 5))}, "**two doors of one square are two choices**",
+             str(got))
+    perform(world, enc, me, got[(5, 4), (5, 5)])
+    out.that(not other.shut and door.shut, "and the right one opens", "")
+    wide = Grid(9, 9)
+    leaf = wide.hang_between([((3, 3), (4, 3)), ((3, 4), (4, 4))])
+    wide.swing(leaf, shut=False)
+    out.that(not wide.edges and not wide.opaque, "a wide one opens as one", "")
+
+    # -- whoever slips through the gap in a door
+    world, _, me, _, _ = board()
+    Cast(world=world, me=me, ref="zz").squeeze_through("door", on=me, until=When.ENCOUNTER)
+    place(world, me, (5, 5))
+    world.grid.lift(world.grid.occupant((6, 5)) or 0)
+    out.that(step(world, me, (6, 5)), "whoever goes through the gap in a door does so here", "")
+    out.that(not step(world, me, (5, 5)) or not step(world, me, (6, 4)),
+             "but not through the wall beside it", "")
+
+    # -- what is refused
+    for sides, how in (([((1, 1), (2, 2))], {}), ([((1, 1), (2, 1))], {"kind": "wall"}),
+                       ([((5, 4), (6, 4))], {}), ([((5, 5), (6, 5))], {})):
+        world = board(shut=False)[0]
+        try:
+            world.grid.hang_between(sides, **how)
+            took = True
+        except ValueError:
+            took = False
+        out.that(not took, f"no door {how or ''} at {sides}", "")
+    try:
+        Grid(9, 9).draw((1, 1), (2, 1), "door")
+        out.that(False, "and `draw` lays no doors", "")
+    except ValueError:
+        out.that(True, "and `draw` lays no doors", "")
+
+
 def a_blow_at_a_trap_is_no_blow_at_an_enemy(out: Result) -> None:
     """*"You hit an enemy with a melee basic attack."* A trap can be attacked since #2076,
     and is nobody's enemy, but the powers that wait for that were offered for it. #2583.
@@ -233709,6 +233857,10 @@ DRIVERS = {
     "thin_walls": (
         a_wall_can_stand_on_a_line,
         "a wall or a fence on the line between two squares (#2416)",
+    ),
+    "line_doors": (
+        a_door_hangs_on_a_line,
+        "a door or a portcullis on the line between two squares (#2416)",
     ),
     "no_enemy_of_mine": (
         a_blow_at_a_trap_is_no_blow_at_an_enemy,
