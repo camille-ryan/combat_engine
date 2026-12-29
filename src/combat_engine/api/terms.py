@@ -18,8 +18,9 @@ from combat_engine.engine import World
 from combat_engine.engine.components import Barrier, Side, Stats
 from combat_engine.engine.grid import LINES, Door, Edge, Square
 from combat_engine.engine.query import light_level
-from combat_engine.engine.types import Ability, Light, Team
+from combat_engine.engine.types import Ability, Cover, Light, Team
 from combat_engine.engine.zones import Zone
+from combat_engine.story.bars import Shelter
 from combat_engine.story.battlemap import BOTH, Ground
 
 from . import shorter
@@ -97,7 +98,11 @@ def scenery(world: World, eid: int, squares: Collection[Square]) -> list[str]:
         return solid(world, min(squares))
     held = any(eid in world.grid.bodies(sq) for sq in squares)
     # A cage or a railing is seen and shot through. #2475.
-    shields = [COVER] if world.get(eid, Barrier) is not None else []
+    shields: list[str] = []
+    if world.get(eid, Barrier) is not None:
+        # A low one is shot over, and the rest through. #2594.
+        gives = world.get(eid, Shelter)
+        shields = [BARS[1] if gives and gives.cover is Cover.SUPERIOR else COVER]
     return [MOVE if held else "Does not block movement", *shields]
 
 

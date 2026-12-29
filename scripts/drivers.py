@@ -118493,7 +118493,12 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
              and "Open: Thievery DC 22, 2 times in a row (standard action, next to it)" in twice,
              "or that it can be forced, what that takes, and where to stand",
              f"{forced} / {lever} / {twice}")
-    free = ["Does not block line of effect", "Can be attacked and broken"]
+    hard = "Provides superior cover to whoever is behind it"
+    free = ["Does not block line of effect", hard, "Can be attacked and broken"]
+    low, near = gate(replace(bars, low=True)), gate(replace(bars, clear_beside=True))
+    out.that(low[2] == "Provides partial cover to whoever is behind it"
+             and near[2] == f"{hard}, unless the attacker is next to it",
+             "and which cover it gives, and to whom not", f"{low} / {near}")
     out.that(said == ["Blocks movement for your side", *free, "Does not stop Rat Swarm"]
              and theirs == ["Blocks movement for your foes", *free],
              "a gate says whom it holds and what to do", f"{said} / {theirs}")
@@ -196077,10 +196082,12 @@ def a_cage_on_the_pages_map(out: Result) -> None:
     out.that(saw["things"] == drawn and not saw["solid"],
              "each letter's squares stand as one thing, and none of them is wall",
              f"{saw['things']}")
-    cannot = ["Blocks movement", "Provides partial cover"]
-    out.that(saw["shown"] == [("a railing", sorted(drawn[1]), cannot),
-                              ("cage bars", sorted(drawn[0]), cannot)],
-             "the page is sent each, by the map's own word", f"{saw['shown']}")
+    out.that(saw["shown"] == [
+        ("a railing", sorted(drawn[1]), ["Blocks movement", "Provides partial cover"]),
+        ("cage bars", sorted(drawn[0]), [
+            "Blocks movement", "Provides superior cover to whoever is behind it"])],
+             "the page is sent each, by the map's own word and with the cover it gives",
+             f"{saw['shown']}")
     out.that(saw["seen"] == [(True, Cover.SUPERIOR), (True, Cover.PARTIAL),
                              (True, Cover.NONE)],
              "**whoever is shot at through bars has superior cover, over a railing plain "

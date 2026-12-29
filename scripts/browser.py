@@ -1432,7 +1432,7 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
 
         found = _point_until(page, at("f"))
         said = page.locator("#card").inner_text() if found else ""
-        check.that("zz bars" in said and "Provides partial cover" in said
+        check.that("zz bars" in said and "Provides superior cover" in said
                    and "Blocks line of effect" not in said,
                    "and the railing's, which can be seen through", said[:120])
 
