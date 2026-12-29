@@ -120429,6 +120429,110 @@ def a_given_action_says_whose_it_is(out: Result) -> None:
              "what a power calls onto the board is still called what it is")
 
 
+def the_page_asks_before_a_heros_oil_is_used_up(out: Result) -> None:
+    """In a hard fight the computer may use up what a companion bought. The player's own
+    hero is asked about first, before the computer plays them, and it holds for that one
+    fight. Control suggested *"yes for companions, but only in hard fights, and never for
+    your own hero without asking you"*, and Camille answered *"1 yes."* #1102."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from fastapi import HTTPException
+
+    from combat_engine.api import app as wire_app
+    from combat_engine.api import render, session
+    from combat_engine.api import story as wire
+    from combat_engine.policy import spending
+
+    raw = {"id": "p", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+        {"id": "a", "kind": "combat", "name": "The yard", "exits": ["b"],
+         "foes": [{"count": 4, "name": "the ash ghouls", "rank": "standard"}]},
+        {"id": "b", "kind": "roleplay", "exits": []}]}
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), \
+            patch.dict(session.SESSIONS), patch.object(wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps(raw))
+
+        def begin(fights: Any, hard: bool = True, oil: bool = True) -> Any:
+            story = wire.start(str(path), seed=5, scripted=True, fights=fights)
+            for sheet in story.campaign.party.sheets[:2]:
+                sheet.carried = {"i835": 1} if oil else {}
+            with patch.object(spending, "hard_fight", lambda _world: hard):
+                wire.advance(story)
+            return story
+
+        def let(story: Any, world: Any) -> list[bool]:
+            return [e in spending.MAY.get(world, ()) for e in story.seat.party]
+
+        # The computer plays everybody: the story asks before a blow is struck.
+        with patch.object(spending, "hard_fight", lambda _world: True):
+            worlds: list[Any] = []
+            real = spending.let
+            with patch.object(spending, "let", lambda w, who: (worlds.append(w), real(w, who))):
+                for pick, may in ((0, True), (1, False)):
+                    story = begin("")
+                    asked, world = story.gate.question, worlds[-1]
+                    out.that(asked is not None and asked.kind == "spend"
+                             and asked.options[0]["name"] == story.campaign.persona(0).name
+                             and len(asked.options[0]["what"]) == 1
+                             and let(story, world) == [False, True, True, True],
+                             "the player is asked about their own hero, who keeps it till then",
+                             f"{asked} {let(story, world)}")
+                    wire_app.say_story(story.id, wire_app.Said(pick=pick))
+                    out.that(let(story, world) == [may, True, True, True]
+                             and (story.gate.question is None
+                                  or story.gate.question.kind != "spend"),
+                             f"a {'yes' if may else 'no'} counts, and is asked for once",
+                             f"{let(story, world)} {story.gate.question}")
+
+            # The player plays them: nothing to ask until they are handed over.
+            story = begin("own")
+            fight = session.SESSIONS[story.gate.question.options[0]["id"]]
+            fight.settled()
+            own, mate = (fight.wire.id(e) for e in story.seat.party[:2])
+            now = render.state(fight).spends
+            out.that([(h.id, h.plays, len(h.what)) for h in now] == [(own, True, 1)]
+                     and wire.state(story)["fight"]["spends"] == [h.model_dump() for h in now]
+                     and not let(story, fight.world)[0],
+                     "a hero the player plays is on both pages to ask about, not a companion",
+                     f"{now}")
+            with patch.object(story, "god", True):
+                watched = render.state(fight).spends
+            out.that(bool(now) and watched == [],
+                     "whoever only watches has no hero of their own to be asked about",
+                     f"{watched}")
+            wrong = 0
+            for who in (mate, "pc_nobody"):
+                try:
+                    wire_app.spend(fight.id, wire_app.Spending(actor_id=who, yes=True))
+                except HTTPException as no:
+                    wrong += no.status_code == 409
+            after = wire_app.spend(fight.id, wire_app.Spending(actor_id=own, yes=True))
+            out.that(wrong == 2 and after.spends == [] and all(let(story, fight.world)),
+                     "their yes is kept, and only of their own hero",
+                     f"{wrong} {after.spends} {let(story, fight.world)}")
+            fight.play_for_me()
+            out.that(render.state(fight).spends == [], "a fight that is over asks nothing", "")
+            story.seat.sit(fight.world, fight.encounter, fight.policy)
+            out.that(let(story, fight.world) == [False, True, True, True],
+                     "in the next fight it has to be asked again", f"{let(story, fight.world)}")
+
+        for hard, oil, words in ((False, True, "an easier fight"),
+                                 (True, False, "a hero with nothing to use up")):
+            with patch.object(spending, "hard_fight", lambda _world, hard=hard: hard):
+                story = begin("", hard, oil)
+                asked = story.gate.question
+                board = begin("own", hard, oil).gate.question
+                fight = session.SESSIONS[board.options[0]["id"]]
+                fight.settled()
+                out.that((asked is None or asked.kind != "spend")
+                         and render.state(fight).spends == [],
+                         f"{words} is no reason to ask", f"{asked}")
+
+
 def the_player_plays_whom_they_like(out: Result) -> None:
     """In a story's fights the player plays nobody, their own hero or the whole party, and
     any one hero otherwise. It changes at any time, and only the fights change. #2399."""
@@ -234691,6 +234795,10 @@ DRIVERS = {
     "given_action": (
         a_given_action_says_whose_it_is,
         "an action a power gives says which power, and what it does (#2387)",
+    ),
+    "oils_asked": (
+        the_page_asks_before_a_heros_oil_is_used_up,
+        "the page asks before the computer uses up what the player's own hero carries (#1102)",
     ),
     "who_plays": (
         the_player_plays_whom_they_like,

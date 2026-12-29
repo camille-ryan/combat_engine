@@ -167,6 +167,7 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
         pending=pending(session),
         run=dto.RunDTO.model_validate(run) if (run := session.running()) else None,
         hands=dto.HandsDTO.model_validate(who) if (who := session.hands()) else None,
+        spends=[dto.SpendDTO.model_validate(one) for one in session.spends()],
         habits=asks.cards(session),
         seq=len(world.bus.log),
         scaling=world.scaling.describe(),

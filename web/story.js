@@ -28,6 +28,7 @@ import { bookName, div } from "./dom.js";
 import { createBars, whoTries } from "./speak.js";
 import { createCrew } from "./crew.js";
 import { drawHands, WHO, whoSays } from "./hands.js";
+import { askSpends, mayThey, NO, YES } from "./spend.js";
 import { dressed } from "./looks.js";
 import { paintMini } from "./minis.js";
 import { onFeedback } from "./feedback.js";
@@ -255,14 +256,15 @@ function drawChoices(asked) {
   const heir = asked && asked.kind === "heir";
   const raise = asked && asked.kind === "raise";
   const near = asked && asked.kind === "near";
-  const on = Boolean(asked) && (hero || level || check || fight || door || heir || raise || near || asked.kind === "choose");
+  const spend = asked && asked.kind === "spend";
+  const on = Boolean(asked) && (hero || level || check || fight || door || heir || raise || near || spend || asked.kind === "choose");
   $("choosing").hidden = !on;
   // Drawn once per question: a poll must not swap a button under a click.
   const now = on ? JSON.stringify([asked, state.fight, state.few, [...(state.mapped || [])]]) : "";
   if (now === state.choices) return;
   state.choices = now;
   if (!on) return;
-  $("choosing-prompt").textContent = !fight ? asked.prompt
+  $("choosing-prompt").textContent = spend ? mayThey(asked.options[0]) : !fight ? asked.prompt
     : state.fight.over ? "The fight is over." : `A fight! ${state.few ? "Your hero is" : "Your heroes are"} waiting for you.`;
   const button = (words, more, act, mini, looks) => {
     const b = document.createElement("button");
@@ -292,7 +294,11 @@ function drawChoices(asked) {
       ? [button("Go on with the story", "", () => answer({ pick: 0 })),
         button("Look at the board", "See how it ended.", board)]
       : [button("Play the fight", state.few ? "Move your hero on the board." : "Move your heroes on the board.", board),
-        button("Play it for me", "The computer fights the rest of it.", () => answer({ pick: 1 }))]));
+        button("Play it for me", "The computer fights the rest of it.", async () => {
+          if (await askFirst(state.fight.spends)) return answer({ pick: 1 });
+          state.choices = "";
+          return drawChoices(asked);
+        })]));
     return;
   }
   if (door) {
@@ -309,6 +315,10 @@ function drawChoices(asked) {
     hint.className = "choices-hint";
     hint.textContent = `${state.mapped.size ? "Pick a place on the map" : "Pick"} first. You can still rest, or stop for the night, before you go in.`;
     $("choices").replaceChildren(...ways(false), ...behind, hint);
+    return;
+  }
+  if (spend) {
+    $("choices").replaceChildren(button(YES, "", () => answer({ pick: 0 })), button(NO, "", () => answer({ pick: 1 })));
     return;
   }
   if (near) {
@@ -444,6 +454,18 @@ function drawTally(now) {
   $("tally").replaceChildren(row("Successes", now.done, now.needs, "won"), row("Misses", now.failed, now.limit, "lost"));
 }
 
+/** Before the computer plays a hero of the player's own: may they use up what they carry? */
+const askFirst = (heroes) => askSpends($("story-spend"), heroes, async (hero, yes) => {
+  try {
+    await call(`/api/encounter/${state.fight.id}/spend`, { actor_id: hero.id, yes });
+    return true;
+  } catch (no) {
+    $("refused").textContent = `That did not work: ${no.message}`;
+    $("refused").hidden = false;
+    return false;
+  }
+});
+
 /** Who plays whom in the fights, for this story. God mode has none to play. #2399. */
 function drawWho(st) {
   const each = st.heroes.map((h, slot) => ({ slot, name: capital(h.name), plays: h.plays, dead: h.dead })).filter((h) => !h.dead);
@@ -451,6 +473,9 @@ function drawWho(st) {
   $("who-plays-sum").textContent = `In a fight, ${whoSays(each)}`;
   drawHands($("who-plays-list"), st.fights, each, async ({ who, one, plays }) => {
     delete $("who-plays-list").dataset.now;
+    const handed = plays || who ? [] : (state.fight?.spends || [])
+      .filter((h) => h.plays && (!one || capital(h.name) === one.name));
+    if (!(await askFirst(handed))) return drawWho(st);
     await go("hands", one ? { slot: one.slot, plays } : { who });
   });
 }
