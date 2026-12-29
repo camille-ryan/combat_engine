@@ -94,6 +94,16 @@ class DoorDTO(BaseModel):
     does: list[str] = Field(default_factory=list)
 
 
+class EdgeDTO(BaseModel):
+    """A wall or a fence on the line between two squares that share a side. #2416."""
+
+    squares: tuple[Square, Square]
+    kind: str
+    #: The map's own word for it, or "" for a plain one.
+    what: str = ""
+    does: list[str] = Field(default_factory=list)
+
+
 class GroundDTO(BaseModel):
     """Squares of the room itself that do something, for their card. #2326."""
 
@@ -111,6 +121,7 @@ class BoardDTO(BaseModel):
     width: int
     height: int
     blocking: list[Square]
+    edges: list[EdgeDTO] = Field(default_factory=list)
     #: Each way through a wall that crosses the room, as its squares in a line. #2149.
     doorways: list[list[Square]] = Field(default_factory=list)
     #: Doors that open and shut. A broken one is gone. #2300.

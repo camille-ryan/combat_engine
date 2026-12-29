@@ -39,6 +39,7 @@ import { hasDie, makeDie, paintDie } from "./dice.js";
 import { dressed } from "./looks.js";
 import { dice, MINI_ASPECT, MINI_HEIGHT, paintMini, seedOf } from "./minis.js";
 import { climbOf, isFloor, makeLand, paintFloors } from "./land.js";
+import { makeLines } from "./lines.js";
 import { makeProp } from "./props.js";
 
 const TILT = 0.66;
@@ -1023,7 +1024,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const land = (board.things || []).filter((t) => t.land);
     const drawn = new Set(land.flatMap((t) => t.squares.map(String)));
     const rough = (board.difficult || []).filter((sq) => !wet.has(String(sq)) && !drawn.has(String(sq)));
-    const key = JSON.stringify([land, board.floors, board.width, board.height, board.blocking, board.doorways, board.doors, rough, board.obscuring, board.water]);
+    const key = JSON.stringify([land, board.floors, board.width, board.height, board.blocking, board.doorways, board.doors, board.edges, rough, board.obscuring, board.water]);
     if (key === groundKey) return false;
     groundKey = key;
     for (const o of [...ground.children]) throwAway(o);
@@ -1101,6 +1102,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       wall(new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.8, 0.98), new THREE.MeshStandardMaterial({ map: brick, roughness: 0.9 })), 0.4);
       wall(new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.12, 1.04), new THREE.MeshStandardMaterial({ color: "#9b9382", roughness: 0.9 })), 0.86);
     }
+    const lines = makeLines(THREE, board.edges || [], brick);
+    ground.add(lines);
+    host.dataset.lines = (board.edges || []).map((e) => `${e.squares.map((sq) => sq.join()).join(";")}:${e.kind}`).join(" ");
     // A way through: a stone sill where the wall would run, and a post on each side. With
     // them the pieces read as one wall, and nothing stands in front of a mini. #2149.
     leaves.clear();
@@ -1778,9 +1782,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     return Math.max(...ys) - Math.min(...ys);
   }
 
+  const onLines = () => ground.children.flatMap((o) => o.children).filter((o) => o.userData.thing?.line);
+
   /** The figure or shut door drawn at the ray, with whose or what it is. */
   function standsThere() {
-    for (const hit of ray.intersectObjects([...[...stands.values()].map((s) => s.root), ...doorLeaves(), ...grown.filter((l) => l.shut).map((l) => l.model)], true)) {
+    for (const hit of ray.intersectObjects([...[...stands.values()].map((s) => s.root), ...doorLeaves(), ...onLines(), ...grown.filter((l) => l.shut).map((l) => l.model)], true)) {
       const { actor, thing } = hit.object.userData;
       // The card is wider than the figure printed on it.
       if (actor && hit.object.userData.printed !== undefined && Math.abs(hit.uv.x - 0.5) > 0.32) continue;

@@ -27,6 +27,7 @@ import {
 import { onBoard, boardPixelSize, place, squareRect, squaresRect, standsStill } from "./coords.js";
 import { clear, div } from "./dom.js";
 import { floorColour } from "./land.js";
+import { lineThing } from "./lines.js";
 
 /**
  * The snapshot currently on screen, set by `renderBoard`.
@@ -208,6 +209,18 @@ export function renderBoard(s) {
       place(tile, squareRect(x, y));
       boardLayer.appendChild(tile);
     }
+  }
+
+  for (const edge of board.edges || []) {
+    const line = div(`edge edge-${edge.kind}`);
+    const [a, b] = edge.squares.map(([x, y]) => squareRect(x, y));
+    const down = a.top === b.top;
+    const thick = 6;
+    place(line, down
+      ? { left: Math.max(a.left, b.left) - thick / 2, top: a.top, width: thick, height: a.height }
+      : { left: a.left, top: Math.max(a.top, b.top) - thick / 2, width: a.width, height: thick });
+    hovers(line, () => thingCard(lineThing(edge)));
+    boardLayer.appendChild(line);
   }
 
   (board.zones || []).forEach((zone, i) => {

@@ -297,7 +297,7 @@ export function thingCard(thing) {
     ? "trap"
     : thing.kind));
   const wide = (thing.squares || []).length;
-  if (!thing.land) card.appendChild(div("card-lead", `${wide} square${wide === 1 ? "" : "s"}`));
+  if (!thing.land && !thing.line) card.appendChild(div("card-lead", `${wide} square${wide === 1 ? "" : "s"}`));
   if (thing.hp_max) card.appendChild(hpBlock(thing));
   if (thing.does?.length) card.appendChild(terms(thing.does));
   if (thing.resist) card.appendChild(row("Resist", thing.resist));

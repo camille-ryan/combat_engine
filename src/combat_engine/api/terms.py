@@ -16,7 +16,7 @@ from collections.abc import Collection, Iterable
 
 from combat_engine.engine import World
 from combat_engine.engine.components import Barrier, Side, Stats
-from combat_engine.engine.grid import Door, Square
+from combat_engine.engine.grid import Door, Edge, Square
 from combat_engine.engine.query import light_level
 from combat_engine.engine.types import Ability, Light, Team
 from combat_engine.engine.zones import Zone
@@ -38,6 +38,11 @@ def solid(world: World, sq: Square) -> list[str]:
     # Cover is traced past the same squares that stop line of effect: `Grid.cover`.
     return ([] if grid.passable(sq) else [MOVE]) + (
         [EFFECT, COVER] if sq in grid.blocking else [])
+
+
+def line(edge: Edge) -> list[str]:
+    """What stands on the line between two squares. #2416."""
+    return [MOVE, "Can be seen and shot through" if edge.sees else EFFECT, COVER]
 
 
 def dark(world: World, squares: Iterable[Square]) -> list[str]:

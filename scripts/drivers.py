@@ -120429,6 +120429,41 @@ def a_given_action_says_whose_it_is(out: Result) -> None:
              "what a power calls onto the board is still called what it is")
 
 
+def the_board_sends_what_stands_on_its_lines(out: Result) -> None:
+    """A wall or a fence between two squares is sent as itself, with a card that says what
+    the engine makes of it. No square is lost to it. #2416."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+
+    session = Session.create(seed=7)
+    grid = session.world.grid
+    before = render.board(session)
+    out.that(before.edges == [], "a board without any sends nothing new", str(before.edges))
+    free = [(x, y) for x in range(grid.width - 1) for y in range(grid.height)
+            if not {(x, y), (x + 1, y)} & grid.blocking and not grid.occupants.get((x, y))]
+    (x, y), (u, v) = free[0], free[-1]
+    grid.draw((x + 1, y), (x, y), "wall")
+    grid.draw((u, v), (u + 1, v), "fence", "zz bars")
+    now = render.board(session)
+    got = {e.squares: e for e in now.edges}
+    wall, fence = got.get(((x, y), (x + 1, y))), got.get(((u, v), (u + 1, v)))
+    out.that(len(got) == 2 and wall is not None and fence is not None
+             and (wall.kind, wall.what) == ("wall", "")
+             and (fence.kind, fence.what) == ("fence", "zz bars"),
+             "each is sent with its two squares and the map's own word", str(now.edges))
+    if wall is None or fence is None:
+        return
+    through = {e.kind: grid.line_of_effect(*e.squares) for e in now.edges}
+    out.that(through == {"wall": False, "fence": True}
+             and "Blocks line of effect" in wall.does
+             and "Blocks line of effect" not in fence.does
+             and any("shot through" in t for t in fence.does)
+             and all("Blocks movement" in e.does for e in now.edges),
+             "the card says what may pass, as the engine has it", f"{through} {now.edges}")
+    out.that(now.blocking == before.blocking and now.ground == before.ground,
+             "and no square is filled by it", "")
+
+
 def the_page_asks_before_a_heros_oil_is_used_up(out: Result) -> None:
     """In a hard fight the computer may use up what a companion bought. The player's own
     hero is asked about first, before the computer plays them, and it holds for that one
@@ -234795,6 +234830,10 @@ DRIVERS = {
     "given_action": (
         a_given_action_says_whose_it_is,
         "an action a power gives says which power, and what it does (#2387)",
+    ),
+    "lines_sent": (
+        the_board_sends_what_stands_on_its_lines,
+        "a wall or a fence between two squares reaches the page, and its card is true (#2416)",
     ),
     "oils_asked": (
         the_page_asks_before_a_heros_oil_is_used_up,

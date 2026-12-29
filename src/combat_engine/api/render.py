@@ -215,6 +215,8 @@ def board(session: Session) -> dto.BoardDTO:
         width=world.grid.width,
         height=world.grid.height,
         blocking=sorted(world.grid.blocking),
+        edges=[dto.EdgeDTO(squares=pair, kind=edge.kind, what=edge.what, does=terms.line(edge))
+               for pair, edge in sorted(world.grid.edges.items())],
         # A door has its own frame on the page, and a broken one is only a gap.
         doorways=[way for way in session.doorways if not any(
             set(way) == door.squares for door in world.grid.doors)] + [
