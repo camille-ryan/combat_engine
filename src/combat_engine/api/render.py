@@ -36,7 +36,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.actions import legal
 from combat_engine.engine.basic import MELEE, RANGED
-from combat_engine.engine.components import Movement, Trap
+from combat_engine.engine.components import Mod, Movement, Trap
 from combat_engine.engine.dsl import (
     aim_points,
     area_of,
@@ -566,13 +566,24 @@ _HAS = {"darkvision": "sees in the dark", "unflankable": "cannot be flanked",
 _TIES = {Relation.GRANTS_CA_TO: "gives combat advantage to"}
 
 
-def _bonus(value: int, what: str) -> str:
+def _bonus(mod: Mod) -> str:
+    value, what = mod.value, mod.what
     if what in _HAS:
         return _HAS[what]
     if what.startswith(("immune to ", "ignore resist ")):
         return what.replace("ignore resist", "ignores resistance to")
     to = f"to {what[6:].capitalize()}" if what.startswith("skill:") else _BONUS_TO.get(what, "")
-    return f"{value:+d} {to}" if to else ""
+    if not to:
+        return ""
+    if mod.roll is not None and not mod.dice:
+        # A number read afresh at each roll. What it is now says nothing of the next.
+        return f"a changing bonus {to if to.startswith('to ') else f'to {to}'}"
+    rolled = "".join(d if d[:1] in "+-" else f"+{d}" for d in mod.dice)
+    much = f"{rolled}{value:+d}" if rolled and value else rolled or f"{value:+d}"
+    if what == "damage" and mod.dtype:
+        to = f"{' and '.join(t.value for t in mod.dtype)} damage"
+    # Most of these count only for some blows, and which is in the row's own code.
+    return f"{much} {to}{', at times' if rolled and mod.when is not None else ''}"
 
 
 def condition_dto(session: Session, effect) -> dto.ConditionDTO:  # noqa: ANN001
@@ -580,7 +591,7 @@ def condition_dto(session: Session, effect) -> dto.ConditionDTO:  # noqa: ANN001
     bits = [c.value for c in effect.conditions]
     if effect.ongoing:
         bits.append(f"ongoing {effect.ongoing[0]} {effect.ongoing[1].value}")
-    bits += [said for _eid, mod in effect.mods if (said := _bonus(mod.value, mod.what))]
+    bits += [said for _eid, mod in effect.mods if (said := _bonus(mod))]
     ties: dict[Relation, list[str]] = {}
     for kind, source, target in effect.relations:
         # Some ties run from whoever bears it and some to them. Name the other one.

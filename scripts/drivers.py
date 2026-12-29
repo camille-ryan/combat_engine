@@ -142612,6 +142612,47 @@ def an_attack_comes_in_the_middle_of_a_move(out: Result) -> None:
                  f"{log} {said}")
 
 
+def an_effect_shows_its_dice(out: Result) -> None:
+    """An effect that adds dice says which, and not "+0". #2383."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import DamageType
+
+    CHARGER, PLAIN = "i2965x1", "p12196"
+    fight = Session.create(seed=3, level=1, pcs=["fighter"] * 2)
+    world, me = fight.world, fight.current
+    assert me is not None and world.get(me, Budget) is not None
+
+    def told(lay: Any, ref: str) -> str:
+        old = {e.id for e in world.effects.of(me)}
+        lay(Cast(world=world, me=me, ref=ref))
+        new = [e for e in world.effects.of(me) if e.id not in old]
+        said = "; ".join(render.condition_dto(fight, e).text for e in new)
+        for one in new:
+            world.effects.end(one, "drivers")
+        return said
+
+    said = told(must(get(CHARGER), CHARGER).body, CHARGER)
+    out.that(said == "+1d8 damage, at times", "a weapon's extra die on a charge is told", said)
+
+    def bonus(what: str, value: int, **more: Any) -> str:
+        return told(lambda c: c.bonus(what, value, on=c.me, until=When.ENCOUNTER, **more),
+                    PLAIN)
+    said = bonus("damage", 2, dice="1d6", dtype=DamageType.FIRE)
+    out.that(said == "+1d6+2 fire damage", "dice, a flat part and the kind of damage", said)
+    said = bonus("attack", 0, dice="1d4")
+    out.that(said == "+1d4 to hit", "one that always counts doesn't say at times", said)
+    said = bonus("damage", 0, roll=lambda: 3)
+    out.that(said == "a changing bonus to damage",
+             "one read afresh at each roll has no number to show", said)
+    said = bonus("attack", 2)
+    out.that(said == "+2 to hit", "CONTROL: a plain bonus reads as it did", said)
+
+
 def an_ending_says_what_it_ends(out: Result) -> None:
     """A button that ends an effect, or keeps one up, says which and on whom. #2572."""
     from combat_engine.api import render
@@ -226873,6 +226914,10 @@ DRIVERS = {
     "in_passing": (
         an_attack_comes_in_the_middle_of_a_move,
         "it moves, attacks at any point on the way, and moves on (#2501)",
+    ),
+    "dice_told": (
+        an_effect_shows_its_dice,
+        "an effect that adds dice says which, and not +0 (#2383)",
     ),
     "ending_told": (
         an_ending_says_what_it_ends,
