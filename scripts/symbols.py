@@ -184,7 +184,7 @@ CATEGORIES: dict[str, dict] = {
             ("voluntary -- the creature spends its own movement", [
                 "can_charge", "charge", "charge_at", "charge_one", "charge_through",
                 "dismount", "draws_charge",
-                "altitude_limit", "flee", "hover", "jump", "move",
+                "altitude_limit", "flee", "hover", "in_passing", "jump", "jumps_safely", "move",
                 "moving_as", "overrun",
                 "ride", "rise", "run_at", "run_in", "running_start", "shift",
                 # **Beside `shift` because it is a shift's own trade**,
@@ -562,7 +562,7 @@ CATEGORIES: dict[str, dict] = {
             ("ending, suspending, watching", [
                 "aftereffect", "arm_trigger", "cancel", "dispel", "end_effect",
                 "extend_effect",
-                "endable", "lingers_label", "on_attack", "on_sustain",
+                "dismissable", "endable", "lingers_label", "on_attack", "on_sustain",
                 "suspend_when", "watch", "suspend_trait",
             ]),
         ],
