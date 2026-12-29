@@ -20668,10 +20668,14 @@ class Cast:
 
     def ride(self, *, on: int | None = None) -> bool:
         """Get on. The mount carries you when it moves."""
+        from .movement import saddle
+
         who = self._who(on)
         if who is None:
             return False
         self.world.relations.set(Relation.RIDDEN_BY, who, self.me)
+        if self.adjacent(who):
+            saddle(self.world, self.me, who)
         return True
 
     def dismount(self, *, to: Square | None = None,

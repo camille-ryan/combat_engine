@@ -1050,6 +1050,9 @@ class Trap:
     #: The printed initiative of one that attacks turn after turn once it is set off,
     #: or `None` for one that goes off once and is spent.
     initiative: int | None = None
+    #: For one that attacks as it is set off and then turn after turn: where in the order
+    #: it comes, and for how many turns, 0 for no end. `traps.keeps_on` is the reader.
+    goes_on: tuple[str, int] | None = None
     #: What it does as it breaks, and what an attack on it brings. `traps.give_body`
     #: reads both. #2579.
     when_broken: tuple[tuple[Any, ...], ...] = ()
