@@ -721,6 +721,8 @@ class Movement:
     #: In the middle of a step, and sent back to where that step began. #2522.
     stepping: bool = False
     sent_back: bool = False
+    #: Or held where that step ends: a pit it fell into. #2573.
+    ends_here: bool = False
     #: Who is granting this creature a **running start** it has not run up
     #: for, by ref. Truthy means it has one however little it moved.
     #:
@@ -996,8 +998,11 @@ class Trap:
     rider: tuple[int, str] = (0, "")
     #: The card says a miss does half damage. #2249.
     half_on_a_miss: bool = False
-    #: What else a miss does, in the words `traps._missed` reads. #2522.
+    #: What else a miss does, in the words `traps._play` reads. #2522.
     on_a_miss: tuple[tuple[Any, ...], ...] = ()
+    #: And what a hit does after its damage, in the same words. It takes the place of
+    #: `rider` and `condition`. #2253, #2573.
+    on_a_hit: tuple[tuple[Any, ...], ...] = ()
     #: **The printed Secondary Attack the primary's hit causes**, as
     #: `(bonus, defence)`, or `(0, "")` for a block that prints none.
     #: `#1709`.
