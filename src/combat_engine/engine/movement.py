@@ -1684,7 +1684,7 @@ def risk_along(world: World, eid: int, path: list[Square], *, leap: int = 0) -> 
     dangers, nearby = _burns_on_entry(world, eid), _wakes_nearby(world, eid)
     flies = mode_of(world, eid, None) == "fly"
     provokes = bool(provoked_along(world, eid, path, threats=threats, leap=leap))
-    at, height = pos.squares, pos.height
+    at = pos.squares
     for i, nxt in enumerate(path):
         there = footprint(nxt, pos.size)
         if provokes and provoked_along(world, eid, path[:i + 1], threats=threats):
@@ -1694,9 +1694,10 @@ def risk_along(world: World, eid: int, path: list[Square], *, leap: int = 0) -> 
             return "walks into a danger you can see"
         if over:
             continue
-        if not flies and world.grid.floor(nxt) < height:
-            return "walks off a drop"
-        at, height = there, world.grid.floor(nxt)
+        if drops(world, eid, at, there):
+            fall = world.grid.stand(at) - world.grid.stand(there)
+            return f"takes a {fall * 5}-foot fall"
+        at = there
         if there & hostile:
             return "walks into an enemy zone"
     return ""

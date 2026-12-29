@@ -43553,7 +43553,7 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
     )
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import Fell, Moved, OpportunityWindow
-    from combat_engine.engine.movement import leaps, risk_along, walk
+    from combat_engine.engine.movement import leaps, place, risk_along, walk
     from combat_engine.engine.query import is_, speed
     from combat_engine.engine.skills import modifier
     from combat_engine.engine.turns import Encounter, arm_traits
@@ -43726,14 +43726,18 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
     world, enc, who, eid = board(pit=None)
     world.grid.elevation[8, 6] = -2
     way = [(6, 6), (7, 6), (8, 6), (9, 6)]
-    out.that("drop" in risk_along(world, who, way) and not risk_along(world, who, way, leap=2)
+    out.that("10-foot fall" in risk_along(world, who, way)
+             and not risk_along(world, who, way, leap=2)
              and not risk_along(world, who, way[:2]),
              "walking off a drop is told of, and jumping it is not",
              risk_along(world, who, way))
+    home = spot(world, who)
+    place(world, who, (8, 6))
     world.need(who, Position).height = -2
     out.that(not risk_along(world, who, [(8, 6), (9, 6)])
-             and "drop" in risk_along(world, who, [(9, 6), (8, 6)]),
+             and "10-foot fall" in risk_along(world, who, [(9, 6), (8, 6)]),
              "nor is climbing out of one, though walking back in is", "")
+    place(world, who, home)
     world.need(who, Position).height = 0
     on = jumps(world, enc, who)
     world.rng.loaded = 15
@@ -45033,7 +45037,7 @@ def a_board_has_heights(out: Result) -> None:
         OpportunityWindow,
         SavingThrow,
     )
-    from combat_engine.engine.movement import climb_offers, forced, place, step, walk
+    from combat_engine.engine.movement import climb_offers, forced, place, risk_along, step, walk
     from combat_engine.engine.query import adjacent, distance_between, is_
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Condition, Forced, Size, Team
@@ -45107,6 +45111,20 @@ def a_board_has_heights(out: Result) -> None:
                  and at(world, one)[0] < 7, f"nor is anybody pushed up {up}", "")
     world, enc, one, _ = board(up=1, hero=(7, 5), foe=(15, 15))
     out.that((2, 5) in offered(world, enc, one, "move"), "one square down costs nothing", "")
+    world, enc, one, _ = board(up=2, hero=(7, 5), foe=(15, 15))
+    world.grid.elevation[6, 5] = 1
+    out.that(not risk_along(world, one, [(6, 5), (5, 5)]), "down two, one at a time, is no fall",
+             "")
+    # -- what the page is told of a way down is what then happens
+    for up in (1, 2, 3):
+        world, enc, one, _ = board(up=up, hero=(8, 5), foe=(15, 15))
+        way = [(7, 5), (6, 5), (5, 5)]
+        said = risk_along(world, one, way)
+        walk(world, one, way)
+        fell = [e.squares for e in world.bus.log if isinstance(e, Fell)]
+        out.that(said == (f"takes a {up * 5}-foot fall" if up > 1 else "")
+                 and fell == ([up] if up > 1 else []),
+                 f"**{up} down: {said or 'no warning'}**", f"{said!r} {fell}")
     world, enc, one, _ = board(stairs=True, hero=(5, 5), foe=(15, 15))
     out.that((9, 5) in offered(world, enc, one, "move"), "**stairs are only walking**", "")
     walk(world, one, [(6, 5), (7, 5), (8, 5)])
