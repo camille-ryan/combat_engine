@@ -286,6 +286,7 @@ from . import (
     _opportunity_options,
     _square,
     features,
+    spending,
 )
 from . import threat as T
 from .around import detours, extra, gates_against, saved_by, walled_off
@@ -1142,11 +1143,6 @@ def guards(world: Any, actor: int, action: Action) -> bool:
             and not running(world, actor, action.ref))
 
 
-#: May the AI use up an oil or a poison it carries, for what that adds to its blows? Off
-#: until Camille has said so: they are bought, and gone for good in a campaign. #1102.
-USES_UP_OILS = False
-
-
 def used_up(world: Any, actor: int, ref: str) -> bool:
     """Is this a thing it carries that is gone once used, and not one it wears?"""
     from combat_engine.engine.dsl import _consumables_held
@@ -1206,7 +1202,7 @@ def later_blows(world: Any, actor: int, action: Action) -> float:
             or p.triggers or tuple(action.targets) not in ((), (actor,))
             or is_stance(world, actor, action.ref) or is_shape(world, actor, action.ref)
             or running(world, actor, action.ref)
-            or (not USES_UP_OILS and used_up(world, actor, action.ref))):
+            or (used_up(world, actor, action.ref) and not spending.may(world, actor))):
         return 0.0
     gain, stays = T.lifts(world, actor, action.ref)
     if gain < WORTH_A_BOOST:

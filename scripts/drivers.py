@@ -178860,9 +178860,10 @@ def what_helps_later_blows_is_paid_for(out: Result) -> None:
     from combat_engine.content.loader import spawn
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine.actions import legal
-    from combat_engine.engine.components import Budget, Gear, Powers
+    from combat_engine.engine.components import Budget, Build, Gear, Health, Ident, Powers, Side
     from combat_engine.engine.types import ActionType, Team
     from combat_engine.policy import doctrine as D
+    from combat_engine.policy import spending
     from combat_engine.policy import threat as T
 
     pol = D.DoctrinePolicy()
@@ -178916,22 +178917,48 @@ def what_helps_later_blows_is_paid_for(out: Result) -> None:
     T.memo(w, T.ROWS).clear()
     out.that(T.row_damage(w, me, blow) == before,
              "control: trying it changes no price of the blow itself", f"{before:.2f}")
-    # -- one switch for what is bought and gone once used -------------------
-    for on in (False, True):
+    # -- what is bought and gone once used: who may, and only in a hard fight. Camille
+    # said yes to "companions, but only in hard fights, and never for your own hero
+    # without asking you".
+    for named, hard in ((False, False), (False, True), (True, False), (True, True)):
         w, me, oil, menu = armed("i835p1")
         w.need(me, Gear).carried.append("i835")
-        was = D.USES_UP_OILS
-        try:
-            setattr(D, "USES_UP_OILS", on)  # noqa: B010 -- its type is the value
-            T.clear()
-            D.forget()
-            got = pol.act(w, w.encounter, me, [
-                a for a in menu if a.ref == "i835p1" or a.cost is not ActionType.MINOR])
-            out.that((D.later_blows(w, me, oil) > 0) is on and (got.ref == "i835p1") is on,
-                     f"with the switch {'on' if on else 'off'}, an oil it carries is "
-                     f"{'used' if on else 'kept'}", str(got))
-        finally:
-            setattr(D, "USES_UP_OILS", was)  # noqa: B010
+        # A hard fight is worth one ordinary monster two levels up for each hero, and the
+        # two foes there are worth 500: hard for three of level 1, and not for four.
+        for n in range(2 if hard else 3):
+            chargen.spawn(w, chargen.Character("fighter", 1, []), (18 + n, 1))
+        need = spending._ordinary(3) * sum(1 for _ in w.each(Build))
+        have = sum(spending._worth(i.ref) for _, i in w.each(Ident))
+        if named:
+            spending.let(w, [me])
+        T.clear()
+        D.forget()
+        out.that(spending.hard_fight(w) is hard, f"foes worth {have} against {need} are "
+                 f"{'a hard fight' if hard else 'no hard fight'}", "")
+        got = pol.act(w, w.encounter, me, [
+            a for a in menu if a.ref == "i835p1" or a.cost is not ActionType.MINOR])
+        on = named and hard
+        out.that((D.later_blows(w, me, oil) > 0) is on and (got.ref == "i835p1") is on,
+                 f"**{'a hero who may' if named else 'one nobody has spoken for'}, in "
+                 f"{'a hard' if hard else 'an easier'} fight: the oil is "
+                 f"{'used' if on else 'kept'}**", str(got))
+        out.that(spending.carries(w, me) == ["i835p1"], "and the page can ask about it", "")
+    # It stays as hard as it was when somebody falls, whichever side they are on.
+    for side in (Team.PC, Team.ENEMY):
+        w, me, _, _ = armed("i835p1")
+        for n in range(2 if side is Team.ENEMY else 3):
+            chargen.spawn(w, chargen.Character("fighter", 1, []), (18 + n, 1))
+        was = spending.hard_fight(w)
+        for who, its in w.each(Side):
+            if its.team is side and who != me:
+                w.need(who, Health).hp = -99
+        out.that(spending.hard_fight(w) is was is (side is Team.ENEMY),
+                 f"no deaths on the side of the {side.value} change that", "")
+    out.that([spending._ordinary(n) for n in (1, 3, 5)] == [100, 150, 200]
+             and spending._ordinary(40) >= spending._ordinary(12) == 700,
+             "an ordinary monster is worth what is printed for its level", "")
+    w, me, _, _ = armed("i835p1")
+    out.that(spending.carries(w, me) == [], "one it doesn't carry isn't asked about", "")
     w, me, still, _ = armed("i2728p1")
     out.that(D.later_blows(w, me, still) == 0,
              "control: one that only guards adds nothing to a blow")
