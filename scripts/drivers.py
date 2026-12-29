@@ -43961,6 +43961,181 @@ def a_themes_item_grows_with_its_hero(out: Result) -> None:
              f"{[[o.ref for o in q.options] for q in asked]} {got}")
 
 
+def breaking_a_trap_does_what_its_card_says(out: Result) -> None:
+    """*"When reduced to 0 hit points, the stone explodes in a close burst 3, as above."*
+    Traps that did something more as they broke couldn't be attacked at all. #2579.
+    """
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.db import game
+    from combat_engine.engine import AC, FORT, REF, WILL, Bus, Grid, Rng, World, traps
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Defenses, Health, Initiative, Trap
+    from combat_engine.engine.events import AttackRolled, TrapSprung
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, DamageType, Defense
+
+    # Read here, because a trap whose hit isn't written yet is never laid.
+    rows = {r["ref"]: dict(r) for r in game().execute(
+        f"SELECT {terrain._TRAP_COLUMNS} FROM trap")}
+
+    def board(ref: str, cls: str = "fighter", at: tuple[int, int] = (9, 9),
+              ) -> tuple[World, Encounter, int, int]:
+        """A hero two squares off the trap, or beside it, on their own turn."""
+        world = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(3))
+        who = chargen.spawn(world, chargen.Character(cls, 1, [], race="r7"), at)
+        spawn(world, "m80", (19, 19))
+        row = rows[ref]
+        eid = terrain.arm(world, (10, 10), level=int(row["level"] or 1), printed=row)
+        world.need(eid, Trap).found = True
+        for one in list(world.having(Health)):
+            world.need(one, Health).max_hp = world.need(one, Health).hp = 500
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        for _ in range(9):
+            if world.turn == who:
+                break
+            enc.advance()
+        return world, enc, who, eid
+
+    def smash(world: World, who: int, eid: int) -> list[Any]:
+        """Break it, with a 20 for whatever it still does. The attacks it made then."""
+        before = len(world.bus.log)
+        world.rng.loaded = 20
+        deal_damage(world, who, eid, 9999, DamageType.UNTYPED)
+        return [e for e in world.bus.log[before:]
+                if isinstance(e, AttackRolled) and e.attacker == eid]
+
+    def aimed(world: World, enc: Encounter, who: int, eid: int) -> list[Any]:
+        return [a for a in legal(world, enc, who) if a.kind == "power" and eid in a.targets]
+
+    # -- the tables and the cards
+    cards = {ref: re.sub(r"\s+", " ", text or "")
+             for ref, text in game().execute("SELECT ref, spec FROM trap")}
+    wrong = []
+    for ref, does in terrain.WHEN_BROKEN.items():
+        for what, *how in does:
+            want = {"attack": r"explode|final attack|makes? the attack|the trap attacks|drops to 0",
+                    "rubble": r"difficult terrain", "free": r"expelled"}[what]
+            more = how[0] if what == "attack" else {}
+            if more.get("damage") and more["damage"] not in cards[ref].replace(" + ", "+"):
+                wrong.append((ref, more["damage"]))
+            if more.get("size") and f"close burst {more['size']}" not in cards[ref]:
+                wrong.append((ref, more["size"]))
+            if not re.search(want, cards[ref], re.I):
+                wrong.append((ref, want))
+    for ref, kinds in terrain.HALF_FROM.items():
+        if f"half damage from {' and '.join(kinds)} attacks" not in cards[ref]:
+            wrong.append((ref, "half"))
+    wrong += [(ref, kind) for ref, kind in terrain.HURT_ONLY_BY.items()
+              if not re.search(f"(all but|with|other than) {kind} damage", cards[ref])]
+    out.that(not wrong, "what each does as it breaks is on its card", str(wrong))
+
+    # -- one last time
+    quiet = []
+    for ref, does in terrain.WHEN_BROKEN.items():
+        world, _, who, eid = board(ref)
+        blows = smash(world, who, eid)
+        last = any(what == "attack" for what, *_ in does)
+        if bool(blows) != last or not world.need(eid, Trap).disabled:
+            quiet.append((ref, len(blows)))
+    out.that(not quiet, "**each that goes off one last time does, and then it is over**",
+             str(quiet))
+    world, _, who, eid = board("t:20")
+    out.that(not smash(world, who, eid), "and the rest just break", "")
+
+    for ref, far, near, defence, state in (
+            ("t:25", 8, 9, Defense.FORT, Condition.STUNNED),
+            ("t:42", 5, 6, Defense.REF, None), ("t:1055", 2, 3, Defense.FORT, None),
+            ("t:92", 5, 6, Defense.REF, Condition.SLOWED)):
+        reached = []
+        for off in (far, near):
+            world, _, who, eid = board(ref, at=(10 + off, 10))
+            blows = smash(world, who, eid)
+            reached.append(bool(blows))
+            if off == far:
+                fell = 500 - world.need(who, Health).hp
+                kept = {k: getattr(world.need(eid, Trap), k) for k in ("size", "damage")}
+                out.that(all(b.vs is defence for b in blows)
+                         and (state is None or is_(world, who, state))
+                         and (fell > 0) == (ref in ("t:25", "t:42"))
+                         and kept["damage"] == (rows[ref]["damage"] or ""),
+                         f"{ref}'s last attack is the one its card gives", f"{blows} {fell} {kept}")
+        out.that(reached == [True, False], f"it reaches {far} squares and no further", str(reached))
+
+    # -- what is left there
+    world, _, who, eid = board("t:86")
+    smash(world, who, eid)
+    out.that(len(world.grid.difficult) == 9 and (9, 9) in world.grid.difficult,
+             "**`t:86` leaves rough ground on it and round it**", str(world.grid.difficult))
+
+    # -- whoever it holds
+    world, enc, who, eid = board("t:86")
+    world.rng.loaded = 20
+    traps.go_off(world, eid, who)
+    trap, held = world.need(eid, Trap), is_(world, who, Condition.GRABBED)
+    out.that(held and trap.sprung and bool(aimed(world, enc, who, eid)),
+             "**one that has hold of somebody can still be attacked**", f"{held} {trap.sprung}")
+    smash(world, who, eid)
+    out.that(not is_(world, who, Condition.GRABBED), "**and lets go as it breaks**", "")
+    world, _, who, eid = board("t:1107")
+    world.rng.loaded = 20
+    traps.go_off(world, eid, who)
+    away = is_(world, who, Condition.REMOVED)
+    foe = next(e for e in world.having(Health) if e not in (who, eid))
+    smash(world, foe, eid)
+    out.that(away and not is_(world, who, Condition.REMOVED) and is_(world, who, Condition.DAZED)
+             and world.need(who, Health).hp == 250,
+             "**`t:1107` throws out whoever was in it, hurt by half their hit points and dazed**",
+             f"{away} {world.need(who, Health).hp}")
+
+    # -- what a blow at it brings
+    def swing(ref: str, die: int, at: tuple[int, int] = (9, 9)) -> tuple[World, Any, int, int]:
+        world, enc, who, eid = board(ref, at=at)
+        world.need(eid, Defenses).values.update(dict.fromkeys((AC, FORT, REF, WILL), 16))
+        world.rng.loaded = die
+        perform(world, enc, who, aimed(world, enc, who, eid)[0])
+        return world, enc, who, eid
+
+    for die in (2, 19):
+        world, enc, who, eid = swing("t:385", die)
+        went = [e for e in world.bus.log if isinstance(e, TrapSprung) and e.why == "struck"]
+        out.that(len(went) == 1, f"**`t:385` answers an attack on it, hit or miss** ({die})",
+                 str(went))
+    world, enc, who, eid = swing("t:469", 19)
+    hurt = 500 - world.need(who, Health).hp
+    missed = swing("t:469", 2)
+    out.that(hurt == 5 and missed[0].need(missed[2], Health).hp == 500,
+             "`t:469` does 5 to those near it when hit, and nothing when missed", str(hurt))
+    world, enc, who, eid = board("t:467")
+    world.drop(eid, Initiative)
+    world.need(eid, Defenses).values[AC] = 10
+    perform(world, enc, who, aimed(world, enc, who, eid)[0])
+    out.that(world.get(eid, Initiative) is not None, "and an attack on `t:467` wakes it", "")
+
+    # -- what does it no harm
+    def loses(ref: str, kind: DamageType, power: str = "", attack: bool = False) -> int:
+        world, _, who, eid = board(ref)
+        deal_damage(world, who, eid, 40, kind, detail=power, from_attack=attack)
+        return 500 - world.need(eid, Health).hp
+
+    for ref, kind in terrain.HURT_ONLY_BY.items():
+        got = [loses(ref, DamageType(kind)), loses(ref, DamageType.UNTYPED),
+               loses(ref, DamageType.COLD)]
+        out.that(got == [40, 0, 0], f"only {kind} damage hurts {ref}", str(got))
+    shot, blow, blast = "p251", "p200", "p1166"
+    got = {ref: [loses(ref, DamageType.UNTYPED, p, True) for p in (shot, blow, blast)]
+           for ref in ("t:397", "t:513")}
+    out.that(got == {"t:397": [20, 20, 40], "t:513": [20, 40, 40]},
+             "**`t:397` takes half from melee and ranged attacks, `t:513` from ranged ones**",
+             str(got))
+
+
 def a_trap_with_hit_points_can_be_broken(out: Result) -> None:
     """*"A character can attack the altar (AC 26, other defenses 24; hp 125; resist 10 all).
     Destroying the altar disables the trap."* Nobody could. #2076.
@@ -44021,10 +44196,12 @@ def a_trap_with_hit_points_can_be_broken(out: Result) -> None:
     # -- the cards
     old = terrain.BREAKS | terrain.BREAKS_BY_SQUARE
     says = re.compile(r"destroy|reduc(ed|ing)|attack (the|a) (trees|mosaic|simulacrum)", re.I)
+    # These say no more than that it can be attacked, and has hit points.
+    plainly = {"t:29", "t:198", "t:205", "t:278", "t:322", "t:361"}
     wrong = [ref for ref in sorted(old) if not rows[ref]["body"]
              or not re.search(rf"\b{json.loads(rows[ref]['body'])['hp']}\b", cards[ref])
              or not re.search(rf"AC\D{{0,20}}{json.loads(rows[ref]['body'])['ac']}\b", cards[ref])
-             or not says.search(cards[ref])]
+             or not (ref in plainly or says.search(cards[ref]))]
     out.that(not wrong, "each older card on the list prints those hit points and that AC",
              str(wrong))
     blocks = [r for r in rows.values() if r["hp"] is not None]
@@ -232273,6 +232450,10 @@ DRIVERS = {
     "break_a_trap": (
         a_trap_with_hit_points_can_be_broken,
         "a trap with hit points can be attacked and broken (#2076, #2578)",
+    ),
+    "trap_last_act": (
+        breaking_a_trap_does_what_its_card_says,
+        "a trap does what its card says as it is struck and as it breaks (#2579)",
     ),
     "death_ends": (
         death_ends_what_the_dead_creature_laid,
