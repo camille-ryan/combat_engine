@@ -176634,6 +176634,78 @@ def a_price_of_two_swings_minds_the_target(out: Result) -> None:
              f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
 
 
+def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
+    """The AI scored a jump as if it went nowhere, and a fall as costing nothing. #2555."""
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Movement, Trap
+    from combat_engine.engine.skills import modifier
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    pol = D.DoctrinePolicy()
+    over = (8, 6)
+
+    def board(who: str, gap: str) -> tuple[Any, int, dict[Any, Any], list[Any]]:
+        """A passage one square wide, a gap in it, and a foe past that."""
+        T.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(24, 13), rng=Rng(3))
+        w.grid.blocking |= {(x, y) for x in range(24) for y in (5, 7)}
+        me = chargen.spawn(w, chargen.Character(who, 1, [], race="r7"), (5, 6))
+        spawn(w, "m80", (11, 6))
+        if gap == "pit":
+            eid = terrain.arm(w, over, level=1, printed=must(terrain.named_trap("t:5"), "t:5"))
+            w.need(eid, Trap).found = True
+        elif gap:
+            w.grid.elevation[over] = -4
+        enc = Encounter(w)
+        enc.start()
+        while w.turn != me:
+            enc.advance()
+        menu = legal(w, enc, me)
+        return w, me, {(a.kind, a.dest): a for a in menu if a.dest}, menu
+
+    def worth(w: Any, me: int, a: Any) -> float:
+        return pol.score(w, w.encounter, me, a)
+
+    for gap in ("pit", "drop"):
+        w, me, on, menu = board("fighter", gap)
+        jump, step = worth(w, me, on["jump", (9, 6)]), worth(w, me, on["move", (9, 6)])
+        out.that(jump > step, f"over a {gap}, a jump is worth more than the walk through it",
+                 f"{jump:.2f}, {step:.2f}")
+        got = pol.act(w, w.encounter, me, menu)
+        out.that(got.kind == "jump", f"**and a fighter past a {gap} jumps**", str(got))
+    w, me, on, _ = board("wizard", "pit")
+    ends = D.landings(w, me, on["jump", (9, 6)])
+    more = modifier(w, me, "athletics", purpose="jump")
+    short = sum(d + more < 5 for d in range(1, 21)) / 20
+    out.that(0 < short < 1 and [(round(o, 4), a.dest) for o, a in ends]
+             == [(round(short, 4), over), (round(1 - short, 4), (9, 6))],
+             "falling short is counted by its chance, and lands in the pit", f"{ends}")
+    each = [worth(w, me, a) for _, a in ends]
+    got = worth(w, me, on["jump", (9, 6)])
+    out.that(abs(got - sum(o * v for (o, _), v in zip(ends, each, strict=True))) < 1e-9
+             and each[0] < got < each[1],
+             "**so a jump is worth its landings, each by its chance**", f"{got:.2f} of {each}")
+    w, me, on, _ = board("fighter", "drop")
+    way = on["move", (9, 6)]
+    fell = D._falls(w, me, way.dest, way.path)
+    out.that(abs(fell - T.risked(w, me, 11.0)) < 1e-9 and fell > 0,
+             "**four squares down is two dice, walked into on the way as well**", f"{fell:.2f}")
+    w.need(me, Movement).using = "fly"
+    out.that(D._falls(w, me, way.dest, way.path) == 0, "and nothing to a flier")
+    w, me, on, _ = board("fighter", "")
+    way = on["move", (9, 6)]
+    out.that(D._falls(w, me, way.dest, way.path) == 0
+             and not any(k == "jump" for k, _ in on),
+             "control: on a flat floor nothing falls and nobody jumps")
+
+
 def a_trap_is_hit_for_what_it_would_do(out: Result) -> None:
     """A hero may attack a trap with hit points, and the AI had no price for it. #2076."""
     import sqlite3
@@ -230139,6 +230211,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "jump_worth": (
+        a_jump_is_worth_where_it_comes_down,
+        "a jump is worth each place it may come down in, and a fall costs (#2555)",
     ),
     "trap_worth_hitting": (
         a_trap_is_hit_for_what_it_would_do,

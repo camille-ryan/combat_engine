@@ -796,6 +796,8 @@ FOES = "foes"
 BEST = "best"
 COVER = "cover"
 TRAPS = "traps"
+#: Where each creature can jump to, kept while its menu is weighed. #2555.
+LEAPS = "leaps"
 INERT = "inert"
 
 
@@ -1912,6 +1914,51 @@ def trap_threat(world: Any, actor: int, eid: int) -> float:
     return store[key]
 
 
+def landings(world: Any, actor: int, action: Action) -> list[tuple[float, Action]]:
+    """Where this jump may come down, each with its chance, as a walk that ends there.
+
+    The squares it is over in the air aren't on the way, so nothing in them is set off.
+    """
+    from combat_engine.engine.movement import leaps
+    from combat_engine.engine.skills import modifier
+
+    store = T.memo(world, LEAPS)
+    key = (len(world.bus.log), world.turn, actor)
+    ways, more = store.get(key) or (None, 0)
+    if ways is None:
+        store.clear()
+        ways, more = store[key] = (
+            leaps(world, actor), modifier(world, actor, "athletics", purpose="jump"))
+    leap = ways.get(action.dest)
+    if leap is None:
+        return [(1.0, replace(action, kind="move"))]
+    run = leap.path[:len(leap.path) - leap.length]
+    odds: dict[int, float] = {}
+    for die in range(1, 21):
+        far = min(leap.length, max(0, die + more) // leap.per + 1)
+        odds[far] = odds.get(far, 0.0) + 1 / 20
+    out = []
+    for far, chance in sorted(odds.items()):
+        at = leap.path[len(run) + far - 1]
+        out.append((chance, replace(action, kind="move", dest=at, path=(*run, at))))
+    return out
+
+
+def _falls(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
+    """What the falls on this way put at risk: 1d10 for every two squares down. #2555."""
+    from combat_engine.engine.falling import SQUARES_PER_DIE, airborne
+
+    pos = world.get(actor, Position)
+    if pos is None or not world.grid.elevation or airborne(world, actor):
+        return 0.0
+    at, dice = pos.height, 0
+    for sq in (*path, dest):
+        low = world.grid.floor(sq)
+        dice += max(0, at - low) // SQUARES_PER_DIE
+        at = low
+    return T.risked(world, actor, 5.5 * dice) if dice else 0.0
+
+
 def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     """What found, armed traps in `dest` or on the way there would cost it. `#981`.
 
@@ -2477,7 +2524,7 @@ def doctrine_features(
             # every creature dodge every trap on the board, armed or not,
             # seen or not.
             hazard = _hazard_at(world, actor, dest, action.path) + _walk_burns(
-                world, actor, dest, action.path)
+                world, actor, dest, action.path) + _falls(world, actor, dest, action.path)
             if hazard:
                 f["into_hazard"] = hazard
             # **What the move costs and what it buys, in one currency.** Both are
@@ -3069,6 +3116,16 @@ class DoctrinePolicy:
         """The weights this creature is scored with. **Ask here, not `weights`.**"""
         return FIXED if mindless(world, actor) else self.weights
 
+    def _leapt(
+        self, world: Any, encounter: Encounter, actor: int, action: Action
+    ) -> dict[str, float]:
+        """A jump: a walk to each square it may come down in, by the chance of it. #2555."""
+        f: dict[str, float] = {}
+        for odds, short in landings(world, actor, action):
+            for k, v in self.weighed(world, encounter, actor, short).items():
+                f[k] = f.get(k, 0.0) + odds * v
+        return f
+
     def weighed(
         self, world: Any, encounter: Encounter, actor: int, action: Action
     ) -> dict[str, float]:
@@ -3086,6 +3143,8 @@ class DoctrinePolicy:
         report built to tell them apart. #292.
         """
         T.keep_up(world)
+        if action.kind == "jump":
+            return self._leapt(world, encounter, actor, action)
         f = features(world, encounter, actor, action)
         if action.ref and benefits(action.ref):
             # **Help is not friendly fire.** A heal or a buff names allies on
@@ -3558,6 +3617,7 @@ class DoctrinePolicy:
                        and not mindless(world, actor))
             # Off a danger it knows of where any square is, then as before. #2247.
             risk = {sq: _hazard_at(world, actor, sq) + _walk_burns(world, actor, sq)
+                    + _falls(world, actor, sq)
                     for sq in options}
             options = [sq for sq in options if risk[sq] <= 0] or options
             # The badly hurt step away: the score sees nothing in that. #2530.
