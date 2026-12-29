@@ -48,7 +48,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
 from .importer import _CHAPTER
-from .intake import foes_listed
+from .intake import foes_listed, traps_in
 from .module import RANKS, ROLES, SETS_OFF, START_FIGHT
 from .sight import FIGHT, title_only
 
@@ -158,6 +158,19 @@ Being stopped, questioned or disarmed is not being attacked. If the page never s
 
 Reply with only JSON: {"quote": the sentence copied exactly from the page, or "", "trigger": what a hero does, or ""}"""  # noqa: E501
 
+#: **Verbatim.** On 70 triggers of four books, judged by somebody who hadn't seen these
+#: answers, it drops 28 of 44 wrong ones and 3 of 26 right ones. Asking whether a hero can
+#: choose to do it, on top, lost four more right ones and dropped nothing much. #1870.
+SETS = """\
+You check one claim about a page of a fantasy adventure. The claim is that when the heroes do a certain thing, a certain being attacks them because of it.
+
+First copy the sentence of the page that says what the being does when the heroes do that. Then answer.
+
+yes  the sentence says the being attacks, fights or strikes the heroes when they do it
+no   the being does something else: it runs, talks, helps, warns, follows, or arrests; or somebody else attacks; or the page never says
+
+Reply with only JSON: {"quote": the sentence, copied exactly, or "", "answer": "yes" or "no"}"""  # noqa: E501
+
 HARD = """\
 You help run a fantasy adventure. Does the page SAY how hard this fight is meant to be for the heroes?
 
@@ -241,6 +254,9 @@ _ODDS = {"type": "object", "required": ["quote", "hard"], "properties": {
 _LINE = {"type": "string", "maxLength": 260}
 _AIMS = {"type": "object", "required": ["wants", "doing", "hides"],
          "properties": {"wants": _LINE, "doing": _LINE, "hides": _LINE}}
+_SET = {"type": "object", "required": ["quote", "answer"],
+        "properties": {"quote": {"type": "string"},
+                       "answer": {"type": "string", "enum": ["yes", "no"]}}}
 _SPARK = {"type": "object", "required": ["quote", "trigger"],
           "properties": {"quote": _LINE, "trigger": _LINE}}
 
@@ -345,6 +361,10 @@ def reader(role: llm.Role,
         # than `wants`. It is mostly invented, so it is not kept.
         aim = ask(INTENT, name, body, _AIMS, "THE BEING")
         spark = trigger(name, body)
+        if spark and not _just_attacked(spark):
+            told = ask(SETS, f"{name}\nTHE HEROES: {spark}", body, _SET, "THE BEING")
+            if told["answer"] == "no" or not ground(told["quote"], body):
+                spark = ""
         return {"name": name, "wants": aim["wants"].strip().rstrip("."),
                 "doing": aim["doing"].strip().rstrip("."),
                 "trigger": "" if _just_attacked(spark) else spark}
@@ -631,6 +651,8 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
         name = scene["name"] if title == _UNNAMED else title
         here = {"name": name, "_pages": f"{page}-{page}", **level,
                 "brief": " ".join(page_text(page).split())[:1200]}
+        # The page's own list has the traps too, and a scene with no fight takes none. #2554.
+        armed = {"traps": traps} if (traps := traps_in(page_text(page))) else {}
         base = scene["id"] if first else f"{scene['id']}-p{page}"
         if got.wary:
             if got.foes:
@@ -648,7 +670,7 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
                     else p["doing"]} for p in got.people]
             aside[base] = {
                 "id": f"{base}-if", "kind": "combat", **here,
-                "foes": got.wary, "difficulty":
+                "foes": got.wary, **armed, "difficulty":
                     "deadly" if got.stance == "avoid" else got.difficulty}
             tired = winded = True
         names = {f["name"].lower() for f in got.foes}
@@ -659,7 +681,7 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
             say(f"p{page}: the fight before it again, not fielded twice")
             return
         last = names
-        fight = {"kind": "combat", "foes": got.foes,
+        fight = {"kind": "combat", "foes": got.foes, **armed,
                  "difficulty": got.difficulty, "_gist": [note]}
         if got.wary:
             scenes.append({"id": f"{base}-fight", **here, **fight})

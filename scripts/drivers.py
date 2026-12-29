@@ -166729,9 +166729,10 @@ def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
     head = "This encounter includes the following creatures.\n"
     pages = {
         1: f"The Mill\n{head}Old Bram, mill boss (B)\n2 yard dogs (D)\n4 barn rats (R)\n"
-           "3 dwarf corpses (C)\nThe boss sleeps by the stove.\n",
+           "3 dwarf corpses (C)\n2 falling sack traps (T)\nThe boss sleeps by the stove.\n",
         2: "4 Barn Rats (R)\nThe rats bite.\nCreatures:\n4 barn rats (R)\n",
-        3: f"The Ford\n{head}5 otters (O)\nBede the Ferryman (F)\nThey ask for a toll.\n",
+        3: f"The Ford\n{head}5 otters (O)\nBede the Ferryman (F)\nSwinging rope trap (S)\n"
+           "They ask for a toll.\n",
         4: "The Lane\nA cart stands here. The carter is asleep on it.\n",
         5: f"The Loft\n{head}12 yard dogs (D)\n1 nameless thing (N)\nThe dogs are hungry.\n",
         6: f"The Bank\n{head}5 otters (O)\nThey guard their nest.\n",
@@ -166810,6 +166811,13 @@ def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
              and [n["name"] for n in scenes["mill-p3"]["npcs"]] == ["Otter", "Bede the Ferryman"],
              "where the page wants talk they are all there to talk to, and fight only as one",
              str(list(scenes)))
+    out.that([(t["count"], t["name"]) for t in scenes["mill"].get("traps", ())]
+             == [(2, "falling sack traps")]
+             and [t["name"] for t in scenes["mill-p3-if"].get("traps", ())]
+             == ["Swinging rope trap"] and "traps" not in scenes["mill-p3"]
+             and "traps" not in scenes["mill-p5"],
+             "the traps on the list are in the fight, and only there",
+             str({k: v.get("traps") for k, v in scenes.items()}))
     out.that((4, "starts") in asked and [w[1] for w in who("mill-p4")] == ["Carter"],
              "a page without a list is read as before", str(who("mill-p4")))
     out.that([(w[0], w[1], w[3]) for w in who("mill-p5")] == [
@@ -220484,6 +220492,9 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
         if which == "trigger":
             quote, does = sparks.get(said.rsplit("THE BEING: ", 1)[1], ("", ""))
             return {"quote": quote, "trigger": does}
+        if which == "answer" and "THE HEROES: " in said:
+            who, does = said.rsplit("THE BEING: ", 1)[1].split("\nTHE HEROES: ")
+            return {"quote": sparks[who][0], "answer": "yes"}
         if which == "answer":
             return {"cause": "", "answer": them[
                 said.rsplit("THE BEING: ", 1)[1]][4]}
@@ -220756,14 +220767,20 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
     ROOMS = ["Gate. It is shut.", "Yard. Weeds grow here.",
              f"Tower. {LINE}", "Well. It is dry."]
 
+    second: list[str] = []
+
     def numbered(lines: list[str]) -> str:
         return "\n\n".join(f"{n}. {x}" for n, x in enumerate(lines, 1))
 
     def reads(page: str, starts: str = "if", does: str = "ring the bell",
-              copied: str = LINE) -> gist.Gist | None:
-        def answer(_role: object, _messages: object, schema: dict,
+              copied: str = LINE, says: str = "yes", shown: str = "",
+              ) -> gist.Gist | None:
+        def answer(_role: object, messages: list[dict], schema: dict,
                    *, tag: str = "") -> dict:
             have = schema["properties"]
+            if "THE HEROES: " in (said := messages[1]["content"]):
+                second.append(said.rsplit("THE BEING: ", 1)[1])
+                return {"quote": shown or copied, "answer": says}
             inner = have.get("beings", {}).get("items", {}).get(
                 "properties", {})
             if "starts" in inner:
@@ -220815,6 +220832,16 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
     out.that(all(v == "ring the bell" for v in got.values()),
              "and the same sentence anywhere else still does",
              f"{ {k: v for k, v in got.items() if v != 'ring the bell'} }")
+    second.clear()
+    asks = [reads(f"# The Tower\n\n{LINE}", **more).people[0]["trigger"] for more in (  # ty: ignore[unresolved-attribute]
+        {}, {"says": "no"}, {"shown": "The bell is made of cheese and nobody rings it."})]
+    out.that(asks == ["ring the bell", "", ""]
+             and second == ["The keeper\nTHE HEROES: ring the bell"] * 3,
+             "and it has to hold when asked again: does the page say he attacks "
+             "because of it, in a sentence that is there", f"{asks} {second}")
+    second.clear()
+    reads(f"# The Tower\n\n{LINE}", does="attack him")
+    out.that(not second, "which nobody asks of a trigger that isn't one", str(second))
     calm = reads(f"# The Tower\n\n{plot}", starts="attacks", does="attack him")
     wild = reads(f"# The Tower\n\n{plot}", starts="attacks")
     out.that(calm is not None and not calm.foes and len(calm.wary) == 1
