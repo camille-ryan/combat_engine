@@ -175651,6 +175651,30 @@ def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
     out.that(("drop", "statue") not in did and shut,
              "and when ending it would cost the attack itself", f"{did}")
 
+    # A weak creature too. The flats for dropping something, and for a form that goes by the
+    # name of the row that laid it, came to more than its attacks are worth. #2543.
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import ActionType
+
+    w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+    foe = loader.spawn(w, "m239", (5, 6), team=Team.ENEMY)
+    chargen.spawn(w, chargen.Character("fighter", 1, []), (6, 6))
+    D.forget()
+    enc = Encounter(w)
+    enc.start()
+    for _ in range(3):
+        if w.turn == foe:
+            break
+        enc.advance()
+    c = Cast(world=w, me=foe, ref="drivers:shell", target=foe)
+    c.form(until=When.ENCOUNTER, revert=ActionType.MINOR, label="drivers:shell")
+    c.only_action("drivers:shell", on=foe, until=When.ENCOUNTER)
+    act = D.DoctrinePolicy().act(w, enc, foe, legal(w, enc, foe))
+    out.that((act.kind, act.ref) == ("drop", "drivers:shell"),
+             "**a weak creature shut in its own form comes out as well**",
+             f"{act.kind} {act.ref}")
+
 
 def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     """The AI's price for a blow against the blow really struck. #1941, #2033, #2085.
@@ -175876,6 +175900,410 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     b, m, them = must(T.board(w, cleric), "a measuring board")
     T.scrub(b, m, them)
     out.that(not ears(), "**but not one already used up in the fight itself**", f"{ears()}")
+
+
+def a_price_counts_being_out_of_sight(out: Result) -> None:
+    """A blow that prints more "if the target can't see" its user is priced so. #2542.
+
+    Against the damage really done, by a creature that veils itself first. Laid on the
+    practice board only where the enemy aimed at can't see it.
+    """
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def laid(how: str, seed: int = 1) -> tuple[Any, int, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(20, 14), Rng(seed), Bus())
+        me = loader.spawn(w, "m5910", (5, 5))
+        foe, other = (dummy.spawn(w, 10, at, team=Team.PC) for at in ((6, 5), (5, 6)))
+        h = w.need(foe, Health)
+        h.hp = h.max_hp = 5000
+        if how == "veiled":
+            use(w, me, "m5910a3")
+        elif how == "blind":
+            Cast(world=w, me=me, ref="drivers:blind", target=foe).blinded(until=When.ENCOUNTER)
+        elif how == "one":
+            Cast(world=w, me=me, ref="drivers:one", target=foe).hide(from_=foe)
+        return w, me, foe, other
+
+    def real(ref: str, how: str, n: int = 300) -> float:
+        done = 0
+        for seed in range(n):
+            w, me, foe, _ = laid(how, seed)
+            use(w, me, ref, targets=[foe])
+            done += 5000 - w.need(foe, Health).hp
+        return done / n
+
+    seen: dict[tuple[str, str], float] = {}
+    for ref, name in (("m5910a0", "one blow"), ("m5910a1", "two blows")):
+        for how in ("", "veiled", *(("one",) if ref == "m5910a1" else ())):
+            w, me, foe, _ = laid(how)
+            ai, got = T.expected_vs(w, me, ref, foe), real(ref, how)
+            seen[ref, how] = ai
+            out.that(abs(ai - got) <= 0.12 * got,
+                     f"**{name} from {'the veil' if how == 'veiled' else 'a hiding place'}:"
+                     " priced as it lands**" if how
+                     else f"control: {name} in sight too",
+                     f"AI {ai:.1f}, real {got:.1f}")
+    w, me, foe, _ = laid("blind")
+    ai = T.expected_vs(w, me, "m5910a0", foe)
+    out.that(ai > 1.8 * seen["m5910a0", ""], "**and against one that is blinded**", f"{ai:.1f}")
+    w, me, foe, other = laid("one")
+    ai, plain = (T.expected_vs(w, me, "m5910a0", who) for who in (foe, other))
+    out.that(ai > 1.8 * seen["m5910a0", ""] and abs(plain - seen["m5910a0", ""]) < 0.5,
+             "**hidden from one enemy, it is worth more against that one alone**",
+             f"{ai:.1f} and {plain:.1f}")
+    w, me, foe, _ = laid("veiled")
+    mba = T._sort_for(w, me, "m5910a2", foe)
+    out.that(not {T.UNSEEN, T.STILL_UNSEEN} & mba,
+             "control: a row that never asks is measured as before", f"{mba}")
+
+
+def a_price_of_two_swings_minds_the_target(out: Result) -> None:
+    """A power that "makes two claw attacks" rolls none of its own, and is still worth
+    less against somebody hard to hit. #2548."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Health, Mod
+    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Relation, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def laid(ref: str, harder: int, edge: bool, seed: int = 1) -> tuple[Any, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(20, 14), Rng(seed), Bus())
+        me = loader.spawn(w, ref.partition("a")[0], (5, 5))
+        foe = dummy.spawn(w, must(get(ref), ref).level, (6, 5), team=Team.PC)
+        h = w.need(foe, Health)
+        h.hp = h.max_hp = 9000
+        w.effects.apply(foe, me, When.ENCOUNTER, label="harder", mods=[
+            (foe, Mod(what=what, value=harder, kind="untyped", label="harder"))
+            for what in ("ac", "fort", "ref", "will")],
+            relations=[(Relation.GRANTS_CA_TO, foe, me)] if edge else [])
+        return w, me, foe
+
+    for ref in ("m249a3", "m2890a2", "m6672a3"):
+        for harder, edge, say in ((0, False, "control: even"), (-5, False, "**easy to hit**"),
+                                  (5, False, "**hard to hit**"),
+                                  (0, True, "**with combat advantage**")):
+            w, me, foe = laid(ref, harder, edge)
+            ai, dealt = T.expected_vs(w, me, ref, foe), 0
+            for seed in range(400):
+                w, me, foe = laid(ref, harder, edge, seed)
+                use(w, me, ref, targets=[foe])
+                dealt += 9000 - w.need(foe, Health).hp
+            real = dealt / 400
+            out.that(abs(ai - real) <= 0.1 * real, f"{ref}, {say}: priced as it lands",
+                     f"AI {ai:.1f}, real {real:.1f}")
+    # What the claw itself does more with combat advantage, asked of the row that swings it.
+    for ref in ("m265a3", "m326a2"):
+        w, me, foe = laid(ref, 0, True)
+        ai, dealt = T.expected_vs(w, me, ref, foe), 0
+        for seed in range(400):
+            w, me, foe = laid(ref, 0, True, seed)
+            use(w, me, ref, targets=[foe])
+            dealt += 9000 - w.need(foe, Health).hp
+        out.that(abs(ai - dealt / 400) <= 0.12 * dealt / 400,
+                 f"{ref}, **whose blows do more with combat advantage**: priced as it lands",
+                 f"AI {ai:.1f}, real {dealt / 400:.1f}")
+    out.that(T.swings_with("m249a2") == () and T.swings_with("m5910a3") == (),
+             "control: an attack of its own, and a power that attacks nobody, are not this",
+             f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
+
+
+def a_save_handed_out_is_worth_what_it_ends(out: Result) -> None:
+    """`p12651`: "The target makes a saving throw with a +2 power bonus". The AI gave it no
+    worth, and left a friend burning or held with this in hand. #2561."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import ActionPoints, Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Condition, DamageType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    ref = "p12651"
+
+    def laid(sort: str) -> tuple[Any, Any, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(30, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("cleric", 5, []), (3, 5))
+        mate = chargen.spawn(w, chargen.Character("fighter", 5, []), (4, 5))
+        known = w.need(me, Powers)
+        known.known = [*(r for r in known.known if r != ref), ref]
+        foe = loader.spawn(w, "m1007", (3, 6), team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(4):
+            if w.turn == me:
+                break
+            enc.advance()
+        w.drop(me, ActionPoints)
+        c = Cast(world=w, me=foe, ref="drivers:held", target=mate)
+        if sort == "burning":
+            c.ongoing(5, DamageType.FIRE, on=mate)
+        elif sort:
+            c.condition(Condition(sort), on=mate, until=When.SAVE_ENDS)
+        return w, enc, me, mate
+
+    # Worth: the burning that is left, times the chance that this throw ends it.
+    def burnt(first: bool) -> float:
+        w, enc, me, mate = laid("burning")
+        h, lost = w.need(mate, Health), 0
+        for seed in range(1500):
+            w.rng, h.hp, h.max_hp, h.temp = Rng(seed), 9000, 9000, 0
+            for eff in w.effects.of(mate):
+                if eff.when is When.SAVE_ENDS:
+                    w.effects.end(eff, "measured")
+            Cast(world=w, me=me, ref="drivers:held", target=mate).ongoing(
+                5, DamageType.FIRE, on=mate)
+            if first:
+                use(w, me, ref, targets=[mate], spend=False)
+            for _ in range(60):
+                if not any(e.ongoing for e in w.effects.of(mate)):
+                    break
+                enc.advance()
+            lost += 9000 - h.hp
+        return lost / 1500
+
+    w, _enc, _me, mate = laid("burning")
+    ai = T.save_worth(w, ref, mate) / T.risked(w, mate, 1.0)
+    real = burnt(False) - burnt(True)
+    out.that(abs(ai - real) <= 0.12 * real,
+             "**a burning friend: worth the damage it keeps off**", f"AI {ai:.2f}, real {real:.2f}")
+
+    def turn(sort: str) -> bool:
+        w, enc, me, _mate = laid(sort)
+        pol = D.DoctrinePolicy()
+        for _ in range(8):
+            act = pol.act(w, enc, me, legal(w, enc, me))
+            if act.kind == "end":
+                break
+            if act.ref == ref:
+                return True
+            perform(w, enc, me, act)
+        return False
+
+    out.that(turn("burning"), "**a burning friend is given it**")
+    out.that(turn("stunned"), "**and a stunned one**")
+    out.that(not turn(""), "control: nobody is, with nothing on them")
+    worth = {}
+    for sort in ("burning", "stunned"):
+        w, _enc, _me, mate = laid(sort)
+        worth[sort] = [T.save_worth(w, r, mate) > 0 for r in ("p2485", "i803p1")]
+    out.that(worth == {"burning": [True, False], "stunned": [False, False]},
+             "a throw against one kind of effect is worth nothing against another", f"{worth}")
+    said = {r: T.hands_a_save(r) for r in ("p12608", "i803p1", "p2485", "i3118p1", "i2997p1")}
+    out.that(said == {"p12608": ("target", 5, ""), "i803p1": ("target", 0, "fear"),
+                      "p2485": ("me", 0, "ongoing"), "i3118p1": None, "i2997p1": None},
+             "who throws, with what bonus, against what; and not from a note on saves", f"{said}")
+
+
+def a_guard_is_worth_the_damage_it_keeps_off(out: Result) -> None:
+    """`p6188`: "You gain resist 5 to all damage until the end of your next turn". The AI
+    gave a power that only guards its user no worth, and never used it. #2560."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import ActionPoints, Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def laid(ref: str, away: int = 1, share: float = 1.0) -> tuple[Any, Any, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(30, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("fighter", 5, []), (3, 5))
+        known = w.need(me, Powers)
+        known.known = [*(r for r in known.known if r != "p13211"), ref]
+        foe = loader.spawn(w, "m1007", (3 + away, 5), team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(3):
+            if w.turn == me:
+                break
+            enc.advance()
+        w.drop(me, ActionPoints)
+        h = w.need(me, Health)
+        h.hp = max(1, int(h.max_hp * share))
+        return w, enc, me, foe
+
+    def struck(ref: str, first: bool) -> float:
+        w, _enc, me, foe = laid(ref)
+        blow = max(T.swings(w, foe), key=lambda r: T.expected_vs(w, foe, r, me))
+        if first:
+            use(w, me, ref, spend=False)
+        h, dealt = w.need(me, Health), 0
+        stood = set(w.effects.live)
+        for seed in range(3000):
+            w.rng, h.hp, h.max_hp, h.temp = Rng(seed), 9000, 9000, 0
+            use(w, foe, blow, targets=[me], spend=False)
+            dealt += 9000 - h.hp
+            for eff in [e for i, e in w.effects.live.items() if i not in stood]:
+                w.effects.end(eff, "measured")
+        return dealt / 3000
+
+    # Less from each hit, and hit less often.
+    for ref, say in (("p6188", "less damage"), ("p10351", "more defence")):
+        w, _enc, me, _foe = laid(ref)
+        ai, real = T.kept_off_a_round(w, me, ref), struck(ref, False) - struck(ref, True)
+        out.that(real > 0.3 and abs(ai - real) <= max(0.2, 0.15 * real),
+                 f"**{ref}, {say}: worth what it keeps off**", f"AI {ai:.2f}, real {real:.2f}")
+
+    def turn(ref: str, away: int = 1, share: float = 1.0) -> list[tuple[str, str]]:
+        w, enc, me, _foe = laid(ref, away, share)
+        pol, did = D.DoctrinePolicy(), []
+        for _ in range(8):
+            act = pol.act(w, enc, me, legal(w, enc, me))
+            did.append((act.kind, act.ref))
+            if act.kind == "end":
+                break
+            perform(w, enc, me, act)
+        return did
+
+    lasting = {}
+    for ref in ("p6188", "p9825"):
+        w, _enc, me, _foe = laid(ref)
+        lasting[ref] = T.guard(w, me, ref)[2]
+    out.that(lasting == {"p6188": False, "p9825": True},
+             "one counts for a round, and one for the rest of the fight", f"{lasting}")
+
+    did = turn("p6188")
+    out.that(did.count(("power", "p6188")) == 1
+             and any(k in ("power", "charge") and r != "p6188" for k, r in did),
+             "**beside an enemy it is used, once, and the hero still attacks**", f"{did}")
+    did = turn("p6188", away=25)
+    out.that(("power", "p6188") not in did, "control: not with the enemy far away", f"{did}")
+    did = turn("p13211")
+    out.that(("power", "p13211") not in did,
+             "**unhurt, no second wind is spent for its +2 to defences**", f"{did}")
+
+
+def a_cheap_second_wind_is_taken_before_the_dear_one(out: Result) -> None:
+    """`p13211`: "You use your second wind", for a minor action. The AI gave it no worth,
+    and spent the main action on the ordinary one with this in hand. #2278."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import ActionPoints, Health, Powers
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    ref = "p13211"
+
+    def turn(share: float, holds: bool = True, taken: bool = False) -> list[tuple[str, str]]:
+        T.clear()
+        D.forget()
+        w = World(Grid(20, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("fighter", 5, []), (5, 5))
+        known = w.need(me, Powers)
+        known.known = [r for r in known.known if r != ref] + [ref] * holds
+        dummy.spawn(w, 5, (6, 5), team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(3):
+            if w.turn == me:
+                break
+            enc.advance()
+        w.drop(me, ActionPoints)
+        h = w.need(me, Health)
+        h.hp = max(1, int(h.max_hp * share))
+        if taken:
+            known.note_use("second-wind", 1)
+        pol, did = D.DoctrinePolicy(), []
+        for _ in range(8):
+            act = pol.act(w, enc, me, legal(w, enc, me))
+            did.append((act.kind, act.ref))
+            if act.kind == "end":
+                break
+            perform(w, enc, me, act)
+        return did
+
+    def winds(did: list[tuple[str, str]]) -> int:
+        return sum(k == "second_wind" or r == ref for k, r in did)
+
+    did = turn(0.2)
+    out.that(("power", ref) in did and winds(did) == 1,
+             "**badly hurt, it takes the second wind that costs a small action**", f"{did}")
+    out.that(any(k in ("power", "charge") and r != ref for k, r in did),
+             "**and still attacks in the same turn**", f"{did}")
+    did = turn(0.2, holds=False)
+    out.that(("second_wind", "") in did, "control: without the power, the ordinary one", f"{did}")
+    did = turn(1.0)
+    out.that(winds(did) == 0, "control: unhurt, neither", f"{did}")
+    did = turn(0.2, taken=True)
+    out.that(winds(did) == 0, "**once taken this fight, the power is worth nothing**", f"{did}")
+
+
+def a_price_has_as_many_criticals_as_the_die(out: Result) -> None:
+    """A 20 comes up as often against a hard enemy as against an easy one, so what a
+    critical adds does not shrink with the chance to hit. #2544."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Health, Mod, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    # Extra dice with so many uses are in the price while they last, and nobody here
+    # would use them.
+    lent = {"p12668", "cf:fighter-knight-f2", "i2757p1"}
+
+    def laid(cls: str, wide: int, harder: int) -> tuple[Any, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(20, 14), Rng(1), Bus())
+        me = chargen.spawn(w, chargen.Character(cls, 5, []), (5, 5))
+        known = w.need(me, Powers)
+        known.known = [r for r in known.known if r not in lent]
+        foe = dummy.spawn(w, 5, (6, 5), team=Team.ENEMY)
+        w.effects.apply(foe, me, When.ENCOUNTER, label="harder", mods=[
+            (foe, Mod(what=what, value=harder, kind="untyped", label="harder"))
+            for what in ("ac", "fort", "ref", "will")])
+        if wide:
+            w.effects.apply(me, me, When.ENCOUNTER, label="wide", mods=[
+                (me, Mod(what="crit_range", value=wide, kind="untyped", label="wide"))])
+        return w, me, foe
+
+    for cls, wide, say in (("fighter", 0, "a high crit weapon"),
+                           ("fighter", 2, "critical on 18 to 20"), ("ranger", 0, "a light one")):
+        for harder, odds in ((-5, "easy to hit"), (0, "control: even"), (8, "**hard to hit**")):
+            w, me, foe = laid(cls, wide, harder)
+            ai, dealt, h = T.expected_vs(w, me, "mba", foe), 0, w.need(foe, Health)
+            stood = set(w.effects.live)
+            for seed in range(3000):
+                w.rng, h.hp, h.max_hp = Rng(seed), 9000, 9000
+                use(w, me, "mba", targets=[foe], spend=False)
+                dealt += 9000 - h.hp
+                for eff in [e for i, e in w.effects.live.items() if i not in stood]:
+                    w.effects.end(eff, "measured")
+            real = dealt / 3000
+            out.that(abs(ai - real) <= 0.07 * real, f"{cls}, {say}, {odds}: priced as it lands",
+                     f"AI {ai:.2f}, real {real:.2f}")
 
 
 def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
@@ -228903,6 +229331,30 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "save_worth": (
+        a_save_handed_out_is_worth_what_it_ends,
+        "a saving throw handed out is worth what it ends (#2561)",
+    ),
+    "guard_worth": (
+        a_guard_is_worth_the_damage_it_keeps_off,
+        "a power that guards its user is worth the damage it keeps off (#2560)",
+    ),
+    "cheap_second_wind": (
+        a_cheap_second_wind_is_taken_before_the_dear_one,
+        "a second wind for a small action is taken before the one for the main action (#2278)",
+    ),
+    "price_criticals": (
+        a_price_has_as_many_criticals_as_the_die,
+        "a critical is as likely against a hard enemy as against an easy one (#2544)",
+    ),
+    "price_two_swings": (
+        a_price_of_two_swings_minds_the_target,
+        "a power that makes other attacks is priced by their chance to hit (#2548)",
+    ),
+    "price_out_of_sight": (
+        a_price_counts_being_out_of_sight,
+        "a blow worth more unseen is priced so while unseen (#2542)",
     ),
     "prices_follow_moves": (
         the_ai_prices_a_slow_by_where_everybody_is_now,

@@ -286,13 +286,12 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
     if victim is not None and (trap.shape in ("", "melee") or trap.aims == "trigger"):
         return [victim]
     spared = trap.aims == "enemies" or trap.spares_foes
-
-    kinds = set(trap.spares or ())
+    left_out = frozenset(trap.spares)
 
     def among(area: frozenset[Square]) -> list[int]:
         return [e for e in sorted(creatures(world)) if alive(world, e)
                 and not area.isdisjoint(squares(world, e))
-                and not (kinds and kinds_of(world, e) & kinds)
+                and not (left_out and kinds_of(world, e) & left_out)
                 and not (spared and (side := world.get(e, Side)) is not None
                          and side.team is not Team.PC)]
 
