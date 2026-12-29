@@ -73,7 +73,14 @@ from combat_engine.engine.components import (
 from combat_engine.engine.durations import When, keywords_of
 from combat_engine.engine.events import Note
 from combat_engine.engine.expect import Way
-from combat_engine.engine.query import alive, creatures, has_combat_advantage, kinds_of
+from combat_engine.engine.query import (
+    alive,
+    creatures,
+    has_combat_advantage,
+    is_,
+    kinds_of,
+    unseen_by,
+)
 from combat_engine.engine.types import (
     ActionType,
     Condition,
@@ -915,10 +922,12 @@ def _expect(w: Any, me: int, ref: str, foe: int,
         """What stands there, but for its features: `_switch_on` sees to those."""
         return set(w.effects.live) - set(kept.listening if kept is not None else ())
 
-    stood = laid()
+    stood, unseen = laid(), unseen_by(w, foe, me)
 
     def again() -> None:
-        if lay is not None and not stood <= set(w.effects.live):
+        # Its first blow gives it away, and the next outcome begins before that. #2542.
+        if lay is not None and (not stood <= set(w.effects.live)
+                                or unseen_by(w, foe, me) != unseen):
             _afresh(w, me, foe)
             lay()
             stood.clear()
@@ -962,6 +971,11 @@ POSED = "measured origin:"
 OPEN = "open to the attacker"
 #: In a `sort`: the target has lost some hit points already. #2312.
 HURT = "hurt already"
+#: In a `sort`: the target can't see the attacker. #2542.
+UNSEEN = "can't see the attacker"
+#: And won't when the first blow has landed: a veil that lasts the whole attack, or a blind
+#: enemy. One who only hides is seen from then on.
+STILL_UNSEEN = "can't see the attacker at all"
 #: In a `sort`: the attacker has laid this row on the target, a quarry or a curse or an
 #: oath. And that another enemy stands beside the attacker, which some of them mind. #2401.
 MARKED = "marked by the attacker:"
@@ -994,6 +1008,25 @@ def _code_asks(fn: Any, words: Callable[[Any], bool], deep: bool = True) -> bool
     return False
 
 
+def _row_asks(ref: str, words: Callable[[Any], bool]) -> bool:
+    """Does this row ask it, or a row that it swings with? "Makes two of its claw attacks"
+    names the claw, and it's the claw that asks. #2542."""
+    from combat_engine.engine.dsl import get
+
+    todo, seen = [ref], set()
+    while todo:
+        name = todo.pop()
+        p = get(name) if name and name not in seen else None
+        seen.add(name)
+        if p is None or p.body is None:
+            continue
+        if _code_asks(p.body, words):
+            return True
+        todo += [c for c in p.body.__code__.co_consts if isinstance(c, str) and c != ref
+                 and c.partition("a")[0] == ref.partition("a")[0]]
+    return False
+
+
 def _reads_the_edge(word: str) -> bool:
     return word == "advantage" or word in {
         "had_advantage", "has_advantage", "has_combat_advantage", "advantage_on_roll"}
@@ -1002,10 +1035,7 @@ def _reads_the_edge(word: str) -> bool:
 @cache
 def _asks_the_sort(ref: str) -> bool:
     """Does this row ask what sort of creature it is aimed at?"""
-    from combat_engine.engine.dsl import get
-
-    p = get(ref) if ref else None
-    return p is not None and p.body is not None and _code_asks(p.body, _reads_the_sort)
+    return _row_asks(ref, _reads_the_sort)
 
 
 def _reads_the_sort(word: str) -> bool:
@@ -1015,10 +1045,7 @@ def _reads_the_sort(word: str) -> bool:
 @cache
 def _asks_the_edge(ref: str) -> bool:
     """Does this row do something else to an enemy its user has the edge on?"""
-    from combat_engine.engine.dsl import get
-
-    p = get(ref) if ref else None
-    return p is not None and p.body is not None and _code_asks(p.body, _reads_the_edge)
+    return _row_asks(ref, _reads_the_edge)
 
 
 def _minds_the_edge(world: Any, eid: int, ref: str) -> bool:
@@ -1032,14 +1059,21 @@ def _minds_the_edge(world: Any, eid: int, ref: str) -> bool:
 @cache
 def _asks_the_hurt(ref: str) -> bool:
     """Does this row ask if somebody has lost any hit points?"""
-    from combat_engine.engine.dsl import get
-
-    p = get(ref) if ref else None
-    return p is not None and p.body is not None and _code_asks(p.body, _reads_the_hurt)
+    return _row_asks(ref, _reads_the_hurt)
 
 
 def _reads_the_hurt(word: str) -> bool:
     return word == "wounded"
+
+
+@cache
+def _asks_the_unseen(ref: str) -> bool:
+    """Does this row ask who can see its user?"""
+    return _row_asks(ref, _reads_the_unseen)
+
+
+def _reads_the_unseen(word: str) -> bool:
+    return word in {"unseen_by", "_unseen_by", "unseen_by_it", "hidden_from"}
 
 
 @cache
@@ -1216,6 +1250,12 @@ def sort_of(world: Any, ref: str, target: int) -> frozenset[str]:
     return kinds_of(world, target) if _asks_the_sort(ref) else frozenset()
 
 
+def _stays_unseen(world: Any, eid: int, target: int) -> bool:
+    """Would this target still not see it after its first blow?"""
+    return is_(world, target, Condition.BLINDED) or any(
+        e.label.endswith(" still unseen") for e in world.effects.of(eid))
+
+
 def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
     """`sort_of`, and whether `eid` has the edge on this target, if this row by this
     creature does more for it than land more often. #2033."""
@@ -1230,6 +1270,9 @@ def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
     if health is not None and health.hp < health.max_hp and (
             _asks_the_hurt(ref) or _heeds(world, eid, "hurt", _asks_the_hurt, _reads_the_hurt)):
         sort |= {HURT}
+    if (_asks_the_unseen(ref) or _heeds(world, eid, "unseen", _asks_the_unseen,
+                                        _reads_the_unseen)) and unseen_by(world, target, eid):
+        sort |= {STILL_UNSEEN if _stays_unseen(world, eid, target) else UNSEEN}
     if not _minds_the_edge(world, eid, ref):
         return sort
     store = memo(world, CHANCE)
@@ -1253,6 +1296,7 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
     """Make the baseline opponent count as this sort. `scrub` takes it off again."""
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import RelationCleared
 
     for word in sorted(sort):
         if word == CROWDED:
@@ -1277,11 +1321,23 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
             hurt = w.get(foe, Health)
             hurt.hp = hurt.max_hp - 1
             continue
+        if word in (UNSEEN, STILL_UNSEEN):
+            w.effects.apply(me, me, When.ENCOUNTER, by="measured",
+                            relations=[(Relation.HIDDEN_FROM, me, foe)])
+            if word == STILL_UNSEEN:
+                Cast(world=w, me=me, ref="measured", target=foe).watch(
+                    RelationCleared, partial(_hide_again, w), until=When.ENCOUNTER, on=me)
+            continue
         if word == OPEN:
             w.effects.apply(foe, me, When.ENCOUNTER, by="measured",
                             relations=[(Relation.GRANTS_CA_TO, foe, me)])
             continue
         w.effects.apply(foe, me, When.ENCOUNTER, label=f"{POSED}{word}", by="measured")
+
+
+def _hide_again(w: Any, ev: Any) -> None:
+    if ev.kind_ is Relation.HIDDEN_FROM and ev.why == "attacked":
+        w.relations.set(Relation.HIDDEN_FROM, ev.source, ev.target)
 
 
 def _crowd(w: Any, me: int, beyond: Team | None = None, gap: int = 1, many: int = 1) -> None:

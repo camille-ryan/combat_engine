@@ -174161,6 +174161,71 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     out.that(not ears(), "**but not one already used up in the fight itself**", f"{ears()}")
 
 
+def a_price_counts_being_out_of_sight(out: Result) -> None:
+    """A blow that prints more "if the target can't see" its user is priced so. #2542.
+
+    Against the damage really done, by a creature that veils itself first. Laid on the
+    practice board only where the enemy aimed at can't see it.
+    """
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def laid(how: str, seed: int = 1) -> tuple[Any, int, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(20, 14), Rng(seed), Bus())
+        me = loader.spawn(w, "m5910", (5, 5))
+        foe, other = (dummy.spawn(w, 10, at, team=Team.PC) for at in ((6, 5), (5, 6)))
+        h = w.need(foe, Health)
+        h.hp = h.max_hp = 5000
+        if how == "veiled":
+            use(w, me, "m5910a3")
+        elif how == "blind":
+            Cast(world=w, me=me, ref="drivers:blind", target=foe).blinded(until=When.ENCOUNTER)
+        elif how == "one":
+            Cast(world=w, me=me, ref="drivers:one", target=foe).hide(from_=foe)
+        return w, me, foe, other
+
+    def real(ref: str, how: str, n: int = 300) -> float:
+        done = 0
+        for seed in range(n):
+            w, me, foe, _ = laid(how, seed)
+            use(w, me, ref, targets=[foe])
+            done += 5000 - w.need(foe, Health).hp
+        return done / n
+
+    seen: dict[tuple[str, str], float] = {}
+    for ref, name in (("m5910a0", "one blow"), ("m5910a1", "two blows")):
+        for how in ("", "veiled", *(("one",) if ref == "m5910a1" else ())):
+            w, me, foe, _ = laid(how)
+            ai, got = T.expected_vs(w, me, ref, foe), real(ref, how)
+            seen[ref, how] = ai
+            out.that(abs(ai - got) <= 0.12 * got,
+                     f"**{name} from {'the veil' if how == 'veiled' else 'a hiding place'}:"
+                     " priced as it lands**" if how
+                     else f"control: {name} in sight too",
+                     f"AI {ai:.1f}, real {got:.1f}")
+    w, me, foe, _ = laid("blind")
+    ai = T.expected_vs(w, me, "m5910a0", foe)
+    out.that(ai > 1.8 * seen["m5910a0", ""], "**and against one that is blinded**", f"{ai:.1f}")
+    w, me, foe, other = laid("one")
+    ai, plain = (T.expected_vs(w, me, "m5910a0", who) for who in (foe, other))
+    out.that(ai > 1.8 * seen["m5910a0", ""] and abs(plain - seen["m5910a0", ""]) < 0.5,
+             "**hidden from one enemy, it is worth more against that one alone**",
+             f"{ai:.1f} and {plain:.1f}")
+    w, me, foe, _ = laid("veiled")
+    mba = T._sort_for(w, me, "m5910a2", foe)
+    out.that(not {T.UNSEEN, T.STILL_UNSEEN} & mba,
+             "control: a row that never asks is measured as before", f"{mba}")
+
+
 def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
     """The book, on both numbers a weapon prints: past the second a square "can't
     be targeted", and past the first the attack "takes a -2 penalty". For a thrown
@@ -225053,6 +225118,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "price_out_of_sight": (
+        a_price_counts_being_out_of_sight,
+        "a blow worth more unseen is priced so while unseen (#2542)",
     ),
     "prices_follow_moves": (
         the_ai_prices_a_slow_by_where_everybody_is_now,
