@@ -28849,7 +28849,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         if who is None or n <= 0:
             return 0
         pool = self._pool(who)
-        room = max(0, pool.maximum - pool.points)
+        room = max(0, pool.most - pool.points)
         got = min(n, room)
         if got <= 0:
             return 0

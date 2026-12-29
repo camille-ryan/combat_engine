@@ -3174,11 +3174,16 @@ class PowerPoints:
         self.payers.remove(fits[0])
         return True
 
+    @property
+    def most(self) -> int:
+        """As many as it can hold today: `maximum` less those gone for the day. #2565."""
+        return max(self.maximum - self.locked, 0)
+
     def refresh(self) -> None:
         """A new fight. `locked` and `stored` are the two things it
         leaves alone, and both for a printed reason -- see their own
         notes."""
-        self.points = max(self.maximum - self.locked, 0)
+        self.points = self.most
         self.temporary = 0
         # Belt and braces: the line above leaves no expiring points, so
         # the word is never consulted and a plant removing this cannot
@@ -3221,7 +3226,7 @@ class PowerPoints:
         return n
 
     def gain(self, n: int) -> int:
-        """Put `n` points back, never above `maximum`. Returns how many went.
+        """Put `n` points back, never above `most`. Returns how many went.
 
         The mirror of `spend`, and clamped at the top for the same reason
         that clamps at the bottom: *"you regain 2 power points"* on a full
@@ -3229,7 +3234,7 @@ class PowerPoints:
         would be the one place in the tree doing its own bookkeeping on a
         store five readers share.
         """
-        n = max(0, min(n, self.maximum - self.points))
+        n = max(0, min(n, self.most - self.points))
         self.points += n
         return n
 
