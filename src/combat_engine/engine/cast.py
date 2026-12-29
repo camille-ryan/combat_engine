@@ -24382,8 +24382,9 @@ class Cast:
         ref = (swing if isinstance(swing, str) and swing
                else self.ref if callable(swing) else known.basic if known is not None else "")
         span = reach or max(1, self.reach(ref))
-        pool = list(self.targets if only is None and self.targets else
-                    enemies(self.world, self.me) if only is None else only)
+        # A row that says "target: self" is handed its own user, who is nobody to attack.
+        aimed = [t for t in self.targets if t != self.me]
+        pool = list(only if only is not None else aimed or enemies(self.world, self.me))
         struck: list[int] = []
         left, kind = far, "shift" if shifting else "walk"
         waivers = [self.no_provoke(until=When.EOT)] if quiet == "all" else []
