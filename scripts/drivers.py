@@ -144190,6 +144190,10 @@ def an_attack_comes_in_the_middle_of_a_move(out: Result) -> None:
         asked.append((far, kw.get("reach") or max(1, self.reach(ref))))
         return real(self, far, swing, **kw)
 
+    def own(ref: str, me: int) -> list[int]:
+        """What a row that names no foe is handed in play."""
+        return [me] if must(get(ref), ref).target.side == "self" else []
+
     rows = sorted(r for r, p in REGISTRY.items() if p.ref == r
                   and "c.in_passing(" in inspect.getsource(p.body)
                   and r != "m493a6")            # breathes first, where it can
@@ -144200,7 +144204,7 @@ def an_attack_comes_in_the_middle_of_a_move(out: Result) -> None:
         Cast.in_passing = noted
         try:
             w, _, me, them = scene(ref, (8, 14))
-            run(w, me, ref, them if aimed else [])
+            run(w, me, ref, them if aimed else own(ref, me))
         finally:
             Cast.in_passing = real
         if not asked:
@@ -144211,7 +144215,7 @@ def an_attack_comes_in_the_middle_of_a_move(out: Result) -> None:
             continue
         for gap, want in ((far + span, True), (far + span + 1, False)):
             w, _, me, them = scene(ref, (4 + gap, 14))
-            run(w, me, ref, them if aimed else [])
+            run(w, me, ref, them if aimed else own(ref, me))
             if ref == "m3548a2" and not want:   # throws at whoever it can't cut
                 continue
             if bool(met(w, me)) is not want:
