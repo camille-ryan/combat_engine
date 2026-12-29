@@ -1587,7 +1587,7 @@ READERS: dict[str, list[str]] = {
     # character is*, off the build rather than off the board. #692.
     "who, and whose side": [
         "active", "alive", "allies", "combatants", "conscious", "creatures",
-        "enemies", "feat_categories", "feats_of", "is_", "is_conjuration",
+        "enemies", "mind", "quarry", "feat_categories", "feats_of", "is_", "is_conjuration",
         "provoked_by_allies",
         "alignment", "evil_at",
         # `lends` is here with `team` and `race_of` and not under a

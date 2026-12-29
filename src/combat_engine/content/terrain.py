@@ -84,24 +84,66 @@ _TRAP_COLUMNS = (
     "shape, size, range, aims, spares, wakes, woken_by, hp, hp_each, body, plain")
 
 #: The older cards whose sentence with the hit points is about the whole trap: once that
-#: is broken, the trap is over. The rest print a part of several, or something more that
-#: happens then, and can't be attacked yet (#2579). #2076.
+#: is broken, the trap is over. The rest print a part of several, and can't be attacked
+#: yet (#2579). #2076.
 BREAKS = frozenset({
-    "t:10", "t:20", "t:22", "t:39", "t:40", "t:45", "t:46", "t:47", "t:48", "t:58", "t:96",
-    "t:97", "t:98", "t:141", "t:159", "t:173", "t:179", "t:206", "t:208", "t:264", "t:265",
-    "t:266", "t:270", "t:299", "t:308", "t:316", "t:317", "t:319", "t:367", "t:368",
-    "t:371", "t:372", "t:373", "t:374", "t:382", "t:383", "t:468", "t:470", "t:472",
-    "t:479", "t:511", "t:512", "t:515", "t:516", "t:522", "t:528", "t:529", "t:531",
+    "t:10", "t:20", "t:22", "t:25", "t:37", "t:39", "t:40", "t:42", "t:45", "t:46", "t:47",
+    "t:48", "t:58", "t:92", "t:94", "t:96", "t:97", "t:98", "t:141", "t:159", "t:160", "t:170",
+    "t:173", "t:179", "t:205", "t:206", "t:208", "t:263", "t:264", "t:265", "t:266", "t:268",
+    "t:270", "t:274", "t:278", "t:286", "t:292", "t:299", "t:308", "t:316", "t:317", "t:319",
+    "t:322", "t:361", "t:367", "t:368", "t:371", "t:372", "t:373", "t:374", "t:382", "t:383",
+    "t:385", "t:421", "t:445", "t:461", "t:467", "t:468", "t:469", "t:470", "t:472", "t:479",
+    "t:484", "t:510", "t:511", "t:512", "t:513", "t:514", "t:515", "t:516", "t:522", "t:528",
+    "t:529", "t:531",
 })
 #: And those where it is one square of it.
 BREAKS_BY_SQUARE = frozenset({
-    "t:14", "t:259", "t:311", "t:365", "t:366", "t:414", "t:446", "t:524", "t:527",
+    "t:14", "t:29", "t:67", "t:86", "t:198", "t:259", "t:311", "t:365", "t:366", "t:375", "t:376",
+    "t:397", "t:398", "t:414", "t:431", "t:446", "t:471", "t:490", "t:524", "t:527",
 })
-#: Stat blocks with hit points where more happens at 0, or it is one part of several.
-NOT_YET_BROKEN = frozenset({
-    "t:902", "t:1008", "t:1015", "t:1023", "t:1032", "t:1054", "t:1055", "t:1062",
-    "t:1103", "t:1107", "t:1115", "t:1124", "t:1137",
-})
+#: Stat blocks whose hit points are one part's of several, or that need more than this.
+NOT_YET_BROKEN = frozenset({"t:902", "t:1023", "t:1103"})
+#: What a trap does as it breaks, in the words of `traps._breaks`. #2579.
+WHEN_BROKEN: dict[str, tuple[tuple[Any, ...], ...]] = {
+    "t:25": (("attack", {"shape": "burst", "size": 8, "damage_types": ("radiant",),
+                         "on_a_hit": (("stunned", "save"),)}),),
+    "t:37": (("attack", {}), ("rubble", 3)),
+    "t:42": (("attack", {"defence": "reflex", "damage": "2d10+5",
+                         "on_a_hit": (("push", 2),)}),),
+    "t:86": (("rubble", 1),),
+    # The last of its eight attacks, whose petrifying has no save this time.
+    "t:92": (("attack", {"defence": "reflex", "on_a_hit": (("hold", "slowed", "save", {
+        "worse": ("hold", "immobilized", "save", {"worse": ("petrified", "fight")})}),)}),),
+    "t:160": (("attack", {}),),
+    "t:263": (("attack", {}), ("rubble", 5)),
+    "t:268": (("attack", {"defence": "reflex", "damage": "2d10+5",
+                          "on_a_hit": (("push", 2),)}),),
+    "t:292": (("attack", {"shape": "burst", "size": 8, "damage": "4d10+5",
+                          "damage_types": ("radiant",),
+                          "on_a_hit": (("stunned", "save"),)}),),
+    "t:361": (("attack", {}),),
+    "t:421": (("attack", {"shape": "burst", "size": 8, "damage_types": ("radiant",),
+                          "on_a_hit": (("ongoing", 30, "radiant"),)}),),
+    "t:431": (("rubble", 0),),
+    "t:445": (("attack", {"shape": "burst", "size": 8,
+                          "damage_types": ("radiant",),
+                          "on_a_hit": (("stunned", "save"),)}),),
+    "t:1032": (("attack", {}),),
+    "t:1055": (("attack", {"shape": "burst", "size": 2}),),
+    "t:1107": (("free", ("damage", "bloodied value", ""), ("dazed", "save")),),
+    "t:1115": (("attack", {}),),
+}
+#: And what an attack on it brings, in the words of `traps._answers`.
+WHEN_STRUCK: dict[str, tuple[tuple[Any, ...], ...]] = {
+    "t:385": (("attack",),),
+    "t:467": (("wake",),),
+    "t:469": (("hurts", 5, "psychic", 5),),
+}
+#: The one kind of damage that hurts it.
+HURT_ONLY_BY = {"t:67": "radiant", "t:198": "radiant", "t:471": "fire"}
+#: The kinds of attack that do it half damage.
+HALF_FROM = {"t:397": ("melee", "ranged"), "t:398": ("melee", "ranged"),
+             "t:513": ("ranged",), "t:514": ("ranged",)}
 #: No attack reaches a defence the card has none of.
 _OUT_OF_REACH = 99
 
@@ -115,6 +157,8 @@ def _embody(world: World, eid: int, printed: dict) -> None:
     if said is None or not (whole or ref in BREAKS_BY_SQUARE):
         return
     level = world.scaling.printed_monster(printed["level"] or 1)
+    trap = world.need(eid, Trap)
+    trap.when_broken, trap.when_struck = WHEN_BROKEN.get(ref, ()), WHEN_STRUCK.get(ref, ())
     traps.give_body(world, eid, (
         Health(max_hp=said["hp"], dies_at_zero=True),
         Defenses(values={d: said[key] - level if said[key] is not None else _OUT_OF_REACH
@@ -123,10 +167,12 @@ def _embody(world: World, eid: int, printed: dict) -> None:
         Defences(
             resist=_by_type(json.dumps(said["resist"])),
             vulnerable=_by_type(json.dumps(said["vulnerable"])),
-            immune={DamageType(w) for w in said["immune"] if w in DamageType._value2member_map_},
+            immune={d for d in DamageType if d.value != HURT_ONLY_BY[ref]}
+            if ref in HURT_ONLY_BY else
+            {DamageType(w) for w in said["immune"] if w in DamageType._value2member_map_},
             immune_conditions=frozenset(Condition)),
-    ), no_miss=said["no_miss"])
-    world.need(eid, Trap).each_square = ref in BREAKS_BY_SQUARE or (
+    ), no_miss=said["no_miss"], half_from=HALF_FROM.get(ref, ()))
+    trap.each_square = ref in BREAKS_BY_SQUARE or (
         "square" in (printed.get("hp_each") or ""))
 
 
