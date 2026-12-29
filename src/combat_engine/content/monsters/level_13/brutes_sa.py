@@ -111,7 +111,6 @@ from combat_engine.engine import (
     DamageType,
     Dropped,
     Effect,
-    Escaped,
     Event,
     Health,
     Hit,
@@ -838,32 +837,21 @@ def m2645a0(c: Cast) -> None:
     attack=Attack(vs=REF, printed=14),
 )
 def m2645a1(c: Cast) -> None:
-    """No damage on the hit line -- the burn is the whole of it -- so the
-    header declares none and the body never calls `c.hit`.
-
-    "Automatically hits an immobilized creature" is asked *before* the roll
+    """"Automatically hits an immobilized creature" is asked *before* the roll
     rather than answered after it: `c.autohit` is for an attack being
     interrupted and there is no attack here until this row makes one.
 
     "Until it escapes the grab" is not a duration, so the hold runs to the end
     of the encounter and comes off from `RelationCleared`, the one event that
-    says a grab let go. The step out is the printed line's other half and is
-    read off `Escaped`, which reports failures too.
-
-    "Can move normally while creatures are engulfed within it" needs nothing
-    said -- a grabber's own movement is not restricted by the engine -- and
-    `c.shares_space` is what lets the victim be pulled into the square at all.
+    says a grab let go.
     """
     me, ref = c.me, c.ref
-    if c.first:
-        c.shares_space(on=me, until=When.ENCOUNTER)
     victim = c.target
     if victim is None:
         return
     if not (c.is_(Condition.IMMOBILIZED, on=victim) or c.strike(on=victim)):
         return
-    c.grab(on=victim)
-    c.pull(c.distance(victim), on=victim, to=c.here)
+    c.carries(c.grab(on=victim), on=victim)
     hold = c.condition(
         Condition.DAZED,
         until=When.ENCOUNTER,
@@ -877,12 +865,7 @@ def m2645a1(c: Cast) -> None:
         if hold is not None:
             c.world.effects.end(hold, "the grab ended")
 
-    def out(ev: Escaped) -> None:
-        if ev.holder == me and ev.actor == victim and ev.success:
-            c.shift(1, who=victim)
-
     c.watch(RelationCleared, let_go, until=When.ENCOUNTER, on=me, label=f"{ref} holds")
-    c.watch(Escaped, out, until=When.ENCOUNTER, on=me, label=f"{ref} out")
 
 
 @power(

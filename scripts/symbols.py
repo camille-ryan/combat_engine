@@ -322,7 +322,7 @@ CATEGORIES: dict[str, dict] = {
             # movement outright. Four rows' notes reached for the wrong one
             # of those for years. #728.
             ("writers -- a condition under another name, or the generic", [
-                "bind", "cannot_approach", "command", "condition", "control",
+                "bar_beside", "bind", "cannot_approach", "command", "condition", "control",
                 "dominate", "grab", "grab_attempt", "latch", "leash", "link",
                 "move_grabbed", "hauls", "hauling",
                 "mark", "unlatch", "unpin", "worsen",
@@ -336,6 +336,8 @@ CATEGORIES: dict[str, dict] = {
                 # relation, which is what lets the condition go with it.
                 # #1489.
                 "swallow", "disgorge",
+                # `carries` is the milder kind: held in its space and on the board. #2607.
+                "carries",
             ]),
             ("readers", [
                 "dying", "grabbed_by", "grabbing", "latched", "marked",

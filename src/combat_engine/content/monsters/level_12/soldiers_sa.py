@@ -3828,33 +3828,19 @@ def _nothing_restrained(world: World, eid: int) -> bool:
     damage=Damage("2d8", 5),
     requires=_nothing_restrained,
     requires_text="the m5124 must not have a creature restrained",
-    dropped=("c.carries()",),
 )
 def m5124a4(c: Cast) -> None:
-    """Dragged inside it, and held there.
-
-    `c.shares_space` is the half that plays: the m5124's squares stop being
-    closed to anybody, which is what lets the victim be inside it at all.
-    The other half -- the victim actually being carried, so that it travels
-    when the m5124 does -- has no verb. A mount carries its rider and
-    nothing carries a prisoner, so that is the one clause named; a
-    `c.teleport` into the footprint was tried and the mover refuses it, so
-    it is not left in the body to fail quietly.
-
-    The damage, the restraint and the burn are exact.
-    """
-    me = c.me
+    """Dragged inside it, and held there."""
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
-    c.shares_space(on=me, until=When.ENCOUNTER)
-    c.condition(
+    c.carries(c.condition(
         Condition.RESTRAINED,
         until=When.SAVE_ENDS,
         on=victim,
         ongoing=(10, DamageType.UNTYPED),
-    )
+    ), on=victim)
 
 
 _M5124_BURNED = "the m5124 takes acid, cold, fire, lightning or thunder damage"

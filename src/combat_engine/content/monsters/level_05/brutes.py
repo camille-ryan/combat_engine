@@ -568,25 +568,15 @@ def _room_to_grab(world: World, eid: int) -> bool:
 def m217a3(c: Cast) -> None:
     """No damage on the hit: the hold, the burning and the daze are the row.
 
-    The step into its space comes *before* the grab, and has to: a grabbed
-    creature cannot move, so the only way to put one inside the ooze is to
-    put it there while it still can. `share=True` is what lets anything stand
-    in an occupied square at all.
-
     The burning and the daze end with the grab rather than with a clock or a
     save, which is what "until the grab ends" means, so they are hung on the
     grab's own ending.
-
-    Not written: the clause that drags whatever it holds along when it moves.
-    Forced movement has no `share`, and a grabbed creature cannot shift, so
-    there is no way to move one into the square the ooze has just left. See
-    the report.
     """
     victim = c.target
     if victim is None or not c.strike():
         return
-    c.shift(who=victim, to=c.here, share=True)
     hold = c.grab(on=victim, dc=15)
+    c.carries(hold, on=victim)
     bite = c.condition(
         Condition.DAZED,
         until=When.ENCOUNTER,

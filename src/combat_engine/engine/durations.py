@@ -33,6 +33,7 @@ from .events import (
     EffectSuspended,
     Escaped,
     Note,
+    RelationCleared,
     SavingThrow,
     SustainDue,
     TurnEnd,
@@ -579,6 +580,15 @@ class Effects:
         # ..." had its watch removed before the watch could answer.
         world.bus.on(TurnEnd, self._on_turn_end, late=True)
         world.bus.on(Escaped, self._on_escape)
+        world.bus.on(RelationCleared, self._on_release)
+
+    def _on_release(self, ev: RelationCleared) -> None:
+        """However the grab ended: let go of, pulled out, or the holder killed. It isn't
+        held then, so what lasts "until it escapes" is over as well. #2607."""
+        if ev.kind_ is Relation.GRABBED_BY:
+            for eff in list(self.live.values()):
+                if eff.when is When.ESCAPE and (eff.owner, eff.source) == (ev.target, ev.source):
+                    self.end(eff, "the grab ended")
 
     def _on_escape(self, ev: Escaped) -> None:
         """A `When.ESCAPE` hold ends when its own grab is broken.

@@ -21,6 +21,8 @@ from combat_engine.engine import (
     REF,
     STANDARD,
     WILL,
+    AdjacencyGained,
+    AdjacencyLost,
     Attack,
     AttackDeclared,
     Cast,
@@ -33,7 +35,6 @@ from combat_engine.engine import (
     TurnStart,
     UpTo,
     When,
-    by_melee,
     leaves_me_out,
     power,
 )
@@ -279,22 +280,28 @@ def p7379(c: Cast) -> None:
     target=UpTo(2),
     keywords=[*ARCANE_WEAPON, Keyword.FORCE],
     attack=Attack(INT, vs=AC),
-    dropped=("c.bar_beside()",),
 )
 def p7427(c: Cast) -> None:
-    """The half of the Effect that bars the target from squares next to my
-    allies has no `Cast` method behind it; the half an ally can act on --
-    move in, hit it, shove it -- is a watch on my side's hits."""
+    """Only an ally that has moved next to the target since then may push it, and only while
+    it is still there."""
     if c.strike():
         c.damage(c.w(), c.int_mod, dtype=DamageType.FORCE)
         c.slide(2)
     victim = c.target
-    mine = c.allies()
+    c.bar_beside(until=When.EONT)
+    came: set[int] = set()
+
+    def beside(ev: AdjacencyGained) -> None:
+        if ev.mover != victim and victim in (ev.actor, ev.other) and ev.mover in c.allies():
+            came.add(ev.mover)
+
+    def apart(ev: AdjacencyLost) -> None:
+        if victim in (ev.actor, ev.other):
+            came.discard(ev.actor if ev.other == victim else ev.other)
 
     def shove(ev: Hit) -> None:
-        if ev.target != victim or ev.attacker not in mine:
-            return
-        if by_melee(c.world, ev.attacker, ev) and c.may("shove", who=ev.attacker):
+        if ev.target == victim and ev.attacker in came and c.may("shove", who=ev.attacker):
             c.push(1, on=victim, by=ev.attacker)
 
-    c.watch(Hit, shove, until=When.EONT, on=c.me, label=c.ref, waits=True)
+    for what, does in ((AdjacencyGained, beside), (AdjacencyLost, apart), (Hit, shove)):
+        c.watch(what, does, until=When.EONT, on=c.me, label=c.ref, waits=True)

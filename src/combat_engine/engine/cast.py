@@ -14627,6 +14627,31 @@ class Cast:
             by=self.ref,
         )
 
+    def carries(self, onto: Effect | None, *, on: int | None = None,
+                by: int | None = None) -> Effect | None:
+        """*"...pulls the target into its space. When it moves, the target moves with it."*
+
+        `onto` is the hold that keeps it there, a grab or a restraint. When that ends, the
+        creature comes out in a free square beside its host that it chooses. `by` is the
+        host when that isn't the caster. For one held beside it, see `hauls`. #2607.
+        """
+        from .movement import saddle, step_out
+
+        who, host = self._who(on), self.me if by is None else by
+        if who is None or onto is None or onto.ended:
+            return None
+        inside = self.swallow(on=who, by=host)
+        if inside is None:
+            return None
+        saddle(self.world, who, host)
+
+        def out() -> None:
+            self.world.effects.end(inside, "it is out")
+            step_out(self.world, who, host)
+
+        onto.on_end.append(out)
+        return inside
+
     def swallowed_by(self, who: int | None = None) -> list[int]:
         """Who this creature has swallowed. The capacity reader.
 
@@ -20230,6 +20255,24 @@ class Cast:
             label=f"{self.ref} cannot approach {anchor}",
             on_end=[undo],
             by=self.ref,
+        )
+
+    def bar_beside(self, *, on: int | None = None, until: When = When.EONT) -> Effect | None:
+        """*"The target cannot enter a square adjacent to any of your allies."*
+
+        By any means: it is asked at each step, so a shove or a teleport stops there too.
+        It goes by where the allies stand when the target moves. #2388.
+        """
+        from .components import Movement
+
+        who = self._who(on)
+        moves = self.world.get(who, Movement) if who is not None else None
+        if who is None or moves is None:
+            return None
+        moves.kept_off.append(self.me)
+        return self.world.effects.apply(
+            who, self.me, until, label=f"{self.ref} keeps it from your allies",
+            on_end=[lambda: moves.kept_off.remove(self.me)], by=self.ref,
         )
 
     def attacks_defence(

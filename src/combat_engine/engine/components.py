@@ -400,6 +400,8 @@ class Movement:
     #: What the adventure says of this creature and doors. None: `query.works_doors`
     #: goes by what it is. #2309.
     opens_doors: bool | None = None
+    #: Whoever's allies this creature may not step next to. `c.bar_beside`. #2388.
+    kept_off: list[int] = field(default_factory=list)
     #: **True while this creature is in the middle of a charge.** A charge is
     #: a walk and then a swing, and three rows ask about the creature *doing*
     #: it rather than about the attack: "while charging, it gains +4 to all
