@@ -14,6 +14,8 @@ LEAST = 5
 
 _HEAD = re.compile(r"^[ \t]*(?:area[ \t]+)?(\S{1,3}?)[.:]?[ \t]+([A-Z][^\n.:;,!?]{2,45}?)[ \t]*$",
                    re.IGNORECASE)
+#: What a page read off a picture puts round a heading.
+_MARKS = re.compile(r"^[ \t]*(?:#+[ \t]*)?(?:\*\*)?|\*\*[ \t]*$")
 #: A capital the typesetting set apart from its word. "A" and "I" are words.
 _APART = re.compile(r"\b([B-HJ-Z]) (?=[a-z]{2})")
 #: A creature's block, and no place.
@@ -51,7 +53,7 @@ def _title(name: str) -> bool:
 
 def listed(pages: Mapping[int, str]) -> list[list[Listed]]:
     """Each numbered list of places, in the order printed."""
-    lines = [(n, _APART.sub(r"\1", line)) for n in sorted(pages)
+    lines = [(n, _APART.sub(r"\1", _MARKS.sub("", line))) for n in sorted(pages)
              for line in pages[n].splitlines()]
     out, at = [], 0
     while at < len(lines):

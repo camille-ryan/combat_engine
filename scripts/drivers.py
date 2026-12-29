@@ -193717,6 +193717,12 @@ def a_towns_places_are_read_off_its_key(out: Result) -> None:
              "the rows of a table after it are not places", str(got(table)))
     foes = "".join(f"{n}. Grey Hound Level {n} Brute\nBites.\n" for n in range(1, 8))
     out.that(got(foes) == [], "nor are creatures", str(got(foes)))
+    import re
+
+    for name, was in (("#", r"## \1"), ("**", r"**\1**"), ("both", r"### **\1**")):
+        page = re.sub(r"(?m)^(\d\. .+)$", was, sevens.replace("Z.", "7."))
+        out.that(got(page) == got(sevens), f"a scanned page's marks on a heading: {name}",
+                 str(got(page)))
 
 
 def a_town_is_explored_in_any_order(out: Result) -> None:
