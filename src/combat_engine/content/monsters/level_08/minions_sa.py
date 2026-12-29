@@ -724,7 +724,7 @@ def m5931a1(c: Cast) -> None:
             return
         count = _kin_count(c, ev.target, "m5931")
         if count:
-            c.flat(count, on=ev.target)
+            c.flat(count, on=ev.target, hit=ev)
 
     c.watch(Hit, extra, until=When.ENCOUNTER, on=me, label="m5931a1")
 

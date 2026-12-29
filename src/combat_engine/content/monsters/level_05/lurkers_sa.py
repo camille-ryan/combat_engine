@@ -772,7 +772,7 @@ def m1480a3(c: Cast) -> None:
             return
         victim = ev.target
         if victim is not None and victim in hidden_from(c.world, me):
-            c.flat(c.roll("1d10"), on=victim)
+            c.damage("1d10", on=victim, hit=ev)
             c.dazed(on=victim, until=When.SAVE_ENDS)
 
     c.watch(Hit, bonus_hit, until=When.ENCOUNTER, on=me, label=f"{c.ref} unseen")

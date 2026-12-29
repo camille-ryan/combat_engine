@@ -247,7 +247,7 @@ def p12638(c: Cast) -> None:
     def jolt(ev: Hit) -> None:
         if ev.attacker != who or not _melee_weapon(ev.power):
             return
-        c.flat(extra, dtype=DamageType.LIGHTNING, on=ev.target)
+        c.flat(extra, dtype=DamageType.LIGHTNING, on=ev.target, hit=ev)
 
     c.watch(Hit, jolt, until=When.EONT, on=who, once=True, label=c.ref)
 

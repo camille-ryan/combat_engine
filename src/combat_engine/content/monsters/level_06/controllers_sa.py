@@ -104,6 +104,7 @@ from combat_engine.engine.events import (
     TurnStart,
     ZoneEntered,
 )
+from combat_engine.engine.grid import spread
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import (
     alive,
@@ -2302,6 +2303,11 @@ def m3440a2(c: Cast) -> None:
     c.summon("m3436")
 
 
+#: Its own family at level 4 or lower, the strongest first. #2529.
+_M3440_LESSER = ("m2942", "m3438", "m3437", "m2941", "m3441", "m2939", "m2940", "m3435",
+                 "m3436")
+
+
 @power(
     "m3440a3",
     level=6,
@@ -2323,7 +2329,11 @@ def m3440a3(c: Cast) -> None:
     c.watch(Bloodied, bled, until=When.ENCOUNTER, on=me, once=True, label=f"{ref} recharge")
     c.ignore_resistance(insubstantial=True, on=c.me, until=When.EOT)
     c.flat(20, on=c.me)
-    c.summon("m3440")
+    beside = sorted(sq for sq in spread(squares(c.world, me), 1)
+                    if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None)
+    lesser = c.choose(list(_M3440_LESSER), f"{c.ref}: which lesser one it calls")
+    if beside and lesser is not None:
+        c.summon(lesser, at=beside[0], after=me)
 
 
 @power(

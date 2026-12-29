@@ -359,7 +359,7 @@ def p13059(c: Cast) -> None:
 
     def extra(ev: Hit) -> None:
         if ev.attacker == c.me and by_melee(c.world, c.me, ev):
-            c.flat(c.roll("2d6"), on=ev.target)
+            c.damage("2d6", on=ev.target, hit=ev)
 
     held.subs.append(c.world.bus.on(Hit, extra, owner=c.me))
 

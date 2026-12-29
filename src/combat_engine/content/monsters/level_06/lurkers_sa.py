@@ -1097,7 +1097,7 @@ def m5955a1(c: Cast) -> None:
 
     def ambush(ev: Hit) -> None:
         if ev.attacker == me and ev.target is not None:
-            c.flat(c.roll("2d8"), on=ev.target)
+            c.damage("2d8", on=ev.target, hit=ev)
             c.dazed(on=ev.target, until=When.EONT)
 
     c.watch(Hit, ambush, until=When.EONT, on=me, once=True, label=f"{c.ref} ambush")

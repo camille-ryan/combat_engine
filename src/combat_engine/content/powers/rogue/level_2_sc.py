@@ -52,6 +52,6 @@ def p4476(c: Cast) -> None:
         if ev.attacker not in c.allies() or not c.had_advantage(ev):
             return
         paid.append(True)
-        c.damage(dice, c.total("cf:rogue-scoundrel-f4 damage"), on=victim, detail=c.ref)
+        c.damage(dice, c.total("cf:rogue-scoundrel-f4 damage"), on=victim, detail=c.ref, hit=ev)
 
     c.watch(Hit, on_hit, until=When.SONT, on=me, label="p4476")

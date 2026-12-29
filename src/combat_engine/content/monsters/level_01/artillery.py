@@ -151,7 +151,7 @@ def m264a3(c: Cast) -> None:
         if ev.attacker != me or p is None or p.reach.kind != "ranged":
             return
         if has_combat_advantage(c.world, me, ev.target):
-            c.damage("1d6", on=ev.target, detail="m264a3")
+            c.damage("1d6", on=ev.target, detail="m264a3", hit=ev)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER)
 

@@ -42,6 +42,7 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _recharge_on,
     _vanish_until_it_swings,
 )
+from combat_engine.content.monsters.veil import until_its_attack_is_over
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -243,7 +244,7 @@ def _unseen_rider(c: Cast, dice: str, bonus: int = 0) -> None:
         if ev.attacker != me:
             return
         if c.world.relations.holds(Relation.HIDDEN_FROM, me, ev.target):
-            c.damage(dice, bonus, on=ev.target, detail=ref)
+            c.damage(dice, bonus, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -708,7 +709,7 @@ def m3111a1(c: Cast) -> None:
             return
         pack = [a for a in c.within(1, of=ev.target, side="ally") if a != me]
         if len(pack) >= 2:
-            c.flat(2, on=ev.target)
+            c.flat(2, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m3111a1")
 
@@ -924,7 +925,7 @@ def m500a1(c: Cast) -> None:
             return
         moves = c.world.get(me, Movement)
         if moves is not None and moves.modes.get("fly"):
-            c.damage("2d6", on=ev.target, detail="m500a1")
+            c.damage("2d6", on=ev.target, detail="m500a1", hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m500a1")
 
@@ -2047,7 +2048,7 @@ def m880a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m880a3(c: Cast) -> None:
-    _vanish_until_it_swings(c, When.EONT)
+    until_its_attack_is_over(c, c.invisible(until=When.EONT))
 
 
 @power(

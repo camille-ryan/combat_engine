@@ -77,7 +77,7 @@ def p12710(c: Cast) -> None:
     def sting(ev: Hit) -> None:
         if ev.attacker != c.me or ev.target != victim:
             return
-        c.flat(c.roll(f"{dice}d6"), on=victim)
+        c.damage(f"{dice}d6", on=victim, hit=ev)
         # `#550`'s convention: *"when you use p12710 on an attack using
         # a staff, on a hit the target is also dazed until the end of
         # your next turn"*. Inside the hit watcher because "on a hit" is

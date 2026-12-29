@@ -2957,7 +2957,7 @@ def i2405x1(c: Cast) -> None:
         if not by_this("i2405x1")(c.world, c.me, ev) or flag["spent"]:
             return
         flag["spent"] = True
-        c.damage("1d6", dtype=DamageType.FIRE, on=ev.target)
+        c.damage("1d6", dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, burn, until=When.ENCOUNTER)
 

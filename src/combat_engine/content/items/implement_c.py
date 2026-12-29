@@ -56,6 +56,7 @@ engine was read rather than its prose:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from combat_engine.content.powers.monk.level_0 import FLURRY_FROM
@@ -491,69 +492,15 @@ def _boon_drop(leg: str):  # noqa: ANN202
     target=SELF,
 )
 def i526x1(c: Cast) -> None:
-    """**The zone half is written and the old note had the mechanism
-    backwards.** It said a zone's footprint is "fixed where it is laid and
-    nothing reaches it afterwards", which is true and is not how this card
-    works: a zone is not laid and then edited, it is **computed at cast
-    time** from the area the power is measured over. 177 sites in the tree
-    write `c.zone(c.area(), ...)`, and `c.area` goes through
-    `dsl.area_of` -> `reach_of` -> `_stretched`, which reads
-    `Mods.total("blast_size", ctx)`. So a `blast_size` modifier standing
-    when the row is used makes the zone it lays bigger, by construction, in
-    the same breath as the attack it covers -- which is what "add squares
-    to the area" means.
+    """*"Add squares equal to the enhancement bonus of this staff to the area of a zone
+    or a wall cast with this staff."* Squares, not a bigger burst: a +2 staff makes 11
+    squares of 9. A wall is longer, and `c.wall` lays that. #1504, #2524."""
+    def mine(ctx: Mapping[str, Any]) -> bool:
+        return c.through_implement("i526", ref=ctx.get("power") or "")
 
-    `Keyword.ZONE` is how "a zone" is said, and it is printed: 395 rows
-    carry it. 338 of them are a close burst, a close blast or an area
-    burst, which are exactly the three kinds `_stretched` grows.
-
-    **`c.bonus` and not `c.widen_areas`, for the gate.** The verb is the
-    same modifier one argument shorter and takes no `when=`, so it would
-    have grown *every* burst the carrier throws -- strictly more than a
-    card that says "a zone or a wall". `_stretched`'s own context carries
-    `power`, which its docstring offers for exactly this ("the range of
-    your **arcane** powers" is a gate rather than a blanket stretch).
-
-    **The wall half is written now, and it was a different quantity
-    rather than the same one missing a case.** `_stretched` maps a range
-    kind to the modifier key that grows it and had no `wall` entry, so
-    it returned 0 for every wall in the tree. `blast_size` was the wrong
-    key to reuse rather than an oversight: a wall's size is its LENGTH
-    where the three burst kinds' is a radius, and one key serving both
-    would make "add 2 to a burst" and "add 2 to a wall" one modifier
-    where this card prints them as two things. So `"wall": "wall_size"`,
-    and the rest of the plumbing was already there -- `dsl` calls
-    `_stretched` for a wall and applies the result to `Range.size` for
-    every kind but melee and ranged. `#1504`.
-
-    **Nine rows are wall-kind, not two**, which the old sentence here
-    got wrong -- two of the nine are *zones*. That matters because it is
-    why the wall half carries no keyword gate: reusing the zone half's
-    `Keyword.ZONE` test would have been a near-dead gate, true for 2 of
-    9. It needs none, since `wall_size` is read only for a wall range.
-
-    `_keywords_of` reads the header rather than `dsl.keywords_of`, as the
-    rest of this file's gates do. Nothing grants `ZONE` to a row that was
-    not printed with it, so the two answers cannot differ here."""
-    c.bonus(
-        "blast_size",
-        c.enhancement,
-        on=c.me,
-        until=When.ENCOUNTER,
-        when=lambda ctx: Keyword.ZONE in _keywords_of(ctx.get("power")),
-    )
-    # **The wall half, and it carries NO keyword gate on purpose.** The
-    # card says "a zone **or a wall**", two things, and reusing the gate
-    # above would be a near-dead one: 9 rows in the tree are wall-kind
-    # and only 2 of them carry `Keyword.ZONE`. It needs none --
-    # `wall_size` is read only for a range whose kind is `wall`, which is
-    # the narrowing by construction.
-    c.bonus(
-        "wall_size",
-        c.enhancement,
-        on=c.me,
-        until=When.ENCOUNTER,
-    )
+    c.bonus("zone_squares", c.enhancement, on=c.me, until=When.ENCOUNTER,
+            when=lambda ctx: Keyword.ZONE in _keywords_of(ctx.get("power")) and mine(ctx))
+    c.bonus("wall_size", c.enhancement, on=c.me, until=When.ENCOUNTER, when=mine)
 
 
 @power(

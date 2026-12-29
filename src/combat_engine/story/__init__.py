@@ -838,6 +838,7 @@ class Party:
             dealt_hand,
             feats_for,
             item_choices,
+            item_facts,
             keep_swapped,
             languages,
             power_buys,
@@ -1029,7 +1030,7 @@ class Party:
             # Its own stream, keyed the way the other four are. #1727.
             picked = sorted(traded | item_choices(
                 [p for k in kit for p in k["powers"]], build.name,
-                f"{seed}:{key}:build-option",
+                f"{seed}:{key}:build-option", held=item_facts(kit, [*kept, *taken]),
             ) | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
                 [*taken, *kept], None, build.name,
                 key=f"{seed}:{key}:build-option",

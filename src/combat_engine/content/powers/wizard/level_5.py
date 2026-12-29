@@ -861,7 +861,7 @@ def p11842(c: Cast) -> None:
         if made is None or not alive(c.world, made):
             return
         if ev.attacker == c.me and c.had_advantage(ev):
-            c.damage("1d6", dtype=DamageType.POISON, on=ev.target)
+            c.damage("1d6", dtype=DamageType.POISON, on=ev.target, hit=ev)
 
     c.watch(Hit, symbiosis, until=When.ENCOUNTER, label=f"{c.ref} symbiosis")
 

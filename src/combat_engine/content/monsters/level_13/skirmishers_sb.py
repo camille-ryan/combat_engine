@@ -433,7 +433,7 @@ def m1093a3(c: Cast) -> None:
         if ev.attacker != me or _reach_kind(ev) not in _MELEE_ONLY:
             return
         if c.bloodied(on=ev.target):
-            c.flat(4, on=ev.target)
+            c.flat(4, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -505,7 +505,7 @@ def m1093a6(c: Cast) -> None:
         if ev.attacker != me or ev.target != prey or paid:
             return
         paid.append(1)
-        c.damage("2d6", on=prey, detail=ref)
+        c.damage("2d6", on=prey, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=f"{ref} rider")
 
@@ -758,7 +758,7 @@ def m115765a0(c: Cast) -> None:
         result = getattr(ev, "result", None)
         if ev.attacker != me or result is None or not result.advantage:
             return
-        c.damage("2d8", on=ev.target, dtype=DamageType.PSYCHIC, detail=ref)
+        c.damage("2d8", on=ev.target, dtype=DamageType.PSYCHIC, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -2795,7 +2795,7 @@ def m4600a5(c: Cast) -> None:
             return
         if not c.adjacent(ev.target) or not flanked_by(c.world, ev.target, ev.attacker):
             return
-        c.damage("1d8", on=ev.target, detail=ref)
+        c.damage("1d8", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

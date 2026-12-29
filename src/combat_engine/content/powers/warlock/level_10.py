@@ -413,7 +413,7 @@ def p16266(c: Cast) -> None:
             return
         c.slowed(on=who, until=When.SOTNT)
 
-    for foe in c.in_squares(area, side="enemy"):
+    for foe in c.in_squares(c.zone_area(mist), side="enemy"):
         clings(foe)
 
     def entered(ev: ZoneEntered) -> None:

@@ -390,7 +390,7 @@ def m4969a0(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and c.had_advantage(ev):
-            c.flat(2, on=ev.target)
+            c.flat(2, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 

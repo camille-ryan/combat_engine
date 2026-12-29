@@ -527,11 +527,11 @@ def p3217(c: Cast) -> None:
     area = c.area()
     if not area:
         return
-    c.zone(
+    zone = c.zone(
         area, label=c.ref, until=When.ENCOUNTER,
         extra_cost=2, extra_cost_for="enemies", extra_cost_if_difficult=True,
     )
-    foes = c.enemies()
+    foes, area = c.enemies(), c.zone_area(zone)
     for eid, _trap in c.world.each(Trap):
         pos = c.world.get(eid, Position)
         if pos is None or not (pos.squares & area):

@@ -79,6 +79,8 @@ Things that persist on the board or on a creature, and the windows that fire whi
   - Raise a barrier: `size` contiguous squares that stop a creature.
 - `c.zone(self, area: 'Iterable[Square]', *, label: 'str' = '', until: 'When' = <When.EONT: "end of source's next turn">, difficult: 'bool | str' = False, blocks_sight: 'bool' = False, silences: 'bool' = False, obscured: 'str' = '', obscured_for: 'str' = '', no_light: 'bool' = False, lit: 'bool' = False, exempt: 'frozenset[int] | set[int] | None' = None, sustain: 'ActionType | None' = None, sustain_inside: 'bool' = False, hindering: 'str' = '', hindering_type: 'DamageType' = <DamageType.UNTYPED: 'untyped'>, extra_cost: 'int' = 0, extends_forced: 'int' = 0, height: 'int' = 0, extra_cost_on: 'str' = 'enter', extra_cost_for: 'str' = '', extra_cost_if_difficult: 'bool' = False, difficult_in_flight: 'bool' = False, closed_to: 'frozenset[str] | set[str] | None' = None, unnoticed: 'int' = 0, closed_to_for: 'str' = '') -> 'int'`
   - `obscured=Light.DIM` is "lightly obscured", `Light.DARK` is
+- `c.zone_area(self, zone: 'int') -> 'frozenset[Square]'`
+  - The squares a zone covers now: none once it is gone. A row that asks who is
 
 ## laid on a creature
 

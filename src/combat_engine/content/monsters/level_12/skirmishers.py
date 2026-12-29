@@ -379,7 +379,7 @@ def m2948a4(c: Cast) -> None:
 
     def sharper(ev: Hit) -> None:
         if ev.attacker == me and ev.target == victim:
-            c.damage("1d6", on=victim, detail=c.ref)
+            c.damage("1d6", on=victim, detail=c.ref, hit=ev)
 
     c.watch(Hit, sharper, until=When.EONT, on=me, label=c.ref)
     c.note("m2948a4: the target cannot benefit from cover or concealment")

@@ -1097,7 +1097,7 @@ def m3438a1(c: Cast) -> None:
         if ev.attacker != me:
             return
         if tally["n"]:
-            c.damage(f"{tally['n']}d6", on=ev.target, detail=c.ref)
+            c.damage(f"{tally['n']}d6", on=ev.target, detail=c.ref, hit=ev)
         tally["n"] += 1
 
     def missed(ev: Miss) -> None:

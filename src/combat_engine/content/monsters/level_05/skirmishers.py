@@ -658,7 +658,7 @@ def m2859a1(c: Cast) -> None:
         if ev.attacker != me or _reach_kind(ev) not in _MELEE_KINDS:
             return
         if c.bloodied(on=ev.target):
-            c.damage("1d8", on=ev.target, detail=ref)
+            c.damage("1d8", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -802,7 +802,7 @@ def m2995a0(c: Cast) -> None:
             return
         if ev.target in struck or c.wounded(on=ev.target):
             return
-        c.damage("1d10", on=ev.target, detail=ref)
+        c.damage("1d10", on=ev.target, detail=ref, hit=ev)
 
     c.watch(DamageApplied, tally, until=When.ENCOUNTER, on=me, label=f"{ref} tally")
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
@@ -1968,7 +1968,7 @@ def m4901a1(c: Cast) -> None:
             return
         if any(a != me for a in c.within(1, of=ev.target, side="ally")):
             return
-        c.flat(5, on=ev.target)
+        c.flat(5, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m4901a1")
 

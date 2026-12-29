@@ -145,7 +145,7 @@ def f1720(c: Cast) -> None:
         # `lint.py` caught that this would have raised the moment the row ran.
         if ev.attacker != me or (getattr(ev, "ctx", None) or {}).get("ranged"):
             return
-        c.flat(c.cha_mod, dtype=DamageType.RADIANT, on=ev.target)
+        c.flat(c.cha_mod, dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.EONT, on=me, once=True,
             label=f"{c.ref} radiant")

@@ -97,7 +97,7 @@ def p16224(c: Cast) -> None:
     dice = _extra(c.level)
 
     def sting(ev: Hit) -> None:
-        c.damage(dice, on=ev.target)
+        c.damage(dice, on=ev.target, hit=ev)
         if c.level >= 17:
             c.slide(2, on=ev.target)
         if c.level >= 27:
@@ -125,7 +125,7 @@ def p16225(c: Cast) -> None:
     dice = _extra(c.level)
 
     def sting(ev: Hit) -> None:
-        c.damage(dice, on=ev.target)
+        c.damage(dice, on=ev.target, hit=ev)
         if c.level >= 17:
             c.immobilized(on=ev.target, until=When.EONT)
 
@@ -155,7 +155,7 @@ def p16226(c: Cast) -> None:
     dice = _extra(c.level)
 
     def sting(ev: Hit) -> None:
-        c.damage(dice, on=ev.target)
+        c.damage(dice, on=ev.target, hit=ev)
         if c.level >= 17:
             c.ongoing(10, DamageType.FIRE, on=ev.target)
 
@@ -180,7 +180,7 @@ def p16227(c: Cast) -> None:
     dice = _extra(c.level)
 
     def sting(ev: Hit) -> None:
-        c.damage(dice, on=ev.target)
+        c.damage(dice, on=ev.target, hit=ev)
         if c.level >= 17:
             c.dazed(on=ev.target, until=When.EONT)
         if c.level >= 27:

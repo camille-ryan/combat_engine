@@ -394,7 +394,7 @@ def i1483p1(c: Cast) -> None:
     coats the weapon, which is one of the two printed answers."""
 
     def coated(ev: Hit) -> None:
-        c.flat(10, dtype=DamageType.POISON, on=ev.target)
+        c.flat(10, dtype=DamageType.POISON, on=ev.target, hit=ev)
         c.no_healing(on=ev.target, until=When.SAVE_ENDS)
 
     c.apply_poison(coated)
@@ -506,7 +506,7 @@ def i3288p1(c: Cast) -> None:
 def i710p1(c: Cast) -> None:
 
     def coated(ev: Hit) -> None:
-        c.flat(6, dtype=DamageType.POISON, on=ev.target)
+        c.flat(6, dtype=DamageType.POISON, on=ev.target, hit=ev)
         c.dazed(on=ev.target, until=When.SAVE_ENDS)
 
     c.apply_poison(coated)
@@ -527,7 +527,7 @@ def i835p1(c: Cast) -> None:
     coating is `once=False`."""
 
     def coated(ev: Hit) -> None:
-        c.flat(4, dtype=DamageType.POISON, on=ev.target)
+        c.flat(4, dtype=DamageType.POISON, on=ev.target, hit=ev)
         c.slowed(on=ev.target, until=When.EONT)
 
     c.apply_poison(coated, once=False)

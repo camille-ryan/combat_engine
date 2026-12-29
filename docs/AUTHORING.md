@@ -333,6 +333,10 @@ that never applies.
 * **`c.damage` maxes its dice on a critical.** A high-crit line that adds
   an extra *rolled* die inside the crit branch gets the maximum instead of
   a roll; `c.flat(c.roll("1d8"))` is the way to add one.
+* **"Extra damage" on a watched hit takes `hit=ev`**: `c.damage("1d6",
+  on=ev.target, hit=ev)`, or `c.flat(5, on=ev.target, hit=ev)`. Without it the
+  extra is a blow of its own, and bonuses and resistance count twice. Leave it
+  off where the card deals damage of its own, or to somebody else. #2516.
 * **`MoveStart` fires before the creature has moved, and that cuts both
   ways.** A reaction declared on it resolves where nothing has happened yet,
   so "an enemy shifts *to somewhere*" wants `MoveEnd`, which carries `kind_`.

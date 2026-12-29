@@ -3246,8 +3246,8 @@ def m4356a3(c: Cast) -> None:
     def extra(ev: Hit) -> None:
         result = getattr(ev, "result", None)
         if ev.attacker == me and result is not None and result.advantage:
-            c.damage("1d8", on=ev.target, dtype=DamageType.COLD, detail=c.ref)
-            c.damage("1d8", on=ev.target, dtype=DamageType.FIRE, detail=c.ref)
+            c.damage("1d8", on=ev.target, dtype=DamageType.COLD, detail=c.ref, hit=ev)
+            c.damage("1d8", on=ev.target, dtype=DamageType.FIRE, detail=c.ref, hit=ev)
 
     c.watch(Hit, extra, until=When.ENCOUNTER, on=me, label=c.ref)
 

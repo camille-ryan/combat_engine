@@ -956,7 +956,7 @@ def m337a2(c: Cast) -> None:
         if ev.attacker != me or ev.power != "m337a0":
             return
         if is_(c.world, ev.target, Condition.DAZED):
-            c.damage("2d8", on=ev.target, detail=ref)
+            c.damage("2d8", on=ev.target, detail=ref, hit=ev)
 
     rider = c.watch(Hit, harder, until=When.EOT, on=me, label=f"{ref} dazed")
     try:

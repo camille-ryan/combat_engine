@@ -252,7 +252,7 @@ def p11602(c: Cast) -> None:
         elif pick == "shift 2 squares":
             c.shift(2, who=ev.attacker)
         else:
-            c.flat(4, on=foe)
+            c.flat(4, on=foe, hit=ev)
 
     c.watch(Hit, cash_in, until=When.EONT, once=True, label=c.ref, waits=True)
 

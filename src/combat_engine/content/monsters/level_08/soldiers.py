@@ -511,7 +511,7 @@ def m3092a3(c: Cast) -> None:
         if ev.attacker in _the_pack(c.world, me) and _is_pack_quarry(
             c.world, me, ev.target
         ):
-            c.damage("1d6", on=ev.target, detail=ref)
+            c.damage("1d6", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=label)
 

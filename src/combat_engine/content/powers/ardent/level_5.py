@@ -56,12 +56,12 @@ def p10283(c: Cast) -> None:
         c.damage(c.w(3), c.cha_mod)
     if not c.last:
         return
-    area = spread({c.here}, 2)
-    c.zone(area, until=When.EONT)
+    zone = c.zone(spread({c.here}, 2), until=When.EONT)
 
     def payout(ev: DamageApplied) -> None:
         if ev.source not in (c.me, *c.allies()):
             return
+        area = c.zone_area(zone)
         if ev.target not in c.in_squares(area, side="enemy"):
             return
         who = _pick(c, c.in_squares(area, side="ally"), "who makes a saving throw")

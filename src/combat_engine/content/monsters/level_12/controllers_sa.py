@@ -547,7 +547,7 @@ def m1155a1(c: Cast) -> None:
             return
         if _reach_kind(ev) != "melee":
             return
-        c.flat(c.roll("1d6"), on=victim)
+        c.damage("1d6", on=victim, hit=ev)
 
     c.watch(Hit, extra, until=When.ENCOUNTER, on=me, label=f"{c.ref} rider")
 
@@ -4412,7 +4412,7 @@ def m3804a1(c: Cast) -> None:
         if getattr(ev, "result", None) is None:
             return
         c.crit_becomes(True, ev=ev)
-        c.flat(c.roll("1d12"), on=victim)
+        c.flat(c.roll("1d12"), on=victim, hit=ev)
         c.world.effects.end(hold, "the marked blow landed")
 
     hold.subs.append(c.world.bus.on(Hit, confirm, window=Window.BEFORE, owner=me))
@@ -6658,7 +6658,7 @@ def m6537a0(c: Cast) -> None:
             return
         if _reach_kind(ev) not in ("melee", "ranged"):
             return
-        c.flat(3, dtype=DamageType.FIRE, on=ev.target)
+        c.flat(3, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, flare, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -6687,7 +6687,7 @@ def m6537a1(c: Cast) -> None:
         p = get(getattr(ev, "power", "") or "")
         if p is None or Keyword.IMPLEMENT not in p.keywords:
             return
-        c.flat(10, dtype=DamageType.FIRE, on=ev.target)
+        c.flat(10, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, burst, until=When.ENCOUNTER, on=me, label=c.ref)
 

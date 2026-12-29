@@ -1277,7 +1277,7 @@ def m408a2(c: Cast) -> None:
 
             def rider(ev: Hit, foe: int = foe) -> None:
                 if ev.attacker == me and ev.target == foe:
-                    c.damage("1d6", on=foe, detail="m408a2")
+                    c.damage("1d6", on=foe, detail="m408a2", hit=ev)
 
             c.watch(
                 Hit, rider, until=When.EOT, on=me, once=True, label="m408a2 opening"
@@ -1724,7 +1724,7 @@ def m102a2(c: Cast) -> None:
     def rider(ev: Hit) -> None:
         result = getattr(ev, "result", None)
         if ev.attacker == me and result is not None and result.advantage:
-            c.damage("1d6", on=ev.target, detail="m102a2")
+            c.damage("1d6", on=ev.target, detail="m102a2", hit=ev)
 
     c.watch(Hit, rider, until=When.EONT, on=me, once=True, label="m102a2")
 

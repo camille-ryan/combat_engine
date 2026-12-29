@@ -1574,7 +1574,7 @@ def m3536a1(c: Cast) -> None:
             return
         if not getattr(ev, "charge", False):
             return
-        c.flat(c.roll("1d8"), on=ev.target)
+        c.damage("1d8", on=ev.target, hit=ev)
         c.push(2, on=ev.target)
 
     c.watch(Hit, bowl_over, until=When.ENCOUNTER, on=me, label=f"{c.ref} dive",

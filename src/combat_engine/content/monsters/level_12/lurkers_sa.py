@@ -543,7 +543,7 @@ def m115733a0(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and _blind_to_me(c, ev.target):
-            c.flat(5, on=ev.target)
+            c.flat(5, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

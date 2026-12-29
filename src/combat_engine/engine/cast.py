@@ -7654,7 +7654,8 @@ class Cast:
              dtypes: Sequence[DamageType] = (),
              unpreventable: bool = False,
              from_attack: bool | None = None,
-             on: int | None = None) -> int:
+             on: int | None = None,
+             hit: Hit | None = None) -> int:
         """Damage that is not rolled. `dtypes` is one blow of several types.
 
         "The attacker takes 10 lightning and thunder damage" is ten points
@@ -7681,6 +7682,8 @@ class Cast:
         touch temporary hit points, which are spent after all of that and
         are how hit points work rather than a reduction of the blow. See
         `resolve.deal_damage` for why vulnerability goes with the rest.
+
+        `hit` is extra damage added to that hit, as in `c.damage`. #2516.
 
         **`from_attack` left out is settled by who takes it**: a price the
         user pays is not an attack, see `_own_price`. Everybody else's is.
@@ -7745,7 +7748,10 @@ class Cast:
             # So `from_attack=False` is right for any quantity the card
             # prints as a flat number, and `True` only for a packet that
             # really is this attack's output.
-            from_attack=from_attack,
+            from_attack=from_attack or hit is not None,
+            by_attack=hit is not None, rider=hit is not None,
+            result=getattr(hit, "result", None),
+            crit=bool(hit and hit.critical),
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,
         )
@@ -22791,7 +22797,7 @@ class Cast:
             self.flat(self.roll(dice_or_flat(dice)), dtype=hindering_type, on=who)
 
         return self.world.zones.create(
-            self.me, label or self.ref, frozenset(area), until,
+            self.me, label or self.ref, self._more_squares(frozenset(area)), until,
             difficult=difficult, blocks_sight=blocks_sight,
             silences=silences,
             obscured=obscured, obscured_for=obscured_for,
@@ -23335,6 +23341,35 @@ class Cast:
             and target in self.world.zones.occupants(zid)
             for zid, z in self.world.zones.all()
         )
+
+    def _more_squares(self, area: frozenset[Square]) -> frozenset[Square]:
+        """*"Add squares to the area of a zone"*: the caster picks them, one at a time,
+        each touching the zone. `zone_squares` says how many. #2524.
+
+        Squares with an enemy come first, so the engine's own pick is a useful one. A
+        wall is lengthened by `wall_size`, before it is laid."""
+        from .dsl import get
+
+        mods, row = self.world.get(self.me, Mods), get(self.ref)
+        if mods is None or not area or (row is not None and row.reach.kind == "wall"):
+            return area
+        foes = {sq for who in self.enemies() for sq in squares(self.world, who)}
+        for _ in range(mods.total("zone_squares", {"power": self.ref})):
+            edge = sorted(
+                (sq for sq in spread(area, 1) - area if self.world.grid.passable(sq)),
+                key=lambda sq: (sq not in foes, sq))
+            if not edge:
+                break
+            area |= {self.choose(edge, f"{self.ref}: a square to add to the zone") or edge[0]}
+        return area
+
+    def zone_area(self, zone: int) -> frozenset[Square]:
+        """The squares a zone covers now: none once it is gone. A row that asks who is
+        in its zone reads this, not the area it asked for. #2524."""
+        from .zones import Zone
+
+        held = self.world.get(zone, Zone)
+        return frozenset(held.squares) if held is not None else frozenset()
 
     def hazard(
         self,

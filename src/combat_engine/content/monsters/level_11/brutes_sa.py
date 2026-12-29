@@ -3565,7 +3565,7 @@ def m6536a5(c: Cast) -> None:
     def bite(ev: Hit) -> None:
         if ev.attacker != me or _reach_kind(ev) != "melee":
             return
-        c.damage("1d6", dtype=DamageType.COLD, on=ev.target, detail=ref)
+        c.damage("1d6", dtype=DamageType.COLD, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, bite, until=When.ENCOUNTER, once=True, on=me, label=ref)
 

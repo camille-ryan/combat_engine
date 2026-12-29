@@ -427,6 +427,7 @@ CATEGORIES: dict[str, dict] = {
         "sections": [
             ("laid on the board", [
                 "area", "aura", "barrier", "conjure", "douse", "no_douse", "spring_trap", "hazard",
+                "zone_area",
                 # `c.dim` beside `c.light` because they are two radii and
                 # two operations: one makes its squares bright however dark
                 # they are, the other lowers bright to dim and never
@@ -1814,7 +1815,7 @@ READERS: dict[str, list[str]] = {
         "can_act", "can_answer", "can_charge", "can_move", "can_react", "can_shift", "can_run",
         "can_walk", "free_swings", "may_attack", "refusals",
         "can_wield",
-        "granted_actions", "hand_for_a_grab", "held_by", "holding", "holds_somebody",
+        "granted_actions", "hand_for_a_grab", "works_doors", "held_by", "holding", "holds_somebody",
         # Beside `holding`, which answers what is in the hand. These say which
         # of it made an attack, and a punch is made with none of it. #1953.
         "swung", "swung_by", "unused", "unused_by",
