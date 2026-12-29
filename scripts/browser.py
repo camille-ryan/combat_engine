@@ -6733,6 +6733,11 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
         # Spent for good or only for the turn: either way the server says why.
         spent = {f"{power['name']}: {w}" for w in (
             "no standard action left", "already used this fight", "already used today")}
+        # A foe who drops can set off a question, which has the bar until it is answered.
+        no = page.get_by_role("button", name="No", exact=True)
+        _became(page, lambda: bool(spent & set(labels())) or no.count() == 1)
+        if no.count() == 1:
+            no.click()
         check.that(used and _became(page, lambda: bool(spent & set(labels()))),
                    "a click on a monster then uses it, and the icon goes grey",
                    f"{sent()} {[w for w in labels() if w.startswith(power['name'])]}")

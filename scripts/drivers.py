@@ -116716,7 +116716,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     def told(*events: Any) -> list[str]:
         telling = render.Telling()
         return [t for e in [*events, None] if (t := telling.tell(
-            page, telling.close() if e is None else telling.add(e)))]
+            page, telling.close() if e is None else telling.add(e))[0])]
 
     def used(who: int, what: str) -> Any:
         return PowerUsed(actor=who, power=what, targets=[])
@@ -144189,7 +144189,7 @@ def an_ending_says_what_it_ends(out: Result) -> None:
 
     SPIRIT, OWN, THEIRS, ROLLED, KEPT = "p6515", "p12196", "p384", "p10170", "p14167"
     old = set(SESSIONS)
-    fight = Session.create(seed=2, level=1, pcs=["shaman", "fighter"])
+    fight = Session.create(seed=3, level=1, pcs=["shaman", "fighter"])
     try:
         world = fight.world
         me = next(e for e, one in world.each(Ident) if "shaman" in one.ref.lower())
