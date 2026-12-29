@@ -2942,7 +2942,6 @@ def _check_asks(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     wrong: list[str] = []
     page.on("pageerror", lambda e: wrong.append(str(e)))
     power, party = "p12668", ["ranger", "rogue", "cleric", "fighter"]
-    blow = 165  # on seed 4: a charge that hits
     told: list[dict] = []
     settle = {"said": ""}
 
@@ -2957,6 +2956,8 @@ def _check_asks(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         if settle["said"]:
             page.request.post(f"{fight}/habit", data={
                 "actor": me, "power": power, "line": "attack.hit", "said": settle["said"]})
+        # On seed 4 it hits. By its name: its place in the list moves with every new row.
+        blow = next(o["index"] for o in now["options"] if o["kind"] == "charge")
         now = page.request.post(f"{fight}/act", data={
             "actor_id": me, "action_index": blow}).json()
         told.append(now)
@@ -3104,7 +3105,9 @@ def _check_crew(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and _became(page, lambda: over.is_hidden()),
                "a name in use is written over only at a second button", said)
     page.locator("input[name=crew-how][value=now]").check()
-    save_it.click()
+    # Answered, not only sent: with the file gone too soon the server writes it anew.
+    with page.expect_response(lambda r: r.url.endswith("/crew") and r.request.method == "POST"):
+        save_it.click()
     _became(page, lambda: len(sent) == 4)
     check.that([(s["now"], s["over"], len(s["who"])) for s in sent] == [
         (False, False, 2), (False, False, 3), (False, True, 3), (True, False, 3)],
@@ -3927,7 +3930,7 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "and a change made on the table is kept with the group")
     save.party_path(group).unlink(missing_ok=True)
     page.evaluate("window.dispatchEvent(new Event('focus'))")
-    page.wait_for_selector("#group-field", state="hidden")
+    page.wait_for_selector(f'#group option[value="{group}"]', state="detached")
     check.that(page.locator("#group").input_value() == "" and page.locator("#level").is_visible(),
                "a group that is gone is no longer offered")
 
@@ -4677,6 +4680,8 @@ def _check_party(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
         for leaf in ("/chargen.html", "/story.html", "/replay.html"):
             base = base.split(leaf)[0].rstrip("/")
         page.goto(f"{base}/party.html")
+        # The page opens the first party there is, and that may be another one.
+        page.locator("#party").select_option(PARTY_SAVE)
         page.wait_for_selector(".swap-row", timeout=20000)
 
         rows = _settled(page, ".swap-row", carried, timeout=20000)
@@ -4720,6 +4725,8 @@ def _check_party(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
         # `load_party` and re-spawns, which is the path that used to undo
         # the choice.
         page.goto(f"{base}/party.html")
+        # The page opens the first party there is, and that may be another one.
+        page.locator("#party").select_option(PARTY_SAVE)
         page.wait_for_selector(".swap-row", timeout=20000)
         after = (page.locator(".swap-apply").first
                  .get_attribute("data-holding"))
@@ -5873,7 +5880,7 @@ BUYER_SEED = 3
 
 #: A fight that opens with a wall hiding somebody and with somebody under a condition.
 #: Another wall has somebody just out of its cover, and must stay solid.
-HIDDEN_SEED = 18
+HIDDEN_SEED = 31
 
 #: A fight with an aura that reaches past the edge of the board.
 AURA_SEED = 7
@@ -6464,9 +6471,12 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
 
     calls.clear()
     card = page.locator("#card")
-    dim = icon(grey[0])
+    # Pressing one that answers something opens its own box. #2447.
+    habits = {h["name"] for h in state.get("habits") or []}
+    name, why = next((p["name"], p["reason"]) for p in kit
+                     if not p["available"] and p["name"] not in habits)
+    dim = icon(f"{name}: {why}")
     dim.hover()
-    why = next(p["reason"] for p in kit if not p["available"])
     check.that(_became(page, lambda: card.is_visible() and why in card.inner_text()),
                "pointing at a grey icon says why it cannot be used", card.inner_text()[-80:])
     dim.click(force=True)

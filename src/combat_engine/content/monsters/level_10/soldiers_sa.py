@@ -3435,7 +3435,7 @@ def _marked_within_attacks_ally(radius: int):  # noqa: ANN202
     "m5660a3",
     level=10,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="an enemy marked by and within 5 squares of it attacks one of its allies",

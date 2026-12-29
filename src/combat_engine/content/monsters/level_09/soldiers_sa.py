@@ -2617,12 +2617,12 @@ def m5877a1(c: Cast) -> None:
 
     def halved(ev: DamageRolled) -> None:
         exempt = {DamageType.FIRE, DamageType.FORCE, DamageType.RADIANT}
-        if ev.target != me or not active[0] or exempt & ev.types():
+        if ev.target != me or not active[0] or exempt.intersection(ev.types()):
             return
         ev.amount -= ev.amount // 2
 
     def shaken(ev: DamageApplied) -> None:
-        if ev.target == me and {DamageType.FIRE, DamageType.RADIANT} & ev.types():
+        if ev.target == me and {DamageType.FIRE, DamageType.RADIANT}.intersection(ev.types()):
             active[0] = False
 
     def recovers(ev: TurnStart) -> None:

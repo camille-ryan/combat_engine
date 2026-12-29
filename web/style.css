@@ -2066,6 +2066,9 @@ body.tabletop:not(.replay-page) .table-stage {
   .bar-icons { gap: 0.25rem; }
   .bar-end svg { display: none; }
   .bar-end { height: 2.75rem; padding: 0 0.7rem; }
+  /* Beside the button, in two lines: above it, it made the whole block wider. */
+  .bar-side { position: relative; }
+  .bar-asks { position: absolute; left: 0; bottom: 0.2rem; width: 3.2rem; line-height: 1.15; text-align: left; }
 }
 .bar[data-fit="3"] {
   .bar-end { height: 2.2rem; padding: 0 0.6rem; }

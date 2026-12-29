@@ -464,10 +464,15 @@ def p12668(c: Cast) -> None:
         return
     extra = c.w(dice)
     rolled = getattr(ev.result, "natural", 0) if ev.result is not None else 0
-    full = "pick" in kind and c.feat("f3610") and rolled >= 18
-    c.bonus("damage", most(extra) if full else 0, dice="" if full else extra,
-            on=c.me, until=When.EOT, once=True,
-            when=lambda ctx: ctx.get("target") == foe and ctx.get("power") == blow)
+
+    def this_blow(ctx: dict[str, Any]) -> bool:
+        return ctx.get("target") == foe and ctx.get("power") == blow
+
+    if "pick" in kind and c.feat("f3610") and rolled >= 18:
+        with c.credit("f3610"):
+            c.bonus("damage", most(extra), on=c.me, until=When.EOT, once=True, when=this_blow)
+        return
+    c.bonus("damage", 0, dice=extra, on=c.me, until=When.EOT, once=True, when=this_blow)
 
 
 def _swings_if_it_stands(c: Cast, foe: int) -> None:

@@ -1462,28 +1462,10 @@ def m2065a3(c: Cast) -> None:
 
 
 @power(
-    "m2065a4",
-    level=10,
-    usage=AT_WILL,
-    action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=13),
-    damage=Damage("2d6", 5),
+    "m2065a4", level=10, usage=AT_WILL, action=ActionType.MOVE, reach=PERSONAL, target=NO_TARGET,
 )
 def m2065a4(c: Cast) -> None:
-    """The printed sentence names a restriction ("even if the target isn't
-    taking ongoing poison damage") that `m2065a1` never imposes and names
-    this creature's own ref in place of whatever word the restriction was
-    about -- the same slip `m2250a4` carries the other way. Read as an
-    unrestricted, always-available twin of `m2065a1`'s attack, which is the
-    part of the sentence this block's own cards support."""
-    if c.strike():
-        c.hit()
-        c.slide(2)
-        c.grab()
-        c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS)
-
+    c.shift(3)
 
 # ==========================================================================
 # m2083

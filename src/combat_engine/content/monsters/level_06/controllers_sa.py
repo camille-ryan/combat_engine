@@ -48,6 +48,7 @@ from combat_engine.content.monsters.level_03.brutes_sa import (
     _recharge_and_fire,
 )
 from combat_engine.content.monsters.level_06.controllers import DEFENCES, _all_defences
+from combat_engine.content.monsters.pack import kin_charges
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -123,6 +124,7 @@ from combat_engine.engine.triggers import (
     about_somebody_adjacent,
     both,
     by_melee,
+    can_be_charged,
     targets_me,
 )
 from combat_engine.engine.types import Relation
@@ -343,10 +345,6 @@ def m1007a6(c: Cast) -> None:
 # ==========================================================================
 
 
-def _i_am_charging(world: World, me: int, ev: Any) -> bool:
-    return ev.attacker == me and bool(getattr(ev, "charge", False))
-
-
 @power(
     "m1011a0",
     level=6,
@@ -397,28 +395,13 @@ def m1011a2(c: Cast) -> None:
 
 
 @power(
-    "m1011a3",
-    level=6,
-    usage=ENCOUNTER,
-    action=ActionType.IMMEDIATE_REACTION,
-    reach=PERSONAL,
-    target=NO_TARGET,
-    trigger="it charges",
-    on=Trigger(AttackDeclared, _i_am_charging, "it charges"),
+    "m1011a3", level=6, usage=ENCOUNTER, action=ActionType.IMMEDIATE_REACTION, reach=PERSONAL,
+    target=NO_TARGET, trigger="another m1011 within 5 squares charges",
+    on=Trigger(AttackDeclared, both(kin_charges("m1011a3"), can_be_charged("target")),
+               "another m1011 within 5 squares charges"),
 )
 def m1011a3(c: Cast) -> None:
-    ev = c.trigger
-    victim = getattr(ev, "target", None)
-    if victim is None:
-        return
-    mate = next(
-        (a for a in c.allies() if a != c.me and _same_stock(c, a)
-         and distance_between(c.world, c.me, a) <= 5 and c.can_charge(victim, a)),
-        None,
-    )
-    if mate is not None:
-        c.charge_at(victim, who=mate)
-
+    c.charge_at(c.trigger.target)
 
 # ==========================================================================
 # m1025
@@ -1625,7 +1608,7 @@ def m1680a0(c: Cast) -> None:
     "m1680a1",
     level=6,
     usage=AT_WILL,
-    action=MOVE,
+    action=ActionType.STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC],

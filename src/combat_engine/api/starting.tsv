@@ -1,10 +1,12 @@
 ardent	-	p10273
 artificer	-	p4128 p7635
-assassin	-	p14399 p9400 p9401 p9402
+assassin	-	p14399
 assassin	executioner	p13793 p13794 p13795 p13806 p13813
+assassin	original	p9400 p9401 p9402
 avenger	-	p3069 p5330 p5331
 barbarian	berserker	p12660 p15848
-bard	-	p2339 p2887
+bard	-	p2887
+bard	original	p2339
 bard	skald	p15849
 battlemind	-	p10438 p10439 p10440
 cleric	templar	p14292 p7885
@@ -16,10 +18,10 @@ fighter	knight	p12660 p12661 p12663 p12664
 fighter	slayer	p12689 p12692
 fighter	weaponmaster	p10469
 invoker	-	cf:invoker-f1c0 cf:invoker-f1c1 p5186
-paladin	-	p13744 p1746 p1747 p805
+paladin	-	p13744 p1746 p1747
 paladin	blackguard	p13815 p13816 p13819
 paladin	cavalier	p12660 p13553 p13554 p13555
-paladin	original	p7240
+paladin	original	p7240 p805
 ranger	hunter	p13585 p13586 p13587 p13588 p13595 p13596
 ranger	original	cf:ranger-f1
 ranger	scout	p13594 p13596 p13619
