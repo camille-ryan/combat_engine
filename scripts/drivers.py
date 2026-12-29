@@ -120199,8 +120199,7 @@ def two_weapons_are_told_apart(out: Result) -> None:
             arm = (action.weapon, action.branch) if action.weapon or action.branch else None
             hurts = {True: 0.0, False: 0.0}
             for t in action.targets:
-                # A trap with hit points may be the target, and is on nobody's side. #2076.
-                side = board.get(t, Side)
+                side = board.get(t, Side)       # a trap can be hit and has no side
                 hurts[side is not None and side.team is Team.PC] += expected_vs(
                     board, me, action.ref, t, arm=arm)
             words = said.forecast.summary
