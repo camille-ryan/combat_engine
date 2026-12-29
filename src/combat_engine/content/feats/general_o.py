@@ -353,7 +353,7 @@ def f2903b(c: Cast) -> None:
 
     `When.EONT` because the card says *"until the end of your next
     turn"* -- the swim is the move action and the waiver outlasts it."""
-    c.move(c.speed_of(), at="swim")
+    c.move(c.speed_of(at="swim"), at="swim")
     c.no_underwater_penalty(on=c.me, until=When.EONT)
 
 

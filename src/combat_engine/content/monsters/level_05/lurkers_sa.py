@@ -489,7 +489,7 @@ def m115741a0(c: Cast) -> None:
     target=SELF,
 )
 def m115741a1(c: Cast) -> None:
-    c.move(c.speed_of(), at="fly", no_provoke=True)
+    c.move(c.speed_of(at="fly"), at="fly", no_provoke=True)
     c.use_on_a_foe("m115741a0")
 
 
@@ -649,16 +649,8 @@ def m1168a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1168a1(c: Cast) -> None:
-    """"At any point during the move" is abstracted, as `_mobile_attack`
-    already abstracts it two levels down: the shift happens first and the two
-    swings land on whoever is adjacent afterwards, each at a different
-    target."""
-    c.shift(8)
-    foes = sorted({f for f in c.enemies() if c.adjacent(f)}, key=c.distance)[:2]
-    for foe in foes:
-        c.use_power("m1168a0", on=foe)
-        if c.landed:
-            c.slide(3, on=foe)
+    c.in_passing(8, "m1168a0", shifting=True, times=2, quiet="",
+                 after=lambda foe: c.slide(3, on=foe))
 
 
 @power(

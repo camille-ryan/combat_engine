@@ -141995,6 +141995,181 @@ def a_second_elemental_manifestation(out: Result) -> None:
              f"{REGISTRY[PICK].unfinished}")
 
 
+def an_attack_comes_in_the_middle_of_a_move(out: Result) -> None:
+    """*"It flies 8 squares and makes one melee basic attack at any point during that
+    movement."* In, strike, and on. #2501.
+
+    Most rows struck whoever was beside them and then left, so nothing ever swooped in.
+    """
+    import inspect
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Health, Position, Powers
+    from combat_engine.engine.dsl import REGISTRY, get, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackDeclared, MoveEnd, OpportunityWindow
+    from combat_engine.engine.types import Condition, Team
+
+    def scene(ref: str, *foes: Any) -> tuple[Any, Any, int, list[int]]:
+        w = World(bus=Bus(), grid=Grid(60, 30), rng=Rng(2))
+        if ref[0] == "m":
+            me = loader.spawn(w, ref.split("a")[0], (4, 14), team=Team.ENEMY)
+        else:
+            cls = must(get(ref), ref).cls
+            me = chargen.spawn(w, chargen.Character(
+                cls if cls in chargen.CLASSES else "fighter", 5, [ref]), (4, 14))
+        other = Team.PC if ref[0] == "m" else Team.ENEMY
+        body = w.need(me, Position)
+        wide = max(x for x, _ in body.squares) - 4
+        them = [dummy.spawn(w, 1, (x + wide, y), team=other) for x, y in foes]
+        for eid in (me, *them):
+            w.need(eid, Health).max_hp = w.need(eid, Health).hp = 900
+        enc = w.encounter = Encounter(w)
+        enc.start()
+        w.turn = me
+        w.need(me, Budget).refresh()
+        w.need(me, Powers).used.clear()
+        w.rng.loaded = 19
+        return w, enc, me, them
+
+    def met(w: Any, me: int) -> list[int]:
+        return [e.target for e in w.bus.log if isinstance(e, AttackDeclared) and e.attacker == me]
+
+    def run(w: Any, me: int, ref: str, aim: list[int]) -> None:
+        row = must(get(ref), ref)
+        c = Cast(world=w, me=me, ref=ref, targets=aim, target=aim[0] if aim else None)
+        w.in_flight.add((me, ref))
+        row.body(c)
+
+    # -- every row that says it, from as far as its own numbers go
+    asked: list[tuple[int, int]] = []
+    real = Cast.in_passing
+
+    def noted(self: Any, far: int, swing: Any = "", **kw: Any) -> list[int]:
+        known = self.world.need(self.me, Powers)
+        ref = swing if isinstance(swing, str) and swing else (
+            self.ref if callable(swing) else known.basic)
+        asked.append((far, kw.get("reach") or max(1, self.reach(ref))))
+        return real(self, far, swing, **kw)
+
+    rows = sorted(r for r, p in REGISTRY.items() if p.ref == r
+                  and "c.in_passing(" in inspect.getsource(p.body)
+                  and r != "m493a6")            # breathes first, where it can
+    short, wild, still, seen = {}, {}, [], 0
+    for ref in rows:
+        aimed = must(get(ref), ref).moves_first is not None
+        asked.clear()
+        Cast.in_passing = noted
+        try:
+            w, _, me, them = scene(ref, (8, 14))
+            run(w, me, ref, them if aimed else [])
+        finally:
+            Cast.in_passing = real
+        if not asked:
+            short[ref] = "never moved"
+            continue
+        far, span = asked[0]
+        if ref == "m6003a2" or span > 20:       # rolls its distance; reaches the whole map
+            continue
+        for gap, want in ((far + span, True), (far + span + 1, False)):
+            w, _, me, them = scene(ref, (4 + gap, 14))
+            run(w, me, ref, them if aimed else [])
+            if ref == "m3548a2" and not want:   # throws at whoever it can't cut
+                continue
+            if bool(met(w, me)) is not want:
+                (short if want else wild)[ref] = (far, span)
+            if far and not want and not any(
+                    isinstance(e, MoveEnd) and e.actor == me for e in w.bus.log):
+                still.append(ref)
+        seen += 1
+    out.that(seen > 60 and not short,
+             f"**{seen} rows go as far as they can and strike there**", f"{short}")
+    out.that(not wild, "and none strikes from a square too far", f"{wild}")
+    out.that(not still, "one that can reach nobody still closes in", f"{still}")
+
+    def offered(ref: str, gap: int) -> bool:
+        w, enc, me, them = scene(ref, (4 + gap, 14))
+        return any(a.ref == ref and them[0] in a.targets for a in actions.legal(w, enc, me)
+                   if a.kind == "power")
+
+    swoops = {"m2998a1": 7, "m4614a1": 4, "m6641a1": 9, "m2895a3": 12}
+    got = {r: (offered(r, n), offered(r, n + 1)) for r, n in swoops.items()}
+    out.that(all(v == (True, False) for v in got.values()),
+             "**the menu offers whoever can be reached on the way, and nobody further**", f"{got}")
+
+    # -- the rest of the move, and what it costs
+    def flown(ref: str, *foes: Any) -> tuple[Any, int, list[int], int]:
+        w, _, me, them = scene(ref, *foes)
+        w.decider = lambda _w, kind, options, _p="": (
+            max(options) if kind in ("move", "shift") and struck(w, me) else options[0])
+        run(w, me, ref, them[:1] if must(get(ref), ref).moves_first else [])
+        return w, me, them, sum(1 for e in w.bus.log if isinstance(e, MoveEnd) and e.actor == me)
+
+    def struck(w: Any, me: int) -> bool:
+        return bool(met(w, me))
+
+    w, me, them, legs = flown("m2998a1", (7, 14))
+    out.that(met(w, me) == them and legs == 2 and w.need(me, Position).square[0] == 10,
+             "**`m2998a1` flies 2, bites, and flies the other 4**",
+             f"{met(w, me)} {legs} {w.need(me, Position).square}")
+    w, me, them, _ = flown("m5824a3", (12, 14))
+    out.that(met(w, me) == them, "`m5824a3` flies its flying speed, not its walking one", "")
+
+    def openings(ref: str, *foes: Any) -> tuple[list[int], list[int]]:
+        w, me, them, _ = flown(ref, *foes)
+        return [e.actor for e in w.bus.log if isinstance(e, OpportunityWindow)
+                and e.provoker == me and not e.cancelled], them
+
+    gave, them = openings("m2998a1", (6, 14))
+    out.that(them[0] not in gave, "whoever it bit gets no swing as it leaves", f"{gave}")
+    gave, them = openings("m2998a1", (6, 14), (6, 13), (6, 15))
+    out.that({them[1], them[2]} & set(gave) and them[0] not in gave,
+             "**but the one beside them does**", f"{gave}")
+    gave, them = openings("m5009a2", (6, 14))
+    out.that(them[0] in gave, "a card that says nothing of it gives the swing", f"{gave}")
+    gave, them = openings("m2924a3", (6, 14), (6, 16))
+    out.that(not gave, "and `m2924a3` gives nobody one", f"{gave}")
+
+    # -- more than one attack
+    w, me, them, _ = flown("m1168a1", (6, 14), (10, 14))
+    out.that(met(w, me) == them, "**`m1168a1` goes from one foe to a second**", f"{met(w, me)}")
+    w, me, them, _ = flown("m1168a1", (6, 14))
+    out.that(met(w, me) == them, "and strikes nobody twice", f"{met(w, me)}")
+    w, me, them, _ = flown("m2304a1", (6, 14))
+    out.that(met(w, me) == them * 2, "`m2304a1` may", f"{met(w, me)}")
+
+    w, _, me, them = scene("m2998a1", (8, 14))
+    Cast(world=w, me=them[0], ref="drivers:held").condition(
+        Condition.IMMOBILIZED, on=me, until=When.ENCOUNTER)
+    run(w, me, "m2998a1", them)
+    out.that(not met(w, me), "one held fast strikes nobody far off", f"{met(w, me)}")
+
+    # -- a hero is asked which comes first
+    for early in (False, True):
+        w, _, me, them = scene("p14167", (5, 14))
+        said: list[str] = []
+
+        def person(_who: int, kind: str, options: list[Any], prompt: str = "",
+                   said: list[str] = said, early: bool = early) -> Any:
+            said.append(prompt)
+            if "before the attack" in prompt:
+                return next(o for o in options if o.startswith("yes" if early else "no"))
+            return options[-1]
+
+        w.decider = person
+        use(w, me, "p14167", targets=them)
+        log = [type(e).__name__ for e in w.bus.log
+               if isinstance(e, AttackDeclared) or (isinstance(e, MoveEnd) and e.actor == me)]
+        out.that(any("before the attack" in p for p in said)
+                 and log[:1] == ["MoveEnd" if early else "AttackDeclared"]
+                 and "AttackDeclared" in log,
+                 f"a hero beside a foe {'steps' if early else 'strikes'} first if they say so",
+                 f"{log} {said}")
+
+
 def a_summoned_creature_can_be_sent_away(out: Result) -> None:
     """"It lasts until you dismiss it as a minor action": every summoning power, and the
     cards that say so without the word. #2567."""
@@ -226027,6 +226202,10 @@ DRIVERS = {
         a_second_elemental_manifestation,
         "`f604` deals a second elemental manifestation and `f1848` pays "
         "5 more for holding two (#914)",
+    ),
+    "in_passing": (
+        an_attack_comes_in_the_middle_of_a_move,
+        "it moves, attacks at any point on the way, and moves on (#2501)",
     ),
     "sent_away": (
         a_summoned_creature_can_be_sent_away,

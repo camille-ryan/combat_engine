@@ -52,7 +52,6 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _adjacent_foes,
     _armed,
     _carries,
-    _mobile_attack,
     _shift_up_to,
 )
 from combat_engine.content.monsters.level_04.skirmishers import _struck
@@ -1180,7 +1179,7 @@ def m2097a1(c: Cast) -> None:
     no_provoke=True,
 )
 def m2097a2(c: Cast) -> None:
-    _mobile_attack(c, 3)
+    c.in_passing(3)
 
 
 @power(
@@ -1790,21 +1789,7 @@ def m3467a0(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
 )
 def m3467a1(c: Cast) -> None:
-    """Two rakes during a 7-square shift -- the same shape `_mobile_attack`
-    uses, doubled by hand."""
-    struck: set[int] = set()
-    remaining = 7
-    for _ in range(2):
-        step = max(1, remaining // 2) if remaining else 0
-        if step:
-            c.shift(step)
-            remaining -= step
-        foe = next((f for f in _adjacent_foes(c) if f not in struck), None)
-        if foe is not None:
-            struck.add(foe)
-            _struck(c, "m3467a0", 1, foe)
-    if remaining > 0:
-        c.shift(remaining)
+    c.in_passing(7, "m3467a0", shifting=True, times=2, apart=False, quiet="")
 
 
 @power(
@@ -2535,14 +2520,7 @@ def m5674a1(c: Cast) -> None:
     no_provoke=True,
 )
 def m5674a2(c: Cast) -> None:
-    half = max(1, c.speed_of() // 2)
-    part = max(1, half // 2)
-    c.shift(part)
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is not None:
-        c.no_provoke(from_=foe, on=c.me, until=When.EOT)
-        _struck(c, "m5674a1", 1, foe)
-    c.shift(half - part)
+    c.in_passing(max(1, c.speed_of() // 2), "m5674a1", shifting=True, quiet="")
 
 
 @power(
@@ -2990,12 +2968,11 @@ def m5925a2(c: Cast) -> None:
     "m5925a3", level=7, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET
 )
 def m5925a3(c: Cast) -> None:
-    half = max(1, c.speed_of() // 2)
-    c.shift(half)
-    foe = c.whom(_adjacent_foes(c), "who to attack", to="swing")
-    if foe is not None and c.attack(10, REF, on=foe):
-        c.damage("2d6", 8, on=foe)
-    c.shift(c.speed_of() - half)
+    def swing(foe: int) -> None:
+        if c.attack(10, REF, on=foe):
+            c.damage("2d6", 8, on=foe)
+
+    c.in_passing(c.speed_of(), swing, shifting=True, quiet="")
 
 
 # --------------------------------------------------------------------------

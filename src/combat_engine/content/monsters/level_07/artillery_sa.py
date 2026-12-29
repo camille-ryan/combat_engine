@@ -1137,8 +1137,7 @@ def m5732a3(c: Cast) -> None:
 )
 def m5732a4(c: Cast) -> None:
     _recharge_when_bloodied(c)
-    c.shift(4)
-    c.use_on_a_foe("m5732a1")
+    c.in_passing(4, "m5732a1", shifting=True, quiet="")
 
 
 @power(

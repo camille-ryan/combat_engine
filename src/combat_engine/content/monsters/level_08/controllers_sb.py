@@ -2611,7 +2611,7 @@ def m6233a3(c: Cast) -> None:
 def m6233a4(c: Cast) -> None:
     if c.first:
         _rearms_when_bloodied(c)
-    c.move(c.speed_of(c.me) + 2, at="fly")
+    c.move(c.speed_of(at="fly") + 2, at="fly")
     c.invisible(on=c.me, until=When.EONT)
 
 

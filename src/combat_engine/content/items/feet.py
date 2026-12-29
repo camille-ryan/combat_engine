@@ -590,7 +590,7 @@ def i763x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def i763p1(c: Cast) -> None:
     c.mode("climb", c.speed_of(), on=c.me, until=When.EOT)
-    c.move(c.speed_of(), at="climb")
+    c.move(c.speed_of(at="climb"), at="climb")
 
 
 @power("i772x1", level=5, cls=ITEM, action=ActionType.NONE,

@@ -58,7 +58,6 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _recharge_on,
 )
 from combat_engine.content.monsters.level_03.skirmishers_sa import (
-    _mobile_attack,
     _per_round_rider,
 )
 from combat_engine.content.monsters.level_05.artillery_sa import _one_save_for_both
@@ -1125,7 +1124,7 @@ def m2010a1(c: Cast) -> None:
 
 @power("m2010a2", level=8, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
 def m2010a2(c: Cast) -> None:
-    _mobile_attack(c, 6, shifting=True)
+    c.in_passing(6, shifting=True, quiet="")
 
 
 # --------------------------------------------------------------------------
@@ -2820,13 +2819,7 @@ def m6003a1(c: Cast) -> None:
 
 @power("m6003a2", level=8, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
 def m6003a2(c: Cast) -> None:
-    total = c.roll("1d6") + 2
-    half = max(1, total // 2)
-    c.shift(half)
-    foe = _adjacent_foe(c, c.ref)
-    if foe is not None:
-        c.use_power("m6003a1", on=foe, spend=False)
-    c.shift(total - half)
+    c.in_passing(c.roll("1d6") + 2, "m6003a1", shifting=True, quiet="")
 
 
 _M6003_HIT = "m6003 is hit by a melee or a ranged attack"
@@ -2964,15 +2957,13 @@ def m6071a0(c: Cast) -> None:
 
 @power("m6071a1", level=8, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
 def m6071a1(c: Cast) -> None:
-    half = max(1, c.speed_of() // 2)
-    c.shift(half)
-    foe = _adjacent_foe(c, c.ref)
-    bloodied_before = c.bloodied(on=foe) if foe is not None else False
-    if foe is not None:
+    def swing(foe: int) -> None:
+        fresh = not c.bloodied(on=foe)
         c.use_power("m6071a0", on=foe, spend=False)
-    if foe is not None and not bloodied_before and c.bloodied(on=foe):
-        c.use_power("m6071a0", on=foe, spend=False)
-    c.shift(c.speed_of() - half)
+        if c.landed and fresh and c.bloodied(on=foe):
+            c.use_power("m6071a0", on=foe, spend=False)
+
+    c.in_passing(c.speed_of(), swing, shifting=True, reach=c.reach("m6071a0"), quiet="")
 
 
 _M6071_DOWN = "the m6071 drops to 0 hit points"

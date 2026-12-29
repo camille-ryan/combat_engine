@@ -552,18 +552,10 @@ def m4454a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 6),
 )
 def m4454a1(c: Cast) -> None:
-    """Swing, then cover the ground without the target getting a swing in.
-
-    The blow is the creature's own basic rather than a copy of m4454a0, so a
-    stand-in filed for it is honoured. Taken before the move for the reason
-    the tree's other move-and-swing rows give: the move picks its own
-    destination and one taken first can leave the target out of reach.
-    """
-    c.no_provoke(from_=c.target)
-    c.basic(on=c.target)
-    c.move(6, at="fly")
+    c.in_passing(6, at="fly")
 
 
 # --------------------------------------------------------------------------
@@ -668,12 +660,10 @@ def m4614a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("shift", lambda c: max(1, c.speed_of() // 2)),
 )
 def m4614a1(c: Cast) -> None:
-    """Half its speed, rounded down, and never less than the one square a
-    shift is. The swing goes first -- see the module note."""
-    c.basic(on=c.target)
-    c.shift(max(1, c.speed_of() // 2))
+    c.in_passing(max(1, c.speed_of() // 2), shifting=True, quiet="")
 
 
 # --------------------------------------------------------------------------

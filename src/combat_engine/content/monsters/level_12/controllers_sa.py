@@ -2774,20 +2774,7 @@ def m2256a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2256a3(c: Cast) -> None:
-    """It flies past and bites on the way.
-
-    Declared with no target: the dispatcher aims a row before the body runs,
-    and the creature bitten here is chosen from everything within the flight
-    rather than from whatever is already in reach. `c.no_provoke(from_=)` is
-    the printed exemption and it names the target and nobody else.
-    """
-    foes = sorted(f for f in c.enemies() if c.distance(f) <= 12)
-    victim = c.choose(foes, f"{c.ref}: who it dives at") if foes else None
-    if victim is None:
-        return
-    c.no_provoke(from_=victim, until=When.EOT)
-    c.run_at(victim)
-    use(c.world, c.me, "m2256a0", targets=[victim], spend=False)
+    c.in_passing(12, "m2256a0", at="fly")
 
 
 _M2256_STILL = "an adjacent enemy does not move on its turn"

@@ -555,6 +555,8 @@ class Cast:
     _stepped: bool = False
     #: Whom this use has already swung at, for a row that moves first. #2280.
     _met: set[int] = field(default_factory=set, repr=False)
+    #: Where the leg under way may stop, for `in_passing`. None is no limit. #2501.
+    _stops: set[Square] | None = field(default=None, repr=False)
     #: This use's attack id, assigned lazily by `_this_attack` and shared
     #: by every target. `0` until the first swing.
     _attack_id: int = 0
@@ -4492,7 +4494,7 @@ class Cast:
             by=self.ref,
         )
 
-    def speed_of(self, who: int | None = None) -> int:
+    def speed_of(self, who: int | None = None, *, at: str = "") -> int:
         """How fast somebody is. **Defaults to the caster**, not the target.
 
         "You can move your speed" is what every row saying this means, and
@@ -4500,10 +4502,14 @@ class Cast:
         default to the caster too. Routing this through `_who` made the bare
         call mean *the target's* speed -- so eight rows silently moved the
         caster the wrong distance, and a log cannot show it.
-        """
-        from .query import speed
 
-        return speed(self.world, self.me if who is None else who)
+        `at="fly"` is *"it flies its speed"*: its flying speed, or its walking speed where
+        it has none. #2501.
+        """
+        from .query import mode_speed, speed
+
+        mover = self.me if who is None else who
+        return (mode_speed(self.world, mover, at) if at else 0) or speed(self.world, mover)
 
     # -- the attacker's numbers ---------------------------------------------
 
@@ -8282,6 +8288,8 @@ class Cast:
         from .dsl import reached_from
 
         spots, row = set(spots), self._declared()
+        if self._stops is not None and mover == self.me:
+            return spots & self._stops
         first = row.moves_first_of(self.augment) if row is not None else None
         if (row is None or mover != self.me or not self.targets or self._met
                 or first is None or first[0] == "charge"
@@ -8476,6 +8484,8 @@ class Cast:
         routes = self.world.reachable_paths(mover, far, kind="walk",
                                             share=share, by=self.ref,
                                             granted_by=self.me)
+        kept = self._still_reaching(mover, routes)
+        routes = {sq: way for sq, way in routes.items() if sq in kept}
         if not routes:
             return None
         options = self._nearest_first(list(routes), toward, away_from, mover)
@@ -24343,6 +24353,116 @@ class Cast:
         if foe is not None:
             self.use_power(ways[foe][0], on=foe, who=actor, spend=spend, again=again)
         return foe
+
+    def in_passing(
+        self, far: int, swing: str | Callable[[int], object] = "", *,
+        shifting: bool = False, at: str = "", times: int = 1, apart: bool = True,
+        reach: int = 0, quiet: str = "leaving", only: Iterable[int] | None = None,
+        after: Callable[[int], object] | None = None,
+    ) -> list[int]:
+        """*"It flies 8 squares and makes one melee basic attack at any point during that
+        movement."* Goes to where it can strike, strikes, and goes on. #2501.
+
+        Up to `far` squares in all, and whoever can be reached on the way may be picked.
+        `swing` is the row it attacks with, or a function handed the foe, or its melee
+        basic. `reach` is that attack's, where neither names it. `after` is handed whoever
+        that attack hit. `times` attacks, each at somebody else unless `apart=False`.
+
+        `quiet` is who gets no opening from it: `"leaving"` for whoever it attacked, as it
+        moves away; `"all"` for everybody, all the way; `""` for a card that says nothing.
+
+        Returns whom it attacked, in order. A row aimed at one creature in its header goes
+        for that one, and says `moves_first=` there so that the menu offers it.
+        """
+        from .components import Powers
+        from .grid import footprint
+        from .query import enemies, squares
+
+        known = self.world.get(self.me, Powers)
+        ref = (swing if isinstance(swing, str) and swing
+               else self.ref if callable(swing) else known.basic if known is not None else "")
+        span = reach or max(1, self.reach(ref))
+        pool = list(self.targets if only is None and self.targets else
+                    enemies(self.world, self.me) if only is None else only)
+        struck: list[int] = []
+        left, kind = far, "shift" if shifting else "walk"
+        waivers = [self.no_provoke(until=When.EOT)] if quiet == "all" else []
+
+        def go(n: int, stops: set[Square] | None = None, *, toward: int | None = None,
+               away_from: int | None = None) -> None:
+            before, self._stops = self._stops, stops
+            try:
+                if shifting:
+                    self.shift(n, toward=toward, away_from=away_from)
+                else:
+                    self.move(n, at=at, toward=toward, away_from=away_from)
+            finally:
+                self._stops = before
+
+        def ways() -> dict[int, dict[Square, int]]:
+            """Each foe still to be had, and what every square that reaches it costs."""
+            body = self.world.get(self.me, Position)
+            if body is None:
+                return {}
+            cost = {body.square: 0}
+            for n in range(1, left + 1):
+                for sq in self.world.reachable_paths(
+                        self.me, n, kind=kind, by=self.ref, granted_by=self.me):
+                    cost.setdefault(sq, n)
+            found: dict[int, dict[Square, int]] = {}
+            for foe in pool:
+                if (apart and foe in struck) or not alive(self.world, foe):
+                    continue
+                theirs = squares(self.world, foe)
+                spots = {
+                    sq: n for sq, n in cost.items()
+                    if any(_distance(a, b) <= span and self.world.grid.line_of_effect(a, b)
+                           for a in footprint(sq, body.size) for b in theirs)}
+                if spots:
+                    found[foe] = spots
+            return found
+
+        try:
+            for _ in range(times):
+                found = ways()
+                foe = self.whom(found, "who to attack", to="swing",
+                                ways=dict.fromkeys(found, (ref,)) if ref else None)
+                if foe is None:
+                    break
+                spots = found[foe]
+                if self.here not in spots or (len(spots) > 1 and self.may(
+                        "move before the attack", who=self.me, default=False)):
+                    go(left, set(spots), toward=foe)
+                    if self.here not in spots:      # held, or knocked off its way
+                        left = 0
+                        break
+                    left -= spots[self.here]
+                struck.append(foe)
+                if quiet == "leaving":
+                    waivers.append(self.no_provoke(
+                        from_=foe, until=When.EOT, when=lambda ctx: bool(ctx["move_kind"])))
+                if callable(swing):
+                    swing(foe)
+                elif swing:
+                    self.use_power(swing, on=foe, spend=False)
+                else:
+                    self.basic(on=foe)
+                if after is not None and not callable(swing) and self.landed:
+                    after(foe)
+                if not alive(self.world, self.me):
+                    return struck
+            if left > 0:
+                self._met.update(pool)      # the aim is done with: it may end anywhere
+                if struck:
+                    go(left, away_from=struck[-1])
+                else:
+                    go(left, toward=min(
+                        pool, key=lambda f: (self.distance(f), f), default=None))
+        finally:
+            for waiver in waivers:
+                if waiver is not None:
+                    self.world.effects.end(waiver, "the move is over")
+        return struck
 
     def choose_amount(
         self, high: int, *, low: int = 0, who: int | None = None,

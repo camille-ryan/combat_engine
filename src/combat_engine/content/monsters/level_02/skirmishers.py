@@ -697,19 +697,10 @@ def m265a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 4),
 )
 def m265a3(c: Cast) -> None:
-    """Strike, then cover ground without the target getting a swing in.
-
-    The blade is m265a1 rather than a copy of it, so the damage line stays in
-    one place. The attack is taken *before* the move, for the reason level 1
-    gives on its own two of these: the move picks its own destination and one
-    taken first can leave the target out of reach. The printed line allows
-    either order.
-    """
-    c.no_provoke(from_=c.target)
-    use(c.world, c.me, "m265a1", targets=[c.target], spend=False)
-    c.move(4)
+    c.in_passing(4, "m265a1")
 
 
 # --------------------------------------------------------------------------

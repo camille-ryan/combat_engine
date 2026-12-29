@@ -171,31 +171,6 @@ def _labelled(c: Cast, label: str, *, on: int | None = None) -> bool:
     return any(eff.label == label for eff in c.world.effects.of(on if on else c.me))
 
 
-def _flies_and_swings(c: Cast, squares_: int, ref: str) -> None:
-    """A pass: it comes down on somebody at some point during the flight.
-
-    The swing goes first where there is anything in reach -- the flight picks
-    its own destination and one taken first can leave the target behind --
-    and otherwise it flies and then swings, which is the same printed
-    sentence read the other way round. The waiver is the printed "it does not
-    provoke opportunity attacks when moving away from the target".
-    """
-    waiver = c.no_provoke(until=When.EOT)
-    try:
-        victim = _adjacent_foe(c, ref)
-        if victim is not None:
-            use(c.world, c.me, ref, targets=[victim], spend=False)
-            c.move(squares_)
-            return
-        c.move(squares_)
-        victim = _adjacent_foe(c, ref)
-    finally:
-        if waiver is not None:
-            c.world.effects.end(waiver, "the pass is over")
-    if victim is not None and alive(c.world, victim):
-        use(c.world, c.me, ref, targets=[victim], spend=False)
-
-
 def _adapts(c: Cast, amount: int) -> None:
     """"Resist N to the triggering damage type, or until it does this again."
 
@@ -841,14 +816,7 @@ def m2896a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2896a3(c: Cast) -> None:
-    """A flying pass with one blow in it.
-
-    Declared with no target, because a target list is chosen before the body
-    runs and the creature it swings at may be fourteen squares away when it
-    starts. This one has a fly speed of its own, so `movement.mode_of` puts
-    it in the air the moment it moves and no mode has to be lent.
-    """
-    _flies_and_swings(c, 14, "m2896a1")
+    c.in_passing(14, "m2896a1", at="fly")
 
 
 @power(
@@ -1269,10 +1237,7 @@ def m471a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m471a1(c: Cast) -> None:
-    """A flying pass with one blow in it. Declared with no target: the
-    creature it swings at may be eight squares away when it starts, and a
-    target list is chosen before the body runs."""
-    _flies_and_swings(c, c.speed_of(), "m471a0")
+    c.in_passing(c.speed_of(at="fly"), "m471a0", at="fly")
 
 
 @power(

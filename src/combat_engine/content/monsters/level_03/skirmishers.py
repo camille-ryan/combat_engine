@@ -1056,12 +1056,10 @@ def m411a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 8),
 )
 def m411a1(c: Cast) -> None:
-    """Swoop, bite, and away; leaving provokes nothing from the target."""
-    c.no_provoke(from_=c.target)
-    c.basic()
-    c.move(8)
+    c.in_passing(8, at="fly")
 
 
 # --------------------------------------------------------------------------

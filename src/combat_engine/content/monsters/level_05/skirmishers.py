@@ -1355,8 +1355,7 @@ def m493a6(c: Cast) -> None:
     It is a gate rather than something put on and taken off, because the
     attack context carries `opportunity`, and it ends with the flight.
     """
-    if not use(c.world, c.me, "m493a5"):
-        use(c.world, c.me, "m493a3", spend=False)
+    breathed = use(c.world, c.me, "m493a5")
     me = c.me
     guards = [
         c.bonus(
@@ -1370,7 +1369,10 @@ def m493a6(c: Cast) -> None:
         for d in (AC, FORT, REF, WILL)
     ]
     try:
-        c.move(_fly_speed(c))
+        if breathed:
+            c.move(_fly_speed(c), at="fly")
+        else:
+            c.in_passing(_fly_speed(c), "m493a3", at="fly", quiet="")
     finally:
         for guard in guards:
             if guard is not None:
