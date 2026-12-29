@@ -168098,6 +168098,402 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
     )
 
 
+def an_imported_foe_comes_and_goes_as_its_page_says(out: Result) -> None:
+    """Who arrives late, and who runs or gives up, off a page of our own. #2068.
+
+    The model is a stand-in that points at sentences. What is under test is what the
+    import makes of its answer: only what the page and the fight bear out is set.
+    """
+    from pathlib import Path
+    from random import Random
+
+    from combat_engine.story import comings
+    from combat_engine.story import module as mod
+    from combat_engine.story.cast_list import resolve
+
+    second = "On the second round, three barn rats pour out of the hay."
+    hears = "The miller hears the fight and comes running."
+    third = "If the loft is still shut, the owl arrives when somebody opens it."
+    bloody = "The dog flees when bloodied."
+    points = "At 14 hit points or fewer the miller begs for mercy."
+    two = "Once only two rats are left, they flee."
+    lost = "The dog surrenders if things look hopeless."
+    dies = "If the miller dies, the dog runs away."
+    some = "When bloodied, 1 of the 3 dogs flees over the wall."
+    behind = "The dog retreats to the cart, where it can take up a better position."
+    page = " ".join((second, hears, third, bloody, points, two, lost, dies, some, behind))
+    foes = [("barn rat", 6), ("Oda the Miller", 1), ("yard dog", 2), ("owl", 1)]
+
+    def comes(sentence: str, who: str, count: int = 0, how: str = "round", at: int = 2) -> dict:
+        return {"sentence": sentence, "who": who, "count": count, "how": how, "round": at}
+
+    def stops(sentence: str, who: str, when: str, number: int = 0, whose: str = "",
+              how: str = "runs") -> dict:
+        return {"sentence": sentence, "who": who, "how": how, "when": when,
+                "number": number, "whose": whose}
+
+    asked: list[tuple[str, str]] = []
+    lines: list[str] = []
+
+    def read(*said: dict, book: dict[int, str] | None = None, silent: bool = False,
+             cast: list[tuple[str, int]] = foes, **more: object) -> dict[str, list[dict]]:
+        asked.clear()
+        lines.clear()
+
+        def ask(which: str, body: str) -> list[dict] | None:
+            asked.append((which, body))
+            return None if silent else [x for x in said if ("when" in x) == (which == "stops")]
+
+        scene = {"id": "barn", "kind": "combat", "name": "The Barn", "_pages": "3-3",
+                 "sets": "A barn.", "foes": [{"name": n, "count": c, "role": "brute",
+                                              **(more if n == cast[0][0] else {})}
+                                             for n, c in cast]}
+        comings.put_in({"scenes": [scene]}, lambda n: (book or {3: page}).get(n, ""), ask,
+                       lines.append)
+        made = mod.parse({"id": "b", "start": "barn", "scenes": [scene]}, Path("x.json"))
+        waves[:] = resolve(made.scene("barn"), party_level=1, draw=Random(7)).waves
+        got: dict[str, list[dict]] = {}
+        for f in scene["foes"]:
+            got.setdefault(f["name"], []).append(f)
+        return got
+
+    waves: list = []
+    plain = [[{"name": n, "count": c, "role": "brute"}] for n, c in foes]
+
+    got = read(comes(second, "barn rats", 3))["barn rat"]
+    out.that([(f["count"], f.get("at")) for f in got] == [(3, None), (3, 2)],
+             "three of the six rats come in the round the page names", str(got))
+    out.that([(w.at, len(w.refs)) for w in waves] == [(2, 3)],
+             "and the fight has them walk on then", str(waves))
+    for at, want in ((2, 2), (3, 3), (0, 2), (9, 3)):
+        got = read(comes(hears, "Oda", 1, "noise", at))["Oda the Miller"]
+        out.that([f.get("at") for f in got] == [want],
+                 f"who hears the fight from {at or 'nowhere said'} is there in round {want}",
+                 str(got))
+    got = read(comes(third, "owl", 1, "event", 0))
+    out.that("at" not in got["owl"][0] and any("owl should come later" in x for x in lines),
+             "what only an event brings stays put, and the import says so", str(lines))
+    for why, said in (
+            ("there from the start after all", comes(second, "barn rats", 3, "start", 2)),
+            ("a sentence that isn't on the page", comes(
+                "In the fourth round a dozen bats arrive from the rafters.", "barn rats")),
+            ("a sentence with nobody coming in it", comes(points, "barn rats")),
+            ("somebody who isn't in this fight", comes(second, "stable boy")),
+            ("the first round", comes(second, "barn rats", 3, "round", 1)),
+            ("a round no fight gets to", comes(second, "barn rats", 3, "round", 15)),
+            ("one who never stops", stops(
+                dies, "yard dog", "never", 0, "Oda")),
+            ("one the heroes would have to talk round", stops(
+                dies, "yard dog", "talked round", 0, "Oda")),
+            ("hit points the sentence doesn't give", stops(points, "Oda", "hurt", 40)),
+            ("one who fights on elsewhere", stops(behind, "yard dog", "few left")),
+            ("a wound the sentence doesn't speak of", stops(two, "barn rats", "hurt", 9)),
+            ("the death of one not here", stops(
+                dies, "yard dog", "somebody dies", 0, "king")),
+            ("one's own death", stops(dies, "yard dog", "somebody dies", 0, "yard dog"))):
+        got = read(said)
+        out.that(list(got.values()) == plain, f"nothing is made of {why}", str(got))
+    got = read(comes(second, "barn rats"), comes(second, "Oda"), comes(second, "yard dog"),
+               comes(second, "owl"))
+    out.that(list(got.values()) == plain and any("nobody would be there" in x for x in lines),
+             "a fight never begins with nobody in it", str(got))
+    got = read(comes(second, "barn rats", 3), at=4, worth=False)["barn rat"]
+    out.that([(f["count"], f["at"]) for f in got] == [(6, 4)], "a round already set stays",
+             str(got))
+
+    for why, said, who, want in (
+            ("wounds", stops(bloody, "yard dogs", "hurt"), "yard dog",
+             {"when": [{"bloodied": True}], "how": "runs"}),
+            ("wounds, and not how many dogs", stops(some, "yard dogs", "hurt", 3),
+             "yard dog", {"when": [{"bloodied": True}], "how": "runs"}),
+            ("so many hit points", stops(points, "Oda", "hurt", 14, how="gives up"),
+             "Oda the Miller", {"when": [{"hp": 14}], "how": "yields"}),
+            ("so few of them left", stops(two, "barn rats", "few left", 2), "barn rat",
+             {"when": [{"left": 2}], "how": "runs"}),
+            ("a lost fight, at a third of them", stops(lost, "yard dog", "few left", 7,
+             how="gives up"), "yard dog", {"when": [{"left": 3}], "how": "yields"}),
+            ("somebody's death", stops(dies, "yard dog", "somebody dies", 0, "the miller"),
+             "yard dog", {"when": [{"fallen": {"Oda the Miller": 1}}], "how": "runs"})):
+        got = read(said)[who]
+        out.that([f.get("quits") for f in got] == [want], f"what stops one: {why}", str(got))
+    got = read(comes(second, "barn rats", 3), stops(two, "barn rats", "few left", 2))["barn rat"]
+    out.that(len(got) == 2 and all("quits" in f for f in got),
+             "those who come later leave as the rest do", str(got))
+    got = read(stops(bloody, "yard dog", "hurt"), stops(dies, "yard dog", "somebody dies", 0,
+                                                       "Oda"))["yard dog"]
+    out.that([f["quits"]["when"] for f in got] == [[{"bloodied": True}]],
+             "the first of two reasons is kept", str(got))
+    got = read(comes(second, "rats", 0), cast=[("giant barn rat king", 1), ("barn rat", 2),
+                                               ("owl", 1)])
+    out.that([k for k, v in got.items() if "at" in v[0]] == ["barn rat"],
+             "a short name goes to the nearest of two alike", str(got))
+
+    got = read(comes(second, "barn rats", 3), book={3: "A quiet barn.", 4: page})["barn rat"]
+    out.that(len(got) == 2, "what is overleaf is read too", str(got))
+    got = read(comes(second, "barn rats", 3), book={
+        3: "A quiet barn.", 4: "Encounter Level 3 (700 XP) " + page})
+    out.that(list(got.values()) == plain and not asked,
+             "but not the next fight's page, and a page without a word of it costs no question",
+             f"{got} {len(asked)}")
+    got = read(silent=True)
+    out.that(list(got.values()) == plain and len(asked) == 2,
+             "with no answer the fight stays as it was", str(len(asked)))
+    out.that("- 6 x barn rat" in asked[0][1], "the model is shown who fights, and how many")
+
+
+def an_imported_fight_has_whoever_its_page_lists(out: Result) -> None:
+    """Pages of our own that print who is in the fight, through the import. #2553.
+
+    The model is a stand-in that gets it wrong the way the real one does: it says one
+    of them attacks, one waits, forgets the third, and names somebody not on the list.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import cast_list, gist, intake, llm
+    from combat_engine.story import module as mod
+
+    head = "This encounter includes the following creatures.\n"
+    pages = {
+        1: f"The Mill\n{head}Old Bram, mill boss (B)\n2 yard dogs (D)\n4 barn rats (R)\n"
+           "3 dwarf corpses (C)\n2 falling sack traps (T)\nThe boss sleeps by the stove.\n",
+        2: "4 Barn Rats (R)\nThe rats bite.\nCreatures:\n4 barn rats (R)\n",
+        3: f"The Ford\n{head}5 otters (O)\nBede the Ferryman (F)\nSwinging rope trap (S)\n"
+           "They ask for a toll.\n",
+        4: "The Lane\nA cart stands here. The carter is asleep on it.\n",
+        5: f"The Loft\n{head}12 yard dogs (D)\n1 nameless thing (N)\nThe dogs are hungry.\n",
+        6: f"The Bank\n{head}5 otters (O)\nThey guard their nest.\n",
+        7: "5 Otters (O)\nThe otters bite.\nCreatures:\n5 otters (O)\n",
+    }
+    stances = {1: "fight", 2: "fight", 3: "talk", 4: "fight", 5: "avoid", 6: "talk",
+               7: "fight"}
+    #: What the model says of each: count, role, rank, nature.
+    known = {"Old Bram": (1, "controller", "elite", "human"),
+             "Yard Dog": (9, "skirmisher", "elite", "beast"),
+             "Barn Owl": (1, "artillery", "standard", "beast"),
+             "Barn Rat": (1, "lurker", "standard", "beast"),
+             "Otter": (2, "skirmisher", "standard", "beast"),
+             "Bede the Ferryman": (1, "soldier", "standard", "human"),
+             "Carter": (1, "soldier", "standard", "human")}
+    asked: list[tuple[int, str]] = []
+
+    def answer(_role: object, messages: list[dict], schema: dict,
+               *, tag: str = "") -> dict:
+        said = messages[1]["content"]
+        page = next(n for n, body in pages.items() if body in said)
+        have = schema["properties"]
+        inner = have.get("beings", {}).get("items", {}).get("properties", {})
+        which = ("starts" if "starts" in inner else "beings" if inner else
+                 next(k for k in ("night", "page", "hard", "answer", "stance",
+                                  "wants", "trigger") if k in have))
+        asked.append((page, which))
+        return {
+            "starts": {"beings": [{"name": n, "does": "The carter is asleep on it.",
+                                   "starts": "attacks"} for n in ("Carter",)]},
+            "beings": {"beings": [
+                {"name": n, "count": c, "side": "foe", "role": role, "rank": rank,
+                 "nature": kind, "theme": ""} for n, (c, role, rank, kind) in known.items()],
+                "danger": "easy", "arrives_later": "", "goal": "", "special": ""},
+            "night": {"night": "no", "quote": ""}, "page": {"page": "now", "clue": ""},
+            "hard": {"quote": "The dogs are hungry.", "hard": "hard"},
+            "answer": {"cause": "", "answer": "starts"},
+            "wants": {"wants": "a toll", "doing": "waiting", "hides": ""},
+            "trigger": {"quote": "", "trigger": ""},
+            "stance": {"stance": stances[page], "quote": pages[page].splitlines()[-1]},
+        }[which]
+
+    raw = {"id": "list-probe", "party_level": 1, "start": "mill", "scenes": [
+        {"id": "mill", "name": "The Mill", "kind": "roleplay", "brief": "A mill.",
+         "_pages": "1-7", "exits": []}]}
+    told: list[str] = []
+    real = llm.structured
+    llm.structured = answer  # ty: ignore[invalid-assignment]
+    try:
+        woven = gist.weave(raw, lambda n: pages[n], gist.reader(llm.Role(), 5), say=told.append)
+    finally:
+        llm.structured = real
+    mod.parse(woven, Path("x.json"))
+    scenes = {s["id"]: s for s in woven["scenes"]}
+
+    def who(at: str) -> list[tuple]:
+        return [(f["count"], f["name"], f["role"], f["rank"], tuple(f["words"]))
+                for f in scenes.get(at, {}).get("foes", ())]
+
+    out.that([w[:2] for w in who("mill")] == [(1, "Old Bram"), (2, "Yard Dog"), (4, "Barn Rat")],
+             "one fight has everybody the page lists, as many as it says, and nobody else",
+             str(who("mill")))
+    out.that([w[2:] for w in who("mill")] == [
+        ("controller", "elite", ("human",)), ("skirmisher", "standard", ("beast",)),
+        ("lurker", "standard", ("beast",))],
+             "what each of them is comes from the model, and a pair isn't elite", str(who("mill")))
+    out.that(scenes["mill"]["kind"] == "combat" and "mill-if" not in scenes
+             and (1, "starts") not in asked,
+             "it starts by itself, and nobody is asked who attacks", str(list(scenes)))
+    out.that("mill-p2" not in scenes and any("p2: the fight before it" in x for x in told),
+             "the numbers overleaf aren't a second fight", str(told))
+    out.that("mill-p6-if" in scenes and "mill-p7" not in scenes,
+             "nor when the first waits for the party to start it", str(list(scenes)))
+    out.that([w[:2] for w in who("mill-p3-if")] == [(5, "Otter"), (1, "Bede the Ferryman")]
+             and scenes["mill-p3"]["kind"] == "roleplay" and "mill-p3-fight" not in scenes
+             and [n["name"] for n in scenes["mill-p3"]["npcs"]] == ["Otter", "Bede the Ferryman"],
+             "where the page wants talk they are all there to talk to, and fight only as one",
+             str(list(scenes)))
+    out.that([(t["count"], t["name"]) for t in scenes["mill"].get("traps", ())]
+             == [(2, "falling sack traps")]
+             and [t["name"] for t in scenes["mill-p3-if"].get("traps", ())]
+             == ["Swinging rope trap"] and "traps" not in scenes["mill-p3"]
+             and "traps" not in scenes["mill-p5"],
+             "the traps on the list are in the fight, and only there",
+             str({k: v.get("traps") for k, v in scenes.items()}))
+    bare = next(w for w in cast_list._traps_by_name() if w.isascii() and w.replace(
+        " ", "").isalpha() and 8 < len(w) < 40 and not intake._A_TRAP.search(w)
+        and not cast_list.find_by_name(w))
+    page = f"The Pit\n{head}2 yard dogs (D)\n3 {bare} (X)\n"
+    out.that([f["name"] for f in intake.foes_listed(page)] == ["yard dogs"]
+             and [(t["count"], t["name"]) for t in intake.traps_in(page)] == [(3, bare)],
+             "a trap we know by name is one, though the page doesn't say so", bare)
+    out.that((4, "starts") in asked and [w[1] for w in who("mill-p4")] == ["Carter"],
+             "a page without a list is read as before", str(who("mill-p4")))
+    out.that([(w[0], w[1], w[3]) for w in who("mill-p5")] == [
+        (12, "Yard Dog", "minion"), (1, "nameless thing", "standard")],
+             "a crowd is minions, and one the model says nothing of is there all the same",
+             str(who("mill-p5")))
+    out.that(scenes["mill-p5"]["difficulty"] == gist.HARDNESS["hard"]
+             and scenes["mill"]["difficulty"] == gist.HARDNESS["normal"],
+             "how hard it is still has to be in the page's own words",
+             str([scenes[k]["difficulty"] for k in ("mill", "mill-p5")]))
+
+
+def an_import_reads_what_a_fight_is_worth(out: Result) -> None:
+    """A fight whose page prints its price is worth that, and nobody in it is left out. #2552.
+
+    Through `printed.put_right`, which the import runs, and `cast_list.resolve`, which
+    fields a scene. The page is our own, in the shape such pages have.
+    """
+    from pathlib import Path
+    from random import Random
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import printed
+    from combat_engine.story.cast_list import resolve
+
+    head = "THE BARN\nEncounter Level 4 (1,125 XP)\nSetup\n12 barn hounds\n"
+    cards = ("12 Barn Hounds (H) Level 2 Skirmisher\nMedium natural beast XP 75 each\n"
+             "Odra, Keeper of the Long Level 3 Soldier\nBarn (O)\nMedium natural humanoid XP 125\n"
+             "Low Barn Level 1 Lurker\nDoor Creeper\nSmall natural beast XP 50\n"
+             "Ulla, Twin Miller Level 1 Brute\nMedium natural humanoid XP 60\n"
+             "Falling Beam Level 3 Obstacle\nTrap XP 100\n")
+
+    def scene(name: str, pages: str, *foes: tuple[str, int]) -> dict:
+        return {"id": name, "kind": "combat", "name": name, "_pages": pages, "sets": "A barn.",
+                "exits": [], "foes": [{"name": n, "count": c, "role": "skirmisher",
+                                       "rank": "standard"} for n, c in foes]}
+
+    def read(book: dict[int, str], *scenes: dict) -> list[dict]:
+        return printed.put_right({"scenes": list(scenes)}, lambda n: book.get(n, ""),
+                                 lambda _line: None)["scenes"]
+
+    hounds, odra = ("barn hound", 12), ("Odra", 1)
+    whole, = read({3: head + cards}, scene("a", "3-3", hounds, odra))
+    out.that(whole.get("xp") == 1125, "a fight is worth what its heading says, trap and all",
+             str(whole.get("xp")))
+    first, second = read({3: head + cards}, scene("a", "3-3", hounds), scene("b", "3-3", odra))
+    out.that((first.get("xp"), second.get("xp")) == (900, 125),
+             "two fights made of one page are each worth their own foes",
+             f"{first.get('xp')} and {second.get('xp')}")
+    first, second = read({3: head, 4: "Another page.\n" + cards},
+                         scene("a", "3-3", hounds), scene("b", "3-3", odra))
+    out.that((first.get("xp"), second.get("xp")) == (900, 125),
+             "and so when the cards are overleaf", f"{first.get('xp')} and {second.get('xp')}")
+    _, ulla = read({3: cards}, scene("a", "3-3", odra),
+                   scene("b", "3-3", ("Ulla, Twin Miller", 1)))
+    out.that(ulla.get("xp") == 60, "somebody named in full is found by all of it",
+             str(ulla.get("xp")))
+    alone, = read({3: head, 4: "THE LOFT\nEncounter Level 9 (4,000 XP)\n" + cards},
+                  scene("a", "3-3", hounds))
+    out.that(alone.get("xp") == 1125, "the next page's heading is another fight's",
+             str(alone.get("xp")))
+    first, second = read({3: cards}, scene("a", "3-3", hounds, ("stable boy", 2)),
+                         scene("b", "3-3", odra))
+    out.that("xp" not in first, "a foe without a card leaves the price open", str(first.get("xp")))
+    two, = read({3: head + "Encounter Level 5 (2,000 XP)\n" + cards}, scene("a", "3-3", odra))
+    out.that(two.get("xp") == 125, "with two headings on a page the cards decide",
+             str(two.get("xp")))
+    talk = dict(scene("t", "3-3"), kind="roleplay")
+    talk.pop("foes")
+    said, beside = read({3: head + cards}, talk, scene("a", "3-3", hounds))
+    out.that("xp" not in said and beside.get("xp") == 1125,
+             "a talk on the page is worth nothing, and takes nothing off the fight",
+             f"{said.get('xp')} and {beside.get('xp')}")
+    long, _ = read({3: cards}, scene("a", "3-3", ("low barn door creeper", 3)),
+                   scene("b", "3-3", odra))
+    out.that(long.get("xp") == 150, "a name that runs onto the next line is read whole",
+             str(long.get("xp")))
+    had, = read({3: head + cards}, dict(scene("a", "3-3", hounds), xp=700))
+    out.that(had["xp"] == 700, "a price somebody put in stays", str(had["xp"]))
+
+    def fielded(one: dict) -> int:
+        made = mod.parse({"id": "barn", "start": one["id"], "scenes": [one], "party_level": 1,
+                          "party_size": 5}, Path("x.json"))
+        return len(resolve(made.scene(one["id"]), party_level=1, draw=Random(7), party_size=5,
+                           stated_size=5).refs)
+
+    few = fielded(scene("a", "3-3", hounds))
+    priced, = read({3: head + cards}, scene("a", "3-3", hounds))
+    out.that(few < 12 == fielded(priced),
+             "our budget would cut them, and with the page's price all twelve come",
+             f"{few} and {fielded(priced)}")
+
+
+def an_import_reads_what_level_the_book_is_for(out: Result) -> None:
+    """The heroes begin where the book says, and not at 1 whatever it says. #2550.
+
+    `as_module` is what the import calls, on pages of our own: the ways books put it, and
+    the levels a book prints for other reasons.
+    """
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import propose
+
+    other = ("Each player brings a 2nd-level hero of their own. The keeper is a 9th-level "
+             "mage. This is hard for characters of 3rd level.")
+    says = {
+        "for characters of": ("An adventure for characters of 4th to 6th level.", 4),
+        "for so many of a level": ("It is designed for five 3rd-level player characters.", 3),
+        "takes them from": ("This adventure takes a party of five player characters (PCs) "
+                            "from 7th level to 10th level.", 7),
+        "a label": ("**Number of PCs:** 4 to 6. **Levels:** 2nd to 4th.", 2),
+        "at the": ("*Our Book* is designed for a party of four to six characters at the 8th "
+                   "to 10th level.", 8),
+        "plain numbers": ("This adventure is meant for characters of levels 3-5.", 3),
+        "two on a page": ("Levels: 5th to 8th. The next adventure is for characters of 9th "
+                          "level.", 5),
+        "two digits": ("An adventure for characters of 11th to 13th level.", 11),
+        "nothing": ("The road is long and the inn is warm.", 0),
+    }
+    with tempfile.TemporaryDirectory() as tmp, patch.object(propose, "MODULES", Path(tmp)):
+        for at, (how, (line, want)) in enumerate(says.items()):
+            pages = Path(tmp) / f"book{at}" / "pages"
+            pages.mkdir(parents=True)
+            for n, text in enumerate((other, line, "Levels: 14th to 16th.")
+                                     if want else (other, line)):
+                (pages / f"{n:04d}.txt").write_text(text)
+            made = propose.as_module(f"book{at}", propose.Ruled(
+                scenes={1: "roleplay"}, kinds={1: "roleplay"},
+                rulings=[(1, "The Gate", "scene", "roleplay")]), [1, 2])
+            got = mod.parse(made, Path(tmp) / "x.json").party_level
+            out.that(got == (want or 1), f"{how}: the heroes begin at level {want or 1}",
+                     f"level {got}")
+            out.that(propose.begins_at(f"book{at}") == want,
+                     f"{how}: and the import can tell whether a page said so",
+                     str(propose.begins_at(f"book{at}")))
+        bare = propose.as_module("book0", propose.Ruled(), [1])
+        out.that(bare["party_level"] == 4, "a book with no scenes keeps its level",
+                 str(bare["party_level"]))
+
+
 def a_scanned_book_is_read_again_from_its_pictures(out: Result) -> None:
     """**A scan with poor text is read again, and what is read out is marked.** #1791.
 
@@ -223490,6 +223886,9 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
         if which == "trigger":
             quote, does = sparks.get(said.rsplit("THE BEING: ", 1)[1], ("", ""))
             return {"quote": quote, "trigger": does}
+        if which == "answer" and "THE HEROES: " in said:
+            who, does = said.rsplit("THE BEING: ", 1)[1].split("\nTHE HEROES: ")
+            return {"quote": sparks[who][0], "answer": "yes"}
         if which == "answer":
             return {"cause": "", "answer": them[
                 said.rsplit("THE BEING: ", 1)[1]][4]}
@@ -223762,14 +224161,20 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
     ROOMS = ["Gate. It is shut.", "Yard. Weeds grow here.",
              f"Tower. {LINE}", "Well. It is dry."]
 
+    second: list[str] = []
+
     def numbered(lines: list[str]) -> str:
         return "\n\n".join(f"{n}. {x}" for n, x in enumerate(lines, 1))
 
     def reads(page: str, starts: str = "if", does: str = "ring the bell",
-              copied: str = LINE) -> gist.Gist | None:
-        def answer(_role: object, _messages: object, schema: dict,
+              copied: str = LINE, says: str = "yes", shown: str = "",
+              ) -> gist.Gist | None:
+        def answer(_role: object, messages: list[dict], schema: dict,
                    *, tag: str = "") -> dict:
             have = schema["properties"]
+            if "THE HEROES: " in (said := messages[1]["content"]):
+                second.append(said.rsplit("THE BEING: ", 1)[1])
+                return {"quote": shown or copied, "answer": says}
             inner = have.get("beings", {}).get("items", {}).get(
                 "properties", {})
             if "starts" in inner:
@@ -223821,6 +224226,16 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
     out.that(all(v == "ring the bell" for v in got.values()),
              "and the same sentence anywhere else still does",
              f"{ {k: v for k, v in got.items() if v != 'ring the bell'} }")
+    second.clear()
+    asks = [reads(f"# The Tower\n\n{LINE}", **more).people[0]["trigger"] for more in (  # ty: ignore[unresolved-attribute]
+        {}, {"says": "no"}, {"shown": "The bell is made of cheese and nobody rings it."})]
+    out.that(asks == ["ring the bell", "", ""]
+             and second == ["The keeper\nTHE HEROES: ring the bell"] * 3,
+             "and it has to hold when asked again: does the page say he attacks "
+             "because of it, in a sentence that is there", f"{asks} {second}")
+    second.clear()
+    reads(f"# The Tower\n\n{LINE}", does="attack him")
+    out.that(not second, "which nobody asks of a trigger that isn't one", str(second))
     calm = reads(f"# The Tower\n\n{plot}", starts="attacks", does="attack him")
     wild = reads(f"# The Tower\n\n{plot}", starts="attacks")
     out.that(calm is not None and not calm.foes and len(calm.wary) == 1
@@ -228055,6 +228470,22 @@ DRIVERS = {
     "moment_shown": (
         the_page_says_whose_moment_it_is,
         "the page says what a companion wants to do, while the player is asked (#1776, #2355)",
+    ),
+    "import_listed": (
+        an_imported_fight_has_whoever_its_page_lists,
+        "an imported fight has whoever its page lists, all in one fight (#2553)",
+    ),
+    "import_comings": (
+        an_imported_foe_comes_and_goes_as_its_page_says,
+        "an imported foe comes late, runs or gives up as its page says (#2068)",
+    ),
+    "import_price": (
+        an_import_reads_what_a_fight_is_worth,
+        "a fight is worth what its page prints, and nobody in it is left out (#2552)",
+    ),
+    "import_level": (
+        an_import_reads_what_level_the_book_is_for,
+        "the heroes begin at the level the book is for (#2550)",
     ),
     "scan_reread": (
         a_scanned_book_is_read_again_from_its_pictures,
