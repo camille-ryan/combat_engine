@@ -143303,6 +143303,65 @@ def an_effect_shows_its_dice(out: Result) -> None:
     out.that(said == "+2 to hit", "CONTROL: a plain bonus reads as it did", said)
 
 
+def a_jump_is_offered_and_told(out: Result) -> None:
+    """Where a jump lands, how likely, and what came of it, for the page. #2555."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.content import terrain
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.movement import leaps, place
+    from combat_engine.engine.skills import modifier
+
+    def board(pits: bool = True) -> tuple[Any, int]:
+        """A hero with a wall of pits three squares to the east, all seen."""
+        fight = Session.create(seed=3, level=1, pcs=["fighter"] * 2)
+        world, me = fight.world, fight.current
+        assert me is not None
+        world.decider = lambda _w, _k, options, _p="": options[0]
+        foes = [e for e, side in world.each(Side) if side.team is Team.ENEMY]
+        for gone in [*foes[1:], *(e for e, _ in list(world.each(Trap)))]:
+            world.despawn(gone)
+        place(world, foes[0], (world.grid.width - 1, world.grid.height - 1))
+        x, y = world.need(me, Position).square
+        for dy in range(-2, 3) if pits else ():
+            eid = terrain.arm(world, (x + 3, y + dy), level=1,
+                              printed=terrain.named_trap("t:900"))
+            world.need(eid, Trap).found = True
+        return fight, me
+
+    fight, me = board()
+    known, move = leaps(fight.world, me), render.movement(fight, fight.options())
+    assert move is not None
+    out.that(bool(known) and set(move.jumps) == {f"{a},{b}" for a, b in known},
+             "each square a jump gets to is offered", str(sorted(move.jumps)))
+    far = max(known, key=lambda sq: known[sq].dc)
+    one, key = move.jumps[f"{far[0]},{far[1]}"], known[far]
+    need = key.dc - modifier(fight.world, me, "athletics", purpose="jump")
+    makes = sum(die >= need for die in range(1, 21))
+    out.that(0 < makes < 20 and one.risky and one.says.startswith(f"{makes * 5}% "),
+             "with the chance of the die, and in yellow where it may fall short",
+             f"{makes} in 20: {one.says}")
+    sure = [move.jumps[f"{a},{b}"] for (a, b), leap in known.items() if not leap.dc]
+    out.that(bool(sure) and all(not j.risky and j.says == "Sure to land there" for j in sure),
+             "one that needs no roll is sure", str([j.says for j in sure]))
+    out.that([tuple(sq) for sq in one.path] == list(key.path), "along its own way", str(one.path))
+
+    for die, word, lands in ((20, "far enough", True), (2, "it falls short", False)):
+        fight, me = board()
+        fight.world.rng.loaded = die
+        since = len(fight.world.bus.log)
+        fight.walk_to(far, mode="jump")
+        said = render.narrate_span(fight, list(fight.world.bus.log)[since:])
+        at = fight.world.need(me, Position).square
+        out.that(f"jumps: {die}" in said and word in said and (at == far) == lands,
+                 f"a {die} is told as a jump, and that {word}", f"{said} -> {at}")
+    fight, me = board(pits=False)
+    move = render.movement(fight, fight.options())
+    out.that(move is not None and move.jumps == {},
+             "CONTROL: with nothing to jump over there is no jump", str(move and move.jumps))
+
+
 def a_trap_that_can_be_broken_is_shown(out: Result) -> None:
     """Its hit points on the card, a blow at it in the log, and its end. #2076."""
     from combat_engine.api import render
@@ -228593,6 +228652,10 @@ DRIVERS = {
     "dice_told": (
         an_effect_shows_its_dice,
         "an effect that adds dice says which, and not +0 (#2383)",
+    ),
+    "jump_told": (
+        a_jump_is_offered_and_told,
+        "a jump over a danger is offered with its chance, and told in the log (#2555)",
     ),
     "break_told": (
         a_trap_that_can_be_broken_is_shown,

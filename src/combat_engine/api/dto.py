@@ -368,6 +368,17 @@ class EventDTO(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+class JumpDTO(BaseModel):
+    """One jump on offer. It has its own route: a walk to the same square goes another way
+    or falls in. #2555."""
+
+    path: list[Square]
+    #: Whether it may fall short, or gives somebody a swing.
+    risky: bool
+    #: The chance to land there, and what else may happen on the way.
+    says: str
+
+
 class MovementDTO(BaseModel):
     """Where this creature may walk, and what it would cost it to.
 
@@ -385,6 +396,8 @@ class MovementDTO(BaseModel):
     #: offered one `run` option per square for a while and this list was
     #: missing, so the only surface that could run was the enumerated one.
     run: list[Square] = Field(default_factory=list)
+    #: Where a jump lands that a safe walk doesn't get to, keyed "x,y". #2555.
+    jumps: dict[str, JumpDTO] = Field(default_factory=dict)
     #: The route to each reachable square, keyed "x,y". What the page draws
     #: when the player points at one.
     paths: dict[str, list[Square]] = Field(default_factory=dict)

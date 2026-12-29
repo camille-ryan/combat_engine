@@ -30,6 +30,7 @@ const GLYPHS = {
   rise: ["M12 25 L24 13 L36 25", "M12 37 L24 25 L36 37"],
   boot: ["!M17 8 H29 V26 C37 27 40 30 40 37 H17 Z"],
   run: ["!M23 10 H33 V25 C40 26 42 29 42 35 H23 Z", "M7 15 H17 M5 24 H17 M8 33 H17"],
+  leap: ["M8 34 C12 12 33 12 38 30", "M30 25 L38 32 L43 22", "M6 41 H16 M32 41 H42"],
   step: ["M10 24 H32", "M24 15 L33 24 L24 33", "M39 12 V36"],
   charge: ["M8 24 H28", "!M26 11 L42 24 L26 37 Z"],
   star: ["!M24 7 L29 19 L42 20 L32 28 L35 41 L24 34 L13 41 L16 28 L6 20 L19 19 Z"],
@@ -94,7 +95,7 @@ const WEAPONS = [
 ];
 
 const ACTIONS = {
-  walk: ["boot", "#3f7a52"], run: ["run", "#3f7a52"], shift: ["step", "#3f7a52"],
+  walk: ["boot", "#3f7a52"], run: ["run", "#3f7a52"], shift: ["step", "#3f7a52"], jump: ["leap", "#3f7a52"],
   charge: ["charge", "#8a4a2c"], stand: ["rise", "#3f7a52"], escape: ["step", "#8a4a2c"],
   second_wind: ["breath", "#2f8a5a"], action_point: ["star", "#a9832a"],
   total_defence: ["shield", STEEL], ready: ["clock", STEEL], bull_rush: ["shove", "#8a4a2c"],

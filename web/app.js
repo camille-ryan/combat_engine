@@ -119,10 +119,10 @@ let picking = null;
 // A thing with nothing to aim, pressed once by its number key and waiting for the second.
 let armed = null;
 
-//: The three ways of moving, as the page names them, against the `Action.kind`
+//: The ways of moving, as the page names them, against the `Action.kind`
 //: each one resolves to. Walking is called "walk" here and "move" on the wire
 //: because "move" is also the name of the action it costs.
-const MOVE_MODES = { walk: "move", run: "run", shift: "shift" };
+const MOVE_MODES = { walk: "move", run: "run", shift: "shift", jump: "jump" };
 
 function isMoveMode(mode) {
   return typeof mode === "string" && Object.hasOwn(MOVE_MODES, mode);
@@ -271,14 +271,15 @@ function previewPath(at) {
     return;
   }
   const move = (state && state.movement) || {};
-  const path = at ? (move.paths || {})[at] : null;
+  const leap = aiming === "jump" ? (move.jumps || {})[at] : null;
+  const path = !at ? null : aiming === "jump" ? leap?.path : (move.paths || {})[at];
   if (at === shownPath) return;
   shownPath = at;
   clear(el.highlights);
   if (!path) return;
   for (const sq of path) tint(el.highlights, "hl hl-path", sq);
-  const why = (move.warnings || {})[at];
-  if (why) say(why, "warn");
+  const why = leap ? leap.says : (move.warnings || {})[at];
+  if (why) say(why, leap && !leap.risky ? "" : "warn");
 }
 
 // Whether to show a creature as out of the fight.
@@ -693,6 +694,10 @@ function movementRows(s) {
   }
   if ((move.shift || []).length) {
     rows.push(["Shift", "shift", move.shift, `one square, provokes nothing${traded}`]);
+  }
+  const jumps = Object.values(move.jumps || {});
+  if (jumps.length) {
+    rows.push(["Jump", "jump", jumps.map((j) => j.path.at(-1)), `over a pit or another danger, with an Athletics check${traded}`]);
   }
   return rows;
 }
@@ -2330,7 +2335,7 @@ function pick([x, y]) {
     return;
   }
   if (aiming === null) {
-    say("Pick Move, Run, Shift or a power first, then click a square.", "warn");
+    say("Pick a way to move or a power first, then click a square.", "warn");
     return;
   }
   const square = [x, y];
@@ -2348,6 +2353,7 @@ function pick([x, y]) {
       say(
         aiming === "shift"
           ? "A shift is one square, and not onto somebody else."
+          : aiming === "jump" ? "No jump lands there."
           : "You cannot reach that square.",
         "warn",
       );

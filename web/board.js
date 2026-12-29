@@ -122,6 +122,10 @@ function movementTones(movement, mode) {
       ["free", m.shift || []],
     ];
   }
+  if (mode === "jump") {
+    const jumps = Object.values(m.jumps || {});
+    return ["risky", "free"].map((tone) => [tone, jumps.filter((j) => j.risky === (tone === "risky")).map((j) => j.path.at(-1))]);
+  }
   if (mode === "run") {
     const warned = m.warnings || {};
     const risky = [];

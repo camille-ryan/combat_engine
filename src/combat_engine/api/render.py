@@ -64,7 +64,7 @@ from combat_engine.engine.events import (
     TurnEnd,
     TurnStart,
 )
-from combat_engine.engine.movement import risk_along, swim_dc
+from combat_engine.engine.movement import leaps, risk_along, swim_dc
 from combat_engine.engine.query import (
     alive,
     creatures,
@@ -74,6 +74,7 @@ from combat_engine.engine.query import (
     squares,
     surge_value,
 )
+from combat_engine.engine.skills import modifier
 from combat_engine.engine.types import (
     ActionType,
     Condition,
@@ -314,6 +315,7 @@ _AT_THE_DOOR = {
     "door": ("pushes at a door", "it gives", "it holds"),
     "break objects": ("tries to break a door down", "it gives", "it holds"),
     "open lock": ("picks at a lock", "it opens", "it stays shut"),
+    "jump": ("jumps", "far enough", "it falls short"),
 }
 
 
@@ -1061,6 +1063,8 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         return f"command {mine} to attack {who}" if who else f"command {mine}"
     if action.kind == "run":
         return f"run to {tuple(action.dest)}"
+    if action.kind == "jump":
+        return f"jump to {tuple(action.dest)}"
     if action.kind == "wield":
         # **Which weapon.** Every swap read "wield", so three of them on a
         # ranger's card were the same word three times.
@@ -1598,7 +1602,19 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
     # options arrive in.
     rank = {"move": 3, "run": 2, "shift": 1}
     best: dict[str, int] = {}
+    jumps: dict[str, dto.JumpDTO] = {}
+    over = leaps(world, actor) if any(a.kind == "jump" for a in options) else {}
+    springs = modifier(world, actor, "athletics", purpose="jump") if over else 0
     for action in options:
+        if action.kind == "jump" and action.dest in over:
+            lands = max(0.0, min(1.0, (21 - over[action.dest].dc + springs) / 20))
+            why = risk_along(world, actor, list(action.path))
+            sure = "Sure to land there" if lands >= 1 else (
+                f"{lands:.0%} to land there (Athletics), or it comes down short")
+            jumps[f"{action.dest[0]},{action.dest[1]}"] = dto.JumpDTO(
+                path=list(action.path), risky=bool(why) or lands < 1,
+                says=sure + (f". It {why}" if why else ""))
+            continue
         if action.kind not in rank or action.dest is None:
             continue
         square = tuple(action.dest)
@@ -1632,6 +1648,7 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
         risky=sorted(risky),
         shift=sorted(shift),
         run=sorted(run),
+        jumps=jumps,
         paths=paths,
         warnings=warnings,
     )
