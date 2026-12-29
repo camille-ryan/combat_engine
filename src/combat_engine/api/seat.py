@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from combat_engine.engine import Action, Encounter, World, legal, perform
 from combat_engine.engine.components import Health, Side, Team
 from combat_engine.engine.query import alive, can_act, mind
+from combat_engine.policy import spending
 from combat_engine.story import Shape, away, corners_of, ways_through
 from combat_engine.story.plain import listed
 from combat_engine.story.seat import Tally, Way
@@ -178,6 +179,13 @@ class StoryFight(Session):
              "plays": eid in self.mine, "ally": eid not in self.seat.party}
             for eid in (*self.seat.party, *self.seat.allies()) if alive(self.world, eid)]}
 
+    def spends(self) -> list[dict[str, Any]]:
+        """The player's own heroes nobody has said may use up what they carry. #1102."""
+        if self.seat is None or not (self.awaiting and self.by_hand):
+            return []
+        return [{**one, "id": self.wire.id(eid), "plays": eid in self.mine}
+                for eid, one in self.seat.unsaid(self.world, self.wire).items()]
+
     def play_for_me(self) -> None:
         """The computer plays the rest, from wherever the fight is."""
         self.by_hand = False
@@ -322,10 +330,49 @@ class Seat:
         #: took over for this fight.
         self.party: list[int] = []
         self.taken: frozenset[int] = frozenset()
+        #: May this hero of the player's own use up what they carry? For one fight. #1102.
+        self.may: dict[int, bool] = {}
 
     def _mine(self) -> frozenset[int]:
         return self.taken | {eid for slot, eid in enumerate(self.party)
                              if whose.plays(self.story, slot)}
+
+    def _own(self) -> list[int]:
+        """The player's own heroes, whoever plays them in this fight."""
+        return [eid for slot, eid in enumerate(self.party)
+                if self.story.campaign.controls(slot) == "human"]
+
+    def unsaid(self, world: World, wire: Wire) -> dict[int, dict[str, Any]]:
+        """Whom to ask about before the computer plays them, and what they carry. In a hard
+        fight companions may use it up, and the player's own hero never unasked. #1102."""
+        if self.story.god:
+            return {}
+        open_ = [e for e in self._own() if e not in self.may and alive(world, e)]
+        if not open_ or not spending.hard_fight(world):
+            return {}
+        return {eid: {"name": self.story.campaign.persona(self.party.index(eid)).name,
+                      "what": list(dict.fromkeys(wire.power(ref) for ref in things))}
+                for eid in open_ if (things := spending.carries(world, eid))}
+
+    def allow(self, world: World, eid: int, yes: bool) -> None:
+        """The player has said whether their own hero may, in this fight."""
+        if eid not in self._own():
+            raise ValueError("That is not your own hero.")
+        self.may[eid] = yes
+        self._let(world)
+
+    def _let(self, world: World) -> None:
+        own = self._own()
+        spending.let(world, [e for e in self.party
+                             if (self.may.get(e, False) if e in own else True)])
+
+    def _ask_first(self, world: World, mine: frozenset[int]) -> None:
+        """Of heroes the computer plays from the start, before anybody moves."""
+        wire = Wire.of(world)
+        for eid, one in self.unsaid(world, wire).items():
+            if eid not in mine:
+                said = self.story.gate.ask_free(0, "spend", "", [one])
+                self.allow(world, eid, said == 0)
 
     def allies(self) -> list[int]:
         """Who fights beside the party and is none of it: the computer's, unless taken."""
@@ -368,8 +415,10 @@ class Seat:
     def sit(self, world: World, encounter: Encounter, policy: Any) -> Any:
         campaign = self.story.campaign
         party = characters(world)
-        self.party, self.taken = party, frozenset()
+        self.party, self.taken, self.may = party, frozenset(), {}
         mine = self._mine()
+        self._let(world)
+        self._ask_first(world, mine)
         if not mine:
             return policy
         self.fight = StoryFight(

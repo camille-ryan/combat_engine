@@ -44367,6 +44367,86 @@ def what_a_power_lends_its_friends_is_priced(out: Result) -> None:
     out.that(seen[0] > 0.5 and seen[1] == 0, "**and it is in what the AI weighs**", str(seen))
 
 
+def a_holder_knows_what_walking_off_costs(out: Result) -> None:
+    """*"If you move away from the creature you're grabbing, you let go."* The AI saw no
+    loss in that, though it had paid an attack for the hold. #2592."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.types import Relation, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def board(ref: str = "m3795", *, holds: bool = True, hauls: bool = False) -> tuple[Any, ...]:
+        """A monster holding the hero beside it, and another hero further off."""
+        D.forget()
+        world = World(bus=Bus(), grid=Grid(24, 24), rng=Rng(3))
+        me = spawn(world, ref, (5, 5), team=Team.ENEMY)
+        one = chargen.spawn(world, chargen.Character("cleric", 10, []), (6, 5))
+        two = chargen.spawn(world, chargen.Character("wizard", 10, []), (5, 13))
+        for who in (one, two):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 200
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        cast = Cast(world=world, me=me, ref="zz")
+        if holds:
+            cast.grab(on=one)
+        if hauls:
+            cast.hauls()
+        D.forget()
+        return world, enc, me, one, two
+
+    pol = D.DoctrinePolicy()
+
+    def step(kind: str, dest: tuple[int, int], **how: Any) -> tuple[float, bool]:
+        """What the AI says that move loses, and whether the hold then stands."""
+        world, enc, me, one, _ = board(**how)
+        row = next(a for a in legal(world, enc, me) if a.kind == kind and a.dest == dest)
+        said = pol.weighed(world, enc, me, row).get("hold_lost", 0.0)
+        perform(world, enc, me, row)
+        return said, one in world.relations.targets(Relation.GRABBED_BY, me)
+
+    said, still = step("move", (0, 5))
+    out.that(said > 0 and not still, "**walking off loses the hold, and the AI knows it**",
+             f"{said:.1f}, held {still}")
+    said, still = step("move", (2, 5))
+    out.that(said == 0 and still, "**three squares back its long arms still hold on**",
+             f"{said:.1f}, held {still}")
+    said, still = step("shift", (4, 5))
+    out.that(said == 0 and still, "a step that stays in reach loses nothing",
+             f"{said:.1f}, held {still}")
+    said, still = step("move", (0, 5), hauls=True)
+    out.that(said == 0 and still, "**nor does one that takes the captive along**",
+             f"{said:.1f}, held {still}")
+    said, still = step("move", (0, 5), holds=False)
+    out.that(said == 0 and not still, "THE CONTROL: with nobody held there is nothing to lose",
+             f"{said:.1f}")
+
+    # Most of the worth is the attack that needs a hold.
+    world, _, me, one, _ = board()
+    need = [r for r in T.swings(world, me) if T._needs_a_hold(world, me, r)]
+    out.that(need == ["m3795a1"], "`m3795a1` is the attack that needs somebody held", str(need))
+    full = T.hold_worth(world, me, one)
+    world, _, me, one, _ = board("m80")
+    plain = T.hold_worth(world, me, one)
+    out.that(full > plain, "**so its hold is worth more than one of a monster without any**",
+             f"{full:.1f}, {plain:.1f}")
+
+    # The choice: a hold makes a charge at somebody else worth less, by just that.
+    got = {}
+    for holds in (True, False):
+        world, enc, me, _, two = board(holds=holds)
+        got[holds] = max(pol.score(world, enc, me, a) for a in legal(world, enc, me)
+                         if a.kind == "charge" and two in a.targets)
+    out.that(got[False] - got[True] > full / 2, "**a charge at another is worth less by it**",
+             f"{got[True]:.1f} holding, {got[False]:.1f} free, {full:.1f} for the hold")
+
+
 def the_ai_knows_all_a_trap_does(out: Result) -> None:
     """A trap may strike when somebody comes near, walks off, or starts or ends a turn
     there. The AI saw only its first attack, so a walk past one looked free. #2110."""
@@ -104266,13 +104346,14 @@ def a_background_gives_one_of_three_things(out: Result) -> None:
 
     from combat_engine import chargen
     from combat_engine.chargen import Character, class_training, skill_pool, spawn
+    from combat_engine.chargen.languages import TONGUES
     from combat_engine.engine.components import Mods, Skills
 
     cls = "fighter"
     listed = set(skill_pool(cls)[0]) | set(chargen.given_skills(cls, ""))
     ref, new = next((r, chargen.background_learnable(r, cls)[0])
                     for r, _ in chargen._background_pool()
-                    if len(chargen.background_skills(r)) > 1
+                    if len(chargen.background_skills(r)) > 1 and r in TONGUES
                     and chargen.background_learnable(r, cls))
     first, last = chargen.background_skills(ref)[0], chargen.background_skills(ref)[-1]
     out.that(new not in listed and new in chargen.background_skills(ref)
@@ -104344,6 +104425,7 @@ def a_background_pays_its_own_benefit(out: Result) -> None:
     from combat_engine import chargen, db
     from combat_engine.chargen import Character, spawn
     from combat_engine.chargen.backgrounds import BENEFITS
+    from combat_engine.chargen.languages import CHOICES, GIVES, SPOKEN
     from combat_engine.engine.components import Initiative, Mods
     from combat_engine.engine.skills import SKILLS
 
@@ -104380,9 +104462,14 @@ def a_background_pays_its_own_benefit(out: Result) -> None:
                         for skill in _re.findall(word + "|initiative", got[2]):
                             bonus[skill] = int(got[1])
             have = BENEFITS[ref]
-            tongue = bool(_re.search(r"languages?\b", low))
-            if (learns, bonus, tongue) != (set(have.learns), have.bonus,
-                                           "language" in have.owed):
+            # What the page gives of languages: any, or those it names that are spoken here.
+            tongue: set[str] = set()
+            if _re.search(r"languages?\b", low):
+                tongue = set(SPOKEN) if "of your choice" in low else {
+                    w for w in SPOKEN if w in low.partition("when not")[0]} or {"owed"}
+            pay = set(CHOICES[ref][0][2]) if ref in CHOICES else set(GIVES.get(ref, ())[1:])
+            if (learns, bonus, tongue) != (set(have.learns), have.bonus, pay | (
+                    {"owed"} if "language" in have.owed else set())):
                 wrong.append((ref, learns, bonus, tongue))
         out.that(not wrong, "and what is written is what the page says", f"{wrong}")
 
@@ -104408,6 +104495,104 @@ def a_background_pays_its_own_benefit(out: Result) -> None:
     dealt = {r for r, _ in chargen._background_pool()}
     out.that(all(not BENEFITS[r].bonus and not BENEFITS[r].learns for r in dealt & set(BENEFITS)),
              "nobody dealt a background changes", f"{sorted(dealt & set(BENEFITS))}")
+
+
+def a_background_gives_a_language(out: Result) -> None:
+    """A page's own benefit may be a language, and one that lists languages offers one in
+    place of its +2. The hero page asks, and the hero speaks it. #2419."""
+    import re as _re
+    from dataclasses import replace
+
+    from combat_engine import chargen, db
+    from combat_engine.api import hero as page
+    from combat_engine.chargen.languages import SPOKEN, TONGUES
+    from combat_engine.story import Party, maker
+
+    # The lists read a second way, off the pages.
+    said = {k: m[1].lower() for k, v in db.localisation().items() if k.startswith("x6_")
+            and (m := _re.search(r"Associated Languages?:\s*(.*?)(?: benefit:|\n|$)",
+                                 v.get("rules_text", ""), _re.I))}
+    if said:
+        want = {}
+        for ref, line in said.items():
+            named = {w for w in SPOKEN if _re.search(rf"\b{w}\b", line)}
+            if line.startswith("any"):
+                named = set(SPOKEN) - named
+            elif _re.search(r"spoken by your|imitated", line):
+                named = set(SPOKEN)
+            if named:
+                want[ref] = named
+        got = {ref: set(words) for ref, words in TONGUES.items()}
+        out.that(want == got and len(got) > 70, "each page offers the languages it lists",
+                 str({r: (want.get(r), got.get(r)) for r in want.keys() | got.keys()
+                      if want.get(r) != got.get(r)}))
+        out.that(all(len(set(said[r].split())) <= 6 for r in said.keys() - got.keys()),
+                 "and those left out name none spoken here",
+                 str(sorted({said[r] for r in said.keys() - got.keys()})))
+
+    def draft(past: str, race: str = "r2", **more: str) -> tuple[Any, dict[str, Any], list[str]]:
+        made = page.draft(1, 3, "", {
+            "class:0": "warlord", "race:0": race, "background:0": past,
+            **{k.replace("__", ":"): v for k, v in more.items()}}, Party())
+        slots = {s.id: s for x in made.steps for g in x.groups for s in g.slots}
+        return made, slots, [s.key for s in made.steps for g in s.groups for x in g.slots
+                             if x.id.startswith("language:x6")]
+
+    def refs(slots: dict[str, Any], id_: str) -> list[str]:
+        return [o.ref for o in slots[id_].options] if id_ in slots else []
+
+    one, few, own, choice = "x6_150", "x6_301", "x6_2", "x6_1"
+    made, slots, asks = draft(one)
+    label = {o.ref: o.label for o in slots["knack:0"].options}.get("language")
+    out.that(label == "Draconic as a language" and made.hero.speaks == ["Common", "Dwarven"]
+             and slots["knack:0"].suggested != "language" and not asks,
+             "it is offered in place of the +2, and nobody has it unasked", f"{label}")
+    made, _, asks = draft(one, knack__0="language")
+    out.that(made.hero.speaks == ["Common", "Dwarven", "Draconic"] and not asks
+             and made.hero.unspoken == 0,
+             "one the page names is spoken once it is picked, with nothing more to ask",
+             f"{made.hero.speaks} {asks}")
+    made, slots, asks = draft(few, knack__0="language")
+    out.that(asks == ["background"] and refs(slots, f"language:{few}:0") == ["draconic", "goblin"]
+             and made.hero.unspoken == 1,
+             "where it names more, the background's step asks which", f"{asks}")
+    made, _, _ = draft(few, knack__0="language", **{f"language__{few}__0": "goblin"})
+    out.that(made.hero.speaks == ["Common", "Dwarven", "Goblin"], "and that one is spoken",
+             str(made.hero.speaks))
+    out.that("language" not in refs(draft(one, race="r1")[1], "knack:0"),
+             "one their people speak anyway is not offered")
+    given, slots, _ = draft(own)
+    facts = next(o for o in slots["background:0"].options if o.ref == own).facts
+    out.that(given.hero.speaks == ["Common", "Dwarven", "Elven"] and "Elven" in facts
+             and "not in the game" not in facts,
+             "a page's own benefit is given unasked, and its card says it", facts)
+    made, slots, asks = draft(choice, **{f"language__{choice}__0": "giant"})
+    out.that(asks == ["background"] and len(refs(slots, f"language:{choice}:0")) == len(SPOKEN) - 2
+             and made.hero.speaks == ["Common", "Dwarven", "Giant"],
+             "and one of the player's choice is asked for", f"{asks} {made.hero.speaks}")
+
+    want = {"class:0": "warlord", "race:0": "r2"}
+    heroes = [page.made(1, 3, Party(), {**want, **more}, "A")[0] for more in (
+        {"background:0": few, "knack:0": "language", f"language:{few}:0": "goblin"},
+        {"background:0": few}, {"background:0": choice, f"language:{choice}:0": "giant"})]
+    skill = [chargen.background_skill(s.background, s.choices) for s in heroes[:2]]
+    out.that([s.speaks[2:] for s in heroes] == [("goblin",), (), ("giant",)]
+             and skill[0] == "" and skill[1] != "",
+             "a hero who is made has the language or the +2, never both",
+             f"{[s.speaks for s in heroes]} {skill}")
+    # A hero from before this is asked nothing at a new level, and speaks the usual one.
+    old = replace(heroes[2], languages=[])
+    heard: list[str] = []
+
+    def answer(question: Any) -> int:
+        heard.append(f"{question.key}:{question.kind}")
+        return question.default
+
+    up = maker.level_up(old, answer, seed=1)
+    out.that(old.speaks[2:] == ("draconic",) and "language:x6_1" not in heard and heard != []
+             and up.background == choice,
+             "a hero from before speaks the one most foes do, and a new level asks nothing",
+             f"{old.speaks} {heard}")
 
 
 def a_background_asks_who_may_have_it(out: Result) -> None:
@@ -117339,6 +117524,314 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
 
 
 
+def a_traps_card_says_all_its_hit_does(out: Result) -> None:
+    """The card of a trap said its damage and burn, and nothing of what else a hit or a
+    miss does, nor of its other attacks. Every trap here really hits, and really misses,
+    and what it did is looked for on the card. #2110, #2253."""
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.api import dangers
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, traps
+    from combat_engine.engine.components import Health, Position, Trap
+    from combat_engine.engine.query import active
+
+    def play(ref: str, roll: int) -> tuple[list[str], set[str], int]:
+        """Its card, the states it left somebody in, and how far they went."""
+        world = World(bus=Bus(), grid=Grid(30, 30), rng=Rng(3))
+        one = chargen.spawn(world, chargen.Character("fighter", 1, []), (15, 16))
+        for who in (one, spawn(world, "m80", (28, 28))):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 5000
+        row = must(terrain.named_trap(ref), ref)
+        eid = terrain.arm(world, (15, 15), level=int(row["level"] or 1), ref=ref, printed=row)
+        # Not started: a trap that wins the first turn would have hit before this blow.
+        world.encounter = Encounter(world)
+        trap = world.need(eid, Trap)
+        card = dangers.trap(trap, False, 1)
+        world.rng.loaded = roll
+        traps.fire(world, eid, one, attack_bonus=60 if roll > 1 else -60)
+        x, y = world.need(one, Position).square
+        return card, {c.value for c in active(world, one)}, max(abs(x - 15), abs(y - 16))
+
+    refs = [r for (r,) in game().execute("select ref from trap order by ref")
+            if terrain.named_trap(r) is not None]
+    silent, still, held = [], [], 0
+    for ref in refs:
+        for roll, word in ((19, "Hit: "), (1, "Miss: ")):
+            card, states, went = play(ref, roll)
+            first = " ".join([d for d in card if d.startswith(word)][:1])
+            if any(d.startswith("On a hit, a second") for d in card):
+                first = " ".join(card)
+            held += len(states)
+            if "unconscious" in states:     # whoever is out is lying down
+                states.discard("prone")
+            if lost := {s for s in states if s not in first.lower()}:
+                silent.append((ref, word, sorted(lost), first))
+            if went and not re.search("pushed|pulled|slid|last square", first):
+                still.append((ref, word, went, first))
+    out.that(len(refs) > 400 and held > 200 and not silent,
+             "every state a trap leaves somebody in is on its card",
+             f"{len(refs)} traps, {held} states, {silent[:3]}")
+    out.that(not still, "and so is being moved", str(still[:3]))
+
+    def says(ref: str) -> list[str]:
+        return play(ref, 19)[0]
+
+    wants = {
+        "t:29": ["On its turn instead, if it can: one creature within 1 square, vs. AC",
+                 "Hit: 2d6+5 damage, immobilized (escape DC 16)"],
+        "t:283": ["On its turn, after that: each creature within 2 squares, vs. Fortitude",
+                  "Hit: 1d8+3 thunder damage, knocked prone", "Miss: half damage"],
+        "t:461": ["On somebody coming within 1 square, once each turn: them, vs. AC"],
+        "t:521": ["On somebody starting their turn on it, once each turn: them, vs. Fortitude",
+                  "Hit: 4d6+3 damage, restrained (escape DC 19)"],
+        "t:1033": ["On somebody coming within 1 square, once: each creature within 1 square, "
+                   "vs. Reflex", "Hit: 2d6+10 damage, knocked prone", "Miss: half damage"],
+        "t:1043": ["On somebody ending their turn within 10 squares without having moved, "
+                   "once each turn: them, vs. Reflex"],
+        "t:1141": ["On somebody walking away from within 1 square, once each turn: them, vs. AC"]}
+    odd = [(ref, says(ref)) for ref, tail in wants.items() if says(ref)[-len(tail):] != tail]
+    out.that(not odd, "a trap with other attacks says when each comes and what it does",
+             str(odd[:2]))
+    quiet = [ref for ref in terrain.ALSO if not any(d.startswith("On ") for d in says(ref))]
+    out.that(not quiet, "and no such trap is left out", str(quiet))
+    new = dangers.trap(Trap(ref="zz", damage="1d6", also=(("sneezes", 1, "turn", {}),),
+                            woken_on=(("sneezes",),)), False, 1)
+    out.that("Set off by something else" in new and any("At another time" in d for d in new),
+             "a word of the rules that the card doesn't know yet does not break it", str(new))
+    out.that(says("t:1043")[0] == "Set off by ending a turn within 1 square",
+             "one that waits for a turn to end says so", str(says("t:1043")[:2]))
+    rolled = [d for d in says("t:944") if "(rolled each time)" in d]
+    out.that(len(rolled) == 2 and "force, lightning or thunder damage" in rolled[0],
+             "one that rolls its kind of damage says which there are", str(rolled))
+    for ref, want in (
+            ("t:11", "Hit on somebody already prone: no damage, their turn ends"),
+            ("t:14", "Hit on somebody already bloodied: 3d10+5 damage, immobilized "
+                     "(escape DC 20)"),
+            ("t:110", "slowed (save ends)"), ("t:17", "stunned (save ends) on a critical hit"),
+            ("t:274", "immobilized (save at -2 ends); on a failed save, restrained (save at "
+                      "-2 ends); on a failed save, petrified"),
+            ("t:152", "On a hit, a second attack vs. Fortitude")):
+        out.that(any(want in d for d in says(ref)), f"{ref} says: {want}", str(says(ref)))
+
+
+def the_hero_page_lights_what_goes_with_the_party(out: Result) -> None:
+    """One card sets a thing up, and another gains from it. Where a friend or the hero has
+    one half, the page marks the other half, and says whose it is. #1782."""
+    from combat_engine.api import hero as page
+    from combat_engine.chargen import tricks
+    from combat_engine.engine.dsl import get
+    from combat_engine.story import Party
+
+    ME = {"class:0": "fighter", "race:0": "r2"}
+
+    def crew(*has: str, down: bool = False) -> Party:
+        """One friend, who has these and nothing else."""
+        party = Party.of(["cleric"], 1, seed=1)
+        friend = party.sheets[0]
+        friend.powers = [h for h in has if h[0] == "p"]
+        friend.feats = [h for h in has if h[0] == "f"]
+        if down:
+            friend.max_hp, friend.hp = 20, -10
+        return party
+
+    def lit(party: Party, picks: dict[str, str] | None = None, **only: str) -> dict[str, Any]:
+        """Every card on the page that is marked, by its ref."""
+        made = page.draft(1, 1, "", {**ME, **(picks or {}), **only}, party,
+                          ("Ana",) * len(party.sheets))
+        return {o.ref: o for s in made.steps for g in s.groups for x in g.slots
+                for o in x.options if o.combo}
+
+    def told(cards: dict[str, Any], ref: str) -> str:
+        return " ".join(cards[ref].combos) if ref in cards else "not marked"
+
+    bare = page.draft(1, 1, "", ME, Party())
+    has = {g.name for s in bare.steps for g in s.given}
+    alone = [line for o in lit(Party()).values() for line in o.combos]
+    out.that(bool(has) and all(any(f"Your {n} " in line for n in has) for line in alone),
+             "with nobody else and nothing picked, only what the page says one has anyway counts",
+             str(alone))
+
+    # -- a friend knocks foes down: it pays for whoever has the blade for it
+    down = lit(crew("p7400"))
+    out.that("f2598" in down and "prone foe. Ana's " in told(down, "f2598")
+             and down["f2598"].combo == "Works with Ana"
+             and "Goes well together" in down["f2598"].shelves,
+             "a friend's knockdown marks what gains from one, and says whose it is",
+             told(down, "f2598"))
+    out.that("f2598" not in lit(crew("p7400"), {"class:0": "cleric"}),
+             "but not for a hero with no axe or heavy blade in hand")
+    dead = lit(crew("p7400", down=True))
+    out.that("Ana" not in str([o.combos for o in dead.values()]),
+             "nor where that friend is dead", told(dead, "f2598"))
+
+    # -- the other way about
+    gain = lit(crew("f2598"))
+    powers = {r for r in gain if r[0] == "p"}
+    says = {r for r in powers if "prone" in tricks._card(r)}
+    out.that({"p7400", "p10477"} <= powers and powers == says,
+             "a friend who gains from a foe on the ground marks each power that puts one there",
+             f"{len(powers)} marked, {sorted(powers - says)}")
+    out.that("prone" in tricks.sets("p289") and "p289" not in gain,
+             "but not one that is grey, for want of a shield", told(gain, "p289"))
+    out.that(told(gain, "p7400").startswith("This knocks a foe prone. Ana's "),
+             "and says which half is whose", told(gain, "p7400"))
+
+    # -- what only helps the one who has it
+    out.that("f9" not in lit(crew("p7400")), "a friend's charge does nothing for this hero's")
+    slot = next(x.id for s in page.draft(1, 1, "", ME, Party()).steps for g in s.groups
+                for x in g.slots if any(o.ref == "p7400" for o in x.options))
+    mine = lit(Party(), {slot: "p7400"})
+    out.that("f9" in mine and mine["f9"].combo == "Works with your picks"
+             and "Your " in told(mine, "f9"),
+             "and the hero's own does, once it is picked", told(mine, "f9"))
+    hinted = [x.picked for s in bare.steps for g in s.groups for x in g.slots
+              if x.id not in bare.answers and x.picked[:1] == "p"
+              and "charge" in tricks.sets(x.picked)]
+    out.that(bool(hinted) and "f9" not in lit(Party()),
+             "where such a power is only suggested, it marks nothing yet", str(hinted))
+
+    # -- the fine print of a card
+    polearm = tricks.GAINS["f806"][0]
+    out.that(tricks.fits("p5103", polearm) and not tricks.fits("p7402", polearm),
+             "a slide of 1 square is not enough where a card asks for 2")
+    out.that("prone" not in tricks.sets("p4482") and "held" in tricks.sets("p1008"),
+             "what a card saves you from is not what it does",
+             str((sorted(tricks.sets("p4482")), sorted(tricks.sets("p1008")))))
+    lost = [r for r in tricks.GAINS if get(r) is None]
+    idle = [r for r, how in tricks.GAINS.items() if not all(
+        any(tricks.fits(p, g) for p in ("p7400", "p5103", "p1008", "p11560", "p10888", "p10470",
+                                        "p13672", *_KINDRED)) for g in how)]
+    out.that(not lost and not idle, "every card on the list is written, and has a partner",
+             str((lost, idle)))
+
+    # -- and it stays a hint
+    most = 0.0
+    for seed, four in enumerate((["cleric", "wizard", "rogue", "warlord"],
+                                 ["ranger", "druid", "paladin", "bard"])):
+        party = Party.of(four, 6, seed=seed)
+        made = page.draft(6, seed, "", ME, party, ("Ana", "Bo", "Cy", "Di"))
+        feats = {o.ref: o for s in made.steps if s.key == "feat" for g in s.groups
+                 for x in g.slots for o in x.options if not o.why and not o.closed}
+        most = max(most, sum(bool(o.combo) for o in feats.values()) / len(feats))
+    out.that(0 < most < 0.06, "for an ordinary party only a few feats are marked", f"{most:.1%}")
+
+    # -- the same as a hero goes up a level
+    party = Party.of(["fighter", "cleric"], 1, seed=1)
+    party.sheets[1].powers = ["p7400"]
+    up = page.level_draft(party.sheets[0], "Bo", 1, {}, party, ("Bo", "Ana"), 0)
+    marked = {o.ref: o for s in up.steps for g in s.groups for x in g.slots
+              for o in x.options if o.combo}
+    out.that("f2598" in marked and marked["f2598"].combo == "Works with Ana",
+             "a hero going up a level is shown it too", str([*marked]))
+
+
+#: One power of each sort, for a card that gains from that sort.
+_KINDRED = ("p4201", "p7639", "p11061", "p10191", "p4131", "p7636", "p10189", "p12937",
+            "p2894", "p4199")
+
+
+def the_board_offers_to_drag_whoever_is_held(out: Result) -> None:
+    """Somebody who holds a foe may walk and take them along. The board says so while
+    there is somebody to take, and gives each square its own option. #2415."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Position
+    from combat_engine.engine.escape import let_go
+    from combat_engine.engine.events import Moved
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import forced, reachable, walk
+    from combat_engine.engine.query import creatures
+    from combat_engine.engine.types import Forced
+
+    session = Session.create(seed=7)
+    world, me = session.world, must(session.current, "whose turn it is")
+    foe = next(e for e in sorted(creatures(world))
+               if not (session.wire.id(e) or "").startswith("pc"))
+    x, y = world.need(me, Position).square
+    world.grid.lift(foe)
+    world.need(foe, Position).square = (x + 1, y)
+    world.grid.place(foe, frozenset({(x + 1, y)}))
+
+    def shown() -> tuple[list[Any], list[Any]]:
+        now = render.state(session)
+        return ([o for o in now.options if o.kind == "drag"],
+                [b for b in now.basics if b.kind == "drag"])
+
+    out.that(shown() == ([], []), "with nobody held, there is no such thing on the bar")
+    Cast(world=world, me=me, ref="zz").grab(on=foe)
+    ways, words = shown()
+    who = session.wire.id(foe)
+    out.that(bool(ways) and all(o.targets == [who] and o.dest and o.path[-1] == o.dest
+                                and "along to" in o.label for o in ways)
+             and len({o.label for o in ways}) == len(ways),
+             "each square one could go to is an option, and says who comes along",
+             str(ways[:1])[:300])
+    out.that([b.reason for b in words] == [None] and "Fortitude" in words[0].text,
+             "and the card says it takes a roll", str(words))
+    budget = world.need(me, Budget)
+    had, budget.standard = budget.standard, 0
+    ways, words = shown()
+    out.that(not ways and [b.reason for b in words] == ["no standard action left"],
+             "once the action is spent it is grey, and says why", str(words))
+    budget.standard = had
+    world.rng.loaded = 20
+    session.act(shown()[0][-1].index)
+    out.that(world.need(me, Position).square != (x, y)
+             and world.need(foe, Position).square != (x + 1, y),
+             "picking one takes both of them there", str(world.need(foe, Position).square))
+    name = render._name(session, foe)
+
+    def told() -> list[str]:
+        telling = render.Telling()
+        lines = [telling.tell(session, telling.add(e))[0] for e in list(world.bus.log)]
+        return [line for line in (*lines, telling.tell(session, telling.close())[0])
+                if "moves to" in line]
+
+    said = told()
+    out.that(len(said) == 1 and said[0].endswith(f", dragging {name} along"),
+             "and the log says who came along", str(said))
+
+    # Somebody else's pull, in the middle of a walk that drags nobody.
+    let_go(world, me, why="zz")
+    world.rng.loaded = 1  # its free swing would stop the walk
+    pulled: list[int] = []
+
+    def pull(ev: Moved) -> None:
+        if ev.actor == me and not pulled and distance(ev.to, there) > 2:
+            pulled.append(foe)
+            # By its own side, so that nobody is asked which square.
+            pulled.append(forced(world, foe, foe, Forced.PULL, 1,
+                                 anchor=world.need(me, Position).square))
+
+    here = world.need(me, Position).square
+    ally = next(e for e in sorted(creatures(world)) if e not in (me, foe))
+    stepped: list[int] = []
+
+    def step_too(ev: Moved) -> None:
+        if ev.actor == me and not stepped:
+            stepped.append(ally)
+            stepped.append(walk(world, ally, min(reachable(world, ally, 1).values(), key=str)))
+
+    world.bus.on(Moved, step_too)
+    walk(world, me, min(reachable(world, me, 1).values(), key=str))
+    out.that(stepped[1:] == [1] and "dragging" not in "".join(told()[1:]),
+             "nor is an ally who walks in the middle of a later walk", str(told()))
+
+    there, ways = world.need(foe, Position).square, reachable(world, me, 4)
+    world.bus.on(Moved, pull)
+    walk(world, me, ways[max(sorted(ways), key=lambda sq: distance(sq, there))])
+    out.that(world.need(me, Position).square != here and pulled[1:] not in ([], [0])
+             and "dragging" not in told()[-1],
+             "a foe pulled by something else on the way is not said to be dragged",
+             f"{pulled} {told()[-1:]}")
+
+
+
 def the_board_says_what_a_danger_does(out: Result) -> None:
     """A crevasse on the map says what it does to whoever goes in, by the page's numbers.
     So does the zone of a power, by its card."""
@@ -120217,6 +120710,113 @@ def a_given_action_says_whose_it_is(out: Result) -> None:
              "with names off it is a ref and nothing else", str([refs.power(r) for r in given]))
     out.that(names.power(f"{whole[given[0]]}:familiar") == "Familiar",
              "what a power calls onto the board is still called what it is")
+
+
+def the_page_asks_before_a_heros_oil_is_used_up(out: Result) -> None:
+    """In a hard fight the computer may use up what a companion bought. The player's own
+    hero is asked about first, before the computer plays them, and it holds for that one
+    fight. Control suggested *"yes for companions, but only in hard fights, and never for
+    your own hero without asking you"*, and Camille answered *"1 yes."* #1102."""
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from fastapi import HTTPException
+
+    from combat_engine.api import app as wire_app
+    from combat_engine.api import render, session
+    from combat_engine.api import story as wire
+    from combat_engine.policy import spending
+
+    raw = {"id": "p", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+        {"id": "a", "kind": "combat", "name": "The yard", "exits": ["b"],
+         "foes": [{"count": 4, "name": "the ash ghouls", "rank": "standard"}]},
+        {"id": "b", "kind": "roleplay", "exits": []}]}
+
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), \
+            patch.dict(session.SESSIONS), patch.object(wire, "KEPT", Path(tmp) / "open"):
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps(raw))
+
+        def begin(fights: Any, hard: bool = True, oil: bool = True) -> Any:
+            story = wire.start(str(path), seed=5, scripted=True, fights=fights)
+            for sheet in story.campaign.party.sheets[:2]:
+                sheet.carried = {"i835": 1} if oil else {}
+            with patch.object(spending, "hard_fight", lambda _world: hard):
+                wire.advance(story)
+            return story
+
+        def let(story: Any, world: Any) -> list[bool]:
+            return [e in spending.MAY.get(world, ()) for e in story.seat.party]
+
+        # The computer plays everybody: the story asks before a blow is struck.
+        with patch.object(spending, "hard_fight", lambda _world: True):
+            worlds: list[Any] = []
+            real = spending.let
+            with patch.object(spending, "let", lambda w, who: (worlds.append(w), real(w, who))):
+                for pick, may in ((0, True), (1, False)):
+                    story = begin("")
+                    asked, world = story.gate.question, worlds[-1]
+                    out.that(asked is not None and asked.kind == "spend"
+                             and asked.options[0]["name"] == story.campaign.persona(0).name
+                             and len(asked.options[0]["what"]) == 1
+                             and let(story, world) == [False, True, True, True],
+                             "the player is asked about their own hero, who keeps it till then",
+                             f"{asked} {let(story, world)}")
+                    wire_app.say_story(story.id, wire_app.Said(pick=pick))
+                    out.that(let(story, world) == [may, True, True, True]
+                             and (story.gate.question is None
+                                  or story.gate.question.kind != "spend"),
+                             f"a {'yes' if may else 'no'} counts, and is asked for once",
+                             f"{let(story, world)} {story.gate.question}")
+
+            # The player plays them: nothing to ask until they are handed over.
+            story = begin("own")
+            fight = session.SESSIONS[story.gate.question.options[0]["id"]]
+            fight.settled()
+            own, mate = (fight.wire.id(e) for e in story.seat.party[:2])
+            now, first = render.state(fight).spends, fight.opening is not None
+            out.that(first and wire_app.open_encounter(fight.id).spends == now != []
+                     and wire_app.open_encounter(fight.id).spends == now,
+                     "the first board the page is given says so already", f"{first}")
+            out.that([(h.id, h.plays, len(h.what)) for h in now] == [(own, True, 1)]
+                     and wire.state(story)["fight"]["spends"] == [h.model_dump() for h in now]
+                     and not let(story, fight.world)[0],
+                     "a hero the player plays is on both pages to ask about, not a companion",
+                     f"{now}")
+            with patch.object(story, "god", True):
+                watched = render.state(fight).spends
+            out.that(bool(now) and watched == [],
+                     "whoever only watches has no hero of their own to be asked about",
+                     f"{watched}")
+            wrong = 0
+            for who in (mate, "pc_nobody"):
+                try:
+                    wire_app.spend(fight.id, wire_app.Spending(actor_id=who, yes=True))
+                except HTTPException as no:
+                    wrong += no.status_code == 409
+            after = wire_app.spend(fight.id, wire_app.Spending(actor_id=own, yes=True))
+            out.that(wrong == 2 and after.spends == [] and all(let(story, fight.world)),
+                     "their yes is kept, and only of their own hero",
+                     f"{wrong} {after.spends} {let(story, fight.world)}")
+            fight.play_for_me()
+            out.that(render.state(fight).spends == [], "a fight that is over asks nothing", "")
+            story.seat.sit(fight.world, fight.encounter, fight.policy)
+            out.that(let(story, fight.world) == [False, True, True, True],
+                     "in the next fight it has to be asked again", f"{let(story, fight.world)}")
+
+        for hard, oil, words in ((False, True, "an easier fight"),
+                                 (True, False, "a hero with nothing to use up")):
+            with patch.object(spending, "hard_fight", lambda _world, hard=hard: hard):
+                story = begin("", hard, oil)
+                asked = story.gate.question
+                board = begin("own", hard, oil).gate.question
+                fight = session.SESSIONS[board.options[0]["id"]]
+                fight.settled()
+                out.that((asked is None or asked.kind != "spend")
+                         and render.state(fight).spends == [],
+                         f"{words} is no reason to ask", f"{asked}")
 
 
 def the_player_plays_whom_they_like(out: Result) -> None:
@@ -126247,7 +126847,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     # struck now, so that weight may move it; `showed` holds that no step sees it.
     planning = {"reach_gained", "takes_flank", "sets_up_flank", "becomes_flanked",
                 "cover_change", "leaves_melee", "reserve_cost", "shoved_from_prey",
-                "is_total_defence", "is_hide", "is_delay", "stance_gain"}
+                "is_total_defence", "is_hide", "is_delay", "stance_gain", "hold_lost"}
     later = planning - {"takes_flank"}
     wild = [DoctrinePolicy(weights={**pol.weights, **dict.fromkeys(later, x)})
             for x in (-1000.0, 1000.0)]
@@ -180798,9 +181398,10 @@ def what_helps_later_blows_is_paid_for(out: Result) -> None:
     from combat_engine.content.loader import spawn
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine.actions import legal
-    from combat_engine.engine.components import Budget, Gear, Powers
+    from combat_engine.engine.components import Budget, Build, Gear, Health, Ident, Powers, Side
     from combat_engine.engine.types import ActionType, Team
     from combat_engine.policy import doctrine as D
+    from combat_engine.policy import spending
     from combat_engine.policy import threat as T
 
     pol = D.DoctrinePolicy()
@@ -180854,22 +181455,48 @@ def what_helps_later_blows_is_paid_for(out: Result) -> None:
     T.memo(w, T.ROWS).clear()
     out.that(T.row_damage(w, me, blow) == before,
              "control: trying it changes no price of the blow itself", f"{before:.2f}")
-    # -- one switch for what is bought and gone once used -------------------
-    for on in (False, True):
+    # -- what is bought and gone once used: who may, and only in a hard fight. Camille
+    # said yes to "companions, but only in hard fights, and never for your own hero
+    # without asking you".
+    for named, hard in ((False, False), (False, True), (True, False), (True, True)):
         w, me, oil, menu = armed("i835p1")
         w.need(me, Gear).carried.append("i835")
-        was = D.USES_UP_OILS
-        try:
-            setattr(D, "USES_UP_OILS", on)  # noqa: B010 -- its type is the value
-            T.clear()
-            D.forget()
-            got = pol.act(w, w.encounter, me, [
-                a for a in menu if a.ref == "i835p1" or a.cost is not ActionType.MINOR])
-            out.that((D.later_blows(w, me, oil) > 0) is on and (got.ref == "i835p1") is on,
-                     f"with the switch {'on' if on else 'off'}, an oil it carries is "
-                     f"{'used' if on else 'kept'}", str(got))
-        finally:
-            setattr(D, "USES_UP_OILS", was)  # noqa: B010
+        # A hard fight is worth one ordinary monster two levels up for each hero, and the
+        # two foes there are worth 500: hard for three of level 1, and not for four.
+        for n in range(2 if hard else 3):
+            chargen.spawn(w, chargen.Character("fighter", 1, []), (18 + n, 1))
+        need = spending._ordinary(3) * sum(1 for _ in w.each(Build))
+        have = sum(spending._worth(i.ref) for _, i in w.each(Ident))
+        if named:
+            spending.let(w, [me])
+        T.clear()
+        D.forget()
+        out.that(spending.hard_fight(w) is hard, f"foes worth {have} against {need} are "
+                 f"{'a hard fight' if hard else 'no hard fight'}", "")
+        got = pol.act(w, w.encounter, me, [
+            a for a in menu if a.ref == "i835p1" or a.cost is not ActionType.MINOR])
+        on = named and hard
+        out.that((D.later_blows(w, me, oil) > 0) is on and (got.ref == "i835p1") is on,
+                 f"**{'a hero who may' if named else 'one nobody has spoken for'}, in "
+                 f"{'a hard' if hard else 'an easier'} fight: the oil is "
+                 f"{'used' if on else 'kept'}**", str(got))
+        out.that(spending.carries(w, me) == ["i835p1"], "and the page can ask about it", "")
+    # It stays as hard as it was when somebody falls, whichever side they are on.
+    for side in (Team.PC, Team.ENEMY):
+        w, me, _, _ = armed("i835p1")
+        for n in range(2 if side is Team.ENEMY else 3):
+            chargen.spawn(w, chargen.Character("fighter", 1, []), (18 + n, 1))
+        was = spending.hard_fight(w)
+        for who, its in w.each(Side):
+            if its.team is side and who != me:
+                w.need(who, Health).hp = -99
+        out.that(spending.hard_fight(w) is was is (side is Team.ENEMY),
+                 f"no deaths on the side of the {side.value} change that", "")
+    out.that([spending._ordinary(n) for n in (1, 3, 5)] == [100, 150, 200]
+             and spending._ordinary(40) >= spending._ordinary(12) == 700,
+             "an ordinary monster is worth what is printed for its level", "")
+    w, me, _, _ = armed("i835p1")
+    out.that(spending.carries(w, me) == [], "one it doesn't carry isn't asked about", "")
     w, me, still, _ = armed("i2728p1")
     out.that(D.later_blows(w, me, still) == 0,
              "control: one that only guards adds nothing to a blow")
@@ -218945,6 +219572,96 @@ def a_caster_starts_with_its_implement_in_hand(out: Result) -> None:
              "a shaman has a one-handed spear and a totem", str([w.slug for w in gear.held]))
 
 
+def a_dealt_hero_now_and_then_starts_with_other_gear(out: Result) -> None:
+    """Some powers of a class ask for gear none of its builds starts with. A few dealt
+    heroes start with it, and hold one. A player is shown the usual gear. #1958."""
+    from collections import Counter
+    from random import Random
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.story import Party, maker
+
+    # Found by nobody before, and asked for by name on the issue.
+    LOST = {"warlord": {"p2328", "p4558", "p4559", "p4571", "p6007", "p6008", "p10891",
+                        "p10913", "p10925"},
+            "rogue": {"p1420", "p10739", "p10751"}, "wizard": {"p10071"},
+            "barbarian": {"p11560"}}
+
+    def leg(cls: str, seed: int) -> tuple[Any, str]:
+        kind = chargen.deal_chassis(Random(f"{seed}:{cls}:chassis"), cls)
+        return chargen.deal_build(Random(f"{seed}:{cls}:build"), cls, kind), kind
+
+    def odd(cls: str, seed: int, level: int = 10) -> tuple[Any, tuple[str, ...], str]:
+        build, kind = leg(cls, seed)
+        return (build, *chargen.odd_gear(seed, cls, level, build, kind, "r2"))
+
+    seen = [odd("warlord", n)[1] for n in range(400)]
+    share = sum(map(bool, seen)) / len(seen)
+    out.that(0.05 < share < 0.15, "about one dealt warlord in ten starts with other gear",
+             f"{share:.1%}")
+
+    found: dict[str, Counter[str]] = {}
+    wrong = []
+    with patch.object(chargen, "ODD_GEAR", 1.0):
+        for cls in LOST:
+            found[cls] = Counter()
+            for n in range(60):
+                build, arms, ref = odd(cls, n)
+                if not ref:
+                    continue
+                found[cls][ref] += 1
+                line = chargen.Character(cls=cls, level=10, build=build.name).line
+                usual = chargen.starting_arms(line, build, "r2")
+                known = {w.ref for w in chargen.trained_arms(line, build, "r2")}
+                cost = chargen.gear_cost(ref, usual, (), chargen._shield_for(
+                    line, usual, build.free_hand), build.counts_as)
+                if cost < chargen.NEVER or not set(arms) <= known:
+                    wrong.append((cls, n, arms, ref))
+        out.that(all(LOST[cls] <= found[cls].keys() for cls in LOST),
+                 "the powers nobody was dealt each come up",
+                 str({cls: sorted(LOST[cls] - found[cls].keys()) for cls in LOST}))
+        out.that(not wrong, "with gear their class is trained in, for a power the usual gear"
+                 " can't make", str(wrong[:3]))
+        out.that(not any(odd("psion", n)[2] for n in range(20)),
+                 "a class that leaves no power out never does")
+
+        bad, split, held = [], [], 0
+        for cls in ("warlord", "rogue", "ranger"):
+            for n in range(4):
+                sheet = Party.of([cls], 7, seed=n).sheets[0]
+                if sheet != maker.dealt(cls, level=7, seed=n):
+                    split.append((cls, n))
+                if not sheet.arms:
+                    continue
+                held += 1
+                world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(n))
+                eid = chargen.spawn(world, sheet.character, (4, 6))
+                Encounter(world).start()
+                gear = world.need(eid, Gear)
+                carried = Counter(w.ref for w in gear.weapons)
+                lame = [r for r in world.need(eid, Powers).known if chargen.gear_cost(
+                    r, gear.weapons, (), gear.shield, gear.counts_as) >= chargen.NEVER]
+                if Counter(sheet.arms) - carried or lame:
+                    bad.append((cls, n, sheet.arms, [*carried], lame))
+        out.that(held > 6 and not bad, "on the board they carry it, and can make all they know",
+                 f"{held} heroes, {bad[:2]}")
+        out.that(not split, "both dealers deal the same hero", str(split))
+
+        shown = []
+        for n in range(1, 4):
+            made = page.draft(1, n, "", {"class:0": "warlord", "race:0": "r2"}, Party())
+            slots = {s.id: s for x in made.steps for g in x.groups for s in g.slots}
+            shown.append((slots["arms:main:0"].suggested, slots["arms:far:0"].suggested))
+    plain = chargen.build_of("warlord", "")
+    out.that(set(shown) == {(plain.weapons[0].ref if plain.weapons
+                             else chargen.CLASSES["warlord"].weapons[0].ref, maker.NONE)},
+             "a player is shown what the build starts with", str(shown))
+
+
 def a_dealt_hero_can_make_its_powers(out: Result) -> None:
     """*"Requirement: You must be wielding"* -- and a dealt hero can. #1943.
 
@@ -234508,6 +235225,18 @@ DRIVERS = {
         the_board_says_what_a_trap_can_do,
         "a trap that was found says what it does and lights where it hits (#2075)",
     ),
+    "trap_cards": (
+        a_traps_card_says_all_its_hit_does,
+        "a trap's card says all that its hit, its miss and its other attacks do (#2110)",
+    ),
+    "party_tricks": (
+        the_hero_page_lights_what_goes_with_the_party,
+        "the hero page marks what goes well with the party, and says whose it is (#1782)",
+    ),
+    "drag_offered": (
+        the_board_offers_to_drag_whoever_is_held,
+        "whoever holds a foe is offered to walk and take them along (#2415)",
+    ),
     "danger_said": (
         the_board_says_what_a_danger_does,
         "a dangerous patch of floor says what it does to whoever goes in",
@@ -234607,6 +235336,10 @@ DRIVERS = {
     "given_action": (
         a_given_action_says_whose_it_is,
         "an action a power gives says which power, and what it does (#2387)",
+    ),
+    "oils_asked": (
+        the_page_asks_before_a_heros_oil_is_used_up,
+        "the page asks before the computer uses up what the player's own hero carries (#1102)",
     ),
     "who_plays": (
         the_player_plays_whom_they_like,
@@ -236084,6 +236817,10 @@ DRIVERS = {
         extra_dice_are_on_the_blow,
         "extra damage from the attack is one blow with it (#2040)",
     ),
+    "odd_gear": (
+        a_dealt_hero_now_and_then_starts_with_other_gear,
+        "a dealt hero now and then starts with other gear, and a power for it (#1958)",
+    ),
     "kind_armour_feats": (
         feats_are_for_the_armour_the_kind_wears,
         "a dealt feat is for the armour this kind of the class wears (#2541)",
@@ -236746,6 +237483,10 @@ DRIVERS = {
         a_background_gives_one_of_three_things,
         "a background gives +2 to a skill, a skill on the class's list or a"
         " language, and only one of them (#2419)",
+    ),
+    "background_tongue": (
+        a_background_gives_a_language,
+        "a background gives a language, or offers one in place of its +2 (#2419)",
     ),
     "background_benefit": (
         a_background_pays_its_own_benefit,
@@ -238135,6 +238876,10 @@ DRIVERS = {
     "lent_to_friends": (
         what_a_power_lends_its_friends_is_priced,
         "a power that makes a friend's blows better is worth what they gain (#2278)",
+    ),
+    "keeps_its_hold": (
+        a_holder_knows_what_walking_off_costs,
+        "a step that ends a hold costs the AI what the hold was worth (#2592)",
     ),
     "all_a_trap_does": (
         the_ai_knows_all_a_trap_does,

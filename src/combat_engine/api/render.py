@@ -55,7 +55,9 @@ from combat_engine.engine.events import (
     Dropped,
     EffectExpired,
     Event,
+    ForcedMove,
     Moved,
+    MoveStart,
     PowerResolved,
     PowerUsed,
     Rerolled,
@@ -165,6 +167,7 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
         pending=pending(session),
         run=dto.RunDTO.model_validate(run) if (run := session.running()) else None,
         hands=dto.HandsDTO.model_validate(who) if (who := session.hands()) else None,
+        spends=[dto.SpendDTO.model_validate(one) for one in session.spends()],
         habits=asks.cards(session),
         seq=len(world.bus.log),
         scaling=world.scaling.describe(),
@@ -1068,6 +1071,8 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         return f"run to {tuple(action.dest)}"
     if action.kind == "jump":
         return f"jump to {tuple(action.dest)}"
+    if action.kind == "drag":
+        return f"drag {_name(session, action.targets[0])} along to {tuple(action.dest)}"
     if action.kind == "wield":
         # **Which weapon.** Every swap read "wield", so three of them on a
         # ranger's card were the same word three times.
@@ -1426,6 +1431,13 @@ _AT_A_DOOR = {
                   "The door still has to be opened after. Thievery."),
 }
 
+#: And for whoever has hold of somebody. #2415.
+_HOLDING = {
+    "drag": ("Drag along", ActionType.STANDARD,
+             "Walk up to half your speed and take somebody you hold with you. Strength "
+             "against Fortitude: if it fails, nobody moves."),
+}
+
 
 def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
     """The actions that are not powers, with a reason on the ones not offered.
@@ -1441,7 +1453,9 @@ def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
         dto.BasicDTO(kind=kind, label=label, cost=cost.value, text=text,
                      reason=None if kind in offered else _why_not(session, actor, kind, cost))
         for kind, (label, cost, text) in (
-            _BASICS | (_AT_A_DOOR if session.world.grid.doors else {})).items()
+            _BASICS | (_AT_A_DOOR if session.world.grid.doors else {})
+            | (_HOLDING if any(alive(session.world, e) for e in session.world.relations.targets(
+                Relation.GRABBED_BY, actor)) else {})).items()
     ]
 
 
@@ -2086,6 +2100,21 @@ def _worsened(session: Session, events: list[Event], end: dict) -> bool:
     ) and any(one.label.split(" ")[0] == ref for one in session.world.effects.of(end["actor"]))
 
 
+def _brought(session: Session, end: Event) -> list[int]:
+    """Whoever was pulled along, step by step, by the walk that `end` is the end of.
+
+    Looks back over the whole walk, since a blow on the way cuts its line in two. #2415.
+    """
+    log, walker = session.world.bus.log, end.wire()["actor"]
+    walk = log[:max(end.seq, 0)]
+    begun = next((i for i in range(len(walk) - 1, -1, -1)
+                  if isinstance(it := walk[i], MoveStart) and it.actor == walker), len(walk))
+    walk = walk[begun:]
+    shoved = {e.target for e in walk if isinstance(e, ForcedMove)}
+    return list(dict.fromkeys(e.actor for e in walk if isinstance(e, Moved)
+                              and e.kind_ == "pull" and e.actor not in {walker, *shoved}))
+
+
 def _put_back(events: list[Event], end: dict) -> bool:
     """Did a trap that missed put them back where they set out from? #2522."""
     steps = [e for e in events if isinstance(e, Moved) and e.actor == end["actor"]]
@@ -2384,7 +2413,9 @@ def narrate_span(session: Session, events: list[Event],
             lines.append(_door_line(_name(session, d["actor"]), d))
         elif kind == "MoveEnd":
             does = "is back at" if _put_back(events, d) else _moved(d)
-            lines.append(f"{_name(session, d['actor'])} {does} {tuple(d['at'])}")
+            along = [_name(session, one) for one in _brought(session, event)]
+            lines.append(f"{_name(session, d['actor'])} {does} {tuple(d['at'])}"
+                         + (f", dragging {' and '.join(along)} along" if along else ""))
         elif kind == "TurnStart" and not d.get("ghost"):
             lines.append(f"{_whose(session, d['actor'])} turn" + _ruled(session, event))
         # Everything ends with the fight. Told, it buries the last blow. Floor that opens

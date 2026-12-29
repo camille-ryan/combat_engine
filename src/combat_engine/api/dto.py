@@ -542,6 +542,17 @@ class HandsDTO(BaseModel):
     each: list[HandDTO]
 
 
+class SpendDTO(BaseModel):
+    """A hero of the player's own who carries what is gone once used, in a hard fight. The
+    page asks before the computer plays them, and until then they keep it. #1102."""
+
+    id: str
+    name: str
+    what: list[str]
+    #: The player plays them now, and so uses it or not without being asked.
+    plays: bool
+
+
 class EncounterStateDTO(BaseModel):
     id: str
     round: int
@@ -563,6 +574,7 @@ class EncounterStateDTO(BaseModel):
     pending: PendingDTO | None = None
     run: RunDTO | None = None
     hands: HandsDTO | None = None
+    spends: list[SpendDTO] = Field(default_factory=list)
     #: When the powers of the hero in hand ask first. #2447.
     habits: list[HabitDTO] = Field(default_factory=list)
     seq: int = 0
@@ -856,6 +868,9 @@ class HeroOptionDTO(BaseModel):
     leads: list[str] = Field(default_factory=list)
     #: The pick already made that this one builds on.
     follows: str = ""
+    #: Whose cards it goes well with, for a tag, and how, a line to each way. #1782.
+    combo: str = ""
+    combos: list[str] = Field(default_factory=list)
     #: Which shelf of a long list it goes on.
     shelf: str = ""
     #: What to write above it and those like it, where the list is in parts.

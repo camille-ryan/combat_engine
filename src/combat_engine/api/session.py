@@ -208,6 +208,10 @@ class Session:
         """Who plays whom. Only a story's fight has it."""
         return None
 
+    def spends(self) -> list[dict]:
+        """Whom to ask about before they use up what they carry. Only a story's fight."""
+        return []
+
     def running(self) -> dict | None:
         """What there is to say about running from it. Only a story's fight has it."""
         return None

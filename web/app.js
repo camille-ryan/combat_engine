@@ -46,6 +46,7 @@ import {
 import { clear, div, refusal } from "./dom.js";
 import { onFeedback } from "./feedback.js";
 import { drawHands } from "./hands.js";
+import { askSpends } from "./spend.js";
 import { kept, onRestart, putBack } from "./restart.js";
 import { createStage } from "./stage.js";
 
@@ -981,13 +982,16 @@ function putDown() {
 /** Whether pointing at this square could mean this option. A join on what the server sent. */
 function reaches(o, square) {
   const at = key(square);
-  if (o.dest) return placesOf(o).some((sq) => key(sq) === at) || standsOn(o.targets, at);
+  if (o.dest) return placesOf(o).some((sq) => key(sq) === at) || (o.kind !== "drag" && standsOn(o.targets, at));
   if (o.origin) return key(o.origin) === at;
   return standsOn(usableOn(o), at);
 }
 
-/** Everybody an option may be used on. For "up to N creatures" that is more than it lists. */
-const usableOn = (o) => (o.pool?.length ? o.pool : o.targets || []);
+/**
+ * Everybody an option may be used on. For "up to N creatures" that is more than it lists.
+ * Whoever is dragged along is only taken there: the square is the choice. #2415.
+ */
+const usableOn = (o) => (o.kind === "drag" ? [] : o.pool?.length ? o.pool : o.targets || []);
 
 /**
  * Take an option. One on "up to N creatures" asks for them first, and a creature that was
@@ -1159,7 +1163,9 @@ function lightOptions(indices) {
   const who = new Set(options.flatMap(usableOn));
   // A thing that is sent somewhere: the squares are the choice.
   if (spots.size && !(state.actors || []).some((a) => who.has(a.id))) who.clear();
-  if (!who.size) for (const sq of spots.values()) tint(el.highlights, "hl hl-affected", sq);
+  // Red is for what gets hurt, and these only say where one ends up. #2415.
+  const tone = options.every((o) => o.kind === "drag") ? "hl-place" : "hl-affected";
+  if (!who.size) for (const sq of spots.values()) tint(el.highlights, `hl ${tone}`, sq);
   for (const id of who) for (const sq of onBoard(id)?.squares || []) tint(el.highlights, "hl hl-target", sq);
 }
 
@@ -2093,7 +2099,7 @@ async function openEncounter(encounterId) {
 const asked = new URLSearchParams(location.search);
 const tale = asked.get("fight") && asked.get("story")
   ? { fight: asked.get("fight"), story: asked.get("story") } : null;
-const storyBar = Object.fromEntries(["story-bar", "story-says", "story-run", "story-ways", "story-who", "story-hands", "story-auto", "story-back"]
+const storyBar = Object.fromEntries(["story-bar", "story-says", "story-run", "story-ways", "story-who", "story-hands", "story-spend", "story-auto", "story-back"]
   .map((id) => [id.slice(6), document.getElementById(id)]));
 
 const toStory = () => { location.href = `./story.html?story=${tale.story}`; };
@@ -2115,7 +2121,20 @@ function renderStoryBar(s) {
   storyBar.who.hidden = over || !s.hands;
   storyBar.hands.hidden = storyBar.who.hidden || storyBar.who.getAttribute("aria-expanded") !== "true";
   if (s.hands) drawHands(storyBar.hands, s.hands.who, s.hands.each, changeHands);
+  if (over) storyBar.spend.hidden = true;
+  else askLate(s);
   storyBar.back.textContent = over ? "Go on with the story" : "Back to the story";
+}
+
+/** Asked of already, though nobody has said. */
+const lately = new Set();
+
+/** The fight has turned hard since the computer took them. #1102. */
+function askLate(s) {
+  const late = (s.spends || []).filter((h) => !h.plays && !lately.has(h.id));
+  if (!late.length || !storyBar.spend.hidden) return;
+  for (const h of late) lately.add(h.id);
+  askFirst(late);
 }
 
 /** Is the choice of how to run open? */
@@ -2154,8 +2173,14 @@ storyBar.who.addEventListener("click", () => {
   storyBar.hands.hidden = !open;
 });
 
-const changeHands = ({ who, one, plays }) => {
+/** Before the computer plays a hero of the player's own: may they use up what they carry? */
+const askFirst = (heroes) => askSpends(storyBar.spend, heroes, (hero, yes) => tellFight("spend", { actor_id: hero.id, yes }));
+
+const changeHands = async ({ who, one, plays }) => {
   delete storyBar.hands.dataset.now; // refused or not, it shows what is so
+  const handed = plays || who ? [] : (state.spends || []).filter((h) => h.plays && (!one || one.id === h.id));
+  if (!(await askFirst(handed))) return render();
+  delete storyBar.hands.dataset.now;
   return tellFight("hands", one ? { actor_id: one.id, plays } : { who });
 };
 
@@ -2166,14 +2191,16 @@ const runAway = (how) => {
 
 /** Tell a story's fight something that is no move on the board. */
 async function tellFight(what, body) {
-  if (busy) return;
+  if (busy) return false;
   busy = true;
   render();
   say("");
   try {
     commit(await postJSON(`/api/encounter/${state.id}/${what}`, body));
+    return true;
   } catch (e) {
     say(e.message, "bad");
+    return false;
   } finally {
     busy = false;
     if (!anim.busy()) render();
@@ -2197,7 +2224,9 @@ async function tellStory(pick) {
   toStory();
 }
 
-storyBar.auto.addEventListener("click", () => tellStory(1));
+storyBar.auto.addEventListener("click", async () => {
+  if (await askFirst(state.spends || [])) tellStory(1);
+});
 storyBar.back.addEventListener("click", () => (
   state?.status === "finished" ? tellStory(0) : toStory()));
 

@@ -275,7 +275,7 @@ from combat_engine.engine.query import (
     surge_value,
 )
 from combat_engine.engine.turns import Encounter
-from combat_engine.engine.types import ActionType, Condition, Keyword, Team, Usage
+from combat_engine.engine.types import ActionType, Condition, Keyword, Relation, Team, Usage
 
 from . import (
     WEIGHTS,
@@ -286,6 +286,7 @@ from . import (
     _opportunity_options,
     _square,
     features,
+    spending,
 )
 from . import threat as T
 from .around import detours, extra, gates_against, saved_by, walled_off
@@ -519,6 +520,8 @@ DOCTRINE: dict[str, float] = {
     # Hit points a stance adds to its owner's blows over the rounds it has left,
     # less what the one it would end adds. Same currency as `hp_swing`. #1923.
     "stance_gain": 1.0,
+    # Hit points as well: what a hold would still do, for a step that ends it. #2592.
+    "hold_lost": -1.0,
 }
 
 #: The verbs a body calls to put hit points back. `Cast.heal`, `Cast.surge` and
@@ -1140,11 +1143,6 @@ def guards(world: Any, actor: int, action: Action) -> bool:
             and not running(world, actor, action.ref))
 
 
-#: May the AI use up an oil or a poison it carries, for what that adds to its blows? Off
-#: until Camille has said so: they are bought, and gone for good in a campaign. #1102.
-USES_UP_OILS = False
-
-
 def used_up(world: Any, actor: int, ref: str) -> bool:
     """Is this a thing it carries that is gone once used, and not one it wears?"""
     from combat_engine.engine.dsl import _consumables_held
@@ -1204,7 +1202,7 @@ def later_blows(world: Any, actor: int, action: Action) -> float:
             or p.triggers or tuple(action.targets) not in ((), (actor,))
             or is_stance(world, actor, action.ref) or is_shape(world, actor, action.ref)
             or running(world, actor, action.ref)
-            or (not USES_UP_OILS and used_up(world, actor, action.ref))):
+            or (used_up(world, actor, action.ref) and not spending.may(world, actor))):
         return 0.0
     gain, stays = T.lifts(world, actor, action.ref)
     if gain < WORTH_A_BOOST:
@@ -2302,6 +2300,31 @@ def _falls(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     return T.risked(world, actor, 5.5 * dice) if dice else 0.0
 
 
+def lets_go(world: Any, actor: int, action: Action, dest: Any) -> float:
+    """What the holds are worth that this move would end, in hit points. #2592.
+
+    A hold ends when its holder walks out of reach, unless it takes the captive along. What
+    is lost is the attack that needs somebody held, over the best other one, for as long as
+    the fight is looked ahead; and that the held one can go where it likes again.
+    """
+    from combat_engine.engine.movement import _threat
+    from combat_engine.engine.resolve import _mods
+
+    kinds = {"move": "walk", "run": "run", "charge": "charge", "shift": "shift"}
+    if action.kind not in kinds:
+        return 0.0
+    lost, here = 0.0, _square_of(world, actor)
+    for victim in world.relations.targets(Relation.GRABBED_BY, actor):
+        body = squares(world, victim)
+        me = {(x - here[0] + dest[0], y - here[1] + dest[1]) for x, y in squares(world, actor)}
+        if min(distance(a, b) for a in me for b in body) <= max(1, _threat(world, actor)):
+            continue
+        if _mods(world, actor, "hauls", {"target": victim, "kind": kinds[action.kind]}) > 0:
+            continue
+        lost += T.hold_worth(world, actor, victim)
+    return lost
+
+
 def _went_already(world: Any, eid: int, word: str, often: str) -> bool:
     """Has this other attack of the trap had its go, in this fight or in this turn? #2110."""
     from combat_engine.engine.events import TrapSprung, TurnStart
@@ -2997,6 +3020,9 @@ def doctrine_features(
         f["hp_swing"] = removed
     if worse_off:
         f["shoved_from_prey"] = worse_off
+    if not blind and action.dest is not None and (gone := lets_go(
+            world, actor, action, action.dest)):
+        f["hold_lost"] = gone
     if _lets_it_act(world, encounter, actor, action):
         f["reach_gained"] = T.potential(world, actor)
     # **What spending a daily costs on top of what it does.** Scaled by the row's own

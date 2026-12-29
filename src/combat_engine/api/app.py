@@ -214,7 +214,11 @@ def open_encounter(encounter_id: str) -> dto.EncounterStateDTO:
     session = _session(encounter_id)
     session.settled()
     opening, session.opening = session.opening, None
-    return opening or render.state(session)
+    if opening is None:
+        return render.state(session)
+    # Nobody was asked for a move yet when that was drawn, and the page may ask now. #1102.
+    opening.spends = [dto.SpendDTO.model_validate(one) for one in session.spends()]
+    return opening
 
 
 # Declared `def`, not `async def`, and deliberately. Everything below this
@@ -341,6 +345,28 @@ def hands(encounter_id: str, body: Hands) -> dto.EncounterStateDTO:
         else:
             eid = session.wire.eid(body.actor_id)
             session.seat.take(-1 if eid is None else eid, body.plays)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return render.state(session)
+
+
+class Spending(BaseModel):
+    """May this hero use up what they carry, in this fight?"""
+
+    actor_id: str
+    yes: bool = False
+
+
+@app.post("/api/encounter/{encounter_id}/spend")
+def spend(encounter_id: str, body: Spending) -> dto.EncounterStateDTO:
+    """What the player says of their own hero's oils and poisons. #1102."""
+    session = _moving(encounter_id)
+    if not isinstance(session, StoryFight) or session.seat is None or session.over:
+        raise HTTPException(409, "Only in a story's fight, and while it lasts.")
+    session.settled()
+    eid = session.wire.eid(body.actor_id)
+    try:
+        session.seat.allow(session.world, -1 if eid is None else eid, body.yes)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return render.state(session)
@@ -1353,7 +1379,7 @@ def say_story(story_id: str, body: Said) -> dict:
     asked = made.gate.question
     if asked is None or asked.kind == "hero":
         raise HTTPException(409, "nothing is waiting for a line")
-    picks = asked.kind in ("choose", "try", "fight", "door", "heir", "raise", "near")
+    picks = asked.kind in ("choose", "try", "fight", "door", "heir", "raise", "near", "spend")
     ends = asked.kind == "say" and bool(asked.options) and body.pick == 0
     if picks != (body.pick is not None) and not ends:
         raise HTTPException(400, "that is not an answer to what was asked")

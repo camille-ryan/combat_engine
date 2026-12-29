@@ -652,7 +652,7 @@ class Sheet:
         from combat_engine.chargen import languages
 
         return languages.spoken(self.race, self.feats, self.theme, self.level,
-                                self.languages)
+                                self.languages, self.background, self.choices)
 
     @property
     def before(self) -> Sheet:
@@ -830,6 +830,7 @@ class Party:
             Character,
             _build_options,
             _trained_skills,
+            armed_with,
             background_learned,
             beast_fork,
             build_of,
@@ -850,6 +851,7 @@ class Party:
             item_facts,
             keep_swapped,
             languages,
+            odd_gear,
             power_buys,
             power_swap,
             scores_for,
@@ -952,13 +954,14 @@ class Party:
                 learned=learned))
             theme = (deal_theme(Random(f"{seed}:{key}:theme"), race, key,
                                 build, learnt, level) if themed else "")
+            odd, lean = odd_gear(seed, key, level, build, chassis, race, learnt, theme)
             hand = dealt_hand(seed, key, level, build,
                               who_chassis=chassis, race=race, theme=theme,
-                              trained=learnt)
+                              trained=learnt, arms=odd, lean=lean)
             beast = beast_fork(build, seed, key)
             goes = tuple(f"option:{beast.ref}:{ref}" for ref in beast.dealt) if beast else ()
             taken = list((feats or {}).get(key, [])) or feats_for(
-                key, level, build,
+                key, level, armed_with(build, odd),
                 Random(f"{seed}:{key}:{build.name}:feats"), list(hand), race,
                 skills=learnt, like=Character(
                     key, level, chassis=chassis, race=race,
@@ -987,7 +990,7 @@ class Party:
                 asdict(magic)
                 for magic in treasure(
                     Character(key, level, build=build.name, race=race,
-                              chassis=chassis,
+                              chassis=chassis, arms=odd,
                               powers=list(kept), feats=list(taken)),
                     Random(f"{seed}:{key}:gear"),
                 )
@@ -1043,7 +1046,7 @@ class Party:
             ) | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
                 [*taken, *kept], None, build.name,
                 key=f"{seed}:{key}:build-option",
-                usable=superiors_for(key, build, race, feats=taken)))
+                usable=superiors_for(key, build, race, odd, feats=taken)))
             # **And the ability array, which is the SEVENTH thing this
             # dealer and `maker.interview` have had to be taught in step
             # with each other.** `drivers.chargen_defaults` asserts the two
@@ -1071,12 +1074,13 @@ class Party:
             }
             sheets.append(Sheet(
                 cls=key, level=level, build=build.name, chassis=chassis,
-                race=race,
+                race=race, arms=list(odd),
                 powers=kept, feats=taken, kit=kit, skills=trained,
                 background=history, theme=theme, worships=god,
                 race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
                 scores=scores, xp=xp.at(level),
-                languages=languages.deal(f"{seed}:{key}", race, taken, theme, level),
+                languages=languages.deal(f"{seed}:{key}", race, taken, theme, level,
+                                         history, picked),
             ))
             if due := themes.lessons(theme, kept):
                 from combat_engine.story import maker
