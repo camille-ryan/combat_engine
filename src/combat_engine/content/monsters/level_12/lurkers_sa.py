@@ -3048,7 +3048,7 @@ def m5480a3(c: Cast) -> None:
         lambda ev: not ev.ghost and ev.actor == me and not _underground(c.world, me),
     )
     c.no_provoke(until=When.EOT)
-    c.move(c.speed_of(), at="burrow")
+    c.move(c.speed_of(at="burrow"), at="burrow")
 
 
 _M5480_LIMB_FELLED = "an enemy drops one of the m5480's limbs with a melee attack"

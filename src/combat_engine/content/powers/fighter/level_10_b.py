@@ -170,6 +170,7 @@ def p10337(c: Cast) -> None:
     """
     me = c.me
     stance = c.stance(label=c.ref)
+    c.endable(stance, FREE)
     aura_ring(
         c, stance, side="ally",
         give=lambda who: [
@@ -319,6 +320,7 @@ def p4334(c: Cast) -> None:
     and Reflex it is, because nothing can grant the grid's kind."""
     me = c.me
     stance = c.stance(conditions=[Condition.SLOWED], label=c.ref)
+    c.endable(stance, FREE)
     for guard in (AC, REF):
         rider = c.bonus(guard, 2, on=me, until=When.ENCOUNTER, kind="cover")
         if rider is not None:

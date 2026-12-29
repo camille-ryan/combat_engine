@@ -98,7 +98,15 @@ from dataclasses import dataclass, field
 
 from combat_engine.content import loader
 from combat_engine.engine.cast import Cast
-from combat_engine.engine.components import Defences, Health, Ident, Position, Powers, Stats
+from combat_engine.engine.components import (
+    Defences,
+    Health,
+    Ident,
+    Movement,
+    Position,
+    Powers,
+    Stats,
+)
 from combat_engine.engine.durations import When
 from combat_engine.engine.ecs import World
 from combat_engine.engine.movement import make_room, place
@@ -240,6 +248,10 @@ class Reflavour:
     goes_after: str = ""
     #: Whom it starts on the back of, by name. #2392.
     rides: str = ""
+    #: On nobody's side: `quits.Apart`. #2393.
+    apart: bool = False
+    #: What the page says of it and doors. None: it goes by its kind. #2309.
+    opens_doors: bool | None = None
     #: What puts it in the fight: a word of `module.JOINS`, or it sees or hears it.
     joins: str = ""
     #: The letter of the map it stands or comes in at. #2417.
@@ -375,6 +387,8 @@ def apply(world: World, eid: int, flavour: Reflavour) -> int:
     """
     if flavour.name or flavour.quits:
         world.add(eid, Part(flavour.name, flavour.quits))
+    if flavour.opens_doors is not None and (moves := world.get(eid, Movement)):
+        moves.opens_doors = flavour.opens_doors
     laid = int(_sized(world, eid, flavour.size))
     if not flavour.mechanical:
         return laid + _wounds(world, eid, flavour)

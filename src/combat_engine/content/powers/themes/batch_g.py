@@ -943,12 +943,12 @@ def p14130(c: Cast) -> None:
     moves_first=("move", lambda c: c.speed_of()),
 )
 def p14167(c: Cast) -> None:
-    """"At any point during your move" is resolved as move-then-attack."""
-    c.no_provoke(from_=c.target, on=c.me, until=When.EOT)
-    c.move(c.speed_of())
-    if c.attack(_best(c), REF):
-        c.damage(c.w(), _best_mod(c))
-        c.slowed(until=When.EONT)
+    def swing(foe: int) -> None:
+        if c.attack(_best(c), REF, on=foe):
+            c.damage(c.w(), _best_mod(c), on=foe)
+            c.slowed(on=foe, until=When.EONT)
+
+    c.in_passing(c.speed_of(), swing)
 
 
 def _missed_me_nearby(world: World, me: int, ev: Miss) -> bool:
@@ -1512,10 +1512,13 @@ def p16113(c: Cast) -> None:
     """The flight is a mode granted for the turn and then spent."""
     pace = c.speed_of()
     c.mode("fly", pace, until=When.EOT, on=c.me)
-    c.move(pace)
-    if c.attack(_best(c), AC):
-        c.damage(c.w(), _best_mod(c))
-        c.slide(c.squares_for(c.ref, 1))
+
+    def swing(foe: int) -> None:
+        if c.attack(_best(c), AC, on=foe):
+            c.damage(c.w(), _best_mod(c), on=foe)
+            c.slide(c.squares_for(c.ref, 1), on=foe)
+
+    c.in_passing(pace, swing, quiet="")
 
 
 @power(
@@ -2378,6 +2381,7 @@ def p16019(c: Cast) -> None:
     creature from *hiding*, which this one does not mention.
     """
     zid = c.aura(1, label=c.ref, until=When.ENCOUNTER, on=c.me)
+    c.endable(zid)
     c.grants_in(zid, "no_cover", 5, side="any", kind="ignore cover")
     c.no_invisibility_in(zid, side="any")
 

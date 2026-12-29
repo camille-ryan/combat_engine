@@ -55,6 +55,11 @@ class Relations:
     def __init__(self, world: World) -> None:
         self.world = world
         self._live: dict[tuple[Relation, int, int], str] = {}
+        #: Goes up each time a relation starts. An effect notes it as it is laid, so one
+        #: whose grab was escaped, or whose mark was beaten, is known from one that still
+        #: gives what it gave. #2551.
+        self.starts = 0
+        self.began: dict[tuple[Relation, int, int], int] = {}
         #: `(marker, target)` for a mark that says *"no mark can supersede this one"*.
         self.unbeaten: set[tuple[int, int]] = set()
 
@@ -124,13 +129,21 @@ class Relations:
                 self._live[(kind, source, target)] = via
             return
         self._live[(kind, source, target)] = via
+        self.starts += 1
+        self.began[(kind, source, target)] = self.starts
         self._apply_condition(kind, target, +1, source)
         self.world.bus.emit(RelationSet(kind_=kind, source=source, target=target))
+
+    def handed_to(self, kind: Relation, source: int, target: int, via: str) -> None:
+        """Another row gives it now: the one that laid it is over. #2551."""
+        if self.holds(kind, source, target):
+            self._live[(kind, source, target)] = via
 
     def clear(self, kind: Relation, source: int, target: int, why: str = "expired") -> None:
         if not self.holds(kind, source, target):
             return
         del self._live[(kind, source, target)]
+        self.began.pop((kind, source, target), None)
         if kind is Relation.MARKED_BY:
             self.unbeaten.discard((source, target))
         self._apply_condition(kind, target, -1, source, why)

@@ -137,7 +137,6 @@ from combat_engine.engine.events import (
     Hit,
     Miss,
     Moved,
-    OpportunityWindow,
     PowerUsed,
     SavingThrow,
     TurnEnd,
@@ -145,9 +144,18 @@ from combat_engine.engine.events import (
     ZoneEntered,
     ZoneExited,
 )
-from combat_engine.engine.grid import between
+from combat_engine.engine.grid import between, distance
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import adjacent, allies, bloodied, distance_between, enemies
+from combat_engine.engine.query import (
+    adjacent,
+    allies,
+    bloodied,
+    distance_between,
+    enemies,
+    since_turn_began,
+    squares,
+    team,
+)
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
@@ -1680,54 +1688,31 @@ def m2546a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=ONE_CREATURE,
+    moves_first=("move", 12),
 )
 def m2546a3(c: Cast) -> None:
-    """The flight is aimed at the creature the bite is for: "at any point
-    during the move" has no finer unit than move-then-bite, so the move has
-    to be the half that closes."""
-    victim = c.target
-    if victim is not None:
-        c.no_provoke(from_=victim, on=c.me, until=When.EOT)
-    c.move(12, who=c.me, toward=victim)
-    if victim is not None:
-        c.use_power("m2546a0", on=victim)
+    c.in_passing(12, "m2546a0", at="fly")
+
+
+def _beside_and_stood_still(world: World, me: int, ev: TurnEnd) -> bool:
+    foe = ev.actor
+    return (not ev.ghost and team(world, foe) is not team(world, me)
+            and adjacent(world, me, foe)
+            and not any(isinstance(e, Moved) and e.actor == foe
+                        for e in since_turn_began(world, foe)))
 
 
 @power(
-    "m2546a4",
-    level=10,
-    usage=AT_WILL,
-    action=ActionType.NONE,
-    reach=Ranged(2),
-    target=NO_TARGET,
-    attack=Attack(vs=REF, printed=13),
-    damage=Damage("1d8", 5),
+    "m2546a4", level=10, usage=AT_WILL, action=ActionType.IMMEDIATE_REACTION, reach=Melee(2),
+    target=NO_TARGET, attack=Attack(vs=REF, printed=13), damage=Damage("1d8", 5),
+    trigger="an adjacent enemy does not move on its turn",
+    on=Trigger(TurnEnd, _beside_and_stood_still, "an adjacent enemy does not move on its turn"),
 )
 def m2546a4(c: Cast) -> None:
-    """ "If an adjacent enemy does not move on its turn" -- tracked by
-    whether `Moved` fired for it at all between its own `TurnStart` and
-    `TurnEnd`, not by how far."""
-    me = c.me
-    moved: dict[int, bool] = {}
-
-    def start(ev: TurnStart) -> None:
-        moved[ev.actor] = False
-
-    def step(ev: Moved) -> None:
-        moved[ev.actor] = True
-
-    def end(ev: TurnEnd) -> None:
-        foe = ev.actor
-        if foe == me or moved.get(foe, True) or not adjacent(c.world, me, foe):
-            return
-        if c.strike(on=foe):
-            c.hit(on=foe)
-            c.prone(on=foe)
-
-    c.watch(TurnStart, start, until=When.ENCOUNTER, on=me, label=f"{c.ref} start")
-    c.watch(Moved, step, until=When.ENCOUNTER, on=me, label=f"{c.ref} step")
-    c.watch(TurnEnd, end, until=When.ENCOUNTER, on=me, label=f"{c.ref} end")
-
+    foe = c.trigger.actor
+    if c.strike(on=foe):
+        c.hit(on=foe)
+        c.prone(on=foe)
 
 @power(
     "m2546a5",
@@ -2499,8 +2484,8 @@ def m3788a6(c: Cast) -> None:
     both swarms to the whole board. The concealment that clause pays out
     hangs off it and goes with it."""
     me = c.me
-    born = [eid for eid in (c.summon("m3789", after=me),
-                            c.summon("m3789", after=me)) if eid]
+    born = [eid for eid in (c.summon("m3789", after=me, dismiss=FREE),
+                            c.summon("m3789", after=me, dismiss=FREE)) if eid]
     if not born:
         return
     left = set(born)
@@ -4609,25 +4594,21 @@ def m6109a4(c: Cast) -> None:
     c.pull(3, on=victim)
 
 
+def _enemy_leaves_a_square_near(world: World, me: int, ev: Moved) -> bool:
+    return (team(world, ev.actor) is not team(world, me)
+            and ev.kind_ not in ("push", "pull", "slide", "forced")
+            and min(distance(ev.from_, at) for at in squares(world, me)) <= 5)
+
+
 @power(
-    "m6109a5",
-    level=10,
-    usage=Usage.ENCOUNTER,
-    action=ActionType.NONE,
-    reach=PERSONAL,
-    target=NO_TARGET,
+    "m6109a5", level=10, usage=Usage.ENCOUNTER, action=ActionType.IMMEDIATE_REACTION,
+    reach=PERSONAL, target=NO_TARGET,
+    trigger="an enemy willingly leaves a square within 5 squares of it",
+    on=Trigger(Moved, _enemy_leaves_a_square_near,
+               "an enemy willingly leaves a square within 5 squares of it"),
 )
 def m6109a5(c: Cast) -> None:
-    me = c.me
-    c.threatens(5, until=When.ENCOUNTER)
-
-    def flee(ev: OpportunityWindow) -> None:
-        if ev.actor != me or getattr(ev, "why", "") != "moved away":
-            return
-        c.move(c.speed_of(), who=me)
-
-    c.watch(OpportunityWindow, flee, until=When.ENCOUNTER, on=me, label=c.ref)
-
+    c.move(c.speed_of())
 
 # ==========================================================================
 # m6173

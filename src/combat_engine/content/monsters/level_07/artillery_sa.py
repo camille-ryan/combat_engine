@@ -1137,8 +1137,7 @@ def m5732a3(c: Cast) -> None:
 )
 def m5732a4(c: Cast) -> None:
     _recharge_when_bloodied(c)
-    c.shift(4)
-    c.use_on_a_foe("m5732a1")
+    c.in_passing(4, "m5732a1", shifting=True, quiet="")
 
 
 @power(
@@ -1148,10 +1147,9 @@ def m5732a4(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=NO_TARGET,
-    no_provoke=True,
 )
 def m5732a5(c: Cast) -> None:
-    c.jump(7)
+    c.jump(7, no_provoke=True)
 
 
 # ==========================================================================

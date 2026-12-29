@@ -512,35 +512,7 @@ def m147a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m147a4(c: Cast) -> None:
-    """A step, with a swing at either end of it.
-
-    The spec names a row belonging to a different stat block -- a level 13
-    creature's, at a level 13 attack bonus -- which is the same
-    cross-reference the level 8 batch found twice. The row this creature
-    plainly means is its own longer reach, m147a2, and that is what is
-    swung; see the report.
-
-    One swing before the step and one after, because the two have to land on
-    different creatures and a step is what puts a second one in reach. The
-    second is offered rather than taken: the printed line says once **or**
-    twice.
-    """
-    me = c.me
-    struck: list[int] = []
-
-    def swing() -> None:
-        near = sorted(
-            foe for foe in c.enemies() if c.distance(foe) <= 2 and foe not in struck
-        )
-        victim = c.choose(near, "m147a4: which enemy") if near else None
-        if victim is not None:
-            struck.append(victim)
-            use(c.world, me, "m147a2", targets=[victim], spend=False)
-
-    swing()
-    c.shift(max(1, c.speed_of() // 2))
-    if not struck or c.may("swing a second time"):
-        swing()
+    c.in_passing(max(1, c.speed_of() // 2), "m147a2", shifting=True, times=2, quiet="")
 
 
 _M147_MISSED = "an attack misses the m147"
@@ -1475,19 +1447,7 @@ def m4782a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
 )
 def m4782a2(c: Cast) -> None:
-    """"At any point during the shift" is either side of it, and the side is
-    chosen by where there is somebody to hit: the swing goes first when it
-    can, because a step picks its own destination and one taken first can
-    leave the target out of reach."""
-    victim = _adjacent_foe(c, "m4782a2")
-    if victim is not None:
-        use(c.world, c.me, "m4782a1", targets=[victim], spend=False)
-        c.shift(4)
-        return
-    c.shift(4)
-    later = _adjacent_foe(c, "m4782a2")
-    if later is not None:
-        use(c.world, c.me, "m4782a1", targets=[later], spend=False)
+    c.in_passing(4, "m4782a1", shifting=True, quiet="")
 
 
 @power(

@@ -2696,7 +2696,8 @@ def i1662p1(c: Cast) -> None:
     where = c.choose(free, f"{c.ref}: where it appears")
     if where is None:
         return
-    beast = c.summon("x10_17", at=where, after=c.me)
+    beast = c.summon("x10_17", at=where, after=c.me,
+                     dismiss=ActionType.MINOR)
     if not beast:
         return
     # **"When the horse makes a check, you make the roll using your game

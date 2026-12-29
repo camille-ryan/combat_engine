@@ -54,7 +54,6 @@ from typing import Any
 from combat_engine.content.monsters.level_05.skirmishers import _reach_kind
 from combat_engine.content.monsters.level_07.brutes import _crit_line
 from combat_engine.content.monsters.level_07.controllers import _vanish
-from combat_engine.content.monsters.level_07.lurkers import _clocked_veil
 from combat_engine.content.monsters.level_07.skirmishers import _hurt_by_an_attack
 from combat_engine.content.monsters.level_07.soldiers import _recharge_on
 from combat_engine.content.monsters.level_08.lurkers import _appear_beside, _holding
@@ -302,7 +301,7 @@ def m130a6(c: Cast) -> None:
     """"Invisible until the end of its next turn" is a clock rather than a
     hiding place, so attacking does not end it -- which is what
     `_clocked_veil` sets the relation again for."""
-    _clocked_veil(c, When.EONT)
+    c.invisible(until=When.EONT)
 
 
 # ==========================================================================

@@ -3,7 +3,7 @@
 Engine state → DTOs → the page. `app.py` (endpoints), `session.py` (one
 encounter held across requests), `day.py` (several of them in a row),
 `dto.py` (what crosses the wire), `render.py` (state → what the page draws),
-`hero.py`, `hero_gear.py` and `starting.py` (making a hero), `wire.py` (ids → names), `mini.py` (which parts a paper mini is made of), `naming.py` (names in the DM's text), `terms.py` and `shorter.py` (what a square or zone does, in short terms), `warming.py` (loads a story's model early), `skilled.py` (who is best at each skill), `whose.py` (who plays whom in a fight), `asks.py` (when a power asks first: its table is the one place the cases are named), `crew.py` (keeping a story's heroes as a group), `picking.py` (whom an "up to N" power hits), `purse.py` (gold and XP), `feedback.py` (what a player says, kept in `logs/feedback/`).
+`hero.py`, `hero_gear.py` and `starting.py` (making a hero), `wire.py` (ids → names), `mini.py` (which parts a paper mini is made of), `naming.py` (names in the DM's text), `terms.py` and `shorter.py` (what a square or zone does, in short terms), `warming.py` (loads a story's model early), `skilled.py` (who is best at each skill), `whose.py` (who plays whom in a fight), `asks.py` (when a power asks first: its table is the one place the cases are named), `crew.py` (keeping a story's heroes as a group), `picking.py` (whom an "up to N" power hits), `purse.py` (gold and XP), `choosing.py` (what a found item asks its owner), `feedback.py` (what a player says, kept in `logs/feedback/`), `readying.py` (what is made ready after a night's sleep).
 
 Global rules are in the root `CLAUDE.md`.
 

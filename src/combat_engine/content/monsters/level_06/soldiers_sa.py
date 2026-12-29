@@ -45,6 +45,7 @@ from combat_engine.content.monsters.level_02.skirmishers_sa import _can_charge_s
 from combat_engine.content.monsters.level_02.soldiers_sa import _armed, _recharge_when_bloodied
 from combat_engine.content.monsters.level_03.skirmishers import _is_bloodied
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
+from combat_engine.content.monsters.level_07.lurkers import _shift_beside
 from combat_engine.content.monsters.level_12.minions_sd import _drags_its_captive
 from combat_engine.engine import (
     AC,
@@ -90,14 +91,17 @@ from combat_engine.engine.events import (
     DamageApplied,
     Dropped,
     Miss,
+    Moved,
+    MoveEnd,
     MoveStart,
     OpportunityWindow,
     RelationCleared,
     RelationSet,
     TurnStart,
 )
+from combat_engine.engine.grid import distance
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import distance_between, is_, team
+from combat_engine.engine.query import distance_between, is_, squares, team
 from combat_engine.engine.triggers import Trigger, about_me
 
 # --------------------------------------------------------------------------
@@ -1287,23 +1291,33 @@ def _adjacent_enemy_shifts(world: World, me: int, ev: MoveStart) -> bool:
     return ev.kind_ == "shift" and distance_between(world, me, actor) <= 1
 
 
+def _shifted_from_beside_me(world: World, me: int, ev: MoveEnd) -> bool:
+    foe = ev.actor
+    if ev.kind_ != "shift" or team(world, foe) is team(world, me):
+        return False
+    began = ev.at
+    for past in reversed(world.bus.log):
+        if isinstance(past, MoveStart) and past.actor == foe:
+            break
+        if isinstance(past, Moved) and past.actor == foe:
+            began = past.from_
+    return min(distance(began, at) for at in squares(world, me)) <= 1
+
+
 @power(
     "m4195a2",
     level=6,
     usage=AT_WILL,
-    action=INTERRUPT,
-    reach=Melee(1),
+    action=ActionType.IMMEDIATE_REACTION,
+    reach=PERSONAL,
     target=NO_TARGET,
     trigger="an adjacent enemy shifts",
-    on=Trigger(MoveStart, _adjacent_enemy_shifts, "an adjacent enemy shifts"),
+    on=Trigger(MoveEnd, _shifted_from_beside_me, "an adjacent enemy shifts"),
 )
 def m4195a2(c: Cast) -> None:
-    foe = getattr(c.trigger, "actor", None)
-    if foe is None:
-        return
-    c.shift(1)
+    foe = c.trigger.actor
+    _shift_beside(c, foe, 1)
     c.basic(on=foe)
-
 
 # ==========================================================================
 # m5159
@@ -1728,7 +1742,7 @@ def m5825a3(c: Cast) -> None:
     to arrive. Moving the designation to `Relation.QUARRY_OF` reaches
     `m5825a0` and `m5825a2` as well, so it is an issue rather than a
     marker."""
-    half = max(1, c.speed_of() // 2)
+    half = max(1, c.speed_of(at="fly") // 2)
     c.move(half, at="fly")
     victim = c.target
     q = _current_quarry(c)
@@ -1738,7 +1752,7 @@ def m5825a3(c: Cast) -> None:
     if victim is not None and victim == q and small_enough and c.strike(on=victim):
         c.hit(on=victim)
         c.grab(on=victim, dc=15)
-    c.move(max(0, c.speed_of() - half), at="fly")
+    c.move(max(0, c.speed_of(at="fly") - half), at="fly")
 
 
 @power(

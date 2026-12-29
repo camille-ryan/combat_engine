@@ -15,6 +15,7 @@ from combat_engine.engine import (
     EACH_ENEMY,
     ENCOUNTER,
     FORT,
+    FREE,
     MINOR,
     MOVE,
     NO_TARGET,
@@ -26,6 +27,7 @@ from combat_engine.engine import (
     Cast,
     CloseBlast,
     CloseBurst,
+    Condition,
     DamageType,
     Keyword,
     When,
@@ -119,9 +121,15 @@ def p10435(c: Cast) -> None:
     keywords=[Keyword.ARCANE],
 )
 def p16012(c: Cast) -> None:
-    """The free action that switches it off is not a thing a header can
-    declare, so the aura simply runs to the end of the fight."""
     ring = c.aura(2, until=When.ENCOUNTER, on=c.me, label=c.ref)
+
+    def off() -> None:
+        near = c.within(2, side="enemy", of=c.me)
+        if c.build("ensnarement") and (
+                foe := c.whom(near, "which enemy is immobilized", to="mark")) is not None:
+            c.condition(Condition.IMMOBILIZED, on=foe, until=When.EONT)
+
+    c.endable(ring, FREE, then=off)
     zone = c.world.get(ring, Zone)
     if zone is not None:
         zone.difficult = c.ref

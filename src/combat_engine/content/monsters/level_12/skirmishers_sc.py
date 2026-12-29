@@ -81,7 +81,6 @@ Each stat block in ref order.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from combat_engine.content.monsters.forms import _shapechange, _shapes
@@ -278,31 +277,6 @@ def _closest_of_its_own(c: Cast, victim: int) -> int | None:
         if w != victim and alive(c.world, w) and team(c.world, w) is mine
     )
     return near[0][1] if near else None
-
-
-def _moving_strike(
-    c: Cast, span: int, swing: Callable[[], None], *, reach: int = 1
-) -> None:
-    """"Moves its speed and makes an attack at any point during the move."
-
-    The swing goes first where anything is already in reach, because `c.move`
-    picks its own destination and one taken first can leave every target
-    behind; with nobody in reach it closes and then looks, which is the same
-    printed sentence read the other way round. The waiver is blanket rather
-    than the printed "away from the target of the attack", because
-    `c.no_provoke` names a creature or everybody and cannot name a reason.
-    """
-    waiver = c.no_provoke(until=When.EOT)
-    try:
-        if any(c.distance(foe) <= reach for foe in c.enemies()):
-            swing()
-            c.move(span)
-        else:
-            c.move(span)
-            swing()
-    finally:
-        if waiver is not None:
-            c.world.effects.end(waiver, "the run is over")
 
 
 def _shift_among(c: Cast, span: int, radius: int) -> bool:
@@ -2955,30 +2929,7 @@ def m4310a0(c: Cast) -> None:
     requires_text="normal form only",
 )
 def m4310a1(c: Cast) -> None:
-    """Two basic attacks against different creatures somewhere inside one
-    move. The waiver is blanket rather than the printed "away from either
-    target", because `c.no_provoke` names a creature or everybody and cannot
-    name a reason."""
-    waiver = c.no_provoke(until=When.EOT)
-    struck: set[int] = set()
-    try:
-        for _ in range(2):
-            near = sorted(
-                foe for foe in c.enemies() if c.adjacent(foe) and foe not in struck
-            )
-            if not near:
-                c.move(max(1, c.speed_of() // 2))
-                near = sorted(
-                    foe for foe in c.enemies() if c.adjacent(foe) and foe not in struck
-                )
-            if not near:
-                break
-            foe = c.whom(near, "which enemy", to="swing") or near[0]
-            struck.add(foe)
-            c.basic(on=foe)
-    finally:
-        if waiver is not None:
-            c.world.effects.end(waiver, "the run is over")
+    c.in_passing(c.speed_of(), times=2)
 
 
 @power(
@@ -3184,12 +3135,7 @@ def m4356a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4356a1(c: Cast) -> None:
-    def swing() -> None:
-        foe = _adjacent_foe(c, c.ref)
-        if foe is not None:
-            c.use_power("m4356a0", on=foe)
-
-    _moving_strike(c, c.speed_of(), swing)
+    c.in_passing(c.speed_of(), "m4356a0")
 
 
 @power(
@@ -3705,17 +3651,15 @@ def m5201a2(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
 )
 def m5201a3(c: Cast) -> None:
-    """Two swings, one of them somewhere inside a half-speed move. The second
-    is printed as "either before or after this movement", which is the same
-    pair of orders `_moving_strike` already chooses between, so it is taken
-    as the one in reach now."""
-    def swing() -> None:
+    """One attack in the move, and one more before it, or after it if nobody was near."""
+    def swing() -> bool:
         foe = _adjacent_foe(c, c.ref)
-        if foe is not None:
-            c.basic(on=foe)
+        return foe is not None and c.basic(on=foe)
 
-    swing()
-    _moving_strike(c, max(1, c.speed_of() // 2), swing)
+    early = swing()
+    c.in_passing(max(1, c.speed_of() // 2))
+    if not early:
+        swing()
 
 
 @power(
@@ -3947,12 +3891,7 @@ def m5497a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5497a2(c: Cast) -> None:
-    def swing() -> None:
-        foe = _adjacent_foe(c, c.ref)
-        if foe is not None:
-            c.use_power("m5497a1", on=foe)
-
-    _moving_strike(c, c.speed_of(), swing)
+    c.in_passing(c.speed_of(), "m5497a1")
 
 
 @power(

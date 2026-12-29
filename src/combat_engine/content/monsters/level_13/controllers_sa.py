@@ -5242,7 +5242,7 @@ def m6276a2(c: Cast) -> None:
 def m6276a3(c: Cast) -> None:
     """`at=` names the mode travelled at, which is what turns a walk into a
     climb -- and `c.moving_as` reads it back for anything that cares."""
-    c.move(c.speed_of(), at="climb")
+    c.move(c.speed_of(at="climb"), at="climb")
 
 
 @power(

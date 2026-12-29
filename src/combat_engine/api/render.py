@@ -36,7 +36,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.actions import legal
 from combat_engine.engine.basic import MELEE, RANGED
-from combat_engine.engine.components import Movement
+from combat_engine.engine.components import Movement, Trap
 from combat_engine.engine.dsl import (
     aim_points,
     area_of,
@@ -60,6 +60,8 @@ from combat_engine.engine.events import (
     Rerolled,
     SavingThrow,
     TrapSprung,
+    TurnEnd,
+    TurnStart,
 )
 from combat_engine.engine.movement import risk_along, swim_dc
 from combat_engine.engine.query import (
@@ -75,6 +77,7 @@ from combat_engine.engine.types import ActionType, Condition, Defense, Relation,
 from combat_engine.engine.zones import Zone
 from combat_engine.etl.sanitise import possessive
 from combat_engine.policy.threat import expected_vs, keep_up
+from combat_engine.story.danger import SHUT
 from combat_engine.story.seat import Way
 
 from . import asks, dangers, dto, picking, terms
@@ -328,6 +331,9 @@ def _land(session: Session) -> list[dto.ThingDTO]:
             out.append(dto.ThingDTO(
                 id=f"land_{letter}{min(patch)[0]}_{min(patch)[1]}", kind="scenery", land=True,
                 squares=sorted(patch), label=ground.what,
+                up=ground.up,
+                flat=not ground.cover and not ground.hides
+                and not patch & session.world.grid.blocking,
                 does=terms.land(session.world, ground, patch)))
     return out
 
@@ -428,6 +434,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             id=wire.thing(eid), kind="scenery",
             squares=sorted(pos.squares) if pos else [],
             label=prop.kind or "object",
+            fence=world.get(eid, Barrier) is not None,
             does=terms.scenery(world, eid, pos.squares) if pos else [],
         ))
     for eid, conj in world.each(Conjuration):
@@ -439,8 +446,10 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             does=terms.scenery(world, eid, pos.squares) if pos else [],
         ))
     for eid, bar in world.each(Barrier):
-        # A row's wall is a zone already. With hit points either is an actor.
-        if world.get(eid, Health) is None and world.need(eid, Ident).ref == "bars:":
+        # A row's wall is a zone already. With hit points either is an actor. A fence off
+        # the scene's map is scenery, above.
+        if (world.get(eid, Health) is None and world.need(eid, Ident).ref == "bars:"
+                and world.get(eid, Scenery) is None):
             out.append(dto.ThingDTO(
                 id=wire.thing(eid), kind="gate", squares=sorted(bar.squares),
                 label=wire.labels.get(wire.thing(eid), "gate"), does=session.bars))
@@ -1605,6 +1614,21 @@ def _surge(session: Session, who: int) -> str:
             f"{health.max_hp} hit points{left}. A surge is worth {worth}.")
 
 
+#: The word of a question that stands for a creature, the plainest first.
+_IT = (re.compile(r"\bthe target\b"), re.compile(r"\b(it|them)\b"), re.compile(r"\bits\b"))
+
+
+def _named(session: Session, asks: str, about: int) -> str:
+    """The question with the creature's name for its first "it". #2264."""
+    found = next(((word, m) for word in _IT if (m := word.search(asks))), None)
+    if found is None:
+        return f"{_name(session, about)}: {asks}"
+    name = session.wire.possessive(about) if found[0] is _IT[-1] else _name(session, about)
+    # "Slide Goblin 1 1 square" is hard to read.
+    after = re.sub(r"^ (?=\d)", " by ", asks[found[1].end():])
+    return asks[:found[1].start()] + name + after
+
+
 def _asks(session: Session, q: Any) -> str:
     """The question in words. Which weapon is asked with only the power's ref. #2160."""
     if q.kind == "weapon":
@@ -1613,14 +1637,17 @@ def _asks(session: Session, q: Any) -> str:
         return _triggered(session, q)
     if q.kind == "may" and q.prompt == "mark it":
         # Asked as the roll lands, so the last one this hero made is the one it is about.
-        foe = next((e.target for e in reversed(session.world.bus.log)
-                    if isinstance(e, AttackRolled) and e.attacker == q.chooser), None)
+        foe = session.world.about if session.world.about is not None else next(
+            (e.target for e in reversed(session.world.bus.log)
+             if isinstance(e, AttackRolled) and e.attacker == q.chooser), None)
         if foe is not None:
             return (f"Mark {_name(session, foe)}? It is then worse at hitting anybody but"
                     f" {_name(session, q.chooser)}.")
     if q.kind == "may" and q.prompt in ("spend a healing surge", "spend a surge"):
         return _surge(session, q.chooser)
     said = session.wire.in_text(q.prompt)
+    if q.kind == "may" and session.world.about is not None:
+        said = _named(session, said, session.world.about)
     # "spend a healing surge" alone reads as an order.
     asks = q.kind == "may" or said.lower().startswith(("who ", "which ", "what ", "where "))
     ends = "?" if asks and said[-1:] not in "?.!" else ""
@@ -1696,6 +1723,8 @@ def pending(session: Session) -> dto.PendingDTO | None:
         chooser=wire.id(q.chooser) or str(q.chooser),
         prompt=_asks(session, q),
         answers=answers,
+        about=squares_of(session, session.world.about)
+        if q.kind == "may" and session.world.about is not None else [],
         # No answer is the engine's pick where the story only offers something.
         default=-1 if q.kind == "way" else 0,
         habit=asks.of_question(session) if q.kind == "trigger" else None,
@@ -1860,6 +1889,22 @@ class Telling:
         self._blows: list[Whose] = []
         #: The power the sentence in hand goes on with, when it does not begin with one.
         self._within: Whose | None = None
+        #: Whose power the last line shown was about.
+        self._shown: Whose | None = None
+
+    def tell(self, session: Session, done: tuple[list[Event], Whose | None]) -> str:
+        """A sentence that is over, in words. It says whose power goes on only where a line
+        about something else was shown since: what cut in may have had nothing to say."""
+        span, within = done
+        text = narrate_span(session, span, None if within == self._shown else within)
+        if text:
+            self._shown = next(((e.actor, e.power) for e in span if isinstance(e, PowerUsed)),
+                               within)
+        return text
+
+    def cut(self) -> None:
+        """The story said something in between."""
+        self._shown = None
 
     def close(self) -> tuple[list[Event], Whose | None]:
         """The sentence in hand, which is over."""
@@ -2205,9 +2250,11 @@ def narrate_span(session: Session, events: list[Event],
             lines.append(f"{_name(session, d['actor'])} {_moved(d)} {tuple(d['at'])}")
         elif kind == "TurnStart" and not d.get("ghost"):
             lines.append(f"{_whose(session, d['actor'])} turn")
-        # Everything ends with the fight. Told, it buries the last blow.
+        # Everything ends with the fight. Told, it buries the last blow. Floor that opens
+        # is told by the story, and as nothing that ends. #2434.
         elif (kind == "EffectExpired" and d["why"] not in ("died", "encounter over")
-              and not _SLOW.search(d["what"])):
+              and not _SLOW.search(d["what"])
+              and not _effect_name(session, d["what"]).endswith(SHUT)):
             # One hold can be several effects, all ending at once under one name.
             who = _name(session, d["actor"])
             what = re.sub(r"^zone (?=.)", "", _effect_name(session, d["what"]))
@@ -2231,6 +2278,11 @@ def narrate_span(session: Session, events: list[Event],
         lines[at[who]] = (f"{_name(session, who)} takes {amount or 'no damage'}"
                           + (f" from {floor}" if floor else "") + (f" ({why})" if why else ""))
     lines = _ends_once(lines)
+    # A turn it had no use for, and not one that went wrong. #2497.
+    if len(lines) == 1 and isinstance(events[0], TurnStart) and any(
+            isinstance(e, TurnEnd) and e.actor == events[0].actor for e in events) and (
+            session.world.get(events[0].actor, Trap) is not None):
+        lines[0] += ", and it does nothing"
     if lines and within is not None:
         whose, which = _name(session, within[0]), wire.power(within[1])
         # A class's own rule can have no printed name, and its ref is no word to read.

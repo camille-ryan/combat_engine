@@ -396,13 +396,12 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
 
     def sentence(done: tuple[list, render.Whose | None]) -> str | None:
         """One finished span as one readable line."""
-        span, within = done
-        text = render.narrate_span(session, span, within)
+        text = telling.tell(session, done)
         if not text:
             return None
         payload = {
             "round": at,
-            "seq": span[-1].seq + 1,
+            "seq": done[0][-1].seq + 1,
             "text": text,
         }
         return f"event: narration\ndata: {json.dumps(payload)}\n\n"
@@ -416,6 +415,7 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
         while said < len(session.told) and session.told[said][0] <= upto:
             out += [f for f in [sentence(telling.close())] if f]
             _, text, *about = session.told[said]
+            telling.cut()
             payload = {"n": said, "text": text, "about": about[0] if about else None}
             out.append(f"event: told\ndata: {json.dumps(payload)}\n\n")
             said += 1
@@ -941,7 +941,10 @@ class Wearing(BaseModel):
     """Put `ref` on in `place`. With no `ref`, take off what is there."""
 
     ref: str = ""
-    place: str
+    place: str = ""
+    #: Or choose what an item asks: the line of it that asks, and what was picked. #2520.
+    row: str = ""
+    picked: list[str] = Field(default_factory=list, max_length=20)
 
 
 class Trading(BaseModel):
@@ -985,6 +988,14 @@ class Read(BaseModel):
     language: str
 
 
+class Ready(BaseModel):
+    """Which hero, which of their places, and what fills it. All three as `readies` has them."""
+
+    slot: int
+    place: str
+    ref: str
+
+
 class Cure(BaseModel):
     """Which hero, and of what. Both as `ill` has them."""
 
@@ -1025,7 +1036,7 @@ class Typed(BaseModel):
 
 
 @app.post("/api/heard")
-def heard_line(body: Typed) -> dict[str, str | list[str]]:
+def heard_line(body: Typed) -> dict[str, str | list[list[str]]]:
     """How a typed line would be taken, and which companions it asks to try something, for
     the page to show before it is sent. #2352, #2381."""
     speech, doing = story_mode.heard_as(body.line, body.how)
@@ -1155,6 +1166,17 @@ def keep_crew(story_id: str, body: Crew) -> dict:
         raise HTTPException(422, str(exc)) from exc
 
 
+@app.post("/api/story/{story_id}/ready")
+def ready_story(story_id: str, body: Ready) -> dict:
+    """Choose what a hero has ready after a night's sleep. #2108."""
+    made = _story(story_id)
+    try:
+        story_mode.make_ready(made, body.slot, body.place, body.ref)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return story_mode.state(made)
+
+
 @app.post("/api/story/{story_id}/cure")
 def cure_story(story_id: str, body: Cure) -> dict:
     """Have a hero cured of a disease. #1389."""
@@ -1236,7 +1258,10 @@ def change_gear(story_id: str, slot: int, body: Wearing) -> dict:
     """Put something on, or with no `ref` take off what is in `place`."""
     made = _hero_of(story_id, slot)
     try:
-        story_mode.change_gear(made, slot, body.ref, body.place)
+        if body.row:
+            story_mode.settle(made, slot, body.row, body.picked)
+        else:
+            story_mode.change_gear(made, slot, body.ref, body.place)
         return story_mode.gear(made, slot)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc

@@ -353,6 +353,7 @@ def p16122(c: Cast) -> None:
     if not c.first:
         return
     ring = c.aura(1, label=c.ref, until=When.ENCOUNTER)
+    c.endable(ring)
     foes = set(c.enemies())
     burns_at_end(c, ring, c.wis_mod, DamageType.FIRE, ok=lambda who: who in foes)
     c.grant_row("p16122:grow", on=c.me)

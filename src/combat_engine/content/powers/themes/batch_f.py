@@ -1347,6 +1347,7 @@ def p15885(c: Cast) -> None:
         return
     guard = spawn_associate(c.world, "x10_57", free[0], of=me)
     c.world.bus.emit(Summoned(actor=me, summon=guard, ref=c.ref))
+    c.dismissable(guard)
     c.cast_from(me, on=guard, until=When.ENCOUNTER)
 
     def toll(ev: Dropped) -> None:
@@ -1430,13 +1431,11 @@ def p15888(c: Cast) -> None:
 
     Own pool first, which is what *"as if they were your own"* means -- a
     pool extension, not a substitution -- so this costs the ally nothing
-    until the caster is dry. `until=When.ENCOUNTER` rather than the pact's
-    own "until you end it": the pact is a daily and the permission is the
-    half with no printed clock, so it runs to the end of the fight."""
+    until the caster is dry. Ending the pact takes back the offer to trade as well."""
     mate = c.target
     if mate is None:
         return
-    c.surge_from(mate, on=c.me, until=When.ENCOUNTER)
+    pact = c.surge_from(mate, on=c.me, until=When.ENCOUNTER)
 
     def trade(who: int) -> None:
         ours = c.world.get(c.me, Powers)
@@ -1466,7 +1465,8 @@ def p15888(c: Cast) -> None:
         if back:
             c.restore_use(back[0], on=who)
 
-    c.give(fn=trade, on=mate, uses=1, cost=MINOR)
+    offer = c.give(fn=trade, on=mate, uses=1, cost=MINOR)
+    c.endable(pact, then=lambda: c.world.despawn(offer), by=c.me)
 
 
 # -- x7_936 -----------------------------------------------------------------

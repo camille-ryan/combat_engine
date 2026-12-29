@@ -266,13 +266,11 @@ def p10159(c: Cast) -> None:
     moves_first=("shift", lambda c: c.cha_mod + (2 if c.build("trickster") else 0)),
 )
 def p10170(c: Cast) -> None:
-    """The whole shift is taken before the swing, though the card allows the swing
-    at any point in it. #2280."""
-    far = c.cha_mod + (2 if c.build("trickster") else 0)
-    if c.first and far > 0:
-        c.shift(far)
-    if c.strike():
-        c.damage(c.w(2), c.dex_mod)
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.damage(c.w(2), c.dex_mod, on=foe)
+
+    c.in_passing(c.cha_mod + (2 if c.build("trickster") else 0), swing, shifting=True, quiet="")
 
 
 @power(

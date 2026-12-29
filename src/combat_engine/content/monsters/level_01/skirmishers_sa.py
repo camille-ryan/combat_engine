@@ -242,24 +242,6 @@ def _crowd_around(c: Cast, victim: int, *, least: int) -> bool:
     )
 
 
-def _mobile_attack(c: Cast, total: int, *, ranged: bool = False) -> None:
-    """Move, swing once on the way, move on -- and no opening for the victim.
-
-    The distance is spent in two halves rather than all at once, because "at
-    any point during the movement" is what puts a creature in reach that one
-    step to one destination would not.
-    """
-    half = max(1, total // 2)
-    c.move(half)
-    foe = next(iter(_adjacent_foes(c, 99 if ranged else 1)), None)
-    if foe is not None:
-        c.no_provoke(from_=foe, on=c.me, until=When.EOT)
-        c.basic(on=foe, ranged=ranged)
-    rest = total - half
-    if rest > 0:
-        c.move(rest)
-
-
 def _shift_through(c: Cast, total: int) -> bool:
     """Shift, and let the step land in an occupied square where it must.
 
@@ -649,7 +631,8 @@ def m3332a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3332a2(c: Cast) -> None:
-    _mobile_attack(c, c.speed_of(), ranged=True)
+    c.in_passing(max(1, c.speed_of() // 2), lambda foe: c.basic(on=foe, ranged=True),
+                 reach=c.reach("m3332a1"), quiet="all")
 
 
 @power(
@@ -2380,12 +2363,7 @@ def m6553a1(c: Cast) -> None:
         c.bonus(d, 5, on=c.me, until=When.EOT) for d in (AC, FORT, REF, WILL)
     ]
     try:
-        half = max(1, c.speed_of() // 2)
-        step = max(1, half // 2)
-        c.shift(step)
-        c.use_on_a_foe("m6553a0")
-        if half - step > 0:
-            c.shift(half - step)
+        c.in_passing(max(1, c.speed_of() // 2), "m6553a0", shifting=True, quiet="")
     finally:
         for guard in held:
             if guard is not None:
@@ -2553,22 +2531,23 @@ def m6621a2(c: Cast) -> None:
     attack=Attack(vs=REF, printed=4),
     damage=Damage("1d8", 4, kind=LIMITED),
     requires=_not_grabbing,
+    moves_first=("shift", lambda c: c.speed_of()),
     requires_text="it must have no creature grabbed",
 )
 def m6621a3(c: Cast) -> None:
-    """A pounce: the swing, then the rest of the run.
+    """A pounce.
 
     "Recharge when it hits with bite" is laid on top of the printed 6+ rather
     than instead of it -- the number stays in the header because that is what
     `actions.recharge` rolls and what the card shows, and the two only ever
     agree to make the row available sooner.
     """
-    if c.strike():
-        c.hit()
-        c.grab(dc=12)
-    c.move(c.speed_of())
-    if not c.first:
-        return
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+            c.grab(on=foe, dc=12)
+
+    c.in_passing(c.speed_of(), swing, shifting=True, quiet="")
     me, ref = c.me, c.ref
 
     def bit(ev: Hit) -> None:

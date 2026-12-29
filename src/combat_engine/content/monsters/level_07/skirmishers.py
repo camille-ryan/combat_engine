@@ -717,16 +717,10 @@ def m3000a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 8),
 )
 def m3000a2(c: Cast) -> None:
-    """A pass on the wing: the swing is taken first, for the reason the levels
-    below give on their rows of this shape -- the flight picks its own
-    destination and one taken first can leave the target out of reach.
-    Leaving provokes nothing from the creature it struck, which is the
-    printed exemption."""
-    c.no_provoke(from_=c.target)
-    use(c.world, c.me, "m3000a1", targets=[c.target], spend=False)
-    c.move(_fly_speed(c))
+    c.in_passing(8, "m3000a1", at="fly")
 
 
 @power(
@@ -1353,20 +1347,17 @@ def m4780a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", lambda c: _fly_speed(c)),
 )
 def m4780a3(c: Cast) -> None:
-    """A pass on the wing, with the swing taken first for the reason the
-    levels below give. If m4780a0 has left its hold, the rider has already
-    swung in place of this and the hold is spent here."""
     instead = next(
         (e for e in c.world.effects.of(c.me) if e.label == _M4780_INSTEAD), None
     )
-    c.no_provoke(from_=c.target)
-    if instead is not None:
-        c.world.effects.end(instead, "the rider swung instead")
+    if instead is None:
+        c.in_passing(_fly_speed(c), "m4780a2", at="fly")
     else:
-        use(c.world, c.me, "m4780a2", targets=[c.target], spend=False)
-    c.move(_fly_speed(c))
+        c.world.effects.end(instead, "the rider swung instead")
+        c.in_passing(_fly_speed(c), lambda foe: None, at="fly")
 
 
 @power(
@@ -1468,31 +1459,11 @@ def m4882a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4882a2(c: Cast) -> None:
-    """Four squares, two swings, and two different creatures.
+    def floor(foe: int) -> None:
+        c.slide(1, on=foe)
+        c.prone(on=foe)
 
-    The four are spent two at a time between the swings rather than all at
-    once, because "at any point during the shift" is what makes two separate
-    targets reachable and a single step to one destination is not. The row
-    declares no targets: the route decides whom it catches, and the set of
-    who has already been swung at is the printed "two different targets".
-    """
-    struck: set[int] = set()
-    for _ in range(2):
-        c.shift(2)
-        victim = next(
-            (
-                foe
-                for foe in c.enemies()
-                if foe not in struck and distance_between(c.world, c.me, foe) <= 1
-            ),
-            None,
-        )
-        if victim is None:
-            continue
-        struck.add(victim)
-        for who in _struck(c, "m4882a1", 1, victim):
-            c.slide(1, on=who)
-            c.prone(on=who)
+    c.in_passing(4, "m4882a1", shifting=True, times=2, quiet="", after=floor)
 
 
 @power(
@@ -1556,18 +1527,17 @@ def m5009a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=ONE_CREATURE,
+    moves_first=("move", lambda c: c.speed_of()),
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("3d8", 5),
 )
 def m5009a2(c: Cast) -> None:
-    """The swing is taken first, for the reason the levels below give: the
-    walk picks its own destination and one taken first can leave the target
-    out of reach. The attack is this row's own line rather than another
-    row's, so it is `c.strike` here."""
-    if c.strike():
-        c.hit()
-    c.move(c.speed_of())
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+
+    c.in_passing(c.speed_of(), swing, quiet="")
 
 
 @power(

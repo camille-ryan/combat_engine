@@ -279,12 +279,10 @@ def p11594(c: Cast) -> None:
 def p16484(c: Cast) -> None:
     """Two of the three endings cost nothing to write.
 
-    `until=When.SONT` is the clock, and *"until you attack"* is already the
-    engine's behaviour -- `resolve.attack` clears `Relation.HIDDEN_FROM` for
-    whoever swung, which is the relation `c.invisible` holds. Only entering
+    `until=When.SONT` is the clock, and `until_it_attacks` the attack. Only entering
     bright light needs a watch, and it is the same read as the Requirement
     taken again after each step."""
-    veil = c.invisible(on=c.me, until=When.SONT)
+    veil = c.invisible(on=c.me, until=When.SONT, until_it_attacks=True)
 
     def stepped(ev: Moved) -> None:
         if getattr(ev, "actor", None) == c.me and not c.unlit():

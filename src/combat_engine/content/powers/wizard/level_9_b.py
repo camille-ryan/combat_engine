@@ -49,6 +49,7 @@ from combat_engine.engine import (
     EACH_CREATURE,
     EACH_ENEMY,
     FORT,
+    FREE,
     INT,
     MINOR,
     NO_TARGET,
@@ -808,6 +809,7 @@ def p4084(c: Cast) -> None:
     )
     if not hound:
         return
+    c.endable(hound, FREE)
     if c.strike(from_=hound):
         c.damage("3d4", c.int_mod)
         c.penalty(

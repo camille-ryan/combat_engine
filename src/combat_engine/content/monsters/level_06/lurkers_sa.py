@@ -49,6 +49,8 @@ from combat_engine.content.monsters.level_05.lurkers_sa import (
     _DISLIKED_ROLL,
     _disliked_my_roll,
 )
+from combat_engine.content.monsters.level_08.lurkers import _appear_beside
+from combat_engine.content.monsters.veil import until_its_attack_is_over
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -82,6 +84,7 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
+    Position,
     Ranged,
     Size,
     Target,
@@ -106,7 +109,7 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.grid import distance
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import adjacent, creatures, has_sense, team
+from combat_engine.engine.query import adjacent, creatures, distance_between, has_sense, team
 from combat_engine.engine.triggers import Trigger, about_me, both, by_power, targets_me
 
 # --------------------------------------------------------------------------
@@ -354,10 +357,7 @@ def m1507a2(c: Cast) -> None:
     requires_text="it must be insubstantial from m1507a4",
 )
 def m1507a3(c: Cast) -> None:
-    """"Can end this effect on its turn as a free action" is a minor manual
-    off-switch and is left to the invisibility's own natural expiry, the
-    same simplification several other self-dismissed veils already take."""
-    _vanish_until_it_swings(c, When.EONT)
+    c.endable(c.invisible(on=c.me, until=When.ENCOUNTER, until_it_attacks=True), FREE)
 
 
 @power(
@@ -380,20 +380,25 @@ def m1507a4(c: Cast) -> None:
     creature's outgoing `DamageRolled`. A second, named hold marks that the
     form is up, for m1507a3's Requirement to read."""
     me = c.me
-    c.insubstantial(on=me, until=When.EONT)
-    held = c.effect("m1507a4", until=When.EONT, on=me)
+    if any(eff.label == "m1507a4" for eff in c.world.effects.of(me)):
+        return
+    mist = c.insubstantial(on=me, until=When.ENCOUNTER)
+    held = c.effect("m1507a4", until=When.ENCOUNTER, on=me)
     if held is None:
         return
 
     def halved(ev: DamageRolled) -> None:
-        if ev.attacker == me:
+        if ev.source == me:
             c.halve(ev)
 
     watch = c.watch(
-        DamageRolled, halved, until=When.EONT, on=me, window=Window.BEFORE,
+        DamageRolled, halved, until=When.ENCOUNTER, on=me, window=Window.BEFORE,
         label=f"{c.ref} half",
     )
-    held.on_end.append(lambda: c.world.effects.end(watch, "form ended"))
+    for part in (mist, watch):
+        if part is not None:
+            held.on_end.append(lambda p=part: c.world.effects.end(p, "form ended"))
+    c.endable(held, FREE)
 
 
 # ==========================================================================
@@ -703,34 +708,13 @@ def m3557a0(c: Cast) -> None:
         living=True,
     ),
     attack=Attack(vs=WILL, printed=10),
-    dropped=("c.leaves_the_grid()",),
 )
 def m3557a1(c: Cast) -> None:
-    """"Enters the target's space and is removed from the map, reappearing
-    adjacent when the domination ends" has no verb -- there is nothing to
-    take a creature off the grid while it stays alive. The domination and
-    the periodic burn are exact.
+    """It rides inside its victim, off the board, until the domination ends.
 
-    The target line is two fields, not one: the type word is required and
-    "living" is the absence of the two that deny it, so a humanoid of either
-    is refused.
-
-    **`Target.living` was the right symbol after all**, and the two
-    re-points away from it were each correct at the time. It first went to
-    `chargen.kind_words()` because `query.kinds_of` was empty for a player
-    character, so a positive word aimed at the party yielded an empty pool
-    -- true then, fixed by #542, which gives every character `natural` and
-    `humanoid`. What remained was #411's exception, and that was never a
-    field on `Target` nor anything `chargen` could store: it is one `if` in
-    `query.living`.
-
-    Both halves landed. #542 gives every character `natural` and
-    `humanoid`, so there are words to read; `query.living` is the test
-    itself, and it is the word-wins-where-present spelling rather than a
-    plain absence, because two races print "both living and undead" and
-    twenty-five stat blocks print both living and construct.
+    Ending it by choice is not offered: what is removed from play has no turn. #2566.
     """
-    victim = c.target
+    me, victim = c.me, c.target
     if victim is None or not c.strike(on=victim):
         return
     held = c.condition(Condition.DOMINATED, until=When.SAVE_ENDS, on=victim)
@@ -742,7 +726,18 @@ def m3557a1(c: Cast) -> None:
             c.flat(5, dtypes=(DamageType.FIRE, DamageType.NECROTIC), on=victim)
 
     watch = c.watch(TurnStart, toll, until=When.SAVE_ENDS, on=c.me, label=f"{c.ref} grip")
-    held.on_end.append(lambda: c.world.effects.end(watch, "no longer dominated"))
+    where = c.world.get(victim, Position)
+    if where is not None:
+        c.teleport(distance_between(c.world, me, victim), to=where.square, share=True)
+    inside = c.condition(Condition.REMOVED, until=When.ENCOUNTER, on=me)
+
+    def step_out() -> None:
+        for eff in (watch, inside):
+            if eff is not None:
+                c.world.effects.end(eff, "no longer dominated")
+        _appear_beside(c, victim)
+
+    held.on_end.append(step_out)
 
 
 @power(
@@ -1236,16 +1231,19 @@ def m6408a5(c: Cast) -> None:
     level=6,
     usage=Usage.RECHARGE,
     recharge=4,
-    action=STANDARD,
+    action=ActionType.MOVE,
     reach=PERSONAL,
     target=SELF,
     keywords=[Keyword.FIRE, Keyword.ILLUSION, Keyword.TELEPORTATION],
 )
 def m6408a6(c: Cast) -> None:
     _splash_adjacent(c, 5, DamageType.FIRE)
-    _vanish_until_it_swings(c, When.EONT)
+    going = c.effect(f"{c.ref} unseen", until=When.SUSTAIN, sustain=STANDARD, on=c.me)
+    veil = c.invisible(until=When.ENCOUNTER)
+    if going is not None and veil is not None:
+        going.on_end.append(lambda: c.end_effect(veil))
+    until_its_attack_is_over(c, going, veil, listen=When.ENCOUNTER)
     c.teleport(10)
-
 
 @power(
     "m6408a7",

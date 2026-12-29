@@ -1057,7 +1057,7 @@ def m5748a0(c: Cast) -> None:
     "m5748a1",
     level=2,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="when an ally makes a melee attack against an adjacent enemy",

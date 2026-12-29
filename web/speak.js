@@ -9,11 +9,20 @@ import { div } from "./dom.js";
 
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
-/** Which companion will try what a line asks. The names are the server's. #2381. */
+const listed = (all, word) =>
+  all.length > 2 ? `${all.slice(0, -1).join(", ")} ${word} ${all.at(-1)}` : all.join(` ${word} `);
+
+/**
+ * Which companions will try what a line asks. `who` has a list for each thing asked, of
+ * those who might do it, and the names are the server's. #2381, #2380.
+ */
 export function whoTries(who) {
-  const all = who.map(capital);
-  const some = all.length > 2 ? `${all.slice(0, -1).join(", ")} or ${all.at(-1)}` : all.join(" or ");
-  return all.length > 1 ? `${some} will try this, whoever is best at it.` : `${some} will try this.`;
+  const parts = who.map((some) => listed(some.map(capital), "or"));
+  if (who.length === 1) {
+    return who[0].length > 1 ? `${parts[0]} will try this, whoever is best at it.` : `${parts[0]} will try this.`;
+  }
+  if (who.every((some) => some.length === 1)) return `${listed(parts, "and")} will each try their own part.`;
+  return `One part each: ${parts.join("; then ")}.`;
 }
 
 /**
@@ -89,7 +98,7 @@ export function createBars(host, { answer, again, onType, onChange }) {
 
   function show(it, { speech, doing, who = [] }) {
     it.tries.hidden = !who.length;
-    if (who.length) it.triesSays.textContent = it.mine ? `${it.short} will try this.` : whoTries(who);
+    if (who.length) it.triesSays.textContent = it.mine ? `${it.short} will try ${who.length > 1 ? "all of " : ""}this.` : whoTries(who);
     it.myself.setAttribute("aria-pressed", String(it.mine));
     it.buttons.say.setAttribute("aria-pressed", String(Boolean(speech)));
     it.buttons.do.setAttribute("aria-pressed", String(Boolean(doing)));

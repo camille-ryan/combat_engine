@@ -58,6 +58,13 @@ class ThingDTO(BaseModel):
     label: str
     #: It is part of the land, off the scene's own map: rocks, brush, a grave. #2297.
     land: bool = False
+    #: Land only: walked on, and no cover from it, so nothing need stand there. #2532.
+    flat: bool = False
+    #: Land only: the way stairs climb, `north` being the top row. `north or south` is the
+    #: line and no end, and `""` is that nobody said. #2536.
+    up: str = ""
+    #: Scenery only: a cage, a railing or a grate, seen and shot through. #2475.
+    fence: bool = False
     #: Trap only: it has fired and not reset. A sprung trap is still drawn --
     #: the flag never clears and a landmark is worth seeing.
     sprung: bool = False
@@ -436,6 +443,8 @@ class PendingDTO(BaseModel):
     chooser: str
     prompt: str
     answers: list[PendingAnswerDTO]
+    #: Where the one it is about stands, to light and not to click. #2264.
+    about: list[Square] = Field(default_factory=list)
     default: int = 0
     step: int = 1
     steps: int = 1

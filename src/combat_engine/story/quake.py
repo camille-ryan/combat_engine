@@ -9,7 +9,7 @@ is flat on the ground already is moved one square and not hurt.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from random import Random
 from typing import Any
@@ -83,11 +83,13 @@ def read(raw: Any, where: str, problems: list[str]) -> Quake | None:
     return Quake(**made)
 
 
-def lay(world: World, quake: Quake, seed: int, tell: Callable[[int], None]) -> None:
-    """Have it shake this board. `tell` is handed the round, each time it does."""
+def lay(world: World, quake: Quake, seed: int, tell: Callable[[int], None],
+        after: Iterable[Callable[[], None]] = ()) -> None:
+    """Have it shake this board. `tell` is handed the round, each time it does, and
+    each of `after` is called once, when it first stops."""
     dice = Random(f"{seed}:quake")
     ground = world.spawn(Ident(ref="z:the earthquake"))
-    shaking = [True]
+    shaking, waiting = [True], list(after)
 
     def round_(ev: RoundStart) -> None:
         if ev.round < quake.starts:
@@ -100,6 +102,8 @@ def lay(world: World, quake: Quake, seed: int, tell: Callable[[int], None]) -> N
             _shake(world, quake, ground, who, dice)
         shaking[0] = shaking[0] and bool(quake.lasts) \
             and dice.randint(1, 20) >= quake.lasts
+        while waiting and not shaking[0]:
+            waiting.pop(0)()
 
     world.bus.on(RoundStart, round_)
 
