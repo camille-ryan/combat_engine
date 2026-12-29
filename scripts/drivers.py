@@ -215717,6 +215717,156 @@ def an_items_choice_goes_by_its_owner_and_its_level(out: Result) -> None:
              "and a +2 book found in play holds two spells, the same in every fight", f"{got}")
 
 
+def a_found_item_asks_what_its_owner_chooses(out: Result) -> None:
+    """Some items print a choice made when they are got: which spells a book holds, which
+    kind of creature a symbol works on. One found in play never asked, and the draw went by
+    the hero, so it changed hands and changed. #2520."""
+    import json
+    from dataclasses import asdict
+
+    from combat_engine import chargen
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Ident
+    from combat_engine.story import field_encounter, maker, market, save, wear
+    from combat_engine.story import run as run_mod
+
+    BOOK, BLOCK = "i2900", "i2900x1"
+
+    def camp(control: str) -> save.Campaign:
+        one = save.Campaign(module="p", seed=3, party=must_party())
+        one.control = [control, "ai"]
+        return one
+
+    def must_party():  # noqa: ANN202
+        from combat_engine.story import Party
+
+        party = Party.of(["wizard", "wizard"], 10, seed=1)
+        for sheet in party.sheets:
+            # A hand that holds a book, and none of the dealt kit's own questions.
+            sheet.kit, sheet.chassis = [], "bladesinger"
+            sheet.choices = [c for c in sheet.choices if not c.startswith("option:i")]
+        return party
+
+    def in_fight(one: save.Campaign, slot: int, seed: int) -> list[str]:
+        w = field_encounter(seed, 10, party=one.party, enemies=["m194"]).world
+        who = [e for e, i in w.each(Ident) if i.ref == "c:wizard"][slot]
+        return sorted(Cast(world=w, me=who, ref=BLOCK).chosen_options(BLOCK))
+
+    ours = camp("human")
+    sheet = ours.party.sheets[0]
+    out.that(not wear.questions(ours), "with nothing found, nothing is asked")
+    wear.pack(sheet, BOOK, 7)
+    asked = wear.questions(ours)
+    out.that(len(asked) == 1 and asked[0]["ref"] == BOOK and asked[0]["row"] == BLOCK
+             and asked[0]["slot"] == 0 and asked[0]["picks"] == 2
+             and len(asked[0]["options"]) > 2 and bool(asked[0]["says"])
+             and set(asked[0]["usual"]) <= set(asked[0]["options"]),
+             "**a player whose hero finds a book is asked which two spells are in it**",
+             f"{asked}")
+    if not asked:
+        return
+    one = asked[0]
+    weak = camp("human")
+    wear.pack(weak.party.sheets[0], BOOK, 2)
+    low = chargen.options_for(BLOCK, chargen.item_facts(
+        [m for m in [chargen.magic_for(BOOK, plus=1, powers=(BLOCK,))] if m]))
+    out.that(set(low) < set(one["options"]) and not any(
+        set(q["options"]) - set(low) for q in wear.questions(weak)),
+        "and a weaker book offers only its own level's", f"{low}")
+
+    out.that(not wear.swap_in(ours, 0, BOOK, "implement"), "it can be held before that")
+    out.that(in_fight(ours, 0, 5) == sorted(one["usual"]) == in_fight(ours, 0, 6),
+             "**until then it holds the usual two, the same in every fight**",
+             f"{in_fight(ours, 0, 5)} {one['usual']}")
+    out.that([(q["row"], q["usual"]) for q in wear.questions(ours)] == [(BLOCK, one["usual"])],
+             "and the question still waits while it is held", f"{wear.questions(ours)}")
+
+    mine = [o for o in one["options"] if o not in one["usual"]][:1] + one["usual"][:1]
+    was = json.dumps(asdict(sheet), sort_keys=True)
+    for wrong in (mine[:1], [mine[0], mine[0]], [mine[0], "p1"], [*one["options"]]):
+        out.that(bool(wear.answer(ours, 0, BLOCK, wrong)), "a wrong answer is refused",
+                 f"{wrong}")
+    out.that(bool(wear.answer(ours, 1, BLOCK, mine)) and
+             json.dumps(asdict(sheet), sort_keys=True) == was,
+             "and so is one for another hero, and nothing changes")
+    out.that(not wear.answer(ours, 0, BLOCK, mine) and not wear.questions(ours)
+             and in_fight(ours, 0, 5) == sorted(mine) == in_fight(ours, 0, 9),
+             "**the answer is what the next fights hold**", f"{in_fight(ours, 0, 5)} {mine}")
+    out.that(bool(wear.answer(ours, 0, BLOCK, one["usual"])), "and it is asked once")
+
+    back = save.from_dict(json.loads(json.dumps(save.to_dict(ours))))
+    back.control = ["human", "ai"]
+    out.that(in_fight(back, 0, 5) == sorted(mine) and not wear.questions(back),
+             "a save keeps it")
+    wear.swap_out(ours, 0, "implement")
+    out.that(not any(c.startswith(f"option:{BLOCK}:") for c in sheet.choices)
+             and not wear.questions(ours), "taken off, it goes with the book", f"{sheet.choices}")
+    wear.swap_in(ours, 0, BOOK, "implement")
+    out.that(in_fight(ours, 0, 5) == sorted(mine) and not wear.questions(ours),
+             "**and comes back with it**", f"{in_fight(ours, 0, 5)}")
+
+    packed = camp("human")
+    wear.pack(packed.party.sheets[0], BOOK, 7)
+    wear.answer(packed, 0, BLOCK, mine)
+    out.that(not wear.questions(packed), "one answered in the pack is not asked again")
+    wear.pack(packed.party.sheets[0], BOOK, 7)
+    wear.swap_in(packed, 0, BOOK, "implement")
+    out.that(in_fight(packed, 0, 5) == sorted(mine), "it can be answered in the pack too",
+             f"{in_fight(packed, 0, 5)}")
+
+    later = camp("human")
+    wear.pack(later.party.sheets[0], BOOK, 7)
+    wear.swap_in(later, 0, BOOK, "implement")
+    wear.swap_out(later, 0, "implement")
+    out.that([q["row"] for q in wear.questions(later)] == [BLOCK],
+             "a question not answered goes back into the pack too", f"{wear.questions(later)}")
+
+    old = camp("human")
+    old.party.sheets[0].carried, old.party.sheets[0].packed = (
+        {BOOK: 1}, {BOOK: {"plus": 2, "used": {}}})
+    wear.swap_in(old, 0, BOOK, "implement")
+    out.that([q["row"] for q in wear.questions(old)] == [BLOCK],
+             "one packed in an older save is asked about when it is put on")
+
+    theirs = camp("ai")
+    run_mod._hold(theirs, 0, BOOK, 7)
+    held = [c for c in theirs.party.sheets[0].choices if c.startswith(f"option:{BLOCK}:")]
+    out.that(not wear.questions(theirs) and len(held) == 2
+             and in_fight(theirs, 0, 5) == sorted(c.rpartition(":")[2] for c in held),
+             "the computer's hero is not asked, and has the usual two", f"{held}")
+    theirs.party.sheets[1].coins = 10 ** 6
+    out.that(market.buy(theirs.party.sheets[1], BOOK, 7)
+             and len(theirs.party.sheets[1].packed[BOOK]["chose"]) == 2,
+             "and one that is bought is settled the same way")
+
+    plain = camp("human")
+    wear.pack(plain.party.sheets[0], "i1", 5)
+    out.that(not wear.questions(plain) and set(plain.party.sheets[0].packed["i1"])
+             == {"plus", "used"}, "an item with nothing to choose has no question")
+
+    from combat_engine.content.features.warlock import _GRANTED_VESTIGES
+
+    rod = camp("human")
+    known = sorted(_GRANTED_VESTIGES)[:2]
+    out.that(len(known) == 2, "two such powers to know")
+    rod.party.sheets[0].powers = ["p1", *known]
+    wear.pack(rod.party.sheets[0], "i2345", 4)
+    out.that([sorted(q["options"]) for q in wear.questions(rod)] == [known],
+             "a rod found in play offers the powers its finder knows", f"{wear.questions(rod)}")
+
+    out.that({b for (b,) in _asking_rows()} <= set(maker.FEAT_ASKS),
+             "every item row that asks has words for its question",
+             f"{[b for (b,) in _asking_rows() if b not in maker.FEAT_ASKS]}")
+
+
+def _asking_rows() -> list[tuple[str]]:
+    from combat_engine import chargen
+    from combat_engine.db import game
+
+    refs = [r["ref"] for r in game().execute("SELECT ref FROM item ORDER BY ref")]
+    return [(b,) for ref in refs for b in chargen.item_asks(chargen._blocks_of(ref))]
+
+
 def three_rows_answer_what_their_cards_say(out: Result) -> None:
     """Three rows whose trigger wasn't the card's: "at least half your speed" was asked of
     each step, a thunder power's foe had to stand beside you, and "an ally moves into a
@@ -226725,6 +226875,10 @@ DRIVERS = {
     "raise_dead": (
         a_dead_hero_is_brought_back,
         "a dead hero can be brought back, for a price, and is weak for a while (#2201)",
+    ),
+    "found_choice": (
+        a_found_item_asks_what_its_owner_chooses,
+        "an item found in play asks what its owner chooses (#2520)",
     ),
     "wear": (
         a_hero_wears_what_the_party_finds,
