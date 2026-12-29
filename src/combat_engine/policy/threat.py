@@ -1274,8 +1274,10 @@ def sort_of(world: Any, ref: str, target: int) -> frozenset[str]:
 
 def _stays_unseen(world: Any, eid: int, target: int) -> bool:
     """Would this target still not see it after its first blow?"""
+    pair = (Relation.HIDDEN_FROM, eid, target)
     return is_(world, target, Condition.BLINDED) or any(
-        e.label.endswith(" still unseen") for e in world.effects.of(eid))
+        pair in e.relations and not e.shown_by_attack and not e.suspended
+        for e in world.effects.live.values())
 
 
 def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
@@ -1319,7 +1321,6 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
     """Make the baseline opponent count as this sort. `scrub` takes it off again."""
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import get
-    from combat_engine.engine.events import RelationCleared
 
     for word in sorted(sort):
         if word == CROWDED:
@@ -1345,22 +1346,15 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
             hurt.hp = hurt.max_hp - 1
             continue
         if word in (UNSEEN, STILL_UNSEEN):
-            w.effects.apply(me, me, When.ENCOUNTER, by="measured",
-                            relations=[(Relation.HIDDEN_FROM, me, foe)])
-            if word == STILL_UNSEEN:
-                Cast(world=w, me=me, ref="measured", target=foe).watch(
-                    RelationCleared, partial(_hide_again, w), until=When.ENCOUNTER, on=me)
+            veil = w.effects.apply(me, me, When.ENCOUNTER, by="measured",
+                                   relations=[(Relation.HIDDEN_FROM, me, foe)])
+            veil.shown_by_attack = word == UNSEEN       # #2547
             continue
         if word == OPEN:
             w.effects.apply(foe, me, When.ENCOUNTER, by="measured",
                             relations=[(Relation.GRANTS_CA_TO, foe, me)])
             continue
         w.effects.apply(foe, me, When.ENCOUNTER, label=f"{POSED}{word}", by="measured")
-
-
-def _hide_again(w: Any, ev: Any) -> None:
-    if ev.kind_ is Relation.HIDDEN_FROM and ev.why == "attacked":
-        w.relations.set(Relation.HIDDEN_FROM, ev.source, ev.target)
 
 
 def _crowd(w: Any, me: int, beyond: Team | None = None, gap: int = 1, many: int = 1) -> None:
