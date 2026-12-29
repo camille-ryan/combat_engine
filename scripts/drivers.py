@@ -98341,7 +98341,8 @@ def a_kind_picks_one_power_a_slot(out: Result) -> None:
                     off.append((ref, seed))
     out.that(len(kinds) == 9 and seen == {*lists}, "every such list is in play by 10th level",
              f"{len(seen)} of {len(lists)}")
-    out.that(plain > 60, "CONTROL: over sixty lists are on a hero with no feat that trades powers", str(plain))
+    out.that(plain > 60,
+             "CONTROL: over sixty lists are on a hero with no feat that trades powers", str(plain))
     out.that(not double, "nobody fights with a power off the list that they did not pick",
              f"{double[:4]}")
     out.that(not off, "and what is dealt is one off the page's list", f"{off[:4]}")
