@@ -4321,8 +4321,8 @@ def legs(world: World, eid: int) -> int | None:
     its mount's. None if it has none, as the mount takes turns of its own. #2598.
 
     *"On your turn, you and your mount combined can take a normal set of actions."* And
-    of a monster's mount: *"let them take their full actions separately. The evil wizard
-    moves along with the wyvern."*
+    of a monster's mount: *"let them take their full actions separately"*, the rider moving
+    along with it.
     """
     beast = steed(world, eid)
     if beast is None:

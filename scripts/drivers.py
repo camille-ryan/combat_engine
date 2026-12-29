@@ -45219,7 +45219,7 @@ def a_board_has_heights(out: Result) -> None:
                  f"height {high}, {was} hp, then {world.need(one, Health).hp}")
     world, enc, one, _ = board(up=-2, hero=(3, 5), foe=(15, 15))
     place(world, one, (8, 5))
-    out.that(world.need(one, Position).height == -2, "and in a pit they're down in it", "")
+    out.that(world.need(one, Position).height == -2, "and in a pit, down in it", "")
     called = world.spawn(Position(square=(12, 5)), Health(hp=9, max_hp=9))
     out.that(world.need(called, Position).height == -2, "and so is whatever is called there", "")
     world.need(one, Movement).using = "fly"
