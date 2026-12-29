@@ -694,17 +694,23 @@ class _Mean:
 
     def d20(self) -> Any:
         """A second die for an attack just rolled, which some rows throw by themselves.
-        Tried like any other roll; or worth nothing, where two dice are in the odds."""
+        Tried like any other roll. Where two dice are in the odds already it shows the
+        face that is up, which changes nothing whichever of the two a row keeps."""
         from .rng import Roll
 
         need = self._script.rolling if self._script is not None else None
         if need is None:
             return self._real.d20()
-        return Roll(expr="1d20", dice=[1], bonus=0) if need()[2] else self.to_hit(need)
+        up = self._script.result
+        if need()[2] and up is not None:
+            return Roll(expr="1d20", dice=[up.natural], bonus=0)
+        return self.to_hit(need)
 
     def roll(self, expr: str | int) -> Any:
         from .rng import Roll
 
+        if expr == "1d20" and self._script is not None and self._script.rolling is not None:
+            return self.d20()
         # Exact: rounded, 5.5 went down as 6 and 4.5 as 4 in every swing a row makes
         # through another. #2342.
         got = mean(expr)

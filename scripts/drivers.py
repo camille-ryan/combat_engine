@@ -169801,6 +169801,44 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
              "**an avenger's two dice are counted, and once** (#2294)",
              f"AI {ai:.1f}, real {real:.1f}")
 
+    # -- a second die somebody else makes it throw
+    from combat_engine.engine.expect import expected
+
+    class Sure(Rng):
+        """Every attack hits."""
+
+        def d20(self) -> Any:
+            was = super().d20()
+            return type(was)(expr="1d20", dice=[20], bonus=0)
+
+    def under(by: str, sworn: bool) -> float:
+        """A plain blow's price with `by` laid on the one who strikes it."""
+        w, me = alone("avenger", "mba", "p3069")
+        b, m, foe = must(T.board(w, me), "a measuring board")
+
+        def lay() -> None:
+            T.scrub(b, m, foe)
+            if by:
+                was, b.rng = b.rng, Sure(1)
+                must(get(by), by).body(Cast(world=b, me=foe, ref=by, target=m, targets=[m]))
+                b.rng = was
+            if sworn:
+                must(get("p3069"), "p3069").body(
+                    Cast(world=b, me=m, ref="p3069", target=foe, targets=[foe]))
+
+        lay()
+        return float(expected(b, m, "mba", foe, again=lay))
+
+    plain, oath, doubt = under("", False), under("", True), under("p10088", False)
+    out.that(0 < doubt < 0.7 * plain, "two dice for the worse are in the price (#2294)",
+             f"{doubt:.2f} against {plain:.2f}")
+    out.that(under("p10088", True) == oath,
+             "**where two dice are in the odds already, a third changes nothing** (#2294)",
+             f"{under('p10088', True):.2f} against {oath:.2f}")
+    out.that(abs(under("p2376", False) - plain) < 0.01,
+             "**a die thrown in its place is as good as the first, and not a sure hit** (#2294)",
+             f"{under('p2376', False):.2f} against {plain:.2f}")
+
     # -- a bonus to the next attack is there for every outcome tried, not only the first
     D.forget()
     w = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(1))
@@ -178064,7 +178102,7 @@ def a_nearly_dead_enemy_is_priced_by_the_odds(out: Result) -> None:
     missed: list[Any] = []
     T._afresh(*made)
     expected(made[0], made[1], half, made[2], paths=missed)
-    miss = next(dealt for _, hits, _, dealt in missed if not hits)
+    miss = next(way.dealt for way in missed if not way.hits)
     out.that(odds(half) < 0.3 and T.expected_vs(world, me, half, foe) > miss * 0.9,
              "**a power that hurts on a miss still does against somebody hard to hit** (#2170)",
              f"{T.expected_vs(world, me, half, foe)}, {miss} on a miss")
