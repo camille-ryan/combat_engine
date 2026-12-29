@@ -2987,7 +2987,9 @@ def _check_crew(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and _became(page, lambda: over.is_hidden()),
                "a name in use is written over only at a second button", said)
     page.locator("input[name=crew-how][value=now]").check()
-    save_it.click()
+    # Answered, not only sent: with the file gone too soon the server writes it anew.
+    with page.expect_response(lambda r: r.url.endswith("/crew") and r.request.method == "POST"):
+        save_it.click()
     _became(page, lambda: len(sent) == 4)
     check.that([(s["now"], s["over"], len(s["who"])) for s in sent] == [
         (False, False, 2), (False, False, 3), (False, True, 3), (True, False, 3)],
