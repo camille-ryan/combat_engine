@@ -3278,6 +3278,52 @@ def risked(world: Any, eid: int, incoming: float) -> float:
     return output(world, eid) * min(incoming, left) / left
 
 
+#: Each death halves the day, and losing the whole party is losing it. So one costs half
+#: of what the others would still do. The day score's own rule, and not a tuned number.
+A_DEATH = 0.5
+#: A natural 20 on a death save, which puts the hero back on their feet.
+BACK_UP = 1 / 20
+
+
+def near_death(world: Any, who: int) -> float:
+    """The chance that somebody who is dying ends up dead, if nobody helps. #2439.
+
+    By failed saves, over the rounds the fight still lasts. Nothing for one who stands,
+    since falling isn't dying, and nothing for one who is stable. Harm taken while down
+    isn't counted.
+    """
+    from combat_engine.engine.query import is_
+
+    health = world.get(who, Health)
+    if (health is None or not is_(world, who, Condition.DYING)
+            or is_(world, who, Condition.STABLE)):
+        return 0.0
+    mine = world.need(who, Side).team
+    rounds = max((rounds_left(world, e) for e in creatures(world)
+                  if (s := world.get(e, Side)) is not None and s.team is not mine
+                  and alive(world, e)), default=0.0)
+    fails = 1.0 - save_chance(world, who)
+    # How likely each count of failures is, for one who is still lying there.
+    at, dead = {health.failures: 1.0}, 0.0
+    for _ in range(math.ceil(rounds)):
+        then: dict[int, float] = {}
+        for n, odds in at.items():
+            then[n] = then.get(n, 0.0) + odds * max(0.0, 1.0 - fails - BACK_UP)
+            if n + 1 >= health.dies_at_failures:
+                dead += odds * fails
+            else:
+                then[n + 1] = then.get(n + 1, 0.0) + odds * fails
+        at = then
+    return dead
+
+
+def a_death(world: Any, who: int) -> float:
+    """What it costs the others if `who` dies, in hit points of their own output. #2439."""
+    mine = world.need(who, Side).team
+    return A_DEATH * sum(output(world, e) for e in creatures(world)
+                         if e != who and (s := world.get(e, Side)) is not None and s.team is mine)
+
+
 def threat(world: Any, eid: int) -> float:
     """`eid`'s best-case 3-round damage, as a share of what it is aimed at.
 

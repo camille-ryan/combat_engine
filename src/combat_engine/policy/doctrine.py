@@ -228,7 +228,12 @@ from functools import cache
 from itertools import pairwise
 from typing import Any
 
-from combat_engine.engine.actions import FIRST_AID_SAVE_DC, FIRST_AID_WIND_DC, Action
+from combat_engine.engine.actions import (
+    FIRST_AID_SAVE_DC,
+    FIRST_AID_WIND_DC,
+    STABILISE_DC,
+    Action,
+)
 from combat_engine.engine.components import (
     Barrier,
     Budget,
@@ -1095,6 +1100,14 @@ def passes(world: Any, actor: int, target: int, dc: int, purpose: str) -> float:
 
     need = dc - modifier(world, actor, "heal", target=target, purpose=purpose)
     return min(1.0, max(0.0, (21 - need) / 20))
+
+
+def steadied(world: Any, actor: int, action: Action) -> float:
+    """What a Heal check that ends a friend's death saves is worth. #2439."""
+    if action.kind != "stabilise":
+        return 0.0
+    return sum(T.near_death(world, t) * T.a_death(world, t)
+               * passes(world, actor, t, STABILISE_DC, "") for t in action.targets)
 
 
 def freed(world: Any, actor: int, action: Action) -> float:
@@ -2503,7 +2516,7 @@ def doctrine_features(
             removed += splash(world, actor, action)
     came = called_in(world, actor, action)
     removed += came
-    removed += freed(world, actor, action)
+    removed += freed(world, actor, action) + steadied(world, actor, action)
     if removed:
         f["hp_swing"] = removed
     if worse_off:
@@ -2725,7 +2738,9 @@ def doctrine_features(
                 continue
             odds = passes(world, actor, t, FIRST_AID_WIND_DC, "second wind") if helped else 1.0
             given += odds * T.risked(world, t, float(min(missing, surge_value(world, t))))
-            if health.hp <= 0 or health.bloodied:
+            if (risk := T.near_death(world, t)) > 0:
+                given += odds * risk * T.a_death(world, t)
+            elif health.hp <= 0 or health.bloodied:
                 dying += odds
         if given:
             f["healing_given"] = given

@@ -177508,6 +177508,86 @@ def a_shield_that_hurts_the_attacker_is_worth_that(out: Result) -> None:
              f"{charged}")
 
 
+def dying_is_dear_and_falling_is_not(out: Result) -> None:
+    """The AI saw no difference between a hero just fallen and one a roll from death, and
+    never steadied either. #2439."""
+    from math import ceil
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import ActionPoints, Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnEnd
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.types import Condition, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    pol = D.DoctrinePolicy()
+
+    def laid(fails: int | None, foes: int = 1) -> tuple[Any, Any, int, int, dict[str, Any]]:
+        """A cleric beside a fighter who is down with so many failed saves, or stands."""
+        w = World(Grid(30, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("cleric", 5, []), (3, 5))
+        mate = chargen.spawn(w, chargen.Character("fighter", 5, []), (4, 5))
+        chargen.spawn(w, chargen.Character("rogue", 5, []), (3, 4))
+        for n in range(foes):
+            foe = loader.spawn(w, "m1007", (3 + n, 6), team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        h = w.need(mate, Health)
+        if fails is not None:
+            w.damage(foe, mate, h.hp + 3)
+        while w.turn != me:
+            enc.advance()
+        w.drop(me, ActionPoints)
+        h.failures = fails or 0
+        T.clear()
+        D.forget()
+        return w, enc, me, mate, {
+            a.kind: a for a in legal(w, enc, me) if a.targets == (mate,)}
+
+    worth, seen = [], []
+    for fails in (0, 1, 2):
+        w, enc, me, mate, on = laid(fails, 4)
+        worth.append(pol.score(w, enc, me, on["stabilise"]))
+        said = T.near_death(w, mate)
+        rounds = ceil(max(T.rounds_left(w, f) for f in D.foes(w, me)))
+        # Its third failure is counted here and not suffered, so one board does for all.
+        h, w.rng, dead = w.need(mate, Health), Rng(fails), 0
+        h.dies_at_failures = 99
+        for _ in range(4000):
+            h.failures = fails
+            for n in range(rounds):
+                if is_(w, mate, Condition.DYING) and h.failures < 3:
+                    w.bus.emit(TurnEnd(actor=mate, round=n + 1))
+            dead += h.failures >= 3
+            if h.hp > 0:
+                w.damage(min(D.foes(w, me)), mate, h.hp + 3)
+        seen.append((round(said, 3), round(dead / 4000, 3)))
+    out.that(all(abs(a - b) < 0.03 for a, b in seen),
+             "**the chance of dying is what real death saves give**", f"{seen}")
+    out.that(worth[0] < worth[1] < worth[2] and worth[2] > 4 * worth[0],
+             "**steadying a friend is worth more with each failed save**",
+             " ".join(f"{v:.1f}" for v in worth))
+    w, enc, me, mate, on = laid(2, 4)
+    menu = [a for a in legal(w, enc, me) if a.kind in ("stabilise", "end") or a.ref == "mba"]
+    got = pol.act(w, enc, me, menu)
+    out.that(got.kind == "stabilise", "**one roll from death, the friend goes before the blow**",
+             str(got))
+    f = pol.weighed(w, enc, me, on["use_second_wind"])
+    out.that(f["healing_given"] > 0 and not f.get("heals_the_dying"),
+             "and healing them is paid by that chance, and not by the flat bonus as well")
+    w.effects.apply(mate, me, When.ENCOUNTER, label="stabilised", conditions=(Condition.STABLE,))
+    out.that(T.near_death(w, mate) == 0, "one who is steadied is in no danger")
+    w, enc, me, mate, on = laid(None, 4)
+    w.need(mate, Health).hp, w.need(mate, Health).failures = 1, 2
+    out.that(T.near_death(w, mate) == 0 and "stabilise" not in on,
+             "control: nor is one who stands, on their last hit point, with two saves failed")
+
+
 def first_aid_is_worth_what_it_brings(out: Result) -> None:
     """A Heal check of 10 lets a friend use their second wind, one of 15 gives a saving
     throw. The AI had no price for either and never did them. #1065."""
@@ -194806,9 +194886,7 @@ def the_array_shores_up_the_weakest_defence(out: Result) -> None:
 #: portion"* -- and the fifth is not awaiting anything:
 UNPRICED_KINDS_OWED = frozenset(
     {
-        # `policy/__init__.py:108`, `#1074`: naming only. What a dying
-        # ally is actually helped by today is `#1075`, the story-side
-        # pass after the fight.
+        # Done as well: `doctrine.steadied`, and `death_is_dear` checks it. #2439.
         "stabilise",
         # Done, and so on this list for the same reason as "run": `doctrine` scores the
         # other two uses of First Aid by what they give, and `first_aid_worth` checks it.
@@ -230922,6 +231000,10 @@ DRIVERS = {
     "strikes_back_worth": (
         a_shield_that_hurts_the_attacker_is_worth_that,
         "a power that hurts whoever attacks its user is worth that damage (#2564)",
+    ),
+    "death_is_dear": (
+        dying_is_dear_and_falling_is_not,
+        "a hero near death is worth saving, by the chance that they die (#2439)",
     ),
     "first_aid_worth": (
         first_aid_is_worth_what_it_brings,
