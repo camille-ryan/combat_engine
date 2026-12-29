@@ -1115,7 +1115,7 @@ def _asks_the_edge(ref: str) -> bool:
     return _row_asks(ref, _reads_the_edge)
 
 
-def _minds_the_edge(world: Any, eid: int, ref: str) -> bool:
+def minds_the_edge(world: Any, eid: int, ref: str) -> bool:
     """Is this row worth more, by `eid`, than its better odds against an enemy it has
     the edge on? By the row, by a feature that listens, or by a bonus that asks."""
     if _asks_the_edge(ref):
@@ -1342,7 +1342,7 @@ def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
     if (_asks_the_unseen(ref) or _heeds(world, eid, "unseen", _asks_the_unseen,
                                         _reads_the_unseen)) and unseen_by(world, target, eid):
         sort |= {STILL_UNSEEN if _stays_unseen(world, eid, target) else UNSEEN}
-    if not _minds_the_edge(world, eid, ref):
+    if not minds_the_edge(world, eid, ref):
         return sort
     store = memo(world, CHANCE)
     key = (getattr(world, "round", 0), eid, target, ref, OPEN)
