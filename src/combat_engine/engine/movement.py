@@ -462,6 +462,7 @@ def step(
     # `repr=False` so it reaches neither the wire nor a replay fixture.
     # Set on every emission, so `ev.kind_` is never missing.
     moved.kind_ = kind
+    moved.leapt_ = going is not None and going.leaping
     # And how many squares beyond its printed distance were spent getting
     # here. **Both are declared fields now**: `Moved`'s note used to say a
     # field "would reach the wire and every replay fixture", which `#1103`
@@ -485,7 +486,7 @@ def step(
             # and a rider is a sharer like a flyer overhead. Saying so
             # here stops it reading as a write that silently failed.
             del seat
-            carried = Moved(actor=passenger, from_=from_, to=to)
+            carried = Moved(actor=passenger, from_=from_, to=to, leapt_=moved.leapt_)
             carried.kind_ = kind
             # **Zero, and not the mount's number.** `stretched_` is "squares
             # this creature spent beyond what its own card printed", and a
