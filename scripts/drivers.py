@@ -60999,21 +60999,9 @@ def the_board_party_is_what_the_dealer_makes(out: Result) -> None:
     # attacked, and they are spawned from a PINNED hand -- so none of the
     # hand dealers is reached, which is the claim `_caster_rows` rests on.
     #
-    # `spawn` reads `who.gear or treasure(...)`, and `Character.gear` is
-    # `tuple[Magic, ...] = ()` -- so an empty pin is falsy and
-    # indistinguishable from "nothing was pinned". That is the documented
-    # convention (the field beside it says *"Empty deals two"*), and it
-    # was invisible until Camille's #1716 ruling made a level-1
-    # character's pin legitimately empty: the `or` then falls through and
-    # `treasure` is called twice, once per character on the board.
-    #
-    # It returns `[]` both ways, so nothing behaves differently -- but the
-    # arm below reported `2 deal call(s)` where it wants 0. The claim it
-    # is really making is that a monster board does not deal a
-    # CHARACTER, and calling `treasure` and getting nothing is not that.
-    # So the spy watches the dealers that would, and the one that cannot
-    # say "none" is excluded with its reason rather than the arm being
-    # loosened to a range.
+    # `treasure` is called for any hero whose `gear` is None, and gives a level-1 one
+    # nothing. The claim is that a monster board does not deal a CHARACTER, and calling
+    # `treasure` and getting nothing is not that.
     for name in ("dealt_hand", "deal_race", "deal_deity",
                  "deal_background", "loadout"):
         for mod in (chargen, choices):
@@ -187377,8 +187365,7 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
         party that changed shape between two encounters.
 
     Gear was simply left out of it. `Sheet.kit` is the field and
-    `who.gear or treasure(...)` in `spawn` is the read, four lines from
-    `who.powers or dealt_hand(...)`.
+    `who.gear` in `spawn` is the read, four lines from `who.powers or dealt_hand(...)`.
 
     **THE assertion is the spent daily**, because that is what the churn was
     hiding and it is not the same statement as "the kit is stable". An item
@@ -187402,12 +187389,15 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
     unequal to the one that was stored.
     """
     import json
+    import re as _re
     from dataclasses import asdict
+    from random import Random
 
+    from combat_engine import chargen
     from combat_engine.chargen import Character as Who
     from combat_engine.chargen import Magic, band, magic_for, treasure
-    from combat_engine.engine import dsl
-    from combat_engine.engine.components import Ident, Powers
+    from combat_engine.engine import Bus, Grid, Rng, World, dsl
+    from combat_engine.engine.components import Gear, Ident, Powers
     from combat_engine.story import Party, Sheet, field_encounter, harvest
 
     def the_fighter(world: World) -> int:
@@ -187441,6 +187431,13 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
 
+    def spawn_of(level: int) -> list[str]:
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(3))
+        eid = chargen.spawn(world, chargen.Character("fighter", level, []), (2, 2))
+        held = {r for r in world.need(eid, Gear).carried}
+        return sorted(r for r in world.need(eid, Powers).known
+                      if r.startswith("i") and _re.split("[px]", r)[0] not in held)
+
     names = ["fighter", "cleric", "rogue", "wizard"]
     young = save_mod.Campaign(module="p", seed=9, party=Party.of(names, 1, seed=9))
     before = [list(s.kit) for s in young.party.sheets]
@@ -187460,7 +187457,9 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
              "ones in every fight and at the next level",
              f"{[(k['ref'], k['slot'], k['plus']) for k in first[0]]}")
     old = save_mod.to_dict(young)
-    old["party"][0]["kit"] = []
+    for one in old["party"]:
+        one["kit"] = []
+        del one["fitted"]
     again = save_mod.from_dict(json.loads(json.dumps(old))).party.sheets
     twice = save_mod.from_dict(json.loads(json.dumps(old))).party.sheets
     out.that(len(again[0].kit) == len(first[0]) and again[0].kit == twice[0].kit
@@ -187468,6 +187467,40 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
              "an older save with a grown hero and no items is dealt them as it "
              "opens, the same each time, and a level 1 hero still has none",
              f"{[(k['ref'], k['plus']) for k in again[0].kit]}")
+
+    # -- who takes it all off wears nothing. #2611 ------------------------
+    from combat_engine.engine.query import defence
+    from combat_engine.engine.types import Defense
+    from combat_engine.story import wear
+
+    def armour(fight: int) -> int:
+        world = field_encounter(fight, 3, party=young.party, enemies=["m194"]).world
+        return defence(world, the_fighter(world), Defense.AC)
+
+    hero, clad = young.party.sheets[0], armour(1)
+    for one in list(hero.kit):
+        wear.take_off(hero, one["slot"])
+    potions = set(hero.consumables)
+    bare = [[r for r in worn(n) if _re.split("[px]", r)[0] not in potions] for n in (1, 2)]
+    out.that(not hero.kit and bare == [[], []],
+             "**who takes every magic item off is dealt no new ones by the next fight**",
+             f"{bare}, less {potions}")
+    out.that(armour(1) < clad or not any(k["slot"] in ("body", "neck") for k in first[0]),
+             "and goes without what they gave", f"{armour(1)} {clad}")
+
+    def opened() -> list[dict]:
+        kept = json.loads(json.dumps(save_mod.to_dict(young)))
+        return save_mod.from_dict(kept).party.sheets[0].kit
+    packed = opened()
+    hero.carried.clear()
+    hero.packed.clear()
+    out.that(packed == opened() == [],
+             "nor by opening the game again, with them in the pack or sold", f"{packed}")
+    out.that(bool(chargen.treasure(hero.character, Random(1))),
+             "though there would have been some to deal", "")
+    fresh = [spawn_of(level) for level in (1, 3)]
+    out.that(not fresh[0] and bool(fresh[1]),
+             "a hero made for a fight outside a story still gets a set", f"{fresh}")
 
     # -- the floor: the sheet pins a kit at all ---------------------------
     out.that(len(sheet.kit) >= 3,
@@ -187487,8 +187520,6 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
     # kit carries power rows, and every item that **has** blocks in the
     # database has them on the sheet. An item with none is not a failure
     # of the wiring.
-    import re as _re
-
     from combat_engine.db import game as _game
     _blocks: dict[str, int] = {}
     for (_b,) in _game().execute("SELECT ref FROM item_block"):
