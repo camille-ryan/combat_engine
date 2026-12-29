@@ -1264,6 +1264,7 @@ def _check_apart(page, check: Checks) -> None:  # noqa: ANN001
             page.wait_for_timeout(250)
         offer.click()
         page.wait_for_url("**fight=*")
+        page.locator("#tabletop").check()       # the check before this one leaves it off
         fight = page.url.split("fight=")[1].split("&")[0]
         state = page.request.get(f"{base}/api/encounter/{fight}").json()
         own = [a["id"] for a in state["actors"] if a["apart"]]
