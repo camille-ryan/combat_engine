@@ -190940,6 +190940,81 @@ def the_ai_reaches_as_far_as_the_weapon(out: Result) -> None:
              "THE CONTROL: a printed number stays as it is")
 
 
+def a_blow_whose_mark_still_lies_is_struck_again(out: Result) -> None:
+    """A soldier whose hit marks stood idle for a round after every hit: the AI took a
+    power whose effect still ran for one with nothing left to do. #2612."""
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    blow = "m4613a1"      # 2d6+2, and a hit marks until the end of its next turn.
+
+    def fight(seed: int) -> tuple[Any, ...]:
+        D.forget()
+        world = World(Grid(16, 12), Rng(seed), Bus())
+        hero = loader.spawn(world, "m1007", (5, 5), team=Team.PC)
+        foe = loader.spawn(world, "m4613", (6, 5), team=Team.ENEMY)
+        health = world.need(hero, Health)
+        health.hp = health.max_hp = 400
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != foe:
+            enc.advance()
+        return world, enc, hero, foe
+
+    pol, idle, again, seen = D.DoctrinePolicy(), 0, 0, None
+    for seed in (1, 3):
+        world, enc, hero, foe = fight(seed)
+        for _ in range(6):
+            still = D.running(world, hero, blow)
+            menu = legal(world, enc, foe)
+            act = next(a for a in menu if a.ref == blow and a.targets == (hero,))
+            if still and seen is None:
+                seen = pol.weighed(world, enc, foe, act)
+            took = pol.act(world, enc, foe, menu)
+            idle += took.ref != blow
+            again += still and took.ref == blow
+            perform(world, enc, foe, act)
+            enc.advance()
+            while world.turn != foe:
+                enc.advance()
+    out.that(seen is not None, "THE CONTROL: some of its turns begin with the mark still there")
+    out.that(idle == 0 and again > 0, "**it strikes every round, marked or not**",
+             f"idle {idle} of 12, struck a marked one {again} times")
+    seen = seen or {}
+    out.that(not seen.get("inert_wastes_action") and seen.get("is_power") == 1.0
+             and seen.get("hp_swing", 0.0) > 0,
+             "**and the blow counts as a power that does something**", f"{seen}")
+
+    # The same blow with no harm in it adds nothing while the mark lies.
+    from combat_engine.policy import threat as T
+
+    world, enc, hero, foe = fight(1)
+    while not D.running(world, hero, blow):
+        perform(world, enc, foe, next(a for a in legal(world, enc, foe)
+                                      if a.ref == blow and a.targets == (hero,)))
+        enc.advance()
+        while world.turn != foe:
+            enc.advance()
+    act = next(a for a in legal(world, enc, foe) if a.ref == blow and a.targets == (hero,))
+    real = T.expected_vs
+    T.expected_vs = lambda *a, **k: 0.0
+    try:
+        D.forget()
+        harmless = pol.weighed(world, enc, foe, act)
+    finally:
+        T.expected_vs = real
+        D.forget()
+    out.that(harmless.get("inert_wastes_action") == 1.0 and not harmless.get("is_power"),
+             "THE CONTROL: one that can do no harm is still written off while its mark lies",
+             f"{harmless}")
+
+
 def the_ai_halves_what_the_target_halves(out: Result) -> None:
     """A creature that takes half was priced, and shown, as taking all of it. #2211."""
     from combat_engine import chargen
@@ -238679,6 +238754,11 @@ DRIVERS = {
     "forecast_is_the_roll": (
         the_chance_to_hit_is_what_the_roll_needs,
         "the chance to hit that is shown and weighed is the one that is rolled (#2173)",
+    ),
+    "struck_again": (
+        a_blow_whose_mark_still_lies_is_struck_again,
+        "a blow that hurts is worth striking again while its last effect still lies on"
+        " the target (#2612)",
     ),
     "halves_by_the_ai": (
         the_ai_halves_what_the_target_halves,
