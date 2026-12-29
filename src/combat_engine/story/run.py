@@ -179,7 +179,7 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
-from .quits import Apart, Guest, Part, Quitting, take_sides
+from .quits import Apart, Guest, Part, Quitting, foes_up, take_sides
 from .reflavour import Dressed, Reflavour, Wave
 from .reflavour import apply as apply_flavour
 from .rite import Working
@@ -1378,6 +1378,12 @@ def _fight(
             kin = set(dressed.waves[i].refs)
             if sum(down.get(ref, 0) for ref in kin) >= most:
                 call([i], f"{most} of their own falling")
+        others = foes_up(world)
+        late = len(unaware.foes) + sum(
+            len(dressed.waves[i].refs) for i in to_come() if dressed.waves[i].when is None)
+        for i, most in waiting("left"):
+            if others and others + late <= most:
+                call([i], f"only {others} of the others being left")
         # Characters only: a familiar or a summon is on their side too.
         hurt = sum(1 for eid, who in world.each(Ident)
                    if who.ref.startswith("c:") and alive(world, eid)

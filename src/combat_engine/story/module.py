@@ -371,6 +371,9 @@ WHENS = {
     "hit_by": str,
     #: This many of their own kind are dead.
     "fallen": int,
+    #: No more than this many of the others are up, with everybody a round brings in, and
+    #: at least one is.
+    "left": int,
     #: This many heroes are bloodied at once.
     "bloodied_heroes": int,
     #: A d20 at the top of each round after the first comes up this or higher.

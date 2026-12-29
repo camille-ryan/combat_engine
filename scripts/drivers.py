@@ -168835,6 +168835,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
     for bad, why in (
         ({"when": {"smells": 1}}, "is not one of"),
         ({"when": {"fallen": 0}}, "takes a number"),
+        ({"when": {"left": 0}}, "takes a number"),
         ({"when": {"roll": 21}}, "takes a number"),
         ({"when": {"hit_by": "a loud word"}}, "takes a power's ref"),
         ({"when": {"fallen": 1, "roll": 10}}, "one word and its value"),
@@ -168865,6 +168866,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
             state = {
                 "round": world.round,
                 "down": sum(not alive(world, e) for e in foes_now),
+                "up": sum(alive(world, e) for e in foes_now),
                 "hurt": sum(1 for e, who in world.each(Ident)
                             if who.ref.startswith("c:") and hurt(world, e)),
                 "clear": encounter.winner is Team.PC,
@@ -168934,6 +168936,33 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         "the control: a different kind falling does not bring it. The party "
         "wins first, nobody comes, nobody is paid for, and it is still a win",
         f"{made.outcome}, {seen}, {made.arrived}")
+
+    # only so many of the others left, with those a round still brings
+    brought, others = [], [{**START, "count": 3}, {**late, "at": 3}]
+    for seed in range(1, 5):
+        made, seen = play([*others, {**late, "when": {"left": 1}}], seed=seed)
+        brought += [(s["up"], len(made.arrived), n) for n, s in enumerate(seen)
+                    if n == len(seen) - 1 and len(made.arrived) == 2]
+    out.that(
+        bool(brought) and all(b == (1, 2, 1) for b in brought),
+        "one that waits until one of the others is left comes then, and not before "
+        "those a round still brings have come and fallen", f"{brought}")
+    made, seen = play([{**START, "count": 3}, {**late, "when": {"left": 2}}])
+    out.that([s["up"] for s in seen] == [2], "until two are left, with two", f"{seen}")
+    up = run_mod.foes_up
+
+    def all_at_once(world: Any) -> int:
+        for e in run_mod._enemy_eids(world):
+            world.need(e, Health).hp = 0
+        return up(world)
+    run_mod.foes_up = all_at_once
+    try:
+        made, seen = play([{**START, "count": 3}, {**late, "when": {"left": 1}}])
+    finally:
+        run_mod.foes_up = up
+    out.that(made.outcome == "won" and not seen,
+             "and if the last of them fall together, nobody is left to bring it",
+             f"{made.outcome} {seen}")
 
     # two heroes bloodied
     hit, brought = 0, []
