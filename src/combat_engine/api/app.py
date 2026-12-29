@@ -214,7 +214,11 @@ def open_encounter(encounter_id: str) -> dto.EncounterStateDTO:
     session = _session(encounter_id)
     session.settled()
     opening, session.opening = session.opening, None
-    return opening or render.state(session)
+    if opening is None:
+        return render.state(session)
+    # Nobody was asked for a move yet when that was drawn, and the page may ask now. #1102.
+    opening.spends = [dto.SpendDTO.model_validate(one) for one in session.spends()]
+    return opening
 
 
 # Declared `def`, not `async def`, and deliberately. Everything below this

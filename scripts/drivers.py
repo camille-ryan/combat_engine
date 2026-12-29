@@ -120493,7 +120493,10 @@ def the_page_asks_before_a_heros_oil_is_used_up(out: Result) -> None:
             fight = session.SESSIONS[story.gate.question.options[0]["id"]]
             fight.settled()
             own, mate = (fight.wire.id(e) for e in story.seat.party[:2])
-            now = render.state(fight).spends
+            now, first = render.state(fight).spends, fight.opening is not None
+            out.that(first and wire_app.open_encounter(fight.id).spends == now != []
+                     and wire_app.open_encounter(fight.id).spends == now,
+                     "the first board the page is given says so already", f"{first}")
             out.that([(h.id, h.plays, len(h.what)) for h in now] == [(own, True, 1)]
                      and wire.state(story)["fight"]["spends"] == [h.model_dump() for h in now]
                      and not let(story, fight.world)[0],
