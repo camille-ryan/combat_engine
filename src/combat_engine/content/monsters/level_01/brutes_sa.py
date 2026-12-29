@@ -217,7 +217,7 @@ def m115928a0(c: Cast) -> None:
     def charged(ev: Hit) -> None:
         if ev.attacker != c.rider() or not getattr(ev, "charge", False):
             return
-        c.flat(3, on=ev.target)
+        c.flat(3, on=ev.target, hit=ev)
 
     c.watch(Hit, charged, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -906,7 +906,7 @@ def m5413a1(c: Cast) -> None:
             return
         crowd = sum(1 for a in c.allies() if c.adjacent_to(a, ev.target))
         if crowd:
-            c.flat(crowd, on=ev.target)
+            c.flat(crowd, on=ev.target, hit=ev)
 
     c.watch(Hit, landed, until=When.ENCOUNTER, on=me, label=ref)
 

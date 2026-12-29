@@ -310,7 +310,7 @@ def m112a2(c: Cast) -> None:
     def spur(ev: Hit) -> None:
         if ev.attacker != _qualified_rider(c) or not getattr(ev, "charge", False):
             return
-        c.damage("2d6", dtype=DamageType.RADIANT, on=ev.target, detail=ref)
+        c.damage("2d6", dtype=DamageType.RADIANT, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, spur, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -1121,7 +1121,7 @@ def m3014a4(c: Cast) -> None:
 
     def pile_on(ev: Hit) -> None:
         if ev.attacker == me and flanked_by(c.world, ev.target, me):
-            c.damage("2d6", on=ev.target, detail=ref)
+            c.damage("2d6", on=ev.target, detail=ref, hit=ev)
 
     c.bonus("attack", 1, until=When.ENCOUNTER, on=me, when=flanking)
     c.watch(Hit, pile_on, until=When.ENCOUNTER, on=me, label=ref)

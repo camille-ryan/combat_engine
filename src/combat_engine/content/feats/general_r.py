@@ -2258,7 +2258,7 @@ def f3618(c: Cast) -> None:
 
     def bite(ev: Hit) -> None:
         if _i_hit_with_a_weapon_with_advantage(c.world, me, ev):
-            c.flat(c.cha_mod, on=ev.target)
+            c.flat(c.cha_mod, on=ev.target, hit=ev)
 
     c.watch(Hit, bite, until=When.ENCOUNTER, once=True)
 

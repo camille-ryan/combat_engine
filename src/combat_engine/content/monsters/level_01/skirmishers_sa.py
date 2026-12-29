@@ -891,7 +891,7 @@ def m4231a4(c: Cast) -> None:
         if row is None or row.reach.kind != "melee":
             return
         if _crowd_around(c, ev.target, least=2):
-            c.damage(0, 2, on=ev.target, detail=ref)
+            c.damage(0, 2, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -2477,7 +2477,7 @@ def m6621a0(c: Cast) -> None:
             and distance_between(c.world, other, ev.target) <= 1
         ]
         if alone:
-            c.damage("1d6", on=ev.target, detail=ref)
+            c.damage("1d6", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

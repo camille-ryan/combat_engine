@@ -624,7 +624,7 @@ def f3033(c: Cast) -> None:
             return
         for infusion in (AC_INFUSION, RESIST_INFUSION):
             if c.end_effect(on=ev.attacker, against=infusion) is not None:
-                c.flat(c.roll("1d8"), on=ev.target)
+                c.damage("1d8", on=ev.target, hit=ev)
                 return
 
     c.watch(Hit, cash_in, until=When.ENCOUNTER, on=me)

@@ -536,7 +536,7 @@ def m428a2(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and c.had_advantage(ev):
-            c.damage("2d6", on=ev.target, detail=ref)
+            c.damage("2d6", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

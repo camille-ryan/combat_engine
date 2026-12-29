@@ -45,6 +45,7 @@ from .conditions import rules_for as _rules_for
 from .grid import Square, between, footprint, linked_spread, spread
 from .types import (
     DEFENCES,
+    Ability,
     ActionType,
     Condition,
     Cover,
@@ -2817,6 +2818,29 @@ def kinds_of(
         for word in (_type_word(w) for w in words)
         if word and word not in gone
     )
+
+
+def works_doors(world: World, eid: int) -> bool:
+    """Can this creature work a latch, a bar or a lock at all? #2309.
+
+    Asked whether animals should open doors in a fight, Camille, 2026-12-28:
+
+    > *"no, they shouldn't. If the doors have a break dc they can try that"*
+
+    An animal is a `beast` that isn't a `magical beast`: the books' own word for one.
+    Claude's reading: a mindless creature (Intelligence 1) can't either, and what the
+    adventure says of a creature wins. Heroes always can.
+    """
+    moves = world.get(eid, Movement)
+    if moves is not None and moves.opens_doors is not None:
+        return moves.opens_doors
+    if world.get(eid, Build) is not None:
+        return True
+    stats = world.get(eid, Stats)
+    if stats is not None and stats.score(Ability.INT) <= 1:
+        return False
+    words = kinds_of(world, eid)
+    return "beast" not in words or bool(words & {"magical", "humanoid"})
 
 
 def telepathy_of(world: World, eid: int) -> int:

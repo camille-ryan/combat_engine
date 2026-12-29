@@ -519,7 +519,7 @@ def m4836a0(c: Cast) -> None:
         if ev.attacker != me or team(c.world, ev.target) is team(c.world, me):
             return
         if _is_bloodied(c.world, ev.target):
-            c.damage("2d6", on=ev.target, detail=ref)
+            c.damage("2d6", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, harder, until=When.ENCOUNTER, on=me, label=ref)
 

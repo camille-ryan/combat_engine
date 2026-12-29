@@ -86,9 +86,7 @@ def p1406(c: Cast) -> None:
     def blessed(ev: Hit) -> None:
         if ev.attacker != wielder or ev.target in mine or not _weapon_row(ev.power):
             return
-        # A critical maxes a weapon's extra dice, which is why this is rolled
-        # by hand: `c.damage` reads the cleric's own last attack, not this one.
-        c.flat(6 if ev.critical else c.roll("1d6"), dtype=DamageType.RADIANT, on=ev.target)
+        c.damage("1d6", dtype=DamageType.RADIANT, on=ev.target, hit=ev)
         # `#1326`.
         c.penalty(AC, 2, on=ev.target, until=When.EONT,
                   hold_label=f"{c.ref} AC-2")

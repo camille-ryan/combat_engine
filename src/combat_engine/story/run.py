@@ -182,7 +182,7 @@ from .quits import Apart, Guest, Part, Quitting, take_sides
 from .reflavour import Dressed, Reflavour, Wave
 from .reflavour import apply as apply_flavour
 from .rite import Working
-from .save import Campaign, Finished, Persona
+from .save import ANY_WANT, DEFAULT_WANTS, Campaign, Finished, Persona
 from .seat import Seat, Tally, Way
 from .standing import stand
 from .sway import Swaying
@@ -1966,7 +1966,10 @@ def actors_for(campaign: Campaign) -> list[beat_mod.Actor]:
         who = campaign.persona(slot)
         out.append(beat_mod.Actor(
             slot=slot, name=who.name or sheet.cls.title(), cls=sheet.cls,
-            control=campaign.controls(slot), voice=who.voice, wants=who.wants,
+            control=campaign.controls(slot), voice=who.voice,
+            # A story begun before every class had its own holds the old line.
+            wants=(DEFAULT_WANTS.get(sheet.cls.lower(), who.wants)
+                   if who.wants == ANY_WANT else who.wants),
             sheet=sheet_line(sheet, who),
             # Structured as well as prose: `beat.stake_in` intersects these
             # with the skills a scene's open affordances ask for, to decide

@@ -389,7 +389,7 @@ def m193a1(c: Cast) -> None:
         if getattr(ev, "result", None) is None:
             return
         c.crit_becomes(True, ev=ev)
-        c.flat(c.roll("1d12"), on=victim)
+        c.flat(c.roll("1d12"), on=victim, hit=ev)
         c.world.effects.end(hold, "the marked blow landed")
 
     hold.subs.append(c.world.bus.on(Hit, confirm, window=Window.BEFORE, owner=me))

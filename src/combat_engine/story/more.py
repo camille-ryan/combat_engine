@@ -336,6 +336,8 @@ EXTRAS = (
           "start.", {"rides": "the miller"}),
     Extra("foe", "It is nobody's friend, and fights the other foes here as well as the heroes.",
           {"apart": True}),
+    Extra("foe", "An animal or a mindless thing can't open doors. `true` if the page has this one "
+          "do it, `false` if one who could doesn't.", {"opens_doors": True}),
     Extra("foe", "On a map, one in another room comes when it sees the party or hears the "
           "fight. `sees`: only if it sees them. `start`: it is in the fight at once.",
           {"joins": "sees"}),

@@ -255,7 +255,7 @@ def p3075(c: Cast) -> None:
 
     def burn(ev: Hit) -> None:
         if ev.target == victim and ev.attacker in c.allies():
-            c.flat(extra, dtype=DamageType.FIRE, on=victim)
+            c.flat(extra, dtype=DamageType.FIRE, on=victim, hit=ev)
 
     if extra > 0:
         c.watch(Hit, burn, until=When.EONT, on=c.me, label="p3075")

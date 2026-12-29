@@ -480,7 +480,7 @@ def m234a1(c: Cast) -> None:
             return
         pack = [a for a in c.within(1, of=ev.target, side="ally") if a != me]
         if len(pack) >= 2:
-            c.damage("1d6", on=ev.target, detail="m234a1")
+            c.damage("1d6", on=ev.target, detail="m234a1", hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m234a1")
 
@@ -989,7 +989,7 @@ def m3001a2(c: Cast) -> None:
         if ev.attacker != me:
             return
         if any(_flanks_with(c, ev.target, ward) for ward in c.guarding()):
-            c.damage("1d6", on=ev.target, detail="m3001a2")
+            c.damage("1d6", on=ev.target, detail="m3001a2", hit=ev)
 
     c.watch(Hit, press, until=When.ENCOUNTER, on=me, label="m3001a2")
 
@@ -1329,7 +1329,7 @@ def m5026a2(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and c.world.relations.holds(Relation.HIDDEN_FROM, me, ev.target):
-            c.flat(5, on=ev.target)
+            c.flat(5, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m5026a2")
 
@@ -1392,7 +1392,7 @@ def m5026a5(c: Cast) -> None:
         if ev.attacker != me or ev.target != foe:
             return
         if p is not None and p.reach.kind == "ranged":
-            c.flat(5, on=foe)
+            c.flat(5, on=foe, hit=ev)
 
     def a_shot_at_it(ctx: dict[str, Any]) -> bool:
         row = get(str(ctx.get("power") or ""))

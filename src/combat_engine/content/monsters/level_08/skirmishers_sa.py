@@ -294,7 +294,7 @@ def m1120a2(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == c.me and c.cursed(on=ev.target):
-            c.damage("1d6", on=ev.target, detail=c.ref)
+            c.damage("1d6", on=ev.target, detail=c.ref, hit=ev)
 
     if not any(e.label == c.ref for e in c.world.effects.of(c.me)):
         c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, label=c.ref)
@@ -1559,7 +1559,7 @@ def m3309a1(c: Cast) -> None:
 def m3309a2(c: Cast) -> None:
     def rider(ev: Hit) -> None:
         if ev.attacker == c.me and bool(getattr(ev.result, "advantage", False)):
-            c.flat(c.roll("2d6"), dtype=DamageType.THUNDER, on=ev.target)
+            c.damage("2d6", dtype=DamageType.THUNDER, on=ev.target, hit=ev)
             c.slide(1, on=ev.target)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=c.me, label=c.ref, waits=True)

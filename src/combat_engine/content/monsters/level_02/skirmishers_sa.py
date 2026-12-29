@@ -700,7 +700,7 @@ def m1139a3(c: Cast) -> None:
 
         def rider(ev: Hit) -> None:
             if ev.attacker == me and c.cursed(on=ev.target):
-                c.damage("1d6", on=ev.target, detail=ref)
+                c.damage("1d6", on=ev.target, detail=ref, hit=ev)
 
         c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -1706,7 +1706,7 @@ def m3329a1(c: Cast) -> None:
     def rider(ev: Hit) -> None:
         if ev.attacker != me or not getattr(ev, "charge", False):
             return
-        c.damage("1d8", on=ev.target, detail=c.ref)
+        c.damage("1d8", on=ev.target, detail=c.ref, hit=ev)
         c.prone(on=ev.target)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)

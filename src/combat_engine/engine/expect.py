@@ -107,7 +107,7 @@ from typing import Any
 
 from . import settle
 from .cast import Cast
-from .query import attack_rolls_twice, defence
+from .query import attack_rolls_twice, deals_half, defence
 from .resolve import AttackResult, _mods, damage_ctx, situational_attack
 from .types import DamageType
 
@@ -455,8 +455,25 @@ class Ledger(Cast):
                 from_attack: bool = True, dtype: Any = DamageType.UNTYPED,
                 dtypes: Any = (), swung: bool = False, **_kw: Any) -> Fraction:
         """What standing modifiers add to this blow, as `deal_damage` adds them."""
+        ctx = self._blow_ctx(who, detail, crit=crit, from_attack=from_attack, dtype=dtype,
+                             dtypes=dtypes, swung=swung)
+        return sum(
+            (_standing(self.world, self.me, what, ctx)
+             for what, asked in (("damage", from_attack), ("crit_damage", crit))
+             if asked), Fraction(0))
+
+    def _halves(self, who: int, detail: str = "", *, from_attack: bool = True,
+                **kw: Any) -> bool:
+        """Weakened, or a row that says "half damage": `deal_damage`'s own question.
+        A weakened creature's swings were worth as much as anybody's."""
+        return from_attack and (deals_half(self.world, self.me) or _mods(
+            self.world, self.me, "deals_half", self._blow_ctx(who, detail, **kw)) > 0)
+
+    def _blow_ctx(self, who: int, detail: str = "", *, crit: bool = False,
+                  from_attack: bool = True, dtype: Any = DamageType.UNTYPED,
+                  dtypes: Any = (), swung: bool = False, **_kw: Any) -> dict[str, Any]:
         types = tuple(dict.fromkeys(dtypes)) or tuple(self._typed(dtype))
-        ctx = damage_ctx(
+        return damage_ctx(
             self.world, self.me, who, types, detail or self.ref,
             from_attack=from_attack, opportunity=self.opportunity,
             charge=self.charge, granted_by=self.granted_by,
@@ -464,10 +481,6 @@ class Ledger(Cast):
             weapon=self._swung_weapon() if swung else "",
             hand=getattr(self, "_swung_hand", "") if swung else "",
         )
-        return sum(
-            (_standing(self.world, self.me, what, ctx)
-             for what, asked in (("damage", from_attack), ("crit_damage", crit))
-             if asked), Fraction(0))
 
     def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
                                            str | int]) -> None:
@@ -481,6 +494,17 @@ class Ledger(Cast):
         if who is None:
             return 0
         extra = self._riders(who, crit=self.crit, swung=True, **kw)
+        plus = self._enhancement() + self._grip(dice)
+        if self._halves(who, crit=self.crit, swung=True, **kw):
+            whole = Fraction(bonus + plus) + extra
+            if self.crit:
+                self._dealt(who, ("flat", 0, (most(dice) + whole + mean(
+                    self._high_crit_dice())) // 2, 0, False, 0))
+            elif whole.denominator == 1:
+                self._dealt(who, ("half", dice, int(whole), 0, False, 0))
+            else:
+                self._dealt(who, ("flat", 0, (mean(dice) + whole) / 2, 0, False, 0))
+            return int(mean(dice)) + bonus + 1
         if extra:
             self._dealt(who, ("flat", 0, extra, 0, False, 0))
         # **Asked at record time and not in `worth`.** The dice depend on the
@@ -488,8 +512,7 @@ class Ledger(Cast):
         # of -- and asking the `Cast` is what keeps one reading of "which
         # dice" rather than two. Only on a critical, because that is the only
         # branch `Cast.damage` adds it on. #678.
-        self._dealt(who, ("full", dice, bonus,
-                          self._enhancement() + self._grip(dice), self.crit,
+        self._dealt(who, ("full", dice, bonus, plus, self.crit,
                           self._high_crit_dice() if self.crit else 0))
         # A body writing `if c.damage(...):` is asking whether damage landed,
         # so this has to come back truthy.
@@ -502,6 +525,9 @@ class Ledger(Cast):
             return 0
         # Added after the halving, as `deal_damage` does.
         extra = self._riders(who, f"{self.ref} (half)", **kw)
+        if self._halves(who, f"{self.ref} (half)", **kw):
+            self._dealt(who, ("flat", 0, (halved(dice, int(bonus)) + extra) / 2, 0, False, 0))
+            return int(mean(dice)) + bonus
         if extra:
             self._dealt(who, ("flat", 0, extra, 0, False, 0))
         # No high crit: `Cast.half_damage` does not add it, and a halved
@@ -513,7 +539,9 @@ class Ledger(Cast):
         who = self._who(on)
         if who is None:
             return 0
-        self._dealt(who, ("flat", 0, amount + self._riders(who, **kw), 0, False, 0))
+        total = amount + self._riders(who, **kw)
+        self._dealt(who, ("flat", 0, total // 2 if self._halves(who, **kw) else total,
+                          0, False, 0))
         return amount
 
     def ongoing(self, amount: int, *_a: Any, on: int | None = None,

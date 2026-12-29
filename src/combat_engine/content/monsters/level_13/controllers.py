@@ -1497,7 +1497,7 @@ def m806a3(c: Cast) -> None:
         if held.ended or ev.attacker == me or ev.attacker not in c.allies():
             return
         if _reach_kind(ev) in _MELEE_KINDS and c.can_see(ev.attacker):
-            c.damage("1d8", dtype=DamageType.RADIANT, on=ev.target)
+            c.damage("1d8", dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     def moved(ev: MoveEnd) -> None:
         if ev.actor == me and not held.ended:

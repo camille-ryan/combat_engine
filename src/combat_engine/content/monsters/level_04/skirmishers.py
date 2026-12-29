@@ -708,7 +708,7 @@ def m3111a1(c: Cast) -> None:
             return
         pack = [a for a in c.within(1, of=ev.target, side="ally") if a != me]
         if len(pack) >= 2:
-            c.flat(2, on=ev.target)
+            c.flat(2, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m3111a1")
 
@@ -924,7 +924,7 @@ def m500a1(c: Cast) -> None:
             return
         moves = c.world.get(me, Movement)
         if moves is not None and moves.modes.get("fly"):
-            c.damage("2d6", on=ev.target, detail="m500a1")
+            c.damage("2d6", on=ev.target, detail="m500a1", hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m500a1")
 

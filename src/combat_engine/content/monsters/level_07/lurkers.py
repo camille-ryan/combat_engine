@@ -313,7 +313,7 @@ def m4905a2(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and getattr(ev, "opportunity", False):
-            c.damage("2d6", on=ev.target, detail="m4905a2")
+            c.damage("2d6", on=ev.target, detail="m4905a2", hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label="m4905a2")
 

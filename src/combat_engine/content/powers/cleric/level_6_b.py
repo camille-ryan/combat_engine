@@ -234,11 +234,7 @@ def p13927(c: Cast) -> None:
     keywords=[Keyword.DIVINE, Keyword.FIRE, Keyword.RADIANT],
 )
 def p2834(c: Cast) -> None:
-    """"Fire and radiant damage" is one roll of two types and a damage type
-    holds one, so the first printed is kept and both keywords are declared
-    -- which is what a row reading "resistance to fire" looks at.
-
-    The die is rolled when the blow lands rather than now: `c.bonus` carries
+    """The die is rolled when the blow lands rather than now: `c.bonus` carries
     a number, and rolling it at cast time would give the same extra on every
     seed.
     """
@@ -248,7 +244,8 @@ def p2834(c: Cast) -> None:
 
     def flares(ev: Hit) -> None:
         if ev.attacker == friend:
-            c.flat(c.roll("1d6"), dtype=DamageType.FIRE, on=ev.target)
+            c.damage("1d6", dtypes=(DamageType.FIRE, DamageType.RADIANT),
+                     on=ev.target, hit=ev)
 
     c.watch(Hit, flares, until=When.ENCOUNTER, on=friend, once=True, label=c.ref)
 

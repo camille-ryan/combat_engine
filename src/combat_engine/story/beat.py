@@ -233,6 +233,9 @@ class Intent:
     #: the driver that holds a live model to 3 of 3. Nothing went red;
     #: `ty` named it.
     played: bool = False
+    #: What a companion is out to do, to go after "Fiora wants to". Empty when it is
+    #: nothing to announce. #2355.
+    wants: str = ""
     #: What a player's line asks, in the third person. A question
     #: that names nobody reads as typed. Empty when it asks nothing. #1917.
     asks: str = ""
@@ -1457,6 +1460,47 @@ _SPEAK_SCHEMA = {
 }
 
 
+#: What a companion is asked when nobody has told them what to do. #2355.
+#: **A verbatim literal**, measured on 30 scenes.
+_OWN_IDEA = """\
+{name}, first decide on one thing you want to get done here. It has to be something in \
+this scene, and your own idea: a question to somebody here, an offer, an objection, a \
+thing to look into or to try. Following along, agreeing, thanking, keeping watch and \
+being ready are not things to get done. If nothing here is any business of yours, \
+write "nothing".
+
+Write it to finish the sentence "{name} wants to ...", in five to fifteen words, and \
+say exactly who or what it is about.
+
+Then what do you say, and what do you do to get it done? One sentence each, in \
+{name}'s voice.\
+"""
+
+_OWN_IDEA_SCHEMA = {
+    **_SPEAK_SCHEMA,
+    "properties": {"wants_to": {"type": "string"}, **_SPEAK_SCHEMA["properties"]},
+    "required": ["wants_to", *_SPEAK_SCHEMA["required"]],
+}
+
+#: Going along is nothing to announce.
+_NO_IDEA = re.compile(
+    r"(?:nothing|none|no\b|follow|agree|thank|keep watch|keep an eye|stay|wait|be ready"
+    r"|remain|stand guard)", re.I)
+
+
+def notable(wants_to: str, always: str = "") -> str:
+    """What comes after "Fiora wants to", or "" when it is nothing to announce: no idea,
+    going along, or only what this hero wants everywhere (`always`)."""
+    said = " ".join(wants_to.split()).strip(" .\"'")
+    said = re.sub(r"^(?:\S+ )?wants? to |^to ", "", said, flags=re.I)
+    mine = {w[:5] for w in re.findall(r"[a-z]{4,}", said.lower())}
+    ever = {w[:5] for w in re.findall(r"[a-z]{4,}", always.lower())}
+    if (len(said.split()) < 3 or _NO_IDEA.match(said) or in_another_script(said)
+            or len(mine & ever) * 2 > len(mine)):
+        return ""
+    return said[0].lower() + said[1:]
+
+
 #: Scripts a reply must not be written in. **A deterministic catch instead
 #: of a prompt instruction**, on Camille's call.
 #:
@@ -1997,6 +2041,10 @@ class Director:
     #: Told which companions are about to speak, by slot, before the player is
     #: asked, so the page can say whose moment it is. #1776.
     moment: Callable[[list[int]], None] | None = None
+    #: Told what each of them is out to do, once they know: a slot, and what goes after
+    #: "Fiora wants to", or "" for nothing worth waiting for. From a worker thread, and
+    #: never after the player has answered. #2355.
+    wanting: Callable[[int, str], None] | None = None
     #: **Where the DM's phase goes, when anybody is listening.** #931.
     #:
     #: `on(phase, chunk)` with `phase` one of `llm.PHASES`. Set it and
@@ -2218,15 +2266,19 @@ class Director:
         # **Last, and it has to be last.** See `_COMPANION`: whatever ends the
         # prompt is the voice the model continues, so the prompt ends by
         # naming this character and asking them.
+        way = None
         if words := playing.asked_to.get(actor.slot):
             told.append(f"Somebody in the party has just asked {actor.name}: \"{words}\" "
                         f"{actor.name} says yes and does that now, and nothing else.")
         elif (way := playing.taking.get(actor.slot)) is not None:
             told.append(f"What {actor.name} does now: {way.what or way.id}.")
+        own = not words and way is None and scene.vignette is None
         told.append(
+            _OWN_IDEA.format(name=actor.name) if own else
             f"{actor.name}, what do you say, and what do you do? "
             "One sentence each, in their voice."
         )
+        shape = _OWN_IDEA_SCHEMA if own else _SPEAK_SCHEMA
         messages = [
             {"role": "system", "content": _COMPANION.format(
                 name=actor.name, cls=actor.cls,
@@ -2235,8 +2287,7 @@ class Director:
             )},
             {"role": "user", "content": "\n\n".join(told)},
         ]
-        got = llm.structured(self.roles["companion"], messages,
-                             _SPEAK_SCHEMA, tag="companion")
+        got = llm.structured(self.roles["companion"], messages, shape, tag="companion")
         # **One re-ask when the reply is in another script, and only then.**
         # The instruction this replaced was paid for on every call and
         # caught none of the 3 in 24 that came back with CJK in them.
@@ -2248,8 +2299,8 @@ class Director:
         # without this character -- a quiet turn rather than a hang.
         if in_another_script(str(got.get("speech", ""))
                              + str(got.get("doing", ""))):
-            got = llm.structured(self.roles["companion"], messages,
-                                 _SPEAK_SCHEMA, tag="companion")
+            got = llm.structured(self.roles["companion"], messages, shape,
+                                 tag="companion")
             if in_another_script(str(got.get("speech", ""))
                                  + str(got.get("doing", ""))):
                 self.spend.note("companion", ok=False)
@@ -2282,6 +2333,8 @@ class Director:
             slot=actor.slot, name=actor.name, played=True,
             speech=str(got.get("speech", "")).strip(),
             doing=str(got.get("doing", "")).strip(),
+            wants=(way.what if way is not None
+                   else notable(str(got.get("wants_to", "")), actor.wants)),
         )
 
     # -- matching ----------------------------------------------------------
@@ -3767,9 +3820,16 @@ def one_beat(
     playing.taking = {} if playing.way is None else {
         a.slot: way for a in chosen if (way := playing.way(a.slot)) is not None}
 
+    answered = all(a.played for a in actors)
+
+    def think(actor: Actor) -> Intent:
+        got = director.declare(actor, playing, situation)
+        if director.wanting is not None and not answered:
+            director.wanting(actor.slot, got.wants)
+        return got
+
     pending = llm.start(lambda: llm.fan_out([
-        (lambda a=a: director.declare(a, playing, situation))
-        for a in chosen
+        (lambda a=a: think(a)) for a in chosen
     ]))
 
     #: What each player's own line comes to, by slot, where `takes` has said.
@@ -3815,6 +3875,7 @@ def one_beat(
             if playing.tells is not None:
                 playing.tells(typed, why)
 
+    answered = True
     playing.resting = {
         i.slot: told for i in beat.intents if playing.rests is not None
         and (told := playing.rests(f"{i.speech} {i.doing}"))}

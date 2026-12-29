@@ -788,7 +788,7 @@ def f1797(c: Cast) -> None:
 
     def landed(ev: Hit) -> None:
         if ev.attacker == me and c.shrouds(ev.target):
-            c.flat(c.str_mod, on=ev.target)
+            c.flat(c.str_mod, on=ev.target, hit=ev)
 
     _before(c, Hit, landed)
 

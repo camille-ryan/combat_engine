@@ -222,7 +222,7 @@ def f1087(c: Cast) -> None:
             return
         paid.append(1)
         if c.is_kind("undead", on=ev.target):
-            c.flat(5, dtype=DamageType.RADIANT, on=ev.target)
+            c.flat(5, dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     c.watch(Hit, struck, until=When.EONT, on=me)
 

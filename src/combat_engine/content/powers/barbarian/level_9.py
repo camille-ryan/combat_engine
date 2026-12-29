@@ -248,7 +248,7 @@ def p4837(c: Cast) -> None:
         c.prone(on=ev.target)
 
     def stamp(ev: Hit) -> None:
-        c.flat(c.con_mod, on=ev.target, from_attack=False)
+        c.flat(c.con_mod, on=ev.target, hit=ev)
 
     for down, fn in ((False, floor_it), (True, stamp)):
         held_by(c, stance, c.watch(

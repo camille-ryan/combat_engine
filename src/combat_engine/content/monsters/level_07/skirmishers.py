@@ -686,7 +686,7 @@ def m3000a0(c: Cast) -> None:
         if ev.attacker != me or _reach_kind(ev) not in _MELEE_KINDS:
             return
         if is_(c.world, ev.target, Condition.SLOWED):
-            c.damage("2d6", dtype=DamageType.COLD, on=ev.target, detail=ref)
+            c.damage("2d6", dtype=DamageType.COLD, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

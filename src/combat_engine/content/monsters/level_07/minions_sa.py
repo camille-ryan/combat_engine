@@ -375,7 +375,7 @@ def m3785a1(c: Cast) -> None:
             [a for a in c.allies() if _ref_of(c, a) == "m3785" and c.adjacent_to(a, ev.target)]
         )
         if extra:
-            c.flat(extra, dtype=DamageType.FIRE, on=ev.target)
+            c.flat(extra, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -821,7 +821,7 @@ def m962a1(c: Cast) -> None:
             [a for a in c.allies() if _ref_of(c, a) == "m962" and c.adjacent_to(a, ev.target)]
         )
         if extra:
-            c.flat(extra, dtype=DamageType.COLD, on=ev.target)
+            c.flat(extra, dtype=DamageType.COLD, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 

@@ -2543,7 +2543,7 @@ def f1308(c: Cast) -> None:
             return
         armed = stung.get(ev.target)
         if armed is not None and c.world.round <= armed + 1:
-            c.flat(c.wis_mod, on=ev.target)
+            c.flat(c.wis_mod, on=ev.target, hit=ev)
 
     def on_grant(ev: Any) -> None:
         """"On its last turn" is the same window `stung` measures: the

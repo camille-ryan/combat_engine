@@ -716,7 +716,7 @@ def i1296x1(c: Cast) -> None:
     def crit(ev: Hit) -> None:
         if ev.attacker != c.me or not ev.critical:
             return
-        c.flat(c.roll("1d6"), dtype=DamageType.FIRE, on=ev.target)
+        c.flat(c.roll("1d6"), dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, crit, until=When.ENCOUNTER, on=c.me)
 
@@ -729,7 +729,7 @@ def i1296p1(c: Cast) -> None:
 
     def landed(ev: Hit) -> None:
         if ev.attacker == c.me:
-            c.flat(c.roll("1d6"), dtype=DamageType.FIRE, on=ev.target)
+            c.damage("1d6", dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, landed, until=When.ENCOUNTER, on=c.me, once=True)
 
@@ -1217,7 +1217,7 @@ def i2122x1(c: Cast) -> None:
             return
         hands.add(hand)
         if len(hands) > 1:
-            c.damage("1d6", on=ev.target, detail=c.ref)
+            c.damage("1d6", on=ev.target, detail=c.ref, hit=ev)
 
     c.watch(PowerUsed, fresh, until=When.ENCOUNTER)
     c.watch(Hit, landed, until=When.ENCOUNTER)
@@ -1718,7 +1718,7 @@ def i2024x1(c: Cast) -> None:
 
         def struck(hit: Hit) -> None:
             if hit.attacker == c.me and by_melee(c.world, c.me, hit):
-                c.flat(2, dtype=DamageType.RADIANT, on=hit.target)
+                c.flat(2, dtype=DamageType.RADIANT, on=hit.target, hit=hit)
 
         c.watch(Hit, struck, until=When.EONT, on=c.me, once=True)
 

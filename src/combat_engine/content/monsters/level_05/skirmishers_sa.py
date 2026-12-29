@@ -3359,7 +3359,7 @@ def m842a6(c: Cast) -> None:
         if not (ev.result and ev.result.advantage):
             return
         spent["round"] = c.world.round
-        c.flat(c.roll("2d6"), on=ev.target)
+        c.damage("2d6", on=ev.target, hit=ev)
 
     c.watch(Hit, bonus_dmg, until=When.ENCOUNTER, on=me, label=ref)
 

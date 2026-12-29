@@ -647,7 +647,7 @@ def m115775a0(c: Cast) -> None:
             return
         count = sum(1 for a in allies(c.world, me) if a != me and adjacent(c.world, a, foe))
         if count >= 2:
-            c.flat(5, on=foe)
+            c.flat(5, on=foe, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1023,7 +1023,7 @@ def m1812a6(c: Cast) -> None:
             return
         count = sum(1 for a in allies(c.world, me) if a != me and adjacent(c.world, a, foe))
         if count >= 2:
-            c.flat(5, on=foe)
+            c.flat(5, on=foe, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -2488,7 +2488,7 @@ def m3472a0(c: Cast) -> None:
     def first_hit(ev: Hit) -> None:
         if hold.ended or ev.attacker not in pool or ev.target != victim:
             return
-        c.flat(3, on=victim)
+        c.flat(3, on=victim, hit=ev)
         c.world.effects.end(hold, "the bonus was spent")
 
     hold.subs.append(c.world.bus.on(Hit, first_hit, owner=me))

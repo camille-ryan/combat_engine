@@ -110,10 +110,10 @@ from combat_engine.engine import (
 from combat_engine.engine.events import (
     AttackDeclared,
     Bloodied,
-    ConditionApplied,
     DamageApplied,
     DamageRolled,
     Dropped,
+    EffectApplied,
     Hit,
     Miss,
     Moved,
@@ -4050,13 +4050,11 @@ def m930a3(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger=_SAVE_ENDS_ON_ME,
-    on=Trigger(ConditionApplied, _save_ends_on_me, _SAVE_ENDS_ON_ME),
+    on=Trigger(EffectApplied, _save_ends_on_me, _SAVE_ENDS_ON_ME),
 )
 def m930a4(c: Cast) -> None:
-    """A save rolled out of turn against the effect that just landed.
-    `c.end_effect(save_ends=True)` rolls it, announces it and ends the hold on
-    a success, so a failure really does leave the effect standing."""
-    c.end_effect(on=c.me, save_ends=True, why=c.ref)
+    """Against the effect that set this off, which may not be the only one on it."""
+    c.save(on=c.me, against=c.trigger.label)
 
 
 # --------------------------------------------------------------------------

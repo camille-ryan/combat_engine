@@ -1189,7 +1189,7 @@ def m4941a1(c: Cast) -> None:
 
         def harder(ev: Hit) -> None:
             if ev.attacker == victim:
-                c.damage("2d6", on=ev.target, detail=ref)
+                c.damage("2d6", on=ev.target, detail=ref, hit=ev)
 
         rider = c.watch(Hit, harder, until=When.ENCOUNTER, on=victim, label=ref)
         for worn in (veil, rider):

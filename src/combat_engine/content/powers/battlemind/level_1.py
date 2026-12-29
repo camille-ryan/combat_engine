@@ -714,7 +714,7 @@ def p2622(c: Cast) -> None:
 
         def rider(ev: Hit) -> None:
             if ev.attacker == me and getattr(ev, "power", "") == "p10440":
-                c.flat(c.cha_mod, on=ev.target, from_attack=False)
+                c.flat(c.cha_mod, on=ev.target, hit=ev)
 
         c.watch(Hit, rider, until=When.EONT, label=c.ref)
     if c.strike():

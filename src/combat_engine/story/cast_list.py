@@ -759,6 +759,8 @@ def _draw_for(
         flavour = replace(flavour, rides=spec.rides)
     if spec.apart:
         flavour = replace(flavour, apart=True)
+    if spec.opens_doors is not None:
+        flavour = replace(flavour, opens_doors=spec.opens_doors)
     if spec.joins:
         flavour = replace(flavour, joins=spec.joins)
     if spec.spot:

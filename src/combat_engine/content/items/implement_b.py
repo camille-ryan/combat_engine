@@ -1424,7 +1424,7 @@ def i1085x1(c: Cast) -> None:
             if spent or later.target != foe:
                 return
             spent.append(1)
-            c.flat(1, dtype=DamageType.FORCE, on=foe)
+            c.flat(1, dtype=DamageType.FORCE, on=foe, hit=later)
 
         c.watch(Hit, extra, until=When.ENCOUNTER)
 
@@ -2532,8 +2532,7 @@ def i1997p1(c: Cast) -> None:
                 # Credited to the orb, not to the power that struck: the
                 # points are this item's doing and `audit` reads the block.
                 with c.credit(c.ref):
-                    c.flat(2 * excluded, dtype=DamageType.PSYCHIC,
-                           on=ev.target)
+                    c.flat(2 * excluded, dtype=DamageType.PSYCHIC, on=ev.target, hit=ev)
 
         c.watch(Hit, psychic, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -5634,7 +5633,7 @@ def i2717x1(c: Cast) -> None:
             return
         if not ({Keyword.CONJURATION, Keyword.SUMMONING} & set(p.keywords)):
             return
-        c.flat(c.enhancement, on=ev.target)
+        c.flat(c.enhancement, on=ev.target, hit=ev)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER)
 

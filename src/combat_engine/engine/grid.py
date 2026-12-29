@@ -271,6 +271,9 @@ class Door:
     shut: bool = False
     stuck: int = 0
     breaks: int = BREAKS
+    #: The page gives that number; otherwise it is the book's plain one. Whoever can't
+    #: open a door may break it only if this is so: `actions.break_dc`. #2309.
+    breaks_printed: bool = False
     #: A bar across it: no lock to pick, so it is lifted or broken.
     barred: bool = False
     #: The side it is no trouble to: they have the key, or stand by the bar.
@@ -458,7 +461,8 @@ class Grid:
         printed one if not said. `keys` is the side that opens it all the same.
         """
         door = Door(frozenset(squares), stuck=stuck, barred=barred, keys=keys,
-                    breaks=breaks or (BARRED if barred else BREAKS))
+                    breaks=breaks or (BARRED if barred else BREAKS),
+                    breaks_printed=breaks > 0)
         self.doors.append(door)
         if shut:
             self.swing(door, shut=True)
