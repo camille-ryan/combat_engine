@@ -268,6 +268,8 @@ class Ledger(Cast):
         self.lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
         #: Whose damage is written down. None for everybody but itself.
         self.only: Collection[int] | None = None
+        #: While a roll is being announced: what it needs, and if two dice are counted.
+        self.rolling: Callable[[], tuple[int, int, bool]] | None = None
 
     def dictated(self, need: Any) -> tuple[bool, bool, int]:
         """The next roll's outcome, or `_Rolled` to have every one of them tried."""
@@ -351,6 +353,11 @@ class Ledger(Cast):
         against, total, _ = sums()
         self.result.target_defence, self.result.total = against, natural + total
         rolled = self._at
+        self.rolling = need
+        try:
+            self._say_rolled(who, vs)
+        finally:
+            self.rolling = None
         for _ in range(3):
             was = self.result.hit
             self._announce(who)
@@ -363,6 +370,33 @@ class Ledger(Cast):
                 and self.result.natural == natural):
             self._saved = max(2, natural - (self.result.total - self.result.target_defence))
         return self.result
+
+    def _say_rolled(self, who: int, vs: Any) -> None:
+        """Say what the die showed, for what answers that and not the hit. #2294."""
+        from .events import AttackRolled
+        from .resolve import settle
+
+        got = self.result
+        if got is None:
+            return
+        ctx = self._ctx(who, vs)
+        ev: Any = AttackRolled(
+            attacker=self.me, target=who, power=self.ref, vs=vs, natural=got.natural,
+            bonus=got.total - got.natural, total=got.total, defence=got.target_defence,
+            advantage=got.advantage)
+        ev.result, ev.ctx = got, ctx
+        ev.among = tuple(self.targets) or (who,)
+        ev.branch = self.branch
+        ev.opportunity = self.opportunity
+        ev.charge = self.charge
+        ev.granted_by = self.granted_by
+        ev.granted_via = self.granted_via
+        was = got.natural, got.total, got.target_defence
+        self.world.bus.emit(ev)
+        got.target_defence = defence(self.world, who, vs, ctx)
+        # Judged again only if somebody changed it: `crits=False` is not in the numbers.
+        if was != (got.natural, got.total, got.target_defence):
+            settle(got, floor=20 - self._crit_range())
 
     def _announce(self, who: int) -> None:
         """Emit the `Hit` or `Miss` so everything watching for one fires.
@@ -632,6 +666,16 @@ class _Mean:
             face = 1        # as with two dice in `Ledger.attack`
         return Roll(expr="1d20", dice=[face], bonus=0)
 
+    def d20(self) -> Any:
+        """A second die for an attack just rolled, which some rows throw by themselves.
+        Tried like any other roll; or worth nothing, where two dice are in the odds."""
+        from .rng import Roll
+
+        need = self._script.rolling if self._script is not None else None
+        if need is None:
+            return self._real.d20()
+        return Roll(expr="1d20", dice=[1], bonus=0) if need()[2] else self.to_hit(need)
+
     def roll(self, expr: str | int) -> Any:
         from .rng import Roll
 
@@ -758,6 +802,9 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                     world.add(me, deepcopy(had))
             if again is not None:
                 again()
+                # What it put back was there before, and is not this path's doing.
+                live.clear()
+                live.update(world.effects.live)
         value, rolled, low = once(prefix)
         rest, share = Fraction(0), Fraction(1)
         if low:

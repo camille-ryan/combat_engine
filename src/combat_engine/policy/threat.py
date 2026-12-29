@@ -876,11 +876,33 @@ def scrub(w: Any, me: int, foe: int) -> None:
 #: Asked before the board is built now. The `except` clauses stay: a row
 #: *with* a body can still raise, and that case is a floor rather than a
 #: measurement, which the module docstring already says.
-def _expect(w: Any, me: int, ref: str, foe: int, **kw: Any) -> float:
-    """`expect.expected` on a practice board, its features listening for every outcome."""
+def _expect(w: Any, me: int, ref: str, foe: int,
+            lay: Callable[[], object] | None = None, **kw: Any) -> float:
+    """`expect.expected` on a practice board, its features listening for every outcome.
+
+    `lay` puts down what the board was given for this try. It is called again when an
+    outcome used some of it up: a bonus to the next attack was gone after the first
+    outcome, and the others went without. #2294.
+    """
     from combat_engine.engine.expect import expected
 
-    return float(expected(w, me, ref, foe, again=partial(_switch_on, w, me, foe), **kw))
+    kept = w.get(me, _Unspent)
+
+    def laid() -> set[int]:
+        """What stands there, but for its features: `_switch_on` sees to those."""
+        return set(w.effects.live) - set(kept.listening if kept is not None else ())
+
+    stood = laid()
+
+    def again() -> None:
+        if lay is not None and not stood <= set(w.effects.live):
+            _afresh(w, me, foe)
+            lay()
+            stood.clear()
+            stood.update(laid())
+        _switch_on(w, me, foe)
+
+    return float(expected(w, me, ref, foe, again=again, **kw))
 
 
 def _runnable(ref: str) -> bool:
@@ -1342,7 +1364,8 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
         kw["branch"] = arm[1]
     try:
         with _taking(w, me, arm):
-            out = _expect(w, me, ref, foe, burns=kinds, paths=paths, **kw)
+            out = _expect(w, me, ref, foe, partial(_pose_the_sort, w, me, foe, sort),
+                          burns=kinds, paths=paths, **kw)
         if not out and (p := get(ref)) is not None and p.charges:
             # Nobody charges the enemy beside them. #2039.
             _afresh(w, me, foe)
@@ -1548,13 +1571,16 @@ def stance_gain(world: Any, eid: int, ref: str, blow: str = "",
 
     def best(taken: bool) -> float:
         most = 0.0
+        def lay() -> None:
+            _pose_the_sort(w, me, foe, sort)
+            if taken:
+                _expect(w, me, ref, foe)
+
         for r in rows:
             _afresh(w, me, foe)
-            _pose_the_sort(w, me, foe, sort)
             try:
-                if taken:
-                    _expect(w, me, ref, foe)
-                most = max(most, _expect(w, me, r, foe))
+                lay()
+                most = max(most, _expect(w, me, r, foe, lay))
             except Exception:
                 continue
         return most

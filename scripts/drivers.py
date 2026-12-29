@@ -169705,8 +169705,9 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat as T
 
-    def struck(w: Any, me: int, ref: str, edge: bool, n: int = 600) -> float:
-        """What it deals on average, really rolled, before any later turn."""
+    def struck(w: Any, me: int, ref: str, edge: bool, n: int = 600, first: str = "") -> float:
+        """What it deals on average, really rolled, before any later turn. After using
+        `first`, if there is one."""
         b, m, foe = must(T.board(w, me), "a measuring board")
         dealt = 0
         for i in range(n):
@@ -169717,6 +169718,9 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
             b.rng = Rng(i)
             h = b.need(foe, Health)
             h.hp = h.max_hp = 10**6
+            if first:
+                must(get(first), first).body(
+                    Cast(world=b, me=m, ref=first, target=foe, targets=[foe]))
             at = len(b.bus.log)
             must(get(ref), ref).body(Cast(world=b, me=m, ref=ref, target=foe, targets=[foe]))
             dealt += sum(ev.amount for ev in b.bus.log[at:]
@@ -169741,11 +169745,31 @@ def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
         ("warden", "mba", "", False, "control: a plain blow"),
         ("fighter", "mba", "p13213", False, "**a bonus added after a near miss** (#2101)"),
         ("ranger", "p851", "p13213", False, "the same with two swings, for one of them"),
+        ("warlock", "mba", "p6186", False, "**one that rolls a miss again** (#2294)"),
+        ("ranger", "p851", "p6186", False, "the same with two swings, for one of them"),
     ):
         w, me = alone(cls, ref, *([also] if also else []))
         ai = T._at_once(w, me, ref, sort=frozenset({T.OPEN}) if edge else frozenset())
         real = struck(w, me, ref, edge)
         out.that(close(ai, real), f"{say} is in the price", f"AI {ai:.1f}, real {real:.1f}")
+
+    # -- two dice for the better, by something laid first: once in the price, not twice
+    w, me = alone("avenger", "mba", "p3069")
+    ai = T._at_once(w, me, "mba", sort=frozenset({T.MARKED + "p3069"}))
+    real = struck(w, me, "mba", False, first="p3069")
+    out.that(close(ai, real) and ai > 1.15 * T._at_once(w, me, "mba"),
+             "**an avenger's two dice are counted, and once** (#2294)",
+             f"AI {ai:.1f}, real {real:.1f}")
+
+    # -- a bonus to the next attack is there for every outcome tried, not only the first
+    D.forget()
+    w = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(1))
+    me = chargen.spawn(w, chargen.Character("assassin", 10, ["p9441"]), (4, 6))
+    ai = T._at_once(w, me, "mba") + T.stance_gain(w, me, "p9441", "mba")
+    real = struck(w, me, "mba", False, first="p9441")
+    out.that(close(ai, real),
+             "**a boost to the next attack is counted for each way it can go** (#2294)",
+             f"AI {ai:.1f}, real {real:.1f}")
 
     # -- a dealt rogue in a fight, against one enemy it has the edge on and one not
     # This rogue has no second roll to turn a miss into a hit, so its price goes straight
