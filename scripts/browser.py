@@ -495,6 +495,7 @@ def _open_story(page, base: str) -> None:  # noqa: ANN001
     page.check("#opt-god")
     page.fill("#opt-seed", "4")
     page.select_option("#opt-heroes", "ready")
+    page.select_option("#opt-fights", label="The computer plays everybody")
     page.click("#start")
     page.wait_for_selector(".line", timeout=30000)
 
@@ -740,6 +741,7 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     _became(page, lambda: len(sent) == 2)
     _open_more(page)
     page.fill("#opt-seed", "7")
+    page.select_option("#opt-fights", label="The computer plays everybody")
     page.click("#start")
     _became(page, lambda: len(sent) == 3)
     page.unroute(begins)
@@ -755,6 +757,14 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
                and page.locator("#opt-death").input_value() == "companion",
                "a story ends with its player's hero unless they choose to go on, "
                "and the choice is kept", f"{first} {[s.get('on_death') for s in sent]}")
+    kept = page.locator("#opt-fights").input_value()
+    page.evaluate("localStorage.setItem('dnd4e.fights', '')")
+    page.reload()
+    old = page.locator("#opt-fights").input_value()
+    check.that([s["fights"] for s in sent] == ["own", "own", ""] and kept == "" and old == "own",
+               "a new story's player plays their own hero unless they give the fights to the "
+               "computer, and only that choice is kept",
+               f"{[s['fights'] for s in sent]} {kept!r} {old!r}")
     page.evaluate("localStorage.setItem('dnd4e.godmode', '1')")
     page.reload()
     on = page.locator("#opt-god").is_checked(), page.locator("#opt-god").is_visible()
@@ -2387,6 +2397,7 @@ def _check_joining(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     inn.check("#opt-scripted")
     inn.check("#opt-god")
     inn.fill("#opt-seed", "4")
+    inn.select_option("#opt-fights", label="The computer plays everybody")
     inn.click("#start")
     inn.wait_for_selector(".choice-button")
     check.that("?story=" in (inn.locator("#make-hero").get_attribute("href") or ""),
@@ -2466,6 +2477,7 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.check("#opt-scripted")
     page.check("#opt-god")
     page.fill("#opt-seed", "4")
+    page.select_option("#opt-fights", label="The computer plays everybody")
     page.click("#start")
     check.that(buttons() == ["Make a hero"] and not page.locator("#speech").is_visible(),
                "a story of your own starts by asking you to make a hero", str(buttons()))
@@ -4096,6 +4108,17 @@ def _check_town_map(page, check: Checks) -> None:  # noqa: ANN001
                and "The upper level" in box.locator(".map-sheet").inner_text(),
                "a way not taken is a mark on the map, and listed first in its own words",
                f"{rows} {marks.all_inner_texts()}")
+    ways = page.locator("#choices button")
+    sent.clear()
+    beside = ways.all_inner_texts()
+    if beside:
+        ways.first.click()
+        _became(page, lambda: bool(sent), 5000)
+    check.that(beside == ["By the green door", "Down the well"]
+               and [s.get("pick") for s in sent] == [0],
+               "and each has its button beside the map, for one press", f"{beside} {sent}")
+    page.reload()
+    _became(page, lambda: box.locator(".map-pin").count() == 2, 20000)
     card = look("Down the well")
     sent.clear()
     if go.count():

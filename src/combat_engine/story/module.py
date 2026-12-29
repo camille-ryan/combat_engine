@@ -342,7 +342,7 @@ class ModuleError(Exception):
 #: nothing. #985.
 _REF_SHAPED = re.compile(r"^(?:[a-z]{1,3}:)?[a-z]\d[\w:-]*$|^[a-z]{2,3}:[\w-]+$")
 #: "Area 940: ", "Encounter C2: ", "B12: " before what a scene is called.
-_NUMBERED = re.compile(r"^(?:[A-Za-z]+ )?[A-Za-z]?\d+[A-Za-z]?(?:-\d+)?: *(?=\S)")
+_NUMBERED = re.compile(r"^(?:[A-Za-z]+ )?(?:[A-Za-z]-?)?\d+[A-Za-z]?(?:-\d+)?: *(?=\S)")
 
 
 @dataclass(frozen=True)

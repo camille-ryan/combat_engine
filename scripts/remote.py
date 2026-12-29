@@ -560,6 +560,21 @@ def _check_venv(*, fix: bool = False) -> None:
     print(f"# venv: {len(here)} package(s) match now")
 
 
+def _hold(pid: int) -> None:
+    """Keep a connection open for as long as that job on the desktop lives. #2509.
+
+    Linux there closes soon after its last connection ends, and takes every job with it.
+    A process of its own, so it outlives this one; a dropped line is taken up again.
+    """
+    subprocess.Popen(
+        ["sh", "-c", 'for _ in 1 2 3 4 5 6 7 8; do printf "%s\\n" "$1" | '
+         'ssh -T -o BatchMode=yes -o ControlPath=none -o ServerAliveInterval=30 "$2" '
+         "&& exit; sleep 5; done",
+         "hold", f"while kill -0 {pid} 2>/dev/null; do sleep 10; done; exit 0", HOST],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True)
+
+
 def launch(name: str, extra: list[str]) -> None:
     """Start an instrument on the desktop, detached, and return at once."""
     if name not in WORTH_IT:
@@ -634,6 +649,8 @@ fi
         raise SystemExit(out)
     if "ALREADY RUNNING" in out:
         raise SystemExit(f"{name} is already running on the desktop")
+    if pid := re.search(r"LAUNCHED pid=(\d+)", out):
+        _hold(int(pid[1]))
     print(out.strip())
     print(f"# collect with: uv run scripts/remote.py --collect {name}")
 

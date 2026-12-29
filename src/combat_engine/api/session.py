@@ -431,8 +431,10 @@ class Session:
         options = self.options()
         if not 0 <= index < len(options):
             raise IndexError(f"no option {index}")
-        choice = picking.aimed(self.world, actor, options[index], whom) if whom else options[index]
+        self._take(actor, picking.aimed(self.world, actor, options[index], whom)
+                   if whom else options[index])
 
+    def _take(self, actor: int, choice: Action) -> None:
         def body() -> None:
             perform(self.world, self.encounter, actor, choice)
 
@@ -474,8 +476,9 @@ class Session:
         """
         from combat_engine.engine.query import squares as occupies
 
+        actor = self.current
         refs = self.roster_refs()
-        if not 0 <= power_index < len(refs):
+        if actor is None or not 0 <= power_index < len(refs):
             raise LookupError(f"no power {power_index}")
         ref = refs[power_index]
 
@@ -503,6 +506,11 @@ class Session:
                 if option.origin == square:
                     self.act(i)
                     return
+            # The list leaves most empty squares out. The rules don't. #2315.
+            laid = picking.laid(self.world, actor, [o for _, o in aimed], square)
+            if laid is not None:
+                self._take(actor, laid)
+                return
         else:
             for i, option in mine:
                 if any(t in standing for t in option.targets):
