@@ -716,7 +716,7 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
                 features=frozenset(_listeners(world if begun else w, eid).values())))
         # It moves as it would in the fight, or it walks off and swings at nobody.
         # A row naming no weapon is priced with the one it would use anyway.
-        ask = partial(DoctrinePolicy().decide, w)
+        ask = partial(DoctrinePolicy(weighs_steps=False).decide, w)
         w.decider = lambda who, kind, options, prompt: (
             options[0] if kind == "weapon" else ask(who, kind, options, prompt))
     except Exception:

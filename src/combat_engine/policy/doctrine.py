@@ -2988,6 +2988,9 @@ class DoctrinePolicy:
 
     weights: dict[str, float] = field(
         default_factory=lambda: {**WEIGHTS, **DOCTRINE})
+    #: Are the steps a power gives weighed? Not on a practice board: pricing them would
+    #: price the powers that are being priced, and there it only has to come to blows.
+    weighs_steps: bool = True
     memory: Memory | None = None
     #: Keeps a daily in hand until the fight is going badly.
     #: Retired with the `+6.0`-while-desperate bonus it gated. `reserved` asks whether
@@ -3443,14 +3446,32 @@ class DoctrinePolicy:
                 foes += 1
         return decline if friends and not foes else ref
 
+    def best_step(self, world: Any, actor: int, kind: str, options: list[Any]) -> Any:
+        """The square of a step a power gives, by what the same step on the menu would
+        score. It took the one nearest to an enemy. #2169.
+
+        None where nothing weighs steps: no mind, no fight, or nobody to fight.
+        """
+        encounter = getattr(world, "encounter", None)
+        near = foes(world, actor)
+        if not self.weighs_steps or encounter is None or not near or mindless(world, actor):
+            return None
+        steps = [Action(kind=kind, cost=ActionType.FREE, dest=sq) for sq in options]
+        # The nearest first: `max` keeps it where another is no better.
+        steps.sort(key=lambda a: min(distance(a.dest, _square(world, f)) for f in near))
+        kept = steps
+        if len(steps) > KEEP:
+            kept = [steps[0], *worth_standing(world, actor, steps)]
+        return max(kept, key=lambda a: self.score(world, encounter, actor, a)).dest
+
     def decide(
         self, world: Any, actor: int, kind: str, options: list[Any], prompt: str
     ) -> Any:
         """Choices inside a power.
 
-        Movement choices are aimed: a shift goes toward the nearest enemy if
-        the creature is trying to reach one and away if it is hurt, and off a
-        danger either way. The squares on the way there are not looked at. One of
+        A step inside a power is weighed like one on the menu (#2169). A creature with
+        no mind goes toward the nearest enemy, off a danger. The squares on the way
+        there are not looked at. One of
         several enemies is the first who stands. Anything else takes the first option,
         which is sorted, so it is stable rather than arbitrary.
         """
@@ -3472,6 +3493,8 @@ class DoctrinePolicy:
             return max(options, key=isolation)
 
         if kind in ("shift", "move", "teleport") and options and _is_square(options[0]):
+            if (best := self.best_step(world, actor, kind, options)) is not None:
+                return best
             health = world.get(actor, Health)
             retreat = (health is not None and health.hp < health.max_hp * 0.35
                        and not mindless(world, actor))

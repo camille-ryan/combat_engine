@@ -176123,6 +176123,73 @@ def a_price_of_two_swings_minds_the_target(out: Result) -> None:
              f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
 
 
+def a_step_a_power_gives_is_weighed(out: Result) -> None:
+    """It went to the square nearest to an enemy, whoever stepped. #2169."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import Action
+    from combat_engine.engine.components import Budget, Stats
+    from combat_engine.engine.types import ActionType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    pol = D.DoctrinePolicy()
+
+    def laid(who: str = "wizard", spent: bool = True, foe: int = 11) -> tuple[Any, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(24, 14), Rng(3), Bus())
+        me = (loader.spawn(w, who, (8, 7), team=Team.PC) if who.startswith("m")
+              else chargen.spawn(w, chargen.Character(who, 5, []), (8, 7)))
+        loader.spawn(w, "m1007", (foe, 7), team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        w.turn = me
+        if spent:
+            w.need(me, Budget).standard = 0
+        return w, me
+
+    def worth(w: Any, me: int, sq: Any) -> float:
+        return pol.score(w, w.encounter, me, Action(
+            kind="shift", cost=ActionType.FREE, dest=sq))
+
+    near = [(x, y) for x in (7, 8, 9) for y in (6, 7, 8) if (x, y) != (8, 7)]
+    wide = [(x, y) for x in range(4, 13) for y in range(3, 12)
+            if (x, y) not in ((8, 7), (11, 7))]
+    for spots, what in ((near, "one square"), (wide, "four squares")):
+        w, me = laid()
+        got = pol.decide(w, me, "shift", spots, "a step")
+        old = min(spots, key=lambda sq: max(abs(sq[0] - 11), abs(sq[1] - 7)))
+        out.that(got in spots and worth(w, me, got) >= worth(w, me, old),
+                 f"a step of {what} is no worse than the nearest one",
+                 f"{got} {worth(w, me, got):.2f}, {old} {worth(w, me, old):.2f}")
+    w, me = laid("rogue", spent=False, foe=10)
+    chargen.spawn(w, chargen.Character("fighter", 5, []), (11, 7))
+    D.forget()
+    spots = [(9, 6), (9, 7), (9, 8)]
+    got = pol.decide(w, me, "shift", spots, "a step")
+    old = D.DoctrinePolicy(weighs_steps=False).decide(w, me, "shift", spots, "a step")
+    out.that(got == (9, 7) != old and worth(w, me, got) > worth(w, me, old),
+             "**a rogue steps into the flank, and not to the first square beside the foe**",
+             f"{got} {worth(w, me, got):.2f}, {old} {worth(w, me, old):.2f}")
+    w, me = laid("m1007", spent=False)
+    w.need(me, Stats).scores["int"] = 1
+    out.that(D.mindless(w, me) and pol.best_step(w, me, "shift", near) is None,
+             "one with no mind still goes for the nearest")
+    w, me = laid()
+    T.row_damage(w, me, "mba")
+    bench = T.memo(w, T.BOARDS)[me][0]
+    asked: list[Any] = []
+    real, D.DoctrinePolicy.score = D.DoctrinePolicy.score, lambda *a, **k: asked.append(a) or 0.0
+    try:
+        bench.decide(T.memo(w, T.BOARDS)[me][1], "shift", near, "a step")
+    finally:
+        D.DoctrinePolicy.score = real
+    out.that(not asked, "**on the practice board nothing is weighed**, or a price asks for itself",
+             f"{len(asked)}")
+
+
 def a_known_trap_counts_on_the_way(out: Result) -> None:
     """It minded a found trap where a walk ended, and strolled across one. #2574."""
     from random import Random
@@ -229495,6 +229562,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "step_a_power_gives": (
+        a_step_a_power_gives_is_weighed,
+        "a step inside a power goes where the menu's own score would send it (#2169)",
     ),
     "known_trap_on_the_way": (
         a_known_trap_counts_on_the_way,
