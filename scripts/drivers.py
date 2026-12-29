@@ -116400,6 +116400,96 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
 
 
 
+def a_traps_card_says_all_its_hit_does(out: Result) -> None:
+    """The card of a trap said its damage and burn, and nothing of what else a hit or a
+    miss does, nor of its other attacks. Every trap here really hits, and really misses,
+    and what it did is looked for on the card. #2110, #2253."""
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.api import dangers
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, traps
+    from combat_engine.engine.components import Health, Position, Trap
+    from combat_engine.engine.query import active
+
+    def play(ref: str, roll: int) -> tuple[list[str], set[str], int]:
+        """Its card, the states it left somebody in, and how far they went."""
+        world = World(bus=Bus(), grid=Grid(30, 30), rng=Rng(3))
+        one = chargen.spawn(world, chargen.Character("fighter", 1, []), (15, 16))
+        for who in (one, spawn(world, "m80", (28, 28))):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 5000
+        row = must(terrain.named_trap(ref), ref)
+        eid = terrain.arm(world, (15, 15), level=int(row["level"] or 1), ref=ref, printed=row)
+        # Not started: a trap that wins the first turn would have hit before this blow.
+        world.encounter = Encounter(world)
+        trap = world.need(eid, Trap)
+        card = dangers.trap(trap, False, 1)
+        world.rng.loaded = roll
+        traps.fire(world, eid, one, attack_bonus=60 if roll > 1 else -60)
+        x, y = world.need(one, Position).square
+        return card, {c.value for c in active(world, one)}, max(abs(x - 15), abs(y - 16))
+
+    refs = [r for (r,) in game().execute("select ref from trap order by ref")
+            if terrain.named_trap(r) is not None]
+    silent, still, held = [], [], 0
+    for ref in refs:
+        for roll, word in ((19, "Hit: "), (1, "Miss: ")):
+            card, states, went = play(ref, roll)
+            first = " ".join([d for d in card if d.startswith(word)][:1])
+            if any(d.startswith("On a hit, a second") for d in card):
+                first = " ".join(card)
+            held += len(states)
+            if "unconscious" in states:     # whoever is out is lying down
+                states.discard("prone")
+            if lost := {s for s in states if s not in first.lower()}:
+                silent.append((ref, word, sorted(lost), first))
+            if went and not re.search("pushed|pulled|slid|last square", first):
+                still.append((ref, word, went, first))
+    out.that(len(refs) > 400 and held > 200 and not silent,
+             "every state a trap leaves somebody in is on its card",
+             f"{len(refs)} traps, {held} states, {silent[:3]}")
+    out.that(not still, "and so is being moved", str(still[:3]))
+
+    def says(ref: str) -> list[str]:
+        return play(ref, 19)[0]
+
+    wants = {
+        "t:29": ["On its turn instead, if it can: one creature within 1 square, vs. AC",
+                 "Hit: 2d6+5 damage, immobilized (escape DC 16)"],
+        "t:283": ["On its turn, after that: each creature within 2 squares, vs. Fortitude",
+                  "Hit: 1d8+3 thunder damage, knocked prone", "Miss: half damage"],
+        "t:461": ["On somebody coming within 1 square, once each turn: them, vs. AC"],
+        "t:521": ["On somebody starting their turn on it, once each turn: them, vs. Fortitude",
+                  "Hit: 4d6+3 damage, restrained (escape DC 19)"],
+        "t:1033": ["On somebody coming within 1 square, once: each creature within 1 square, "
+                   "vs. Reflex", "Hit: 2d6+10 damage, knocked prone", "Miss: half damage"],
+        "t:1043": ["On somebody ending their turn within 10 squares without having moved, "
+                   "once each turn: them, vs. Reflex"],
+        "t:1141": ["On somebody walking away from within 1 square, once each turn: them, vs. AC"]}
+    odd = [(ref, says(ref)) for ref, tail in wants.items() if says(ref)[-len(tail):] != tail]
+    out.that(not odd, "a trap with other attacks says when each comes and what it does",
+             str(odd[:2]))
+    quiet = [ref for ref in terrain.ALSO if not any(d.startswith("On ") for d in says(ref))]
+    out.that(not quiet, "and no such trap is left out", str(quiet))
+    out.that(says("t:1043")[0] == "Set off by ending a turn within 1 square",
+             "one that waits for a turn to end says so", str(says("t:1043")[:2]))
+    rolled = [d for d in says("t:944") if "(rolled each time)" in d]
+    out.that(len(rolled) == 2 and "force, lightning or thunder damage" in rolled[0],
+             "one that rolls its kind of damage says which there are", str(rolled))
+    for ref, want in (
+            ("t:11", "Hit on somebody already prone: no damage, their turn ends"),
+            ("t:14", "Hit on somebody already bloodied: 3d10+5 damage, immobilized "
+                     "(escape DC 20)"),
+            ("t:110", "slowed (save ends)"), ("t:17", "stunned (save ends) on a critical hit"),
+            ("t:274", "immobilized (save at -2 ends); on a failed save, restrained (save at "
+                      "-2 ends); on a failed save, petrified"),
+            ("t:152", "On a hit, a second attack vs. Fortitude")):
+        out.that(any(want in d for d in says(ref)), f"{ref} says: {want}", str(says(ref)))
+
+
 def the_board_says_what_a_danger_does(out: Result) -> None:
     """A crevasse on the map says what it does to whoever goes in, by the page's numbers.
     So does the zone of a power, by its card."""
@@ -232721,6 +232811,10 @@ DRIVERS = {
     "trap_said": (
         the_board_says_what_a_trap_can_do,
         "a trap that was found says what it does and lights where it hits (#2075)",
+    ),
+    "trap_cards": (
+        a_traps_card_says_all_its_hit_does,
+        "a trap's card says all that its hit, its miss and its other attacks do (#2110)",
     ),
     "danger_said": (
         the_board_says_what_a_danger_does,

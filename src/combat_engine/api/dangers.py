@@ -8,6 +8,7 @@ has those that any square can have.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
+from dataclasses import replace
 
 from combat_engine.engine.components import Trap
 from combat_engine.engine.grid import Square, spread
@@ -17,6 +18,7 @@ from combat_engine.story.danger import FOES, SWIMMERS, Danger
 from combat_engine.story.module import PLAIN, Obstacle
 from combat_engine.story.seat import Way
 
+from .hits import instead, steps
 from .terms import OBSCURED, ROUGH
 
 _WHEN = {"enter": "entering", "start": "starting a turn here", "end": "ending a turn here"}
@@ -159,6 +161,8 @@ def _wakers(it: Trap, who: str) -> str:
             said.append(step)
         elif what == "leaves":
             said.append("walking off it")
+        elif what == "ends":
+            said.append(f"ending a turn{_where(how[0])}")
         elif what == "attacks":
             said.append(f"attacking{_where(how[0])}")
         elif what == "uses":
@@ -175,8 +179,76 @@ def _wakers(it: Trap, who: str) -> str:
             last = f"{_power(how[0]) if how[0] else 'any power'} whose area covers it"
     if said:
         said[0] = who + said[0]
-    ways = [*said, *filter(None, (last,))]
+    # A word of the rules that is new here must not take the board down with it.
+    ways = [*said, *filter(None, (last,))] or ["something else"]
     return ", or ".join(filter(None, (", ".join(ways[:-1]), ways[-1])))
+
+
+def _harm(it: Trap) -> str:
+    """The plain damage of a hit. Some roll what kind it is."""
+    kinds = _and(list(it.any_type or it.damage_types), "or" if it.any_type else "and") \
+        if it.any_type or it.damage_types else ""
+    return "".join(_hit(it.damage, kinds, 0, "")) + (" (rolled each time)" if it.any_type else "")
+
+
+def _blow(it: Trap, woke: str = "") -> tuple[str, str]:
+    """Whom an attack of a trap is at and against what, and what its hit does. `woke`
+    is what to call whoever it answers, where it answers somebody."""
+    if it.aims == "nobody":
+        return "nobody", ""
+    one = "one bloodied creature" if it.aims == "bloodied" else "one creature"
+    who = one if it.aims in ("trigger", "bloodied") else "each creature"
+    if woke and (it.shape in ("", "melee", "ranged") or it.aims == "trigger"):
+        whom = woke
+    elif it.shape == "melee":
+        whom = f"{one} {_near(it.size) if it.size else 'on it'}"
+    elif it.shape == "ranged":
+        whom = f"{one} {_near(it.range)}"
+    elif it.shape == "blast":
+        whom = f"{who} in a blast {it.size}"
+    elif it.shape == "area":
+        whom = f"{who} in a burst {it.size} {_near(it.range)}"
+    else:
+        whom = f"{who} {_near(it.size) if it.size else 'on it'}"
+    against = next((v for k, v in _AGAINST.items() if it.defence and k.startswith(it.defence)), "")
+    # What a hit does in steps takes the place of the two older fields.
+    does = [*filter(None, [_harm(it)]),
+            *_hit("", "", *((0, "") if it.on_a_hit else it.rider))]
+    if it.condition and not it.on_a_hit:
+        does.append(f"{_and([c.lower() for c in it.condition])} (save ends)")
+    does += filter(None, [steps(s for s in it.on_a_hit if s[0] not in ("already", "spared"))])
+    return f"{whom}{f', vs. {against}' if against else ''}", ", ".join(does)
+
+
+def _else(it: Trap) -> list[str]:
+    """A hit on somebody who is prone already, say, and a miss."""
+    does = ["half damage"] if it.half_on_a_miss and it.damage else []
+    does += filter(None, [steps(it.on_a_miss)])
+    return [*instead(it.on_a_hit, _harm(it)), *([f"Miss: {', '.join(does)}"] if does else [])]
+
+
+def _also(it: Trap) -> list[str]:
+    """Its other attacks, each with when it comes. #2110."""
+    out = []
+    _, first = _blow(it)
+    same = _else(it)
+    for what, *how in it.also:
+        other = replace(it, **how[-1])
+        far = _where(how[0]) if len(how) > 1 else ""
+        when = {"then": "On its turn, after that", "near": "On its turn instead, if it can",
+                "enters": f"On somebody {'coming' if how[0] else 'stepping'}{far}",
+                "leaves": f"On somebody walking away from{far or ' it'}",
+                "starts": f"On somebody starting their turn{far}",
+                "stays": f"On somebody ending their turn{far} without having moved"}[what]
+        if len(how) > 1:
+            when += ", once each turn" if how[1] == "turn" else ", once"
+        whom, does = _blow(other, "them" if len(how) > 1 else "")
+        out.append(f"{when}: {whom}")
+        if does and does != first:
+            out.append(f"Hit: {does}")
+        if (rest := _else(other)) != same:
+            out += rest
+    return out
 
 
 def trap(it: Trap, awake: bool, now: int) -> list[str]:
@@ -199,27 +271,15 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
             said.append(f"Can go off once each {words['again'][0]}")
     else:
         said.append("Attacks every round")
-    one = "one bloodied creature" if it.aims == "bloodied" else "one creature"
-    who = one if it.aims in ("trigger", "bloodied") else "each creature"
-    if only_who_woke_it(it):
-        whom = "whoever set it off"
-    elif it.shape == "melee":
-        whom = f"{one} {_near(it.size) if it.size else 'on it'}"
-    elif it.shape == "ranged":
-        whom = f"{one} {_near(it.range)}"
-    elif it.shape == "blast":
-        whom = f"{who} in a blast {it.size}"
-    elif it.shape == "area":
-        whom = f"{who} in a burst {it.size} {_near(it.range)}"
-    else:
-        whom = f"{who} {_near(it.size) if it.size else 'on it'}"
-    against = next((v for k, v in _AGAINST.items() if it.defence and k.startswith(it.defence)), "")
-    said.append(f"Attack: {whom}{f', vs. {against}' if against else ''}")
-    does = _hit(it.damage, _and(list(it.damage_types)) if it.damage_types else "", *it.rider)
-    if it.condition:
-        does.append(f"{_and([c.lower() for c in it.condition])} (save ends)")
+    whom, does = _blow(it, "whoever set it off" if only_who_woke_it(it) else "")
+    said.append(f"Attack: {whom}")
     if does:
-        said.append(f"Hit: {', '.join(does)}")
+        said.append(f"Hit: {does}")
+    if it.secondary[0] and it.secondary_rider[0]:
+        second = next((v for k, v in _AGAINST.items() if k.startswith(it.secondary[1])), "")
+        said += [f"On a hit, a second attack{f' vs. {second}' if second else ''}",
+                 f"Hit: {', '.join(_hit('', '', *it.secondary_rider))}"]
+    said += [*_else(it), *_also(it)]
     if it.spares_foes or it.aims == "enemies":
         said.append("Does not attack your foes")
     return said
