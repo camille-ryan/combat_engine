@@ -215571,6 +215571,79 @@ def feats_are_for_the_armour_the_kind_wears(out: Result) -> None:
         out.that(off(cls, "", right), f"and the plain {cls} is told the other way about {right}")
 
 
+def unseen_until_the_attack_is_over(out: Result) -> None:
+    """"Invisible until it attacks", on four creatures that hit harder while the victim
+    can't see them. The veil went on the roll, so the bigger blow never landed. #2542."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, DamageRolled
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import hidden_from, is_
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, Condition
+
+    def fight(name: str, level: int, veil: str) -> tuple[World, int, int]:
+        w = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+        w.terrain = {"ice"}
+        it = spawn(w, name, (8, 8))
+        foe = chargen.spawn(w, chargen.Character("fighter", level, []), (9, 8))
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp = 900
+        w.need(foe, Powers).known.clear()
+        w.encounter = Encounter(w)
+        w.encounter.start()
+        while w.turn != it:
+            w.encounter.advance()
+        if veil:
+            use(w, it, veil, spend=False)
+            w.need(it, Position).square = (8, 8)
+            out.that(foe in hidden_from(w, it), f"the setup landed: {veil} hides it")
+        return w, it, foe
+
+    def swing(w: World, it: int, foe: int, blow: str, die: int = 15) -> list[int]:
+        """What each hit did, all its parts together."""
+        was, n = w.need(foe, Health).hp, len(w.bus.log)
+        w.rng.loaded = die
+        use(w, it, blow, targets=None if blow == "m5910a1" else [foe], spend=False)
+        w.rng.loaded = None
+        return [e.amount for e in w.bus.log[n:] if isinstance(e, DamageRolled)] or [
+            was - w.need(foe, Health).hp]
+
+    # What is printed for one hit: the least a veiled one does, the most a plain one does.
+    for name, level, veil, blow, least, most in (
+        ("m5910", 10, "m5910a3", "m5910a0", 18, 27), ("m5632", 8, "m5632a3", "m5632a2", 9, 19),
+        ("m5363", 8, "m5363a4", "m5363a2", 11, 16), ("m880", 4, "m880a3", "m880a1", 9, 14),
+    ):
+        plain = sum(swing(*fight(name, level, ""), blow))
+        w, it, foe = fight(name, level, veil)
+        first = sum(swing(w, it, foe, blow))
+        seen = foe not in hidden_from(w, it)
+        then = sum(swing(w, it, foe, blow))
+        out.that(first >= least and first > plain and plain <= most,
+                 f"**{blow}: a blow out of the veil does the bigger damage**",
+                 f"{first} against {plain}")
+        out.that(seen and then <= most, "and then it is seen, and the next is a plain one",
+                 f"seen {seen}, {then}")
+        w, it, foe = fight(name, level, veil)
+        swing(w, it, foe, blow, die=1)
+        out.that(foe not in hidden_from(w, it), "a miss gives it away too")
+    w, it, foe = fight("m5363", 8, "m5363a4")
+    swing(w, it, foe, "m5363a2")
+    left = [e.label for e in w.effects.of(it) if "phas" in e.label or "invis" in e.label]
+    out.that(is_(w, foe, Condition.SLOWED) and not left,
+             "m5363: the foe is slowed, and the phasing goes with the veil", str(left))
+    w, it, foe = fight("m5910", 10, "m5910a3")
+    both = swing(w, it, foe, "m5910a1")
+    out.that(len(both) == 2 and min(both) > 27, "**m5910a1 is one power: both its blows are**",
+             str(both))
+    out.that(foe not in hidden_from(w, it), "and it is seen after the second")
+    out.that(must(get("m5910a3"), "m5910a3").action is ActionType.STANDARD,
+             "m5910a3 costs the standard action its card prints")
+
+
 def three_rows_answer_what_their_cards_say(out: Result) -> None:
     """Three rows whose trigger wasn't the card's: "at least half your speed" was asked of
     each step, a thunder power's foe had to stand beside you, and "an ally moves into a
@@ -224790,6 +224863,10 @@ DRIVERS = {
     "kind_armour_feats": (
         feats_are_for_the_armour_the_kind_wears,
         "a dealt feat is for the armour this kind of the class wears (#2541)",
+    ),
+    "unseen_till_done": (
+        unseen_until_the_attack_is_over,
+        "unseen until it attacks lasts until that attack has done its damage (#2542)",
     ),
     "three_quiet_rows": (
         three_rows_answer_what_their_cards_say,
