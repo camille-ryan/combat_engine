@@ -1763,11 +1763,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
             break;
           case "moved":
             if (s && data.from && data.to) {
+              s.came = String(data.to);
               if (s.raised) {
-                // Carried: the mount's own step brought them, and is told first.
-                const on = actors.get(ev.actor)?.rides;
-                const there = String(data.to);
-                if (events.slice(0, events.indexOf(ev)).findLast((e) => e.kind === "moved" && e.actor === on)?.data.to?.join() === there) break;
+                // Carried: the mount's own step brought them, and is told first, though
+                // maybe in the batch before this one.
+                if (stands.get(actors.get(ev.actor)?.rides)?.came === s.came) break;
                 seat(s, null);
               }
               follow([squaresToWorld([data.to])]);
