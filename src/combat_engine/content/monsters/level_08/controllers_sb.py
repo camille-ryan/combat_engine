@@ -973,7 +973,7 @@ def m5575a0(c: Cast) -> None:
 def m5575a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=16)
 
 
 _M5575A2_DOWN = (Condition.IMMOBILIZED, Condition.STUNNED, Condition.UNCONSCIOUS)
@@ -1122,12 +1122,10 @@ def m5583a3(c: Cast) -> None:
     # measures its reach, so the first enemy by entity id was swinging a
     # melee-1 basic at nine squares. Nearest inside the victim's own reach.
     span = _swing_reach(c, victim)
-    foe = min(
-        (f for f in c.enemies()
-         if f != victim and distance_between(c.world, victim, f) <= span),
-        key=lambda f: (distance_between(c.world, victim, f), f),
-        default=None,
-    )
+    foe = c.whom(
+        [f for f in c.enemies()
+         if f != victim and distance_between(c.world, victim, f) <= span],
+        "who it is made to attack", to="swing", by=victim)
     if foe is None:
         return
     if c.basic(on=foe, who=victim) and c.landed:
@@ -1647,7 +1645,7 @@ def m5960a0(c: Cast) -> None:
         )
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=16)
 
 
 @power(
@@ -1748,7 +1746,7 @@ def m5960a2(c: Cast) -> None:
 def m5972a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        if c.may("slide the target 1 square"):
+        if c.may("slide the target 1 square", on=c.target):
             c.slide(1)
 
 
@@ -1800,9 +1798,9 @@ def m5972a3(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
-    mate = next(
-        (a for a in allies(c.world, victim) if a != victim and c.adjacent_to(a, victim)), None
-    )
+    mate = c.whom(
+        [a for a in allies(c.world, victim) if a != victim and c.adjacent_to(a, victim)],
+        "who it is made to attack", to="swing", by=victim)
     if mate is not None:
         c.basic(who=victim, on=mate)
 
@@ -2099,7 +2097,8 @@ def m5985a6(c: Cast) -> None:
 def m5988a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        if c.may("push the target 1 square") and c.size_of(on=c.target) in NO_BIGGER_THAN_MEDIUM:
+        if (c.may("push the target 1 square", on=c.target)
+                and c.size_of(on=c.target) in NO_BIGGER_THAN_MEDIUM):
             c.push(1)
 
 
@@ -2296,7 +2295,7 @@ def m6026a0(c: Cast) -> None:
 def m6026a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        if c.may("slide the target 1 square"):
+        if c.may("slide the target 1 square", on=c.target):
             c.slide(1)
 
 
@@ -2531,7 +2530,7 @@ def m6233a1(c: Cast) -> None:
         c.slide(2)
         c.prone()
     else:
-        if c.may("push the target 1 square"):
+        if c.may("push the target 1 square", on=c.target):
             c.push(1)
 
 
@@ -2548,7 +2547,7 @@ def m6233a1(c: Cast) -> None:
 def m6233a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        if c.may("knock the target prone instead of sliding it"):
+        if c.may("knock the target prone instead of sliding it", on=c.target):
             c.prone()
         else:
             c.slide(3)
@@ -2712,7 +2711,7 @@ def m6640a3(c: Cast) -> None:
     offers first."""
     if c.strike():
         c.hit()
-        if c.may("slide the target 1 square"):
+        if c.may("slide the target 1 square", on=c.target):
             c.slide(1)
             if c.may("shift into the vacated square", who=c.me):
                 c.shift(1)
@@ -2934,8 +2933,8 @@ def m952a0(c: Cast) -> None:
     target=EACH_ALLY,
 )
 def m952a1(c: Cast) -> None:
-    if c.may("make a basic attack", who=c.target):
-        c.basic(who=c.target)
+    if c.target is not None:
+        c.grant_basic(c.target)
 
 
 @power(

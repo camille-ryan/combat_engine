@@ -76,7 +76,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.events import MoveEnd
+from combat_engine.engine.events import MoveEnd, PowerResolved
 from combat_engine.engine.query import squares as squares_of
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -145,6 +145,7 @@ def p10379(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=ARCANE_IMPLEMENT,
     attack=Attack(CON, vs=REF),
+    moves_first=("shift", lambda c: c.int_mod),
 )
 def p11303(c: Cast) -> None:
     """**This row's pact boon is written now.** It was dropped as having "no
@@ -160,7 +161,7 @@ def p11303(c: Cast) -> None:
     the same way -- and `p6855` is the same card as `cf:warlock-f1c11`
     under a second compendium id. #1348.
     """
-    if c.int_mod > 0 and c.may("step", who=c.me):
+    if c.int_mod > 0 and (c.must_close() or c.may("step", who=c.me)):
         c.shift(c.int_mod)  # "before or after"; before is what a body can take
     if c.strike():
         c.damage("3d6", c.con_mod)
@@ -248,7 +249,7 @@ def p12308(c: Cast) -> None:
     reach=MeleeOrRanged(1, 10),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.NECROTIC, Keyword.PSYCHIC],
-    attack=Attack(CHA, vs=FORT),
+    attack=Attack((CHA, CON), vs=FORT),
 )
 def p12887(c: Cast) -> None:
     """Both branches roll the same line, so no `attack_alt` is declared.
@@ -276,7 +277,7 @@ def p12887(c: Cast) -> None:
     """
     spent = c.may("spend the boon") and c.spend_charge(FELL)
     if c.strike():
-        c.damage("1d8", c.cha_mod, dtype=DamageType.NECROTIC)
+        c.damage("1d8", c.attack_mod, dtype=DamageType.NECROTIC)
         c.grants_advantage(to="team")
         if spent:
             c.instead_of(
@@ -294,7 +295,7 @@ def p12887(c: Cast) -> None:
     reach=MeleeOrRanged(1, 5),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.RADIANT],
-    attack=Attack(CHA, vs=FORT),
+    attack=Attack((CHA, CON), vs=FORT),
 )
 def p12888(c: Cast) -> None:
     """The bonus is the allies' and is spent only on this one creature, so it
@@ -325,7 +326,7 @@ def p12888(c: Cast) -> None:
     )
     if not c.strike() or victim is None:
         return
-    c.damage("2d6", c.cha_mod, dtype=DamageType.RADIANT)
+    c.damage("2d6", c.attack_mod, dtype=DamageType.RADIANT)
     for friend in c.allies():
         c.bonus(
             "attack",
@@ -355,15 +356,15 @@ def p12888(c: Cast) -> None:
     reach=MeleeOrRanged(1, 5),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.FIRE, Keyword.NECROTIC],
-    attack=Attack(CHA, vs=FORT),
+    attack=Attack((CHA, CON), vs=FORT),
 )
 def p12889(c: Cast) -> None:
     if c.strike():
-        c.damage("2d8", c.cha_mod, dtype=DamageType.FIRE)
+        c.damage("2d8", c.attack_mod, dtype=DamageType.FIRE)
         c.grants_advantage(to="team", until=When.SAVE_ENDS)
         c.ongoing(5, DamageType.NECROTIC)
     else:
-        c.half_damage("2d8", c.cha_mod, dtype=DamageType.FIRE)
+        c.half_damage("2d8", c.attack_mod, dtype=DamageType.FIRE)
     c.pull(2)  # an Effect line: it lands either way
 
 
@@ -441,8 +442,14 @@ def p13636(c: Cast) -> None:
     attack=Attack(CHA, vs=WILL),
 )
 def p13637(c: Cast) -> None:
-    """"If you miss every target the power is not expended" is the refund
-    nothing here can give back, so only the attack half is written."""
+    """"If you miss every target, the power is not expended" is known once all of
+    them are rolled for. The card doesn't print the keyword, so neither does the row."""
+    if c.first:
+        def over(ev: PowerResolved) -> None:
+            if ev.actor == c.me and ev.power == c.ref and not any(r.hit for r in ev.rolls):
+                c.restore_use(c.ref, on=c.me)
+
+        c.watch(PowerResolved, over, until=When.EOT, on=c.me, once=True)
     victim = c.target
     if victim is None or not c.strike():
         return

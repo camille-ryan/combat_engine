@@ -1616,18 +1616,12 @@ def m4205a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature, or whoever it has grabbed", only_grabbed=True),
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d6", 5),
 )
 def m4205a1(c: Cast) -> None:
-    """While it is holding a grab, this is the only attack the printed
-    card lets it make, and `a0` never says the same, so the restriction is
-    redirected here -- the held target, not whoever the chooser offers."""
-    held = c.grabbing()
     victim = c.target
-    if held and victim not in held:
-        victim = next(iter(held), None)
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -1767,18 +1761,12 @@ def m4397a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(2),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature, or whoever it has grabbed", only_grabbed=True),
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d4", 5),
 )
 def m4397a1(c: Cast) -> None:
-    """While it has a target grabbed, this is the only attack the card
-    lets it make against anyone else -- redirected to the held creature
-    rather than refused."""
-    held = c.grabbing()
     victim = c.target
-    if held and victim not in held:
-        victim = next(iter(held), None)
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -1982,7 +1970,7 @@ _M4487_HIT = "it hits with an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4487_HIT,
-    on=Trigger(Hit, by_me, _M4487_HIT),
+    on=Trigger(Hit, by_me, _M4487_HIT, at_once=True),
 )
 def m4487a1(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
@@ -2003,15 +1991,12 @@ def m4487a1(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature, or whoever it has grabbed", only_grabbed=True),
     attack=Attack(vs=AC, printed=14),
     damage=Damage("3d8", 6),
 )
 def m5425a0(c: Cast) -> None:
-    held = c.grabbing()
     victim = c.target
-    if held and victim not in held:
-        victim = next(iter(held), None)
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -2086,12 +2071,10 @@ def m5468a0(c: Cast) -> None:
     ring = c.aura(5, label=f"{c.ref} aura", until=When.ENCOUNTER, on=me)
 
     def bloodied(ev: Bloodied) -> None:
-        mate = ev.actor
-        if mate == me or mate not in c.world.zones.occupants(ring):
-            return
-        c.grant_basic(mate, melee=True)
+        c.grant_basic(ev.actor, melee=True)
 
-    c.watch(Bloodied, bloodied, until=When.ENCOUNTER, on=me, label=f"{c.ref} rally")
+    c.watch(Bloodied, bloodied, until=When.ENCOUNTER, on=me, label=f"{c.ref} rally",
+            waits=lambda ev: ev.actor != me and ev.actor in c.world.zones.occupants(ring))
 
 
 @power(
@@ -2948,7 +2931,7 @@ def m6013a2(c: Cast) -> None:
         return
     c.hit()
     if _secondary(c, 12, FORT, victim):
-        c.grab(on=victim)
+        c.grab(on=victim, dc=17)
         burn = c.ongoing(10, DamageType.NECROTIC, on=victim, until=When.ENCOUNTER)
         me = c.me
 
@@ -2998,22 +2981,19 @@ def m6145a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature, or whoever it has grabbed", only_grabbed=True),
     attack=Attack(vs=AC, printed=14),
     damage=Damage("3d10", 5),
 )
 def m6174a0(c: Cast) -> None:
-    held = c.grabbing()
     victim = c.target
-    if held and victim not in held:
-        victim = next(iter(held), None)
     if victim is None or not c.strike(on=victim):
         return
     if c.is_(Condition.PRONE, on=victim):
         c.damage("3d10", 10, on=victim)
     else:
         c.hit(on=victim)
-    c.grab(on=victim)
+    c.grab(on=victim, dc=17)
 
 
 @power(
@@ -3508,7 +3488,7 @@ def m6663a0(c: Cast) -> None:
 def m6663a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=17)
 
 
 @power(

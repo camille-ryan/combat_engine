@@ -168,6 +168,7 @@ def p13171(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PSIONIC_IMPLEMENT,
     attack=Attack(DEX, vs=REF),
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p13172(c: Cast) -> None:
     """The flight is printed before the attack and the shift after it."""

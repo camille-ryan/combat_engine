@@ -21,6 +21,8 @@ from combat_engine.engine import (
     power,
 )
 
+from .level_1_b import _rogue_missile
+
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 
 
@@ -58,7 +60,7 @@ def p1382(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=AC),
-    requires=_light_blade,
+    requires=_rogue_missile,
     requires_text="needs a crossbow, a light thrown weapon or a sling",
 )
 def p163(c: Cast) -> None:

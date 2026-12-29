@@ -433,17 +433,14 @@ def m1082a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14),
     damage=Damage("1d8", 6, kind=LIMITED),
+    moves_first=("shift", 2),
 )
 def m1082a2(c: Cast) -> None:
     """"It can shift 2 squares before or after the attack (but not both)."""
-    early = c.may(f"{c.ref}: step before the attack")
-    if early:
-        c.shift(2)
-    if c.strike():
-        c.hit()
-        c.flat(2, dtype=DamageType.POISON)
-    if not early:
-        c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2)):
+        if c.strike():
+            c.hit()
+            c.flat(2, dtype=DamageType.POISON)
 
 
 @power(
@@ -1527,9 +1524,9 @@ def m3821a2(c: Cast) -> None:
         ranged = bool(c.choose([False, True], f"{c.ref}: melee or ranged"))
         victim: int | None = chosen
         if not ranged and not c.adjacent(chosen):
-            victim = next(
-                (f for f in c.enemies() if f not in swung and c.adjacent(f)), None
-            )
+            victim = c.whom(
+                [f for f in c.enemies() if f not in swung and c.adjacent(f)],
+                "who to attack", to="swing")
         if victim is None:
             continue
         swung.append(victim)
@@ -1582,7 +1579,7 @@ def m3821a4(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="a creature flanks it",
-    on=Trigger(MoveStart, _ended_flanking, "a creature's move leaves it flanked"),
+    on=Trigger(MoveEnd, _ended_flanking, "a creature's move leaves it flanked"),
 )
 def m3821a5(c: Cast) -> None:
     c.shift(2, share=True)

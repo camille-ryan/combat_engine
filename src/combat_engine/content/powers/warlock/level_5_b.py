@@ -176,14 +176,14 @@ def p11304(c: Cast) -> None:
     reach=MeleeOrRanged(1, 5),
     target=ONE_CREATURE,
     keywords=[*ARCANE_IMPLEMENT, Keyword.FIRE, Keyword.FEAR],
-    attack=Attack(CHA, vs=REF),
+    attack=Attack((CHA, CON), vs=REF),
 )
 def p12892(c: Cast) -> None:
     """The Effect line is the damage and lands either way; the hit is what
     sets the target alight and drags it about at the start of its turns."""
     victim = c.target
     landed = c.strike()
-    c.damage("1d10", c.cha_mod, dtype=DamageType.FIRE)
+    c.damage("1d10", c.attack_mod, dtype=DamageType.FIRE)
     if not landed or victim is None:
         return
     flames = c.ongoing(5, DamageType.FIRE)

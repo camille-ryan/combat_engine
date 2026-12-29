@@ -231,6 +231,7 @@ def p5339(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(WIS, vs=AC),
+    moves_first=("shift", lambda c: max(1, c.speed_of() // 2)),
 )
 def p6996(c: Cast) -> None:
     """The step comes before the roll and the phasing lasts only for it, so
@@ -282,10 +283,10 @@ def p6997(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=DIVINE_WEAPON,
     attack=Attack(WIS, vs=AC),
+    instead_on_leg={"opportunity": "pursuit"},
+    instead_against=sworn,
 )
 def p6998(c: Cast) -> None:
-    """The build rider makes this row an opportunity attack as well as a
-    standard action, and a row holds one action type; see the report."""
     if c.strike():
         c.damage(c.w(2), c.wis_mod)
         c.penalty("attack", 2, until=When.EONT)

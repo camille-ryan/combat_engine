@@ -100,7 +100,7 @@ from combat_engine.engine.events import (
     TurnEnd,
 )
 from combat_engine.engine.grid import spread
-from combat_engine.engine.query import in_the_shape_of
+from combat_engine.engine.query import adjacent, allies, in_the_shape_of
 
 X7_654 = "x7_654"
 X7_676 = "x7_676"
@@ -1359,9 +1359,9 @@ def p14178(c: Cast) -> None:
     the creatures in the order instead."""
     if c.is_(Condition.SURPRISED, on=c.me):
         return
-    c.initiative(5, on=c.me)
+    c.initiative(5, on=c.me, kind="power")
     for ally in c.allies():
-        c.initiative(5, on=ally)
+        c.initiative(5, on=ally, kind="power")
 
 
 # -- x7_887: the shadow ------------------------------------------------------
@@ -2178,7 +2178,10 @@ def p16537(c: Cast) -> None:
         "you hit an enemy with p16535's secondary power, and the enemy is "
         "adjacent to at least one of your allies"
     ),
-    on=Trigger(Hit, by_me, "you hit an enemy"),
+    on=Trigger(Hit, lambda w, me, ev: (
+        by_me(w, me, ev) and ev.power == "p16535b"
+        and any(adjacent(w, friend, ev.target) for friend in allies(w, me))
+    ), "you hit an enemy beside an ally with p16535's second attack"),
 )
 def p16538(c: Cast) -> None:
     """The secondary card has a ref now, so the trigger has something to test.
@@ -2186,18 +2189,8 @@ def p16538(c: Cast) -> None:
     `p16535b` is the second card printed inside p16535's own entry. It was
     parsed all along and never reached the database, because only the class
     pass asked for extras and this is a theme power -- so `ev.power` had
-    nothing to be compared against and the row could not be written.
-
-    Both halves of the printed trigger are checked here rather than in the
-    predicate: `by_me` narrows to hits I made, and the ally's adjacency is a
-    question about the *victim's* neighbours, which the predicate's signature
-    cannot ask."""
-    ev = c.trigger
-    if getattr(ev, "power", "") != "p16535b":
-        return
-    if not any(c.adjacent_to(friend, ev.target) for friend in c.allies()):
-        return
-    c.prone(on=ev.target)
+    nothing to be compared against and the row could not be written."""
+    c.prone(on=c.trigger.target)
 
 
 def _hit_while_bloodied(world: World, me: int, ev: object) -> bool:

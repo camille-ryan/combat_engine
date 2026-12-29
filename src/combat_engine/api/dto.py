@@ -393,6 +393,38 @@ class PendingAnswerDTO(BaseModel):
     actor: str | None = None
 
 
+class HabitLineDTO(BaseModel):
+    """One case, and what a power does in it: `use`, `ask` or `leave`."""
+
+    line: str
+    says: str
+    said: str
+
+
+class HabitListDTO(BaseModel):
+    title: str
+    lines: list[HabitLineDTO]
+
+
+class HabitDTO(BaseModel):
+    """When one of a hero's powers that answer something asks first. #2447."""
+
+    actor: str
+    power: str
+    name: str
+    lists: list[HabitListDTO]
+
+
+class PendingHabitDTO(BaseModel):
+    """The case a question is about, to settle it for next time."""
+
+    actor: str
+    power: str
+    line: HabitLineDTO
+    #: After "Next time".
+    next: str
+
+
 class PendingDTO(BaseModel):
     """A question a power asked in the middle of resolving.
 
@@ -407,6 +439,7 @@ class PendingDTO(BaseModel):
     default: int = 0
     step: int = 1
     steps: int = 1
+    habit: PendingHabitDTO | None = None
 
 
 class BasicDTO(BaseModel):
@@ -475,6 +508,8 @@ class EncounterStateDTO(BaseModel):
     pending: PendingDTO | None = None
     run: RunDTO | None = None
     hands: HandsDTO | None = None
+    #: When the powers of the hero in hand ask first. #2447.
+    habits: list[HabitDTO] = Field(default_factory=list)
     seq: int = 0
     #: How much a level is worth in this fight. Not in the first attempt's
     #: contract; the page ignores what it does not know, and it belongs on

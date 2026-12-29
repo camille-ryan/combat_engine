@@ -13,6 +13,7 @@
 // The hover card is card.js; `div` and `clear` are dom.js, shared with it.
 
 import * as anim from "./anim.js";
+import { askNext, nextTime, openAsks, redrawAsks } from "./asks.js";
 import { closeTray, drawBar, entriesOf } from "./bar.js";
 import {
   creatureCard,
@@ -479,6 +480,7 @@ function renderPending(p) {
     b.addEventListener("mouseleave", () => highlight(null));
     el.actions.appendChild(b);
   }
+  if (p.habit) el.actions.appendChild(nextTime(p.habit, sendHabit));
 }
 
 /** What lights up while an answer is pointed at. */
@@ -1215,6 +1217,7 @@ function isPicked({ pick: p }) {
 function press(entry, byKey) {
   if (settling() || !state.awaiting_input || state.pending) return;
   if (entry.reason) {
+    if ((state.habits || []).some((h) => h.name === entry.name)) return openAsks(state.habits, entry.name, sendHabit);
     say(`${entry.name}: ${entry.reason}.`, "warn");
     return;
   }
@@ -1276,6 +1279,7 @@ function renderBar(s) {
       answers: (onMap ? [] : answers).map((a) => ({
         label: withNames(a.label), squares: litBy(a), onPick: () => answer(s.pending.chooser, a.index),
       })),
+      next: s.pending.habit && nextTime(s.pending.habit, sendHabit),
     };
   } else if (picking && mine) {
     choices = pickWords(s);
@@ -1307,6 +1311,7 @@ function renderBar(s) {
     waiting: mine || choices ? "" : s.status === "finished" ? "Encounter over." : "Waiting on the other side.",
     choices,
     spent: economy.spent || [],
+    asks: mine && s.habits?.length ? () => openAsks(s.habits, "", sendHabit) : null,
     end: mine && ending ? () => act(s.current, ending.index) : null,
     onPress: press,
     onPeek(entry) {
@@ -1742,6 +1747,25 @@ async function aimAt(square, powerIndex, mode) {
  * reply is the ordinary snapshot — a second question if the power asks two,
  * otherwise the turn as it stands once the action has landed.
  */
+/** When a power asks first. The board goes on as it was. #2447. */
+async function sendHabit(body) {
+  if (busy || !state) return false;
+  const { id } = state;
+  try {
+    const { habits, pending } = await postJSON(`/api/encounter/${id}/habit`, body);
+    if (state?.id !== id) return true;
+    // Only this: the rest of the answer may be ahead of what the table has shown.
+    state.habits = habits;
+    if (state.pending?.habit && pending?.habit) state.pending.habit = pending.habit;
+    redrawAsks(habits, sendHabit);
+    if (!anim.busy()) render();
+    return true;
+  } catch (e) {
+    say(e.message, "bad");
+    return false;
+  }
+}
+
 async function answer(actorId, index) {
   if (busy || !state || typeof index !== "number") return;
   busy = true;
@@ -1840,10 +1864,12 @@ function connect() {
 
   stream.addEventListener("told", (e) => {
     try {
-      const { n, text } = JSON.parse(e.data);
+      const { n, text, about } = JSON.parse(e.data);
       if (n <= lastTold) return; // said again on a reconnect
       lastTold = n;
-      tellLater(null, div("narration told", text));
+      const row = div("narration told", text);
+      if (about) row.append(" ", askNext(about, sendHabit));
+      tellLater(null, row);
     } catch (err) {
       console.warn("bad story line", err, e.data);
     }

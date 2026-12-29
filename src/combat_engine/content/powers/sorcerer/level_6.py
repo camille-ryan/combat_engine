@@ -54,6 +54,9 @@ from combat_engine.engine import (
     power,
     targets_my_side,
 )
+from combat_engine.engine.events import AttackRolled
+from combat_engine.engine.query import on_the_ground
+from combat_engine.engine.triggers import would_hit_me
 
 from . import has_familiar
 from .dice import face_of
@@ -181,11 +184,16 @@ def p16242(c: Cast) -> None:
     keywords=[*ARCANE, Keyword.ELEMENTAL],
 )
 def p16243(c: Cast) -> None:
-    """The altitude limit is not modelled and neither is the Sustain line --
-    `c.mode` takes no sustain cost, and sustaining only re-ups the same
-    duration -- so what is written is the flight and its price."""
-    c.mode("fly", c.speed_of(), on=c.me, until=When.EONT)
-    _open_to_everyone(c, until=When.EONT)
+    """One thing is sustained and the rest hangs on it: the flight, its ceiling and
+    what being up there costs."""
+    aloft = c.effect(c.ref, until=When.SUSTAIN, sustain=STANDARD, on=c.me)
+    parts = [
+        c.mode("fly", c.speed_of(), on=c.me, until=When.ENCOUNTER),
+        c.altitude_limit(4, on=c.me, until=When.ENCOUNTER),
+        c.grants_advantage(on=c.me, to="all", until=When.ENCOUNTER,
+                           when=lambda _ctx: not on_the_ground(c.world, c.me)),
+    ]
+    c.aftereffect(aloft, lambda: [c.world.effects.end(e) for e in parts if e is not None])
 
 
 @power(
@@ -320,12 +328,11 @@ def p5276(c: Cast) -> None:
     target=SELF,
     keywords=ARCANE,
     trigger=_HIT_BY_ANYTHING,
-    on=Trigger(AttackDeclared, when=hits_me, text=_HIT_BY_ANYTHING),
+    on=Trigger(AttackRolled, when=both(hits_me, would_hit_me), text=_HIT_BY_ANYTHING),
 )
 def p5277(c: Cast) -> None:
-    """`once=True` spends the bonus on the first roll made against the
-    sorcerer, and an interrupt resolves before that roll -- so the one it
-    lands on is the attack that provoked it.
+    """Asked once the die is down and it hits, which is when the bonus can still
+    turn that attack into a miss. `once=True` ties it to that attack.
 
     **The `cf:sorcerer-f0s1` clause is written now** and "goes with the fork"
     was the premise `#1303` refuted for `wild`: a missing class-feature
@@ -352,7 +359,7 @@ def p5277(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.ARCANE, Keyword.TELEPORTATION],
     trigger=_HIT_BY_A_SPLASH,
-    on=Trigger(AttackDeclared, when=_splashed_me, text=_HIT_BY_A_SPLASH),
+    on=Trigger(Hit, when=_splashed_me, text=_HIT_BY_A_SPLASH),
 )
 def p5511(c: Cast) -> None:
     """The `cf:sorcerer-f0s3` clause -- a distance off Dexterity -- goes with the

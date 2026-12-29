@@ -125,7 +125,7 @@ def p3322(c: Cast) -> None:
     me, last = c.me, {"round": -1}
 
     def punish(ev: Hit) -> None:
-        if last["round"] == c.world.round or not _left_me_out(c, ev, victim):
+        if last["round"] == c.world.round:
             return
         landing = beside(c, victim)
         if landing is None or not c.may("answer the aegis", who=me):
@@ -135,7 +135,8 @@ def p3322(c: Cast) -> None:
         c.basic(on=victim, window="aegis")
         _f1156(c, me, victim)
 
-    c.watch(Hit, punish, until=When.ENCOUNTER, on=me, label=f"{c.ref} answer")
+    c.watch(Hit, punish, until=When.ENCOUNTER, on=me, label=f"{c.ref} answer",
+            waits=lambda ev: _left_me_out(c, ev, victim))
 
 
 @power(
@@ -231,14 +232,15 @@ def p5736(c: Cast) -> None:
     me, last = c.me, {"round": -1}
 
     def haul(ev: Hit) -> None:
-        if last["round"] == c.world.round or not _left_me_out(c, ev, victim):
+        if last["round"] == c.world.round:
             return
         landing = beside(c)
-        if landing is None or not c.may("haul it back", who=me):
+        if landing is None or not c.may("haul it back", on=victim, who=me):
             return
         last["round"] = c.world.round
         c.teleport(20, who=victim, to=landing)
         c.grants_advantage(on=victim, to="team", until=When.EONT)
         _f1156(c, me, victim)
 
-    c.watch(Hit, haul, until=When.ENCOUNTER, on=me, label=f"{c.ref} answer")
+    c.watch(Hit, haul, until=When.ENCOUNTER, on=me, label=f"{c.ref} answer",
+            waits=lambda ev: _left_me_out(c, ev, victim))

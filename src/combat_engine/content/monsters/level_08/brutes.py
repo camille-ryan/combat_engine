@@ -337,8 +337,8 @@ def m106a1(c: Cast) -> None:
                 c.hit(on=foe)
                 c.ongoing(5, DamageType.FIRE, on=foe)
 
-    c.watch(Hit, sweep, until=When.ENCOUNTER, on=me, label="m106a1 hit")
-    c.watch(Miss, sweep, until=When.ENCOUNTER, on=me, label="m106a1 miss")
+    c.watch(Hit, sweep, until=When.ENCOUNTER, on=me, label="m106a1 hit", waits=True)
+    c.watch(Miss, sweep, until=When.ENCOUNTER, on=me, label="m106a1 miss", waits=True)
 
 
 @power(
@@ -445,7 +445,7 @@ def m231a1(c: Cast) -> None:
         for ally in helpers[: _answering_allies(c)]:
             c.grant_attack(ally, on=victim)
 
-    c.watch(Bloodied, answer, until=When.ENCOUNTER, on=me, label="m231a1")
+    c.watch(Bloodied, answer, until=When.ENCOUNTER, on=me, label="m231a1", waits=True)
 
 
 @power(
@@ -791,15 +791,16 @@ def m3052a0(c: Cast) -> None:
     keywords=[Keyword.ACID],
     attack=Attack(vs=FORT, printed=11),
     damage=Damage("4d6", 6, dtype=DamageType.ACID),
+    moves_first=("shift", lambda c: c.speed_of()),
 )
 def m3052a1(c: Cast) -> None:
     """"Before or after the attack" is a choice with no board state to decide
     it on, and the step is the same either way once it is taken -- so it is
     taken after, where it can carry the ooze away from whatever it just ate.
     An Effect line happens on a miss too."""
-    if c.strike():
-        c.hit()
-    c.shift(c.speed_of())
+    with c.either_side("shift its speed", lambda: c.shift(c.speed_of()), early=False):
+        if c.strike():
+            c.hit()
 
 
 @power(
@@ -814,15 +815,10 @@ def m3052a1(c: Cast) -> None:
     damage=Damage("4d6", 6, dtype=DamageType.ACID),
 )
 def m3052a2(c: Cast) -> None:
-    """The printed target is "creatures in the blast", which is both sides.
-
-    The printed escape DC is not written: a grab is held as a relation and
-    the engine sets the difficulty of breaking it from the grabber, so there
-    is no number on this end to put it in.
-    """
+    """The printed target is "creatures in the blast", which is both sides."""
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=16)
 
 
 @power(
@@ -1086,7 +1082,8 @@ def m3113a2(c: Cast) -> None:
     if c.strike(on=victim):
         c.hit(on=victim)
     c.charge = False
-    other = next((f for f in sorted(c.within(2, side="enemy")) if f != victim), None)
+    other = c.whom([f for f in c.within(2, side="enemy") if f != victim],
+                   "who to attack next", to="swing")
     if other is None:
         return
     if c.attack(c.world.scaling.trim(11, c.level), AC, on=other):
@@ -1176,7 +1173,7 @@ def m365a1(c: Cast) -> None:
     finally:
         c.world.effects.end(counter, "the bites are done")
     if landed.count(who) >= 2 and len(_holding(c.world, me)) < 2:
-        c.grab(on=who)
+        c.grab(on=who, dc=16)
 
 
 @power(
@@ -1663,15 +1660,7 @@ def m703a1(c: Cast) -> None:
     ally = getattr(c.trigger, "actor", None)
     if ally is None:
         return
-    foe = next(
-        (f for f in sorted(c.enemies()) if distance_between(c.world, ally, f) <= 1),
-        None,
-    )
-    if foe is None:
-        return
-    known = c.world.get(ally, Powers)
-    ref = (known.basic if known else "") or "mba"
-    use(c.world, ally, ref, targets=[foe], spend=False, trigger=c.trigger)
+    c.grant_basic(ally, melee=True)
 
 
 @power(

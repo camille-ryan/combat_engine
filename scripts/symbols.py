@@ -182,7 +182,8 @@ CATEGORIES: dict[str, dict] = {
             # `c.hide`/`c.unhide` went to `modifiers` for a duller reason:
             # both docstrings are about being seen, not about moving.
             ("voluntary -- the creature spends its own movement", [
-                "can_charge", "charge", "charge_at", "charge_one", "charge_through", "dismount",
+                "can_charge", "charge", "charge_at", "charge_one", "charge_through",
+                "dismount", "draws_charge",
                 "altitude_limit", "flee", "hover", "jump", "move",
                 "moving_as", "overrun",
                 "ride", "rise", "run_at", "run_in", "running_start", "shift",
@@ -222,7 +223,7 @@ CATEGORIES: dict[str, dict] = {
             ]),
             ("how far, and what stops it", [
                 "any_size_manoeuvre", "blocks_entry", "difficult_for",
-                "extend_every",
+                "after_moving", "either_side", "extend_every", "most_trampled", "must_close",
                 "extend_move", "forces", "ignores_difficult", "ignores_difficult_in",
                 # Beside the two `ignores_difficult` verbs because it is the
                 # other half of one printed line -- "ignores difficult
@@ -1692,6 +1693,7 @@ READERS: dict[str, list[str]] = {
         # and `actions._touching`. #1597.
         "hand_squares",
         "moved_this_action", "moving_as", "openings_drawn", "on_the_ground",
+        "is_gone",
         # **A question about a ROW, not a creature**, and it sits here
         # because the thing it is about is movement: "does using this
         # power let its user move". Read off the row's body as an `ast`
@@ -1781,6 +1783,7 @@ READERS: dict[str, list[str]] = {
     # this file -- so it goes beside the other target numbers rather than
     # earning a section of one.
     "attacking and defending": [
+        "struck_with",
         # **Not beside `feat_categories`, despite being its sibling in
         # code.** That one is in "who, and whose side" because it answers
         # what the *character* is; this answers what the *power* is, and
@@ -1811,7 +1814,7 @@ READERS: dict[str, list[str]] = {
         "can_act", "can_answer", "can_charge", "can_move", "can_react", "can_shift", "can_run",
         "can_walk", "free_swings", "may_attack", "refusals",
         "can_wield",
-        "granted_actions", "held_by", "holding", "holds_somebody",
+        "granted_actions", "hand_for_a_grab", "held_by", "holding", "holds_somebody",
         # Beside `holding`, which answers what is in the hand. These say which
         # of it made an attack, and a punch is made with none of it. #1953.
         "swung", "swung_by", "unused", "unused_by",

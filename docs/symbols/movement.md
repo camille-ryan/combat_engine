@@ -21,6 +21,8 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Let this creature's **charge** pass straight through one body.
 - `c.dismount(self, *, to: 'Square | None' = None, from_: 'int | None' = None) -> 'bool'`
   - Get off, into an adjacent square. `c.ride`'s missing inverse.
+- `c.draws_charge(self, who: 'int') -> 'bool'`
+  - *"If the target moved as part of a charge, it can attack you instead of the
 - `c.flee(self, squares_: 'int', *, on: 'int | None' = None) -> 'int'`
   - The target runs, under its own power, as far from you as it can.
 - `c.hover(self, squares_: 'int' = 0, *, across: 'int' = 0, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, sustain: 'ActionType | None' = None) -> 'Effect | None'`
@@ -31,7 +33,7 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Walk. `at` names a movement mode to travel at instead.
 - `c.moving_as(self, mode: 'str', *, on: 'int | None' = None) -> 'bool'`
   - Is this creature moving that way **right now**?
-- `c.overrun(self, to: 'Square | None' = None) -> 'list[int]'`
+- `c.overrun(self, to: 'Square | None' = None, *, kind: 'str' = 'walk', each: 'Callable[[int], Any] | None' = None) -> 'list[int]'`
   - Trample: walk through whoever is in the way, and say who that was.
 - `c.reappear(self, at: 'Square', *, who: 'int | None' = None, within: 'int' = 0, of: 'Square | None' = None) -> 'bool'`
   - Put a removed creature back **in a square it is not standing in**.
@@ -64,7 +66,7 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
 
 - `c.bull_rush(self, *, on: 'int | None' = None) -> 'bool'`
   - "Push the target 1 square, and shift into the vacated space."
-- `c.pull(self, squares_: 'int', *, on: 'int | None' = None, anchor: 'Square | None' = None, to: 'Square | None' = None, by: 'int | None' = None) -> 'int'`
+- `c.pull(self, squares_: 'int', *, on: 'int | None' = None, anchor: 'Square | None' = None, to: 'Square | None' = None, by: 'int | None' = None, avoid: 'Callable[[Any, Square], bool] | None' = None) -> 'int'`
   - `to` names the destination outright, for a row that does.
 - `c.push(self, squares_: 'int', *, on: 'int | None' = None, anchor: 'Square | None' = None, to: 'Square | None' = None, by: 'int | None' = None, avoid: 'Callable[[Any, Square], bool] | None' = None) -> 'int'`
   - `to` names the destination outright, for a row that does.
@@ -78,6 +80,8 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
 
 ## how far, and what stops it
 
+- `c.after_moving(self, pay: 'Callable[[], Effect | Iterable[Effect | None] | None]', *, far: 'int' = 0, steps: 'int' = 0, since_turn: 'bool' = False, kinds: 'Sequence[str]' = (), any_turn: 'bool' = False, by_itself: 'bool' = False) -> 'list[Effect]'`
+  - "If it ends its move at least 4 squares from where it started, its attacks deal
 - `c.any_size_manoeuvre(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, within: 'int' = 0) -> 'Effect | None'`
   - "You can bull rush targets of any size."
 - `c.blocks_entry(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
@@ -86,6 +90,8 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Walk on deep liquid as if it were solid ground.
 - `c.difficult_for(self, on: 'int | None' = None, *, zone: 'int | None' = None, until: 'When' = <When.EOTNT: "end of target's next turn">) -> 'Effect | None'`
   - Make ground cost double for **one creature**, nobody else.
+- `c.either_side(self, what: 'str', step: 'Callable[[], Any]', *, early: 'bool' = True) -> 'Iterator[None]'`
+  - "Before or after the attack, you shift 1 square." #2281.
 - `c.extend_every(self, kind: 'str', squares_: 'int', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - Lengthen **every move of a kind**. `c.extend_every("shift", 1)`.
 - `c.extend_move(self, ref: 'str', squares_: 'int', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None, one_target: 'bool' = False, mid_move: 'bool' = False) -> 'Effect | None'`
@@ -102,8 +108,12 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Cannot be pushed, pulled or slid. The counterpart of `c.no_provoke`.
 - `c.may_enter(self, *, sizes: 'Sequence[Size]' = (), side: 'str' = '', when: 'Callable[[dict[str, Any]], bool] | None' = None, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - "Can enter enemies' spaces during its movement" -- the mover's
+- `c.most_trampled(self, ends: 'Iterable[Square]') -> 'list[Square]'`
+  - These places to end a trample, the line over the most enemies first.
 - `c.movement_tax(self, extra: 'int' = 1, *, toward: 'int | None' = None, on: 'int | None' = None, until: 'When' = <When.EOTNT: "end of target's next turn">, sustain: 'ActionType | None' = None) -> 'Effect | None'`
   - Charge a creature extra for every square it moves **closer**.
+- `c.must_close(self, on: 'int | None' = None) -> 'bool'`
+  - Is whoever this row is aimed at still too far to strike, before its printed
 - `c.no_charge(self, *, until: 'When' = <When.EONT: "end of source's next turn">, on: 'int | None' = None) -> 'Effect | None'`
   - "The target cannot charge." It may still walk, run and shift.
 - `c.no_walk(self, *, until: 'When' = <When.EONT: "end of source's next turn">, on: 'int | None' = None) -> 'Effect | None'`

@@ -118,7 +118,7 @@ Things a creature spends, and the budget it spends them from.
   - Let a creature do an ordinary thing for a different action.
 - `c.grant_action_point(self, count: 'int' = 1, *, on: 'int | None' = None) -> 'int'`
   - "The target gains 1 action point", outside the encounter's limit.
-- `c.initiative(self, amount: 'int', *, on: 'int | None' = None) -> 'int'`
+- `c.initiative(self, amount: 'int', *, on: 'int | None' = None, kind: 'str' = '') -> 'int'`
   - "Each target gains a +10 bonus to his or her initiative check."
 - `c.once_per_board(self, *key: 'object') -> 'bool'`
   - True the first time this row asks on this board, False ever after.

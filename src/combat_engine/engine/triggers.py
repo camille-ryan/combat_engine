@@ -30,21 +30,25 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, partial
 from types import CodeType
 from typing import TYPE_CHECKING, Any
 
+from . import settle
 from .components import Powers, Side
+from .conditions import rules
+from .ecs import Asking
 from .events import (
     AttackRolled,
     ConditionApplied,
+    EffectApplied,
     Event,
     Miss,
     RelationSet,
     SavingThrow,
     SkillCheck,
 )
-from .query import alive, can_act, unused_by
+from .query import adjacent, alive, bloodied, can_act, hidden_from, unused_by
 from .relations import IMPLIES
 from .types import ActionType, Condition, Keyword, Window
 
@@ -137,6 +141,11 @@ class Trigger:
     #: the minor -- so the window was wrong and the branch's own body was
     #: unreachable.
     branch: int = 0
+    #: **It has to come before the rest of the hit.** An answer to something settled --
+    #: a hit, a drop -- waits until that hit is finished (`engine/settle.py`), which is
+    #: wrong for the few that change the hit itself: a miss rolled again, damage added to
+    #: this same blow, somebody kept standing. Read off the card. #2453.
+    at_once: bool = False
 
     @property
     def classes(self) -> tuple[type[Event], ...]:
@@ -234,6 +243,11 @@ def _shrugging(ev: Event, eid: int) -> Condition | None:
         return ev.condition
     if isinstance(ev, RelationSet) and getattr(ev, "target", None) == eid:
         return IMPLIES.get(ev.kind_)
+    # "It may save against an effect as it lands": the stun it brings is on already. The
+    # one that bars the most, when it brings several. #2489.
+    if isinstance(ev, EffectApplied) and ev.target == eid:
+        return max(getattr(ev, "conditions", ()), default=None,
+                   key=lambda one: (rules(one).cannot_act, rules(one).no_reactions))
     return None
 
 
@@ -431,7 +445,7 @@ class Triggers:
         # One guard at the door means no row needs to know. #1567.
         if getattr(ev, "silent", False):
             return
-        from combat_engine.engine.dsl import REGISTRY
+        from combat_engine.engine.dsl import REGISTRY, get
 
         if not _could_answer(REGISTRY.changed, type(ev), window):
             return
@@ -474,30 +488,61 @@ class Triggers:
                 and can_act(self.world, eid, ignoring=_shrugging(ev, eid))
             ):
                 continue
-            for ref, branch in self._answers(eid, ev, window):
-                self._ask(eid, ref, ev, branch, _wasted(
+            blow = settle.waits(self.world, ev, eid) if window is Window.AFTER else None
+            now: list[tuple[str, Trigger]] = []
+            for ref, t in self._triggered(eid, ev, window):
+                if blow is not None and not t.at_once:
+                    aimed = self._at(get(ref), eid, ev)
+                    blow.waiting.append(
+                        (ev, partial(self._later, eid, ref, t, ev, window, aimed)))
+                elif self._able(eid, ref, t, ev):
+                    now.append((ref, t))
+            for n, (ref, t) in enumerate(now):
+                # The answer before it may have spent the action it needs. #2512.
+                if n and not self._able(eid, ref, t, ev):
+                    continue
+                self._ask(eid, ref, ev, t.branch, _wasted(
                     self.world, eid, ref, ev, window))
                 if ev.cancelled:
                     return
 
-    def _answers(self, eid: int, ev: Event,
-                 window: Window) -> list[tuple[str, int]]:
-        """Which of this creature's rows this event triggers, in order.
+    def _later(self, eid: int, ref: str, t: Trigger, ev: Event, window: Window,
+               aimed: list[int] | None) -> None:
+        """An answer whose turn has come, the hit it waited for being over. #2453.
 
-        **`(ref, branch)` rather than a bare ref**, because a row may print
+        Whether it was set off was judged when it happened. Whether the creature can
+        still act and pay is judged now: the one before it may have stunned it. So is
+        whether the one it was `aimed` at is still there: a push for the foe you hit is
+        lost if the hit killed it, and does not go to the next foe along.
+        """
+        from .dsl import get
+
+        if ev.cancelled:
+            return
+        if aimed is not None and self._at(get(ref), eid, ev) is None:
+            return
+        known = self.world.get(eid, Powers)
+        if known is not None and ref in known.all and self._able(eid, ref, t, ev):
+            self._ask(eid, ref, ev, t.branch, _wasted(self.world, eid, ref, ev, window))
+
+    def _triggered(self, eid: int, ev: Event,
+                   window: Window) -> list[tuple[str, Trigger]]:
+        """Which of this creature's rows this event sets off, in order, and by which of
+        their triggers. Whether it can use them is `_able`.
+
+        **The trigger rather than a bare ref**, because a row may print
         a second way of being used whose action cost, requirement and body
         are its own -- see `Trigger.branch`. Every trigger declares branch
         0 unless it says otherwise, so this reads as before for all but
         the handful that do.
         """
-        from combat_engine.engine.dsl import REGISTRY, get, usable
+        from combat_engine.engine.dsl import REGISTRY, get
 
         known = self.world.get(eid, Powers)
         could = _could_answer(REGISTRY.changed, type(ev), window)
         if known is None or could.isdisjoint(known.all):
             return []
-        dying = getattr(ev, "actor", None) == eid and not alive(self.world, eid)
-        out: list[tuple[str, int]] = []
+        out: list[tuple[str, Trigger]] = []
         for ref in known.all:
             if ref not in could:
                 continue
@@ -532,29 +577,35 @@ class Triggers:
             # Any of them. A row naming several printed triggers answers
             # whichever one actually happened -- and the first that matches
             # decides the branch, which is the order they are declared in.
-            t = answered[0]
             if (eid, ref) in self.world.in_flight:
                 continue
-            if t.branch and not p.can_branch(self.world, eid, t.branch):
-                continue
-            if not dying and not self.encounter.can_spend(
-                eid, p.action_of(t.branch), ignoring=_shrugging(ev, eid)
-            ):
-                continue
-            # **`ignoring=` here too, and leaving it off was the bug.**
-            # `_shrugging` was threaded into `can_spend` two lines up and
-            # into nothing else, so a row printed *"immediate interrupt:
-            # when you are stunned"* passed the budget gate it was written
-            # for and was then refused by `usable` with "cannot act" --
-            # which is the same condition, read a second time without the
-            # waiver. `usable` has taken `ignoring` all along.
-            ok, _why = usable(
-                self.world, eid, p, dying=dying,
-                ignoring=_shrugging(ev, eid),
-            )
-            if ok:
-                out.append((ref, t.branch))
+            out.append((ref, answered[0]))
         return out
+
+    def _able(self, eid: int, ref: str, t: Trigger, ev: Event) -> bool:
+        """Can this creature use the row it was set off to use, as things stand?"""
+        from combat_engine.engine.dsl import get, usable
+
+        p = get(ref)
+        if p is None or (t.branch and not p.can_branch(self.world, eid, t.branch)):
+            return False
+        dying = getattr(ev, "actor", None) == eid and not alive(self.world, eid)
+        if not dying and not self.encounter.can_spend(
+            eid, p.action_of(t.branch), ignoring=_shrugging(ev, eid)
+        ):
+            return False
+        # **`ignoring=` here too, and leaving it off was the bug.**
+        # `_shrugging` was threaded into `can_spend` two lines up and
+        # into nothing else, so a row printed *"immediate interrupt:
+        # when you are stunned"* passed the budget gate it was written
+        # for and was then refused by `usable` with "cannot act" --
+        # which is the same condition, read a second time without the
+        # waiver. `usable` has taken `ignoring` all along.
+        ok, _why = usable(
+            self.world, eid, p, dying=dying,
+            ignoring=_shrugging(ev, eid),
+        )
+        return ok
 
     def _ask(self, eid: int, ref: str, ev: Event, branch: int = 0,
              wasted: bool = False) -> None:
@@ -566,6 +617,7 @@ class Triggers:
         installed the first option wins, so taking it comes first: a declared
         reaction that never fired would be the harder bug to see.
         """
+        from . import foresee
         from .dsl import get, use
 
         p = get(ref)
@@ -592,7 +644,17 @@ class Triggers:
         # still asked, since the card allows it. #2128.
         if wasted:
             options = ["", *options[:-1]]
-        taken = self.world.decide(eid, "trigger", options, printed)
+        # Put back, not cleared: one question can come inside another.
+        before = self.world.asking
+        self.world.asking = Asking(
+            ref, ev, wasted=wasted, branch=branch,
+            turns=None if self.world.decider is None or not foresee.may_turn(ref)
+            else foresee.turns(self.world, eid, ref, ev, branch=branch,
+                                targets=self._at(p, eid, ev)))
+        try:
+            taken = self.world.decide(eid, "trigger", options, printed)
+        finally:
+            self.world.asking = before
         if not taken or taken.split("#")[0] != ref:
             return
         variant = int(taken.split("#")[1]) if "#" in taken else 0
@@ -682,6 +744,49 @@ def targets_me(world: World, me: int, ev: Event) -> bool:
 
 def by_me(world: World, me: int, ev: Event) -> bool:
     return getattr(ev, "attacker", getattr(ev, "source", None)) == me
+
+
+# An answer to a hit waits until the hit is finished (`settle`), and by then the damage is
+# done and the push made. So what the card says of the moment of the hit is asked here, in
+# the trigger, and not in the row's body. #2493.
+
+
+def _other(me: int, ev: Event) -> int | None:
+    """The other party to an attack: whom I attacked, or who attacked me."""
+    struck = getattr(ev, "target", None)
+    return getattr(ev, "attacker", None) if struck == me else struck
+
+
+def struck_bloodied(world: World, me: int, ev: Event) -> bool:
+    """"You hit a **bloodied** enemy"."""
+    struck = getattr(ev, "target", None)
+    return struck is not None and bloodied(world, struck)
+
+
+def struck_unbloodied(world: World, me: int, ev: Event) -> bool:
+    """"You hit an **unbloodied** enemy": also when this very blow bloodies it."""
+    return not struck_bloodied(world, me, ev)
+
+
+def beside_me(world: World, me: int, ev: Event) -> bool:
+    """"You hit an **adjacent** enemy", or an adjacent enemy hits you."""
+    other = _other(me, ev)
+    return other is not None and adjacent(world, me, other)
+
+
+def unseen_by_it(world: World, me: int, ev: Event) -> bool:
+    """"You hit an enemy you are **hidden** from": the attack then gives you away."""
+    struck = getattr(ev, "target", None)
+    return struck is not None and struck in hidden_from(world, me)
+
+
+def under_my(ref: str) -> Callable[[World, int, Event], bool]:
+    """"While you are under the effect of your <ref>"."""
+
+    def check(world: World, me: int, ev: Event) -> bool:
+        return any(one.source == me and ref in one.label for one in world.effects.of(me))
+
+    return check
 
 
 def by_action_point(world: World, me: int, ev: Event) -> bool:
@@ -939,16 +1044,21 @@ def ally_within(squares: int) -> Callable[[World, int, Event], bool]:
     return check
 
 
+def _against(world: World, me: int, who: int | None) -> bool:
+    """Is this an enemy of mine? Terrain and a trap have no side, and are nobody's. #2071."""
+    from .query import team
+
+    side = None if who is None else team(world, who)
+    return side is not None and side is not team(world, me)
+
+
 def enemy_within(squares: int) -> Callable[[World, int, Event], bool]:
-    from .query import distance_between, team
+    from .query import distance_between
 
     def check(world: World, me: int, ev: Event) -> bool:
         who = getattr(ev, "actor", getattr(ev, "attacker", None))
-        if who is None or who == me:
-            return False
-        if team(world, who) is team(world, me):
-            return False
-        return distance_between(world, me, who) <= squares
+        return (who is not None and _against(world, me, who)
+                and distance_between(world, me, who) <= squares)
 
     return check
 
@@ -1295,14 +1405,8 @@ def hits_me(world: World, me: int, ev: Event) -> bool:
     `enemy_within(n)` forces a distance the printed line does not name, and
     "an enemy hits it" names none.
     """
-    from .query import team
-
-    who = getattr(ev, "attacker", None)
-    return (
-        getattr(ev, "target", None) == me
-        and who is not None
-        and team(world, who) is not team(world, me)
-    )
+    return (getattr(ev, "target", None) == me
+            and _against(world, me, getattr(ev, "attacker", None)))
 
 
 def cursed_by_me(world: World, me: int, ev: Event) -> bool:
@@ -1384,7 +1488,7 @@ def _wasted(world: World, eid: int, ref: str, ev: Event, window: Window) -> bool
         if isinstance(ev, SavingThrow):
             return ev.saved or ev.natural + ev.bonus + adds < 10
         got = getattr(ev, "result", None)
-        if got is None or ev.target == eid:
+        if got is None or getattr(ev, "target", None) == eid:
             return False
         short = got.target_defence - got.total
         return short <= 0 if got.hit else got.natural == 1 or short > adds
@@ -1467,7 +1571,6 @@ def hits_my_companion(world: World, me: int, ev: Event) -> bool:
     printed line silently false for every row that carries it.
     """
     from .components import Companion
-    from .query import team
 
     victim = getattr(ev, "target", None)
     if victim is None:
@@ -1475,8 +1578,7 @@ def hits_my_companion(world: World, me: int, ev: Event) -> bool:
     mine = world.get(victim, Companion)
     if mine is None or mine.owner != me:
         return False
-    who = getattr(ev, "attacker", getattr(ev, "source", None))
-    return who is not None and team(world, who) is not team(world, me)
+    return _against(world, me, getattr(ev, "attacker", getattr(ev, "source", None)))
 
 
 def about_my_companion(world: World, me: int, ev: Event) -> bool:

@@ -246,7 +246,7 @@ def ranger_style_beast(c: Cast) -> None:
         pet = c.beast()
         if pet is None or ev.attacker != pet or not c.is_quarry(ev.target):
             return
-        pay_extra(c, "cf:ranger-f1", c.quarry_damage(), on=ev.target)
+        pay_extra(c, "cf:ranger-f1", c.quarry_damage(), on=ev.target, hit=ev)
 
     c.watch(Hit, landed, on=c.me, until=When.ENCOUNTER, label=c.ref)
 

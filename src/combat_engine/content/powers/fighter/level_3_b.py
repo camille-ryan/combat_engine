@@ -33,6 +33,8 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MoveEnd,
+    Relation,
+    Target,
     Trigger,
     When,
     World,
@@ -54,7 +56,7 @@ from .grips import (
     two_melee,
     wielding_any,
 )
-from .holds import grabbed_by, holds_somebody
+from .holds import holds_somebody
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL = [Keyword.MARTIAL]
@@ -247,18 +249,14 @@ def p10490(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature you have grabbed", relation=Relation.GRABBED_BY),
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=FORT),
     requires=holds_somebody,
     requires_text="needs a creature grabbed",
 )
 def p10491(c: Cast) -> None:
-    """"One creature grabbed by you" is a narrowing the Target line cannot
-    hold, so the header takes an enemy and the body swings at whoever is
-    actually in the fighter's hands."""
-    held = grabbed_by(c)
-    victim = c.choose(held, "who is dragged along") if held else None
+    victim = c.target
     if victim is None:
         return
     c.no_provoke(from_=victim, until=When.EOT)
@@ -396,15 +394,15 @@ def p2106(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    moves_first=("shift", lambda c: 2 if c.wielding("light blade") or c.wielding("spear") else 1),
 )
 def p2109(c: Cast) -> None:
     """A light blade or a spear buys a second step, and the printed choice
     is where to spend it -- both before, or one at each end."""
     nimble = c.wielding("light blade") or c.wielding("spear")
     after = nimble and c.may("keep a step back for afterwards", who=c.me)
-    c.shift(1)
-    if nimble and not after:
-        c.shift(1)
+    # Two before, taken together: only both may reach the target. #2280.
+    c.shift(1 if after or not nimble else 2)
     result = c.strike()
     if result:
         c.damage(c.w(2), c.str_mod + (c.dex_mod if result.advantage else 0))

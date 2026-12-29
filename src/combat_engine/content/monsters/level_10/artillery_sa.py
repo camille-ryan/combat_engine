@@ -40,9 +40,9 @@ from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_
 from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
 from combat_engine.content.monsters.level_02.soldiers_sa import _missed_me_in_melee
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
-from combat_engine.content.monsters.level_04.lurkers_sa import _hit_me_since_my_turn
 from combat_engine.content.monsters.level_05.artillery_sa import _shot_me_from_afar
 from combat_engine.content.monsters.level_10.soldiers_sa import _double_turn
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -630,13 +630,10 @@ def m2079a1(c: Cast) -> None:
         c.cannot_approach()
         victim = c.target
         if victim is not None:
-            other = next(
-                (
-                    f for f in c.enemies()
-                    if f != victim and distance_between(c.world, victim, f) <= 5
-                ),
-                None,
-            )
+            other = c.whom(
+                [f for f in c.enemies()
+                 if f != victim and distance_between(c.world, victim, f) <= 5],
+                "who else is hurt", to="harm", hp=8)
             if other is not None:
                 c.flat(c.roll("1d6") + 5, dtype=DamageType.RADIANT, on=other)
 
@@ -705,15 +702,7 @@ def m2079a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2079a5(c: Cast) -> None:
-    """Who hurt her lately is asked as the attack rolls, not snapshotted
-    now -- the shape `m915a4` settled."""
-    me = c.me
-
-    def paid_back(ctx: dict[str, Any]) -> bool:
-        return ctx.get("target") in _hit_me_since_my_turn(c)
-
-    c.bonus("attack", 1, on=me, kind="power", until=When.ENCOUNTER, once=True, when=paid_back)
-    c.bonus("damage", 7, on=me, until=When.ENCOUNTER, once=True, when=paid_back)
+    pay_back(c, 7)
 
 
 @power(
@@ -1327,9 +1316,7 @@ def m4381a2(c: Cast) -> None:
     if mate is None:
         return
     c.shift(2, who=mate)
-    foe = next((f for f in c.enemies() if c.adjacent_to(mate, f)), None)
-    if foe is not None:
-        c.basic(who=mate, on=foe)
+    c.grant_basic(mate, melee=True)
 
 
 @power(
@@ -1680,7 +1667,7 @@ def m5193a5(c: Cast) -> None:
 def m5330a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=18)
 
 
 @power(
@@ -1804,13 +1791,10 @@ def m5703a2(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None:
-            other = next(
-                (
-                    f for f in c.enemies()
-                    if f != victim and distance_between(c.world, victim, f) <= 3
-                ),
-                None,
-            )
+            other = c.whom(
+                [f for f in c.enemies()
+                 if f != victim and distance_between(c.world, victim, f) <= 3],
+                "who else is hurt", to="harm", hp=5)
             if other is not None:
                 c.flat(5, on=other)
 
@@ -3016,19 +3000,7 @@ def m958a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m958a5(c: Cast) -> None:
-    me = c.me
-
-    def paid_back(ctx: dict[str, Any]) -> bool:
-        return ctx.get("target") in _hit_me_since_my_turn(c)
-
-    c.bonus("attack", 1, on=me, kind="power", until=When.ENCOUNTER, once=True, when=paid_back)
-
-    def push_on_hit(ev: Hit) -> None:
-        if ev.attacker != me:
-            return
-        c.push(1, on=ev.target)
-
-    c.watch(Hit, push_on_hit, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} push")
+    pay_back(c, push=1)
 
 
 @power(

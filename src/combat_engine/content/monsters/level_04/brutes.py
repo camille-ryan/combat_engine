@@ -52,6 +52,7 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
+    Target,
     UpTo,
     Usage,
     When,
@@ -243,6 +244,7 @@ def m2812a1(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=7),
     damage=Damage("3d8", 5, kind=LIMITED),
+    moves_first=("shift", 3),
 )
 def m2812a2(c: Cast) -> None:
     """Both steps are printed, so both are taken in the printed order. The
@@ -702,21 +704,18 @@ def m4800a1(c: Cast) -> None:
     damage=Damage("1d12", 2),
 )
 def m4800a2(c: Cast) -> None:
-    """One at a time, so whoever was being held is let go first -- the
-    printed line makes that a rule rather than a courtesy.
-
-    Not written: the Sustain Minor line, which keeps the grab and crushes
-    what it holds. An effect can be sustained -- the clock refreshes -- but
-    nothing runs when it is, so "Sustain Minor: *do this*" has nowhere to
-    go. See the report.
-    """
+    """One at a time, so whoever was being held is let go first. The grab ends
+    unless a minor action keeps it, and keeping it crushes."""
     for held in _holding(c):
         for eff in list(c.world.effects.of(held)):
             if (Relation.GRABBED_BY, c.me, held) in eff.relations:
                 c.world.effects.end(eff, "it took hold of something else")
-    if c.strike():
-        c.hit()
-        c.grab()
+    if not c.strike():
+        return
+    c.hit()
+    victim = c.target
+    grip = c.grab(until=When.SUSTAIN, sustain=MINOR)
+    c.on_sustain(grip, lambda: c.damage("1d6", 3, on=victim, detail=c.ref))
 
 
 @power(
@@ -1054,24 +1053,19 @@ def m199a0(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d8", 4, half_on_miss=True),
     requires=_has_hold,
     requires_text="the m199 must have a creature grabbed",
 )
 def m199a1(c: Cast) -> None:
-    """The printed target is the creature in its jaws, which no `Target` can
-    say, so the header takes one enemy and the body aims at whoever is
-    actually being held.
-
-    "Begins its turn" is the Requirement read as an entry condition rather
+    """"Begins its turn" is the Requirement read as an entry condition rather
     than as a trigger: the row is a standard action on the card, and a
     creature that is still holding something at the top of its turn is
     exactly the creature this gate lets through.
     """
-    held = _holding(c)
-    victim = c.target if c.target in held else next(iter(sorted(held)), None)
+    victim = c.target
     if victim is None:
         return
     if c.strike(on=victim):
@@ -1338,7 +1332,7 @@ def _hit_with_kin_near(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M3041_STRUCK,
-    on=Trigger(Hit, when=_hit_with_kin_near, text=_M3041_STRUCK),
+    on=Trigger(Hit, when=_hit_with_kin_near, text=_M3041_STRUCK, at_once=True),
 )
 def m3041a2(c: Cast) -> None:
     """Sharing the blow out between two of them.

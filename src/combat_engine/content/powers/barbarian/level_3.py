@@ -370,6 +370,7 @@ def p5216(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    moves_first=("move", lambda c: c.speed_of() + (c.con_mod if c.build("rageblood") else 0)),
 )
 def p9566(c: Cast) -> None:
     """The watcher comes down before the swing: the openings that pay for

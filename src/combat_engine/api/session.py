@@ -43,7 +43,7 @@ from combat_engine.policy.doctrine import DoctrinePolicy
 from combat_engine.story.battlemap import Plan
 from combat_engine.transcript import Transcript
 
-from . import picking
+from . import asks, picking
 from .mini import Watch
 from .wire import Wire
 
@@ -379,7 +379,8 @@ class Session:
             # the HTTP call never came back. The first row in the tree to
             # be offered that way hung the app at round 3.
             if side and side.team is Team.PC and not (self._theirs or self._setting_up):
-                return self.gate.decide(actor, kind, options, prompt)
+                said = asks.settled(self, actor, options) if kind == "trigger" else None
+                return self.gate.decide(actor, kind, options, prompt) if said is None else said
             return self.policy.decide(self.world, actor, kind, options, prompt)
 
         self.world.decider = decide
@@ -430,8 +431,10 @@ class Session:
         options = self.options()
         if not 0 <= index < len(options):
             raise IndexError(f"no option {index}")
-        choice = picking.aimed(self.world, actor, options[index], whom) if whom else options[index]
+        self._take(actor, picking.aimed(self.world, actor, options[index], whom)
+                   if whom else options[index])
 
+    def _take(self, actor: int, choice: Action) -> None:
         def body() -> None:
             perform(self.world, self.encounter, actor, choice)
 
@@ -473,8 +476,9 @@ class Session:
         """
         from combat_engine.engine.query import squares as occupies
 
+        actor = self.current
         refs = self.roster_refs()
-        if not 0 <= power_index < len(refs):
+        if actor is None or not 0 <= power_index < len(refs):
             raise LookupError(f"no power {power_index}")
         ref = refs[power_index]
 
@@ -502,6 +506,11 @@ class Session:
                 if option.origin == square:
                     self.act(i)
                     return
+            # The list leaves most empty squares out. The rules don't. #2315.
+            laid = picking.laid(self.world, actor, [o for _, o in aimed], square)
+            if laid is not None:
+                self._take(actor, laid)
+                return
         else:
             for i, option in mine:
                 if any(t in standing for t in option.targets):
@@ -606,7 +615,18 @@ class Session:
 
     #: What a story said during the fight: after how many events, and the words. A
     #: single fight has none.
-    told: list[tuple[int, str]] = field(default_factory=list)
+    told: list[tuple[Any, ...]] = field(default_factory=list)
+    #: What the heroes of a single fight have chosen, by hero. `asks.py`. #2447.
+    _habits: dict[int, asks.Habits] = field(default_factory=dict)
+    #: What has been said to stay quiet in this fight, by hero, power and line.
+    hushed: set[tuple[int, str, str]] = field(default_factory=set)
+
+    def habits(self, actor: int) -> asks.Habits:
+        """When this hero's powers ask first. It is theirs to change."""
+        return self._habits.setdefault(actor, {})
+
+    def keep_habits(self, actor: int) -> None:
+        """A single fight has nowhere to keep them longer than it lasts."""
 
     def settled(self) -> None:
         """A single fight only moves inside a request. A story's does not. #2161."""

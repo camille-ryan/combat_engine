@@ -126,7 +126,7 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import distance_between, enemies, team
+from combat_engine.engine.query import distance_between, enemies, my_hits_this_turn, team
 from combat_engine.engine.triggers import Trigger, about_me, ally_within, both, by_keyword, by_me
 
 # --------------------------------------------------------------------------
@@ -514,7 +514,7 @@ def m115865a1(c: Cast) -> None:
         if c.landed:
             hits += 1
     if hits == 2 and len(c.grabbing()) < 2:
-        c.grab(on=victim)
+        c.grab(on=victim, dc=16)
 
 
 @power(
@@ -1015,7 +1015,7 @@ def m1739a1(c: Cast) -> None:
         for mate in mates:
             c.grant_attack(mate, on=ev.actor)
 
-    c.watch(Bloodied, retaliate, until=When.ENCOUNTER, on=me, label="m1739a1")
+    c.watch(Bloodied, retaliate, until=When.ENCOUNTER, on=me, label="m1739a1", waits=True)
 
 
 @power(
@@ -2122,30 +2122,6 @@ def m5466a3(c: Cast) -> None:
 # ==========================================================================
 
 
-def _arm_m5494_claw_tracking(c: Cast) -> None:
-    me = c.me
-    label = "m5494 claw-tally"
-    if any(e.label == label for e in c.world.effects.of(me)):
-        return
-    hit_this_turn: set[int] = set()
-    bucket = getattr(c.world, "_m5494_claws", None)
-    if bucket is None:
-        bucket = {}
-        c.world._m5494_claws = bucket
-    bucket[me] = hit_this_turn
-
-    def mark(ev: Hit) -> None:
-        if ev.attacker == me and ev.power == "m5494a0":
-            hit_this_turn.add(ev.target)
-
-    def reset(ev: TurnStart) -> None:
-        if not ev.ghost and ev.actor == me:
-            hit_this_turn.clear()
-
-    c.watch(Hit, mark, until=When.ENCOUNTER, on=me, label=label)
-    c.watch(TurnStart, reset, until=When.ENCOUNTER, on=me, label=f"{label} reset")
-
-
 @power(
     "m5494a0",
     level=8,
@@ -2157,7 +2133,6 @@ def _arm_m5494_claw_tracking(c: Cast) -> None:
     damage=Damage("1d8", 5),
 )
 def m5494a0(c: Cast) -> None:
-    _arm_m5494_claw_tracking(c)
     if c.strike():
         c.hit()
 
@@ -2244,36 +2219,17 @@ def m5494a4(c: Cast) -> None:
         "enemy", 1,
         label="bloodied, hit this turn by claw",
         bloodied=True,
-        hit_by_me_this_turn=True,
+        fits=lambda world, eid, foe: any(
+            hit.target == foe and hit.power == "m5494a0"
+            for hit in my_hits_this_turn(world, eid)
+        ),
     ),
     keywords=[Keyword.PSYCHIC],
     attack=Attack(vs=FORT, printed=11),
 )
 def m5494a5(c: Cast) -> None:
-    """Bloodied is the target line now. The claw half is still the dropped
-    clause, so the redirect stays -- and it keeps asking bloodied of what it
-    scans, because `c.enemies()` is the unfiltered pool.
-
-    **The one row in this family that did not claim the fact was
-    unrecorded.** The other five said so and were wrong; this one rolled
-    its own `_m5494_claws` bucket instead, which works. It is also the
-    shape `lurkers_sa._landed_with` argues against -- *"a flag would need
-    its own reset watch for a fact the log already answers"* -- and
-    `query.my_hits_this_turn` is now that answer, narrowed here by
-    `ev.power`. Worth folding when the `Target` field lands, so the
-    redirect and the target line read the same source. #576."""
-    bucket = getattr(c.world, "_m5494_claws", {})
-    clawed = bucket.get(c.me, set())
-    victim = c.target
-    if victim is None or victim not in clawed:
-        victim = next(
-            (f for f in c.enemies() if c.bloodied(on=f) and f in clawed and c.distance(f) <= 1),
-            None,
-        )
-    if victim is None:
-        return
-    if c.strike(on=victim):
-        c.ongoing(5, DamageType.PSYCHIC, on=victim)
+    if c.strike():
+        c.ongoing(5, DamageType.PSYCHIC)
 
 
 # ==========================================================================
@@ -2352,7 +2308,7 @@ def m5778a0(c: Cast) -> None:
             return
         c.grant_basic(ev.actor, melee=True)
 
-    c.watch(Dropped, retaliate, until=When.ENCOUNTER, on=me, label="m5778a0")
+    c.watch(Dropped, retaliate, until=When.ENCOUNTER, on=me, label="m5778a0", waits=False)
 
 
 @power(
@@ -3037,9 +2993,9 @@ def m6501a4(c: Cast) -> None:
         return
     c.effect(label, until=When.EOT, on=me)
     triggering = getattr(c.trigger, "actor", None)
-    foe = next((f for f in c.enemies() if f != triggering), None)
-    if foe is not None:
-        c.basic(on=foe)
+    known = c.world.get(me, Powers)
+    if known is not None and known.basic:
+        c.use_on_a_foe(known.basic, apart=[triggering])
 
 
 _M6501_HAZARD = "the m6501 takes acid, cold, fire, lightning, or thunder damage"
@@ -3136,7 +3092,7 @@ _M6548_DEALS = "the m6548's attack deals damage"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6548_DEALS,
-    on=Trigger(DamageApplied, lambda w, me, ev: ev.source == me, _M6548_DEALS),
+    on=Trigger(DamageApplied, lambda w, me, ev: ev.source == me, _M6548_DEALS, at_once=True),
 )
 def m6548a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

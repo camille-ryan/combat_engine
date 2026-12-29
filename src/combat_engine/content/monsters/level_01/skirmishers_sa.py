@@ -661,19 +661,11 @@ def m3332a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3332a3(c: Cast) -> None:
-    """A trait, whatever the database files it as: nothing is spent on it and
-    it has no target. The window is "until the start of its next turn", which
-    is `SOTNT` measured against the creature holding the bonus -- itself, so
-    the ordinary duration says it exactly."""
-    me = c.me
-
-    def paid() -> None:
-        c.bonus(
-            "damage", 0, dice="1d6", on=me, until=When.SOTNT,
-            when=lambda ctx: bool(ctx.get("ranged")),
-        )
-
-    _moved_far(c, me, 4, paid)
+    """A trait, whatever the database files it as: nothing is spent on it and it has no
+    target."""
+    c.after_moving(lambda: c.bonus(
+        "damage", 0, dice="1d6", on=c.me, until=When.SONT,
+        when=lambda ctx: bool(ctx.get("ranged"))), far=4)
 
 
 _M3332_MISSED = "it is missed by a melee attack"
@@ -1082,7 +1074,7 @@ def m4612a0(c: Cast) -> None:
             c.basic(who=ev.actor, on=prey)
 
     c.aura(3, until=When.ENCOUNTER)
-    c.watch(Dropped, last_bite, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
+    c.watch(Dropped, last_bite, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura", waits=False)
 
 
 @power(
@@ -1668,7 +1660,7 @@ def m5320a2(c: Cast) -> None:
                 return
 
     c.effect(_LATCH, until=When.ENCOUNTER, on=me)
-    c.watch(Moved, ride, until=When.ENCOUNTER, on=me, label=f"{_LATCH} ride")
+    c.watch(Moved, ride, until=When.ENCOUNTER, on=me, label=f"{_LATCH} ride", waits=True)
 
 
 @power(
@@ -2121,10 +2113,9 @@ def m5846a2(c: Cast) -> None:
     `c.use_power` leaves the borrowed row's last roll in `c.result`, which is
     what answers "if the attack hits" without the body having to roll twice.
     """
-    foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.use_on_a_foe("m5846a1")
     if foe is None:
         return
-    c.use_power("m5846a1", on=foe)
     if c.landed:
         c.damage("2d6", on=foe)
     else:
@@ -2392,9 +2383,7 @@ def m6553a1(c: Cast) -> None:
         half = max(1, c.speed_of() // 2)
         step = max(1, half // 2)
         c.shift(step)
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is not None:
-            c.use_power("m6553a0", on=foe)
+        c.use_on_a_foe("m6553a0")
         if half - step > 0:
             c.shift(half - step)
     finally:
@@ -2576,7 +2565,7 @@ def m6621a3(c: Cast) -> None:
     """
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=12)
     c.move(c.speed_of())
     if not c.first:
         return
@@ -2846,9 +2835,8 @@ def m6661a2(c: Cast) -> None:
     """The burn is hung on the borrowed row's own result: `c.use_power` leaves
     its last roll in `c.result`, which is what "if the attack hits" reads."""
     c.shift(max(1, c.speed_of() // 2))
-    foe = next(iter(_adjacent_foes(c)), None)
+    foe = c.use_on_a_foe("m6661a1")
     if foe is None:
         return
-    c.use_power("m6661a1", on=foe)
     if c.landed:
         c.ongoing(5, on=foe)

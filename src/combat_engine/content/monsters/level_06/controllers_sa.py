@@ -1113,7 +1113,10 @@ def m1426a4(c: Cast) -> None:
     usage=AT_WILL,
     action=MINOR,
     reach=Ranged(10),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one stunned or dazed creature",
+        conditions=frozenset({Condition.STUNNED, Condition.DAZED}),
+    ),
     keywords=[Keyword.CHARM, Keyword.GAZE],
     attack=Attack(vs=WILL, printed=10),
     requires=lambda world, eid: any(
@@ -1124,18 +1127,10 @@ def m1426a4(c: Cast) -> None:
 )
 def m1426a5(c: Cast) -> None:
     """A dominated target held one at a time -- the second dominate ends the
-    first, same shape as `m1059a3`. The Requirement is about the board, not
-    necessarily about whoever the chooser picked, so the body redirects to a
-    qualifying enemy rather than bailing when the two disagree."""
-
-    def _qualifies(who: int | None) -> bool:
-        return who is not None and (
-            c.is_(Condition.STUNNED, on=who) or c.is_(Condition.DAZED, on=who)
-        )
+    first, same shape as `m1059a3`."""
 
     victim = c.target
-    if not _qualifies(victim):
-        victim = next((f for f in c.enemies() if _qualifies(f)), None)
+
     if victim is None or not c.strike(on=victim):
         return
     _dominate_one_at_a_time(c, victim, until=When.EONT)
@@ -1657,7 +1652,8 @@ def m1680a1(c: Cast) -> None:
     "m1680-m1680's m1680" throughout, both garbled copies of "it"."""
     half = max(1, c.speed_of() // 2)
     c.move(half, at="fly")
-    foe = next((f for f in c.within(1, side="enemy") if c.can_see(f)), None)
+    foe = c.whom([f for f in c.within(1, side="enemy") if c.can_see(f)],
+                 "who to attack", to="swing")
     if foe is not None:
         c.no_provoke(from_=foe, on=c.me, until=When.EOT)
         c.basic(on=foe)
@@ -2205,7 +2201,8 @@ def m3255a1(c: Cast) -> None:
 def m3255a2(c: Cast) -> None:
     for mate in c.within(5, of=c.me, side="ally")[:2]:
         c.shift(5, who=mate)
-        foe = next((f for f in c.enemies() if c.adjacent_to(f, mate)), None)
+        foe = c.whom([f for f in c.enemies() if c.adjacent_to(f, mate)],
+                     "who to attack", to="swing", by=mate, who=mate)
         if foe is None:
             continue
         c.basic(who=mate, on=foe)
@@ -2823,10 +2820,11 @@ def m5087a0(c: Cast) -> None:
         mate = ev.source
         if mate is None or team(c.world, mate) is not team(c.world, me):
             return
-        if distance_between(c.world, me, mate) <= 10:
-            c.basic(who=mate, on=ev.actor)
+        c.basic(who=mate, on=ev.actor)
 
-    c.watch(Bloodied, bled, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
+    c.watch(Bloodied, bled, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura",
+            waits=lambda ev: (ev.source is not None
+                              and distance_between(c.world, me, ev.source) <= 10))
 
 
 @power(
@@ -2901,7 +2899,7 @@ def m5087a3(c: Cast) -> None:
             c.reanimate(on=me, hp=5)
 
     c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, drop, until=When.ENCOUNTER, on=me, label=f"{c.ref} falls")
+    c.watch(Dropped, drop, until=When.ENCOUNTER, on=me, label=f"{c.ref} falls", waits=False)
     c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
 
@@ -3777,7 +3775,7 @@ def m6019a4(c: Cast) -> None:
     foe = getattr(c.trigger, "attacker", None)
     if foe is None or not c.strike(on=foe):
         return
-    c.grab(on=foe)
+    c.grab(on=foe, dc=15)
     c.cannot_attack(on=foe, until=When.ENCOUNTER)
     me = c.me
     c.bonus(

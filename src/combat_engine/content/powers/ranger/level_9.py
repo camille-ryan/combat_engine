@@ -23,6 +23,7 @@ from combat_engine.engine import (
     AC,
     DAILY,
     DEX,
+    EACH_CREATURE,
     EACH_ENEMY,
     ENCOUNTER,
     INTERRUPT,
@@ -138,6 +139,7 @@ def p160(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
     attack_alt=Attack(DEX, vs=AC),
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def p384(c: Cast) -> None:
     """Two swings over one or two creatures, both 3[W]: one target takes
@@ -331,7 +333,7 @@ def p10635(c: Cast) -> None:
     usage=DAILY,
     action=STANDARD,
     reach=AreaBurst(1, 20),
-    target=EACH_ENEMY,
+    target=EACH_CREATURE,
     keywords=MARTIAL_RANGED,
     attack=Attack(DEX, vs=AC),
     requires=_has_ranged,
@@ -372,11 +374,11 @@ def p10704(c: Cast) -> None:
     attack=Attack(DEX, vs=AC),
 )
 def p11575(c: Cast) -> None:
-    """The Effect rerolls low cf:ranger-f1 dice. Those dice are rolled
-    inside `cf:ranger-f1`'s own rider and nothing here can reach the
-    roll, so the clause is left unwritten -- see `p10633`."""
+    foe = c.target
     if c.strike():
         c.damage(c.w(3), c.dex_mod)
+    c.reroll_ones(below=3, ref="cf:ranger-f1", on=c.me, until=When.ENCOUNTER,
+                  when=lambda ctx: ctx.get("target") == foe)
 
 
 @power(
@@ -389,6 +391,7 @@ def p11575(c: Cast) -> None:
     target=UpTo(3),
     keywords=[*MARTIAL_WEAPON, Keyword.BEAST],
     attack=Attack(STR, vs=AC),
+    moves_first=("shift", 4),
 )
 def p12504(c: Cast) -> None:
     """"Adjacent to you at any point during the shift" cannot be said -- the
@@ -527,6 +530,7 @@ def p4409(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
     attack_alt=Attack(DEX, vs=AC),
+    moves_first=("shift", lambda c: max(1, c.speed_of() // 2)),
 )
 def p4410(c: Cast) -> None:
     """**The refund is written now.** The old note said "`Powers` counts
@@ -547,11 +551,13 @@ def p4410(c: Cast) -> None:
     """
     quarry = c.is_quarry()
     took_the_dice = False
-    if c.strike():
-        c.damage(c.w(2), c.attack_mod)
-        if quarry:
-            c.damage(c.w(2))
-            took_the_dice = True
+    far = max(1, c.speed_of(c.me) // 2)
+    with c.either_side(f"shift {far}", lambda: c.shift(far), early=False):
+        if c.strike():
+            c.damage(c.w(2), c.attack_mod)
+            if quarry:
+                c.damage(c.w(2))
+                took_the_dice = True
     # **Not an `elif` on the strike.** The printed "or" is between the
     # refund and the extra dice, not between hitting and missing -- so a
     # hit on something that is not the quarry still earns the refund.
@@ -569,7 +575,6 @@ def p4410(c: Cast) -> None:
         )
         if back:
             c.restore_use(back)
-    c.shift(max(1, c.speed_of(c.me) // 2))
 
 
 @power(

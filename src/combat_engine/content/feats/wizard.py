@@ -63,7 +63,7 @@ def _illusion_hit(world, me: int, ev: Any) -> bool:  # noqa: ANN001
 @power("f682", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit with an arcane illusion power",
-       on=Trigger(Hit, _illusion_hit, "you hit with an illusion"))
+       on=Trigger(Hit, _illusion_hit, "you hit with an illusion", at_once=True))
 def f682(c: Cast) -> None:
     """Combat advantage against what an illusion hit, for a turn or until
     the target shakes the spell off.

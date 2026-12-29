@@ -60,6 +60,7 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
+    Target,
     UpTo,
     Usage,
     When,
@@ -75,6 +76,7 @@ from combat_engine.engine.events import (
     DamageApplied,
     DamageRolled,
     Dropped,
+    EffectApplied,
     ForcedMove,
     Hit,
     LeaveSquare,
@@ -98,6 +100,7 @@ from combat_engine.engine.query import (
     hidden_from,
     is_,
     moving_as,
+    on_the_ground,
     squares,
 )
 from combat_engine.engine.triggers import (
@@ -356,7 +359,9 @@ def m103a0(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature granting combat advantage to it", grants_ca=True,
+    ),
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=FORT, printed=8),
     damage=Damage("2d8", 7, kind=LIMITED),
@@ -364,15 +369,9 @@ def m103a0(c: Cast) -> None:
     requires_text="the target must be granting combat advantage to the m103",
 )
 def m103a1(c: Cast) -> None:
-    """The printed restriction is per target and `Target` cannot say it, so
-    `requires` carries the half about the board and the body checks the one
-    actually aimed at.
-
-    The fall and the daze are separate printed durations -- prone lasts until
+    """The fall and the daze are separate printed durations -- prone lasts until
     the creature stands, the daze until a save -- so they are two effects.
     """
-    if c.target is None or not has_combat_advantage(c.world, c.me, c.target):
-        return
     if c.strike():
         c.hit()
         c.prone()
@@ -587,7 +586,7 @@ def m217a3(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.shift(who=victim, to=c.here, share=True)
-    hold = c.grab(on=victim)
+    hold = c.grab(on=victim, dc=15)
     bite = c.condition(
         Condition.DAZED,
         until=When.ENCOUNTER,
@@ -769,19 +768,17 @@ def m3026a1(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature it has grabbed",
+        relation=Relation.GRABBED_BY,
+    ),
     damage=Damage("2d6", 8),
     requires=_has_hold,
     requires_text="the m3026 must have a creature grabbed",
 )
 def m3026a2(c: Cast) -> None:
-    """No attack roll at all -- the printed target is the creature in its
-    jaws, which no `Target` can say, so the header takes one enemy and the
-    body aims at whoever is actually being held."""
-    held = _holding(c)
-    victim = c.target if c.target in held else next(iter(sorted(held)), None)
-    if victim is not None:
-        c.hit(on=victim)
+    """No attack roll at all."""
+    c.hit()
 
 
 @power(
@@ -1611,18 +1608,17 @@ def _somebody_pinned(world: World, eid: int) -> bool:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1,
+        label="one immobilized, restrained, stunned or unconscious creature",
+        conditions=frozenset(_M247_PINNED),
+    ),
     attack=Attack(vs=AC, printed=10),
     damage=Damage("4d6", 6),
     requires=_somebody_pinned,
     requires_text="the target must be immobilized, restrained, stunned or unconscious",
 )
 def m247a2(c: Cast) -> None:
-    """The printed restriction is per target and `Target` cannot say it, so
-    `requires` carries the half about the board and the body checks the one
-    actually aimed at."""
-    if not any(c.is_(cond) for cond in _M247_PINNED):
-        return
     if c.strike():
         c.hit()
         c.stunned(until=When.SAVE_ENDS)
@@ -1699,8 +1695,9 @@ def m274a2(c: Cast) -> None:
 _M274_GRIPPED = "the m274 is subject to an effect that a save can end"
 
 
-def _save_ends_on_me(world: World, me: int, ev: ConditionApplied) -> bool:
-    return ev.target == me and ev.duration == When.SAVE_ENDS.value
+def _save_ends_on_me(world: World, me: int, ev: EffectApplied) -> bool:
+    """A save-ends effect landing on this creature, a bare burn included."""
+    return ev.target == me and ev.save_ends
 
 
 @power(
@@ -1711,17 +1708,11 @@ def _save_ends_on_me(world: World, me: int, ev: ConditionApplied) -> bool:
     reach=PERSONAL,
     target=SELF,
     trigger=_M274_GRIPPED,
-    on=Trigger(ConditionApplied, when=_save_ends_on_me, text=_M274_GRIPPED),
+    on=Trigger(EffectApplied, when=_save_ends_on_me, text=_M274_GRIPPED),
 )
 def m274a3(c: Cast) -> None:
-    """`ConditionApplied` names its subject `target`, so `targets_me` is the
-    predicate and `about_me` would be silently false.
-
-    It is also the narrower half of the printed line: a save-ends effect that
-    carries only ongoing damage announces no condition and so cannot be
-    answered. See the report.
-    """
-    c.save()
+    """Against the effect that set this off, which may not be the only one on it."""
+    c.save(on=c.me, against=c.trigger.label)
 
 
 # -- m2928 ------------------------------------------------------------------
@@ -2155,7 +2146,7 @@ def _somebody_ran(world: World, me: int, ev: OpportunityWindow) -> bool:
     a shift, a teleport and every kind of shove are all in `_SAFE` and open
     none. Nothing else on the board says all four of those things at once.
     """
-    return ev.actor == me and ev.why == "moved away"
+    return ev.actor == me and ev.why == "moved away" and on_the_ground(world, me)
 
 
 @power(
@@ -2175,10 +2166,6 @@ def m729a2(c: Cast) -> None:
     the creature being offered the chance -- so the target is read off the
     trigger rather than left to the dispatcher, which aims at `ev.actor` and
     would have pointed this at the m729 itself.
-
-    The printed "while the m729 is not flying" is not declared: flying is a
-    movement mode rather than a state, and nothing can ask whether a creature
-    is in the air right now. See the report.
     """
     who = getattr(c.trigger, "provoker", None)
     if who is None:

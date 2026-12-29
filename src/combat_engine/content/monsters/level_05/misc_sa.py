@@ -83,6 +83,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import (
     AttackDeclared,
+    AttackRolled,
     DamageRolled,
     Miss,
     MoveStart,
@@ -455,12 +456,10 @@ def m6472a4(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="it is hit by an attack",
-    on=Trigger(AttackDeclared, would_hit_me, "an attack would hit it"),
+    on=Trigger(AttackRolled, would_hit_me, "an attack would hit it"),
 )
 def m6472a5(c: Cast) -> None:
-    """Declared on `AttackDeclared` rather than on `Hit`: an interrupt resolves
-    before the blow, and a reroll announced after the hit has been declared
-    changes a number nothing reads again. `keep="new"` is the printed "use the
+    """Asked once the die is down and it would hit. `keep="new"` is the printed "use the
     second roll, even if it is lower"."""
     c.reroll_attack(keep="new")
 

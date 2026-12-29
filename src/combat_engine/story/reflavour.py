@@ -98,10 +98,11 @@ from dataclasses import dataclass, field
 
 from combat_engine.content import loader
 from combat_engine.engine.cast import Cast
-from combat_engine.engine.components import Defences, Health, Ident, Powers, Stats
+from combat_engine.engine.components import Defences, Health, Ident, Position, Powers, Stats
 from combat_engine.engine.durations import When
 from combat_engine.engine.ecs import World
-from combat_engine.engine.types import DamageType
+from combat_engine.engine.movement import make_room, place
+from combat_engine.engine.types import DamageType, Size
 
 from .module import Quits
 from .quits import Part
@@ -207,6 +208,8 @@ class Reflavour:
     #: Hit points the page prints for this one, and what it comes in with.
     hp: int = 0
     hurt: int = 0
+    #: The size the page prints, where the creature it is has another. #2481.
+    size: str = ""
     #: Healing surges the page prints: this one falls like a hero. #2017.
     surges: int = 0
     #: Powers it has used already, by ref.
@@ -349,6 +352,21 @@ def _wounds(world: World, eid: int, flavour: Reflavour) -> int:
     return 1
 
 
+def _sized(world: World, eid: int, size: str) -> bool:
+    """As big as the page says. It keeps its own size if there is no room for that."""
+    pos = world.need(eid, Position)
+    if not size or pos.size == size:
+        return False
+    was, at = pos.size, pos.square
+    pos.size = Size(size)
+    place(world, eid, at)
+    if make_room(world, eid):
+        return True
+    pos.size = was
+    place(world, eid, at)
+    return False
+
+
 def apply(world: World, eid: int, flavour: Reflavour) -> int:
     """Lay a reflavour on a creature already on the board. Returns effects laid.
 
@@ -357,9 +375,9 @@ def apply(world: World, eid: int, flavour: Reflavour) -> int:
     """
     if flavour.name or flavour.quits:
         world.add(eid, Part(flavour.name, flavour.quits))
-    laid = 0
+    laid = int(_sized(world, eid, flavour.size))
     if not flavour.mechanical:
-        return _wounds(world, eid, flavour)
+        return laid + _wounds(world, eid, flavour)
     cast = Cast(world, eid, REF)
 
     # **The level first, because everything below reads the creature as it

@@ -39,7 +39,7 @@ def p11078(c: Cast) -> None:
     form = assume(c)
 
     def buffet(ev: TurnStart) -> None:
-        if ev.actor != c.me and c.adjacent(ev.actor) and c.may("shove it", who=c.me):
+        if ev.actor != c.me and c.adjacent(ev.actor) and c.may("shove it", on=ev.actor, who=c.me):
             c.slide(1, on=ev.actor)
 
     while_in(

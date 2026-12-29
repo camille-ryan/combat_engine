@@ -71,6 +71,7 @@ from combat_engine.engine import (
     get,
     power,
 )
+from combat_engine.engine.components import Powers
 from combat_engine.engine.events import (
     AttackRolled,
     Bloodied,
@@ -211,6 +212,7 @@ def m4258a1(c: Cast) -> None:
 
     c.watch(
         Miss, missed, until=When.ENCOUNTER, on=me, label=f"{c.ref} evade", action=ActionType.FREE,
+        waits=True,
     )
 
 
@@ -256,7 +258,7 @@ def m5588a0(c: Cast) -> None:
         if mate is not None:
             c.basic(on=mate)
 
-    c.watch(Bloodied, bloodied, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Bloodied, bloodied, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power(
@@ -367,7 +369,7 @@ def m5588a6(c: Cast) -> None:
     target=NO_TARGET,
     trigger=_MISS_OR_FAILED_SAVE,
     on=(
-        Trigger(Miss, by_me, "it misses with an attack"),
+        Trigger(Miss, by_me, "it misses with an attack", at_once=True),
         Trigger(SavingThrow, _failed_my_save, "it fails a saving throw"),
     ),
 )
@@ -444,7 +446,7 @@ def m5970a2(c: Cast) -> None:
     target=NO_TARGET,
     trigger=_MISS_OR_FAILED_SAVE,
     on=(
-        Trigger(Miss, by_me, "it misses with an attack"),
+        Trigger(Miss, by_me, "it misses with an attack", at_once=True),
         Trigger(SavingThrow, _failed_my_save, "it fails a saving throw"),
     ),
 )
@@ -488,7 +490,8 @@ def m5979a1(c: Cast) -> None:
     struck: set[int] = set()
     for _ in range(3):
         c.shift(1)
-        foe = next((f for f in c.enemies() if c.adjacent(f) and f not in struck), None)
+        foe = c.whom([f for f in c.enemies() if c.adjacent(f) and f not in struck],
+                     "who to attack", to="swing")
         if foe is None:
             continue
         struck.add(foe)
@@ -607,6 +610,7 @@ def m6279a3(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=12),
     damage=Damage("3d6", 7, kind=LIMITED),
+    moves_first=("shift", 2),
 )
 def m6279a4(c: Cast) -> None:
     c.shift(2)
@@ -718,7 +722,10 @@ def m6347a5(c: Cast) -> None:
     if mate is None:
         return
     c.shift(1, who=mate)
-    c.basic(who=mate)
+    known = c.world.get(mate, Powers)
+    ways = [ref for ref in (known.all if known else ()) if (p := get(ref)) is not None
+            and p.usage is AT_WILL and p.attack is not None and not p.triggers]
+    c.use_on_a_foe(*ways, who=mate)
 
 
 @power(
@@ -799,15 +806,16 @@ def m6371a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d8", 5),
+    moves_first=("shift", 1),
 )
 def m6371a1(c: Cast) -> None:
     from combat_engine.engine.query import has_combat_advantage
 
-    c.shift(1)
-    if c.strike():
-        c.hit()
-        if has_combat_advantage(c.world, c.me, c.target):
-            c.flat(3)
+    with c.either_side("shift 1 square", lambda: c.shift(1)):
+        if c.strike():
+            c.hit()
+            if has_combat_advantage(c.world, c.me, c.target):
+                c.flat(3)
 
 
 @power(
@@ -906,7 +914,8 @@ def m6544a2(c: Cast) -> None:
 def m6544a3(c: Cast) -> None:
     """Both of its own basic attacks, run at a shared -2; "if both hit" is
     read off each call's own `c.landed` rather than reimplemented here."""
-    victim = next((f for f in c.enemies() if c.adjacent(f)), None)
+    victim = c.whom(
+        [f for f in c.enemies() if c.adjacent(f)], "who to attack", to="swing")
     if victim is None:
         return
     c.penalty("attack", 2, on=c.me, until=When.EOT)

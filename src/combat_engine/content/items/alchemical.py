@@ -1406,7 +1406,7 @@ def i3312p1(c: Cast) -> None:
             if who != victim and c.attack(8, REF, on=who):
                 c.damage("1d8", dtype=DamageType.NECROTIC, on=who)
 
-    c.watch(Dropped, fell, until=When.ENCOUNTER)
+    c.watch(Dropped, fell, until=When.ENCOUNTER, waits=False)
 
 
 @power("i3316p1", level=5, cls=ITEM, usage=DAILY, action=STANDARD,
@@ -1823,7 +1823,7 @@ def i1691p1(c: Cast) -> None:
                     c.shift(1, to=was)
 
         while_charged(ev)
-        c.watch(Hit, while_charged, until=When.EONT)
+        c.watch(Hit, while_charged, until=When.EONT, waits=True)
 
     _on_my_next_hit(c, charged)
 

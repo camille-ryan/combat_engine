@@ -67,7 +67,8 @@ each reporting nothing.
   as far as downloading two dozen CUDA wheels and was then killed
   mid-download, with no error in the log.
 
-So **keep the SSH pipe open and background it locally** instead. The
+`remote.py` holds a connection for the job it launches (#2509). For anything
+else, **keep the SSH pipe open and background it locally** instead. The
 remote job runs in the foreground of a session that stays up:
 
 ```bash

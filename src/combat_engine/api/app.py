@@ -33,7 +33,7 @@ from combat_engine.story import beat as beat_mod
 from combat_engine.story.module import ModuleError
 from combat_engine.story.save import Campaign, Persona, SaveError
 
-from . import crew, dto, feedback, render, replay, restart, whose
+from . import asks, crew, dto, feedback, render, replay, restart, whose
 from . import day as day_mode
 from . import hero as hero_mode
 from . import looks as looks_mode
@@ -306,6 +306,29 @@ class Hands(BaseModel):
     plays: bool = False
 
 
+class Habit(BaseModel):
+    """What one hero's power does in one case: `use`, `ask` or `leave`."""
+
+    actor: str
+    power: str
+    line: str
+    said: str
+
+
+@app.post("/api/encounter/{encounter_id}/habit")
+def habit(encounter_id: str, body: Habit) -> dto.EncounterStateDTO:
+    """When a power that answers something asks first. Any time, also while it asks. #2447."""
+    session = _session(encounter_id)
+    eid = session.wire.eid(body.actor)
+    if eid is None or not asks.mine(session, eid):
+        raise HTTPException(409, "That hero is not yours to play.")
+    try:
+        asks.choose(session, eid, body.power, body.line, body.said)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return render.state(session)
+
+
 @app.post("/api/encounter/{encounter_id}/hands")
 def hands(encounter_id: str, body: Hands) -> dto.EncounterStateDTO:
     """Take a hero over, or hand one to the computer, in the middle of a fight. #2399."""
@@ -392,7 +415,8 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
         out: list[str] = []
         while said < len(session.told) and session.told[said][0] <= upto:
             out += [f for f in [sentence(telling.close())] if f]
-            payload = {"n": said, "text": session.told[said][1]}
+            _, text, *about = session.told[said]
+            payload = {"n": said, "text": text, "about": about[0] if about else None}
             out.append(f"event: told\ndata: {json.dumps(payload)}\n\n")
             said += 1
         return out

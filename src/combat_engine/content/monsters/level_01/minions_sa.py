@@ -72,6 +72,8 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Ranged,
+    Relation,
+    Target,
     When,
     World,
     get,
@@ -1048,6 +1050,7 @@ def m5865a0(c: Cast) -> None:
     keywords=[Keyword.POISON],
     attack=Attack(vs=AC, printed=6),
     damage=Damage("", 3, dtype=DamageType.POISON, kind=MINION),
+    moves_first=("shift", 2),
 )
 def m5865a1(c: Cast) -> None:
     """This one's step is printed *before* the attack, so it is taken there
@@ -1214,21 +1217,18 @@ def _is_grabbed(world: World, eid: int) -> bool:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target(
+        "enemy", 1, label="one creature grabbing it",
+        fits=lambda world, eid, foe: world.relations.holds(Relation.GRABBED_BY, foe, eid),
+    ),
     attack=Attack(vs=AC, printed=6),
     damage=Damage("", 4, kind=MINION),
     requires=_is_grabbed,
     requires_text="must be held in a grab",
 )
 def m6210a0(c: Cast) -> None:
-    """It can only hit whatever is holding it, so a target the engine aimed
-    somewhere else is redirected to a holder rather than swung at."""
-    holders = set(c.grabbed_by())
-    victim = c.target if c.target in holders else next(iter(sorted(holders)), None)
-    if victim is None:
-        return
-    if c.strike(on=victim):
-        c.hit(on=victim)
+    if c.strike():
+        c.hit()
 
 
 @power(

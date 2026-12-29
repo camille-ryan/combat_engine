@@ -65,7 +65,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from combat_engine.content.monsters.level_03.lurkers_sa import _restricted_to
 from combat_engine.content.monsters.level_03.skirmishers_sa import _shoved_by_hand
 from combat_engine.content.monsters.level_07.controllers import _vanish
 from combat_engine.content.monsters.level_07.soldiers import _recharge_on
@@ -116,6 +115,7 @@ from combat_engine.engine import (
     Usage,
     When,
     Window,
+    both,
     power,
 )
 from combat_engine.engine.components import Initiative, Movement, Powers
@@ -150,6 +150,7 @@ from combat_engine.engine.triggers import (
     by_melee,
     by_power,
     by_ranged,
+    unseen_by_it,
 )
 from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
@@ -479,7 +480,7 @@ def m1077a1(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.TELEPORTATION],
     trigger="it attacks from invisibility and hits",
-    on=Trigger(Hit, by_me, "it attacks from invisibility and hits"),
+    on=Trigger(Hit, both(by_me, unseen_by_it), "it attacks from invisibility and hits"),
 )
 def m1077a2(c: Cast) -> None:
     """Asked at the `Hit`, which is still inside the window where it is true.
@@ -490,9 +491,6 @@ def m1077a2(c: Cast) -> None:
     settles the same question in `AttackDeclared` instead, which is also
     correct and is one event earlier than it has to be.
     """
-    ev = c.trigger
-    if ev is None or not c.is_hidden(from_=ev.target):
-        return
     c.teleport(6)
 
 
@@ -993,20 +991,14 @@ def m2304a1(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature granting combat advantage to it", grants_ca=True),
     keywords=[Keyword.HEALING],
     requires_text="requires combat advantage",
     attack=Attack(vs=FORT, printed=16),
     damage=Damage("2d8", 6, kind=LIMITED),
 )
 def m2304a2(c: Cast) -> None:
-    """The Requirement is about the target, so it is a redirection and not a
-    gate: `Target` filters on side and count and not on what the attacker has
-    over a creature, so the chooser can hand this row somebody it may not
-    swing at while a creature next to it qualifies. Throwing the row away
-    there is the mistake; aiming it at the one that qualifies is not.
-    """
-    victim = _restricted_to(c, 1, lambda w: has_combat_advantage(c.world, c.me, w))
+    victim = c.target
     if victim is None:
         return
     if c.strike(on=victim):

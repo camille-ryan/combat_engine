@@ -96,8 +96,10 @@ from combat_engine.engine import (
     about_me,
     power,
 )
+from combat_engine.engine.components import Initiative
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.query import concealment_of, cover_between, flanked_by
+from combat_engine.engine.skills import modifier
 
 #: A trait is armed once at the start of the fight and holds all fight.
 _HOLDS = When.ENCOUNTER
@@ -669,7 +671,8 @@ def rt_r7_t4(c: Cast) -> None:
     The other leg of the fork is the racial power the page offers
     instead, read off `Powers.known` the way `rt:r6-t3` reads it.
     """
-    if _holds(c, "p13213"):
+    # `f2580` swaps this one for a skill power, dealt with the hand.
+    if _holds(c, "p13213") or c.feat("f2580"):
         return
     mine = _my_class(c)
     if own := c.build_choice(f"option:{c.ref}:"):
@@ -946,6 +949,11 @@ def rt_r20_t3(c: Cast) -> None:
     Not `ENCOUNTER` (#210): the card prints no limit, and initiative is
     rolled once a fight anyway.
     """
+    _slip_out_of_sight(c)
+
+
+def _slip_out_of_sight(c: Cast) -> None:
+    """Any cover or concealment, and one Stealth check: hidden."""
     me = c.me
     foes = c.enemies()
     sheltered = concealment_of(c.world, me) is not Cover.NONE or any(
@@ -1867,10 +1875,7 @@ def rt_r69_t2(c: Cast) -> None:
 # Both races are **variants**: `#896` gives them a parent (`r1`) and the
 # sheet that comes with it, which is what makes a character able to hold
 # these at all. Both clauses below print "This benefit replaces rt:r1-t1",
-# and **nothing drops that trait yet** -- `RaceLine.replaces` carries the
-# ref and no reader applies it, so a character naming r67 has this *and*
-# the trait it replaces. Recorded here rather than marked: the row is
-# complete, the gap is one layer out in chargen.
+# and `RaceLine.traits` drops that one. #1979.
 
 
 @power("rt:r67-t0", level=0, cls="", usage=AT_WILL,
@@ -1934,3 +1939,72 @@ def rt_r68_t1(c: Cast) -> None:
         if ctx.get("target") is not None else False,
         on=me, until=_HOLDS,
     )
+
+
+# -- the other seven variants ------------------------------------------
+#
+# What each replaces is `RaceLine.replaces`' business. The skill swaps
+# (`rt:r56-t0`, `rt:r57-t1`, `rt:r64-t0`) and the scores (`rt:r68-t2`) are on the
+# sheet with no row, as every race's are. #1979.
+
+
+@power("rt:r54-t0", level=0, cls="", usage=AT_WILL,
+       action=ActionType.NONE, reach=PERSONAL, target=SELF)
+def rt_r54_t0(c: Cast) -> None:
+    c.bonus("save", 5, kind="racial", on=c.me, until=_HOLDS,
+            when=_ongoing(DamageType.PSYCHIC))
+
+
+_inert("rt:r54-t1", "Proficiency, which is a build-time sentence.",
+       proficiency=("w3608", "w3616"))
+_inert("rt:r55-t0", "Proficiency, which is a build-time sentence.",
+       proficiency=("w3604", "w3603"))
+_inert("rt:r55-t1",
+       "A light shield. `chargen.armour_opened` reads it, as it does a feat's.",
+       proficiency=("a7",))
+_inert("rt:r56-t1", "Proficiency, which is a build-time sentence.",
+       proficiency=("w3631", "w3630"))
+_inert("rt:r57-t0", "Proficiency, which is a build-time sentence.",
+       proficiency=("w3631", "w3630"))
+_inert("rt:r57-t2", "Three implements, whatever the class.",
+       proficiency=("w:orb", "w:staff", "w:wand"))
+_inert("rt:r58-t1", "Proficiency, which is a build-time sentence.",
+       proficiency=("w3595", "w3598", "w3617"))
+_inert("rt:r64-t1", "Proficiency, which is a build-time sentence.",
+       proficiency=("w3631", "w3630"))
+
+
+@power("rt:r58-t0", level=0, cls="", usage=ENCOUNTER,
+       action=ActionType.MOVE, reach=PERSONAL, target=SELF)
+def rt_r58_t0(c: Cast) -> None:
+    c.shift(c.speed_of())
+
+
+@power("rt:r59-t0", level=0, cls="", usage=AT_WILL,
+       action=ActionType.FREE, reach=PERSONAL, target=NO_TARGET,
+       trigger="you roll initiative",
+       on=Trigger(InitiativeRolled, about_me, "you roll initiative"))
+def rt_r59_t0(c: Cast) -> None:
+    """The Perception result takes the place of the roll, and anything already
+    added to the roll stays on it. Offered first when Perception is the better
+    of the two before either die is looked at. Every roll is in before the first
+    is announced, so "lower than yours" can be asked of them all."""
+    me, ev = c.me, c.trigger
+    init = c.world.need(me, Initiative)
+    fixed = ev.rolled - init.natural
+    if not c.may("use a Perception check for initiative",
+                 worth_it=lambda: modifier(c.world, me, "perception") >= fixed):
+        return
+    mine = c.initiative(c.check("perception").total - ev.rolled, on=me)
+    for ally in c.within(10, side="ally"):
+        if ally != me and c.world.need(ally, Initiative).rolled < mine:
+            c.initiative(2, on=ally, kind="racial")
+
+
+@power("rt:r59-t1", level=0, cls="", usage=AT_WILL,
+       action=ActionType.FREE, reach=PERSONAL, target=NO_TARGET,
+       trigger="you roll initiative",
+       on=Trigger(InitiativeRolled, about_me, "you roll initiative"))
+def rt_r59_t1(c: Cast) -> None:
+    """The same sentence as `rt:r20-t3`."""
+    _slip_out_of_sight(c)

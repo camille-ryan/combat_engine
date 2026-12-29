@@ -174,7 +174,7 @@ def p11221(c: Cast) -> None:
 
         c.watch(PowerResolved, settle, until=When.EOT, once=True)
 
-    c.watch(Hit, herd, until=When.ENCOUNTER)
+    c.watch(Hit, herd, until=When.ENCOUNTER, waits=False)
 
 
 @power(

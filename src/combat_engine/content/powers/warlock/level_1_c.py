@@ -739,12 +739,12 @@ def p6857(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     keywords=[Keyword.ARCANE, Keyword.WEAPON],
-    attack=Attack(CHA, vs=AC),
+    attack=Attack((CHA, CON), vs=AC),
     basic="melee",
 )
 def p7402(c: Cast) -> None:
     if c.strike():
-        c.damage(c.w(1), c.cha_mod)
+        c.damage(c.w(1), c.attack_mod)
         c.slide(1)
 
 

@@ -105,8 +105,9 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Any, NamedTuple
 
+from . import settle
 from .cast import Cast
-from .query import attack_rolls_twice, defence
+from .query import attack_rolls_twice, deals_half, defence
 from .resolve import AttackResult, _mods, damage_ctx, situational_attack
 from .types import DamageType
 
@@ -324,6 +325,7 @@ class Ledger(Cast):
         who = self._who(on)
         if who is None:
             return AttackResult()
+        settle.rolls(self.world, self.me, who)
         said = self._declare(who, vs)
         if said.cancelled:
             self.result = AttackResult(target=who, cancelled=True)
@@ -386,10 +388,11 @@ class Ledger(Cast):
             self.rolling = None
         for _ in range(3):
             was = self.result.hit
-            self._announce(who)
+            told = self._announce(who)
             # A reroll that turns a miss into a hit is announced again, as in `resolve`.
             if self.result.hit == was:
                 break
+            settle.undone(self.world, told)
         # A miss that a bonus made a hit, with no other die rolled: from which face. #2101.
         if (not hit and self.result.hit and not keep and natural > 1
                 and rolled == self._at == len(self._prefix)
@@ -400,7 +403,7 @@ class Ledger(Cast):
     def _say_rolled(self, who: int, vs: Any) -> None:
         """Say what the die showed, for what answers that and not the hit. #2294."""
         from .events import AttackRolled
-        from .resolve import settle
+        from .resolve import settle as judge
 
         got = self.result
         if got is None:
@@ -422,9 +425,9 @@ class Ledger(Cast):
         got.target_defence = defence(self.world, who, vs, ctx)
         # Judged again only if somebody changed it: `crits=False` is not in the numbers.
         if was != (got.natural, got.total, got.target_defence):
-            settle(got, floor=20 - self._crit_range())
+            judge(got, floor=20 - self._crit_range())
 
-    def _announce(self, who: int) -> None:
+    def _announce(self, who: int) -> Any:
         """Emit the `Hit` or `Miss` so everything watching for one fires.
 
         The other half of #249. Nothing here went through `resolve.attack`, so
@@ -464,7 +467,7 @@ class Ledger(Cast):
         ev.charge = self.charge
         ev.granted_by = self.granted_by
         ev.granted_via = self.granted_via
-        self.world.bus.emit(ev)
+        return self.world.bus.emit(ev)
 
     def strike(self, *, plus: int = 0, keep: str = "", **kw: Any) -> AttackResult:
         from .dsl import get
@@ -514,8 +517,25 @@ class Ledger(Cast):
                 from_attack: bool = True, dtype: Any = DamageType.UNTYPED,
                 dtypes: Any = (), swung: bool = False, **_kw: Any) -> Fraction:
         """What standing modifiers add to this blow, as `deal_damage` adds them."""
+        ctx = self._blow_ctx(who, detail, crit=crit, from_attack=from_attack, dtype=dtype,
+                             dtypes=dtypes, swung=swung)
+        return sum(
+            (_standing(self.world, self.me, what, ctx)
+             for what, asked in (("damage", from_attack), ("crit_damage", crit))
+             if asked), Fraction(0))
+
+    def _halves(self, who: int, detail: str = "", *, from_attack: bool = True,
+                **kw: Any) -> bool:
+        """Weakened, or a row that says "half damage": `deal_damage`'s own question.
+        A weakened creature's swings were worth as much as anybody's."""
+        return from_attack and (deals_half(self.world, self.me) or _mods(
+            self.world, self.me, "deals_half", self._blow_ctx(who, detail, **kw)) > 0)
+
+    def _blow_ctx(self, who: int, detail: str = "", *, crit: bool = False,
+                  from_attack: bool = True, dtype: Any = DamageType.UNTYPED,
+                  dtypes: Any = (), swung: bool = False, **_kw: Any) -> dict[str, Any]:
         types = tuple(dict.fromkeys(dtypes)) or tuple(self._typed(dtype))
-        ctx = damage_ctx(
+        return damage_ctx(
             self.world, self.me, who, types, detail or self.ref,
             from_attack=from_attack, opportunity=self.opportunity,
             charge=self.charge, granted_by=self.granted_by,
@@ -523,10 +543,6 @@ class Ledger(Cast):
             weapon=self._swung_weapon() if swung else "",
             hand=getattr(self, "_swung_hand", "") if swung else "",
         )
-        return sum(
-            (_standing(self.world, self.me, what, ctx)
-             for what, asked in (("damage", from_attack), ("crit_damage", crit))
-             if asked), Fraction(0))
 
     def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
                                            str | int]) -> None:
@@ -540,6 +556,17 @@ class Ledger(Cast):
         if who is None:
             return 0
         extra = self._riders(who, crit=self.crit, swung=True, **kw)
+        plus = self._enhancement() + self._grip(dice)
+        if self._halves(who, crit=self.crit, swung=True, **kw):
+            whole = Fraction(bonus + plus) + extra
+            if self.crit:
+                self._dealt(who, ("flat", 0, (most(dice) + whole + mean(
+                    self._high_crit_dice())) // 2, 0, False, 0))
+            elif whole.denominator == 1:
+                self._dealt(who, ("half", dice, int(whole), 0, False, 0))
+            else:
+                self._dealt(who, ("flat", 0, (mean(dice) + whole) / 2, 0, False, 0))
+            return int(mean(dice)) + bonus + 1
         if extra:
             self._dealt(who, ("flat", 0, extra, 0, False, 0))
         # **Asked at record time and not in `worth`.** The dice depend on the
@@ -547,8 +574,7 @@ class Ledger(Cast):
         # of -- and asking the `Cast` is what keeps one reading of "which
         # dice" rather than two. Only on a critical, because that is the only
         # branch `Cast.damage` adds it on. #678.
-        self._dealt(who, ("full", dice, bonus,
-                          self._enhancement() + self._grip(dice), self.crit,
+        self._dealt(who, ("full", dice, bonus, plus, self.crit,
                           self._high_crit_dice() if self.crit else 0))
         # A body writing `if c.damage(...):` is asking whether damage landed,
         # so this has to come back truthy.
@@ -561,6 +587,9 @@ class Ledger(Cast):
             return 0
         # Added after the halving, as `deal_damage` does.
         extra = self._riders(who, f"{self.ref} (half)", **kw)
+        if self._halves(who, f"{self.ref} (half)", **kw):
+            self._dealt(who, ("flat", 0, (halved(dice, int(bonus)) + extra) / 2, 0, False, 0))
+            return int(mean(dice)) + bonus
         if extra:
             self._dealt(who, ("flat", 0, extra, 0, False, 0))
         # No high crit: `Cast.half_damage` does not add it, and a halved
@@ -572,7 +601,9 @@ class Ledger(Cast):
         who = self._who(on)
         if who is None:
             return 0
-        self._dealt(who, ("flat", 0, amount + self._riders(who, **kw), 0, False, 0))
+        total = amount + self._riders(who, **kw)
+        self._dealt(who, ("flat", 0, total // 2 if self._halves(who, **kw) else total,
+                          0, False, 0))
         return amount
 
     def ongoing(self, amount: int, *_a: Any, on: int | None = None,
@@ -751,8 +782,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     damaged by the act of measuring it. `engine/threat.py` is the caller that
     gets this right, on a scratch board.
     """
-    from combat_engine.engine.components import Budget, Health, Position, Powers
-    from combat_engine.engine.dsl import get
+    from combat_engine.engine.components import Budget, Health, Position, Powers, Shrouds
+    from combat_engine.engine.dsl import get, many_at_once
     from combat_engine.engine.events import DamageApplied
     from combat_engine.engine.movement import place
 
@@ -792,10 +823,15 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             c._setup(prefix, summed)
             c.only = only
             world.rng = _Mean(was, c)
+            one = settle.begin(world, me, [target] if row.target.count else (),
+                               many_at_once(row, branch))
             try:
                 body(c)
+                settle.play(one)
             except _Rolled as r:
                 return None, r, c._saved
+            finally:
+                settle.end(world, one)
             # What this Ledger lays it only notes down. One left standing was laid by
             # another power, or by a rider. #2041.
             left = [eff for who in ((target,) if only is None else sorted(only))
@@ -814,7 +850,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     stood = {e: at.square for e in (me, target, *(only or ()))
              if (at := world.get(e, Position))}
     live = set(world.effects.live)
-    uses = [deepcopy(had) for kind in (Powers, Budget)
+    uses = [deepcopy(had) for kind in (Powers, Budget, Shrouds)
             if (had := world.get(me, kind)) is not None]
 
     def walk(prefix: list[tuple[bool, bool, int]],

@@ -737,13 +737,19 @@ def _not_grabbing(world: World, eid: int) -> bool:
     recharge_while=_not_grabbing,
 )
 def m3101a1(c: Cast) -> None:
-    """The Hit line only. The printed Sustain Standard -- crush the held
-    creature and feed on it -- has no hook to hang on: an effect can carry a
-    `sustain_cost` but nothing runs when the cost is paid, so there is
-    nowhere to put the damage and the healing. See the report."""
-    if c.strike():
-        c.hit()
-        c.grab()
+    """The grab ends unless a standard action keeps it, and keeping it feeds on
+    whoever is held."""
+    if not c.strike():
+        return
+    c.hit()
+    victim = c.target
+    held = c.grab(until=When.SUSTAIN, sustain=STANDARD)
+
+    def feed() -> None:
+        c.damage("2d8", 4, on=victim, detail=c.ref)
+        c.heal(5, on=c.me)
+
+    c.on_sustain(held, feed)
 
 
 @power(
@@ -1051,10 +1057,8 @@ def m497a1(c: Cast) -> None:
     attack=Attack(vs=REF, printed=4),
 )
 def m497a2(c: Cast) -> None:
-    """A grab and nothing else; the printed escape DC has nowhere to go, and
-    `c.grab` uses the standard one."""
     if c.strike():
-        c.grab()
+        c.grab(dc=18)
 
 
 # -- m5025 ------------------------------------------------------------------

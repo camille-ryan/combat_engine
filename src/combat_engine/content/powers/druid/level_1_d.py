@@ -575,6 +575,7 @@ def p5366(c: Cast) -> None:
     c.watch(
         Dropped, last_gasp, until=When.ENCOUNTER, once=True,
         label=f"{c.ref} last command",
+        waits=False,
     )
 
 

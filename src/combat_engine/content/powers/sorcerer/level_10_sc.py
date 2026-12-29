@@ -53,7 +53,8 @@ def by_burst(world: World, me: int, ev: Any) -> bool:
     target=ONE_CREATURE,
     keywords=[Keyword.ARCANE],
     trigger="you are hit by an area or a close attack",
-    on=Trigger(Hit, both(targets_me, by_burst), "you are hit by an area or close attack"),
+    on=Trigger(Hit, both(targets_me, by_burst), "you are hit by an area or close attack",
+        at_once=True),
 )
 def p5281(c: Cast) -> None:
     c.also_hits()

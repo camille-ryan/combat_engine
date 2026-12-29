@@ -1101,7 +1101,7 @@ def _my_implement_hit(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M3540_IMPLEMENT_HIT,
-    on=Trigger(Hit, _my_implement_hit, _M3540_IMPLEMENT_HIT),
+    on=Trigger(Hit, _my_implement_hit, _M3540_IMPLEMENT_HIT, at_once=True),
 )
 def m3540a3(c: Cast) -> None:
     """The extra damage goes where the triggering blow landed, which is what
@@ -1543,11 +1543,7 @@ def m3559a3(c: Cast) -> None:
         return
     near = min(foes, key=lambda f: (distance_between(c.world, mate, f), f))
     c.shift(2, who=mate, toward=near)
-    victim = c.choose(
-        [f for f in foes if c.adjacent_to(f, mate)], "which enemy to attack", who=mate,
-    )
-    if victim is not None:
-        c.basic(who=mate, on=victim)
+    c.grant_basic(mate)
 
 
 @power(

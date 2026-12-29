@@ -93,6 +93,8 @@ def p15848(c: Cast) -> None:
     if victim is None:
         return
     dice = 1 + (c.level >= 11) + (c.level >= 21)
+    if any(e.label == "p14426" for e in c.world.effects.of(c.me)) and c.may("shift first"):
+        c.shift(1, toward=victim)
     if not c.basic(on=victim):
         return
     if c.landed:

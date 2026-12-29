@@ -67,6 +67,7 @@ from combat_engine.engine.components import (
     Movement,
     Position,
     Powers,
+    Shrouds,
     Side,
 )
 from combat_engine.engine.durations import When, keywords_of
@@ -347,6 +348,10 @@ def keep_up(world: Any) -> None:
     doors = [d.shut for d in world.grid.doors]
     moved = moved or seen.get("doors", doors) != doors
     seen["doors"] = doors
+    # A shroud is a count, and no effect. #2504.
+    hung = [(eid, held.on, held.count) for eid, held in world.each(Shrouds)]
+    moved = moved or seen.get("hung", hung) != hung
+    seen["hung"] = hung
     # A power used up by a miss leaves no effect behind, and its owner can do less. #2088.
     spent = [(eid, sorted(ref for ref in known.used if not known.available(ref)))
              for eid in creatures(world)
@@ -598,6 +603,20 @@ def _moved(held: Any, world: Any, w: Any, done: dict[int, Any]) -> Any:
     return fn
 
 
+def _new_day(w: Any, me: int) -> None:
+    """Forget what it has done this round and this turn: here it is always round 1.
+
+    A hero measured just after their extra dice paid in round 1 looked to have paid here
+    too, so every row was priced without them, and kept that price. #2527."""
+    known, budget = w.get(me, Powers), w.get(me, Budget)
+    if known is not None:
+        for spent in (known.latched, known.last_round, known.last_turn):
+            spent.clear()
+    if budget is not None:
+        budget.refresh()
+        budget.immediate_round = budget.opportunity_turn = -1
+
+
 def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
     """A fresh board holding a copy of `eid` and the baseline opponent.
 
@@ -657,6 +676,7 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
             mine.team = Team.PC
         _roll_here(w, me)
         _ask_here(world, w, me)
+        _new_day(w, me)
         ours, theirs = w.get(me, Mods), world.get(eid, Mods)
         if ours is not None and theirs is not None:
             passing = _passing(world, eid)
@@ -830,6 +850,8 @@ def scrub(w: Any, me: int, foe: int) -> None:
     # A bystander, and whoever a row brought in. #2137.
     for who in [e for e, _ in w.each(Health) if e not in (me, foe)]:
         w.despawn(who)
+    if (hung := w.get(me, Shrouds)) is not None:
+        hung.on, hung.count = 0, 0
     _switch_on(w, me, foe)
     for who in (me, foe):
         health = w.get(who, Health)
@@ -943,6 +965,9 @@ HURT = "hurt already"
 #: In a `sort`: the attacker has laid this row on the target, a quarry or a curse or an
 #: oath. And that another enemy stands beside the attacker, which some of them mind. #2401.
 MARKED = "marked by the attacker:"
+#: In a `sort`: how many shrouds of the attacker's the target carries. Posed before a mark,
+#: which adds one. #2504.
+SHROUDED = "carries shrouds:"
 CROWDED = "another beside the attacker"
 #: Somebody of this side stands beside the one attacked, and not beside the attacker. #2430.
 BESIDE = {Team.ENEMY: "a foe beside the target", Team.PC: "a friend beside the target"}
@@ -1139,7 +1164,30 @@ def _marks(world: Any, eid: int, target: int) -> frozenset[str]:
         e for e in world.effects.of(eid) if any(target in rel[1:] for rel in e.relations))]
     on = frozenset(MARKED + e.by for e in laid
                    if e.source == eid and is_mark(e.by) and mark_pays(world, eid, e.by))
+    if (count := shrouds(world, eid, target)):
+        on |= {f"{SHROUDED}{count}"}
     return on | {CROWDED} if on and crowded(world, eid, target) else on
+
+
+def shrouds(world: Any, eid: int, target: int) -> int:
+    """How many of its shrouds this target carries."""
+    held = world.get(eid, Shrouds)
+    return held.count if held is not None and held.on == target else 0
+
+
+def _moves_the_shrouds(world: Any, eid: int, ref: str) -> bool:
+    """Does this mark hang a shroud? Then it is paid once, and not round after round."""
+    store, key = memo(world, ROWS), (eid, "shrouds", ref)
+    if key not in store:
+        made = _bench(world, eid)
+        store[key] = False
+        if made is not None:
+            w, me, foe = made
+            _afresh(w, me, foe)
+            _pose_the_sort(w, me, foe, frozenset({MARKED + ref}))
+            store[key] = shrouds(w, me, foe) > 0
+            _afresh(w, me, foe)
+    return store[key]
 
 
 def _coats(world: Any, eid: int, target: int) -> frozenset[str]:
@@ -1213,6 +1261,9 @@ def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
         if (side := next((s for s, it in BESIDE.items() if word.startswith(it)), None)):
             far = word.removeprefix(BESIDE[side] + ", ")
             _crowd(w, me, side, int(far.rstrip("+")), 1 + far.endswith("+"))
+            continue
+        if word.startswith(SHROUDED):
+            w.add(me, Shrouds(on=foe, count=int(word.removeprefix(SHROUDED))))
             continue
         if word.startswith(MARKED):
             # By a real `Cast`: what a mark pays on a later hit is noted by whoever laid it,
@@ -1521,6 +1572,8 @@ def mark_worth(world: Any, eid: int, ref: str, target: int, now: bool) -> float:
     """What laying this mark on `target` adds to this creature's plain blows, in hit points,
     for as long as both last. `now` is whether it still has this turn's attack to make."""
     rounds = min(rounds_left(world, eid), rounds_left(world, target)) - (not now)
+    if _moves_the_shrouds(world, eid, ref):
+        rounds = min(1.0, rounds)
     return max(0.0, rounds) * max(0.0, mark_gain(
         world, eid, ref, _plain_blow(world, eid), target))
 
@@ -1531,7 +1584,16 @@ def mark_gain(world: Any, eid: int, ref: str, blow: str, target: int) -> float:
     if MARKED + ref in sort:
         return 0.0
     more = sort | {MARKED + ref} | ({CROWDED} if crowded(world, eid, target) else frozenset())
-    return row_damage(world, eid, blow, sort=more) - row_damage(world, eid, blow, sort=sort)
+    gain = row_damage(world, eid, blow, sort=more) - row_damage(world, eid, blow, sort=sort)
+    held = world.get(eid, Shrouds)
+    if (held is not None and held.count and held.on != target and alive(world, held.on)
+            and _moves_the_shrouds(world, eid, ref)):
+        # They leave whoever carries them now. #2504.
+        there = _sort_for(world, eid, blow, held.on)
+        bare = frozenset(w for w in there if not w.startswith(SHROUDED))
+        gain -= (row_damage(world, eid, blow, sort=there)
+                 - row_damage(world, eid, blow, sort=bare))
+    return gain
 
 
 def stance_gain(world: Any, eid: int, ref: str, blow: str = "",

@@ -71,8 +71,9 @@ def _dominated_me(world: World, me: int, ev: Any) -> bool:
     keywords=PSIONIC,
 )
 def p11324(c: Cast) -> None:
-    """Hover and the altitude limit are not modelled; the fly speed is."""
+    """Hovering is staying up while stunned, and nothing here falls for being stunned."""
     c.mode("fly", c.speed_of(), until=When.ENCOUNTER, on=c.me)
+    c.altitude_limit(2, on=c.me, until=When.ENCOUNTER)
 
 
 @power(

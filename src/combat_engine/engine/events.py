@@ -556,6 +556,8 @@ class AdjacencyGained(Event):
     actor: int
     other: int
     mover: int = 0
+    #: How the mover got here, as `Moved.kind_`.
+    kind_: str = field(default="", repr=False)
 
 
 @dataclass

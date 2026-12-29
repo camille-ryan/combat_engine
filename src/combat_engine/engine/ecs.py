@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .events import Bus
+    from .events import Bus, Event
     from .grid import Grid
     from .rng import Rng
     from .zones import Zone
@@ -57,6 +57,22 @@ class PerFight[T]:
         if self not in world.kept:
             world.kept[self] = self.make()
         return world.kept[self]
+
+
+@dataclass(frozen=True)
+class Asking:
+    """What a "trigger" question is about, for whoever answers. #2447.
+
+    `event` set `ref` off, by its trigger number `branch`. `wasted` is a yes that would
+    throw a success away. `turns` is whether a yes would turn this hit into a miss, and
+    None when that is no question for this power.
+    """
+
+    ref: str
+    event: Event
+    wasted: bool = False
+    branch: int = 0
+    turns: bool | None = None
 
 
 class World:
@@ -183,6 +199,9 @@ class World:
         #:
         #: Read through the attack context, never directly from a row.
         self.provocation: Any = None
+        #: The powers being carried out right now, innermost last, each with the answers
+        #: that wait for its attack to be settled: `engine/settle.py`. #2453.
+        self.blows: list[Any] = []
         #: Whether the party is between fights, having just rested --
         #: `"short"`, `"extended"` or `""`.
         #:
@@ -245,7 +264,7 @@ class World:
         #: while that world is live, and a live object's address is not
         #: reused.
         self.latches: set[Any] = set()
-        #: Four guards, each here and not in its module: creature numbers start
+        #: Five guards, each here and not in its module: creature numbers start
         #: over in every world, and a fight can stop half way to ask a player.
         #: Kept for the whole program, one waiting fight held them against every
         #: other fight. #2470.
@@ -254,6 +273,8 @@ class World:
         #: reach itself: two creatures whose basic attack is "on a miss, an ally
         #: attacks" handed it back and forth 131 times before the stack died.
         self.in_flight: set[tuple[int, str]] = set()
+        #: Which of those are already one blow deep in themselves: `dsl.one_deeper`.
+        self.deeper: set[tuple[int, str]] = set()
         #: The uses running now, innermost last. Read by `dsl.running_below`: "the
         #: ally also becomes a target of the power" reaches the use around it.
         self.running: list[Any] = []
@@ -274,6 +295,11 @@ class World:
         # What a creature is being picked for, while that is asked. See `Cast.whom`.
         self.picking: Picking | None = None
         self.decider: Callable[[int, str, list[Any], str], Any] | None = None
+        #: What the "trigger" question being asked right now is about.
+        self.asking: Asking | None = None
+        #: Whom the "may" question being asked right now is about: "slide it 1
+        #: square?" None when it is about the asker, or nobody. #2264.
+        self.about: int | None = None
 
     # -- choices -------------------------------------------------------------
 

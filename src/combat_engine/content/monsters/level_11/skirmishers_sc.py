@@ -151,6 +151,7 @@ from combat_engine.engine import (
     use,
     would_hit_me,
 )
+from combat_engine.engine.components import Powers
 from combat_engine.engine.dsl import get
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.movement import overrun
@@ -1571,14 +1572,7 @@ def m3934a2(c: Cast) -> None:
     charge picks its own once the throw has gone. `c.charge_at` is what marks
     the swing as a charge, which is what every charge rider reads.
     """
-    me = c.me
-    shot = min(
-        (foe for foe in c.enemies() if c.distance(foe) <= 10),
-        key=c.distance,
-        default=None,
-    )
-    if shot is not None:
-        use(c.world, me, "m3934a1", targets=[shot], spend=False)
+    c.use_on_a_foe("m3934a1", spend=False)
     c.charge_one()
 
 
@@ -1828,7 +1822,7 @@ def m4160a8(c: Cast) -> None:
         if ev.attacker == who and ev.target == me:
             c.teleport(6)
 
-    c.watch(Miss, slipped, until=When.EOT, on=me, once=True, label=f"{c.ref} slipped")
+    c.watch(Miss, slipped, until=When.EOT, on=me, once=True, label=f"{c.ref} slipped", waits=True)
 
 
 # ==========================================================================
@@ -2501,15 +2495,16 @@ def m6157a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16),
     damage=Damage("4d6", 15, kind=LIMITED),
+    moves_first=("shift", 2),
 )
 def m6157a1(c: Cast) -> None:
     """"Before or after" -- the step is taken after, so the swing is rolled
     while the target is still the one the chooser handed over. Taken first it
     would pick its own destination and could leave the target out of
     reach."""
-    if c.strike():
-        c.hit()
-    c.shift(2)
+    with c.either_side("shift 2 squares", lambda: c.shift(2), early=False):
+        if c.strike():
+            c.hit()
 
 
 _M6157_STRUCK = "the m6157 is hit by an attack"
@@ -2613,10 +2608,9 @@ def m6202a2(c: Cast) -> None:
     total = c.speed_of()
     half = max(1, total // 2)
     c.move(half, at="fly")
-    victim = min(c.enemies(), key=c.distance, default=None)
+    victim = c.use_on_a_foe("m6202a1", spend=False)
     if victim is not None:
         c.no_provoke(from_=victim, on=me, until=When.EOT)
-        use(c.world, me, "m6202a1", targets=[victim], spend=False)
     rest = total - half
     if rest > 0:
         c.move(rest, at="fly")
@@ -3105,20 +3099,13 @@ def m997a4(c: Cast) -> None:
     with no target is None and so no attack at all."""
     me = c.me
     pack = [me, *[a for a in c.allies() if c.distance(a) <= 20 and alive(c.world, a)]]
-    who = c.choose(sorted(pack), f"{c.ref}: who swings")
+    # One with an enemy in reach, if there is one.
+    ready = [a for a in pack if (known := c.world.get(a, Powers)) is not None
+             and any(c.in_reach_of(ref, a) for ref in (known.basic, known.ranged) if ref)]
+    who = c.whom(ready or pack, "who attacks", to="aid")
     if who is None:
         return
-    victim = min(
-        (f for f in c.enemies() if alive(c.world, f)),
-        key=lambda f: distance_between(c.world, who, f),
-        default=None,
-    )
-    if victim is None:
-        return
-    if who == me:
-        c.basic(on=victim)
-    else:
-        c.grant_attack(who, on=victim)
+    c.grant_basic(who)
 
 
 @power(

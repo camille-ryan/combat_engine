@@ -220,6 +220,7 @@ def p9835(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=PRIMAL_WEAPON,
     attack=Attack(STR, vs=AC),
+    moves_first=("move", lambda c: 4 + (c.wis_mod if c.build("f1s3") else 0)),
 )
 def p9836(c: Cast) -> None:
     if c.first:

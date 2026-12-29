@@ -206,7 +206,7 @@ def f288(c: Cast) -> None:
     me = c.me
     for friend in allies(c.world, me):
         if friend != me and distance_between(c.world, me, friend) <= 10:
-            c.initiative(1, on=friend)
+            c.initiative(1, on=friend, kind="racial")
 
 
 @power("f446", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

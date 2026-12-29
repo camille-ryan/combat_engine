@@ -84,9 +84,10 @@ function loadSettings() {
   // One that is on must not hide: it changes the whole story.
   $("more").open = $("opt-god").checked || $("opt-scripted").checked;
   $("opt-fights").replaceChildren(...WHO.map(([value, words]) => new Option(words, value)));
-  // "1" is from when it was a box to tick.
+  // The player's own hero is theirs unless they say otherwise. "" is from when nobody had to
+  // say it, so it's no choice.
   const fights = localStorage.getItem(KEYS.fights);
-  $("opt-fights").value = fights === "1" ? "own" : WHO.some(([value]) => value === fights) ? fights : "";
+  $("opt-fights").value = fights === "nobody" ? "" : fights === "all" ? "all" : "own";
   $("opt-death").value = localStorage.getItem(KEYS.death) === "companion" ? "companion" : "end";
 }
 
@@ -668,11 +669,9 @@ function whoActs(st) {
 
 function draw(st) {
   $("module-name").textContent = bookName(st.module || "Story");
-  // Between scenes the server is on the next one already, and its name gives it away. The
-  // book's own number for it is no help to a player.
+  // Between scenes the server is on the next one already, and its name gives it away.
   const between = st.dressing || st.gathering || ["door", "level", "heir", "raise"].includes(st.asking?.kind);
-  $("scene-line").textContent = between ? ""
-    : (st.scene_name || "").replace(/^(encounter|session)\s[\w-]+:\s*/i, "");
+  $("scene-line").textContent = between ? "" : st.scene_name || "";
   // Drawn only when it changes: a poll must not swap a button under a click.
   // Who can still be sent away: "send away NAME, a such-and-such". #2344.
   const leaves = new Map((st.asking?.options || []).flatMap((o, i) => (o.ref?.startsWith("leave ")
@@ -706,7 +705,8 @@ function draw(st) {
   drawSkills(st.skills || [], Boolean(st.asking) && st.asking.kind === "say");
   state.few = st.heroes.filter((h) => h.plays && !h.dead).length === 1;
   drawWho(st);
-  state.mapped = new Set((st.map?.places || []).map((p) => p.option).filter((o) => o !== null));
+  // A door keeps its button beside the map: one press, as in a house with no map.
+  state.mapped = new Set((st.map?.places || []).filter((p) => p.kind !== "door").map((p) => p.option).filter((o) => o !== null));
   drawTown(st.map, st.asking?.kind === "door");
   drawChoices(st.asking);
   drawFinds(st.finds || []);
@@ -824,7 +824,7 @@ async function start() {
   };
   writeSetting(KEYS.god, body.god);
   writeSetting(KEYS.scripted, body.scripted);
-  localStorage.setItem(KEYS.fights, body.fights);
+  localStorage.setItem(KEYS.fights, body.fights || "nobody");
   localStorage.setItem(KEYS.death, body.on_death);
   $("start-why").textContent = "";
   let st;

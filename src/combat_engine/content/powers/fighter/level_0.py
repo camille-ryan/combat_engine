@@ -45,6 +45,8 @@ from combat_engine.engine import (
     Attack,
     AttackDeclared,
     Cast,
+    Condition,
+    ConditionEnded,
     Dropped,
     Effect,
     Hit,
@@ -60,7 +62,8 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.query import distance_between, team
+from combat_engine.engine.expect import most
+from combat_engine.engine.query import distance_between, swung, team
 from combat_engine.engine.query import squares as squares_of
 
 from .footwork import aura_ring, close_by_shift
@@ -261,6 +264,8 @@ def p12660(c: Cast) -> None:
         ]
 
     aura_ring(c, hold, side="enemy", give=give)
+    if any(e.label == "p14426" for e in c.world.effects.of(me)):
+        c.resize_aura(c.ref, to=2)
 
 
 @power(
@@ -424,15 +429,57 @@ def _my_melee_basic_hit(world: World, me: int, ev: Hit) -> bool:
     target=NO_TARGET,
     keywords=MARTIAL_WEAPON,
     trigger=_BASIC_LANDED,
-    on=Trigger(Hit, _my_melee_basic_hit, _BASIC_LANDED),
+    on=Trigger(Hit, _my_melee_basic_hit, _BASIC_LANDED, at_once=True),
 )
 def p12668(c: Cast) -> None:
-    """Extra damage "from the triggering attack", dealt as a second packet:
-    the blow has already been rolled by the time a No Action answers it."""
+    """Extra damage "from the triggering attack": more dice on that blow, whose damage is
+    still to be rolled. A blow of its own had the weapon's bonus a second time. #2040.
+
+    The feats that change it are written here (#550), since the damage is no longer
+    announced under this row's name for them to hear."""
     ev = c.trigger
     if ev is None:
         return
-    c.damage(c.w(3 if c.level >= 27 else 2 if c.level >= 17 else 1), on=ev.target)
+    foe, blow = ev.target, ev.power
+    dice = 3 if c.level >= 27 else 2 if c.level >= 17 else 1
+    arm = swung(c.world, c.me, ev.ctx or {})
+    kind = {arm.group, *arm.properties} if arm is not None else set()
+    if "flail" in kind and c.feat("f3604") and c.may("knock it prone", on=foe):
+        dice -= 1
+        with c.credit("f3604"):
+            c.prone(on=foe)
+            _swings_if_it_stands(c, foe)
+    if "hammer" in kind and c.feat("f3605") and c.may("daze it", on=foe):
+        dice -= 1
+        with c.credit("f3605"):
+            c.dazed(on=foe, until=When.EONT)
+    if "spear" in kind and c.feat("f3612") and c.may("immobilize it", on=foe):
+        dice -= 1
+        with c.credit("f3612"):
+            c.immobilized(on=foe, until=When.EONT)
+    if "staff" in kind and c.feat("f3613"):
+        with c.credit("f3613"):
+            c.grants_advantage(on=foe, to="team", until=When.EONT)
+    if dice <= 0:
+        return
+    extra = c.w(dice)
+    rolled = getattr(ev.result, "natural", 0) if ev.result is not None else 0
+    full = "pick" in kind and c.feat("f3610") and rolled >= 18
+    c.bonus("damage", most(extra) if full else 0, dice="" if full else extra,
+            on=c.me, until=When.EOT, once=True,
+            when=lambda ctx: ctx.get("target") == foe and ctx.get("power") == blow)
+
+
+def _swings_if_it_stands(c: Cast, foe: int) -> None:
+    """"It provokes an opportunity attack from you if it stands up adjacent to you
+    during its next turn." Standing ends the prone hold with `why="stood up"`."""
+
+    def stood(ev: ConditionEnded) -> None:
+        if (ev.target == foe and ev.condition is Condition.PRONE
+                and ev.why == "stood up" and c.adjacent(foe)):
+            c.provoke(c.me, on=foe)
+
+    c.watch(ConditionEnded, stood, until=When.EONT, once=True)
 
 
 @power(
@@ -600,7 +647,7 @@ def p13774(c: Cast) -> None:
 
     def blink(ev: Hit) -> None:
         landing = _beside(c, ev.target)
-        if landing is not None and c.may("blink to its side", who=c.me):
+        if landing is not None and c.may("blink to its side", on=ev.target, who=c.me):
             c.teleport(2, to=landing)
 
     _on_basic_hit(c, stance, blink)

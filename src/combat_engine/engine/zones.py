@@ -32,7 +32,7 @@ from .events import (
     ZoneExited,
 )
 from .grid import Square, spread
-from .query import creatures, squares, team
+from .query import creatures, is_gone, squares, team
 from .types import ActionType, Condition, Defense, Light
 
 if TYPE_CHECKING:
@@ -293,6 +293,10 @@ class Zone:
     #: nothing for a light to lift. Read in `light_level`, which skips the
     #: carrier walk entirely for a sealed square. #535.
     no_light: bool = False
+    #: "A zone of bright light": lit however dark the map is, like a lamp.
+    lit: bool = False
+    #: Laid by a creature as it died: what it leaves behind is not ended by that. #2492.
+    outlives: bool = False
     #: Creatures this zone's sight-blocking does not apply to.
     #:
     #: Eight monster cards print a cloud or a darkness that blinds everybody
@@ -700,6 +704,7 @@ class Zones:
         obscured: str = "",
         obscured_for: str = "",
         no_light: bool = False,
+        lit: bool = False,
         exempt: frozenset[int] | set[int] | None = None,
         sustain: ActionType | None = None,
         sustain_inside: bool = False,
@@ -814,6 +819,7 @@ class Zones:
             obscured=obscured,
             obscured_for=obscured_for,
             no_light=no_light,
+            lit=lit,
             exempt=frozenset(exempt or ()),
             hindering=hindering,
             hindering_type=hindering_type,
@@ -833,6 +839,7 @@ class Zones:
             closed_to=bars,
             perception_dc=unnoticed,
             closed_to_for=closed_to_for,
+            outlives=is_gone(self.world, owner),
         )
         made = self._spawn(zone, when, sustain, sustain_inside)
         if hindering:
@@ -1148,7 +1155,7 @@ class Zones:
             # fails the same test one line down. And routing through
             # `query.alive` is what `#998`'s note below already forbids.
             # The discriminator is the owner, not the health. #1039.
-            if zone.owner:
+            if zone.owner and not zone.outlives:
                 health = self.world.get(zone.owner, Health)
                 if self.world.get(zone.owner, Position) is None or (
                     health is not None and health.hp <= health.dying_at

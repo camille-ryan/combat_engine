@@ -70,12 +70,10 @@ from combat_engine.content.monsters.level_06.controllers import _living
 from combat_engine.content.monsters.level_07.controllers import _vanish
 from combat_engine.content.monsters.level_07.soldiers import (
     _recharge_on,
-    _until_that_blow_lands,
 )
 from combat_engine.content.monsters.level_08.brutes import _aura, _is_bloodied
 from combat_engine.content.monsters.level_09.skirmishers import _underground
 from combat_engine.content.monsters.level_10.controllers_sa import _sunlit
-from combat_engine.content.monsters.level_10.lurkers_sa import _restricted_to
 from combat_engine.content.monsters.level_10.skirmishers_sa import _regen_unless_radiant
 from combat_engine.content.monsters.level_11.lurkers import (
     _WEAPON_RANGES,
@@ -136,7 +134,6 @@ from combat_engine.engine import (
     Target,
     TurnEnd,
     TurnStart,
-    UpTo,
     Usage,
     When,
     Window,
@@ -155,7 +152,7 @@ from combat_engine.engine.query import (
     is_,
     unseen_by,
 )
-from combat_engine.engine.triggers import Trigger, both, targets_me
+from combat_engine.engine.triggers import Trigger, both, targets_me, would_hit_me
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -2765,9 +2762,7 @@ def m5235a1(c: Cast) -> None:
     The free action the card offers for ending it early is `c.endable` on the
     victim's hold, which is the same door the save opens.
     """
-    victim = _restricted_to(
-        c, 5, lambda f: _living(c, f) and c.is_kind("humanoid", on=f)
-    )
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     hold = c.condition(Condition.DOMINATED, until=When.SAVE_ENDS, on=victim)
@@ -2996,22 +2991,21 @@ def m5480a1(c: Cast) -> None:
     recharge=0,
     action=STANDARD,
     reach=Melee(1),
-    target=UpTo(2),
+    target=Target(
+        "enemy", 2, label="one or two creatures grabbed by a tentacle",
+        fits=lambda world, eid, foe: any(
+            world.relations.holds(Relation.GRABBED_BY, limb, foe)
+            for limb in _its_limbs(Cast(world=world, me=eid, ref="m5480a2"))
+        ),
+    ),
     attack=Attack(vs=AC, printed=17),
     damage=Damage("4d12", 8, kind=LIMITED, half_on_miss=True),
-    dropped=("Target.relation_from",),
 )
 def m5480a2(c: Cast) -> None:
     """"Grabbed by a tentacle" is read off its own side's grabs: the limbs
     are separate creatures, so the hold belongs to one of them and not to
     this one. `half_on_miss` is declared data nothing reads, so the Miss
     branch is written out.
-
-    **Deliberately not moved onto `Target.relation`.** That field is measured
-    outward from the *caster* -- `holds(relation, actor, target)` -- and this
-    hold belongs to an ally, so `relation=GRABBED_BY` would filter the pool to
-    the empty set and refuse the row for the whole fight. The gap is a way to
-    name whose relation is being asked about. #401.
 
     The printed recharge goes on top of the die the database files: being
     underground is `Movement.using` holding "burrow", which is held past the
@@ -3023,16 +3017,10 @@ def m5480a2(c: Cast) -> None:
         TurnStart,
         lambda ev: not ev.ghost and ev.actor == me and _underground(c.world, me),
     )
-    limbs = set(_its_limbs(c))
-    victim = _restricted_to(
-        c, 1, lambda f: any(f in c.grabbing(of=limb) for limb in limbs)
-    )
-    if victim is None:
-        return
-    if c.strike(on=victim):
-        c.hit(on=victim)
+    if c.strike():
+        c.hit()
     else:
-        c.hit(on=victim, half=True)
+        c.hit(half=True)
 
 
 @power(
@@ -3284,26 +3272,15 @@ _M5761_STRUCK = "an enemy hits the m5761 with a melee attack"
     reach=PERSONAL,
     target=SELF,
     trigger=_M5761_STRUCK,
-    on=Trigger(AttackDeclared, when=both(targets_me, by_melee), text=_M5761_STRUCK),
+    on=Trigger(AttackRolled, when=both(would_hit_me, by_melee), text=_M5761_STRUCK),
 )
 def m5761a4(c: Cast) -> None:
     """The printed trigger reads "hits" and the printed effect is a bonus to
-    the defence that decides whether it hit, so the declaration is what is
-    answered: by `Hit` the comparison has already been made.
-
-    "Against the triggering attack" is not a duration either, so each guard
-    comes down as that creature's blow lands or misses -- which is the first
-    moment there is nothing left for it to do.
-    """
-    attacker = getattr(c.trigger, "attacker", None)
-    if attacker is None:
-        return
+    the defence that decides whether it hit, so the roll is what is answered:
+    by `Hit` the comparison has already been made. `once=True` ties each
+    bonus to that attack."""
     for defended in EVERY_DEFENCE:
-        guard = c.bonus(
-            defended, 4, on=c.me, until=When.EOT, kind="power",
-            when=lambda ctx: ctx.get("attacker") == attacker,
-        )
-        _until_that_blow_lands(c, attacker, guard)
+        c.bonus(defended, 4, on=c.me, until=When.EOT, kind="power", once=True)
 
 
 # ==========================================================================
@@ -3379,10 +3356,7 @@ def m5932a2(c: Cast) -> None:
     requires_text="the m5932 must be invisible",
 )
 def m5932a3(c: Cast) -> None:
-    """The escape DC has nowhere to go: a grab is a relation and the engine
-    has no contest to put a number in.
-
-    The Sustain line pays out per sustain, which only `c.on_sustain` does,
+    """The Sustain line pays out per sustain, which only `c.on_sustain` does,
     and the grab it keeps is asked of the relation each time rather than
     remembered.
     """
@@ -3397,7 +3371,7 @@ def m5932a3(c: Cast) -> None:
         return
     c.hit(on=victim)
     c.pull(5, on=victim)
-    c.grab(on=victim)
+    c.grab(on=victim, dc=20)
     grip = c.effect(f"{c.ref} grip", until=When.SUSTAIN, sustain=STANDARD, on=me)
 
     def each_sustain() -> None:

@@ -164,7 +164,7 @@ def f2133(c: Cast) -> None:
 @power("f3069", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit with a fire attack",
-       on=Trigger(Hit, _hit_with(Keyword.FIRE), "you hit with fire"))
+       on=Trigger(Hit, _hit_with(Keyword.FIRE), "you hit with fire", at_once=True))
 def f3069(c: Cast) -> None:
     """"Your next damage roll against that target" -- so the bonus is
     gated on the creature as well as on the keyword, and `once=True`
@@ -582,11 +582,11 @@ def f2030(c: Cast) -> None:
             return
         if getattr(ev, "result", None) is not getattr(rolled[0], "result", None):
             return
-        if c.may("use the wand's card against the target", who=me):
+        if c.may("use the wand's card against the target", on=ev.target, who=me):
             c.use_power("f2023b", on=ev.target)
 
     c.watch(AttackRolled, roll, until=When.ENCOUNTER, on=me, label=c.ref)
-    c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label=c.ref, waits=True)
 
 
 @power("f2034", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

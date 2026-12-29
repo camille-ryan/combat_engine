@@ -274,6 +274,10 @@ def _spots(world: World, danger: Danger, pick: Random,
     wide, high = world.grid.width, world.grid.height
     floor = frozenset((x, y) for x in range(wide) for y in range(high)
                       ) - world.grid.blocking
+    hard = at and frozenset(at(danger.position)) & world.grid.blocking
+    if hard:
+        # A pillar nobody walks through, that hurts whoever is beside it. #2477.
+        return [(hard, spread(hard, danger.beside) & floor)]
     strip = high // 2 - BAND // 2
     room = floor if danger.position == EVERYWHERE else floor & frozenset(
         at(danger.position)) if at else frozenset(

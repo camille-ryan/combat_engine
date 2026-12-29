@@ -69,7 +69,8 @@ from combat_engine.engine.events import (
     RelationSet,
 )
 from combat_engine.engine.grid import distance, neighbours
-from combat_engine.engine.query import allies, can_act, enemies, squares, swung
+from combat_engine.engine.query import allies, can_act, enemies, squares, struck_with, swung
+from combat_engine.engine.triggers import both, struck_unbloodied
 from combat_engine.engine.types import Forced, Relation
 
 from .styles import among, hit_with_one_of, used_one_of
@@ -453,7 +454,7 @@ def f2345(c: Cast) -> None:
         if _i_crit(c.world, c.me, ev) and _holding(c, "flail", "mace"):
             c.push(1, on=ev.target)
 
-    c.watch(Hit, on_crit, on=c.me, until=When.ENCOUNTER)
+    c.watch(Hit, on_crit, on=c.me, until=When.ENCOUNTER, waits=True)
 
 
 @power("f2351", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -464,16 +465,16 @@ def f2351(c: Cast) -> None:
     attack and the ally may walk in and out of it."""
     me = c.me
     gear = c.world.get(me, Gear)
-    if gear is None or not any(
+    if gear is not None and any(
         w.group in ("axe", "hammer", "mace") and "versatile" in w.properties
         for w in gear.melee
     ):
-        return
-    c.as_basic("p622", "p4330", window="charge")
+        c.as_basic("p622", "p4330", window="charge")
 
     def on_hit(ev: Any) -> None:
         p = get(ev.power)
-        if ev.attacker != me or p is None:
+        if ev.attacker != me or p is None or not struck_with(
+                c.world, me, ev, "axe", "hammer", "mace", prop="versatile"):
             return
         if p.usage is not ENCOUNTER or Keyword.MARTIAL not in p.keywords:
             return
@@ -586,7 +587,7 @@ def f1322(c: Cast) -> None:
 
         c.watch(ConditionEnded, on_stand, on=foe, until=When.EONT, once=True)
 
-    c.watch(Hit, on_crit, on=me, until=When.ENCOUNTER)
+    c.watch(Hit, on_crit, on=me, until=When.ENCOUNTER, waits=True)
 
 
 # -- the style family, now that the lists resolve --------------------------
@@ -599,18 +600,11 @@ def f1322(c: Cast) -> None:
 @power("f1311", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an unbloodied enemy with an associated power",
-       on=Trigger(Hit, hit_with_one_of("p917", "p1758", "p1063"),
-                  "you hit with an associated power"))
+       on=Trigger(Hit, both(hit_with_one_of("p917", "p1758", "p1063"), struck_unbloodied),
+                  "you hit an unbloodied enemy with an associated power"))
 def f1311(c: Cast) -> None:
-    """A shift after hitting something still at full strength.
-
-    "Unbloodied" is asked after the blow landed, which is the only
-    reading that makes sense: a hit that bloodies the target leaves it
-    bloodied, and the printed line is about picking on the healthy.
-    """
-    if not _holding(c, "heavy blade"):
-        return
-    if not c.bloodied(on=c.trigger.target):
+    """A shift after the attack. A hit that bloodies was still on somebody unbloodied."""
+    if _holding(c, "heavy blade"):
         c.shift(2)
 
 
@@ -629,8 +623,8 @@ def f1319(c: Cast) -> None:
 @power("f1321", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an unbloodied enemy with an associated power",
-       on=Trigger(Hit, hit_with_one_of("p4541", "p10592", "p997"),
-                  "you hit with an associated power"))
+       on=Trigger(Hit, both(hit_with_one_of("p4541", "p10592", "p997"), struck_unbloodied),
+                  "you hit an unbloodied enemy with an associated power"))
 def f1321(c: Cast) -> None:
     """Punishes an unbloodied target for walking away.
 
@@ -648,8 +642,6 @@ def f1321(c: Cast) -> None:
     if not _grip(c, "axe", hands=1):
         return
     foe = c.trigger.target
-    if c.bloodied(on=foe):
-        return
     hurt = c.con_mod
     walked = [0]
 
@@ -720,15 +712,11 @@ def f2347(c: Cast) -> None:
 
     me = c.me
     picked = among("p2248", "p1505", "p1000", "p620")
-    gear_ok = lambda: any(  # noqa: E731
-        w.group in ("axe", "hammer", "mace") and "versatile" in w.properties
-        for w in (c.world.get(me, Gear).melee if c.world.get(me, Gear) else ())
-    )
     c.bonus(
         "damage", 2, on=me, until=When.ENCOUNTER,
         when=lambda ctx: (
             picked(ctx)
-            and gear_ok()
+            and struck_with(c.world, me, ctx, "axe", "hammer", "mace", prop="versatile")
             and ctx.get("target") is not None
             and has_combat_advantage(c.world, me, ctx["target"])
         ),

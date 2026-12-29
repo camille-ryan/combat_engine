@@ -178,7 +178,8 @@ def p13515(c: Cast) -> None:
     if health is not None:
         health.surges += 1
     c.bonus(FORT, 1, until=When.ENCOUNTER, kind="power")
-    c.note(f"{c.ref}: +2 to Endurance and Constitution checks")
+    c.bonus("skill:endurance", 2, until=When.ENCOUNTER, kind="power")
+    c.bonus("ability:con", 2, until=When.ENCOUNTER, kind="power")
 
 
 @power(
@@ -474,4 +475,4 @@ def p9648(c: Cast) -> None:
         if ev.attacker == foe and ev.target == me:
             c.slide(2, on=foe)
 
-    c.watch(Miss, fumbled, until=When.EONT, on=me, once=True, label=c.ref)
+    c.watch(Miss, fumbled, until=When.EONT, on=me, once=True, label=c.ref, waits=True)

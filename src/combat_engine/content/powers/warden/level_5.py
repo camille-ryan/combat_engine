@@ -118,6 +118,7 @@ def p5116(c: Cast) -> None:
         Keyword.TELEPORTATION,
     ],
     attack=Attack(STR, vs=REF),
+    moves_first=("teleport", 5),
 )
 def p5117(c: Cast) -> None:
     if c.first:

@@ -385,15 +385,18 @@ def scout_mastery_axe(c: Cast) -> None:
     """"While you wield an axe in your off hand, your p12668 deals 3 extra
     damage to the target."
 
-    A flat rider on one named row, so it is a `c.bonus` with a `power`
-    gate rather than a watch -- `ctx["power"]` is the ref and the off hand
-    is read live beside it, which is `-f3s0`'s arrangement.
-
-    Three, not `3 + anything`: the card prints a bare number.
+    The strike's damage is part of the blow that set it off (#2040), so the
+    three go on that blow, once the strike is used.
     """
-    c.bonus("damage", 3, on=c.me, until=When.ENCOUNTER, kind="untyped",
-            when=lambda ctx: (ctx.get("power") == STRIKE
-                              and _off_hand(c) == AXE))
+    def struck(ev: PowerResolved) -> None:
+        blow = ev.trigger
+        if ev.actor != c.me or ev.power != STRIKE or blow is None or _off_hand(c) != AXE:
+            return
+        c.bonus("damage", 3, on=c.me, until=When.EOT, kind="untyped", once=True,
+                when=lambda ctx: (ctx.get("target") == blow.target
+                                  and ctx.get("power") == blow.power))
+
+    c.watch(PowerResolved, struck, until=When.ENCOUNTER, on=c.me, label=c.ref)
 
 
 @power(
@@ -740,6 +743,11 @@ def _printed_pick(ref: str, options: tuple[str, ...], what: str) -> Any:
     `c.grant_row` grants a power ref as readily as a feature one.
     """
 
+    from combat_engine.chargen import PICKED_BY_LEVEL
+
+    # The table's pick at that level is this one, so the hand holds it already. #2445.
+    numbered = ref in PICKED_BY_LEVEL
+
     @power(
         ref,
         level=0,
@@ -749,6 +757,7 @@ def _printed_pick(ref: str, options: tuple[str, ...], what: str) -> Any:
         reach=PERSONAL,
         target=NO_TARGET,
         keywords=[Keyword.MARTIAL],
+        out_of_combat=numbered,
     )
     def row(c: Cast) -> None:
         # **Every option the build took, not the first of them.** A
@@ -758,7 +767,7 @@ def _printed_pick(ref: str, options: tuple[str, ...], what: str) -> Any:
         # fourth, so granting `[0]` alone would hand over one aspect and
         # silently drop the rest. `chargen.OPTION_PICKS` and
         # `chargen.EXTRA_PICKS` decide how many.
-        for took in c.chosen_options(ref) or options[:1]:
+        for took in c.chosen_options(ref) or options[:0 if numbered else 1]:
             c.grant_row(took, on=c.me, until=When.ENCOUNTER)
 
     row.__name__ = "scout_pick_" + ref.rsplit("-f", 1)[-1]

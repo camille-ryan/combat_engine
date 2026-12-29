@@ -15,8 +15,10 @@ party starts. Every other letter is in the key: a foe's name, a sort of ground, 
 door the page says more about, as `{"is": "door", "locked": 20}`. A foe's letter
 is on open floor, in its top left square. `{"is": "bars"}` is where the scene's `bars`
 stand, `{"is": "danger"}` where one of its `dangers` is, by its `position`, and an
-obstacle's `position` may be a letter too. A foe who starts on something
-is `{"foe": "the miller", "on": "b"}`.
+obstacle's `position` may be a letter too. A pillar that burns whoever stands `beside` it is
+`{"is": "solid", "what": "pillar", "danger": true}`. A foe who starts on something
+is `{"foe": "the miller", "on": "b"}`. `{"ally": "the guard"}` is where one of the scene's
+allies stands; those without a letter stand by the party.
 
 `{"trap": "the arrow slits"}` is where a trap of the scene's stands, once for each square;
 with `"wall": true` it is built into one, and nobody walks there. `{"sets_off": "the arrow
@@ -85,6 +87,8 @@ class Plan:
     ground: tuple[tuple[str, Ground], ...]
     #: Letter to the scene's name for that foe, in small letters.
     foes: tuple[tuple[str, str], ...]
+    #: Letter to the scene's name for that ally, in small letters. #2482.
+    friends: tuple[tuple[str, str], ...] = ()
     #: What is underfoot, and where. Empty when nobody said.
     floors: tuple[tuple[str, frozenset[Square]], ...] = ()
     #: Letter to the sort of door it is.
@@ -234,6 +238,15 @@ class Plan:
         return [sq for sq in (self.near(name, spot) if at is None else self._open([at]))
                 if not world.grid.bodies(sq)][:many]
 
+    def for_allies(self, world: World, called: list[str]) -> list[Square]:
+        """A square for each of these: its letter's, or by the party if those are taken."""
+        own = {name: [sq for letter, whom in self.friends if whom == name.lower()
+                      for sq in self.at(letter)] for name in called}
+        near = self.beside_party(world, len(called) + sum(map(len, own.values())))
+        mine = {sq for sqs in own.values() for sq in sqs}
+        rest = [sq for sq in near if sq not in mine]
+        return [(own[name] or rest).pop(0) for name in called if own[name] or rest]
+
     def beside_party(self, world: World, many: int) -> list[Square]:
         by, shut = self.at(PARTY), self.shut | self.ways
         ring = [sq for sq in spread(set(by), 6) if self.inside(sq)]
@@ -320,11 +333,11 @@ def _leaf(said: dict[str, Any]) -> Leaf | None:
 
 def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
          label: Callable[[str], bool], problems: list[str],
-         traps: Iterable[tuple[str, int]] = ()) -> Plan | None:
+         traps: Iterable[tuple[str, int]] = (),
+         allies: Iterable[str] = ()) -> Plan | None:
     """`foes` is each line's name, how many, whether they need squares from the start,
-    and the letter they are at, if it says. `traps` is each
-    one's name and how many. `label` says whether a word is a sort of rough
-    ground."""
+    and the letter they are at, if it says. `traps` is each one's name and how many, and
+    `allies` their names. `label` says whether a word is a sort of rough ground."""
     before = len(problems)
 
     def wrong(what: str) -> None:
@@ -345,6 +358,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
         return None
     ground: list[tuple[str, Ground]] = []
     names: list[tuple[str, str]] = []
+    friends: list[tuple[str, str]] = []
     leaves: list[tuple[str, Leaf]] = [(DOOR, Leaf())]
     bars: list[str] = []
     under: list[tuple[str, str]] = []
@@ -376,6 +390,10 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
             else:
                 (set_up if "trap" in said else plates).append((letter, where_of))
                 walled += [letter] * ("wall" in said)
+        elif isinstance(said, dict) and set(said) == {"ally"}:
+            friends.append((letter, str(said["ally"]).lower()))
+            if friends[-1][1] not in {name.lower() for name in allies}:
+                wrong(f"{letter!r} is {said['ally']!r}, and no ally here is called that")
         elif said == {"is": BARS}:
             bars.append(letter)
         elif said == {"is": HARM}:
@@ -387,20 +405,24 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
                       "in any way")
             else:
                 leaves.append((letter, leaf))
-        elif (not isinstance(said, dict) or set(said) - {"is", "what", "cover", "dim"}
+        elif (not isinstance(said, dict)
+              or set(said) - {"is", "what", "cover", "dim", *([HARM] * (said.get("is") == SOLID))}
+              or said.get(HARM, True) is not True
               or said.get("is") not in KINDS or not str(said.get("what", "")).strip()
               or said.get("cover", IN) not in COVERS
               or not isinstance(said.get("dim", False), bool)):
             wrong(f"{letter!r} is a foe's name, or 'is' ({', '.join(KINDS)}) and "
                   "'what', with 'cover' ({', '.join(COVERS)}) and 'dim' if the page says so")
-        elif said["is"] == SOLID and set(said) - {"is", "what"}:
+        elif said["is"] == SOLID and set(said) - {"is", "what", HARM}:
             wrong(f"{letter!r} is solid, so nobody stands in it")
         elif said["is"] == SLOW and not label(said["what"]):
             wrong(f"{letter!r}: {said['what']!r} is no sort of rough ground we know")
         else:
             ground.append((letter, Ground(said["is"], said["what"].strip(),
                                           said.get("cover", ""), said.get("dim", False))))
-    stood = {ROUGH, *harms, *(k for k, g in ground if g.kind != SOLID)}
+            harms += [letter] * (HARM in said)
+    hard = {k for k, g in ground if g.kind == SOLID}
+    stood = {ROUGH, *harms, *(k for k, _ in ground)} - hard
     for letter, on in under:
         if on not in stood:
             wrong(f"{letter!r} stands on {on!r}, which is no ground on this map")
@@ -409,7 +431,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
         wrong(f"nothing says what {', '.join(map(repr, odd))} is")
     if spare := sorted(set(key) - drawn):
         wrong(f"{', '.join(map(repr, spare))} is in the key and not on the map")
-    plan = Plan(tuple(rows), tuple(ground), tuple(names),
+    plan = Plan(tuple(rows), tuple(ground), tuple(names), tuple(friends),
                 _floors(raw.get("floor"), rows, wrong), tuple(leaves),
                 frozenset((x, y) for y, row in enumerate(rows)
                           for x, one in enumerate(row) if one in bars), tuple(under),
@@ -444,7 +466,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
             if plan.inside(sq) and sq not in shut and sq not in reached:
                 reached.add(sq)
                 queue.append(sq)
-    cut = [sq for letter in (PARTY, *(k for k, _ in names)) for sq in plan.at(letter)
+    cut = [sq for letter in (PARTY, *(k for k, _ in (*names, *friends))) for sq in plan.at(letter)
            if sq not in reached]
     if cut:
         wrong(f"nobody can walk between the party and {cut[0]}, counted from 0 "

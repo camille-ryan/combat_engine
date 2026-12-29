@@ -97,10 +97,8 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
-from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
 from combat_engine.content.monsters.level_03.controllers_sa import _ally_used
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
-from combat_engine.content.monsters.level_04.lurkers_sa import _hit_me_since_my_turn
 from combat_engine.content.monsters.level_08.brutes_sa import _two_turns
 from combat_engine.content.monsters.level_08.controllers import (
     _free_squares_near,
@@ -112,6 +110,7 @@ from combat_engine.content.monsters.level_08.controllers_sa import (
     _forced_basic_against_own_side,
 )
 from combat_engine.content.monsters.level_09.controllers import _bearing
+from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -176,6 +175,7 @@ from combat_engine.engine.events import (
     ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.query import adjacent, allies, creatures, distance_between, enemies, team
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, targets_me
@@ -222,7 +222,7 @@ def _slide_strike(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.slide(2)
-    elif victim is not None and c.may("slide the target 1 square", who=c.me):
+    elif victim is not None and c.may("slide the target 1 square", on=victim, who=c.me):
         c.slide(1, on=victim)
 
 
@@ -1967,8 +1967,8 @@ def m3983a3(c: Cast) -> None:
     if victim is None:
         return
     nearby = [a for a in c.allies() if c.adjacent_to(victim, a)]
-    if nearby:
-        attacker = c.choose(nearby, f"{c.ref}: who gets the free attack") or nearby[0]
+    attacker = c.whom(nearby, "who gets the free attack", to="aid")
+    if attacker is not None:
         c.basic(who=attacker, on=victim)
 
 
@@ -1999,7 +1999,7 @@ def m3983a4(c: Cast) -> None:
             return
         if not c.adjacent(to=ev.actor):
             return
-        c.cure(Condition.PRONE, on=me)
+        get_up(c.world, me)
         c.use_power("m3983a1", on=ev.actor)
 
     c.watch(
@@ -2104,14 +2104,8 @@ def m4309a3(c: Cast) -> None:
     target=SELF,
 )
 def m4309a4(c: Cast) -> None:
-    me = c.me
-
-    def paid_back(ctx: dict[str, Any]) -> bool:
-        return ctx.get("target") in _hit_me_since_my_turn(c)
-
-    # Untyped, both calls: the card prints a bare "+1 bonus" and "5 extra damage".
-    c.bonus("attack", 1, on=me, until=When.ENCOUNTER, once=True, when=paid_back)
-    c.bonus("damage", 5, on=me, until=When.ENCOUNTER, once=True, when=paid_back)
+    """The card prints a bare "+1 bonus"."""
+    pay_back(c, 5, kind="untyped")
 
 
 # ==========================================================================
@@ -2241,7 +2235,7 @@ def m5098a1(c: Cast) -> None:
         return
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=17)
 
 
 @power(
@@ -2486,7 +2480,7 @@ def m5626a2(c: Cast) -> None:
     victim = c.target
     if c.strike():
         c.hit()
-        if victim is not None and c.may("slide the target 1 square", who=c.me):
+        if victim is not None and c.may("slide the target 1 square", on=victim, who=c.me):
             c.slide(1, on=victim)
 
 
@@ -2506,7 +2500,7 @@ def m5626a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.slide(3)
-    elif victim is not None and c.may("slide the target 1 square", who=c.me):
+    elif victim is not None and c.may("slide the target 1 square", on=victim, who=c.me):
         c.slide(1, on=victim)
 
 
@@ -2890,7 +2884,7 @@ def m5721a1(c: Cast) -> None:
     victim = c.target
     if c.strike():
         c.hit()
-        if victim is not None and c.may("slide the target 1 square", who=c.me):
+        if victim is not None and c.may("slide the target 1 square", on=victim, who=c.me):
             c.slide(1, on=victim)
 
 
@@ -3056,7 +3050,7 @@ def m5779a2(c: Cast) -> None:
     victim = c.target
     if c.strike():
         c.hit()
-        if victim is not None and c.may("slide the target 1 square", who=c.me):
+        if victim is not None and c.may("slide the target 1 square", on=victim, who=c.me):
             c.slide(1, on=victim)
 
 
@@ -3582,7 +3576,7 @@ def m6061a1(c: Cast) -> None:
     victim = c.target
     if c.strike():
         c.hit()
-        if victim is not None and c.may("slide the target up to 3 squares", who=c.me):
+        if victim is not None and c.may("slide the target up to 3 squares", on=victim, who=c.me):
             c.slide(3, on=victim)
 
 
@@ -3758,7 +3752,7 @@ def m6092a0(c: Cast) -> None:
 def m6092a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=17)
 
 
 @power(
@@ -4250,9 +4244,7 @@ def m6409a3(c: Cast) -> None:
 )
 def m6409a4(c: Cast) -> None:
     c.teleport(5, who=c.me)
-    foe = next((f for f in c.enemies() if c.adjacent(to=f)), None)
-    if foe is not None:
-        c.use_power("m6409a1", on=foe)
+    c.use_on_a_foe("m6409a1")
 
 
 @power(
@@ -4383,23 +4375,13 @@ def m6477a3(c: Cast) -> None:
     ally = c.target
     if ally is None or not c.may("shift up to 5 squares and make a basic attack", who=ally):
         return
-    span = _swing_reach(c, ally)
     aim = min(
         c.enemies(),
         key=lambda f: (distance_between(c.world, ally, f), f),
         default=None,
     )
     c.shift(5, who=ally, toward=aim)
-    # `who=` is the attacker; the victim still defaults to `c.target`,
-    # which is the ally itself here. Named explicitly, off where the
-    # shift actually landed.
-    foe = min(
-        (f for f in c.enemies() if distance_between(c.world, ally, f) <= span),
-        key=lambda f: (distance_between(c.world, ally, f), f),
-        default=None,
-    )
-    if foe is not None:
-        c.basic(who=ally, on=foe)
+    c.grant_basic(ally)
 
 
 @power(

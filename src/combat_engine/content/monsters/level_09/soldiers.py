@@ -182,11 +182,9 @@ def _refuses_the_shove(c: Cast) -> None:
     damage=Damage("2d10", 6),
 )
 def m122a0(c: Cast) -> None:
-    """The escape DC is the grab's own, worked out from the creature rather
-    than printed on the card, so the hold is all there is to write."""
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=17)
 
 
 @power(
@@ -885,7 +883,7 @@ _M4975_FLOORED = "an effect knocks the m4975 prone"
     reach=PERSONAL,
     target=SELF,
     trigger=_M4975_FLOORED,
-    on=Trigger(ConditionApplied, when=_floored, text=_M4975_FLOORED),
+    on=Trigger(ConditionApplied, when=_floored, text=_M4975_FLOORED, at_once=True),
 )
 def m4975a5(c: Cast) -> None:
     """A real saving throw, through `Effects.save`, which announces it and

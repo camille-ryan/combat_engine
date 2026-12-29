@@ -374,19 +374,16 @@ def p16515(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
     trigger=_CAME_WITHIN_TWO,
     on=Trigger(MoveEnd, _came_within_two, _CAME_WITHIN_TWO),
+    moves_first=("shift", 2),
 )
 def p2110(c: Cast) -> None:
     """The step comes before the swing, which is what brings a creature two
-    squares out into reach.
-
-    The Special line -- a charging target may swing at the fighter instead of
-    whoever it was running at -- redirects somebody else's attack that has
-    not been declared yet, and there is nothing to point `c.redirect` at.
-    See the report.
+    squares out into reach. The Special line is `c.draws_charge`.
     """
     victim = c.target
     if victim is None:
         return
+    c.draws_charge(victim)
     if not c.adjacent(victim):
         c.shift(2, to=_step_toward(c, victim))
     if c.strike():
@@ -435,7 +432,7 @@ def p2121(c: Cast) -> None:
     def at_dusk(ev: TurnEnd) -> None:
         if ev.ghost or ev.actor != victim or held.ended:
             return
-        if swung.get("round") == c.world.round or not c.may("answer it", who=me):
+        if swung.get("round") == c.world.round or not c.may("answer it", on=victim, who=me):
             return
         if adjacent(c.world, me, victim):
             c.basic(on=victim)

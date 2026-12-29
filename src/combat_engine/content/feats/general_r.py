@@ -13,15 +13,8 @@ tell a wand from a totem -- and every card here names exactly one, so
 polearm are all in it. `chargen` deals them, so the rows gated on one
 ask `_holding` like any other and none of them is marked.
 
-**Power strike is `p12668`, and it is a ref.** A rider on it is
-therefore an ordinary trigger -- but `PowerUsed` announces before the
-body and `p12668` declares `NO_TARGET`, so `ev.targets` is empty and
-neither event names the creature being struck. `c.damage` stamps the
-row's own ref onto the blow, so `detail == "p12668"` is the one place
-the victim and the moment arrive together. Those rows hang on
-**`DamageRolled` rather than `DamageApplied`**: the same `detail`, and
-the total is still mutable there, which is what lets `c.reduce` charge
-the printed price, "the extra damage is reduced by 1[W]".
+**A feat that changes what `p12668` does is written in that power**, as
+its extra damage is part of the blow and has no announcement of its own.
 
 **"Doing so expends <your racial power>" has two spellings here.**
 `c.expend_row` is the exact one -- a use goes and the row never runs --
@@ -82,7 +75,6 @@ from combat_engine.engine import (
     Condition,
     ConditionEnded,
     DamageApplied,
-    DamageRolled,
     DamageType,
     Dropped,
     Forced,
@@ -463,13 +455,6 @@ def _my_charge(world: Any, me: int, ev: Any) -> bool:
     return ev.attacker == me and getattr(ev, "charge", False)
 
 
-def _power_strike_landed(world: Any, me: int, ev: Any) -> bool:
-    """`p12668` prints `NO_TARGET` and `PowerUsed` fires above the body,
-    so neither use event names the creature being struck. `c.damage`
-    stamps the row's ref onto the blow, and this is where it arrives."""
-    return ev.source == me and ev.detail == "p12668"
-
-
 def _the_aura_bit(world: Any, me: int, ev: Any) -> bool:
     """`x6_679` is the aura the brief names; `c.damage` stamps the ref of
     whatever row deals the damage onto `detail`, so this is the hook the
@@ -726,7 +711,7 @@ def f3565(c: Cast) -> None:
     me = c.me
 
     def holding(ctx: dict[str, Any]) -> bool:
-        return _wielding(c, "w:holy-symbol")
+        return bool(ctx.get("implement")) and _wielding(c, "w:holy-symbol")
 
     def not_granted(ctx: dict[str, Any]) -> bool:
         """True while nothing has explicitly granted this attacker the
@@ -1808,7 +1793,7 @@ def f3603(c: Cast) -> None:
             return
         if landed.get(ev.power) != ev.target:
             return
-        if not c.may("knock the target prone instead of sliding it"):
+        if not c.may("knock the target prone instead of sliding it", on=ev.target):
             return
         del landed[ev.power]
         ev.cancel("knocked prone instead")
@@ -1825,74 +1810,23 @@ def f3603(c: Cast) -> None:
             label=f"{c.ref} done")
 
 
-def _provokes_on_standing(c: Cast, victim: int) -> None:
-    """"It provokes an opportunity attack from you if it stands up."
-
-    Standing is not an event of its own: `actions.act` ends the prone
-    hold with `why="stood up"`, so `ConditionEnded` is where the moment
-    arrives, and `c.provoke` opens the window. Adjacency is asked when
-    the creature rises rather than when the hold was laid, which is what
-    "stands up adjacent to you" says.
-    """
-
-    def stood(ev: Any) -> None:
-        if (
-            ev.target == victim
-            and ev.condition is Condition.PRONE
-            and ev.why == "stood up"
-            and c.adjacent(victim)
-        ):
-            c.provoke(c.me, on=victim)
-
-    c.watch(ConditionEnded, stood, until=When.EONT, once=True)
-
-
-def _power_strike_rider(ref: str, group: str, rider: Any):  # noqa: ANN202
-    """"When you use p12668 with a <group>, you can <rider>, but the extra
-    damage is reduced by 1[W]."
-
-    Declared on `DamageRolled` rather than on `DamageApplied`, and that is
-    what makes the printed price sayable: the blow's total rides on that
-    event, it is mutable, `resolve.deal_damage` reads it back after the
-    bus has finished, and `c.reduce` is the verb. `DamageRolled` carries
-    `detail` too, so the hook that found the victim still finds it.
-
-    "Reduced by 1[W]" is charged as a rolled weapon die rather than as a
-    die struck off `p12668`'s own expression: the dice are gone by the
-    time the ref arrives on the event and only the number is left, so the
-    number is what the price comes off.
-    """
+def _in_the_strike(ref: str, what: str):  # noqa: ANN202
+    """A feat about `p12668` whose clause is in that power's own body. #550."""
 
     @power(ref, level=1, cls="", usage=AT_WILL, action=NONE,
-           reach=PERSONAL, target=NO_TARGET,
-           trigger=f"your power strike damages a target and you wield a {group}",
-           on=Trigger(DamageRolled, _power_strike_landed, "power strike lands"))
+           reach=PERSONAL, target=NO_TARGET, implemented_in=("p12668",))
     def row(c: Cast) -> None:
-        ev = c.trigger
-        if not _holding(c, group):
-            return
-        c.reduce(c.roll(c.w()), ev)
-        rider(c, ev.target)
+        pass
 
-    row.__name__ = ref
-    row.__doc__ = _power_strike_rider.__doc__
+    row.__name__, row.__doc__ = ref, f"{what} Written in `p12668`."
     return row
 
 
-f3604 = _power_strike_rider(
-    "f3604", "flail",
-    lambda c, victim: (c.prone(on=victim), _provokes_on_standing(c, victim)),
-)
-f3605 = _power_strike_rider(
-    "f3605", "hammer",
-    lambda c, victim: c.condition(
-        Condition.DAZED, on=victim, until=When.EONT
-    ),
-)
-f3612 = _power_strike_rider(
-    "f3612", "spear",
-    lambda c, victim: c.immobilized(on=victim, until=When.EONT),
-)
+f3604 = _in_the_strike("f3604", "With a flail: prone for 1[W], and it may not rise in peace.")
+f3605 = _in_the_strike("f3605", "With a hammer: dazed for 1[W].")
+f3610 = _in_the_strike("f3610", "With a pick, on 18 to 20: the most its dice could be.")
+f3612 = _in_the_strike("f3612", "With a spear: immobilized for 1[W].")
+f3613 = _in_the_strike("f3613", "With a staff: grants combat advantage.")
 
 
 @power("f3606", level=1, cls="", usage=AT_WILL, action=NONE,
@@ -2001,34 +1935,6 @@ def f3609(c: Cast) -> None:
             when=bigger)
 
 
-@power("f3610", level=1, cls="", usage=AT_WILL, action=NONE,
-       reach=PERSONAL, target=SELF,
-       trigger="you use p12668 with a pick",
-       on=Trigger(PowerUsed, _used("p12668"), "you use p12668"))
-def f3610(c: Cast) -> None:
-    """Re-read: the payout half was wrong about `c.maximise`.
-
-    It lays **two** things, and the old note only saw the first. The
-    `DamageRolled` listener does read the header's `damage=` line and
-    does give up on `p12668`, which has none -- but the verb also
-    appends a `maximise` modifier, and that one is consumed inside
-    `_roll_damage`, "the one place the dice are actually in hand",
-    written for exactly the case where a body rolls the expression.
-
-    Declared on `PowerUsed` rather than on the `Hit`, because that
-    modifier is one-shot: announced above `p12668`'s body, the next
-    damage roll the character makes is that body's `1[W]`. The roll is
-    read off `PowerUsed.trigger` -- the `Hit` that provoked the free
-    action -- where the live `AttackResult` rides as a plain
-    attribute."""
-    ev = c.trigger
-    landed = getattr(ev, "trigger", None) if ev is not None else None
-    result = getattr(landed, "result", None)
-    if result is None or result.natural < 18 or not _holding(c, "pick"):
-        return
-    c.maximise(on=c.me, ref="p12668", until=When.EOT)
-
-
 @power("f3611", level=1, cls="", usage=ENCOUNTER, action=NONE,
        reach=PERSONAL, target=SELF)
 def f3611(c: Cast) -> None:
@@ -2055,18 +1961,6 @@ def f3611(c: Cast) -> None:
             when=lambda ctx: _holding(c, "polearm"))
     for where in ALL_DEFENCES:
         c.bonus(where, 2, on=me, until=When.ENCOUNTER, when=two_handed_polearm)
-
-
-@power("f3613", level=1, cls="", usage=AT_WILL, action=NONE,
-       reach=PERSONAL, target=NO_TARGET,
-       trigger="your power strike damages a target and you wield a staff",
-       on=Trigger(DamageApplied, _power_strike_landed, "power strike lands"))
-def f3613(c: Cast) -> None:
-    """Staff is a real group and this card charges nothing for the rider,
-    so it is the one power strike feat with no marker at all. "Grants
-    combat advantage" with nobody named is the whole of my side."""
-    if _holding(c, "staff"):
-        c.grants_advantage(on=c.trigger.target, to="team", until=When.EONT)
 
 
 # -- the channel divinity pairs ---------------------------------------------
@@ -2179,8 +2073,10 @@ def f3615(c: Cast) -> None:
     _NAMED_ARMS = ("w3663", "w3662", "w3630")
 
     def one_handed(ctx: dict[str, Any]) -> bool:
+        if ctx.get("weapon") == "":
+            return False  # a spell
         arm = swung(c.world, me, ctx)
-        return (arm is not None and not arm.two_handed) or _wielding(c, *_NAMED_ARMS)
+        return arm is not None and (not arm.two_handed or arm.ref in _NAMED_ARMS)
 
     c.bonus(
         "damage", 0, dice="1d8", on=me, until=When.ENCOUNTER, once=True,
@@ -2318,7 +2214,7 @@ def _melee_at_will(ref: str) -> bool:
     on=Trigger(
         Hit,
         lambda w, me, ev: ev.attacker == me and _melee_at_will(getattr(ev, "power", "")),
-        "you hit with a melee at-will attack power",
+        "you hit with a melee at-will attack power", at_once=True,
     ),
 )
 def p13853(c: Cast) -> None:
@@ -3558,7 +3454,7 @@ def f3680(c: Cast) -> None:
 @power("f3682", level=1, cls="", usage=AT_WILL, action=NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you bloody an enemy with an attack",
-       on=Trigger(DamageApplied, _i_bloodied_them, "you bloody an enemy"))
+       on=Trigger(DamageApplied, _i_bloodied_them, "you bloody an enemy", at_once=True))
 def f3682(c: Cast) -> None:
     """Declared on the blow rather than on `Bloodied`, which carries
     `actor` and no source and so cannot say whose attack did it. The

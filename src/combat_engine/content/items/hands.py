@@ -129,7 +129,7 @@ from combat_engine.engine.components import Ident as _Ident
 from combat_engine.engine.components import Powers as _Powers
 from combat_engine.engine.components import Scenery as _Scenery
 from combat_engine.engine.grid import neighbours as _neighbours
-from combat_engine.engine.query import deals_damage
+from combat_engine.engine.query import deals_damage, struck_with
 from combat_engine.engine.query import scenery as _scenery
 from combat_engine.engine.query import squares as _squares_of
 
@@ -477,7 +477,7 @@ def i1436p1(c: Cast) -> None:
 @power("i1313p1", level=4, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit with a light blade and have combat advantage",
-       on=Trigger(Hit, by_me, "you hit a creature"))
+       on=Trigger(Hit, by_me, "you hit a creature", at_once=True))
 def i1313p1(c: Cast) -> None:
     """"If the attack already deals ongoing damage of any type" is a
     question about the attack, not about the target, and it is asked
@@ -494,7 +494,8 @@ def i1313p1(c: Cast) -> None:
     bar the item -- the printed sentence is about this attack."""
     ev = c.trigger
     foe = _foe(c)
-    if foe is None or not c.wielding("light blade") or not c.had_advantage(ev):
+    if (foe is None or not c.had_advantage(ev) or not by_melee_only(c.world, c.me, ev)
+            or not struck_with(c.world, c.me, ev, "light blade")):
         return
     swung = ev.power
     before = {eff.id for eff in c.world.effects.of(foe) if eff.ongoing is not None}
@@ -540,7 +541,7 @@ def i1407p1(c: Cast) -> None:
 @power("i1407p2", level=4, cls=ITEM, usage=ENCOUNTER, action=FREE,
        reach=PERSONAL, target=SELF,
        trigger="you hit with a melee attack",
-       on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack"))
+       on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack", at_once=True))
 def i1407p2(c: Cast) -> None:
     """`Hit` is announced before the damage is rolled, so a modifier laid
     here still reaches the roll it is meant to."""
@@ -882,7 +883,7 @@ def i1895x1(c: Cast) -> None:
 @power("i1895p1", level=5, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=SELF,
        trigger="you hit with a melee attack",
-       on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack"))
+       on=Trigger(Hit, both(by_me, by_melee), "you hit with a melee attack", at_once=True))
 def i1895p1(c: Cast) -> None:
     c.bonus("damage", 5, on=c.me, until=When.EOT, kind="power", once=True)
 
@@ -1085,7 +1086,7 @@ def i1698x1(c: Cast) -> None:
 @power("i1698p1", level=6, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=SELF,
        trigger="you hit with a thrown weapon attack",
-       on=Trigger(Hit, both(by_me, by_ranged), "you hit at range"))
+       on=Trigger(Hit, both(by_me, by_ranged), "you hit at range", at_once=True))
 def i1698p1(c: Cast) -> None:
     """`c.weapon_of` picks the weapon the triggering attack was actually
     made with, so "a thrown weapon attack" is exact and a bowshot is left
@@ -1141,7 +1142,7 @@ def i2134x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you hit with an attack that uses that class feature",
        on=Trigger(Hit, both(by_me, granted_via(RAMPAGE)),
-                  "you hit with the swing that feature bought"))
+                  "you hit with the swing that feature bought", at_once=True))
 def i2134p1(c: Cast) -> None:
     """`Hit` is announced before the damage is rolled, so the extra dice
     laid here reach the roll they are printed for."""
@@ -1315,7 +1316,7 @@ def i806x1(c: Cast) -> None:
 @power("i806p1", level=6, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit with a weapon attack, before you deal damage",
-       on=Trigger(Hit, by_me, "you hit with a weapon attack"))
+       on=Trigger(Hit, by_me, "you hit with a weapon attack", at_once=True))
 def i806p1(c: Cast) -> None:
     """Re-aimed, and now it plays. "Reduce the resistance the target has
     **against your attack**" is an ignore read off the attacker, and
@@ -1965,7 +1966,7 @@ def i1438p2(c: Cast) -> None:
 
 
 @power("i1481p1", level=9, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(10), target=NO_TARGET, keywords=[Keyword.CONJURATION],
+       reach=Ranged(10), no_provoke=True, target=NO_TARGET, keywords=[Keyword.CONJURATION],
        )
 def i1481p1(c: Cast) -> None:
     """A wall is raised and made difficult; the thorns are the gap.
@@ -2095,7 +2096,7 @@ def i1597x1(c: Cast) -> None:
                   lambda world, me, ev: (
                       ev.attacker == me
                       and _has_keyword(ev.power, Keyword.ILLUSION)),
-                  "you miss with an illusion power"))
+                  "you miss with an illusion power", at_once=True))
 def i1597p1(c: Cast) -> None:
     """"Must use the second result" is `keep="new"`."""
     c.reroll_attack(keep="new")
@@ -2431,7 +2432,7 @@ def i1380p1(c: Cast) -> None:
 @power("i1380p2", level=10, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit with a weapon attack",
-       on=Trigger(Hit, by_me, "you hit with a weapon attack"))
+       on=Trigger(Hit, by_me, "you hit with a weapon attack", at_once=True))
 def i1380p2(c: Cast) -> None:
     foe = _foe(c)
     if foe is not None:

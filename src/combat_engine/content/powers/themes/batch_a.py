@@ -17,6 +17,7 @@ dropped: they fire on the hit they say they fire on, one narrowing short.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from combat_engine.engine import (
@@ -532,10 +533,11 @@ def p15898(c: Cast) -> None:
     usage=ENCOUNTER,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[*SHADOW, Keyword.COLD, Keyword.NECROTIC],
     trigger="you hit an enemy with a melee or ranged attack using your weapon",
-    on=SHADOW_BLADE,
+    on=replace(SHADOW_BLADE, at_once=True),
 )
 def p15899(c: Cast) -> None:
     """Two types on one blow, which `dtypes` says and two `c.damage` calls
@@ -554,6 +556,7 @@ def p15899(c: Cast) -> None:
     usage=DAILY,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[*SHADOW, Keyword.COLD, Keyword.NECROTIC],
     trigger="you hit an enemy with a melee or ranged attack using your weapon",
@@ -1077,11 +1080,12 @@ def p15922(c: Cast) -> None:
     usage=ENCOUNTER,
     action=ActionType.NONE,
     reach=Ranged(10),
+    no_provoke=True,
     target=ONE_CREATURE,
     keywords=[*PRIMAL, Keyword.THUNDER],
     trigger="you hit an enemy with an at-will ranged attack",
     on=Trigger(
-        Hit, both(by_me, by_ranged), "you hit an enemy with an at-will ranged attack"
+        Hit, both(by_me, by_ranged), "you hit an enemy with an at-will ranged attack", at_once=True
     ),
 )
 def p15923(c: Cast) -> None:
@@ -1551,7 +1555,7 @@ def p16448(c: Cast) -> None:
     who = c.target
     if who is None:
         return
-    c.initiative(2, on=who)
+    c.initiative(2, on=who, kind="power")
     for defence in (AC, FORT, REF, WILL):
         c.bonus(defence, 2, on=who, until=When.EONT, kind="power")
 

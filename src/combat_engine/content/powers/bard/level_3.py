@@ -246,7 +246,7 @@ def p3080(c: Cast) -> None:
         if ev.target == victim:
             c.prone(on=victim)
 
-    c.watch(Hit, topple, until=When.EONT, on=c.me, once=True, label="p3080")
+    c.watch(Hit, topple, until=When.EONT, on=c.me, once=True, label="p3080", waits=True)
 
 
 @power(

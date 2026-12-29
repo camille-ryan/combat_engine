@@ -64,6 +64,7 @@ from combat_engine.engine import (
     Ranged,
     Relation,
     Size,
+    Target,
     UpTo,
     Usage,
     When,
@@ -588,12 +589,9 @@ def m249a1(c: Cast) -> None:
     requires_text="the m249 must not be grabbing a creature",
 )
 def m249a2(c: Cast) -> None:
-    """The escape DC is not written: the engine has no contest to put it in,
-    and a grab is ended by the escape rules rather than by a number on the
-    row that made it."""
     if c.strike():
         c.hit()
-        c.grab()
+        c.grab(dc=16)
 
 
 @power(
@@ -629,7 +627,7 @@ def m249a3(c: Cast) -> None:
     action=MINOR,
     once_per_round=True,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     keywords=[Keyword.POISON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d8", 4),
@@ -637,19 +635,14 @@ def m249a3(c: Cast) -> None:
     requires_text="the m249 must have a creature grabbed",
 )
 def m249a4(c: Cast) -> None:
-    """The printed target is a creature this one already has hold of, which
-    no `Target` can say -- so `requires` carries the half about the board and
-    the body aims at whoever is actually in its grip.
-
-    "The stun also ends if the m249 is no longer grabbing the target" is a
+    """"The stun also ends if the m249 is no longer grabbing the target" is a
     second ending on top of the saving throw, so it is a watch on the
     relation being cleared rather than anything the duration can express.
     The watch is ended with the stun, or it would outlive the thing it is
     about.
     """
     me = c.me
-    held = _holding(c)
-    victim = c.target if c.target in held else next(iter(sorted(held)), None)
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -1093,7 +1086,7 @@ def m3102a1(c: Cast) -> None:
     recharge=0,
     action=MINOR,
     reach=Melee(4),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature it has grabbed", relation=Relation.GRABBED_BY),
     attack=Attack(vs=FORT, printed=10),
     damage=Damage("2d4", 0, kind=LIMITED),
     requires=_has_hold,
@@ -1112,8 +1105,7 @@ def m3102a2(c: Cast) -> None:
     """
     ref = c.ref
     _recharge_on(c, EffectExpired, lambda _ev: not c.suffering(ref))
-    held = _holding(c)
-    victim = c.target if c.target in held else next(iter(sorted(held)), None)
+    victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
@@ -1225,7 +1217,7 @@ def m364a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.pull(2)
-        c.grab()
+        c.grab(dc=16)
 
 
 @power(
@@ -1474,7 +1466,7 @@ def m494a2(c: Cast) -> None:
     if victim is None:
         return
     me = c.me
-    c.grab(on=victim)
+    c.grab(on=victim, dc=19)
     burn = c.ongoing(
         10 if c.bloodied(me) else 5,
         DamageType.FIRE,
@@ -1517,7 +1509,7 @@ def m494a3(c: Cast) -> None:
             continue
         c.hit()
         if len(_holding(c)) < 2:
-            c.grab()
+            c.grab(dc=16)
 
 
 @power(
@@ -1731,19 +1723,14 @@ def m717a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m717a1(c: Cast) -> None:
-    """Only the shove half of the swarm trait.
-
-    `c.immovable` refuses every kind of forced movement and the printed line
+    """`c.immovable` refuses every kind of forced movement and the printed line
     refuses two of them, so the refusal is written against `ForcedMove`
     itself, which carries the row doing the shoving and can therefore tell a
     sword from a burst.
-
-    Not written: sharing a square with another creature, an enemy entering
-    that square and finding it difficult, and squeezing through gaps. All
-    three are facts about occupancy that the grid decides, and no `Cast`
-    method reaches them. See the report.
     """
     me = c.me
+    c.shares_space(difficult=True)
+    c.squeeze_through(on=me, until=When.ENCOUNTER)
 
     def refuse(ev: ForcedMove) -> None:
         if ev.target != me:
