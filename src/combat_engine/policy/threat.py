@@ -1858,6 +1858,32 @@ def lifts(world: Any, eid: int, ref: str) -> tuple[float, bool]:
     return store[key]
 
 
+def _needs_a_hold(world: Any, eid: int, ref: str) -> bool:
+    """Is this an attack that only works while its user holds somebody?"""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    return p is not None and p.attack is not None and (
+        p.target.relation is Relation.GRABBED_BY
+        or ("grab" in (p.requires_text or "") and p.requires is not None
+            and p.requires(world, eid)))
+
+
+def hold_worth(world: Any, eid: int, victim: int) -> float:
+    """What holding `victim` is still worth to `eid`, in hit points. #2592."""
+    rows = swings(world, eid)
+    need = [r for r in rows if _needs_a_hold(world, eid, r)]
+    more = 0.0
+    if need:
+        other = max((risked(world, victim, expected_vs(world, eid, r, victim))
+                     for r in rows if r not in need), default=0.0)
+        more = max(0.0, max(risked(world, victim, expected_vs(world, eid, r, victim))
+                            for r in need) - other)
+    held = Laid(when=When.EONT, conditions=(Condition.GRABBED,))
+    kept = potential(world, victim) * denial(world, victim, (held,))
+    return more * min(rounds_left(world, eid), rounds_left(world, victim)) + kept
+
+
 def _guards_of(world: Any, eid: int) -> tuple[dict[Any, int], dict[Any, int]]:
     """Its defences, and what it takes off each kind of damage."""
     from combat_engine.engine.components import Defences

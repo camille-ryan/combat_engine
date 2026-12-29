@@ -44183,6 +44183,86 @@ def what_a_power_lends_its_friends_is_priced(out: Result) -> None:
     out.that(seen[0] > 0.5 and seen[1] == 0, "**and it is in what the AI weighs**", str(seen))
 
 
+def a_holder_knows_what_walking_off_costs(out: Result) -> None:
+    """*"If you move away from the creature you're grabbing, you let go."* The AI saw no
+    loss in that, though it had paid an attack for the hold. #2592."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.types import Relation, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def board(ref: str = "m3795", *, holds: bool = True, hauls: bool = False) -> tuple[Any, ...]:
+        """A monster holding the hero beside it, and another hero further off."""
+        D.forget()
+        world = World(bus=Bus(), grid=Grid(24, 24), rng=Rng(3))
+        me = spawn(world, ref, (5, 5), team=Team.ENEMY)
+        one = chargen.spawn(world, chargen.Character("cleric", 10, []), (6, 5))
+        two = chargen.spawn(world, chargen.Character("wizard", 10, []), (5, 13))
+        for who in (one, two):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 200
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        cast = Cast(world=world, me=me, ref="zz")
+        if holds:
+            cast.grab(on=one)
+        if hauls:
+            cast.hauls()
+        D.forget()
+        return world, enc, me, one, two
+
+    pol = D.DoctrinePolicy()
+
+    def step(kind: str, dest: tuple[int, int], **how: Any) -> tuple[float, bool]:
+        """What the AI says that move loses, and whether the hold then stands."""
+        world, enc, me, one, _ = board(**how)
+        row = next(a for a in legal(world, enc, me) if a.kind == kind and a.dest == dest)
+        said = pol.weighed(world, enc, me, row).get("hold_lost", 0.0)
+        perform(world, enc, me, row)
+        return said, one in world.relations.targets(Relation.GRABBED_BY, me)
+
+    said, still = step("move", (0, 5))
+    out.that(said > 0 and not still, "**walking off loses the hold, and the AI knows it**",
+             f"{said:.1f}, held {still}")
+    said, still = step("move", (2, 5))
+    out.that(said == 0 and still, "**three squares back its long arms still hold on**",
+             f"{said:.1f}, held {still}")
+    said, still = step("shift", (4, 5))
+    out.that(said == 0 and still, "a step that stays in reach loses nothing",
+             f"{said:.1f}, held {still}")
+    said, still = step("move", (0, 5), hauls=True)
+    out.that(said == 0 and still, "**nor does one that takes the captive along**",
+             f"{said:.1f}, held {still}")
+    said, still = step("move", (0, 5), holds=False)
+    out.that(said == 0 and not still, "THE CONTROL: with nobody held there is nothing to lose",
+             f"{said:.1f}")
+
+    # Most of the worth is the attack that needs a hold.
+    world, _, me, one, _ = board()
+    need = [r for r in T.swings(world, me) if T._needs_a_hold(world, me, r)]
+    out.that(need == ["m3795a1"], "`m3795a1` is the attack that needs somebody held", str(need))
+    full = T.hold_worth(world, me, one)
+    world, _, me, one, _ = board("m80")
+    plain = T.hold_worth(world, me, one)
+    out.that(full > plain, "**so its hold is worth more than one of a monster without any**",
+             f"{full:.1f}, {plain:.1f}")
+
+    # The choice: a hold makes a charge at somebody else worth less, by just that.
+    got = {}
+    for holds in (True, False):
+        world, enc, me, _, two = board(holds=holds)
+        got[holds] = max(pol.score(world, enc, me, a) for a in legal(world, enc, me)
+                         if a.kind == "charge" and two in a.targets)
+    out.that(got[False] - got[True] > full / 2, "**a charge at another is worth less by it**",
+             f"{got[True]:.1f} holding, {got[False]:.1f} free, {full:.1f} for the hold")
+
+
 def the_ai_knows_all_a_trap_does(out: Result) -> None:
     """A trap may strike when somebody comes near, walks off, or starts or ends a turn
     there. The AI saw only its first attack, so a walk past one looked free. #2110."""
@@ -235567,6 +235647,10 @@ DRIVERS = {
     "lent_to_friends": (
         what_a_power_lends_its_friends_is_priced,
         "a power that makes a friend's blows better is worth what they gain (#2278)",
+    ),
+    "keeps_its_hold": (
+        a_holder_knows_what_walking_off_costs,
+        "a step that ends a hold costs the AI what the hold was worth (#2592)",
     ),
     "all_a_trap_does": (
         the_ai_knows_all_a_trap_does,
