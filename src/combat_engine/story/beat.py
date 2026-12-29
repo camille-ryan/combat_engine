@@ -311,6 +311,20 @@ you write look like that.
 """
 
 
+#: After "It works" or "It fails", where the deed itself is told. #943.
+NARROWLY = {
+    (True, "barely"): ", but only just",
+    (True, "clearly"): ", and easily",
+    (False, "barely"): ", but only by a little",
+    (False, "nowhere near"): ", by a long way",
+}
+#: The same for a reply about the place, which reads out what it is told of the dice.
+NOW_TRUE = """\
+THE ONE THING THAT IS DIFFERENT NOW. The player has been told it in plain words, so do not
+tell it again:
+"""
+
+
 def _now_true(rulings: Iterable[Ruling]) -> list[str]:
     """What the rolls settled, and how narrowly, in words."""
     return [f"{r.fact.rstrip('.')}. {MARGIN_SAID[margin(r.roll.total, r.dc)]}."
@@ -3422,6 +3436,7 @@ class Director:
         said = [x for b in playing.beats for i in b.intents if not i.played
                 for x in (i.speech, i.doing)]
         place = " ".join((scene.seen, scene.brief, *scene.details, ways,
+                          *(r.fact for r in rulings if r.fact),
                           *playing.learnt, *typed, *said))
         ruled = {r.slot: r for r in rulings}
         floor = ""
@@ -3449,14 +3464,17 @@ class Director:
             how = "It changes nothing" if r is None or way is None else (
                 "It works" if r.won else "It fails") if r.rolled else (
                 "It works" if r.fact else "Nothing more comes of it")
+            if r is not None and way is not None and r.rolled and r.roll is not None and r.dc:
+                how += NARROWLY.get((r.won, margin(r.roll.total, r.dc)), "")
             own = own.rstrip(".") or f"tries to {way.what or way.id}" if way else own
             if not i.played or i.slot in playing.asked_to:
                 floor = f"{how}."
             tried.append(f"{who}: {own}. {how}.")
         told.append("WHAT WAS TRIED:\n" + "\n".join(tried) if tried else
                     "NOBODY IN THE PARTY SAID OR DID ANYTHING. Time passes there.")
-        if facts := _now_true(rulings):
-            told.append(FOUND_OUT + "\n".join(f"- {f}" for f in facts))
+        # How narrowly is up with the deed: "the narrowness of your success is evident". #2377.
+        if facts := [r.fact for r in rulings if r.fact and not r.exit]:
+            told.append(NOW_TRUE + "\n".join(f"- {f}" for f in facts))
         # Not how the tally stands. It was read out ("the way through is closer"), and
         # the page shows it. #2377.
         told += _one_detail(playing)

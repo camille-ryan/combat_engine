@@ -151746,10 +151746,23 @@ def everybody_speaks_for_themselves(out: Result) -> None:
         "a room that is not there": "A door at the end of the corridor stands open.",
         "a hero by name": "Mira looks at the wheel.",
         "a hero by trade": "The wizard looks at the wheel.",
-        "somebody speaking": 'A voice says, "Who is there?"'}.items():
+        "somebody speaking": 'A voice says, "Who is there?"',
+        "a find nobody was told of": "The wheel turns and a hidden lever is there.",
+        "magic nobody was told of": "The old wheel begins to glow.",
+        "how the dice went": "The narrowness of it all is plain to see."}.items():
         got, talk = happens(bad, wet)
         out.that(wet in got and bad not in got and len(talk.asked) == 2,
                  f"a reply with {what} is asked for again", got)
+    for what, fine in {
+        "that nothing was found": "You feel along the boards, but no hidden lever is there.",
+        "of something small": "The boards creak, and a frog looks at you."}.items():
+        got, talk = happens(fine, wet)
+        out.that(fine in got and len(talk.asked) == 1, f"CONTROL: it may tell {what}", got)
+    page = scene(npcs=[], affordances=[{"id": "look", "what": "look at the wheel",
+                 "win": "a hidden lever is under it", "lose": "it turns"}])
+    talk = Talk([{"happens": "Under the wheel you see a hidden lever."}], page)
+    out.that("hidden lever" in talk.says("I look about.") and len(talk.asked) == 1,
+             "CONTROL: what the page says is there may be found")
     got, talk = happens("A staircase leads up.", "A dark corridor opens.")
     out.that("staircase" not in got and "corridor" not in got,
              "and two wrong ones leave it out", got)
@@ -151767,6 +151780,9 @@ def everybody_speaks_for_themselves(out: Result) -> None:
                  + ("It works." if works else "It changes nothing."),
                  "what was done is told in the player's own words"
                  + (", whatever way it was matched to" if works else ""), got)
+        out.that(not any(x in talk.asked[0] for x in bt.MARGIN_SAID.values())
+                 and (not works or bt.NOW_TRUE + "- " in talk.asked[0]),
+                 "what a roll settled is told, and not how narrowly", talk.asked[0])
         out.that("way through" not in talk.asked[0] and (not what or what not in talk.asked[0]),
                  "and neither the list's words nor the tally goes with it", talk.asked[0])
         for sends in (["A staircase leads up.", "A dark corridor opens."], ["", ""]):
@@ -152174,7 +152190,7 @@ def whoever_is_asked_rolls(out: Result) -> None:
                  and "does now: " not in p for p in prompts),
              "and is told what was asked of them", f"{prompts[-1:]}")
     out.that(any("TRIED:\nTolly, a companion, does this because the player asked: Tolly, "
-                 "climb the wall. It works." in x and "shows Tolly doing it" in x for x in sent),
+                 "climb the wall. It works, " in x and "shows Tolly doing it" in x for x in sent),
              "and whoever tells what happens is told who did it",
              sent[0][-400:] if sent else "")
     for own, slot in ((True, 0), (False, 1)):
@@ -152223,8 +152239,8 @@ def whoever_is_asked_rolls(out: Result) -> None:
     out.that(put == ['Tolly: "Tolly, climb the wall', 'Mira: "Mira, look for tracks'],
              "and each is told only their own part", f"{put}")
     out.that(any("Tolly, a companion, does this because the player asked: Tolly, climb the "
-                 "wall. It works." in x and "Mira, a companion, does this because the player "
-                 "asked: Mira, look for tracks. It works." in x
+                 "wall. It works, " in x and "Mira, a companion, does this because the player "
+                 "asked: Mira, look for tracks. It works, " in x
                  and "show Tolly and Mira each doing" in x for x in sent),
              "and whoever tells what happens is told of both", sent[0][-600:] if sent else "")
     step, _, _ = play(challenge(caps={"nature": 1}),
@@ -167012,9 +167028,11 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
     is a number the model quotes back -- which is the rut the chapter is
     about.
     """
+    import json
+
     from combat_engine.engine.skills import CheckResult
     from combat_engine.story import beat as beat_mod
-    from combat_engine.story.module import Scene
+    from combat_engine.story.module import Affordance, Scene
 
     # -- the derivation, at both boundaries --------------------------------
     out.that(
@@ -167075,7 +167093,12 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
 
     scene = Scene(id="hall", kind="roleplay", name="Hall",
                   brief="A hall.", exits=())
-    playing = beat_mod.Playing(scene=scene)
+    playing = beat_mod.Playing(scene=scene, options=(
+        Affordance(id="read-friar", what="read the friar"),
+        Affordance(id="ask-around", what="ask around")))
+    did = [beat_mod.Intent(0, "Pike", "", "watch his hands"),
+           beat_mod.Intent(1, "Sela", "", "ask at the bank"),
+           beat_mod.Intent(2, "Durgan", "", "ask about the weather")]
     director = beat_mod.Director()
     was = beat_mod.llm.chat
     try:
@@ -167084,7 +167107,7 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
         # rather than its signature -- the same complaint the minion
         # driver's `is_minion` stub carries. Restored in the `finally`.
         beat_mod.llm.chat = catch  # ty: ignore[invalid-assignment]
-        director.react(playing, [], [close, wide, quiet])
+        director.react(playing, did, [close, wide, quiet])
     finally:
         beat_mod.llm.chat = was
     prompt = said.get("user", "")
@@ -167095,9 +167118,13 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
     # mid-dialogue. The margin is now prose, so a model that quotes it has
     # written a sentence rather than leaked a field. Asserted on the exact
     # phrases, so a silent change to either one still reddens here.
+    # Beside the deed since #2377, not after the fact: "the narrowness of your success is
+    # evident" is what came of asking for it there.
+    said_of = {n: next((ln for ln in prompt.splitlines() if ln.startswith(f"{n}: ")), "")
+               for n in ("Pike", "Sela", "Durgan")}
     out.that(
-        beat_mod.MARGIN_SAID["barely"] in prompt
-        and beat_mod.MARGIN_SAID["clearly"] in prompt,
+        said_of["Pike"].endswith(beat_mod.NARROWLY[True, "barely"] + ".")
+        and said_of["Sela"].endswith(beat_mod.NARROWLY[True, "clearly"] + "."),
         "a narrow ruling and a comfortable one reach the DM with different "
         "margins, so it has something to write the manner from",
         prompt[-400:] or "no prompt captured",
@@ -167113,12 +167140,10 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
     # is bracketed at all -- so it could no longer fail, which is the
     # check-that-cannot-fail shape `scripts/CLAUDE.md` refuses. The real
     # claim is that an unrolled ruling carries no margin in ANY form.
-    unrolled = next((ln for ln in prompt.splitlines()
-                     if "nobody minds" in ln), "")
+    unrolled = said_of["Durgan"]
     out.that(
         bool(unrolled)
-        and not any(phrase in unrolled
-                    for phrase in beat_mod.MARGIN_SAID.values()),
+        and not any(phrase in unrolled for phrase in beat_mod.NARROWLY.values()),
         "a ruling with no roll carries no margin, rather than being "
         "described as barely anything",
         f"{unrolled!r}",
@@ -167132,12 +167157,45 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
         "back, which is the rut the chapter names",
         f"{[frag for frag in ('total=', 'd20', '25', '13') if frag in prompt]}",
     )
+    lost = [beat_mod.Ruling(
+        slot=0, name="Pike", affordance="read-friar", skill="insight", dc=12,
+        roll=CheckResult(skill="insight", natural=n, bonus=2, total=n + 2, dc=12,
+                         success=False), won=False) for n in (9, 2)]
+    said_lost = []
+    try:
+        beat_mod.llm.chat = catch  # ty: ignore[invalid-assignment]
+        for one in lost:
+            director.react(playing, did[:1], [one])
+            said_lost.append(next((ln for ln in said["user"].splitlines()
+                                   if ln.startswith("Pike: ")), ""))
+    finally:
+        beat_mod.llm.chat = was
     out.that(
-        "The last clause of each line is" in " ".join(prompt.split())
-        and "how narrowly it went" in " ".join(prompt.split()),
-        "and the DM is told the last clause is a margin to write into the "
-        "picture rather than something anybody said",
-        prompt[-300:],
+        said_lost[0] != said_lost[1]
+        and said_lost[0].endswith(beat_mod.NARROWLY[False, "barely"] + ".")
+        and said_lost[1].endswith(beat_mod.NARROWLY[False, "nowhere near"] + "."),
+        "and a near miss is told apart from a bad one",
+        f"{said_lost}",
+    )
+    # A fact a roll won is not on the scene's own lists, and the reply may show it.
+    won = beat_mod.Ruling(slot=0, name="Pike", affordance="read-friar",
+                          fact="there is a hidden door behind him")
+    shows = "You watch his hands, and there is a hidden door behind him."
+    try:
+        beat_mod.llm.chat = lambda *_a, **_k: json.dumps(  # ty: ignore[invalid-assignment]
+            {"happens": shows})
+        got = director.react(playing, did[:1], [won])
+    finally:
+        beat_mod.llm.chat = was
+    out.that(shows in got,
+             "and a reply may show what a roll has just found", got)
+    facts = prompt.split(beat_mod.NOW_TRUE)[-1]
+    out.that(
+        "- he is holding something back" in facts
+        and not any(p in facts for p in (*beat_mod.NARROWLY.values(),
+                                         *beat_mod.MARGIN_SAID.values())),
+        "and what was found out is told apart from it, with no margin in it",
+        facts[:300],
     )
 
 
