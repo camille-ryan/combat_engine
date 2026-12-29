@@ -1197,6 +1197,7 @@ def _written(ref: str) -> bool:
 def feat_options(
     legal: list[str], cls: str, build: Build | None = None,
     known: Sequence[str] = (), owns: Sequence = (), taken: Sequence[str] = (),
+    chassis: str = "",
 ) -> list[Choice]:
     """The feats this character could take, ranked.
 
@@ -1226,13 +1227,14 @@ def feat_options(
         armour_opened,
         build_of,
         cast_through,
+        kind_line,
         outfit,
         starting_arms,
     )
 
     leg = build or build_of(cls)
     armed = swings_a_weapon(cls, leg)
-    line = CLASSES.get(cls) or CLASSES["fighter"]
+    line = kind_line(cls if cls in CLASSES else "fighter", chassis)
     arms = starting_arms(line, leg) if cls in CLASSES else []
     own = [w for w in arms if w.group != "implement"]
     asking = [ref for ref in known if ref in _asks_for_gear()]

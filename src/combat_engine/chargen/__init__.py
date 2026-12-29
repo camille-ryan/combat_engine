@@ -1727,6 +1727,16 @@ def class_line(key: str) -> ClassLine | None:
     return CLASSES.get(class_word(key))
 
 
+def kind_line(word: str, chassis: str) -> ClassLine:
+    """The class's line, with the weapons and armour this kind's own page prints."""
+    printed = CLASSES[word]
+    if own := KIND_BANDS.get((word, chassis)):
+        printed = replace(printed, bands=own)
+    if worn := KIND_ARMOUR.get((word, chassis)):
+        printed = replace(printed, armour=worn[0], shield=worn[1])
+    return printed
+
+
 def build_of(cls: str, name: str = "", chassis: str = "") -> Build:
     """One class's build, by name, or the first it lists.
 
@@ -4264,11 +4274,7 @@ class Character:
         does not know its options keeps the old answer.
         """
         word = class_word(self.cls)
-        printed = CLASSES[word]
-        if own := KIND_BANDS.get((word, self.chassis)):
-            printed = replace(printed, bands=own)
-        if worn := KIND_ARMOUR.get((word, self.chassis)):
-            printed = replace(printed, armour=worn[0], shield=worn[1])
+        printed = kind_line(word, self.chassis)
         if not self.line_options:
             return printed
         return narrowed_line(printed, self.line_options)
@@ -9420,7 +9426,8 @@ def feats_for(
             broke = cannot_pay(legal, held, taken, cls)
             legal = [f for f in legal if f not in broke]
         dealt = _one_feat(legal, cls, build, pick, held,
-                          learned_arms(race_ref, taken), taken) if legal else ""
+                          learned_arms(race_ref, taken), taken,
+                          like.chassis if like else "") if legal else ""
         took = choose(len(taken), dealt, held + taken) if choose else dealt
         if not took:
             break
@@ -9454,6 +9461,7 @@ def _feat_levels(level: int, race: str = "") -> list[int]:
 def _one_feat(
     legal: list[str], cls: str, build: Build | None, pick: Random,
     known: Sequence[str] = (), owns: Sequence[Weapon] = (), taken: Sequence[str] = (),
+    chassis: str = "",
 ) -> str:
     """One feat from the legal pool -- scored and sampled, or uniform.
 
@@ -9467,7 +9475,7 @@ def _one_feat(
         return pick.choice(legal)
     from .choices import FEAT_TOP, feat_options, sample
 
-    drawn = sample(feat_options(legal, cls, build, known, owns, taken), pick, top=FEAT_TOP)
+    drawn = sample(feat_options(legal, cls, build, known, owns, taken, chassis), pick, top=FEAT_TOP)
     return drawn.ref if drawn is not None else pick.choice(legal)
 
 

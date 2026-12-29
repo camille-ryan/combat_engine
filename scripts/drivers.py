@@ -209046,7 +209046,7 @@ def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
     # -- real heroes, through the dealer ----------------------------------
     wrong, seen, good_race = [], 0, []
     for cls in chargen.CLASSES:
-        for seed in range(4):
+        for seed in range(8):
             sheet = maker.dealt(cls, level=10, seed=seed)
             world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
             eid = chargen.spawn(world, sheet.character, (3, 3))
@@ -215519,6 +215519,56 @@ def extra_damage_is_on_the_blow(out: Result) -> None:
     out.that(sum(got.values()) == sum(plain.values()) + 5, "vulnerable 5 adds 5, once",
              f"{plain} {got}")
 
+
+
+def feats_are_for_the_armour_the_kind_wears(out: Result) -> None:
+    """A newer kind's page prints its own armour. The dealer rated its feats by the
+    class's, so a hero in leather was dealt a feat for cloth. #2541."""
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+
+    def hero(cls: str, kind: str, seed: int) -> tuple[str, set[str]]:
+        w = World(bus=Bus(), grid=Grid(9, 9), rng=Rng(1))
+        leg = chargen.deal_build(Random(str(seed)), cls, kind)
+        me = chargen.spawn(
+            w, chargen.Character(cls, 10, [], build=leg.name, chassis=kind), (4, 4))
+        return w.need(me, Gear).armour, set(w.need(me, Powers).known)
+
+    # Read by hand: what each may be worn with.
+    any_light = {"cloth", "leather", "hide"}
+    suits = {"f2626": {"cloth"}, "f1078": {"cloth"}, "f3298": {"cloth"}, "f3430": {"leather"},
+             "f1143": {"cloth", "leather"}, "f1839": {"hide"}, "f1864": {"hide"},
+             "f3086": {"plate"}, "f1873": any_light, "f3722": any_light,
+             "f3140": {"chain", "scale", "plate"}, "f3788": {"chain", "scale", "plate"}}
+    wrong, seen = [], 0
+    for cls, kind in (("wizard", "bladesinger"), ("ranger", "hunter"), ("warlock", "hexblade")):
+        for seed in range(40):
+            worn, held = hero(cls, kind, seed)
+            seen += sum(f[0] == "f" and f[1:].isdigit() for f in held) >= 6
+            wrong += [(kind, seed, f, worn) for f in held & set(suits) if worn not in suits[f]]
+    out.that(seen == 120 and not wrong,
+             "no dealt hero of a newer kind holds a feat for other armour",
+             f"{seen} of 120 hold their six feats, wrong {len(wrong)} {wrong[:4]}")
+
+    def off(cls: str, kind: str, feat: str) -> bool:
+        found = choices.feat_options([feat], cls, chargen.build_of(cls, "", kind), chassis=kind)
+        return any(dict(c.why).get("wants_other_gear", 0) for c in found)
+
+    for cls, kind, wrong_one, right in (
+        ("wizard", "bladesinger", "f2626", "f3430"),
+        ("ranger", "hunter", "f1864", "f3430"),
+        ("warlock", "hexblade", "f3722", "f3140"),
+    ):
+        out.that(off(cls, kind, wrong_one) and not off(cls, kind, right),
+                 f"{kind}: {wrong_one} is for other armour and {right} is not")
+        out.that(off(cls, "", right), f"and the plain {cls} is told the other way about {right}")
 
 
 def three_rows_answer_what_their_cards_say(out: Result) -> None:
@@ -224736,6 +224786,10 @@ DRIVERS = {
     "extra_dice": (
         extra_dice_are_on_the_blow,
         "extra damage from the attack is one blow with it (#2040)",
+    ),
+    "kind_armour_feats": (
+        feats_are_for_the_armour_the_kind_wears,
+        "a dealt feat is for the armour this kind of the class wears (#2541)",
     ),
     "three_quiet_rows": (
         three_rows_answer_what_their_cards_say,
