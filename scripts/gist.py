@@ -269,6 +269,7 @@ def main() -> int:
 
     raw = hearing.put_right(raw, hear, lambda line: print("  " + line, flush=True))
     raw = unscan.scenes(raw, importer.MODULES)
+    raw = unscan.spelt(raw, importer.MODULES, lambda line: print("  " + line, flush=True))
     whole = sorted((importer.MODULES / args.module / "pages").glob("*.txt"))
     raw = kinds.put_right(raw, [p.read_text(errors="replace") for p in whole],
                           lambda line: print("  " + line, flush=True))

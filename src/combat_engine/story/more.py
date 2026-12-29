@@ -334,7 +334,8 @@ EXTRAS = (
     Extra("foe", "It comes in a later round. With `every` it keeps coming, and `until` is the "
           "last round. `worth` false pays no XP.",
           {"at": 2, "every": 1, "until": 5, "worth": False, "says": "More climb the wall."}),
-    Extra("foe", "Something other than a round brings it: `hit_by` (a ref), `fallen`, "
+    Extra("foe", "Something other than a round brings it: `hit_by` (a ref), `fallen` "
+          "(this many of its own kind), `left` (no more of the others than this are up), "
           "`bloodied_heroes`, `roll` (a d20, this or higher), or `acted`: these others have "
           "all had a turn, and it goes right after them from then on.",
           {"when": {"bloodied_heroes": 2}}),
@@ -383,6 +384,8 @@ EXTRAS = (
           {"failures": 4, "ahead": 1}),
     Extra("challenge", "The level it is pitched at, if not the party's.", {"level": 6}),
     Extra("challenge", "How many successes one skill may give.", {"caps": {"arcana": 5}}),
+    Extra("challenge", "A skill the page says always fails here, and what is told of it.",
+          {"fails": {"intimidate": "Nothing you say can frighten him."}}),
     Extra("challenge", "It pays its XP to a party that loses, too.", {"xp_if_lost": True}),
     Extra("challenge", "What a won talk costs in gold, and which skill brings it down.",
           {"gift": {"gp": 400, "skill": "arcana", "less": [{"at": 2, "gp": 250}]}}),

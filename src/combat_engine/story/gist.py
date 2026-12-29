@@ -445,6 +445,10 @@ def reader(role: llm.Role,
             said = ground(slept.get("quote", ""), body)
             if said and slept["night"] != "no":
                 out.night, out.slept = slept["night"], said[0]
+            # Fighting numbers for one or two: somebody is there, whatever else the page is for.
+            missed = out.stance == "none" and 0 < len(_FIGURES.findall(body)) <= _TABLE
+            if missed:
+                out.stance = "talk"
             if out.stance == "none":
                 return out
             if rows := foes_listed(body):
@@ -491,11 +495,20 @@ def reader(role: llm.Role,
                 out.difficulty = HARDNESS[
                     odds["hard"] if ground(odds.get("quote", ""), body)
                     else "normal"]
+            elif missed:
+                out.stance = "none"
         except llm.NoModel:
             return None
         return out
 
     return read
+
+
+#: What an older edition prints for somebody who may fight: "AC 5; ...; hp 17". The fourth
+#: writes HP, and `foes_listed` reads its pages.
+_FIGURES = re.compile(r"\bAC\b[^\n]{0,200}?\bhp\b|\bhp\b[^\n]{0,200}?\bAC\b")
+#: More than this on a page is a table of everybody in the book.
+_TABLE = 4
 
 
 def _stems(name: str) -> set[str]:

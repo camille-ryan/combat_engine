@@ -179,7 +179,7 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
-from .quits import Apart, Guest, Part, Quitting, take_sides
+from .quits import Apart, Guest, Part, Quitting, foes_up, take_sides
 from .reflavour import Dressed, Reflavour, Wave
 from .reflavour import apply as apply_flavour
 from .rite import Working
@@ -1378,6 +1378,12 @@ def _fight(
             kin = set(dressed.waves[i].refs)
             if sum(down.get(ref, 0) for ref in kin) >= most:
                 call([i], f"{most} of their own falling")
+        others = foes_up(world)
+        late = len(unaware.foes) + sum(
+            len(dressed.waves[i].refs) for i in to_come() if dressed.waves[i].when is None)
+        for i, most in waiting("left"):
+            if others and others + late <= most:
+                call([i], f"only {others} of the others being left")
         # Characters only: a familiar or a summon is on their side too.
         hurt = sum(1 for eid, who in world.each(Ident)
                    if who.ref.startswith("c:") and alive(world, eid)
@@ -2804,7 +2810,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         # found that printed one brazier toppling into the sand three times.
         fact = ""
         if made.rolled:
-            said = scene.means(made.skill, won=made.success)
+            said = scene.means(made.skill, won=made.success) or (
+                "" if made.dc else dict(scene.fails).get(made.skill, ""))
             if said and said not in meant:
                 meant.add(said)
                 fact = said
@@ -2840,7 +2847,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
             roll=CheckResult(skill=made.skill, natural=made.natural,
                              bonus=made.total - made.natural,
                              total=made.total, dc=made.dc,
-                             success=made.success) if made.rolled else None,
+                             success=made.success) if made.natural else None,
             won=made.success, fact=fact)
 
     def way(slot: int) -> Any:
@@ -3146,6 +3153,8 @@ def told_try(made: challenge_mod.Attempt, who: str,
         return (f"The party tries {made.skill} together, and "
                 + ("enough of them manage it."
                    if made.success else "too few of them manage it."))
+    if not made.natural:
+        return f"{lead}, and that can't work here."
     if helped:
         lead += f" with help from {' and '.join(helped)}"
     if botched:
