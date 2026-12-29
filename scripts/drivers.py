@@ -185058,6 +185058,55 @@ def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
              "**and the AI's score for that step falls by just that much**", f"{hot:.2f}")
 
 
+def a_route_goes_round_a_trap_that_was_found(out: Result) -> None:
+    """A click on a square walked the hero over a trap they had found. #2574."""
+    from combat_engine.content import loader, terrain
+    from combat_engine.engine import Bus, Rng, World, traps
+    from combat_engine.engine.components import Initiative, Trap
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+
+    world = World(Grid(20, 14), Rng(3), Bus())
+    me = loader.spawn(world, "m1000", (5, 6), team=Team.PC)
+    foe = loader.spawn(world, "m1000", (6, 9), team=Team.ENEMY)
+    pit, past = (6, 6), (7, 6)
+    eid = terrain.arm(world, pit, printed=must(terrain.named_trap("t:900"), "t:900"))
+    trap = world.need(eid, Trap)
+
+    def over(who: int = me, to: Any = past) -> bool:
+        return pit in world.reachable_paths(who, 6)[to][:-1]
+
+    out.that(over(), "the straight way there is over a trap nobody has found")
+    plain = {sq: len(way) for sq, way in world.reachable_paths(me, 6).items()}
+    trap.found = True
+    out.that(not over(), "**once it is found, the way goes round**")
+    out.that({sq: len(way) for sq, way in world.reachable_paths(me, 6).items()} == plain,
+             "and is no longer, to any square", f"{len(plain)} squares")
+    trap.sprung = True
+    out.that(over(), "one that has gone off is walked over")
+    trap.sprung, trap.disabled = False, True
+    out.that(over(), "and so is one that was disarmed")
+    trap.disabled = False
+    die = world.rng.roll("1d20").total
+    world.rng = Rng(3)
+    trap.delayed_until = -5
+    world.reachable_paths(me, 6)
+    out.that(world.rng.roll("1d20").total == die, "looking for a way rolls no die", str(die))
+    trap.delayed_until = None
+    world.add(eid, Initiative(bonus=0))
+    out.that(over(), "one with a turn of its own doesn't care who steps where")
+    world.drop(eid, Initiative)
+    traps.spare_foes(world, eid)
+    out.that(not over(), "a hero still goes round one that spares the monsters")
+    place(world, me, (18, 1))
+    spared = over(foe, (6, 5))
+    trap.spares_foes = False
+    out.that(spared and not over(foe, (6, 5)),
+             "and one that spares the monsters is no bother to them",
+             f"{world.reachable_paths(foe, 6)[(6, 5)]}")
+
+
 def a_route_goes_round_a_fire_when_that_is_as_short(out: Result) -> None:
     """A click on a square walked the hero through a fire beside a clear way. #2157."""
     from combat_engine.content import loader
@@ -230654,6 +230703,10 @@ DRIVERS = {
         a_party_wears_the_same_kit_all_day,
         "a party wears the same magic items all day, so a spent item daily"
         " stays spent -- it used to get a fresh kit every fight (#1101)",
+    ),
+    "round_a_trap": (
+        a_route_goes_round_a_trap_that_was_found,
+        "of two ways as short as each other, the one without a found trap is taken (#2574)",
     ),
     "round_a_fire": (
         a_route_goes_round_a_fire_when_that_is_as_short,

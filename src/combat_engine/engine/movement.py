@@ -34,9 +34,11 @@ from .components import (
     Barrier,
     Conjuration,
     Health,
+    Initiative,
     Mods,
     Movement,
     Position,
+    Trap,
 )
 from .events import (
     AdjacencyGained,
@@ -2486,16 +2488,21 @@ def threatening_squares(world: World, eid: int) -> frozenset[Square]:
 def _burns_on_entry(world: World, eid: int) -> list[frozenset[Square]]:
     """The dangers this creature can see that strike whoever comes in. #2157.
 
-    One with no `harm` written on it burns on entry, as `Zones._burns` does.
+    One with no `harm` written on it burns on entry, as `Zones._burns` does. A trap that
+    has been found is one of these too, if this creature's step would set it off. #2574.
     """
+    from . import traps
     from .query import notices
 
     return [
-        frozenset(zone.squares) for zid, zone in world.zones.all()
-        if zone.hindering and zone.squares
-        and (zone.harm is None
-             or ("enter" in zone.harm.when and eid not in zone.harm.spares))
-        and notices(world, eid, zid)
+        *(traps.plate(world, tid) for tid, trap in world.each(Trap)
+          if trap.found and not trap.sprung and not trap.disabled
+          and world.get(tid, Initiative) is None and traps.sets_off(world, tid, eid)),
+        *(frozenset(zone.squares) for zid, zone in world.zones.all()
+          if zone.hindering and zone.squares
+          and (zone.harm is None
+               or ("enter" in zone.harm.when and eid not in zone.harm.spares))
+          and notices(world, eid, zid)),
     ]
 
 
