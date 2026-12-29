@@ -44169,13 +44169,14 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
     from combat_engine.content import terrain
     from combat_engine.db import game
     from combat_engine.engine import Bus, Grid, Rng, World, traps
-    from combat_engine.engine.components import Health, Position, Trap
+    from combat_engine.engine.components import Health, Mods, Position, Trap
     from combat_engine.engine.durations import When
     from combat_engine.engine.escape import holders
-    from combat_engine.engine.events import AttackDeclared, TurnEnd
+    from combat_engine.engine.events import AttackDeclared, DamageApplied, TurnEnd
     from combat_engine.engine.movement import forced, place, shift, walk
-    from combat_engine.engine.query import alive, is_, speed
-    from combat_engine.engine.types import Condition, Forced
+    from combat_engine.engine.query import alive, has_combat_advantage, is_, speed
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, DamageType, Forced
 
     def board(ref: str, die: int = 20, at: tuple[int, int] = (9, 6)) -> tuple[World, int, int]:
         world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
@@ -44204,33 +44205,54 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
              for ref, text in game().execute("SELECT ref, spec FROM trap")}
     lasting = {"save": r"save ends|until save", "turn": r"end of (its|(the )?target.?s) next turn",
                "start": r"(start|beginning) of (its|the target.s) next turn",
-               "trap": r"end of the \S+ next turn"}
+               "trap": r"end of the \S+ next turn", "next": r"start of the \S+ next turn"}
 
     def words(step: tuple[Any, ...]) -> list[str]:
         what, *how = step
+        if what in ("already", "spared"):
+            asked = how[0].replace("advantage", "combat advantage").replace(" ", "|")
+            return [asked, "card:no damage|3d10" if what == "spared" else "",
+                    *(w for x in how[1:] for w in words(x))]
+        if what == "grab":
+            return ["grabbed", *(rf"card:\b{n}\b" for n in how[:2]), *" ".join(how[2:]).split()]
+        if what in ("push", "pull", "slide") and how[1:]:
+            return [what, str(how[0]), "random direction"]
         if what in ("crit", "both"):
             return ["critical hit" if what == "crit" else "", *(w for x in how for w in words(x))]
         if what != "hold":
             return {"damage": [str(how[0]).replace("+", r" \+ ")] if how else [],
-                    "grab": ["grabbed", *(rf"\b{n}\b" for n in how if n)],
+                    "over": ["turn ends"], "drops": ["drops to 0 hit points"],
+                    "heal": [f"heals {how[0]} damage"] if how else [],
                     "fall": ["falls 2 squares", "prone"], "dies": ["dies"],
                     "prone": ["prone"], "surge": ["healing surge"],
                     "stop": ["falls?|into the pit|movement stops"],
                     "back": ["returns to"]}.get(what, [what, str(how[0]) if how else ""])
         more = how[2] if len(how) > 2 else {}
-        found = [*how[0].split(), lasting.get(how[1], "")]
-        found += [rf"ongoing {n}( {kind})?" for n, kind in [more["burn"]]] \
-            if more.get("burn") else []
+        found = [*({"blinded": "blind", "removed": "removed|vanishes"}.get(w, w)
+                   for w in how[0].split()), lasting.get(how[1], "")]
+        found += [w for n, kinds in [more["burn"]] for w in
+                  (rf"ongoing {n}|takes {n} damage|ongoing damage increases to {n}",
+                   *kinds.split())] if more.get("burn") else []
+        found += [rf"card:\b{more['escape']}\b"] if more.get("escape") else []
+        found += ["[Ee]ach time", *words(more["fails"])] if more.get("fails") else []
+        found += [f"[-\u2013]{more['less'][0]}", *(
+            {"checks": "checks", "saves": "saving throws", "attack": "attack rolls",
+             "will": "Will defense", "defences": "all defenses"}[w]
+            for w in more["less"][1].split())] if more.get("less") else []
+        found += [f"vulnerab.* {more['weak'][0]}", more["weak"][1]] if more.get("weak") else []
+        found += ["grants combat advantage"] if more.get("open_") else []
         found += ["Failed Sav|failed sav", *words(more["worse"])] if more.get("worse") else []
-        found += ["Aftereffect", *words(more["after"])] if more.get("after") else []
-        return [*found, *(["-2 penalty"] if more.get("saves") else [])]
+        found += ["Aftereffect|reappears|effect ends", *words(more["after"])] \
+            if more.get("after") else []
+        return [*found, *([f"{more['saves']} penalty"] if more.get("saves") else [])]
 
     wrong, idle, made_up = [], [], []
     for ref, does in terrain.ON_A_HIT.items():
         hit = re.search(r"Hit ?:.*", cards[ref])
         line = re.split(r"Countermeasures", hit[0] if hit else "")[0]
         wrong += [(ref, w) for step in does for w in words(step)
-                  if w and not re.search(w, line, re.I)]
+                  if w and not re.search(w.removeprefix("card:"),
+                                         cards[ref] if w.startswith("card:") else line, re.I)]
         world, who, eid = board(ref)
         burnt = 0 if not world.need(eid, Trap).damage else 1
         if not held(world, who) and world.need(who, Position).square == (9, 6) \
@@ -44241,7 +44263,7 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
         if not world.need(eid, Trap).damage \
                 and world.need(who, Health).hp < 500 and does[0][0] not in ("damage", "fall"):
             made_up.append(ref)
-    out.that(len(terrain.ON_A_HIT) > 170 and not wrong,
+    out.that(len(terrain.ON_A_HIT) > 230 and not wrong,
              f"each of the {len(terrain.ON_A_HIT)} cards prints what it is down for", str(wrong))
     out.that(not idle, "**and every one can be laid, and does something when it hits**",
              str(idle))
@@ -44380,6 +44402,122 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
 
     world, who, _ = board("t:380", die=1)
     out.that(held(world, who) == [], "and a miss does none of it", str(held(world, who)))
+
+    # -- "if the target is already ...". #2575
+    def again(ref: str, *was: Condition, hp: int = 500, turn: bool = False,
+              ) -> tuple[World, int, int]:
+        """The trap goes off at somebody in that state. Their square is (9, 6)."""
+        world, who, eid = board(ref, die=1)
+        for eff in list(world.effects.of(who)):
+            world.effects.end(eff)
+        place(world, who, (9, 6))
+        world.need(who, Health).hp = hp
+        if was:
+            world.effects.apply(who, who, When.ENCOUNTER, label="was", conditions=was)
+        if turn:
+            world.encounter = Encounter(world)
+            world.encounter.start()
+            while world.turn != who:
+                world.encounter.advance()
+        world.rng.loaded = 20
+        traps.fire(world, eid, who, why="drivers")
+        return world, who, eid
+
+    world, who, _ = again("t:11", turn=True)
+    out.that(world.need(who, Health).hp < 500 and is_(world, who, Condition.PRONE)
+             and world.turn == who, "`t:11` hurts and trips who stands", "")
+    world, who, _ = again("t:11", Condition.PRONE, turn=True)
+    out.that(world.need(who, Health).hp == 500 and world.turn != who,
+             "**and who lies there already isn't hurt, but their turn is over**",
+             f"{world.need(who, Health).hp} {world.turn}")
+    got = {was: [c for c, *_ in held(*again("t:166", *was, hp=hp)[:2])]
+           for was, hp in (((), 500), ((Condition.DAZED,), 499), ((Condition.SLOWED,), 100))}
+    out.that(list(got.values()) == [["dazed"], ["stunned"], ["stunned"]],
+             "`t:166` dazes, or stuns who is dazed or bloodied already", str(got))
+    world, who, _ = again("t:166", Condition.STUNNED)
+    out.that(world.need(who, Health).hp == 0, "and drops who is stunned", "")
+    twice = [sum(e.amount for e in again("t:58", *was)[0].bus.log if isinstance(e, DamageApplied)
+                 and e.detail == "t:58") for was in ((), (Condition.SLOWED,))]
+    out.that(twice[1] > twice[0] and [c for c, *_ in held(*again("t:58", Condition.SLOWED)[:2])]
+             == ["slowed"], "`t:58` does more to the slowed, and slows them again", str(twice))
+    world, who, eid = again("t:106")
+    plain = [e for e in world.bus.log if isinstance(e, DamageApplied) and e.detail == "t:106"]
+    world, who, eid = again("t:106", Condition.DAZED)
+    more = [e for e in world.bus.log if isinstance(e, DamageApplied) and e.detail == "t:106"]
+    out.that(len(more) == len(plain) + 1, "`t:106` hurts more who grants it combat advantage",
+             f"{plain} {more}")
+
+    # -- penalties, and being open to more. #2575
+    def scores(world: World, who: int) -> dict[str, int]:
+        mods = world.need(who, Mods)
+        return {k: mods.total(k, {}) for k in (
+            "attack", "save", "skill", "ability_check", "ac", "will", "grants_ca_to")}
+
+    got = {ref: {k: v for k, v in scores(*board(ref)[:2]).items()
+                 if v != scores(*board("t:380")[:2])[k]}
+           for ref in ("t:1100", "t:182", "t:319", "t:187", "t:365", "t:1061")}
+    out.that(got == {"t:1100": {"attack": -2}, "t:182": {"save": -2},
+                     "t:319": {"skill": -2, "ability_check": -2}, "t:187": {"ac": -2, "will": -2},
+                     "t:365": {"will": -2}, "t:1061": {"attack": -2, "grants_ca_to": 1}},
+             "**a penalty lowers what its card names, and nothing else**", str(got))
+    world, who, eid = board("t:1061")
+    out.that(has_combat_advantage(world, eid, who), "and `t:1061` leaves you open to all", "")
+    throw(world, who, 20)
+    out.that(scores(world, who)["attack"] == 0 and not has_combat_advantage(world, eid, who),
+             "until the save", str(scores(world, who)))
+    world, who, eid = board("t:165")
+
+    def struck(kind: DamageType) -> int:
+        was = world.need(who, Health).hp
+        world.damage(eid, who, 5, kind)
+        return was - world.need(who, Health).hp
+
+    hurt = [struck(DamageType.COLD), struck(DamageType.FIRE)]
+    throw(world, who, 20)
+    out.that([*hurt, struck(DamageType.COLD)] == [15, 5, 5],
+             "**`t:165` leaves you open to cold until you save, and to nothing else**", str(hurt))
+    world, who, eid = board("t:526")
+    out.that(struck(DamageType.FIRE) == 15, "and `t:526` to everything", "")
+    was = world.need(who, Health).surges
+    throw(world, who, 1)
+    out.that(world.need(who, Health).surges == was - 1 and struck(DamageType.FIRE) == 15,
+             "a failed save there costs a surge and frees nobody", "")
+
+    # -- each failed save
+    world, who, eid = board("t:180")
+    was = world.need(who, Health).hp
+    steps = [throw(world, who, 1), throw(world, who, 1)]
+    out.that(was - world.need(who, Health).hp == 10
+             and steps == [[("immobilized", "save ends", 0)]] * 2,
+             "`t:180` does 5 on each failed save, and still holds", str(steps))
+
+    # -- where chance throws you
+    ends = set()
+    for seed in range(12):
+        world, who, eid = board("t:1008", die=1)
+        place(world, who, (9, 6))
+        world.rng = Rng(seed)
+        world.rng.loaded = 20
+        traps.fire(world, eid, who, why="drivers")
+        ends.add(world.need(who, Position).square)
+    out.that(len(ends) > 3 and all(max(abs(x - 9), abs(y - 6)) == 2 for x, y in ends),
+             "**`t:1008` throws you two squares, and chance says which way**", str(ends))
+
+    # -- burns of two types, and what comes back
+    world, who, _ = board("t:1055")
+    burn = next(e for e in world.effects.of(who) if e.by == "t:1055")
+    out.that(burn.ongoing[0] == 10 and set(burn.ongoing_types)
+             == {DamageType.FIRE, DamageType.POISON}, "a burn can be of two types at once",
+             str(burn.ongoing_types))
+    world, who, _ = board("t:116")
+    asleep, awake = held(world, who), throw(world, who, 20)
+    out.that([any(c == want for c, *_ in now) for now, want in (
+        (asleep, "unconscious"), (awake, "slowed weakened"), (awake, "unconscious"))]
+        == [True, True, False],
+        "`t:116` puts you to sleep, and you wake weak and slow", f"{asleep} {awake}")
+    world, who, _ = again("t:116", hp=400)
+    out.that(world.need(who, Health).hp == 410, "and heals you first",
+             str(world.need(who, Health).hp))
 
 
 def a_trap_hits_what_its_card_reaches(out: Result) -> None:
