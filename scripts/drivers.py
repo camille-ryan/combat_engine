@@ -23011,6 +23011,42 @@ def a_rest_requirement_refuses_mid_fight(out: Result) -> None:
              f"{usable(posed, pme, row, board=True)}")
 
 
+def a_trap_stays_where_it_is(out: Result) -> None:
+    """A trap with a turn of its own ended it like a creature: it stepped off its square if
+    somebody stood there, and otherwise filled it, so that nobody could walk on. #2589.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.movement import walk
+    from combat_engine.engine.turns import Encounter
+
+    for ref, spot in (("t:521", (10, 10)), ("t:944", (12, 10))):
+        world = World(bus=Bus(), grid=Grid(30, 30), rng=Rng(3))
+        one = chargen.spawn(world, chargen.Character("fighter", 1, []), spot)
+        for who in (one, spawn(world, "m80", (28, 28))):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 500
+        eid = terrain.arm(world, (10, 10), level=1, printed=must(terrain.named_trap(ref), ref))
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        was = world.need(eid, Position).squares
+        turns = 0
+        for _ in range(7):
+            turns += world.turn == eid
+            enc.advance()
+        out.that(turns > 0 and world.need(eid, Position).squares == was,
+                 f"**`{ref}` is where it was after its turn**", f"{turns} turns")
+        if spot != (10, 10):
+            for _ in range(4):
+                if world.turn != one:
+                    enc.advance()
+            walk(world, one, [(11, 10), (10, 10)])
+            out.that((10, 10) in world.need(one, Position).squares,
+                     "**and somebody can still walk onto it**", "")
+
+
 def a_creature_standing_in_two_squares(out: Result) -> None:
     """*"Choose a square adjacent to the target. You occupy that square in
     addition to your normal square until the start of your next turn...
@@ -230380,6 +230416,10 @@ def an_import_leaves_out_whom_a_foe_calls_in(out: Result) -> None:
 
 
 DRIVERS = {
+    "trap_stays": (
+        a_trap_stays_where_it_is,
+        "a trap neither moves nor fills its square when its turn ends (#2589)",
+    ),
     "reach_refusal": (
         a_reach_refusal_says_what_is_true,
         "the reason on a power that can land on nobody gives the range and the nearest,"
