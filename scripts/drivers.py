@@ -174305,6 +174305,99 @@ def a_price_of_two_swings_minds_the_target(out: Result) -> None:
              f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
 
 
+def a_save_handed_out_is_worth_what_it_ends(out: Result) -> None:
+    """`p12651`: "The target makes a saving throw with a +2 power bonus". The AI gave it no
+    worth, and left a friend burning or held with this in hand. #2561."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import ActionPoints, Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Condition, DamageType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    ref = "p12651"
+
+    def laid(sort: str) -> tuple[Any, Any, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(30, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("cleric", 5, []), (3, 5))
+        mate = chargen.spawn(w, chargen.Character("fighter", 5, []), (4, 5))
+        known = w.need(me, Powers)
+        known.known = [*(r for r in known.known if r != ref), ref]
+        foe = loader.spawn(w, "m1007", (3, 6), team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(4):
+            if w.turn == me:
+                break
+            enc.advance()
+        w.drop(me, ActionPoints)
+        c = Cast(world=w, me=foe, ref="drivers:held", target=mate)
+        if sort == "burning":
+            c.ongoing(5, DamageType.FIRE, on=mate)
+        elif sort:
+            c.condition(Condition(sort), on=mate, until=When.SAVE_ENDS)
+        return w, enc, me, mate
+
+    # Worth: the burning that is left, times the chance that this throw ends it.
+    def burnt(first: bool) -> float:
+        w, enc, me, mate = laid("burning")
+        h, lost = w.need(mate, Health), 0
+        for seed in range(1500):
+            w.rng, h.hp, h.max_hp, h.temp = Rng(seed), 9000, 9000, 0
+            for eff in w.effects.of(mate):
+                if eff.when is When.SAVE_ENDS:
+                    w.effects.end(eff, "measured")
+            Cast(world=w, me=me, ref="drivers:held", target=mate).ongoing(
+                5, DamageType.FIRE, on=mate)
+            if first:
+                use(w, me, ref, targets=[mate], spend=False)
+            for _ in range(60):
+                if not any(e.ongoing for e in w.effects.of(mate)):
+                    break
+                enc.advance()
+            lost += 9000 - h.hp
+        return lost / 1500
+
+    w, _enc, _me, mate = laid("burning")
+    ai = T.save_worth(w, ref, mate) / T.risked(w, mate, 1.0)
+    real = burnt(False) - burnt(True)
+    out.that(abs(ai - real) <= 0.12 * real,
+             "**a burning friend: worth the damage it keeps off**", f"AI {ai:.2f}, real {real:.2f}")
+
+    def turn(sort: str) -> bool:
+        w, enc, me, _mate = laid(sort)
+        pol = D.DoctrinePolicy()
+        for _ in range(8):
+            act = pol.act(w, enc, me, legal(w, enc, me))
+            if act.kind == "end":
+                break
+            if act.ref == ref:
+                return True
+            perform(w, enc, me, act)
+        return False
+
+    out.that(turn("burning"), "**a burning friend is given it**")
+    out.that(turn("stunned"), "**and a stunned one**")
+    out.that(not turn(""), "control: nobody is, with nothing on them")
+    worth = {}
+    for sort in ("burning", "stunned"):
+        w, _enc, _me, mate = laid(sort)
+        worth[sort] = [T.save_worth(w, r, mate) > 0 for r in ("p2485", "i803p1")]
+    out.that(worth == {"burning": [True, False], "stunned": [False, False]},
+             "a throw against one kind of effect is worth nothing against another", f"{worth}")
+    said = {r: T.hands_a_save(r) for r in ("p12608", "i803p1", "p2485", "i3118p1", "i2997p1")}
+    out.that(said == {"p12608": ("target", 5, ""), "i803p1": ("target", 0, "fear"),
+                      "p2485": ("me", 0, "ongoing"), "i3118p1": None, "i2997p1": None},
+             "who throws, with what bonus, against what; and not from a note on saves", f"{said}")
+
+
 def a_guard_is_worth_the_damage_it_keeps_off(out: Result) -> None:
     """`p6188`: "You gain resist 5 to all damage until the end of your next turn". The AI
     gave a power that only guards its user no worth, and never used it. #2560."""
@@ -225388,6 +225481,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "save_worth": (
+        a_save_handed_out_is_worth_what_it_ends,
+        "a saving throw handed out is worth what it ends (#2561)",
     ),
     "guard_worth": (
         a_guard_is_worth_the_damage_it_keeps_off,

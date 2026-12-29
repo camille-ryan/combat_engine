@@ -1081,6 +1081,19 @@ def stance_value(world: Any, actor: int, ref: str) -> float:
     return worth
 
 
+def freed(world: Any, actor: int, action: Action) -> float:
+    """What the saving throws this power hands out are worth. #2561."""
+    given = T.hands_a_save(action.ref) if action.ref and action.kind == "power" else None
+    if given is None:
+        return 0.0
+    side = world.need(actor, Side).team
+    ours = [t for t in ((actor,) if given[0] == "me" else action.targets or creatures(world))
+            if (s := world.get(t, Side)) is not None and s.team is side]
+    worth = [T.save_worth(world, action.ref, t) for t in ours]
+    # Where it picks one itself, the menu names nobody.
+    return sum(worth) if action.targets or given[0] == "me" else max(worth, default=0.0)
+
+
 def guards(world: Any, actor: int, action: Action) -> bool:
     """Is this a power on the user alone that may guard it, and isn't in place yet? #2560."""
     p = get(action.ref) if action.ref else None
@@ -2244,6 +2257,7 @@ def doctrine_features(
             removed += splash(world, actor, action)
     came = called_in(world, actor, action)
     removed += came
+    removed += freed(world, actor, action)
     if removed:
         f["hp_swing"] = removed
     if worse_off:
@@ -3101,6 +3115,9 @@ class DoctrinePolicy:
                 and cheaper_second_wind(world, encounter, actor)):
             # The same for a small action, and the main one is left for a blow. #2278.
             f["is_second_wind"] = 0.0
+        if (f.get("inert_wastes_action") or f.get("inert_costs_turn")) and freed(
+                world, actor, action) > 0:
+            f["inert_wastes_action"] = f["inert_costs_turn"] = 0.0
         if _lets_it_act(world, encounter, actor, action):
             # Shut in it can do nothing at all. The flats for dropping something outweighed
             # a weak creature's attacks, and it never came out. #2543.

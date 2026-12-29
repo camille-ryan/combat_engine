@@ -45,6 +45,7 @@ is not the whole of what makes a creature dangerous.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import copy
 import inspect
@@ -2887,6 +2888,75 @@ def _denial(world: Any, target: int, laid: Sequence[Laid], pushed: int) -> float
         lost = max(0.0, 1.0 - pinned / free)
         best = max(best, min(float(ROUNDS), turns) * lost)
     return best
+
+
+@cache
+def hands_a_save(ref: str) -> tuple[str, int, str] | None:
+    """The saving throw that using this row gives: who rolls it, with what bonus, and
+    against what if not anything. Read off its code, as no header says so. #2561.
+
+    "me", "target", or "friend" where the row picks one of its side itself.
+    """
+    from combat_engine.engine.dsl import get
+
+    p = get(ref) if ref else None
+    if p is None or p.body is None or p.attack is not None or p.triggers:
+        return None
+    try:
+        made = ast.parse(inspect.getsource(p.body)).body[0]
+    except (OSError, TypeError, SyntaxError):
+        return None
+    for call in ast.walk(made):
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                and call.func.attr == "save" and ast.unparse(call.func.value) == "c"):
+            continue
+        said = {k.arg: ast.unparse(k.value) for k in call.keywords}
+        on, against = said.get("on", "c.target"), said.get("against", "''")
+        whose = ("me" if on in ("c.me", "me") or p.target.side == "self" else
+                 "target" if on == "c.target" else
+                 "friend" if on in ("who", "mate", "ally", "friend") else "")
+        if not whose or "bare" in said or "against_trap" in said or against[0] not in "'\"":
+            continue
+        plus = said.get("bonus", "0")
+        return whose, int(plus) if plus.lstrip("-").isdigit() else 0, against.strip("'\"")
+    return None
+
+
+def _answers_to(eff: Any, against: str) -> bool:
+    """Is this the kind of effect such a throw is made against?"""
+    if against == "ongoing":
+        return eff.ongoing is not None
+    return not against or against in eff.label or against in {
+        word.value for word in (*eff.conditions, *keywords_of(eff))}
+
+
+def save_worth(world: Any, ref: str, who: int) -> float:
+    """Hit points of `who`'s own output that a saving throw from `ref` is worth. #2561.
+
+    What an effect costs is counted over all the turns it may last, so ending it now saves
+    all of that, as often as the save is made.
+    """
+    given = hands_a_save(ref)
+    if given is None or not alive(world, who):
+        return 0.0
+    _, plus, against = given
+    # The first it finds is the one the throw is made against.
+    eff = next((e for e in world.effects.of(who) if e.when is When.SAVE_ENDS
+                and _answers_to(e, against)), None)
+    if eff is None:
+        return 0.0
+    burns = frozenset((eff.ongoing[1], *eff.ongoing_types)) if eff.ongoing else frozenset()
+    words = frozenset(keywords_of(eff))
+    odds = save_chance(world, who, penalty=eff.save_mod, burns=burns,
+                       conditions=eff.conditions, keywords=words)
+    mods = tuple(m for owner, m in eff.mods if owner == who)
+    laid = Laid(when=When.SAVE_ENDS, conditions=eff.conditions, mods=mods,
+                save=eff.save_mod, keywords=words)
+    costs = output(world, who) * min(denial(world, who, (laid,)), float(ROUNDS)) / ROUNDS
+    if eff.ongoing:
+        a_turn = after_defences(world, who, tuple(burns), float(eff.ongoing[0]), eff.source)
+        costs += risked(world, who, a_turn / odds)
+    return min(costs, output(world, who)) * min(1.0, odds + plus / 20)
 
 
 def enabled(world: Any, target: int, laid: Sequence[Laid]) -> float:
