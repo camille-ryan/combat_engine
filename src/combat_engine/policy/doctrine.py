@@ -259,6 +259,7 @@ from combat_engine.engine.movement import _SAFE
 from combat_engine.engine.query import (
     alive,
     allies,
+    bloodied,
     can_answer,
     creatures,
     distance_between,
@@ -2029,6 +2030,8 @@ def _trap_reaches(world: Any, eid: int) -> list[tuple[int, Team]]:
             continue
         if (trap.spares_foes or trap.aims == "enemies") and side.team is not Team.PC:
             continue
+        if trap.aims == "bloodied" and not bloodied(world, who):
+            continue
         near.append((who, side.team))
     return near
 
@@ -2047,17 +2050,19 @@ def _trap_odds(world: Any, who: int, eid: int) -> float:
     return min(0.95, max(0.05, (21 - need) / 20))
 
 
-def _trap_fires(world: Any, actor: int, eid: int) -> float:
+def _trap_fires(world: Any, actor: int, eid: int, by: int | None = None) -> float:
     """What this trap going off once more takes from `actor`'s side, less what it takes
-    from the other. #2579."""
+    from the other. `by` is who sets it off, if anybody: what it does then has no chance
+    in it. Without them it picks one by chance, and each is counted for a share. #2579."""
     from combat_engine.engine.components import Trap
+    from combat_engine.engine.traps import prey
 
     trap, team = world.need(eid, Trap), world.need(actor, Side).team
     one = trap.shape in ("melee", "ranged") or trap.aims == "trigger"
     near = _trap_reaches(world, eid)
-    if trap.shape in ("", "melee") or trap.aims == "trigger":
-        # At whoever set it off, and that is the one who hits it.
-        near, one = [(actor, team)], False
+    if by is not None and (trap.shape in ("", "melee") or trap.aims == "trigger"
+                           or by in {who for who, _ in near}):
+        near, one = [(who, world.need(who, Side).team) for who in prey(world, eid, by)], False
     lost = sum((1 if side is team else -1) * _trap_odds(world, who, eid)
                * _trap_costs(world, who, eid)
                for who, side in near if not _is_down(world, who))
@@ -2075,7 +2080,7 @@ def trap_answers(world: Any, actor: int, eid: int, lands: float, breaks: float) 
         return 0.0
     for what, *how in trap.when_struck:
         if what == "attack":
-            lost += _trap_fires(world, actor, eid)
+            lost += _trap_fires(world, actor, eid, actor)
         elif what == "hurts":
             points, _kind, far = how
             near, team = spread(frozenset(squares(world, eid)), far), world.need(actor, Side).team
@@ -2097,6 +2102,96 @@ def trap_answers(world: Any, actor: int, eid: int, lands: float, breaks: float) 
     return lost
 
 
+def sets_a_trap_off(world: Any, actor: int, action: Action) -> float:
+    """What the traps this sets off take from `actor`'s side, less what they take from the
+    other: a fire power where one hears it, a blow over one that blows up. #2252.
+
+    Only those that are found. A step onto one is `_hazard_at`'s.
+    """
+    from combat_engine.engine.components import Initiative, Trap
+    from combat_engine.engine.dsl import area_of
+    from combat_engine.engine.traps import covers, sets_off, suppressed
+
+    waiting = [(eid, trap) for eid, trap in world.each(Trap)
+               if trap.woken_on and trap.found and not trap.sprung
+               and world.get(eid, Initiative) is None and not suppressed(world, eid)]
+    if not waiting:
+        return 0.0
+    row = get(action.ref) if action.ref else None
+    kinds = {str(k.value) for k in keywords_of(world, actor, row)} if row is not None else set()
+    if row is not None and row.cls == "item":
+        kinds.add("item")
+    blow, team = row is not None and row.attack is not None, world.need(actor, Side).team
+    lost = 0.0
+    for eid, trap in waiting:
+        words = {what: how for what, *how in trap.woken_on}
+        own = frozenset(squares(world, eid))
+
+        def near(who: int, far: int | None, own: frozenset = own) -> bool:
+            return far is None or not (spread(own, far) if far else own).isdisjoint(
+                squares(world, who))
+
+        mine, chance, by = sets_off(world, eid, actor), 0.0, actor
+        if (mine and "uses" in words and kinds & set(words["uses"][0])
+                and near(actor, words["uses"][1])) or (
+                mine and blow and "attacks" in words and near(actor, words["attacks"][0])) or (
+                blow and "caught" in words
+                and (not words["caught"][0] or kinds & set(words["caught"][0]))
+                and not own.isdisjoint(area_of(
+                    world, actor, row, action.origin, action.branch, action.augment))) or (
+                mine and "leaves" in words and action.kind in ("move", "run", "charge")
+                and action.dest is not None and near(actor, 0)):
+            chance = 1.0
+        elif blow and "struck" in words and (
+                not words["struck"][0] or kinds & set(words["struck"][0])):
+            missed = 1.0
+            for t in action.targets:
+                if near(t, words["struck"][1]) and sets_off(world, eid, t):
+                    lands, by = T.chance(world, actor, t, row), t
+                    missed *= 1.0 - (1.0 if lands is None else lands)
+            chance = 1.0 - missed
+        if not chance:
+            continue
+        if trap.initiative is not None:
+            # It wakes, and from then on it has a turn.
+            for side in {s for _, s in _trap_reaches(world, eid)}:
+                got = _trap_rounds(world, eid, side)
+                lost += chance * (got if side is team else -got)
+            if "at once" not in words:
+                continue
+        lost += chance * _trap_fires(world, actor, eid, by)
+        # A patch that blows up sets off the others of its kind that it reaches.
+        gone, left = {eid}, [eid] if "caught" in words and "again" not in words else []
+        while left:
+            reached = covers(world, left.pop())
+            for other, its in waiting:
+                if other not in gone and its.ref == trap.ref and not reached.isdisjoint(
+                        squares(world, other)):
+                    gone.add(other)
+                    left.append(other)
+                    lost += chance * _trap_fires(world, actor, other)
+    return lost
+
+
+def _trap_rounds(world: Any, eid: int, team: Team) -> float:
+    """What this trap takes from `team` with a turn of its own for as long as a fight is
+    looked ahead."""
+    from combat_engine.engine.components import Trap
+
+    trap, near, total = world.need(eid, Trap), _trap_reaches(world, eid), 0.0
+    for who, side in near:
+        if side is not team or _is_down(world, who):
+            continue
+        hurt, held = _trap_deals(world, who, eid)
+        odds = _trap_odds(world, who, eid)
+        # Held again while held is no worse: nobody loses more than all it would do.
+        total += (T.ROUNDS * odds * min(hurt, float(T.effective_hp(world, who)))
+                  + min(T.ROUNDS * odds * held, T.ROUNDS * T.potential(world, who)))
+    if trap.shape in ("melee", "ranged") or trap.aims == "trigger":
+        total /= max(1, len(near))
+    return total
+
+
 def trap_threat(world: Any, actor: int, eid: int) -> float:
     """What this trap would still do to `actor`'s side, as `threat.output` is for a foe.
 
@@ -2113,18 +2208,8 @@ def trap_threat(world: Any, actor: int, eid: int) -> float:
     store, key = T.memo(world, TRAPS), (_round(world), eid, "threat", mine.team)
     if key in store:
         return store[key]
-    total = 0.0
-    near = _trap_reaches(world, eid) if world.get(eid, Initiative) is not None else []
-    for who, team in near:
-        if team is not mine.team or _is_down(world, who):
-            continue
-        hurt, held = _trap_deals(world, who, eid)
-        odds = _trap_odds(world, who, eid)
-        # Held again while held is no worse: nobody loses more than all it would do.
-        total += (T.ROUNDS * odds * min(hurt, float(T.effective_hp(world, who)))
-                  + min(T.ROUNDS * odds * held, T.ROUNDS * T.potential(world, who)))
-    if trap.shape in ("melee", "ranged") or trap.aims == "trigger":
-        total /= max(1, len(near))
+    total = _trap_rounds(world, eid, mine.team) if world.get(
+        eid, Initiative) is not None else 0.0
     for who, eff in _holds(world, eid):
         if (side := world.get(who, Side)) is not None and side.team is mine.team:
             laid = T.Laid(when=eff.when, conditions=eff.conditions)
@@ -2779,6 +2864,8 @@ def doctrine_features(
     came = called_in(world, actor, action)
     removed += came
     removed += freed(world, actor, action) + steadied(world, actor, action)
+    if not blind:
+        removed -= sets_a_trap_off(world, actor, action)
     if removed:
         f["hp_swing"] = removed
     if worse_off:

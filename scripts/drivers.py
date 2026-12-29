@@ -44085,6 +44085,113 @@ def a_themes_item_grows_with_its_hero(out: Result) -> None:
              f"{[[o.ref for o in q.options] for q in asked]} {got}")
 
 
+def the_ai_knows_what_sets_a_trap_off(out: Result) -> None:
+    """A trap may go off at a kind of power, a blow or a step away. The AI knew only of
+    stepping on one, and threw fire where a trap was waiting for it. #2252."""
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Health, Trap
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    fire, plain = "p1166", "p1167"
+
+    def board(ref: str, at: tuple[int, int], *, pal_at: tuple[int, int] = (5, 25),
+              foe_at: tuple[int, int] = (5, 8), found: bool = True) -> tuple[Any, ...]:
+        D.forget()
+        world = World(bus=Bus(), grid=Grid(30, 30), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(
+            "wizard", 1, [fire, plain], race="r7"), (5, 5))
+        pal = chargen.spawn(world, chargen.Character("cleric", 1, []), pal_at)
+        foe = spawn(world, "m80", foe_at)
+        row = must(terrain.named_trap(ref), ref)
+        eid = terrain.arm(world, at, level=int(row["level"] or 1), printed=row)
+        world.need(eid, Trap).found = found
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        D.forget()
+        return world, enc, me, pal, foe, eid
+
+    def of(got: tuple[Any, ...], ref: str, which: int = 4) -> list[Any]:
+        """The ways to use this on the foe."""
+        world, enc, me, *_ = got
+        return [a for a in legal(world, enc, me) if a.ref == ref and got[which] in a.targets]
+
+    def cost(got: tuple[Any, ...], ref: str) -> float:
+        return D.sets_a_trap_off(got[0], got[2], of(got, ref)[0])
+
+    # -- a power it hears
+    far = (5, 12)
+    for ref, at in (("t:382", (5, 5)), ("t:504", (5, 5))):
+        got = board(ref, at, foe_at=far)
+        out.that(cost(got, fire) > 0, f"**{ref}: a power that sets it off costs what it does**",
+                 f"{cost(got, fire):.2f}")
+        got = board(ref, at, foe_at=far, found=False)
+        out.that(cost(got, fire) == 0, "THE CONTROL: not if nobody has found it", "")
+    got = board("t:382", far, foe_at=far)
+    out.that(cost(got, fire) < 0, "**and it's a gain where a foe stands in it**",
+             f"{cost(got, fire):.2f}")
+    got = board("t:382", (5, 5))
+    out.that(cost(got, plain) == 0, "THE CONTROL: nor for a power it doesn't hear", "")
+    got = board("t:504", (9, 9))
+    out.that(cost(got, fire) == 0, "THE CONTROL: nor from outside it", "")
+
+    # The choice itself asks it, and not only this rule.
+    pol = D.DoctrinePolicy()
+    seen = {}
+    for known in (True, False):
+        got = board("t:382", (5, 5), foe_at=far, found=known)
+        seen[known] = pol.score(got[0], got[1], got[2], of(got, fire)[0])
+    out.that(seen[True] < seen[False] - 1, "**the AI's score for the power goes down by it**",
+             str(seen))
+
+    # -- one that blows up under a burst of fire
+    def caught(pal_at: tuple[int, int]) -> float:
+        got = board("t:357", (5, 12), pal_at=pal_at, foe_at=(5, 12))
+        return cost(got, fire)
+
+    out.that(caught((5, 25)) < 0, "**a burst over a patch that blows up by a foe is worth more**",
+             f"{caught((5, 25)):.2f}")
+    out.that(caught((6, 13)) > caught((5, 25)), "and less with a friend beside it",
+             f"{caught((6, 13)):.2f}")
+
+    # -- one that minds who leaves it
+    got = board("t:409", (5, 5))
+    world, enc, me, *_ = got
+    ways = {kind: [D.sets_a_trap_off(world, me, a) for a in legal(world, enc, me)
+                   if a.kind == kind] for kind in ("move", "shift")}
+    out.that(min(ways["move"]) > 0 == max(ways["shift"]),
+             "**walking off t:409 costs, and a shift doesn't**", str(ways)[:120])
+
+    # -- as much as it does, over 200 real ones
+    for ref, at, who in (("t:504", (5, 5), 2), ("t:351", (5, 8), 2)):
+        got = board(ref, at, foe_at=far if ref == "t:504" else (5, 8))
+        said = abs(cost(got, fire))
+        took = 0.0
+        for seed in range(200):
+            now = board(ref, at, foe_at=far if ref == "t:504" else (5, 8))
+            world, enc, me, *_, eid = now
+            for one in (now[2], now[4]):
+                world.need(one, Health).max_hp = world.need(one, Health).hp = 900
+            hurt: list[int] = []
+            world.bus.on(DamageApplied, lambda ev, eid=eid, one=now[who], hurt=hurt: (
+                hurt.append(ev.amount) if ev.source == eid and ev.target == one else None))
+            world.rng = Rng(seed)
+            perform(world, enc, me, of(now, fire)[0])
+            took += sum(hurt) / 200
+        world = got[0]
+        real = T.risked(world, got[who], took)
+        out.that(took > 0 and abs(said - real) < 0.35 * real,
+                 f"{ref}: what it is said to do is near what it does in 200 real ones",
+                 f"{said:.2f}, {real:.2f}")
+
+
 def a_trap_waits_for_what_its_card_says(out: Result) -> None:
     """A trap's card says what sets it off. Where that is a wound, an attack or a kind of
     power, ours waited for a step on its own square instead. #2252.
@@ -234839,6 +234946,10 @@ DRIVERS = {
     "ai_dominates": (
         the_ai_chooses_for_whom_it_dominates,
         "the AI of whoever dominates a creature picks its one action, for its own side (#2587)",
+    ),
+    "sets_a_trap_off": (
+        the_ai_knows_what_sets_a_trap_off,
+        "the AI counts the trap its power sets off, against it or for it (#2252)",
     ),
     "trap_waits_for": (
         a_trap_waits_for_what_its_card_says,
