@@ -25,6 +25,8 @@ encounter a fight:
   never rests dies early.
 * `STARTS` -- for each being, who starts it. Then `PROVE`, about one being at
   a time, because the first answer finds every attacker and some extra.
+* `STILL` and `CLAIM` -- of whoever is left, what they do to heroes who only stand there,
+  and whether they start it. A page where neither says so of anybody waits. #1871.
 * `NOW` -- asked when somebody attacks: is it run from this page, or is this
   the chapter telling the DM about it beforehand?
 * `BEINGS` -- what they are, asked about one side of the fight at a time.
@@ -140,6 +142,23 @@ none      the page does not have them attacking anyone: they are guarding, talki
 
 Reply with only JSON: {"cause": a few words, "answer": "starts", "provoked", "others" or "none"}"""  # noqa: E501
 
+STILL = """\
+You help run a fantasy adventure. The heroes come to what this page describes. They stand still, keep their weapons away and say nothing. Using only the page, say what the being named below does to them.
+
+attacks  the page has it come at the heroes and hurt them
+leaves   the page has it get away, hide, or be gone before there is a fight
+else     anything else: it talks, waits, guards, works, warns, takes or wants something, fights somebody who isn't a hero, or the page doesn't say
+
+Reply with only JSON: {"quote": the words copied exactly from the page that show it, "answer": "attacks", "leaves" or "else"}"""  # noqa: E501
+
+CLAIM = """\
+You check one claim about a page of a fantasy adventure. The claim is that the being named below starts a fight with the heroes on this page.
+
+yes   the page has it attack the heroes, though they did nothing to it
+no    the heroes start it, by getting in its way, stopping it, attacking or refusing; or it gets away before there is a fight; or it attacks somebody else; or the page never has it attack
+
+Reply with only JSON: {"quote": the words copied exactly from the page that settle it, "answer": "yes" or "no"}"""  # noqa: E501
+
 INTENT = """\
 You help run a fantasy adventure. Say what the being named below is up to when the heroes meet it on this page. Use only what the page says. Leave a field "" when the page does not say.
 
@@ -248,6 +267,10 @@ _WHO = {"type": "object", "required": ["beings"], "properties": {"beings": {
 _PROOF = {"type": "object", "required": ["cause", "answer"], "properties": {
     "cause": {"type": "string", "maxLength": 160},
     "answer": {"enum": ["starts", "provoked", "others", "none"]}}}
+_STILL = {"type": "object", "required": ["quote", "answer"], "properties": {
+    "quote": {"type": "string"}, "answer": {"enum": ["attacks", "leaves", "else"]}}}
+_CLAIM = {"type": "object", "required": ["quote", "answer"], "properties": {
+    "quote": {"type": "string"}, "answer": {"enum": ["yes", "no"]}}}
 _ODDS = {"type": "object", "required": ["quote", "hard"], "properties": {
     "quote": {"type": "string", "maxLength": 200},
     "hard": {"enum": list(HARDNESS)}}}
@@ -345,6 +368,14 @@ def reader(role: llm.Role,
             being["does"], body) and ask(
             PROVE, being["name"], body, _PROOF,
             "THE BEING").get("answer") == "starts"
+
+    def comes(name: str, body: str) -> bool:
+        """Do they go for heroes who did nothing? Either question will do."""
+        about = f"THE PAGE:\n{body}\n\nTHE BEING: {name}"
+        return any(llm.structured(role, [
+            {"role": "system", "content": which}, {"role": "user", "content": about},
+        ], schema, tag="gist").get("answer") == want for which, schema, want in (
+            (STILL, _STILL, "attacks"), (CLAIM, _CLAIM, "yes")))
 
     def trigger(name: str, body: str, *, plot: bool = False) -> str:
         """What sets them off. `plot` counts a line of the page's outline."""
@@ -444,6 +475,9 @@ def reader(role: llm.Role,
                         if _SPEECHLESS & set(f["words"])]
                 start = [n for n in start
                          if any(_stems(n) & _stems(d) for d in dumb)]
+            # All of them or none: of guards and their captain only the captain is said to. #1871.
+            if not any(comes(n, body) for n in start):
+                start = []
             if start and ask(NOW, "", body, _WHEN).get("page") == "about":
                 out.stance = "told"
                 return out
