@@ -3996,6 +3996,12 @@ class DoctrinePolicy:
             running(world, actor, action.ref) if mine_only
             else all(running(world, t, action.ref) for t in action.targets)
         )
+        # A blow hurts again, whatever the last one left on the target. A soldier whose
+        # hit marks stood idle until its own mark ran out. #2612.
+        on_already = on_already and not (not mine_only and any(
+            T.expected_vs(world, actor, action.ref, t, arm=(action.weapon, action.branch)
+                          if action.weapon or action.branch else None) > 0
+            for t in action.targets))
         # **An attack row chosen with nobody to attack.** #314. `inert` answers
         # False for anything with an attack line, which is right for a row that
         # *has* a target and wrong for one that found none: a trample declaring an
