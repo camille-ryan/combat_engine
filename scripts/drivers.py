@@ -174305,6 +174305,89 @@ def a_price_of_two_swings_minds_the_target(out: Result) -> None:
              f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
 
 
+def a_guard_is_worth_the_damage_it_keeps_off(out: Result) -> None:
+    """`p6188`: "You gain resist 5 to all damage until the end of your next turn". The AI
+    gave a power that only guards its user no worth, and never used it. #2560."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import ActionPoints, Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def laid(ref: str, away: int = 1, share: float = 1.0) -> tuple[Any, Any, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(30, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("fighter", 5, []), (3, 5))
+        known = w.need(me, Powers)
+        known.known = [*(r for r in known.known if r != "p13211"), ref]
+        foe = loader.spawn(w, "m1007", (3 + away, 5), team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(3):
+            if w.turn == me:
+                break
+            enc.advance()
+        w.drop(me, ActionPoints)
+        h = w.need(me, Health)
+        h.hp = max(1, int(h.max_hp * share))
+        return w, enc, me, foe
+
+    def struck(ref: str, first: bool) -> float:
+        w, _enc, me, foe = laid(ref)
+        blow = max(T.swings(w, foe), key=lambda r: T.expected_vs(w, foe, r, me))
+        if first:
+            use(w, me, ref, spend=False)
+        h, dealt = w.need(me, Health), 0
+        stood = set(w.effects.live)
+        for seed in range(3000):
+            w.rng, h.hp, h.max_hp, h.temp = Rng(seed), 9000, 9000, 0
+            use(w, foe, blow, targets=[me], spend=False)
+            dealt += 9000 - h.hp
+            for eff in [e for i, e in w.effects.live.items() if i not in stood]:
+                w.effects.end(eff, "measured")
+        return dealt / 3000
+
+    # Less from each hit, and hit less often.
+    for ref, say in (("p6188", "less damage"), ("p10351", "more defence")):
+        w, _enc, me, _foe = laid(ref)
+        ai, real = T.kept_off_a_round(w, me, ref), struck(ref, False) - struck(ref, True)
+        out.that(real > 0.3 and abs(ai - real) <= max(0.2, 0.15 * real),
+                 f"**{ref}, {say}: worth what it keeps off**", f"AI {ai:.2f}, real {real:.2f}")
+
+    def turn(ref: str, away: int = 1, share: float = 1.0) -> list[tuple[str, str]]:
+        w, enc, me, _foe = laid(ref, away, share)
+        pol, did = D.DoctrinePolicy(), []
+        for _ in range(8):
+            act = pol.act(w, enc, me, legal(w, enc, me))
+            did.append((act.kind, act.ref))
+            if act.kind == "end":
+                break
+            perform(w, enc, me, act)
+        return did
+
+    lasting = {}
+    for ref in ("p6188", "p9825"):
+        w, _enc, me, _foe = laid(ref)
+        lasting[ref] = T.guard(w, me, ref)[2]
+    out.that(lasting == {"p6188": False, "p9825": True},
+             "one counts for a round, and one for the rest of the fight", f"{lasting}")
+
+    did = turn("p6188")
+    out.that(did.count(("power", "p6188")) == 1
+             and any(k in ("power", "charge") and r != "p6188" for k, r in did),
+             "**beside an enemy it is used, once, and the hero still attacks**", f"{did}")
+    did = turn("p6188", away=25)
+    out.that(("power", "p6188") not in did, "control: not with the enemy far away", f"{did}")
+    did = turn("p13211")
+    out.that(("power", "p13211") not in did,
+             "**unhurt, no second wind is spent for its +2 to defences**", f"{did}")
+
+
 def a_cheap_second_wind_is_taken_before_the_dear_one(out: Result) -> None:
     """`p13211`: "You use your second wind", for a minor action. The AI gave it no worth,
     and spent the main action on the ordinary one with this in hand. #2278."""
@@ -225305,6 +225388,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "guard_worth": (
+        a_guard_is_worth_the_damage_it_keeps_off,
+        "a power that guards its user is worth the damage it keeps off (#2560)",
     ),
     "cheap_second_wind": (
         a_cheap_second_wind_is_taken_before_the_dear_one,

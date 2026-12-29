@@ -577,7 +577,8 @@ def own_second_wind(ref: str) -> bool:
         text = inspect.getsource(p.body)
     except (OSError, TypeError):
         return False
-    return "c.second_wind(on=c.me" in text or "c.second_wind()" in text
+    return any(said in text for said in (
+        "c.second_wind(on=c.me", "c.second_wind()", "_second_wind(c)"))
 
 
 def cheaper_second_wind(world: Any, encounter: Encounter, actor: int) -> bool:
@@ -1078,6 +1079,15 @@ def stance_value(world: Any, actor: int, ref: str) -> float:
     if now is None and p is not None and p.usage is Usage.AT_WILL:
         return max(ANY_STANCE, worth)
     return worth
+
+
+def guards(world: Any, actor: int, action: Action) -> bool:
+    """Is this a power on the user alone that may guard it, and isn't in place yet? #2560."""
+    p = get(action.ref) if action.ref else None
+    return (p is not None and action.kind == "power" and p.attack is None
+            and p.body is not None and not p.triggers and p.target.side == "self"
+            and not is_stance(world, actor, action.ref)
+            and not running(world, actor, action.ref))
 
 
 def is_shape(world: Any, actor: int, ref: str) -> bool:
@@ -2244,6 +2254,8 @@ def doctrine_features(
     # worth, so a daily that would swing 40 hit points is held back harder than one
     # that would swing 5 -- which a flat -3.0 could not say.
     stance = stance_value(world, actor, action.ref)
+    if not stance and guards(world, actor, action):
+        stance = T.kept_off(world, actor, action.ref)
     if stance:
         f["stance_gain"] = stance
     if action.kind == "power" and is_shape(world, actor, action.ref):

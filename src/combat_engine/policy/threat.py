@@ -71,7 +71,7 @@ from combat_engine.engine.components import (
     Side,
 )
 from combat_engine.engine.durations import When, keywords_of
-from combat_engine.engine.events import Note
+from combat_engine.engine.events import Note, SurgeSpent
 from combat_engine.engine.expect import Way
 from combat_engine.engine.query import (
     alive,
@@ -82,6 +82,7 @@ from combat_engine.engine.query import (
     unseen_by,
 )
 from combat_engine.engine.types import (
+    DEFENCES,
     ActionType,
     Condition,
     DamageType,
@@ -1732,6 +1733,101 @@ def stance_gain(world: Any, eid: int, ref: str, blow: str = "",
         held.items = kept
     store[key] = max(0.0, gain)
     return store[key]
+
+
+def _guards_of(world: Any, eid: int) -> tuple[dict[Any, int], dict[Any, int]]:
+    """Its defences, and what it takes off each kind of damage."""
+    from combat_engine.engine.components import Defences
+    from combat_engine.engine.query import defence
+    from combat_engine.engine.resolve import _resists
+
+    held = world.get(eid, Defences) or Defences()
+    return ({d: defence(world, eid, d) for d in DEFENCES},
+            {t: _resists(world, eid, t, held, {}) for t in DamageType})
+
+
+def guard(world: Any, eid: int, ref: str) -> tuple[dict[Any, int], dict[Any, int], bool]:
+    """What using `ref` adds to its user's defences and takes off damage, and whether that
+    lasts the fight. Tried on the measuring board, so what doesn't add up doesn't. #2560.
+
+    Nothing for one that takes a healing surge: that is a heal, and unhurt a waste."""
+    store = memo(world, STANCES)
+    key = (eid, ref, "guard")
+    if key in store:
+        return store[key]
+    made = _bench(world, eid) if _runnable(ref) else None
+    up: dict[Any, int] = {}
+    off: dict[Any, int] = {}
+    stays = False
+    if made is not None:
+        w, me, foe = made
+        _afresh(w, me, foe)
+        stood, (defences, resists) = set(w.effects.live), _guards_of(w, me)
+        told = len(w.bus.log)
+        try:
+            _expect(w, me, ref, foe)
+            now, less = _guards_of(w, me)
+            up = {d: n - defences[d] for d, n in now.items() if n > defences[d]}
+            off = {t: n - resists[t] for t, n in less.items() if n > resists[t]}
+            holds = [e for i, e in w.effects.live.items() if i not in stood and any(
+                who == me and m.what.startswith(("resist", *(d.value for d in up)))
+                for who, m in e.mods)]
+            stays = bool(holds) and all(e.when in (When.ENCOUNTER, When.STANCE) for e in holds)
+            if any(isinstance(ev, SurgeSpent) for ev in w.bus.log[told:]):
+                up, off = {}, {}
+        except Exception:
+            up, off = {}, {}
+        _afresh(w, me, foe)
+    store[key] = up, off, stays
+    return store[key]
+
+
+def kept_off(world: Any, eid: int, ref: str) -> float:
+    """The hit points of its own output that `ref` saves its user by guarding. #2560."""
+    rounds = rounds_left(world, eid) if guard(world, eid, ref)[2] else 1.0
+    return risked(world, eid, kept_off_a_round(world, eid, ref) * rounds)
+
+
+def kept_off_a_round(world: Any, eid: int, ref: str) -> float:
+    """The damage `ref` keeps off its user in one round.
+
+    For every enemy that can get at the user, its best attack: how much less often that
+    hits, and how much less it does. An enemy with others in reach may well go for them.
+    """
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.grid import distance
+
+    up, off, _ = guard(world, eid, ref)
+    side, at = world.get(eid, Side), world.get(eid, Position)
+    if not (up or off) or side is None or at is None:
+        return 0.0
+    ours = [world.need(e, Position).square for e in creatures(world)
+            if alive(world, e) and (s := world.get(e, Side)) is not None
+            and s.team is side.team and world.get(e, Position) is not None]
+    saved = 0.0
+    for foe in creatures(world):
+        them, stand, known = world.get(foe, Side), world.get(foe, Position), world.get(foe, Powers)
+        if (them is None or them.team is side.team or stand is None or known is None
+                or not alive(world, foe)):
+            continue
+        best = less = 0.0
+        for blow in swings(world, foe):
+            p = get(blow)
+            if (p is None or p.attack is None or p.reach is None or not known.available(blow)
+                    or distance(stand.square, at.square)
+                    > (span := max(1, p.reach.size) + _speed_under(world, foe, None))):
+                continue
+            does, odds = expected_vs(world, foe, blow, eid), chance(world, foe, eid, p)
+            if does <= best or not odds:
+                continue
+            best, hit = does, does / odds
+            now = max(0.05, odds - up.get(p.attack.vs, 0) / 20)
+            spares = min((off.get(t, 0) for t in row_types(blow)), default=0)
+            others = 1 if p.target.everyone else sum(
+                distance(stand.square, square) <= span for square in ours)
+            less = (does - now * max(0.0, hit - spares)) / max(1, others)
+        saved += less
+    return saved
 
 
 def shut_out(world: Any, eid: int, ref: str) -> bool:
