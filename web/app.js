@@ -1162,7 +1162,9 @@ function lightOptions(indices) {
   const who = new Set(options.flatMap(usableOn));
   // A thing that is sent somewhere: the squares are the choice.
   if (spots.size && !(state.actors || []).some((a) => who.has(a.id))) who.clear();
-  if (!who.size) for (const sq of spots.values()) tint(el.highlights, "hl hl-affected", sq);
+  // Red is for what gets hurt, and these only say where one ends up. #2415.
+  const tone = options.every((o) => o.kind === "drag") ? "hl-place" : "hl-affected";
+  if (!who.size) for (const sq of spots.values()) tint(el.highlights, `hl ${tone}`, sq);
   for (const id of who) for (const sq of onBoard(id)?.squares || []) tint(el.highlights, "hl hl-target", sq);
 }
 

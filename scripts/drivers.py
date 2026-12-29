@@ -116818,7 +116818,12 @@ def the_board_offers_to_drag_whoever_is_held(out: Result) -> None:
     from combat_engine.api.session import Session
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Position
+    from combat_engine.engine.escape import let_go
+    from combat_engine.engine.events import Moved
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import forced, reachable, walk
     from combat_engine.engine.query import creatures
+    from combat_engine.engine.types import Forced
 
     session = Session.create(seed=7)
     world, me = session.world, must(session.current, "whose turn it is")
@@ -116856,6 +116861,51 @@ def the_board_offers_to_drag_whoever_is_held(out: Result) -> None:
     out.that(world.need(me, Position).square != (x, y)
              and world.need(foe, Position).square != (x + 1, y),
              "picking one takes both of them there", str(world.need(foe, Position).square))
+    name = render._name(session, foe)
+
+    def told() -> list[str]:
+        telling = render.Telling()
+        lines = [telling.tell(session, telling.add(e))[0] for e in list(world.bus.log)]
+        return [line for line in (*lines, telling.tell(session, telling.close())[0])
+                if "moves to" in line]
+
+    said = told()
+    out.that(len(said) == 1 and said[0].endswith(f", dragging {name} along"),
+             "and the log says who came along", str(said))
+
+    # Somebody else's pull, in the middle of a walk that drags nobody.
+    let_go(world, me, why="zz")
+    world.rng.loaded = 1  # its free swing would stop the walk
+    pulled: list[int] = []
+
+    def pull(ev: Moved) -> None:
+        if ev.actor == me and not pulled and distance(ev.to, there) > 2:
+            pulled.append(foe)
+            # By its own side, so that nobody is asked which square.
+            pulled.append(forced(world, foe, foe, Forced.PULL, 1,
+                                 anchor=world.need(me, Position).square))
+
+    here = world.need(me, Position).square
+    ally = next(e for e in sorted(creatures(world)) if e not in (me, foe))
+    stepped: list[int] = []
+
+    def step_too(ev: Moved) -> None:
+        if ev.actor == me and not stepped:
+            stepped.append(ally)
+            stepped.append(walk(world, ally, min(reachable(world, ally, 1).values(), key=str)))
+
+    world.bus.on(Moved, step_too)
+    walk(world, me, min(reachable(world, me, 1).values(), key=str))
+    out.that(stepped[1:] == [1] and "dragging" not in "".join(told()[1:]),
+             "nor is an ally who walks in the middle of a later walk", str(told()))
+
+    there, ways = world.need(foe, Position).square, reachable(world, me, 4)
+    world.bus.on(Moved, pull)
+    walk(world, me, ways[max(sorted(ways), key=lambda sq: distance(sq, there))])
+    out.that(world.need(me, Position).square != here and pulled[1:] not in ([], [0])
+             and "dragging" not in told()[-1],
+             "a foe pulled by something else on the way is not said to be dragged",
+             f"{pulled} {told()[-1:]}")
 
 
 def the_board_says_what_a_danger_does(out: Result) -> None:

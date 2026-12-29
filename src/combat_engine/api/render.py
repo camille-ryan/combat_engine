@@ -55,7 +55,9 @@ from combat_engine.engine.events import (
     Dropped,
     EffectExpired,
     Event,
+    ForcedMove,
     Moved,
+    MoveStart,
     PowerResolved,
     PowerUsed,
     Rerolled,
@@ -2097,6 +2099,21 @@ def _worsened(session: Session, events: list[Event], end: dict) -> bool:
     ) and any(one.label.split(" ")[0] == ref for one in session.world.effects.of(end["actor"]))
 
 
+def _brought(session: Session, end: Event) -> list[int]:
+    """Whoever was pulled along, step by step, by the walk that `end` is the end of.
+
+    Looks back over the whole walk, since a blow on the way cuts its line in two. #2415.
+    """
+    log, walker = session.world.bus.log, end.wire()["actor"]
+    walk = log[:max(end.seq, 0)]
+    begun = next((i for i in range(len(walk) - 1, -1, -1)
+                  if isinstance(it := walk[i], MoveStart) and it.actor == walker), len(walk))
+    walk = walk[begun:]
+    shoved = {e.target for e in walk if isinstance(e, ForcedMove)}
+    return list(dict.fromkeys(e.actor for e in walk if isinstance(e, Moved)
+                              and e.kind_ == "pull" and e.actor not in {walker, *shoved}))
+
+
 def _put_back(events: list[Event], end: dict) -> bool:
     """Did a trap that missed put them back where they set out from? #2522."""
     steps = [e for e in events if isinstance(e, Moved) and e.actor == end["actor"]]
@@ -2395,7 +2412,9 @@ def narrate_span(session: Session, events: list[Event],
             lines.append(_door_line(_name(session, d["actor"]), d))
         elif kind == "MoveEnd":
             does = "is back at" if _put_back(events, d) else _moved(d)
-            lines.append(f"{_name(session, d['actor'])} {does} {tuple(d['at'])}")
+            along = [_name(session, one) for one in _brought(session, event)]
+            lines.append(f"{_name(session, d['actor'])} {does} {tuple(d['at'])}"
+                         + (f", dragging {' and '.join(along)} along" if along else ""))
         elif kind == "TurnStart" and not d.get("ghost"):
             lines.append(f"{_whose(session, d['actor'])} turn" + _ruled(session, event))
         # Everything ends with the fight. Told, it buries the last blow. Floor that opens
