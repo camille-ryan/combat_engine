@@ -51,7 +51,7 @@ from .events import Dropped, EffectApplied, Note, TrapSprung
 from .grid import area_burst, blast_placements, distance, spread
 from .resolve import attack
 from .rng import dice_or_flat
-from .types import Condition, DamageType, Defense, Forced, Relation, Team
+from .types import DEFENCES, Condition, DamageType, Defense, Forced, Relation, Team
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -401,10 +401,46 @@ def go_off(
     return hits
 
 
-#: How long a miss's condition lasts, by the word `Trap.on_a_miss` keeps for it.
-#: How long a card says a condition lasts. `trap` is the end of the trap's own next turn.
+#: The eight ways a thing can be thrown.
+_ROUND = [(x, y) for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y]
+
+#: How long a card says a condition lasts. `trap` is the end of the trap's own next turn,
+#: `next` the start of it.
 _LASTS = {"save": When.SAVE_ENDS, "turn": When.EOTNT, "start": When.SOTNT,
-          "trap": When.EONT, "fight": When.ENCOUNTER}
+          "trap": When.EONT, "next": When.SONT, "fight": When.ENCOUNTER}
+
+#: The numbers a card's word for a penalty lowers.
+_LESS = {"attack": ("attack",), "saves": ("save",), "checks": ("skill", "ability_check"),
+         "will": (Defense.WILL.value,), "defences": tuple(d.value for d in DEFENCES)}
+
+
+def _burning(points: int, kinds: str) -> dict[str, Any]:
+    """Damage each turn, of one type, of several at once, or of none."""
+    types = tuple(DamageType(k) for k in kinds.split())
+    return {"ongoing": (points, types[0] if types else DamageType.UNTYPED),
+            "ongoing_types": types if len(types) > 1 else ()}
+
+
+def _already(world: World, eid: int, victim: int,
+             steps: tuple[tuple[Any, ...], ...]) -> tuple[tuple[tuple[Any, ...], ...], bool]:
+    """What to play on this victim, and whether it takes the damage. #2575.
+
+    *"If the target is already prone, it takes no damage, but its turn ends"* stands in
+    place of the rest of the hit, and is asked before any of it.
+    """
+    from .query import has_combat_advantage, is_
+
+    def so(word: str) -> bool:
+        if word == "bloodied":
+            return world.need(victim, Health).bloodied
+        if word == "advantage":
+            return has_combat_advantage(world, eid, victim)
+        return is_(world, victim, Condition(word))
+
+    for what, *how in steps:
+        if what in ("already", "spared") and any(so(word) for word in how[0].split()):
+            return tuple(how[1:]), what == "already"
+    return tuple(s for s in steps if s[0] not in ("already", "spared")), True
 
 
 def _play(world: World, eid: int, victim: int, trap: Trap,
@@ -422,6 +458,12 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
                          DamageType(kind) if kind else DamageType.UNTYPED, detail=trap.ref)
         elif what == "ongoing":
             _hold(world, eid, victim, trap, "", "save", burn=how)
+        elif what == "heal":
+            world.heal(eid, victim, how[0])
+        elif what == "over":
+            stop_here(world, victim)
+            if world.encounter is not None and world.turn == victim:
+                world.encounter.end_turn()
         elif what == "back":
             step_back(world, victim)
         elif what == "stop":
@@ -435,7 +477,12 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
             _play(world, eid, victim, trap, tuple(how[:1] if crit else how[1:]))
         elif what in ("push", "pull", "slide"):
             far = speed(world, victim) if how[0] == "speed" else how[0]
-            forced(world, eid, victim, Forced(what), far, power=trap.ref)
+            to = None
+            if how[1:]:     # in a direction nobody chooses
+                x, y = world.need(victim, Position).square
+                dx, dy = world.rng.choice(_ROUND)
+                to = x + dx * far, y + dy * far
+            forced(world, eid, victim, Forced(what), far, power=trap.ref, to=to)
         elif what == "fall":
             from .falling import drop
 
@@ -444,13 +491,13 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
             world.effects.apply(
                 victim, eid, When.ENCOUNTER, label=f"{trap.ref} grab",
                 relations=[(Relation.GRABBED_BY, eid, victim)], escape_dc=how[0],
-                ongoing=(how[1], DamageType(how[2]) if how[2] else DamageType.UNTYPED)
-                if how[1:] else None, by=trap.ref)
-        elif what == "dies":
+                by=trap.ref, **(_burning(how[1], how[2]) if how[1:] else {}))
+        elif what in ("dies", "drops"):
             from .resolve import _check_down
 
             health = world.need(victim, Health)
-            was_up, health.hp = health.hp > 0, health.dying_at
+            was_up = health.hp > 0
+            health.hp = health.dying_at if what == "dies" else min(health.hp, 0)
             _check_down(world, victim, health, source=eid, power=trap.ref, was_up=was_up)
         elif what == "hold":
             words, lasts, *more = how
@@ -461,32 +508,55 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
 
 def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: str, *,
           burn: Any = None, worse: tuple[Any, ...] | None = None,
-          after: tuple[Any, ...] | None = None, saves: int = 0, escape: int = 0) -> None:
+          after: tuple[Any, ...] | None = None, saves: int = 0, escape: int = 0,
+          fails: tuple[Any, ...] | None = None, less: tuple[int, str] | None = None,
+          weak: tuple[int, str] | None = None, open_: bool = False) -> None:
     """Conditions and a burn that end together.
 
     `worse` is what takes their place on a failed save, `after` what is left when they
     end, `saves` what the card adds to each save, and `escape` the number that gets one
     out. No card prints both of the first
     two for one hold: `after` would come as it worsened. #2253.
+
+    `fails` happens on each failed save and ends nothing. `less` is a penalty, to the
+    words of `_LESS`. `weak` is extra damage taken, from one type or from all, and
+    `open_` grants everybody combat advantage. #2575.
     """
     from .query import alive
+
+    mods = [Mod(what=key, value=-less[0], label=trap.ref)
+            for word in less[1].split() for key in _LESS[word]] if less else []
+    if open_:
+        mods.append(Mod(what="grants_ca_to", value=1, kind=trap.ref, label=trap.ref))
+    defences = world.get(victim, Defences) or world.add(victim, Defences())
+    kind = DamageType(weak[1]) if weak and weak[1] else None
+    soft = (kind, weak[0] if weak else 0, lambda _ctx: True)
+
+    def weaken() -> None:
+        defences.vulnerable_when.append(soft)
 
     def left() -> None:
         if after and not world.effects.closing and alive(world, victim):
             _play(world, eid, victim, trap, (after,))
 
     def failed(held: Any) -> None:
-        world.effects.end(held)
-        _play(world, eid, victim, trap, (worse,) if worse else ())
+        if worse:
+            world.effects.end(held)
+        _play(world, eid, victim, trap, tuple(s for s in (worse, fails) if s))
 
+    said = words or (f"ongoing {burn[0]}" if burn else f"-{less[0]} {less[1]}" if less
+                     else f"vulnerable {weak[0]}" if weak else "advantage")
+    if weak:
+        weaken()
     world.effects.apply(
-        victim, eid, _LASTS[lasts],
-        label=f"{trap.ref} {words or f'ongoing {burn[0]}'}",
+        victim, eid, _LASTS[lasts], label=f"{trap.ref} {said}",
         conditions=tuple(Condition(word) for word in words.split()),
-        ongoing=(burn[0], DamageType(burn[1]) if burn[1] else DamageType.UNTYPED)
-        if burn else None,
-        escalate=failed if worse else None, on_end=[left] if after else (),
-        save_mod=saves, escape_dc=escape, by=trap.ref)
+        mods=[(victim, m) for m in mods],
+        escalate=failed if worse or fails else None, on_end=[left] if after else (),
+        on_suspend=[lambda: defences.vulnerable_when.remove(soft)] if weak else (),
+        on_resume=[weaken] if weak else (),
+        save_mod=saves, escape_dc=escape, by=trap.ref,
+        **(_burning(*burn) if burn else {}))
 
 
 def fire(
@@ -565,7 +635,8 @@ def fire(
     # bonus hung on the trap by a power is read like anybody else's.
     landed = attack(world, eid, victim, bonus,
                     _DEFENCES.get(trap.defence, Defense.REF), power=trap.ref)
-    if dice and (landed or trap.half_on_a_miss):
+    does, hurt = _already(world, eid, victim, trap.on_a_hit) if landed else ((), True)
+    if dice and hurt and (landed or trap.half_on_a_miss):
         kinds = tuple(DamageType(k) for k in trap.damage_types)
         full = world.rng.roll(dice_or_flat(dice)).total if rolled is None else rolled
         world.damage(eid, victim, full if landed else full // 2,
@@ -575,7 +646,7 @@ def fire(
         _play(world, eid, victim, trap, trap.on_a_miss)
         return False
     if trap.on_a_hit:
-        _play(world, eid, victim, trap, trap.on_a_hit, landed.critical)
+        _play(world, eid, victim, trap, does, landed.critical)
         _secondary(world, eid, victim, trap)
         return True
     # **And the printed save-ends burn, which nothing applied.**

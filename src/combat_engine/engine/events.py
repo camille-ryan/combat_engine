@@ -526,6 +526,8 @@ class Moved(Event):
     #: `0` on every ordinary move. See the docstring for `f2459`, which
     #: is the row that needs it.
     stretched_: int = field(default=0, repr=False)
+    #: Whether this step was part of a jump, so the page can draw one leap. #2555.
+    leapt_: bool = field(default=False, repr=False)
 
 
 @dataclass
