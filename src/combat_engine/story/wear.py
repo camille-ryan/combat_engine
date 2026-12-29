@@ -400,19 +400,21 @@ def has_plus(ref: str) -> bool:
     return bool(row and row["enh_to"])
 
 
-def able(sheet: Sheet) -> dict[str, int]:
-    """Their `numbers`, and what they add to a check in each skill they are trained in."""
+def able(sheet: Sheet) -> dict[str, float]:
+    """Their `numbers`, what they add to a check in each skill they are trained in, and
+    how hard they hit."""
     from combat_engine.engine import skills
     from combat_engine.engine.components import Skills
+    from combat_engine.policy import spending
 
     from . import fielded
 
     world, eid = fielded(sheet.character)
-    return numbers(sheet) | {
+    return numbers(sheet) | spending.deals(world, eid) | {
         skill: skills.modifier(world, eid, skill) for skill in world.need(eid, Skills).trained}
 
 
-def helps(sheet: Sheet, ref: str, level: int, now: dict[str, int]) -> bool:
+def helps(sheet: Sheet, ref: str, level: int, now: dict[str, float]) -> bool:
     """Whether anything this hero is `able` to do goes up with it on, in a place that is
     empty. #2610.
 
@@ -423,7 +425,7 @@ def helps(sheet: Sheet, ref: str, level: int, now: dict[str, int]) -> bool:
         return True
     magic = chargen.magic_for(ref, plus=plus_at(ref, level), powers=chargen._blocks_of(ref))
     then = able(replace(sheet, kit=[*sheet.kit, asdict(magic)])) if magic else {}
-    return any(then.get(k, n) > n for k, n in now.items())
+    return any(then.get(k, n) > n + 0.01 for k, n in now.items())
 
 
 def page(campaign: Campaign, slot: int) -> dict:

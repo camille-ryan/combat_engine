@@ -125584,8 +125584,9 @@ def a_computers_hero_goes_shopping(out: Result) -> None:
              f"{none}")
 
     # Something for an empty place, for whoever has the use of it. #2610.
-    def wish(skills: list[str], gold: int, *only: str, level: int = 3, on: str = "") -> str:
-        sheet = Party.of(["rogue"], level, seed=5).sheets[0]
+    def wish(skills: list[str], gold: int, *only: str, level: int = 3, on: str = "",
+             cls: str = "rogue") -> str:
+        sheet = Party.of([cls], level, seed=5).sheets[0]
         if on:
             wear.pack(sheet, on, level)
             wear.put_on(sheet, on)
@@ -125601,6 +125602,8 @@ def a_computers_hero_goes_shopping(out: Result) -> None:
              f"{got}")
     first = wish(["thievery"], 400, GLOVES, "i498", level=1)        # +1 to all defences
     out.that(first == "i498", "and a plus before a skill, at the same price", first)
+    got = [wish([], 900, "i792", cls=k) for k in ("fighter", "wizard")]     # harder blows
+    out.that(got == ["i792", shop.POTION], "one for a harder swing is for who swings", f"{got}")
     GRAB = "i3098"                      # better at holding on to somebody
     got = wish(["athletics"], 9000, GRAB)
     out.that(got == shop.POTION, "what helps only now and then isn't bought", f"{got}")
