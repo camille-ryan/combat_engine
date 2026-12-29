@@ -167299,6 +167299,49 @@ def an_import_reads_how_big_a_foe_is(out: Result) -> None:
     out.that(read("Odra", odra, size="large") == "large", "a size somebody put in stays")
 
 
+def an_import_finds_a_foes_own_card(out: Result) -> None:
+    """A foe's card is found by an odd plural, and past one letter the scan misread. #2582.
+
+    Through `printed.put_right`, which the import runs. The page is our own.
+    """
+    from combat_engine.story import printed
+
+    def read(name: str, *pages: str) -> tuple[str, str]:
+        """The name and the rank the import leaves them with. It took them for a minion."""
+        raw = printed.put_right({"scenes": [{
+            "id": "a", "kind": "combat", "_pages": "3-3", "foes": [
+                {"name": name, "count": 1, "rank": "minion"}]}]},
+            lambda n: dict(enumerate(pages, 3)).get(n, ""), lambda _line: None)
+        foe = raw["scenes"][0]["foes"][0]
+        return foe["name"], foe["rank"]
+
+    card = "3 {} (H) Level 2 Brute\nXP 125\nHP 40\n"
+    got = [read(one, card.format(many))[1] for one, many in (
+        ("Barn Calf", "Barn Calves"), ("Mill Thief", "Mill Thieves"),
+        ("Low Knife", "Low Knives"), ("Barn Hound", "Barn Hounds"))]
+    out.that(got == ["standard"] * 4, "one of them has the card of several", str(got))
+    miller = card.format("Barn Miller")
+    got = [read("Barn Killer", miller), read("barn killer", "Barn.\n", miller),
+           read("Bern Miller", miller)]
+    out.that(got == [("Barn Miller", "standard"), ("barn miller", "standard"),
+                     ("Barn Miller", "standard")],
+             "a name one letter off its card is spelt as the card has it, overleaf too", str(got))
+    got = [read(name, page) for name, page in (
+        ("Barn Killer", card.format("Mill Miller")), ("Barn Killer", "The barn miller is old.\n"),
+        ("Barn Tiller", card.format("Barn Miller") + card.format("Barn Killer")),
+        ("Barn Fuller", miller), ("Killer", miller),
+        ("Barn Killerman", miller), ("Barn Killer", miller + card.format("Barn Killer")))]
+    out.that([n for n, _ in got] == ["Barn Killer", "Barn Killer", "Barn Tiller", "Barn Fuller",
+                                     "Killer", "Barn Killerman", "Barn Killer"],
+             "and not off another's card, a sentence, two cards, two letters, half a name or a "
+             "longer one",
+             str(got))
+    known = [read(name, card.format(other)) for name, other in (
+        ("dire rat", "Dire Bat"), ("gray wolf", "Gray Wolk"))]
+    out.that([n for n, _ in known] == ["dire rat", "gray wolf"],
+             "nor one we know a creature by", str(known))
+
+
 def an_import_reads_what_a_fight_is_worth(out: Result) -> None:
     """A fight whose page prints its price is worth that, and nobody in it is left out. #2552.
 
@@ -225819,6 +225862,10 @@ DRIVERS = {
     "import_size": (
         an_import_reads_how_big_a_foe_is,
         "a foe an import brings is as big as its card says (#2481)",
+    ),
+    "import_card": (
+        an_import_finds_a_foes_own_card,
+        "a foe an import brings is matched to its own card (#2582)",
     ),
     "import_price": (
         an_import_reads_what_a_fight_is_worth,

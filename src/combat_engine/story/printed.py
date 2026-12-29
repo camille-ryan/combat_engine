@@ -111,8 +111,26 @@ def quests(page: str, party: int = 5, before: str = "") -> list[Printed]:
 
 
 def _words(name: str) -> set[str]:
-    """The words of a name, with one rat the same as three rats."""
-    return {w[:5].rstrip("s") for w in re.findall(r"[a-z]{3,}", name.lower())}
+    """The words of a name, with one rat the same as three rats, and one elf as three elves."""
+    return {re.sub(r"(?:ves?|fe?)$", "v", w)[:5].rstrip("s")
+            for w in re.findall(r"[a-z]{3,}", name.lower())}
+
+
+def misread(name: str, page: str) -> str:
+    """The name as its card spells it, where the scan got one letter of it wrong, or `""`."""
+    out = set()
+    for line in page.splitlines():
+        if not (hit := _LEVEL.search(line)):
+            continue
+        for right in re.findall(r"[A-Za-z]{3,}", line[:hit.start()]):
+            for wrong in re.findall(r"[A-Za-z]{3,}", name):
+                a, b = right.lower(), wrong.lower()
+                if len(a) == len(b) and sum(x != y for x, y in zip(a, b, strict=True)) == 1:
+                    said = re.sub(rf"\b{wrong}\b", right if wrong[0].isupper() else a, name)
+                    # All of the name, or another foe a letter away would do.
+                    if _words(said) == _words(line[:hit.start()]):
+                        out.add(said)
+    return out.pop() if len(out) == 1 else ""
 
 
 def _card(name: str, page: str) -> tuple[str, int, str]:
@@ -286,11 +304,17 @@ def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
     fights = Counter(n for s in raw["scenes"] if s["kind"] == "combat" for n in _pages(s))
     for scene in raw["scenes"]:
         text = "\n".join(page_text(n) for n in _pages(scene))
+        over = page_text(_pages(scene)[-1] + 1) if _pages(scene) else ""
         for foe in scene.get("foes", ()):
-            if (said := rank(foe["name"], text)) and said != foe.get("rank", "standard"):
+            # A name we know a creature by is no misreading: a rat is not a bat. #2582.
+            if not rank(foe["name"], f"{text}\n{over}") and not cast_list.find_by_name(
+                    foe["name"]) and (said := misread(foe["name"], f"{text}\n{over}")):
+                say(f"{foe['name']} is {said} by the page")
+                foe["name"] = said
+            said = rank(foe["name"], f"{text}\n{over}")            # often overleaf
+            if said and said != foe.get("rank", "standard"):
                 say(f"{foe['name']} is {said} by the page, not {foe.get('rank', 'standard')}")
                 foe["rank"] = said
-        over = page_text(_pages(scene)[-1] + 1) if _pages(scene) else ""
         for foe in scene.get("foes", ()):
             if not foe.get("size") and (big := size(foe["name"], f"{text}\n{over}")):
                 say(f"{foe['name']} is {big} by the page")
