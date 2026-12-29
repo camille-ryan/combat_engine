@@ -200146,10 +200146,6 @@ UNNAMED_KINDS_OWED = frozenset(
         # either, while the table would claim a decision had been made.
         "aid_attack",
         "aid_defence",
-        # The rules can climb one update before the AI can. It learns to in the next, on
-        # `lines-and-ledges`, and this line goes then. Until then ground this high only
-        # comes from a few powers that raise or sink it. #2200, #2360.
-        "climb",
         # **`diversion` is owed by the same ruling that owes `feint`, and
         # it is the same printed entry.** CREATE A DIVERSION TO HIDE sits
         # directly beneath GAIN COMBAT ADVANTAGE in the Bluff skill entry:
