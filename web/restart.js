@@ -109,10 +109,12 @@ export async function putBack(ids) {
   for (const [id, value] of kept?.boxes || []) {
     const box = document.getElementById(id);
     if (!box || !ids.includes(id)) continue;
-    for (let i = 0; i < 50 && box.tagName === "SELECT"
-      && ![...box.options].some((o) => o.value === value); i += 1) {
+    const gone = () => box.tagName === "SELECT" && ![...box.options].some((o) => o.value === value);
+    for (let i = 0; i < 50 && gone(); i += 1) {
       await new Promise((done) => setTimeout(done, 100));
     }
+    // What was picked may have been deleted since. The page keeps its own choice then.
+    if (gone()) continue;
     if (box.type === "checkbox" ? box.checked === value : box.value === value) continue;
     if (box.type === "checkbox") box.checked = value;
     else box.value = value;

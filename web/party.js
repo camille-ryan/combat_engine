@@ -180,6 +180,7 @@ async function main() {
   picker.addEventListener("change", () => openParty(picker.value));
   if (names.length === 0) {
     $("status").textContent = "no saved parties";
+    $("empty").textContent = "No party is saved yet.";
     $("empty").hidden = false;
     return;
   }
