@@ -1876,6 +1876,7 @@ def m5602a3(c: Cast) -> None:
                       destroyed_at=10, echoes=10)
     if not viper:
         return
+    c.endable(viper)
 
     for friend in (me, *c.allies()):
         c.may_enter(on=friend, until=When.ENCOUNTER,

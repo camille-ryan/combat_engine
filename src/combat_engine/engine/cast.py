@@ -2806,7 +2806,7 @@ class Cast:
 
     def endable(
         self,
-        effect: Effect | None,
+        effect: Effect | int | None,
         cost: ActionType = ActionType.MINOR,
         *,
         then: Callable[[], None] | None = None,
@@ -2817,6 +2817,8 @@ class Cast:
         on_check: Callable[[Any, int], bool] | None = None,
     ) -> Effect | None:
         """Let whoever holds this effect end it deliberately, for an action.
+
+        A zone, an aura or a conjuration may be given as it is, by its number.
 
         "You can end this effect as a minor action" and "it can use a
         standard action to end this effect" are one printed line seen from
@@ -2885,6 +2887,13 @@ class Cast:
         It composes with `when=` rather than replacing it: one says who,
         the other says when, and a row printing both uses both.
         """
+        from .components import Conjuration
+        from .zones import Zone
+
+        if isinstance(effect, int):
+            zone, conj = self.world.get(effect, Zone), self.world.get(effect, Conjuration)
+            effect = zone.effect if zone is not None else (
+                self.world.effects.live.get(conj.effect or -1) if conj is not None else None)
         if effect is not None:
             effect.drop_cost = cost
             if also is not None:

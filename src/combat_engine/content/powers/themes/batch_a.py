@@ -482,9 +482,9 @@ def p15896(c: Cast) -> None:
     """Both clauses play now. The light is a free action the card offers
     rather than requires, and a shed radius costs its bearer nothing, so it
     is laid with the sense rather than held for a second action nobody would
-    decline."""
+    decline. Putting it out is one."""
     c.darkvision()
-    c.light(2)
+    c.endable(c.light(2), FREE)
 
 
 @power(

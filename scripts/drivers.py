@@ -141995,6 +141995,171 @@ def a_second_elemental_manifestation(out: Result) -> None:
              f"{REGISTRY[PICK].unfinished}")
 
 
+def what_you_may_end_early_ends(out: Result) -> None:
+    """"You can end this effect as a free action", offered at the printed cost and paid
+    with what the card promises. Read off each card. #2507."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defenses, Health, Item, Position, Powers
+    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.query import is_, unseen_by
+    from combat_engine.engine.types import Condition, DamageType, Team
+
+    def board(ref: str, build: str = "") -> tuple[Any, Any, int, int, int]:
+        w = World(bus=Bus(), grid=Grid(24, 16), rng=Rng(2))
+        if ref[0] == "m":
+            me = loader.spawn(w, ref.split("a")[0], (6, 6), team=Team.PC)
+        else:
+            cls = must(get(ref), ref).cls
+            me = chargen.spawn(w, chargen.Character(
+                cls if cls in chargen.CLASSES else "fighter", 10, [], build=build), (6, 6))
+        pal = chargen.spawn(w, chargen.Character("cleric", 10, []), (6, 5))
+        foe = loader.spawn(w, "m1007", (7, 6), team=Team.ENEMY)
+        for eid in (me, pal, foe):
+            health = w.need(eid, Health)
+            health.max_hp = health.hp = 300
+        if ref not in w.need(me, Powers).known:
+            w.need(me, Powers).known.append(ref)
+        enc = Encounter(w)
+        enc.start()
+        w.need(me, Powers).forbidden.discard(ref)       # they may have picked another
+        while w.turn != me:
+            enc.advance()
+        return w, enc, me, pal, foe
+
+    def ends(w: Any, enc: Any, who: int) -> dict[int, Any]:
+        return {a.subject: a for a in legal(w, enc, who) if a.kind == "drop"}
+
+    def lay(ref: str, on: str = "", bare: bool = False, build: str = "") -> tuple:
+        """The board, and the endings its holder is offered that they were not before."""
+        w, enc, me, pal, foe = board(ref, build)
+        who = {"": None, "me": me, "pal": pal, "foe": foe}[on]
+        had = set(ends(w, enc, me))
+        if bare:        # what it asks for first is not what this is about
+            must(get(ref), ref).body(Cast(world=w, me=me, ref=ref, target=who))
+        else:
+            use(w, me, ref, targets=[] if who is None else [who], spend=False)
+        return w, enc, me, pal, foe, [a for k, a in ends(w, enc, me).items() if k not in had]
+
+    FREE, MINOR = "free", "minor"
+    for ref, cost, on in (
+        ("p1164", MINOR, ""), ("p1424", MINOR, ""), ("p185", MINOR, ""), ("p1430", MINOR, ""),
+        ("p5057", MINOR, ""), ("p11032", MINOR, ""), ("p16019", MINOR, ""),
+        ("p13328", MINOR, ""), ("p13603", MINOR, ""), ("p13300", MINOR, ""),
+        ("m5602a3", MINOR, ""), ("p16122", MINOR, "bare"), ("p15888", MINOR, "pal"),
+        ("i2389p1", FREE, "me"), ("p13790", FREE, "me"), ("p4084", FREE, "me"),
+        ("f1280", FREE, "foe"), ("i1533p1", FREE, ""), ("p15896", FREE, ""),
+        ("p13139", FREE, ""), ("p10337", FREE, ""), ("p10335", FREE, ""),
+        ("p4334", FREE, "bare"), ("p4318", FREE, ""), ("p16012", FREE, ""),
+        ("p7635", FREE, "me"), ("p10187", FREE, "me"), ("m3462a3", FREE, "me"),
+        ("m1507a4", FREE, ""),
+    ):
+        w, enc, me, _pal, _foe, got = lay(ref, "" if on == "bare" else on, on == "bare")
+        costs = [a.cost.value for a in got]
+        if got:
+            perform(w, enc, me, got[0])
+        out.that(costs == [cost] and got[0].subject not in w.effects.live
+                 and got[0].subject not in ends(w, enc, me),
+                 f"`{ref}` can be ended, as a {cost} action", f"{costs}")
+
+    # -- what the ending buys ------------------------------------------------
+    w, enc, me, _, _, got = lay("p7635", "me")
+    perform(w, enc, me, got[0])
+    c = Cast(world=w, me=me, ref="drivers:end")
+    out.that(w.need(me, Health).temp == c.surge_value(me) + c.con_mod > 1,
+             "**`p7635` ended: temporary hit points of a surge and Constitution**",
+             f"{w.need(me, Health).temp}")
+    w, enc, me, pal, foe, got = lay("m3462a3", "me")
+    perform(w, enc, me, got[0])
+    out.that(w.need(me, Health).temp == 5, "**`m3462a3` ended: 5 temporary hit points**",
+             f"{w.need(me, Health).temp}")
+    w, enc, me, _, foe, got = lay("p10187", "me")
+    takes = []
+    for step in range(2):
+        for dtype in ("cold", "fire", "force", "lightning", "necrotic", "poison",
+                      "radiant", "thunder"):
+            hp = w.need(me, Health).hp
+            Cast(world=w, me=foe, ref="drivers:end", target=me).flat(20, dtype=DamageType(dtype))
+            takes.append(hp - w.need(me, Health).hp)
+        if not step:
+            perform(w, enc, me, got[0])
+    out.that(sorted(takes[:8])[:2] == [15, 20] and sorted(takes[8:])[:2] == [0, 20]
+             and takes[:8].index(15) == takes[8:].index(0),
+             "**`p10187` ended: nothing of the kind it resisted gets through**", f"{takes}")
+    held = {}
+    for build in ("ensnarement", "shielding"):
+        w, enc, me, _, foe, got = lay("p16012", build=build)
+        perform(w, enc, me, got[0])
+        held[build] = is_(w, foe, Condition.IMMOBILIZED)
+    out.that(held == {"ensnarement": True, "shielding": False},
+             "**`p16012` ended: one enemy close by is immobilized, for that build only**",
+             f"{held}")
+    w, enc, me, pal, foe, got = lay("p15888", "pal")
+    before = [i for _e, i in w.each(Item) if i.owner == pal and i.ref == "p15888"]
+    perform(w, enc, me, got[0])
+    after = [i for _e, i in w.each(Item) if i.owner == pal and i.ref == "p15888"]
+    out.that(len(before) == 1 and not after and not w.need(me, Health).surges_from,
+             "`p15888` ended: no trade and no lent surges either", f"{before} {after}")
+    w, enc, me, _, _, got = lay("i1533p1")
+    lit = [e for e in w.effects.of(me) if "light_radius" in e.label]
+    perform(w, enc, me, got[0])
+    out.that(bool(lit) and not any(e.id in w.effects.live for e in lit),
+             "`i1533p1` ended: its light goes with its fire", f"{lit}")
+
+    # -- when ----------------------------------------------------------------
+    w, enc, me, _, _, got = lay("p10333")
+    first = [a for a in ends(w, enc, me).values() if a.ref == "p10333"]
+    enc.advance()
+    while w.turn != me:
+        enc.advance()
+    later = [a.cost.value for a in ends(w, enc, me).values() if a.ref == "p10333"]
+    out.that(not first and later == [FREE],
+             "**`p10333` can't be ended on the turn it was taken, and can on the next**",
+             f"{first} {later}")
+    for form, veil in (("m1507a4", "m1507a3"), ("m428a4", "m428a3")):
+        w, enc, me, _, foe = board(form)
+        seen = []
+        use(w, me, form, spend=False)
+        for how in ("drop", "swing"):
+            use(w, me, veil, spend=False)
+            seen.append(unseen_by(w, foe, me))
+            for _ in range(2):      # the end of its next turn, and round to the one after
+                enc.advance()
+                while w.turn != me:
+                    enc.advance()
+            seen.append(unseen_by(w, foe, me) and is_(w, me, Condition.INSUBSTANTIAL))
+            mine = [a for a in ends(w, enc, me).values() if a.ref.startswith(veil)]
+            if how == "drop":
+                seen.append([a.cost.value for a in mine] == [FREE])
+                perform(w, enc, me, mine[0])
+            else:
+                Cast(world=w, me=me, ref="mba", target=foe).basic(who=me, on=foe)
+            seen.append(not unseen_by(w, foe, me))
+        out.that(len(seen) == 7 and all(seen),
+                 f"**`{veil}` hides it past its next turn, until it ends it or attacks**",
+                 f"{seen}")
+
+    # -- out of sight, inside somebody ----------------------------------------
+    w, enc, me, _, foe = board("m3557a1")
+    prey = chargen.spawn(w, chargen.Character("rogue", 5, [], team=Team.ENEMY), (9, 6))
+    w.need(prey, Defenses).values = dict.fromkeys(w.need(prey, Defenses).values, -20)
+    use(w, me, "m3557a1", targets=[prey], spend=False)
+    ruled = next((e for e in w.effects.of(prey) if is_(w, prey, Condition.DOMINATED)
+                  and Condition.DOMINATED in e.conditions), None)
+    inside = (is_(w, me, Condition.REMOVED),
+              w.need(me, Position).square == w.need(prey, Position).square)
+    if ruled is not None:
+        w.effects.end(ruled, "saved")
+    a, b = w.need(me, Position).square, w.need(prey, Position).square
+    out.that(inside == (True, True) and not is_(w, me, Condition.REMOVED)
+             and max(abs(a[0] - b[0]), abs(a[1] - b[1])) == 1,
+             "**`m3557a1` is off the board inside its victim, and beside them once they save**",
+             f"{inside} {a} {b}")
+
+
 def power_points_come_with_level(out: Result) -> None:
     """"You start with 2 power points. You gain 2 additional power points at 3rd and 7th
     level, 1 at 13th, and 2 at 17th, 21st, 23rd, and 27th", and "you regain all your power
@@ -225759,6 +225924,10 @@ DRIVERS = {
         a_second_elemental_manifestation,
         "`f604` deals a second elemental manifestation and `f1848` pays "
         "5 more for holding two (#914)",
+    ),
+    "ended_early": (
+        what_you_may_end_early_ends,
+        "what a card lets you end early can be, at its price and with its reward (#2507)",
     ),
     "power_points_by_level": (
         power_points_come_with_level,

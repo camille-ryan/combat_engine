@@ -7044,7 +7044,8 @@ def i2389p1(c: Cast) -> None:
         return
     here = _square_of(c, foe)
     if here is not None:
-        c.zone(spread({here}, 2), blocks_sight=True, until=When.ENCOUNTER)
+        c.endable(c.zone(spread({here}, 2), blocks_sight=True, until=When.ENCOUNTER),
+                  ActionType.FREE)
 
 
 @power(

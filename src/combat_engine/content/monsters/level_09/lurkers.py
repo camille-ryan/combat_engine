@@ -545,14 +545,7 @@ def m428a2(c: Cast) -> None:
     requires_text="the m428 must be insubstantial",
 )
 def m428a3(c: Cast) -> None:
-    """`c.hide` rather than `c.invisible`: the printed duration is not a
-    clock but "until it makes an attack", and `resolve.attack` breaks the
-    relation for whoever swung -- which is exactly that sentence.
-
-    Ending it early is printed as a free action and there is nothing to spend
-    one on: what ends it is attacking, which the creature does anyway.
-    """
-    c.hide(until=When.ENCOUNTER)
+    c.endable(c.invisible(on=c.me, until=When.ENCOUNTER, until_it_attacks=True), FREE)
 
 
 @power(

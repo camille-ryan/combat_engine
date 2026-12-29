@@ -2378,6 +2378,7 @@ def p16019(c: Cast) -> None:
     creature from *hiding*, which this one does not mention.
     """
     zid = c.aura(1, label=c.ref, until=When.ENCOUNTER, on=c.me)
+    c.endable(zid)
     c.grants_in(zid, "no_cover", 5, side="any", kind="ignore cover")
     c.no_invisibility_in(zid, side="any")
 
