@@ -2540,7 +2540,8 @@ def row_types(ref: str) -> tuple[DamageType, ...]:
 
 
 def after_defences(world: Any, target: int, types: tuple[DamageType, ...],
-                   dmg: float, by: int | None = None) -> float:
+                   dmg: float, by: int | None = None, ref: str = "",
+                   branch: int = 0) -> float:
     """`dmg` as the target would actually take it. #317.
 
     **The scorer consulted none of this.** `expected_vs` scaled by hit chance and
@@ -2581,7 +2582,10 @@ def after_defences(world: Any, target: int, types: tuple[DamageType, ...],
 
     if dmg <= 0:
         return 0.0
-    ctx = {"source": by, "target": target}
+    ctx: dict[str, Any] = {"source": by, "target": target}
+    if ref:
+        # Some take half from one kind of attack only. #2579.
+        ctx |= {"power": ref, "branch": branch, "from_attack": True}
     if takes_half(world, target, frozenset(types), ctx) and not (
             by is not None and _mods(world, by, "ignore insubstantial", ctx)):
         dmg /= 2
@@ -2801,7 +2805,7 @@ def _against(world: Any, eid: int, ref: str, target: int,
             now = _at_once(world, eid, ref, arm, sort)
             dmg = now + (dmg - now) * SAVE_CHANCE / chance
     # **What the target would actually take**, which this did not ask. #317.
-    return after_defences(world, target, row_types(ref), dmg, eid)
+    return after_defences(world, target, row_types(ref), dmg, eid, ref, arm[1] if arm else 0)
 
 
 @dataclass(frozen=True)

@@ -178017,8 +178017,11 @@ def a_trap_is_hit_for_what_it_would_do(out: Result) -> None:
     from combat_engine.content.terrain import arm
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine import actions as A
-    from combat_engine.engine.components import Trap
+    from combat_engine.engine.components import Defences, Health, Trap
+    from combat_engine.engine.dsl import get, use
     from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.traps import wake
     from combat_engine.engine.types import Condition, Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat as T
@@ -178088,6 +178091,61 @@ def a_trap_is_hit_for_what_it_would_do(out: Result) -> None:
     got = pol.act(w, w.encounter, me, A.legal(w, w.encounter, me))
     out.that(bool(hits) and bool(got.targets) and eid not in got.targets,
              "control: with a foe beside it, the foe is hit", str(got))
+
+    # -- one that answers back. #2579 --------------------------------------
+    def swing_at(ref: str, change: str = "", left: int = 0, who: str = "") -> float:
+        """The best blow at it: as printed, or with `change` taken off it."""
+        w, me, eid, hits = laid(ref)
+        wake(w, eid)
+        w.turn = me
+        if change:
+            setattr(w.need(eid, Trap), change, ())
+        if left:
+            w.need(eid, Health).hp = left
+        if who == "held":
+            w.effects.apply(me, eid, When.SAVE_ENDS, label="held", escape_dc=20,
+                            conditions=(Condition.RESTRAINED,))
+        T.clear()
+        D.forget()
+        return max((D.doctrine_features(w, w.encounter, me, a).get("hp_swing", 0.0)
+                    for a in hits), default=-99.0)
+
+    for ref, what in (("t:385", "it strikes back each round"),
+                      ("t:469", "a hit on it hurts all who are near")):
+        with_, without = swing_at(ref), swing_at(ref, "when_struck")
+        out.that(with_ < without > 0, f"**{ref}: {what}, and that is taken off**",
+                 f"{with_:.2f}, {without:.2f}")
+    for ref in ("t:25", "t:92"):
+        full = swing_at(ref, "when_broken", 1) - swing_at(ref, "", 1)
+        far = swing_at(ref, "when_broken", 300) - swing_at(ref, "", 300)
+        out.that(full > 3 * far > 0,
+                 f"**{ref} goes off once more as it breaks: the last blow at it costs more**",
+                 f"{full:.2f}, {far:.2f}")
+    w, me, eid, _ = laid("t:397")
+    halved = T.expected_vs(w, me, "mba", eid)
+    w.need(eid, Defences).half_when[:] = [lambda _ctx: False]
+    T.clear()
+    whole = T.expected_vs(w, me, "mba", eid)
+    out.that(0 < halved < whole * 0.6, "a sword is priced at half against one that halves it",
+             f"{halved:.2f}, {whole:.2f}")
+    held, free = swing_at("t:1083", "", 0, "held"), swing_at("t:1083")
+    out.that(held > 0 == free, "**one that only waits is worth breaking while it holds a friend**",
+             f"{held:.2f}, {free:.2f}")
+    # What is taken off is what it does: 300 real answers.
+    w, me, eid, hits = laid("t:469")
+    said = D.trap_answers(w, me, eid, T.chance(w, me, eid, must(get(hits[0].ref), "row")) or 0, 0.0)
+    sure = D.trap_answers(w, me, eid, 1.0, 0.0)
+    took: list[int] = []
+    w.bus.on(DamageApplied, lambda ev: took.append(ev.amount) if ev.target == me else None)
+    for seed in range(300):
+        for who_ in (me, eid):
+            w.need(who_, Health).hp = w.need(who_, Health).max_hp
+        w.rng = Rng(seed)
+        use(w, me, hits[0].ref, targets=[eid], spend=False)
+    dealt_ = T.risked(w, me, 1.0) * sum(took) / 300
+    out.that(took != [] and abs(said - dealt_) < 0.15 * dealt_ and said < sure,
+             "what it is said to give back is what it gives in 300 real blows",
+             f"{said:.2f}, {dealt_:.2f}")
 
 
 def a_step_a_power_gives_is_weighed(out: Result) -> None:
