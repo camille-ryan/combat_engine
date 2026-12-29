@@ -161,6 +161,8 @@ def _wakers(it: Trap, who: str) -> str:
             said.append(step)
         elif what == "leaves":
             said.append("walking off it")
+        elif what == "opens":
+            said.append("opening a door on it or next to it")
         elif what == "ends":
             said.append(f"ending a turn{_where(how[0])}")
         elif what == "attacks":

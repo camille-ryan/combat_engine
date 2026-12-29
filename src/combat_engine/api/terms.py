@@ -42,7 +42,12 @@ def solid(world: World, sq: Square) -> list[str]:
 
 def line(edge: Edge) -> list[str]:
     """What stands on the line between two squares. #2416."""
-    return [MOVE, "Can be seen and shot through" if edge.sees else EFFECT, COVER]
+    if not edge.sees:
+        return [MOVE, EFFECT, COVER]
+    if edge.kind == "railing":
+        return [MOVE, "Can be seen and shot over", COVER]
+    return [MOVE, "Can be seen and shot through",
+            "Provides superior cover to whoever is behind it"]
 
 
 def dark(world: World, squares: Iterable[Square]) -> list[str]:

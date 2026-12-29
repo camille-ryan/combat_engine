@@ -328,7 +328,8 @@ _AT_THE_DOOR = {
 
 
 def _door_line(who: str, moved: dict) -> str:
-    how = "breaks down" if moved["broken"] else "shuts" if moved["shut"] else "opens"
+    how = ("breaks down" if moved["broken"] else "shuts" if moved["shut"]
+           else "picks the lock of and opens" if moved.get("picked") else "opens")
     return f"{who} {how} a door"
 
 

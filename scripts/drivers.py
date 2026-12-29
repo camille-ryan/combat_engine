@@ -120897,6 +120897,7 @@ def the_board_sends_what_stands_on_its_lines(out: Result) -> None:
     the engine makes of it. No square is lost to it. #2416."""
     from combat_engine.api import render
     from combat_engine.api.session import Session
+    from combat_engine.engine.types import Cover
 
     session = Session.create(seed=7)
     grid = session.world.grid
@@ -120917,6 +120918,10 @@ def the_board_sends_what_stands_on_its_lines(out: Result) -> None:
     if wall is None or fence is None:
         return
     through = {e.kind: grid.line_of_effect(*e.squares) for e in now.edges}
+    out.that([grid.cover(*fence.squares, melee=m) for m in (True, False)] == [Cover.SUPERIOR] * 2
+             and any("superior cover" in t for t in fence.does)
+             and not any("superior" in t for t in wall.does),
+             "a fence gives superior cover right behind it, and says so", str(fence.does))
     out.that(through == {"wall": False, "fence": True}
              and "Blocks line of effect" in wall.does
              and "Blocks line of effect" not in fence.does

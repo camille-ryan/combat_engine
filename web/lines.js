@@ -9,7 +9,7 @@ export function lineOf([[ax, ay], [bx, by]]) {
 }
 
 /** What a line is, for its card. */
-export const lineThing = ({ kind, what, does }) => ({ kind, label: what || (kind === "fence" ? "a fence" : "a wall"), does, line: true });
+export const lineThing = ({ kind, what, does }) => ({ kind, label: what || `a ${kind}`, does, line: true });
 
 /**
  * Where a post belongs: at every end and corner. A straight run needs none in a wall, whose
@@ -53,6 +53,14 @@ export function makeLines(THREE, edges, brick) {
       piece(edge, box(down, 1, 0.08, 0.22), stone(), x, 0.84, z);
       continue;
     }
+    if (edge.kind === "railing") {
+      // Low enough to swing over.
+      for (const along of [-0.36, -0.12, 0.12, 0.36]) {
+        piece(edge, box(down, 0.08, 0.36, 0.1), stone(), down ? x : x + along, 0.18, down ? z + along : z);
+      }
+      piece(edge, box(down, 1, 0.08, 0.18), stone(), x, 0.4, z);
+      continue;
+    }
     for (const up of [0.2, 0.8]) piece(edge, box(down, 1, 0.05, 0.06), iron, x, up, z);
     for (const along of [-0.3, -0.1, 0.1, 0.3]) {
       piece(edge, new THREE.CylinderGeometry(0.025, 0.025, 0.85, 6), iron, down ? x : x + along, 0.425, down ? z + along : z);
@@ -63,6 +71,8 @@ export function makeLines(THREE, edges, brick) {
   for (const { at: [x, z], edge } of postsOf(edges)) {
     if (edge.kind === "wall") {
       piece(edge, new THREE.BoxGeometry(0.24, 0.92, 0.24), stone(), x, 0.46, z);
+    } else if (edge.kind === "railing") {
+      piece(edge, new THREE.BoxGeometry(0.2, 0.52, 0.2), stone(), x, 0.26, z);
     } else {
       piece(edge, new THREE.CylinderGeometry(0.05, 0.05, 0.95, 8), iron, x, 0.475, z);
     }
