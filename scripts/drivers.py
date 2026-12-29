@@ -215697,6 +215697,76 @@ def a_monster_row_costs_what_its_card_says(out: Result) -> None:
     out.that(kept == [True, False], "m6408a6 stays unseen while it is sustained", str(kept))
 
 
+def one_effect_ends_and_the_other_still_gives(out: Result) -> None:
+    """Two effects gave the same thing, and the end of one took it from both. #2551."""
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Condition, Relation
+
+    def board() -> tuple[World, int, int, int]:
+        from combat_engine.content.loader import spawn
+
+        w = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+        return w, spawn(w, "m212", (8, 8)), spawn(w, "m212", (9, 8)), spawn(w, "m239", (9, 9))
+
+    def lay(w: World, kind: Relation, a: int, b: int, by: str = "one") -> Effect:
+        return w.effects.apply(b, a, When.ENCOUNTER, label=by, by=by, relations=[(kind, a, b)])
+
+    replaced = (Relation.MARKED_BY, Relation.GRABBED_BY)
+    for kind in (Relation.GRANTS_CA_TO, Relation.HIDDEN_FROM, Relation.DOMINATED_BY,
+                 Relation.QUARRY_OF, *replaced):
+        w, a, b, _ = board()
+        first, second = lay(w, kind, a, b), lay(w, kind, a, b, "two")
+        w.effects.end(first, "over")
+        out.that(w.relations.holds(kind, a, b),
+                 f"**{kind.value}: the first ends, the second gives it**")
+        w.effects.end(second, "over")
+        out.that(not w.relations.holds(kind, a, b), f"{kind.value}: both are over, and so is it")
+
+        w, a, b, _ = board()
+        first, second = lay(w, kind, a, b), lay(w, kind, a, b, "two")
+        w.effects.end(second, "over")
+        out.that(w.relations.holds(kind, a, b) is (kind not in replaced),
+                 f"{kind.value}: the second ends, and the first "
+                 + ("was replaced by it" if kind in replaced else "still gives it"))
+        if kind not in replaced:
+            out.that(w.relations.via(kind, a, b) == "one", "and it is the first one's now",
+                     w.relations.via(kind, a, b))
+
+        # Broken by something else: the old effect is still on, and gives nothing.
+        w, a, b, _ = board()
+        lay(w, kind, a, b)
+        w.relations.clear(kind, a, b, "broken")
+        again = lay(w, kind, a, b, "two")
+        w.effects.end(again, "over")
+        out.that(not w.relations.holds(kind, a, b),
+                 f"{kind.value}: broken, laid again and ended: the broken one does not count")
+
+        w, a, b, _ = board()
+        first, second = lay(w, kind, a, b), lay(w, kind, a, b, "two")
+        w.effects.suspend(second)
+        w.effects.end(first, "over")
+        out.that(not w.relations.holds(kind, a, b),
+                 f"{kind.value}: one that is held off does not count")
+        w.effects.resume(second)
+        out.that(w.relations.holds(kind, a, b), "and gives it again once it is back")
+        if kind not in replaced:
+            third = lay(w, kind, a, b, "three")
+            w.effects.end(third, "over")
+            out.that(w.relations.holds(kind, a, b), "and a third one's end leaves it that")
+
+    w, a, b, other = board()
+    lay(w, Relation.MARKED_BY, a, b)
+    lay(w, Relation.MARKED_BY, other, b)
+    last = lay(w, Relation.MARKED_BY, a, b)
+    w.effects.end(last, "over")
+    out.that(not is_(w, b, Condition.MARKED), "a beaten mark does not come back")
+
+
 def attacking_ends_hiding_and_not_invisibility(out: Result) -> None:
     """Hiding ends when you attack. Invisibility ends when its card says, and the kernel
     ended both at the first blow. #2547."""
@@ -215756,6 +215826,17 @@ def attacking_ends_hiding_and_not_invisibility(out: Result) -> None:
         out.that((foe not in hidden_from(w, it)) is seen,
                  "the last of two veils ends, and it is seen" if seen else
                  "**one of two veils ends, and it is still unseen**")
+
+    for hits, want in ((False, True), (True, False)):
+        w, it, foe, c = fight("m4707")
+        veil = c.invisible(until=When.ENCOUNTER)
+        c.hide()
+        if hits:
+            swing(w, it, foe, "m4707a0")
+        w.effects.end(must(veil, "a veil"), "over")
+        out.that((foe in hidden_from(w, it)) is want,
+                 "it hid under a veil and attacked: seen once the veil is gone" if hits else
+                 "**it hid under a veil: still hidden once the veil is gone**")
 
     w, it, foe, c = fight("m4707")
     use(w, it, "m4707a2", spend=False)
@@ -225208,6 +225289,10 @@ DRIVERS = {
     "card_action_cost": (
         a_monster_row_costs_what_its_card_says,
         "35 monster rows cost the action their card prints, and a reaction answers once",
+    ),
+    "two_give_the_same": (
+        one_effect_ends_and_the_other_still_gives,
+        "one effect ends, and what another still gives stays (#2551)",
     ),
     "hidden_or_invisible": (
         attacking_ends_hiding_and_not_invisibility,

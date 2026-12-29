@@ -1390,9 +1390,7 @@ def attack(
         # attack-time state -- #446.
         #
         # **Hiding, and not invisibility**, which lasts as long as its card says. #2547.
-        for watcher in list(world.relations.targets(Relation.HIDDEN_FROM, attacker)):
-            if not world.effects.keeps_unseen(attacker, watcher):
-                world.relations.clear(Relation.HIDDEN_FROM, attacker, watcher, "attacked")
+        world.effects.given_away(attacker)
 
     announced = AttackDeclared(attacker=attacker, target=target, power=power, vs=vs)
     announced.blow = result  # ty: ignore[unresolved-attribute]
