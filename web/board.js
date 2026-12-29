@@ -229,8 +229,9 @@ export function renderBoard(s) {
   const things = [...doorsOf(board), ...(board.things || [])].sort((a, b) => (a.kind === "trap") - (b.kind === "trap"));
   for (const thing of things) {
     for (const sq of thing.squares || []) {
-      const t = div(`thing thing-${thing.kind}${thing.sprung ? " sprung" : ""}${thing.shut ? " shut" : ""}`);
+      const t = div(`thing thing-${thing.kind}${thing.over ? " over" : thing.sprung ? " sprung" : ""}${thing.shut ? " shut" : ""}`);
       place(t, squareRect(sq[0], sq[1]));
+      t.dataset.thing = thing.id;
       hovers(t, () => thingCard(thing));
       t.addEventListener("mouseenter", () => showReach(thing));
       t.addEventListener("mouseleave", () => showReach(null));

@@ -143099,6 +143099,67 @@ def an_effect_shows_its_dice(out: Result) -> None:
     out.that(said == "+2 to hit", "CONTROL: a plain bonus reads as it did", said)
 
 
+def a_trap_that_can_be_broken_is_shown(out: Result) -> None:
+    """Its hit points on the card, a blow at it in the log, and its end. #2076."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.content import terrain
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Defences, Health, Position, Trap
+    from combat_engine.engine.movement import place
+
+    def board(ref: str) -> tuple[Any, int, int]:
+        fight = Session.create(seed=3, level=1, pcs=["fighter"] * 2)
+        world, me = fight.world, fight.current
+        assert me is not None
+        world.decider = lambda _w, _k, options, _p="": options[0]
+        foes = [e for e, side in world.each(Side) if side.team is Team.ENEMY]
+        for gone in [*foes[1:], *(e for e, _ in list(world.each(Trap)))]:
+            world.despawn(gone)
+        place(world, foes[0], (world.grid.width - 1, world.grid.height - 1))
+        x, y = world.need(me, Position).square
+        eid = terrain.arm(world, (x + 1, y), level=1, printed=terrain.named_trap(ref))
+        world.need(eid, Trap).found = True
+        return fight, me, eid
+
+    def shown(fight: Any) -> Any:
+        return next(t for t in render.state(fight).board.things if t.kind == "trap")
+
+    def swing(fight: Any, me: int, eid: int, die: int) -> tuple[str, set[str | None]]:
+        world = fight.world
+        blow = next(a for a in legal(world, fight.encounter, me)
+                    if a.kind == "power" and a.targets == (eid,) and a.ref == "mba")
+        world.rng.loaded = die
+        since = len(world.bus.log)
+        perform(world, fight.encounter, me, blow)
+        events = list(world.bus.log)[since:]
+        aimed = {render.event_dto(fight, e).target for e in events
+                 if e.kind in ("AttackRolled", "Hit", "Miss", "DamageApplied")}
+        return render.narrate_span(fight, events), aimed
+
+    fight, me, eid = board("t:20")
+    one = shown(fight)
+    out.that((one.hp, one.hp_max, one.resist) == (125, 125, "10 all"),
+             "a trap that can be broken shows its hit points and what it resists",
+             str((one.hp, one.hp_max, one.resist)))
+    out.that(any(d.startswith("Can be attacked: AC ") for d in one.does) and not one.over,
+             "and its defences", str(one.does))
+    fight.world.need(eid, Defences).resist.clear()
+    fight.world.need(eid, Health).hp = 1
+    said, aimed = swing(fight, me, eid, 19)
+    out.that(aimed == {one.id}, "each part of a blow at it says which thing it hit", str(aimed))
+    out.that(said.endswith("breaks") and "dies" not in said and "goes down" not in said,
+             "at 0 it breaks, and does not die", said)
+    one = shown(fight)
+    out.that(one.over and one.does == ["Broken"] and one.hp == 0,
+             "and is shown as broken", str((one.over, one.does, one.hp)))
+    fight, me, eid = board("t:900")
+    one = shown(fight)
+    out.that(one.hp is None and not any("attacked" in d for d in one.does),
+             "CONTROL: one nobody can break shows no hit points", str((one.hp, one.does)))
+
+
 def what_a_trap_holds_is_told(out: Result) -> None:
     """The log's words for a hold that turns worse, and for somebody taken away. #2573."""
     from combat_engine.api import render
@@ -228328,6 +228389,10 @@ DRIVERS = {
     "dice_told": (
         an_effect_shows_its_dice,
         "an effect that adds dice says which, and not +0 (#2383)",
+    ),
+    "break_told": (
+        a_trap_that_can_be_broken_is_shown,
+        "a trap that can be broken shows its hit points, and breaks in the log (#2076)",
     ),
     "hold_told": (
         what_a_trap_holds_is_told,

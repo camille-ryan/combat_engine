@@ -1389,6 +1389,7 @@ main {
 .thing-trap.sprung {
   background: rgba(230, 90, 70, 0.34);
 }
+.thing-trap.over { opacity: 0.4; background: none; }
 .thing-scenery {
   background: rgba(150, 140, 120, 0.3);
   box-shadow: inset 0 0 0 1px rgba(190, 180, 160, 0.6);

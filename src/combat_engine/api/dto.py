@@ -70,6 +70,14 @@ class ThingDTO(BaseModel):
     sprung: bool = False
     #: What sets a trap off and what it does, or whether scenery is in the way.
     does: list[str] = Field(default_factory=list)
+    #: Trap only: it is broken or turned off, for good.
+    over: bool = False
+    #: Trap only, and only one that can be attacked. #2076.
+    hp: int | None = None
+    hp_max: int | None = None
+    resist: str | None = None
+    immune: str | None = None
+    vulnerable: str | None = None
     #: Trap only: the squares it is not safe to stand on. #2075.
     covers: list[Square] = Field(default_factory=list)
 

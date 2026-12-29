@@ -2277,7 +2277,7 @@ document.addEventListener("click", (ev) => {
 // somewhere to hand the board back when it has finished playing.
 anim.init({
   tokenFor: (actorId) =>
-    el.board.querySelector(`.token[data-actor="${CSS.escape(actorId)}"]`),
+    el.board.querySelector(`.token[data-actor="${CSS.escape(actorId)}"], .thing[data-thing="${CSS.escape(actorId)}"]`),
   onReached: tellUpTo,
   onIdle() {
     tellUpTo(Infinity);

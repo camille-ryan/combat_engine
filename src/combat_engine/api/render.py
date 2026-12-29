@@ -74,7 +74,14 @@ from combat_engine.engine.query import (
     squares,
     surge_value,
 )
-from combat_engine.engine.types import ActionType, Condition, Defense, Relation, Usage
+from combat_engine.engine.types import (
+    ActionType,
+    Condition,
+    DamageType,
+    Defense,
+    Relation,
+    Usage,
+)
 from combat_engine.engine.zones import Zone
 from combat_engine.etl.sanitise import possessive
 from combat_engine.policy.threat import expected_vs, keep_up
@@ -397,6 +404,28 @@ def picked(session: Session, index: int, ids: list[str]) -> list[int]:
     return whom
 
 
+def _body(world, eid: int, trap, does: list[str]) -> dict[str, Any]:  # noqa: ANN001
+    """What a trap does, and what it takes to break it where its card says. #2076."""
+    health, pos = world.get(eid, Health), world.get(eid, Position)
+    # Hit points that are one square's own say nothing of a trap on several.
+    if health is None or pos is None or (trap.each_square and len(pos.squares) > 1):
+        return {"does": does}
+    if health.hp <= 0:
+        does = ["Broken"]
+    elif not trap.disabled:
+        # One its card has no number for is set out of reach, and is left out.
+        has = [f"{word} {defence(world, eid, d)}" for word, d in (
+            ("AC", Defense.AC), ("Fortitude", Defense.FORT), ("Reflex", Defense.REF),
+            ("Will", Defense.WILL)) if world.need(eid, Defenses).values[d] < 90]
+        does = [*does, f"Can be attacked: {', '.join(has)}"]
+    res = world.get(eid, Defences)
+    return {"does": does, "hp": max(0, health.hp), "hp_max": health.max_hp,
+            "resist": _damage_line(res.resist if res else {}),
+            "vulnerable": _damage_line(res.vulnerable if res else {}),
+            "immune": ", ".join(sorted(d.value for d in res.immune)) if res and res.immune
+            else None}
+
+
 def _things(session: Session) -> list[dto.ThingDTO]:
     """Traps, scenery and conjurations -- the board's non-creatures.
 
@@ -422,8 +451,8 @@ def _things(session: Session) -> list[dto.ThingDTO]:
         out.append(dto.ThingDTO(
             id=wire.thing(eid), kind="trap",
             squares=sorted(pos.squares) if pos else [],
-            label=wire.power(trap.ref), sprung=trap.sprung,
-            does=dangers.trap(trap, awake, world.round),
+            label=wire.power(trap.ref), sprung=trap.sprung, over=trap.disabled,
+            **_body(world, eid, trap, dangers.trap(trap, awake, world.round)),
             # One that is spent or turned off hits nobody.
             covers=[] if trap.disabled or (trap.sprung and not awake)
             else sorted((traps.plate if dangers.only_who_woke_it(trap)
@@ -670,7 +699,11 @@ def _duration_text(session: Session, effect) -> str:  # noqa: ANN001
 
 
 def _damage_line(values: dict) -> str | None:
-    return ", ".join(f"{n} {d.value}" for d, n in sorted(values.items())) or None
+    # "Resist 10 all" is held as every kind there is. What is above that for one is told too.
+    every = min(values.values()) if set(values) == set(DamageType) else 0
+    said = [f"{every} all"] if every else []
+    return ", ".join([*said, *(f"{n} {d.value}" for d, n in sorted(values.items())
+                               if n != every)]) or None
 
 
 def _monster_field(ref: str, column: str) -> str | None:
@@ -1838,6 +1871,14 @@ def _soaked(d: dict) -> str:
     return ", ".join(filter(None, (_less(d), spare)))
 
 
+def _struck(session: Session, eid: int) -> str | None:
+    """Who a blow was aimed at, or the trap, by the id the board has it under. #2076."""
+    trap = session.world.get(eid, Trap)
+    if trap is not None and trap.found and session.world.get(eid, Health) is not None:
+        return session.wire.thing(eid)
+    return session.wire.id(eid)
+
+
 def event_dto(session: Session, event: Event) -> dto.EventDTO:
     wire = session.wire
     data = event.wire()
@@ -1862,7 +1903,7 @@ def event_dto(session: Session, event: Event) -> dto.EventDTO:
         seq=event.seq + 1,
         kind=WIRE_KIND.get(event.kind, event.kind),
         actor=wire.id(actor) if isinstance(actor, int) else None,
-        target=wire.id(target) if isinstance(target, int) else None,
+        target=_struck(session, target) if isinstance(target, int) else None,
         text=narrate(session, event),
         data=payload,
     )
@@ -2186,6 +2227,8 @@ def narrate_span(session: Session, events: list[Event],
         return ""
 
     lines: list[str] = []
+    #: What breaks, where a creature falls and dies: a gate, or a trap. #2076.
+    built = {*wire.built, *(e for e, _ in session.world.each(Trap))}
     fell = {e.actor for e in events if isinstance(e, Dropped | Died)}
     # What answered the blow may have cut its line in two, with the fall in the first.
     fell |= {e.target for e in events if isinstance(e, ConditionApplied)
@@ -2257,7 +2300,7 @@ def narrate_span(session: Session, events: list[Event],
             what = "" if kind == "Healed" else f" temporary hit {_points(d['amount'])}"
             lines.append(f"{_name(session, d['target'])} {verb} {d['amount']}{what}")
         elif kind == "ConditionApplied" and not (
-                d["target"] in {*wire.built, *fell} and d["condition"] in _FALLEN):
+                d["target"] in {*built, *fell} and d["condition"] in _FALLEN):
             word = _READS.get(d["condition"], d["condition"])
             lines.append(f"{_name(session, d['target'])} is {word}")
         elif kind == "ForcedMove":
@@ -2274,11 +2317,11 @@ def narrate_span(session: Session, events: list[Event],
                          + (f" by {floor}" if floor else ""))
         elif kind == "Bloodied":
             lines.append(f"{_name(session, d['actor'])} is "
-                         + ("half broken" if d["actor"] in wire.built else "bloodied"))
-        elif kind == "Dropped" and (d["actor"] in wire.built or d["actor"] not in died):
+                         + ("half broken" if d["actor"] in built else "bloodied"))
+        elif kind == "Dropped" and (d["actor"] in built or d["actor"] not in died):
             lines.append(f"{_name(session, d['actor'])} "
-                         + ("breaks" if d["actor"] in wire.built else "goes down"))
-        elif kind == "Died" and d["actor"] not in wire.built:
+                         + ("breaks" if d["actor"] in built else "goes down"))
+        elif kind == "Died" and d["actor"] not in built:
             lines.append(f"{_name(session, d['actor'])} dies")
         elif kind == "SavingThrow":
             who, what = _name(session, d["actor"]), _effect_name(session, d["against"])

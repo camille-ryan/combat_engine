@@ -339,6 +339,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   scene.add(cursor);
 
   const stands = new Map();
+  /** The traps in sight, with as much of a stand as a blow at one needs. #2076. */
+  const plates = new Map();
   const prints = new Map();
   const view = { yaw: Math.PI / 4, zoom: 1, panX: 0, panZ: 0 };
   //: Which fight the view was set for, and whether it is still as it was set.
@@ -1262,6 +1264,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     }
     host.dataset.gates = gates.map((t) => t.squares.join(";")).join(" ");
     const rails = [];
+    plates.clear();
     for (const thing of (board.things || []).filter((t) => !t.land && t.kind !== "gate")) {
       for (const sq of thing.squares || []) {
         const { x, z } = squaresToWorld([sq]);
@@ -1283,9 +1286,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         }
         let mesh;
         if (thing.kind === "trap") {
+          const { x: mx, z: mz } = squaresToWorld(thing.squares);
+          plates.set(thing.id, { root: { position: new THREE.Vector3(mx, 0, mz) }, tall: 0.3, radius: 0.5, span: 1, over: thing.over });
           mesh = new THREE.Mesh(
             new THREE.BoxGeometry(0.8, 0.04, 0.8),
-            new THREE.MeshStandardMaterial({ map: trapFace, color: thing.sprung ? "#8d8d8d" : "#ffffff", roughness: 0.9 }),
+            new THREE.MeshStandardMaterial({ map: trapFace, color: thing.sprung || thing.over ? "#8d8d8d" : "#ffffff", roughness: 0.9 }),
           );
           mesh.position.set(x, 0.03, z);
         } else if (thing.kind === "scenery") {
@@ -1305,6 +1310,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       }
     }
     host.dataset.fences = rails.join(" ");
+    host.dataset.traps = [...plates].map(([id, p]) => `${id}${p.over ? ":over" : ""}`).join(" ");
   }
 
   // ----------------------------------------------------------------- showing
@@ -1596,6 +1602,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         if (mine !== turn) return false;
         const s = stands.get(ev.actor);
         const foe = stands.get(ev.target);
+        const mark = foe || plates.get(ev.target); // a trap can be struck too
         const data = ev.data || {};
         // Whatever came before this one has been shown.
         reached(ev.seq - 1);
@@ -1637,13 +1644,13 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
             }
             break;
           case "attack_rolled":
-            if (foe) {
-              follow([s || foe, foe].map((one) => one.root.position));
+            if (mark) {
+              follow([s || mark, mark].map((one) => one.root.position));
               // A trap has no mini, so its die rolls up beside whoever it caught.
               const sum = `${data.total} vs ${String(data.vs).toUpperCase()} ${data.defence}`;
-              await rollDice(s || foe, foe, ev.seq, 20, [data.natural], sum, data.natural === 20 ? "#ffd75e" : "#fff6e2", ms);
+              await rollDice(s || mark, mark, ev.seq, 20, [data.natural], sum, data.natural === 20 ? "#ffd75e" : "#fff6e2", ms);
               if (mine !== turn) return false;
-              if (s && s !== foe) await strike(s, foe, ms);
+              if (s && s !== mark) await strike(s, mark, ms);
             }
             break;
           case "saving_throw":
@@ -1651,24 +1658,24 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
             break;
           case "attack_hit":
             if (foe) rock(foe, ms);
-            if (foe && data.critical) say(foe, "critical!", "#ffd75e", ms);
+            if (mark && data.critical) say(mark, "critical!", "#ffd75e", ms);
             break;
           case "damage_rolled":
-            if (foe && data.dice) {
+            if (mark && data.dice) {
               const { sides, rolled } = data.dice;
-              await rollDice(s || foe, foe, ev.seq, sides, rolled, addsUp(rolled, data.amount), "#ff9a8a", ms);
+              await rollDice(s || mark, mark, ev.seq, sides, rolled, addsUp(rolled, data.amount), "#ff9a8a", ms);
             }
             break;
           case "attack_miss":
-            if (foe) say(foe, "miss", "#e9e2d0", ms);
+            if (mark) say(mark, "miss", "#e9e2d0", ms);
             await tween(ms, () => {});
             break;
           case "damage_taken":
-            if (foe && data.amount) {
+            if (mark && data.amount) {
               // Why it did less is wide, and goes over the sum that lies beside the dice.
-              if (data.less) say(foe, `-${data.amount}, ${data.less}`, "#ff6a5a", ms, 1);
-              else say(foe, `-${data.amount}`, "#ff6a5a", ms);
-              if (data.hp !== undefined) setHealth(foe, data.hp);
+              if (data.less) say(mark, `-${data.amount}, ${data.less}`, "#ff6a5a", ms, 1);
+              else say(mark, `-${data.amount}`, "#ff6a5a", ms);
+              if (foe && data.hp !== undefined) setHealth(foe, data.hp);
               await tween(ms * 1.6, () => {});
             }
             break;
