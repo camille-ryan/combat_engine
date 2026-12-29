@@ -1152,6 +1152,47 @@ def used_up(world: Any, actor: int, ref: str) -> bool:
     return _consumables_held(world, actor, ref) > 0
 
 
+def lifted_blows(world: Any, actor: int, action: Action) -> float:
+    """What a power with no attack adds to its friends' own blows, in what those take from
+    the enemy. #2278.
+
+    A friend counts who stands where the power reaches, and only against somebody it can
+    get at this round.
+    """
+    from combat_engine.engine.dsl import area_of
+
+    if action.kind != "power" or not action.ref or not T.may_lift(action.ref) or running(
+            world, actor, action.ref):
+        return 0.0
+    ours = {a for a in allies(world, actor)
+            if a != actor and alive(world, a) and not _is_down(world, a)}
+    named, row = [t for t in action.targets if t in ours], get(action.ref)
+    if named:
+        ours = set(named)
+    else:
+        area = area_of(world, actor, row, action.origin, action.branch, action.augment)
+        ours = {a for a in ours if not area.isdisjoint(squares(world, a))}
+    got = 0.0
+    for mate in sorted(ours):
+        better, harder, rounds = T.lifted(
+            world, actor, action.ref, mate, bool(named), action.branch)
+        ref = T._plain_blow(world, mate) if better > 0 or harder > 0 else ""
+        if not ref:
+            continue
+        blow, best = get(ref), 0.0
+        far = T.how_far(world, mate, blow) + speed(world, mate)
+        for foe in foes(world, mate):
+            if distance_between(world, mate, foe) > max(1, far):
+                continue
+            lands = T.chance(world, mate, foe, blow)
+            lands = 1.0 if lands is None else min(0.95, lands + better / 20)
+            more = (T.expected_vs(world, mate, ref, foe, attack=round(better))
+                    - T.expected_vs(world, mate, ref, foe) + lands * harder)
+            best = max(best, min(T.output(world, foe), T.risked(world, foe, more)))
+        got += best * min(rounds, T.rounds_left(world, mate))
+    return got
+
+
 def later_blows(world: Any, actor: int, action: Action) -> float:
     """Hit points that a power on its user alone adds to the blows still to come. #1102.
 
@@ -2879,7 +2920,7 @@ def doctrine_features(
     if not stance and guards(world, actor, action):
         stance = T.kept_off(world, actor, action.ref)
     if not blind:
-        stance += later_blows(world, actor, action)
+        stance += later_blows(world, actor, action) + lifted_blows(world, actor, action)
     if stance:
         f["stance_gain"] = stance
     if action.kind == "power" and is_shape(world, actor, action.ref):
@@ -3726,7 +3767,8 @@ class DoctrinePolicy:
             and T.stance_gain(world, actor, action.ref) > 0)
         # Nor does it see an attack somebody else makes. With nobody who can, idle it is.
         idle = idle and not (action.ref and not mindless(world, actor)
-                             and lent_blows(world, actor, action) > 0)
+                             and lent_blows(world, actor, action)
+                             + lifted_blows(world, actor, action) > 0)
         if action.ref and (idle or on_already or nobody):
             # **An inert row is not a power, for scoring purposes.** `is_power` is a
             # flat +6.0, which made any row beat any alternative -- so a row that can

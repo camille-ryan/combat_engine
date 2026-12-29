@@ -44085,6 +44085,68 @@ def a_themes_item_grows_with_its_hero(out: Result) -> None:
              f"{[[o.ref for o in q.options] for q in asked]} {got}")
 
 
+def what_a_power_lends_its_friends_is_priced(out: Result) -> None:
+    """A power that makes a friend's blows better had no worth to the AI: it looks at the
+    user and the target, and the gain is in somebody else's attack. #2278."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def board(cls: str, ref: str, *, level: int = 5, pal_at: tuple[int, int] = (6, 7),
+              foe_at: tuple[int, int] = (6, 6)) -> tuple[Any, ...]:
+        D.forget()
+        w = World(Grid(30, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character(cls, level, [ref]), (5, 6))
+        pal = chargen.spawn(w, chargen.Character("fighter", level, []), pal_at)
+        foe = loader.spawn(w, "m75", foe_at, team=Team.ENEMY)
+        w.encounter = Encounter(w)
+        w.encounter.start()
+        while w.turn != me:
+            w.encounter.advance()
+        D.forget()
+        row = max((a for a in legal(w, w.encounter, me) if a.ref == ref),
+                  key=lambda a: pal in a.targets)
+        return w, me, pal, foe, row
+
+    def worth(*args: Any, **how: Any) -> float:
+        w, me, _, _, row = board(*args, **how)
+        return D.lifted_blows(w, me, row)
+
+    for cls, ref, level in (("runepriest", "p11378", 5), ("bard", "p14460", 5),
+                            ("cleric", "p14273", 5), ("bard", "p2386", 10)):
+        got = worth(cls, ref, level=level)
+        out.that(got > 0, f"**{ref} is worth what a friend's next blows gain**", f"{got:.2f}")
+    far = worth("bard", "p14460", foe_at=(28, 1))
+    out.that(far == 0, "with no enemy that friend can get at, it is worth nothing", f"{far:.2f}")
+    out.that(worth("runepriest", "p11378", pal_at=(12, 7)) == 0,
+             "nor with the friend outside it", "")
+
+    # The points on the roll are those the friend really has once it's used.
+    for cls, ref in (("runepriest", "p11378"), ("cleric", "p14273")):
+        w, me, pal, foe, row = board(cls, ref)
+        blow = T._plain_blow(w, pal)
+        better, _, rounds = T.lifted(w, me, ref, pal, pal in row.targets)
+        was = must(T.chance(w, pal, foe, must(get(blow), blow)), "a chance")
+        perform(w, w.encounter, me, row)
+        D.forget()
+        now = must(T.chance(w, pal, foe, must(get(blow), blow)), "a chance")
+        out.that(abs((now - was) * 20 - better) < 0.01 and better > 0,
+                 f"{ref}: the friend hits as much more often as was said",
+                 f"{(now - was) * 20:.1f}, {better:.1f}, for {rounds:.1f} rounds")
+
+    # The choice itself: worth more with the friend there than with it far off.
+    pol, seen = D.DoctrinePolicy(), []
+    for pal_at in ((6, 7), (28, 13)):
+        w, me, _, _, row = board("runepriest", "p11378", pal_at=pal_at)
+        seen.append(pol.weighed(w, w.encounter, me, row).get("stance_gain", 0.0))
+    out.that(seen[0] > 0.5 and seen[1] == 0, "**and it is in what the AI weighs**", str(seen))
+
+
 def the_ai_knows_what_sets_a_trap_off(out: Result) -> None:
     """A trap may go off at a kind of power, a blow or a step away. The AI knew only of
     stepping on one, and threw fire where a trap was waiting for it. #2252."""
@@ -234950,6 +235012,10 @@ DRIVERS = {
     "ai_dominates": (
         the_ai_chooses_for_whom_it_dominates,
         "the AI of whoever dominates a creature picks its one action, for its own side (#2587)",
+    ),
+    "lent_to_friends": (
+        what_a_power_lends_its_friends_is_priced,
+        "a power that makes a friend's blows better is worth what they gain (#2278)",
     ),
     "sets_a_trap_off": (
         the_ai_knows_what_sets_a_trap_off,

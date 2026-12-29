@@ -244,6 +244,7 @@ BYSTANDER = STRANGER + 500_000
 PUSH = "push"
 #: Per (creature, row, branch, ally): the attacks it hands that ally. #2020.
 LENT = "lent"
+LIFTED = "lifted"
 #: What a creature was worth in each state it has left.
 STATES = "states"
 SEEN = "seen"
@@ -2370,6 +2371,86 @@ def may_lend(ref: str) -> bool:
         return False
     return any(word in text for word in (
         ".basic(", ".grant_attack(", ".grant_basic(", ".use_on_a_foe("))
+
+
+@cache
+def may_lift(ref: str) -> bool:
+    """Could this row, with no attack of its own, make a friend's blows better? Read off its
+    text, so that only those that could are tried with a friend on the board."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    if (p is None or p.body is None or p.attack is not None or p.triggers
+            or p.action is ActionType.NONE):
+        return False
+    try:
+        text = inspect.getsource(p.body)
+    except (OSError, TypeError):
+        return False
+    return any(word in text for word in (
+        ".bonus(", ".grants_in(", "GRANTS_CA_TO", "Mod(", ".invisible(", "HIDDEN_FROM"))
+
+
+def lifted(world: Any, eid: int, ref: str, mate: int, named: bool,
+           branch: int = 0) -> tuple[float, float, float]:
+    """What this row does for `mate`'s own blows: points on the roll, points of damage, and
+    for how many rounds. #2278.
+
+    Tried like `lent`, with a copy of that very friend beside the baseline. What it does to
+    the baseline itself, like making it easy to hit, is `enabled`'s and isn't counted here.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.rng import average, dice_or_flat
+
+    none = (0.0, 0.0, 0.0)
+    if not may_lift(ref):
+        return none
+    store, key = memo(world, LIFTED), (eid, ref, branch, mate, named)
+    if key in store:
+        return store[key]
+    store[key] = none
+    blow, made = get(_plain_blow(world, mate)), _bench(world, eid)
+    if blow is None or made is None:
+        return none
+    w, me, foe = made
+    row = get(ref)
+    _afresh(w, me, foe)
+    had, w._next = w._next, _beside(me) - 1
+    pal = w.spawn(*[copy.deepcopy(c) for c in world.components_of(mate)])
+    w._next = had
+    w.need(pal, Side).team = w.need(me, Side).team
+    place(w, pal, (HOME[1][0], HOME[1][1] + 1))
+    stood = set(w.effects.live)
+    w.rng = _Always(10)
+    try:
+        before = blow.hit_chance(w, pal, foe)
+        at = pal if named else foe
+        (row.body_of(branch) or row.body)(
+            Cast(world=w, me=me, ref=ref, target=at, targets=[at], branch=branch))
+        new = [e for i, e in w.effects.live.items() if i not in stood]
+        for eff in [e for e in new if e.owner == foe and (e.mods or e.conditions)]:
+            w.effects.end(eff, "measured")
+        after = blow.hit_chance(w, pal, foe)
+        ctx = {"source": pal, "attacker": pal, "target": foe, "power": blow.ref}
+        hurt, helps = 0.0, []
+        for eff in new:
+            its = [m for who, m in eff.mods if who == pal and m.what in ("attack", "damage")]
+            if its or any(pal in ends for _, *ends in eff.relations):
+                # One that the next attack uses up helps once, and so does being unseen.
+                rounds = ENABLE_ROUNDS.get(eff.when, 1.0)
+                spent = eff.subs or any(k is Relation.HIDDEN_FROM for k, *_ in eff.relations)
+                helps.append(min(1.0, rounds) if spent else rounds)
+            hurt += sum((sum(average(dice_or_flat(d)) for d in m.dice) or m.value)
+                        for m in its if m.what == "damage" and m.applies(ctx))
+        if helps and before and after:
+            store[key] = (after - before) * 20, hurt, max(helps)
+    except Exception:
+        store[key] = none
+    finally:
+        _afresh(w, me, foe)
+    return store[key]
 
 
 class _Always:
