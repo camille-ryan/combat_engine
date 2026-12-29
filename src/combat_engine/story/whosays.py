@@ -412,7 +412,10 @@ def own_words(who: str, note: str) -> str:
     if not hit or not re.match(rf"(?:(?:the )?{_name(who)}|(?:he|she|they)\b)", hit[2], re.I):
         return ""
     more = re.findall(r'["\u201c]([^"\u201c\u201d]+)["\u201d]', hit[3])
-    return " ".join(x if x[-1] in ".!?" else x.rstrip(" ,") + "." for x in (hit[1], *more))
+    said = (hit[1], *more)
+    # "Go home," he says, "and stay there." is one sentence when it goes on in small letters.
+    return " ".join(x if x[-1] in ".!?" or after[:1].islower() else x.rstrip(" ,") + "."
+                    for x, after in zip(said, (*more, ""), strict=True))
 
 
 #: The page speaking to the DM or to the players, and nobody in the scene.
@@ -429,9 +432,10 @@ def staged(note: str) -> bool:
 def about_them(who: str, note: str) -> bool:
     """Does a page's sentence speak of them? Then nobody can tell it as news. #2577.
 
-    "The innkeeper tells you this: The innkeeper owns the place."
+    "The innkeeper tells you this: The innkeeper owns the place." Nor a "He owns the place."
     """
-    return staged(note) or bool(re.search(rf"\b{_name(who)}", note, re.I))
+    return staged(note) or bool(re.match(r"(?:he|she)\b", note, re.I)
+                                or re.search(rf"\b{_name(who)}", note, re.I))
 
 
 def begins(who: str) -> str:
