@@ -223,6 +223,8 @@ and is what `SHARE` below is.
 from __future__ import annotations
 
 import inspect
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
@@ -289,7 +291,7 @@ from . import (
     spending,
 )
 from . import threat as T
-from .around import detours, extra, gates_against, saved_by, walled_off
+from .around import climbs_in, detours, extra, gates_against, saved_by, walled_off
 from .bidden import COUNTS, TURNS_ROUND, WALKS_IN, chooser, counted_in, master_of
 
 #: The doctrine half of the weight table. Merged with `policy.WEIGHTS`'s 37 into the
@@ -810,6 +812,7 @@ COVER = "cover"
 TRAPS = "traps"
 #: Where each creature can jump to, kept while its menu is weighed. #2555.
 LEAPS = "leaps"
+CLIMBS = "climbs"
 INERT = "inert"
 
 
@@ -1378,8 +1381,6 @@ def watchers(world: Any, actor: int) -> list[int]:
     the scorer had charged it a flat -9 -- the same as it would have charged for one
     enemy, because `threat_conceded` was wired into the movement branch alone.
     """
-    from combat_engine.engine.grid import distance
-
     from . import _reach_of
 
     here = _square_of(world, actor)
@@ -1388,7 +1389,7 @@ def watchers(world: Any, actor: int) -> list[int]:
     out = []
     for foe in foes(world, actor):
         there = _square_of(world, foe)
-        if (there is not None and distance(here, there) <= _reach_of(world, foe)
+        if (there is not None and world.grid.apart({here}, {there}) <= _reach_of(world, foe)
                 and can_answer(world, foe)):
             out.append(foe)
     return out
@@ -1619,8 +1620,6 @@ def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
     question it answers is "would stepping here bring more of them under the
     blast" where a square or two of error does not change the answer.
     """
-    from combat_engine.engine.grid import distance
-
     p = get(ref)
     if p is None or p.attack is None or p.reach is None:
         return 0
@@ -1632,7 +1631,8 @@ def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
         there = _square_of(world, foe)
         if there is None:
             continue
-        if distance(origin, there) <= size and not walled_off(world, actor, origin, foe):
+        if world.grid.apart({origin}, {there}) <= size and not walled_off(
+                world, actor, origin, foe):
             caught += 1
     # A melee or ranged row hits one creature however many are in range; an area
     # one hits everything it covers, and that is the whole difference here.
@@ -2023,6 +2023,19 @@ def _trap_does(steps: Any) -> tuple[float, list[T.Laid], bool]:
     return more, holds, dies
 
 
+def _worse(steps: Any) -> list[Any]:
+    """What the holds among these steps turn into on a failed save. #2600."""
+    out = []
+    for what, *how in steps:
+        if what in ("both", "crit"):
+            out += _worse(how if what == "both" else how[1:])
+            continue
+        extra = how[-1] if how and isinstance(how[-1], dict) else {}
+        if then := extra.get("worse"):
+            out.append(then)
+    return out
+
+
 _WORDS = frozenset(c.value for c in Condition)
 
 
@@ -2033,18 +2046,28 @@ def _trap_deals(world: Any, victim: int, eid: int) -> tuple[float, float]:
     from combat_engine.engine.rng import average, dice_or_flat
     from combat_engine.engine.traps import _already
 
-    trap = world.need(eid, Trap)
+    trap, all_of_it = world.need(eid, Trap), float(T.effective_hp(world, victim))
     # Some do something else to one who is on the floor already, or slowed. #2575.
     steps, hurt = _already(world, eid, victim, trap.on_a_hit)
-    more, holds, dies = _trap_does(steps)
+
+    def does(steps: Any) -> tuple[float, float]:
+        more, holds, dies = _trap_does(steps)
+        held = (T.potential(world, victim) * T.denial(world, victim, holds)
+                + T.enabled(world, victim, holds)) if holds else 0.0
+        if dies:
+            more = max(more, all_of_it)
+        # What it turns into on a failed save, for the chance that the save fails. #2600.
+        for then in _worse(steps):
+            hurts, holds_ = does((then,))
+            more += (1 - T.SAVE_CHANCE) * hurts
+            held += (1 - T.SAVE_CHANCE) * holds_
+        return more, held
+
+    more, held = does(steps)
     try:
         dmg = average(dice_or_flat(trap.damage)) if trap.damage and hurt else 0.0
     except ValueError:
         dmg = 0.0
-    if dies:
-        dmg = float(T.effective_hp(world, victim))
-    held = (T.potential(world, victim) * T.denial(world, victim, holds)
-            + T.enabled(world, victim, holds)) if holds else 0.0
     return max(0.0, dmg + more), held
 
 
@@ -2136,9 +2159,49 @@ def trap_answers(world: Any, actor: int, eid: int, lands: float, breaks: float) 
     return lost
 
 
+def _by_a_door(world: Any, actor: int, eid: int, spared: Any, action: Action) -> float:
+    """The chance that this opens a door the trap minds, in a way it doesn't spare. #2416."""
+    from combat_engine.engine.actions import BREAK_PURPOSE, _forcing, door_odds
+    from combat_engine.engine.traps import _doors
+
+    door = world.grid.door_at(action.dest, action.side) if action.dest is not None else None
+    if door is None or not door.shut or door not in _doors(world, eid):
+        return 0.0
+    broken = action.kind == "force_door" and _forcing(world, door)[1] == BREAK_PURPOSE
+    if ("broken" if broken else "picked" if door.picked else "") in spared:
+        return 0.0
+    return door_odds(world, actor, action)
+
+
+@contextmanager
+def _as_if_open(world: Any, action: Action) -> Iterator[None]:
+    """With the door this opens standing open. Shut, it shields whoever opens it from the
+    trap behind, and that shield is gone by the time it goes off. The board is lent copies:
+    to swing the door itself and back would lose its bar and its lock. #2416."""
+    door = None
+    if action.kind in ("door", "force_door") and action.dest is not None:
+        door = world.grid.door_at(action.dest, action.side)
+    if door is None or not door.shut:
+        yield
+        return
+    grid = world.grid
+    kept = {name: getattr(grid, name)
+            for name in ("blocking", "porous", "edges", "opaque", "aims")}
+    fills = frozenset() if door.sides else door.squares
+    grid.blocking = grid.blocking - fills
+    grid.porous = {sq: what for sq, what in grid.porous.items() if sq not in fills}
+    grid.edges = {pair: what for pair, what in grid.edges.items() if pair not in door.sides}
+    grid.opaque, grid.aims = grid.opaque - door.sides, {}
+    try:
+        yield
+    finally:
+        for name, was in kept.items():
+            setattr(grid, name, was)
+
+
 def sets_a_trap_off(world: Any, actor: int, action: Action) -> float:
     """What the traps this sets off take from `actor`'s side, less what they take from the
-    other: a fire power where one hears it, a blow over one that blows up. #2252.
+    other: a fire power where one hears it, a blow over one that blows up, a door. #2252.
 
     Only those that are found. A step onto one is `_hazard_at`'s.
     """
@@ -2184,16 +2247,22 @@ def sets_a_trap_off(world: Any, actor: int, action: Action) -> float:
                     lands, by = T.chance(world, actor, t, row), t
                     missed *= 1.0 - (1.0 if lands is None else lands)
             chance = 1.0 - missed
+        elif mine and "opens" in words and action.kind in ("door", "force_door"):
+            chance = _by_a_door(world, actor, eid, words["opens"][0], action)
         if not chance:
             continue
-        if trap.initiative is not None:
-            # It wakes, and from then on it has a turn.
+        with _as_if_open(world, action):
+            if trap.initiative is not None:
+                # It wakes, and from then on it has a turn.
+                for side in {s for _, s in _trap_reaches(world, eid)}:
+                    got = _trap_rounds(world, eid, side)
+                    lost += chance * (got if side is team else -got)
+                if "at once" not in words:
+                    continue
+            lost += chance * _trap_fires(world, actor, eid, by)
             for side in {s for _, s in _trap_reaches(world, eid)}:
-                got = _trap_rounds(world, eid, side)
+                got = _keeps_on(world, eid, side)
                 lost += chance * (got if side is team else -got)
-            if "at once" not in words:
-                continue
-        lost += chance * _trap_fires(world, actor, eid, by)
         # A patch that blows up sets off the others of its kind that it reaches.
         gone, left = {eid}, [eid] if "caught" in words and "again" not in words else []
         while left:
@@ -2224,6 +2293,18 @@ def _trap_rounds(world: Any, eid: int, team: Team) -> float:
     if trap.shape in ("melee", "ranged") or trap.aims == "trigger":
         total /= max(1, len(near))
     return total
+
+
+def _keeps_on(world: Any, eid: int, team: Team) -> float:
+    """What a trap that goes on attacking once it is set off takes from `team` after its
+    first attack. #2599."""
+    from combat_engine.engine.components import Trap
+
+    turns = world.need(eid, Trap).goes_on
+    if turns is None:
+        return 0.0
+    share = min(1.0, turns[1] / T.ROUNDS) if turns[1] else 1.0
+    return share * _trap_rounds(world, eid, team)
 
 
 def trap_threat(world: Any, actor: int, eid: int) -> float:
@@ -2285,6 +2366,32 @@ def landings(world: Any, actor: int, action: Action) -> list[tuple[float, Action
     return out
 
 
+def climbings(world: Any, actor: int, action: Action) -> list[tuple[float, Action]]:
+    """Where this climb leaves it, each with its chance, as a walk that ends there: at the
+    top, or still at the foot. A climb of several turns counts for the part done. #2200."""
+    from combat_engine.engine.movement import climb_offers
+
+    store = T.memo(world, CLIMBS)
+    key = (len(world.bus.log), world.turn, actor)
+    ways = store.get(key)
+    if ways is None:
+        store.clear()
+        ways = store[key] = climb_offers(world, actor)
+    offer, pos = ways.get(action.dest), world.get(actor, Position)
+    if offer is None or pos is None:
+        return [(1.0, replace(action, kind="move"))]
+    foot = offer.path[-1] if offer.path else pos.square
+    side = range(pos.size.squares)
+
+    def body(sq: Any) -> list[Any]:
+        return [(sq[0] + i, sq[1] + j) for i in side for j in side]
+
+    up = climbs_in(world, actor, body(foot), body(offer.to)) * min(
+        1.0, offer.far / max(1, offer.left))
+    return [(up, replace(action, kind="move")),
+            (1.0 - up, replace(action, kind="move", dest=foot, path=offer.path))]
+
+
 def _falls(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     """What the falls on this way put at risk: 1d10 for every two squares down. #2555."""
     from combat_engine.engine.falling import SQUARES_PER_DIE, airborne
@@ -2292,8 +2399,9 @@ def _falls(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     pos = world.get(actor, Position)
     if pos is None or not world.grid.elevation or airborne(world, actor):
         return 0.0
-    at, dice = pos.height, 0
-    for sq in (*path, dest):
+    # Whoever starts on a ledge has no height of its own yet. #2360.
+    at, dice = max(pos.height, world.grid.stand(pos.squares)), 0
+    for sq in (*path, *(() if dest is None else (dest,))):
         low = world.grid.floor(sq)
         dice += max(0, at - low) // SQUARES_PER_DIE
         at = low
@@ -2457,7 +2565,7 @@ def _hazard_at(world: Any, actor: int, dest: Any, path: Any = (), walks: bool = 
     Positive is a cost, and the weight is negative. Below 0 for getting out of reach.
     """
     from combat_engine.engine.components import Initiative, Position, Trap
-    from combat_engine.engine.traps import plate, sets_off
+    from combat_engine.engine.traps import covers, plate, sets_off
 
     side, here = world.get(actor, Side), _square_of(world, actor)
     body = [(x - here[0], y - here[1]) for x, y in squares(world, actor)] if here else [(0, 0)]
@@ -2489,7 +2597,13 @@ def _hazard_at(world: Any, actor: int, dest: Any, path: Any = (), walks: bool = 
             after, before = _on_its_turn(world, actor, eid, here, dest)
             there, now = there + after, now + before
         elif trap.aims != "nobody" and not trod.isdisjoint(reach):
-            worst = max(worst, _trap_costs(world, actor, eid))
+            cost = _trap_costs(world, actor, eid)
+            if trap.goes_on and side is not None:
+                # Whoever walks into its reach is there for its next turn as well.
+                area = covers(world, eid)
+                cost += _keeps_on(world, eid, side.team) + cost * (
+                    here not in area and dest in area)
+            worst = max(worst, cost)
     return worst + way + there - now
 
 
@@ -3788,6 +3902,22 @@ class DoctrinePolicy:
         f["is_jump"] = 1.0
         return f
 
+    def _climbed(
+        self, world: Any, encounter: Encounter, actor: int, action: Action
+    ) -> dict[str, float]:
+        """A climb: a walk to the top or to the foot, by the chance of each. #2200."""
+        f: dict[str, float] = {}
+        for odds, ends in climbings(world, actor, action):
+            got = self.weighed(world, encounter, actor, ends)
+            if ends.dest == action.dest and "into_hazard" in got:
+                # It holds on all the way down, so that is no fall.
+                got["into_hazard"] -= (_falls(world, actor, ends.dest, ends.path)
+                                       - _falls(world, actor, None, ends.path[:-1]))
+            for k, v in got.items():
+                f[k] = f.get(k, 0.0) + odds * v
+        f["is_climb"] = 1.0
+        return f
+
     def weighed(
         self, world: Any, encounter: Encounter, actor: int, action: Action
     ) -> dict[str, float]:
@@ -3809,6 +3939,8 @@ class DoctrinePolicy:
             return self._made_to(world, encounter, actor, action, master)
         if action.kind == "jump":
             return self._leapt(world, encounter, actor, action)
+        if action.kind == "climb":
+            return self._climbed(world, encounter, actor, action)
         f = features(world, encounter, actor, action)
         if action.ref and benefits(action.ref):
             # **Help is not friendly fire.** A heal or a buff names allies on

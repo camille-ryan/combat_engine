@@ -44431,6 +44431,132 @@ def the_ai_knows_all_a_trap_does(out: Result) -> None:
     out.that(by["move"] > by["shift"], "and in a walk away more than in a shift", str(by))
 
 
+def the_ai_knows_a_door_with_a_trap_on_it(out: Result) -> None:
+    """Some traps go off when a door is opened, and some spare whoever picked its lock or
+    broke it. The AI opened them all as if nothing were there. #2416."""
+    import copy
+
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Health, Trap
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    def board(ref: str, *, picked: bool = False, barred: bool = False, found: bool = True,
+              at: tuple[int, int] = (7, 5), fills: bool = False, seed: int = 5,
+              ) -> tuple[Any, ...]:
+        """One of the heroes' side at (6, 5), a shut door east of them, and the trap at `at`."""
+        D.forget()
+        grid = Grid(30, 30)
+        if fills:
+            door = grid.hang([(7, 5)], shut=True, barred=barred, breaks=16)
+        else:
+            door = grid.hang_between([((6, 5), (7, 5))], barred=barred, breaks=16)
+        door.picked = picked
+        world = World(bus=Bus(), grid=grid, rng=Rng(seed))
+        me = spawn(world, "m1007", (6, 5), team=Team.PC)
+        spawn(world, "m80", (12, 5))
+        row = must(terrain.named_trap(ref), ref)
+        eid = terrain.arm(world, at, level=int(row["level"] or 1), printed=row)
+        world.need(eid, Trap).found = found
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        D.forget()
+        act = next(a for a in legal(world, enc, me) if a.kind in ("door", "force_door"))
+        return world, enc, me, act
+
+    def cost(*args: Any, **kw: Any) -> float:
+        world, _, me, act = board(*args, **kw)
+        return D.sets_a_trap_off(world, me, act)
+
+    for ref in ("t:53", "t:138"):
+        got = cost(ref)
+        out.that(got > 1, f"**{ref}: to open the door on it costs what it does**", f"{got:.2f}")
+    out.that(cost("t:138", fills=True) > 1, "and so with a door that fills a square", "")
+    out.that(cost("t:138", found=False) == 0, "THE CONTROL: not if nobody has found it", "")
+    out.that(cost("t:53", at=(9, 5)) == 0 < cost("t:53", at=(8, 5)),
+             "THE CONTROL: nor with the trap two squares from the door, though it reaches", "")
+    # -- a hold that gets worse on a failed save. #2600
+    world, _, me, act = board("t:1067")
+    _, trap = next(iter(world.each(Trap)))
+    out.that(trap.on_a_hit == (("hold", "slowed", "save", {
+        "worse": ("hold", "unconscious", "save", {})}),), "premise: t:1067 slows, then puts"
+             " to sleep", str(trap.on_a_hit))
+    both = D.sets_a_trap_off(world, me, act)
+    trap.on_a_hit = (("hold", "slowed", "save", {}),)
+    D.forget()
+    mild = D.sets_a_trap_off(world, me, act)
+    trap.on_a_hit = (("hold", "unconscious", "save", {}),)
+    D.forget()
+    deep = D.sets_a_trap_off(world, me, act)
+    out.that(mild < both < mild + deep, "**what a failed save adds counts, for its chance**",
+             f"slowed {mild:.2f}, asleep {deep:.2f}, both {both:.2f}")
+
+    # -- six go on attacking once they are set off. #2599
+    for ref, turns in (("t:53", None), ("t:67", None), ("t:189", 1)):
+        world, _, me, act = board(ref)
+        _, trap = next(iter(world.each(Trap)))
+        steps = "opens" not in [what for what, *_ in trap.woken_on]
+
+        def price(world: Any = world, me: int = me, act: Any = act, steps: bool = steps,
+                  ) -> float:
+            D.forget()
+            return D._hazard_at(world, me, (7, 5)) if steps else D.sets_a_trap_off(
+                world, me, act)
+
+        if steps:
+            world.grid.swing(world.grid.doors[0], shut=False)
+        goes, whole = trap.goes_on, price()
+        out.that(goes is not None, f"premise: {ref} goes on", str(goes))
+        trap.goes_on = None
+        once = price()
+        out.that(0 < once < whole, f"**{ref}: one that goes on costs more than its first"
+                 " attack**", f"{once:.2f}, {whole:.2f}")
+        if turns:
+            trap.goes_on = goes[0], turns
+            out.that(once < price() < whole, "and fewer turns cost less", f"{price():.2f}")
+
+    # -- the ways a card spares
+    out.that(cost("t:53", picked=True) == 0 < cost("t:138", picked=True),
+             "**picking the lock spares them on t:53's card, and not on t:138's**", "")
+    out.that(cost("t:56", barred=True) == 0 < cost("t:56"),
+             "**breaking the door does on t:56's, and opening it doesn't**", "")
+    whole, part = cost("t:138"), cost("t:138", barred=True)
+    out.that(0 < part < whole, "one that may not give way costs its share",
+             f"{part:.2f} of {whole:.2f}")
+
+    # -- asked as if the door stood open, and the door itself is left alone
+    for fills in (False, True):
+        world, _, me, act = board("t:138", barred=True, fills=fills)
+        grid = world.grid
+        names = ("doors", "blocking", "porous", "edges", "opaque", "locked")
+        was = {n: copy.copy(getattr(grid, n)) for n in names}
+        told = repr(grid.doors)
+        D.sets_a_trap_off(world, me, act)
+        out.that(was == {n: getattr(grid, n) for n in names} and told == repr(grid.doors)
+                 and grid.doors[0].shut and grid.doors[0].barred,
+                 "to ask leaves the door shut and barred", "")
+
+    # -- the choice asks it, and the trap does go off
+    seen = {}
+    for known in (True, False):
+        world, enc, me, act = board("t:138", found=known)
+        seen[known] = D.DoctrinePolicy().score(world, enc, me, act)
+    out.that(seen[True] < 0 < seen[False], "**the AI's score for the door goes below nothing**",
+             str(seen))
+    lost = []
+    for seed in range(12):
+        world, enc, me, act = board("t:138", seed=seed)
+        had = world.need(me, Health).hp
+        perform(world, enc, me, act)
+        lost.append(had - world.need(me, Health).hp)
+    out.that(sum(lost) > 12, "and whoever opens it is hurt", str(lost))
+
+
 def the_ai_knows_what_sets_a_trap_off(out: Result) -> None:
     """A trap may go off at a kind of power, a blow or a step away. The AI knew only of
     stepping on one, and threw fire where a trap was waiting for it. #2252."""
@@ -121607,6 +121733,59 @@ def a_door_on_a_line_reaches_the_page(out: Result) -> None:
              "a portcullis is seen and shot through, and says so", str(bars.does))
 
 
+def a_charge_is_shown_at_its_own_odds(out: Result) -> None:
+    """*"You gain a +1 bonus to the attack roll of your charge attack."* The page showed the
+    odds of the same blow made standing still. The blow really struck is the measure. #2219."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.query import creatures
+    from combat_engine.policy.threat import expected_vs
+
+    def alone(seed: int) -> tuple[Any, int, int, int | None]:
+        """A hero and a foe with open floor between them, and the charge there is."""
+        session = Session.create(seed=seed, level=3, pcs=["fighter"])
+        world, wire = session.world, session.wire
+        hero = next(e for e in creatures(world) if (wire.id(e) or "").startswith("pc"))
+        foe = next(e for e in sorted(creatures(world))
+                   if not (wire.id(e) or "").startswith("pc"))
+        for e in [*creatures(world), *(eid for eid, _ in world.each(Trap))]:
+            if e not in (hero, foe):
+                world.despawn(e)
+        world.grid.blocking.clear()
+        for e, at in ((hero, (2, 5)), (foe, (7, 5))):
+            world.grid.lift(e)
+            world.need(e, Position).square = at
+            world.grid.place(e, world.need(e, Position).squares)
+        return session, hero, foe, next(
+            (n for n, a in enumerate(session.options()) if a.kind == "charge"), None)
+
+    seed = next((n for n in range(1, 25) if alone(n)[3] is not None), None)
+    if seed is None:
+        out.that(False, "a hero who can charge")
+        return
+    session, hero, foe, found = alone(seed)
+    n = must(found, "a charge")
+    world, action = session.world, session.options()[n]
+    shown = next(o for o in render.state(session).options if o.index == n).forecast
+    asked = {how: round(expected_vs(world, hero, action.ref, foe, how=how), 1)
+             for how in ("", "charge")}
+    was = len(world.bus.log)
+    world.rng.loaded = 10
+    session.act(n)
+    while session.gate.question is not None:
+        session.gate.answer(len(session.gate.question.options) - 1)
+    blow = next(e for e in list(world.bus.log)[was:] if isinstance(e, AttackRolled)
+                and e.attacker == hero)
+    real = (21 - blow.defence + blow.total - blow.natural) / 20
+    out.that(shown is not None and shown.hit_chance == round(real, 3),
+             "**the page shows a charge at the odds it is struck at**",
+             f"{action.ref} {shown and shown.hit_chance} {real}")
+    out.that(shown is not None and shown.expected_damage == asked["charge"] > asked[""],
+             "and what it deals on average goes by those odds", f"{shown} {asked}")
+
+
 def the_page_is_told_of_heights(out: Result) -> None:
     """Which squares are up or down, who stands there, and what a climb would take: each
     compared with what the engine then does. #2360, #2200."""
@@ -127913,7 +128092,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     # struck now, so that weight may move it; `showed` holds that no step sees it.
     planning = {"reach_gained", "takes_flank", "sets_up_flank", "becomes_flanked",
                 "cover_change", "leaves_melee", "reserve_cost", "shoved_from_prey",
-                "is_total_defence", "is_hide", "is_delay", "stance_gain"}
+                "is_total_defence", "is_hide", "is_delay", "stance_gain", "hold_lost"}
     later = planning - {"takes_flank"}
     wild = [DoctrinePolicy(weights={**pol.weights, **dict.fromkeys(later, x)})
             for x in (-1000.0, 1000.0)]
@@ -179942,6 +180121,169 @@ def a_power_that_hurts_one_sort_is_priced_by_who_it_hits(out: Result) -> None:
              f"{sorted(alive['posed'])} {sorted(alive['left'])}")
 
 
+def the_ai_walks_around_a_line(out: Result) -> None:
+    """A wall may stand on the line between two squares, and a floor may be two squares up.
+    The AI's search saw only squares that are solid. #2416, #2360."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import around
+    from combat_engine.policy import doctrine as D
+
+    def board(kind: str, long: int = 10, up: int = 2) -> tuple[Any, Any, int, int]:
+        """A hero at (6, 2) and a foe at (9, 2), and between them what `kind` says."""
+        grid = Grid(15, 12)
+        if kind == "ledge":
+            grid.elevation = {(x, y): up for x in range(8, 15) for y in range(long)}
+            grid.elevation |= {(x, y): 1 for x in range(8, 15) for y in range(long, 12)}
+        elif kind:
+            for y in range(long):
+                if "door" not in kind or y != 2:
+                    grid.draw((7, y), (8, y), "wall" if "door" in kind else kind)
+            if "door" in kind:
+                grid.hang_between([((7, 2), (8, 2))], locked=20 * (kind == "locked door"))
+        w = World(bus=Bus(), grid=grid, rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character("fighter", 5, []), (6, 2))
+        foe = loader.spawn(w, "m1007", (9, 2), team=Team.ENEMY)
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        return w, enc, hero, foe
+
+    # -- the search against the engine's own walking
+    for kind in ("wall", "fence"):
+        w, _, hero, foe = board(kind)
+        place(w, foe, (14, 11))          # nobody is in the way
+        said, wrong = around.detours(w, hero, foe), []
+        for goal_side in ((7, 2), (7, 8), (3, 3), (8, 2)):
+            place(w, hero, goal_side)
+            straight = distance(goal_side, (14, 11))
+            true = next(n for n in range(1, 40) if (14, 11) in
+                        w.reachable_squares(hero, n) or any(
+                            distance(s, (14, 11)) == 1 for s in w.reachable_squares(hero, n))) + 1
+            if straight + said.get(goal_side, 0) != true:
+                wrong.append((goal_side, straight, said.get(goal_side, 0), true))
+        out.that(not wrong and bool(said), f"**round a {kind} it counts the steps the engine"
+                 " takes**", str(wrong))
+    w, _, hero, foe = board("")
+    out.that(around.detours(w, hero, foe) == {}, "THE CONTROL: on open ground nothing is added")
+
+    # -- a blow goes over a fence and through no wall
+    w, _, hero, foe = board("wall")
+    place(w, foe, (8, 2))
+    out.that(around.walled_off(w, hero, (7, 2), foe), "beside a wall on a line it is walled off")
+    w, _, hero, foe = board("fence")
+    place(w, foe, (8, 2))
+    out.that(around.extra(w, hero, (7, 2), foe) == 0
+             and not around.walled_off(w, hero, (7, 2), foe),
+             "and beside a fence it isn't: it strikes over that")
+
+    # -- up a side
+    w, _, hero, foe = board("ledge")
+    high = around.extra(w, hero, (7, 2), foe)
+    w, _, hero, foe = board("ledge", up=1)
+    low = around.extra(w, hero, (7, 2), foe)
+    out.that(high > 4 and low == 0, "**two up is a way round, one up is a step**",
+             f"{high}, {low}")
+    # And down again: off the edge would be a fall that hurts, so the way is by the step.
+    fell = []
+    for up in (2, 1):
+        w, _, hero, foe = board("ledge", up=up)
+        place(w, foe, (5, 2))
+        place(w, hero, (9, 2))
+        D.forget()
+        fell.append(around.extra(w, hero, (8, 2), foe))
+    out.that(fell[0] > 4 and fell[1] == 0, "**nor does it plan to fall off the edge**", str(fell))
+
+    # -- who can be hit from there
+    for kind, up, want in (("ledge", 2, 0), ("ledge", 1, 1), ("wall", 0, 0), ("fence", 0, 1)):
+        w, _, hero, foe = board(kind, up=up)
+        place(w, foe, (8, 2))
+        place(w, hero, (7, 2))
+        D.forget()
+        got = [D._in_area(w, hero, (7, 2), "mba"), int(foe in D.watchers(w, hero))]
+        out.that(got == [want, want], f"beside a {kind}{f' {up} up' if up else ''} a blow "
+                 f"{'reaches' if want else 'reaches nobody'}, either way", str(got))
+
+    # -- and it gets there
+    def first(kind: str, monster: bool) -> int:
+        """The round it first attacks in, or 0 for never in eight."""
+        w, enc, hero, foe = board(kind)
+        one, pol = (foe if monster else hero), D.DoctrinePolicy()
+        for _ in range(40):
+            if w.round > 8:
+                break
+            if w.turn == one:
+                for _ in range(8):
+                    act = pol.act(w, enc, one, legal(w, enc, one))
+                    if act.targets and act.kind in ("power", "charge") and (
+                            hero if monster else foe) in act.targets:
+                        return w.round
+                    if act.kind == "end":
+                        break
+                    perform(w, enc, one, act)
+            enc.advance()
+        return 0
+
+    # -- a door on the line
+    w, enc, hero, foe = board("door", long=12)
+    place(w, hero, (7, 2))
+    while w.turn != hero:
+        enc.advance()
+    D.forget()
+    out.that(around.extra(w, hero, (7, 2), foe) == 0, "**a door on a line is a way through**",
+             f"{around.extra(w, hero, (7, 2), foe)}")
+    row = next((a for a in legal(w, enc, hero) if a.kind == "door"), None)
+    got = 0.0 if row is None else D.DoctrinePolicy().weighed(w, enc, hero, row).get(
+        "closes_distance", 0.0)
+    out.that(got > 0, "**and to open it brings the foe nearer**", f"{row}, {got}")
+    w, _, hero, foe = board("locked door")
+    D.forget()
+    lock = around.extra(w, hero, (7, 2), foe)
+    w, _, hero, foe = board("wall")
+    D.forget()
+    out.that(lock == around.extra(w, hero, (7, 2), foe) > 0,
+             "a locked one is as good as a wall while there is a way round", f"{lock}")
+
+    # -- and an animal in a cage, that can only break its door. #2596
+    grid = Grid(15, 12)
+    held = {(8, 4), (9, 4), (8, 5), (9, 5)}
+    for x, y in held:
+        for to in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if to not in held and to != (7, 4):
+                grid.draw((x, y), to, "fence")
+    grid.hang_between([((7, 4), (8, 4))], kind="portcullis", locked=20, breaks=16)
+    w = World(bus=Bus(), grid=grid, rng=Rng(1))
+    hero = chargen.spawn(w, chargen.Character("fighter", 5, []), (3, 4))
+    foe = loader.spawn(w, "m1008", (8, 4), team=Team.ENEMY)
+    enc = Encounter(w)
+    enc.start()
+    while w.turn != foe:
+        enc.advance()
+    D.forget()
+    menu = legal(w, enc, foe)
+    kinds = {a.kind for a in menu}
+    out.that("force_door" in kinds and "door" not in kinds,
+             "premise: it may break the door, and not open it", str(kinds))
+    walks = set(w.reachable_squares(foe, 40))
+    out.that(walks <= held, "premise: there is no other way out", str(walks - held))
+    got = D.DoctrinePolicy().act(w, enc, foe, menu)
+    out.that(got.kind == "force_door", "**an animal in a cage breaks its door**", str(got))
+
+    for kind in ("wall", "ledge", "door"):
+        for monster in (False, True):
+            got = first(kind, monster)
+            out.that(0 < got <= 6, f"**a {'monster' if monster else 'hero'} gets round a {kind}"
+                     " and attacks**", f"round {got}")
+    w, _, hero, _ = board("ledge")
+    out.that(w.need(hero, Position).square == (6, 2), "premise: the hero starts below", "")
+
+
 def the_ai_walks_around_a_wall(out: Result) -> None:
     """With a wall between two sides, the AI takes the way round it. #2299.
 
@@ -180051,7 +180393,7 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
             w.need(hero, Position).size = size
             movement.place(w, hero, (6, 2))
             store: dict[Any, Any] = {}
-            said = around._steps(w, store, goal, size.squares)
+            said = around._steps(w, hero, store, goal, size.squares)
             walks = movement.reachable(w, hero, 40)
             for sq in [(6, 2), *walks]:
                 body = footprint(sq, size)
@@ -180071,9 +180413,10 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
 
     door = frozenset({(7, 5), (7, 6)})
     line = {(7, y) for y in range(12)}
-    shut, _, _, _ = board(line, "m1007")
-    open_, _, _, _ = board(line - door, "m1007")
-    out.that(around._steps(shut, {}, (9, 7), 1, door) == around._steps(open_, {}, (9, 7), 1),
+    shut, _, one, _ = board(line, "m1007")
+    open_, _, two, _ = board(line - door, "m1007")
+    out.that(around._steps(shut, one, {}, (9, 7), 1, door)
+             == around._steps(open_, two, {}, (9, 7), 1),
              "a door it could open has no corner of its own", "")
 
     ends_at = []
@@ -182612,8 +182955,122 @@ def what_helps_later_blows_is_paid_for(out: Result) -> None:
              "control: one that only guards adds nothing to a blow")
 
 
+def a_climb_is_worth_where_it_ends(out: Result) -> None:
+    """The AI had no price for a climb, and took a ledge for no way at all. #2200, #2360."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import distance_between
+    from combat_engine.engine.skills import modifier
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import around
+    from combat_engine.policy import doctrine as D
+
+    pol = D.DoctrinePolicy()
+
+    def board(up: int, dc: int, *, step: bool = False, above: bool = False,
+              ) -> tuple[Any, Any, int, int]:
+        """A ledge from x = 8 on. `step` leaves a way up it in the south, one square high."""
+        grid = Grid(15, 12, elevation={(x, y): up for x in range(8, 15) for y in range(12)})
+        if step:
+            grid.elevation |= {(x, y): 1 for x in range(8, 15) for y in range(10, 12)}
+        grid.climbs = {(8, y): dc for y in range(12)}
+        w = World(bus=Bus(), grid=grid, rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character("fighter", 5, []), (9, 2) if above else (6, 2))
+        foe = loader.spawn(w, "m1007", (6, 2) if above else (9, 2), team=Team.ENEMY)
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        while w.turn != hero:
+            enc.advance()
+        D.forget()
+        return w, enc, hero, foe
+
+    def rounds(up: int, dc: int, *, step: bool = False) -> tuple[int, int]:
+        """The round it first stands beside the foe and strikes, 0 for never in ten, and how
+        often it climbed."""
+        w, enc, hero, foe = board(up, dc, step=step)
+        climbed = 0
+        for _ in range(40):
+            if w.round > 10:
+                break
+            if w.turn == hero:
+                for _ in range(8):
+                    act = pol.act(w, enc, hero, legal(w, enc, hero))
+                    if (act.kind in ("power", "charge") and foe in act.targets
+                            and distance_between(w, hero, foe) <= 1):
+                        return w.round, climbed
+                    if act.kind == "end":
+                        break
+                    climbed += act.kind == "climb"
+                    perform(w, enc, hero, act)
+            enc.advance()
+        return 0, climbed
+
+    # -- the chance, and what each ending is worth
+    w, enc, hero, _ = board(2, 15)
+    up = next(a for a in legal(w, enc, hero) if a.kind == "climb" and a.dest == (8, 2))
+    ends = D.climbings(w, hero, up)
+    more = modifier(w, hero, "athletics", purpose="climb")
+    chance = sum(die + more >= 15 for die in range(1, 21)) / 20
+    out.that(0 < chance < 1 and [round(o, 4) for o, _ in ends]
+             == [round(chance, 4), round(1 - chance, 4)]
+             and [a.dest[0] for _, a in ends] == [8, 7],
+             "**it ends at the top by the chance of the check, and else at the foot**", str(ends))
+    each = [pol.score(w, enc, hero, a) for _, a in ends]
+    got = pol.score(w, enc, hero, up)
+    out.that(abs(got - sum(o * v for (o, _), v in zip(ends, each, strict=True))) < 1e-9
+             and each[1] < got < each[0],
+             "**and is worth each of them by its chance**", f"{got:.2f} of {each}")
+    w, enc, hero, _ = board(6, 0)
+    place(w, hero, (7, 2))      # Such a side is begun only from its foot.
+    D.forget()
+    tall = next(a for a in legal(w, enc, hero) if a.kind == "climb")
+    odds = D.climbings(w, hero, tall)[0][0]
+    out.that(0 < odds < 1, "one too high for a single turn counts for the part done",
+             f"{odds:.2f}")
+
+    # -- down again: holding on is no fall
+    w, enc, hero, _ = board(4, 0, above=True)
+    place(w, hero, (8, 2))
+    D.forget()
+    down = [a for a in legal(w, enc, hero) if a.kind == "climb" and a.dest[0] == 7]
+    out.that(bool(down) and all(
+        pol.weighed(w, enc, hero, a).get("into_hazard", 0.0) == 0 for a in down),
+        "a climb down is no fall", str(len(down)))
+    out.that(bool(down) and D._falls(w, hero, down[0].dest, down[0].path) > 0,
+             "premise: to walk off there would be one", "")
+
+    # -- the way to a foe
+    def far(dc: int, *, step: bool) -> int:
+        w, _, hero, foe = board(2, dc, step=step)
+        at = w.need(hero, Position).square
+        return distance(at, (9, 2)) + around.extra(w, hero, at, foe)
+
+    easy, hard, never = (far(dc, step=True) for dc in (0, 20, 99))
+    out.that(3 < easy < hard <= never, "**the harder the climb the longer the way**",
+             f"{easy}, {hard}, {never}")
+    out.that(far(99, step=False) == 3, "and with no way at all nothing is added", "")
+
+    # -- and it goes
+    got = rounds(2, 0)
+    out.that(0 < got[0] <= 3 and got[1] > 0, "**a hero climbs up to a foe and strikes**",
+             str(got))
+    got = rounds(2, 99, step=True)
+    out.that(0 < got[0] <= 5 and got[1] == 0, "**and goes round where the side can't be"
+             " climbed**", str(got))
+    got = rounds(4, 0)
+    out.that(0 < got[0] <= 5 and got[1] > 1, "and takes several turns up a tall one", str(got))
+
+
 def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
     """The AI scored a jump as if it went nowhere, and a fall as costing nothing. #2555."""
+    from dataclasses import replace
+
     from combat_engine import chargen
     from combat_engine.content import terrain
     from combat_engine.content.loader import spawn
@@ -182654,9 +183111,13 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
 
     for gap in ("pit", "drop"):
         w, me, on, menu = board("fighter", gap)
-        jump, step = worth(w, me, on["jump", (9, 6)]), worth(w, me, on["move", (9, 6)])
-        out.that(jump > step, f"over a {gap}, a jump is worth more than the walk through it",
-                 f"{jump:.2f}, {step:.2f}")
+        jump = worth(w, me, on["jump", (9, 6)])
+        if gap == "pit":
+            step = worth(w, me, on["move", (9, 6)])
+            out.that(jump > step, "over a pit, a jump is worth more than the walk through it",
+                     f"{jump:.2f}, {step:.2f}")
+        else:
+            out.that(("move", (9, 6)) not in on, "nobody walks off a drop that hurts", "")
         got = pol.act(w, w.encounter, me, menu)
         out.that(got.kind == "jump", f"**and a fighter past a {gap} jumps**", str(got))
     w, me, on, _ = board("wizard", "pit")
@@ -182672,7 +183133,7 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
              and each[0] < got < each[1],
              "**so a jump is worth its landings, each by its chance**", f"{got:.2f} of {each}")
     w, me, on, _ = board("fighter", "drop")
-    way = on["move", (9, 6)]
+    way = replace(on["jump", (9, 6)], path=((6, 6), (7, 6), (8, 6), (9, 6)))
     fell = D._falls(w, me, way.dest, way.path)
     out.that(abs(fell - T.risked(w, me, 11.0)) < 1e-9 and fell > 0,
              "**four squares down is two dice, walked into on the way as well**", f"{fell:.2f}")
@@ -191764,8 +192225,9 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
 
     world, hero, eid = board()
     trap = world.need(eid, Trap)
-    # One that hits its own square only. `trap_reach` has the ones that reach. #2075.
-    trap.shape = ""
+    # One that hits its own square only, and once. `trap_reach` has the ones that reach,
+    # and other rules those that go on attacking. #2075, #2599.
+    trap.shape, trap.goes_on = "", None
 
     # -- the field that had to exist ---------------------------------------
     out.that(trap.damage != "",
@@ -201343,6 +201805,8 @@ UNPRICED_KINDS_OWED = frozenset(
         # Done, too: `doctrine.landings` scores a walk to each square it may land in,
         # by its chance, and `jump_worth` checks it. #2555.
         "jump",
+        # And so is a climb: `doctrine.climbings`, and `climb_worth` checks it. #2200.
+        "climb",
         # **The one that is DONE rather than deferred**, and it should
         # not be read as debt. `doctrine.py:1739` prices a run as
         # `ca_conceded` plus a figure that scales with the attack
@@ -236652,6 +237116,10 @@ DRIVERS = {
         a_door_on_a_line_reaches_the_page,
         "a door between two squares reaches the page, and is opened from beside it (#2416)",
     ),
+    "charge_odds_shown": (
+        a_charge_is_shown_at_its_own_odds,
+        "the page shows a charge at the odds it is struck at (#2219)",
+    ),
     "heights_told": (
         the_page_is_told_of_heights,
         "the page is told of ledges, pits and climbs, as the engine has them (#2360)",
@@ -237788,6 +238256,10 @@ DRIVERS = {
         the_ai_leaves_a_shape_that_stops_it_acting,
         "the AI ends a shape that stops it acting, once it can attack after (#2291)",
     ),
+    "around_a_line": (
+        the_ai_walks_around_a_line,
+        "the AI finds its way round a wall on a line and up a ledge (#2416, #2360)",
+    ),
     "around_a_wall": (
         the_ai_walks_around_a_wall,
         "the AI walks round a wall to reach an enemy behind it (#2299)",
@@ -237803,6 +238275,10 @@ DRIVERS = {
     "later_blows": (
         what_helps_later_blows_is_paid_for,
         "a power that helps its user's later blows is worth that help (#1102)",
+    ),
+    "climb_worth": (
+        a_climb_is_worth_where_it_ends,
+        "the AI scores a climb by where it ends, and finds its way up one (#2200, #2360)",
     ),
     "jump_worth": (
         a_jump_is_worth_where_it_comes_down,
@@ -240211,6 +240687,10 @@ DRIVERS = {
     "all_a_trap_does": (
         the_ai_knows_all_a_trap_does,
         "the AI fears every attack of a trap it has found, each when it comes (#2110)",
+    ),
+    "a_door_with_a_trap": (
+        the_ai_knows_a_door_with_a_trap_on_it,
+        "the AI counts what a trap on a door does before it opens it (#2416)",
     ),
     "sets_a_trap_off": (
         the_ai_knows_what_sets_a_trap_off,
