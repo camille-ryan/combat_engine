@@ -55,6 +55,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - What this creature's level is worth, under the current setting.
 - `query.living(world: 'World', eid: 'int') -> 'bool'`
   - Is this a living creature? Ten rows print the word as a restriction.
+- `query.mind(world: 'World', eid: 'int') -> 'int'`
+  - Who decides what this creature does now: itself, or whoever dominates it. #2587.
 - `query.off_the_board(world: 'World', eid: 'int') -> 'bool'`
   - Is this creature removed from play? `#1329`.
 - `query.on_build(world: 'World', eid: 'int', choice: 'str') -> 'bool'`
@@ -63,6 +65,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Every type word the corpus prints, from the database.
 - `query.provoked_by_allies(world: 'World', watcher: 'int', mover: 'int') -> 'bool'`
   - Does `watcher` take opportunity attacks against its own `mover` ally?
+- `query.quarry(world: 'World', eid: 'int') -> 'list[int]'`
+  - Whom an attack on "one creature" may be aimed at: its foes, and its friends as well
 - `query.race_of(world: 'World', eid: 'int') -> 'str'`
   - A character's race, by ref -- `r4` -- or `""` for anything without one.
 - `query.race_sizes() -> 'dict[str, str]'`

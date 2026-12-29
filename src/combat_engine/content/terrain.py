@@ -84,24 +84,95 @@ _TRAP_COLUMNS = (
     "shape, size, range, aims, spares, wakes, woken_by, hp, hp_each, body, plain")
 
 #: The older cards whose sentence with the hit points is about the whole trap: once that
-#: is broken, the trap is over. The rest print a part of several, or something more that
-#: happens then, and can't be attacked yet (#2579). #2076.
+#: is broken, the trap is over. The rest print a part of several, and can't be attacked
+#: yet (#2579). #2076.
 BREAKS = frozenset({
-    "t:10", "t:20", "t:22", "t:39", "t:40", "t:45", "t:46", "t:47", "t:48", "t:58", "t:96",
-    "t:97", "t:98", "t:141", "t:159", "t:173", "t:179", "t:206", "t:208", "t:264", "t:265",
-    "t:266", "t:270", "t:299", "t:308", "t:316", "t:317", "t:319", "t:367", "t:368",
-    "t:371", "t:372", "t:373", "t:374", "t:382", "t:383", "t:468", "t:470", "t:472",
-    "t:479", "t:511", "t:512", "t:515", "t:516", "t:522", "t:528", "t:529", "t:531",
+    "t:10", "t:20", "t:22", "t:25", "t:37", "t:39", "t:40", "t:42", "t:45", "t:46", "t:47",
+    "t:48", "t:58", "t:92", "t:94", "t:96", "t:97", "t:98", "t:141", "t:159", "t:160", "t:170",
+    "t:173", "t:179", "t:205", "t:206", "t:208", "t:263", "t:264", "t:265", "t:266", "t:268",
+    "t:270", "t:274", "t:278", "t:286", "t:292", "t:299", "t:308", "t:316", "t:317", "t:319",
+    "t:322", "t:361", "t:367", "t:368", "t:371", "t:372", "t:373", "t:374", "t:382", "t:383",
+    "t:385", "t:421", "t:445", "t:461", "t:467", "t:468", "t:469", "t:470", "t:472", "t:479",
+    "t:484", "t:510", "t:511", "t:512", "t:513", "t:514", "t:515", "t:516", "t:522", "t:528",
+    "t:529", "t:531",
 })
 #: And those where it is one square of it.
 BREAKS_BY_SQUARE = frozenset({
-    "t:14", "t:259", "t:311", "t:365", "t:366", "t:414", "t:446", "t:524", "t:527",
+    "t:14", "t:29", "t:67", "t:86", "t:198", "t:259", "t:311", "t:365", "t:366", "t:375", "t:376",
+    "t:397", "t:398", "t:414", "t:431", "t:446", "t:471", "t:490", "t:524", "t:527",
 })
-#: Stat blocks with hit points where more happens at 0, or it is one part of several.
-NOT_YET_BROKEN = frozenset({
-    "t:902", "t:1008", "t:1015", "t:1023", "t:1032", "t:1054", "t:1055", "t:1062",
-    "t:1103", "t:1107", "t:1115", "t:1124", "t:1137",
-})
+#: Stat blocks whose hit points are one part's of several, or that need more than this.
+NOT_YET_BROKEN = frozenset({"t:902", "t:1023", "t:1103"})
+#: What a trap does as it breaks, in the words of `traps._breaks`. #2579.
+WHEN_BROKEN: dict[str, tuple[tuple[Any, ...], ...]] = {
+    "t:25": (("attack", {"shape": "burst", "size": 8, "damage_types": ("radiant",),
+                         "on_a_hit": (("stunned", "save"),)}),),
+    "t:37": (("attack", {}), ("rubble", 3)),
+    "t:42": (("attack", {"defence": "reflex", "damage": "2d10+5",
+                         "on_a_hit": (("push", 2),)}),),
+    "t:86": (("rubble", 1),),
+    # The last of its eight attacks, whose petrifying has no save this time.
+    "t:92": (("attack", {"defence": "reflex", "on_a_hit": (("hold", "slowed", "save", {
+        "worse": ("hold", "immobilized", "save", {"worse": ("petrified", "fight")})}),)}),),
+    "t:160": (("attack", {}),),
+    "t:263": (("attack", {}), ("rubble", 5)),
+    "t:268": (("attack", {"defence": "reflex", "damage": "2d10+5",
+                          "on_a_hit": (("push", 2),)}),),
+    "t:292": (("attack", {"shape": "burst", "size": 8, "damage": "4d10+5",
+                          "damage_types": ("radiant",),
+                          "on_a_hit": (("stunned", "save"),)}),),
+    "t:361": (("attack", {}),),
+    "t:421": (("attack", {"shape": "burst", "size": 8, "damage_types": ("radiant",),
+                          "on_a_hit": (("ongoing", 30, "radiant"),)}),),
+    "t:431": (("rubble", 0),),
+    "t:445": (("attack", {"shape": "burst", "size": 8,
+                          "damage_types": ("radiant",),
+                          "on_a_hit": (("stunned", "save"),)}),),
+    "t:1032": (("attack", {}),),
+    "t:1055": (("attack", {"shape": "burst", "size": 2}),),
+    "t:1107": (("free", ("damage", "bloodied value", ""), ("dazed", "save")),),
+    "t:1115": (("attack", {}),),
+}
+#: And what an attack on it brings, in the words of `traps._answers`.
+WHEN_STRUCK: dict[str, tuple[tuple[Any, ...], ...]] = {
+    "t:385": (("attack",),),
+    "t:467": (("wake",),),
+    "t:469": (("hurts", 5, "psychic", 5),),
+}
+#: The powers that aren't plain skill at arms.
+_MAGIC = ("arcane", "divine", "primal", "psionic", "shadow", "elemental")
+_ENERGY = ("cold", "fire", "lightning", "necrotic", "radiant", "thunder")
+#: What sets off a card that waits for more than a step on its square, or for something
+#: else altogether, in the words of `traps.listen`. #2252.
+WOKEN_ON: dict[str, tuple[tuple[Any, ...], ...]] = {
+    "t:23": (("step",), ("uses", ("arcane",), 0), ("again", "turn")),
+    "t:77": (("uses", _MAGIC, 0), ("caught", _MAGIC), ("again", "turn")),
+    "t:91": (("uses", (*_ENERGY, "acid", "force", "poison", "psychic"), 0), ("again", "turn")),
+    "t:156": (("bloodied", False),),
+    "t:169": (("uses", _ENERGY, 10), ("struck", _ENERGY, 10), ("at once",)),
+    "t:199": (("bloodied", True),),
+    "t:273": (("uses", _ENERGY, 10), ("struck", _ENERGY, 10), ("at once",)),
+    "t:275": (("bloodied", True),),
+    "t:306": (("uses", ("arcane",), 0),),
+    "t:310": (("attacks", None),),
+    "t:351": (("caught", ("fire", "lightning")),),
+    "t:357": (("caught", ()),),
+    "t:382": (("uses", ("fire", "radiant"), None),),
+    "t:409": (("leaves",), ("attacks", 0), ("struck", (), 0), ("again", "turn")),
+    "t:416": (("step",), ("uses", ("arcane",), 3), ("again", "turn")),
+    "t:468": (("hurt", 1, "demon"), ("again", "round")),
+    "t:504": (("uses", (*_MAGIC, "item"), 0), ("again", "turn")),
+    "t:506": (("uses", (*_MAGIC, "item"), 3), ("again", "turn")),
+    "t:1005": (("step",), ("uses", ("arcane",), 0), ("again", "turn")),
+}
+#: Those that attack only somebody bloodied, and those that are gone once nobody is.
+ONLY_BLOODIED = frozenset({"t:156"})
+WHILE_BLOODIED = frozenset({"t:199", "t:275"})
+#: The one kind of damage that hurts it.
+HURT_ONLY_BY = {"t:67": "radiant", "t:198": "radiant", "t:471": "fire"}
+#: The kinds of attack that do it half damage.
+HALF_FROM = {"t:397": ("melee", "ranged"), "t:398": ("melee", "ranged"),
+             "t:513": ("ranged",), "t:514": ("ranged",)}
 #: No attack reaches a defence the card has none of.
 _OUT_OF_REACH = 99
 
@@ -115,6 +186,8 @@ def _embody(world: World, eid: int, printed: dict) -> None:
     if said is None or not (whole or ref in BREAKS_BY_SQUARE):
         return
     level = world.scaling.printed_monster(printed["level"] or 1)
+    trap = world.need(eid, Trap)
+    trap.when_broken, trap.when_struck = WHEN_BROKEN.get(ref, ()), WHEN_STRUCK.get(ref, ())
     traps.give_body(world, eid, (
         Health(max_hp=said["hp"], dies_at_zero=True),
         Defenses(values={d: said[key] - level if said[key] is not None else _OUT_OF_REACH
@@ -123,10 +196,12 @@ def _embody(world: World, eid: int, printed: dict) -> None:
         Defences(
             resist=_by_type(json.dumps(said["resist"])),
             vulnerable=_by_type(json.dumps(said["vulnerable"])),
-            immune={DamageType(w) for w in said["immune"] if w in DamageType._value2member_map_},
+            immune={d for d in DamageType if d.value != HURT_ONLY_BY[ref]}
+            if ref in HURT_ONLY_BY else
+            {DamageType(w) for w in said["immune"] if w in DamageType._value2member_map_},
             immune_conditions=frozenset(Condition)),
-    ), no_miss=said["no_miss"])
-    world.need(eid, Trap).each_square = ref in BREAKS_BY_SQUARE or (
+    ), no_miss=said["no_miss"], half_from=HALF_FROM.get(ref, ()))
+    trap.each_square = ref in BREAKS_BY_SQUARE or (
         "square" in (printed.get("hp_each") or ""))
 
 
@@ -767,10 +842,17 @@ _BACK = (("back",),)
 #: it stands in place of the card's `rider` and `TRAP_CONDITION`. #2573.
 #:
 #: Some print no damage at all, and one of those is laid only if it is here. #2253. Cards
-#: are left out that need words this hasn't got: a random or a downhill direction, "if it
-#: is already prone", a penalty, a grab whose escape is told elsewhere on the card.
+#: are left out that need words this hasn't got: downhill, toward a named thing, an effect
+#: rolled on a table, a teleport.
+#:
+#: `("already", "slowed", ...)` stands in place of the rest for a target who already was,
+#: and `("spared", ...)` in place of the damage too. #2575.
 ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:5": (_held("", burn=(5, "poison")), *_PIT,),
+    "t:11": (("spared", "prone", ("over",)), ("prone",),),
+    "t:14": (("spared", "bloodied", ("damage", "3d10+5", ""),
+              _held("immobilized", last="fight", escape=20)),
+             _held("immobilized", last="fight", escape=20),),
     "t:17": (("crit", _held("stunned")),),
     "t:18": (_held("dazed", last="turn", after=_held("dazed", last="turn")),),
     "t:20": (_held("dominated", after=_held("dazed")),),
@@ -778,6 +860,11 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:23": (_held("dazed"),),
     "t:24": (_held("slowed", last="start", after=_held("immobilized", burn=(15, "psychic"))),),
     "t:25": (_held("stunned", burn=(5, "radiant"), after=_held("dazed")),),
+    "t:27": (_held("restrained", last="fight", burn=(3, ""), escape=19),),
+    "t:28": (_held("restrained", last="fight", burn=(5, ""), escape=17),),
+    "t:29": (("pull", 1), _held("immobilized", last="fight", escape=16),),
+    "t:31": (("spared", "prone", ("over",)), ("prone",),
+             _held("restrained", last="fight", escape=19),),
     "t:34": (("prone",),),
     "t:36": (("slide", 1), ("prone",),),
     "t:39": (("prone",),),
@@ -785,47 +872,73 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:45": (("push", 1),),
     "t:56": (("push", 1),),
     "t:57": (_held("restrained", after=("prone",)),),
+    "t:58": (("already", "slowed", ("damage", "1d8", "acid"), _held("slowed", last="trap")),
+             _held("slowed", last="trap"),),
     "t:59": (_held("immobilized", last="start"),),
     "t:60": (_held("restrained", after=_held("slowed")),),
     "t:65": _PIT,
     "t:71": (_held("dazed", last="turn"),),
+    "t:73": (("spared", "prone", ("over",)), ("prone",),),
     "t:75": (_held("slowed", last="start", after=_held("immobilized", burn=(10, "psychic"))),),
     "t:76": (("push", 3), ("prone",),),
     "t:77": (_held("dazed"),),
+    "t:80": (("grab", 19, 10, "fire necrotic"),),
     "t:83": (("prone",),),
     "t:85": (_held("slowed"),),
+    "t:86": (("grab", 36),),
     "t:88": (_held("", burn=(10, "")), ("push", 2), ("prone",),),
     "t:89": (*_PIT, ("surge",),),
     "t:92": (_held("dazed", last="turn"),),
     "t:93": (_held("blinded"),),
     "t:97": (_held("immobilized", burn=(10, "")),),
     "t:102": (("crit", ("both", ("prone",), _held("slowed"))),),
+    "t:104": (_held("blinded", last="turn",
+                    after=_held("", last="turn", less=(2, "attack checks"))),),
     "t:105": _PIT,
+    "t:106": (("already", "advantage", ("damage", "2d8", ""), ("prone",)), ("prone",),),
+    "t:110": (("already", "slowed", _held("immobilized")), _held("slowed"),),
     "t:111": (("push", 3), ("prone",),),
     "t:112": (("pull", 3), _held("dazed"),),
+    "t:114": (("push", 3, "random"), ("prone",),),
+    "t:116": (("heal", 10), _held("unconscious", after=_held("weakened slowed")),),
     "t:117": (_held("", burn=(5, "psychic")), _held("dazed", last="trap"),),
     "t:121": (_held("dazed"), ("push", 3), ("prone",),),
     "t:125": (_held("", burn=(15, "acid"), after=_held("dazed", last="turn")),),
     "t:127": (_held("stunned"),),
+    "t:128": (_held("", burn=(10, "radiant fire")),),
+    "t:136": (("grab", 15),),
     "t:143": (_held("slowed"),),
+    "t:145": (_held("immobilized", open_=True),),
     "t:146": (_held("dazed"),),
+    "t:149": (_held("restrained", last="fight", burn=(5, ""), escape=24),),
     "t:151": (("push", 3),),
     "t:153": (("pull", 5),),
+    "t:156": (_held("removed", last="next", after=_held("", burn=(5, "necrotic"))),),
     "t:159": (("slide", 3), _held("immobilized", last="trap"),),
     "t:160": (("push", 2), _held("", burn=(5, "necrotic")),),
     "t:161": (("prone",),),
     "t:163": (("crit", ("surge",)),),
     "t:164": (_held("dazed", burn=(5, "lightning")),),
+    "t:165": (_held("", weak=(10, "cold")),),
+    "t:166": (("already", "stunned", ("drops",)), ("already", "dazed bloodied", _held("stunned")),
+              _held("dazed"),),
     "t:168": (_held("immobilized", after=_held("slowed")),),
     "t:169": (_held("dazed", last="turn"),),
     "t:170": (("damage", "4d8+3", ""),
               _held("immobilized", "restrained", "petrified", last="fight")),
     "t:171": (("prone",),),
     "t:179": (_held("dominated", after=_held("dazed")),),
+    "t:180": (_held("immobilized", fails=("damage", 5, "")),),
+    "t:182": (_held("slowed", less=(2, "saves")),),
     "t:186": (_held("", burn=(10, "fire")), ("stop",),),
+    "t:187": (_held("", less=(2, "defences")), ("slide", 4),),
     "t:197": (("pull", 5), _held("immobilized", last="turn")),
     "t:207": (_held("dazed", last="turn", after=_held("dazed", last="turn")),),
     "t:208": (_held("dominated", last="trap", after=_held("dazed", last="trap")),),
+    "t:256": (("spared", "prone", ("over",)), ("prone",),),
+    "t:259": (("spared", "bloodied", ("damage", "3d10+5", ""),
+               _held("immobilized", last="fight", escape=20)),
+              _held("immobilized", last="fight", escape=20),),
     "t:262": (("slide", 2), ("prone",),),
     "t:264": (("prone",),),
     "t:265": (_held("blinded", last="turn"),),
@@ -845,23 +958,34 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:289": (("pull", 3), _held("immobilized"),),
     "t:290": (_held("slowed", after=_held("immobilized", burn=(15, "psychic"))),),
     "t:292": (_held("stunned", burn=(10, "radiant"), after=_held("dazed")),),
+    "t:300": (("already", "prone", ("damage", "1d6", ""), ("slide", 1)),
+              ("slide", 1), ("prone",),),
+    "t:302": (("damage", "1d6+3", "necrotic"), _held("", burn=(5, "fire necrotic")),),
     "t:303": _PIT,
     "t:312": (("push", 2),),
     "t:315": (_held("blinded"),),
     "t:318": (_held("weakened slowed"),),
+    "t:319": (_held("", burn=(10, "psychic"), less=(2, "checks")),),
+    "t:320": (_held("", burn=(10, "necrotic"), worse=_held(
+        "", burn=(15, "necrotic"), worse=("both", ("surge",), _held("", burn=(15, "necrotic"))))),),
     "t:324": (("prone",), _held("dazed"),),
     "t:325": (("push", 4),),
     "t:326": (("crit", _held("stunned"), _held("dazed")),),
     "t:339": (("pull", 3), _held("dazed"),),
+    "t:340": (_held("dazed", burn=(5, "cold fire lightning")),),
     "t:341": (_held("dazed", after=_held("weakened", burn=(10, "psychic"))),),
     "t:342": (_held("slowed weakened", burn=(5, "psychic"), after=_held("slowed")),),
     "t:344": (("prone",),),
+    "t:365": (("already", "slowed", _held("dazed")), _held("slowed", less=(2, "will")),),
+    "t:366": (("already", "slowed", _held("dazed")), _held("slowed", less=(2, "will")),),
     "t:367": (("slide", 2),),
     "t:368": (("slide", 2),),
     "t:371": (("pull", 3), _held("slowed", last="turn"),),
     "t:372": (("pull", 3), _held("slowed", last="turn"),),
     "t:373": (("pull", 3), _held("slowed", last="turn"),),
     "t:374": (("pull", 3), _held("slowed", last="turn"),),
+    "t:375": (("grab", 29),),
+    "t:376": (("grab", 29),),
     "t:380": (_held("immobilized"),),
     "t:384": (("slide", 1),),
     "t:385": (("push", 3), _held("deafened"),),
@@ -885,7 +1009,11 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:463": (_held("", burn=(5, "poison")), *_PIT,),
     "t:469": (_held("dazed immobilized", "dominated"),),
     "t:474": (("pull", 3),),
+    "t:475": (("spared", "prone", ("slide", 1, "random")), ("prone",), ("slide", 2, "random"),),
+    "t:477": (_held("dazed", worse=_held(
+        "unconscious", worse=_held("unconscious", burn=(10, "psychic")))),),
     "t:478": (_held("slowed"),),
+    "t:484": (_held("slowed", open_=True, worse=_held("unconscious")),),
     "t:487": (("prone",), _held("slowed", last="turn"),),
     "t:490": (("hold", "slowed", "save", {"burn": (10, ""), "worse": (
         "hold", "immobilized", "save",
@@ -906,8 +1034,14 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:513": (_held("restrained"),),
     "t:514": (_held("restrained"),),
     "t:516": (("prone",),),
+    "t:519": (("already", "prone", _held("slowed", last="turn")), ("prone",),),
+    "t:524": (("already", "prone", _held("dazed", last="turn")),
+              ("prone",), _held("", burn=(10, "")),),
+    "t:526": (_held("", weak=(10, ""), worse=("both", ("surge",), _held(
+        "", weak=(10, ""), worse=_held("", weak=(10, ""), last="fight")))),),
     "t:527": (_held("slowed", burn=(5, ""), after=_held("weakened")),),
     "t:900": _PIT,
+    "t:904": (_held("", burn=(5, "")), ("push", 1), ("prone",),),
     "t:909": (("prone",), _held("slowed", burn=(5, "")),),
     "t:912": (_held("dazed", after=("damage", "4d6+4", "psychic")),),
     "t:914": (("damage", "1d10", "poison"), *_PIT,),
@@ -922,6 +1056,8 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:926": (("push", 1),),
     "t:931": (("prone",), _held("immobilized", last="fight", escape=15),),
     "t:935": (("slide", 2),),
+    "t:937": (_held("immobilized", "restrained", "removed"),),
+    "t:940": (("grab", 15, 5, ""), ("pull", 1),),
     "t:947": (_held("immobilized"), ("prone",),),
     "t:952": (("fall", 2),),
     "t:955": (("push", 2),),
@@ -929,25 +1065,37 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:1003": (_held("dazed", last="turn"),),
     "t:1006": (_held("stunned", burn=(10, "radiant"),
                      after=_held("dazed", burn=(5, "radiant"))),),
+    "t:1008": (("slide", 2, "random"),),
     "t:1016": _PIT,
     "t:1019": (("prone",),),
     "t:1022": (("pull", 4),),
+    "t:1023": (_held("dominated", worse=_held("dominated", saves=-2, worse=_held(
+        "dominated", saves=-4, worse=("drops",)))),),
     "t:1025": (("slide", 2), ("prone",),),
     "t:1027": (("prone",),),
     "t:1031": (("pull", 1), _held("restrained", burn=(10, "cold")), *_PIT,),
     "t:1038": _PIT,
     "t:1044": (("push", 1), ("prone",),),
+    "t:1055": (_held("", burn=(10, "fire poison")),),
     "t:1060": (("grab", 23, 10, ""),),
+    "t:1061": (_held("", less=(2, "attack"), open_=True),),
     "t:1063": (("prone",),),
+    "t:1064": (_held("", burn=(10, "poison necrotic")),
+               ("crit", _held("restrained", after=("damage", "2d8+6", ""))),),
     "t:1067": (_held("slowed", "unconscious"),),
     "t:1073": (_held("blinded", "blinded dazed"),),
     "t:1074": (_held("dazed"),),
     "t:1078": (_held("weakened", burn=(15, "necrotic")),),
     "t:1079": (("push", 2), ("prone",),),
     "t:1083": (_held("restrained", last="fight", burn=(5, ""), escape=20),),
+    "t:1084": (("grab", 12),),
+    "t:1086": (("slide", 5), ("grab", 23),),
     "t:1094": (("prone",),),
     "t:1097": (_held("dominated", after=_held("dominated")),),
     "t:1098": (_held("slowed", "immobilized"),),
+    "t:1100": (_held("", less=(2, "attack")),),
+    "t:1101": (_held("", less=(2, "attack"), after=("damage", "4d6+4", "necrotic")),),
+    "t:1102": (_held("", burn=(20, "poison")),),
     "t:1105": (_held("dazed"), *_PIT,),
     "t:1107": (_held("removed", after=_held("dazed", last="start")),),
     "t:1112": (_held("petrified", last="fight"),),
@@ -961,6 +1109,7 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:1136": (("pull", 2), ("grab", 15, 5, "poison")),
     "t:1146": (("prone",),),
     "t:1147": (("slide", 3),),
+    "t:1148": (("grab", 26, 40, ""),),
 }
 
 #: What a miss by the trap's first attack does beside half damage, read off each card.
@@ -1013,6 +1162,7 @@ ON_A_MISS: dict[str, tuple[tuple[str | int, ...], ...]] = {
     "t:496": (("damage", "1d8", "force"),),
     "t:1078": (("ongoing", 10, "necrotic"),),
     "t:1102": (("ongoing", 10, "poison"),),
+    "t:1055": (("ongoing", 5, "fire poison"),),
     "t:298": (("prone",),),
     "t:379": (("prone",),),
     "t:501": (("prone",),),
@@ -1320,7 +1470,9 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             shape=(printed or {}).get("shape") or "",
             size=(printed or {}).get("size") or 0,
             range=(printed or {}).get("range") or 0,
-            aims=(printed or {}).get("aims") or "",
+            aims="bloodied" if printed and printed["ref"] in ONLY_BLOODIED
+            else (printed or {}).get("aims") or "",
+            woken_on=WOKEN_ON.get(printed["ref"], ()) if printed else (),
             spares=tuple(json.loads((printed or {}).get("spares") or "[]")),
             initiative=(printed or {}).get("initiative"),
             wakes=(printed or {}).get("wakes") or 0,
@@ -1370,6 +1522,9 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
         # from a printed one.
         traps.go_off(world, eid, victim, attack_bonus=bonus, damage=hurts)
 
+    if trap.woken_on:
+        traps.listen(world, eid, strike)
+
     ticks = printed.get("initiative") if printed else None
     if ticks is None:
         def stepped(ev: EnterSquare) -> None:
@@ -1383,7 +1538,12 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
                 return
             if not traps.sets_off(world, eid, ev.actor):
                 return
-            trap.sprung = True
+            if any(what == "again" for what, *_ in trap.woken_on):
+                if trap.last_went == (world.round, world.turn or -1):
+                    return
+                trap.last_went = world.round, world.turn or -1
+            else:
+                trap.sprung = True
             strike(ev.actor)
 
         world.bus.on(EnterSquare, stepped, owner=eid)
@@ -1433,6 +1593,12 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
         # commission, not out of the order -- so this declines on the turn
         # rather than leaving the order.
         if suppressed(world, eid):
+            return
+        from combat_engine.engine.query import alive, bloodied, creatures
+
+        if trap.ref in WHILE_BLOODIED and not any(
+                alive(world, who) and bloodied(world, who) for who in creatures(world)):
+            traps.disable(world, eid)
             return
         strike()
 

@@ -462,6 +462,7 @@ def step(
     # `repr=False` so it reaches neither the wire nor a replay fixture.
     # Set on every emission, so `ev.kind_` is never missing.
     moved.kind_ = kind
+    moved.leapt_ = going is not None and going.leaping
     # And how many squares beyond its printed distance were spent getting
     # here. **Both are declared fields now**: `Moved`'s note used to say a
     # field "would reach the wire and every replay fixture", which `#1103`
@@ -485,7 +486,7 @@ def step(
             # and a rider is a sharer like a flyer overhead. Saying so
             # here stops it reading as a write that silently failed.
             del seat
-            carried = Moved(actor=passenger, from_=from_, to=to)
+            carried = Moved(actor=passenger, from_=from_, to=to, leapt_=moved.leapt_)
             carried.kind_ = kind
             # **Zero, and not the mount's number.** `stretched_` is "squares
             # this creature spent beyond what its own card printed", and a
@@ -1366,7 +1367,7 @@ def walk(
     # creature charges, correctly, and always did. Camille caught me naming it here
     # as the hazard; measured, `can_walk` is True under `rooted` and False under
     # `immobilized`, and the charge covers 0 squares under the second.
-    from .query import can_run, can_walk
+    from .query import can_run, can_walk, hindering_at, mind
 
     if kind in ("walk", "charge") and not can_walk(world, eid):
         return 0
@@ -1450,6 +1451,10 @@ def walk(
     # window and what moves the creature into the zone that burns it.
     spent_box = [0]
 
+    # *"If the dominator tries to force the creature to throw itself into a pit"*, it
+    # gets a save, and stops short on a success. #2587.
+    made_to = [mind(world, eid) != eid]
+
     def cover(leg: list[Square]) -> bool:
         """Walk one leg. False if a step was refused, which ends the move.
 
@@ -1479,6 +1484,10 @@ def walk(
             # `went_from` instead.
             jumps = leap > 0 and leg is path and n > last - leap
             over = (hops or jumps) and n != last
+            if made_to[0] and not over and hindering_at(world, sq):
+                made_to[0] = False
+                if _into_hindering(world, eid, sq, "", prone=False):
+                    return False
             if mv is not None:
                 mv.passing, mv.leaping = over, jumps
             if _off_its_path(world, eid, sq) or _stopped(world, eid, kind, was) or not step(
@@ -1941,7 +1950,7 @@ def _extending_zones(world: World, square: Square) -> dict[int, int]:
 
 
 def _into_hindering(
-    world: World, target: int, into: Square, power: str
+    world: World, target: int, into: Square, power: str, *, prone: bool = True
 ) -> bool:
     """Did the shoved creature save against being put in hindering terrain?
 
@@ -2002,7 +2011,7 @@ def _into_hindering(
             granted_via=power, keywords=(),
         )
     ).saved
-    if saved and not _keeps_its_feet(world, target):
+    if saved and prone and not _keeps_its_feet(world, target):
         # **Prone, which is the printed success.** The creature is left at
         # the edge -- it has not stepped, so it is already in the last
         # square before the unsafe one and only the condition is owed.
