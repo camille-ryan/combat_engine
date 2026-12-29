@@ -120,6 +120,7 @@ from combat_engine.engine import (
     would_hit_me,
 )
 from combat_engine.engine.events import ActionSpent, DamageRolled, TurnStart
+from combat_engine.engine.made import answered
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import alive, distance_between, team
 from combat_engine.engine.triggers import Trigger
@@ -766,6 +767,7 @@ def m2870a5(c: Cast) -> None:
     result.total += extra
     ev.total += extra
     ev.bonus += extra
+    answered(ev, extra, c.ref)
     c.note(f"m2870a5: it adds {extra} to the roll, and to skill checks it cannot make")
 
 

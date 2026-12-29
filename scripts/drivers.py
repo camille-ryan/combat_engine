@@ -142714,6 +142714,158 @@ def a_basic_swung_with_the_off_hand(out: Result) -> None:
              f"{REGISTRY[ROW].unfinished}")
 
 
+def a_number_says_what_it_is_made_of(out: Result) -> None:
+    """Camille asked what a damage number is made of. Each part of an attack or a blow is
+    on the event with what gave it, and the parts always add up. #2383."""
+    from combat_engine.engine import Encounter, Rng
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences, Gear, Health, Stats
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled, DamageApplied, DamageRolled
+    from combat_engine.engine.types import Ability, Condition, DamageType, Window
+
+    fire, cold = DamageType.FIRE, DamageType.COLD
+    seen: list[Any] = []
+
+    def table() -> tuple[Any, Cast, int]:
+        """A hero, and a foe who is hard to kill. What is rolled lands in `seen`."""
+        world, me, _ = _board("i1075p1", 1)
+        c = Cast(world=world, me=me, ref="i1075p1")
+        foe = min(c.enemies())
+        world.need(foe, Health).hp = 500
+        world.need(foe, Health).temp = 0
+        world.get(foe, Defences).immune = set()
+        world.get(foe, Defences).resist = {}
+        world.get(foe, Defences).vulnerable = {}
+        c.target = foe
+        seen.clear()
+        for kind in (AttackRolled, DamageRolled, DamageApplied):
+            world.bus.on(kind, seen.append)
+        return world, c, foe
+
+    def parts(kind: type, skip: str = "") -> list[tuple[Any, ...]]:
+        """The last one's parts, after asking that they add up."""
+        ev = [e for e in seen if type(e) is kind][-1]
+        whole = ev.total if kind is AttackRolled else ev.amount + getattr(ev, "absorbed", 0)
+        out.that(sum(s.amount for s in ev.made) == whole and all(s.amount for s in ev.made),
+                 "the parts add up, and none of them is nothing", f"{whole} {ev.made}")
+        return [(s.amount, s.what, s.ref) for s in ev.made]
+
+    # -- a hero's swing, against the hero's sheet
+    for face in (15, 20):
+        world, c, foe = table()
+        arm = world.need(c.me, Gear).main
+        arm.item, arm.enhancement, arm.damage = "i2373", 2, "2d4"
+        stats = world.need(c.me, Stats)
+        c.bonus("damage", 3, on=c.me, kind="feat")
+        c.bonus("attack", 1, on=c.me, kind="feat")
+        c.condition(Condition.DAZED, on=foe, until=When.ENCOUNTER)
+        world.rng = Rng(4)
+        world.rng.loaded = face
+        use(world, c.me, "mba", targets=[foe], spend=False)
+        got = parts(AttackRolled)
+        by = Cast(world=world, me=c.me, ref="mba").ability_for()
+        mod = stats.mod(by)
+        want = [(face, "die", ""), (stats.level // 2, "level", ""), (mod, "ability", by.value),
+                (arm.proficiency, "proficiency", arm.ref), (2, "magic", "i2373"),
+                (1, "bonus", "i1075p1"), (2, "advantage", "")]
+        out.that([w for w in want if w[0] and w not in got] == [],
+                 f"an attack that rolls {face} lists the die, level, ability, training, "
+                 "item, bonus and advantage", f"{got}")
+        landed = [e for e in seen if type(e) is DamageApplied and e.detail == "mba"][-1]
+        got = [(s.amount, s.what, s.ref, s.dice) for s in landed.made]
+        rolled = next(s for s in landed.made if s.what in ("dice", "crit"))
+        out.that({(mod, "ability", by.value, ""), (2, "magic", "i2373", ""),
+                  (3, "bonus", "i1075p1", "")} <= set(got) and rolled.dice == "2d4"
+                 and sum(s.amount for s in landed.made) == landed.amount,
+                 "its damage lists the dice, the ability, the item and the bonus", f"{got}")
+        out.that((face == 20) == any(s.what == "crit" and s.ref == "i1075" for s in landed.made),
+                 "an item's own critical dice are a part, with the item", f"{got}")
+        out.that((rolled.what, rolled.amount, rolled.faces) == ("crit", 8, ()) if face == 20
+                 else rolled.what == "dice" and len(rolled.faces) == 2
+                 and sum(rolled.faces) == rolled.amount,
+                 "the dice show their faces, and a critical hit the most they can be",
+                 f"{rolled}")
+
+    # -- a blow's own numbers, and what beats what
+    world, c, foe = table()
+    c.bonus("damage", 1, on=c.me, kind="feat", label="less")
+    with c.credit("f233"):
+        c.bonus("damage", 4, on=c.me, kind="feat")
+    c.bonus("damage", 2, on=c.me, dtype=fire)
+    world.get(foe, Defences).vulnerable = {cold: 5}
+    c.damage("1d6", c.str_mod + 2, dtype=cold)
+    got = parts(DamageApplied)
+    strong = world.need(c.me, Stats).mod(Ability.STR)
+    out.that([g for g in got if g[1] == "flat"] == [(2, "flat", "")]
+             and (strong, "ability", "str") in got,
+             "an ability and a plain number written together stay two parts", f"{got}")
+    out.that(sorted(g for g in got if g[1] == "bonus")
+             == [(2, "bonus", "i1075p1"), (4, "bonus", "f233")],
+             "a feat bonus beaten by a bigger one is left out, and the bigger says its feat",
+             f"{got}")
+    ev = [e for e in seen if type(e) is DamageApplied][-1]
+    out.that([s.dtypes for s in ev.made if s.dtypes] == [(fire,)],
+             "only the part of another type says its type", f"{ev.made}")
+    out.that((5, "vulnerable", "") in got, "being open to cold is a part", f"{got}")
+
+    # -- half, resisted, spared, soaked
+    world, c, foe = table()
+    c.half_damage(0, 9)
+    out.that(parts(DamageApplied) == [(9, "flat", ""), (-5, "half", "")],
+             "half damage shows the whole and what was lost", f"{seen[-1].made}")
+    world.get(foe, Defences).resist = {fire: 10}
+    c.flat(6, dtype=fire)
+    out.that(parts(DamageApplied) == [(6, "flat", "i1075p1"), (-6, "resisted", "")],
+             "no more is resisted than there was", f"{seen[-1].made}")
+    c.condition(Condition.WEAKENED, on=c.me, until=When.ENCOUNTER)
+    world.need(foe, Health).temp = 3
+    c.damage(0, 11)
+    got = parts(DamageApplied)
+    out.that((-6, "half", "") in got and seen[-1].absorbed == 3,
+             "being weakened is a part, and what soaked the blow still counts", f"{got}")
+    world, c, foe = table()
+    world.bus.on(DamageRolled, lambda ev: Cast(
+        world=world, me=foe, ref="p2248", trigger=ev).reduce(4), window=Window.BEFORE)
+    c.flat(9)
+    out.that(parts(DamageApplied) == [(9, "flat", "i1075p1"), (-4, "changed", "p2248")]
+             and parts(DamageRolled) == parts(DamageApplied),
+             "a power that takes some off is named", f"{seen[-1].made}")
+    world, c, foe = table()
+
+    def quietly(ev: DamageRolled) -> None:
+        ev.amount += 3
+
+    world.bus.on(DamageRolled, quietly, window=Window.BEFORE)
+    c.damage(0, 2 + c.str_mod)
+    want = [(2, "flat", ""), (strong, "ability", "str"), (3, "changed", "")]
+    out.that(parts(DamageRolled) == want == parts(DamageApplied),
+             "a change nobody owned up to is a part all the same", f"{seen[-1].made}")
+
+    # -- what raises an ability modifier reaches a damage line named in a header
+    world, c, foe = table()
+    c.ref = "i2814x1"
+    c.ability_bonus(Ability.STR, 1)
+    c.damage(0, c._bonus_of("str"))
+    out.that(parts(DamageApplied) == [(strong, "ability", "str"), (1, "bonus", "i2814x1")],
+             "one more to an ability modifier counts, and says what gave it", f"{seen[-1].made}")
+
+    # -- a burn, turn after turn
+    world, c, foe = table()
+    c.ongoing(5, fire, on=foe)
+    enc = Encounter(world)
+    enc.start()
+    for _ in range(12):
+        enc.advance()
+        burns = [e for e in seen if type(e) is DamageApplied and "ongoing 5" in e.detail]
+        if burns:
+            seen[:] = burns
+            break
+    out.that(parts(DamageApplied) == [(5, "ongoing", "i1075p1")],
+             "damage that comes back says what laid it", f"{seen[-1:]}")
+
+
 def two_power_points_with_strings_attached(out: Result) -> None:
     """Two cards grant a power point with a restriction a plain count
     cannot carry.
@@ -212605,11 +212757,11 @@ def the_feat_raises_only_a_poisons_own_attack(out: Result) -> None:
         _poison_attackers,
         secondary_poison,
     )
-    from combat_engine.engine import resolve as _resolve
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.dsl import use as _use
     from combat_engine.engine.durations import When as _When
+    from combat_engine.engine.events import AttackRolled
     from combat_engine.engine.query import enemies as _enemies
 
     out.that(not REGISTRY["f1307"].unfinished,
@@ -212639,17 +212791,12 @@ def the_feat_raises_only_a_poisons_own_attack(out: Result) -> None:
 
     # -- the payout, with the blow as its own control ---------------------
     #
-    # Read through `resolve._mods`, which is the reader: a `c.bonus` mod
-    # sits on an effect, so `Mods.items` would report 0 for a bonus that
-    # works, and a `total()` with no context cannot pose the gate at all.
+    # Read off the attack roll itself, which lists the bonuses it was given.
+    # A `total()` with no context cannot pose the gate at all.
     seen: list[tuple[str, int]] = []
-    plain = _resolve._mods
 
-    def spy(world, eid, what, ctx) -> int:               # noqa: ANN001
-        got = plain(world, eid, what, ctx)
-        if what == "attack":
-            seen.append((str(ctx.get("power") or ""), got))
-        return got
+    def spy(ev: AttackRolled) -> None:
+        seen.append((ev.power, sum(s.amount for s in ev.made if s.what == "bonus")))
 
     def swing(when_laid: str, seed: int) -> dict[str, int]:
         """`"before"`, `"after"` or `"never"`, mirroring the real orders."""
@@ -212668,13 +212815,10 @@ def the_feat_raises_only_a_poisons_own_attack(out: Result) -> None:
 
         if when_laid == "before":
             lay()
-        _resolve._mods = spy
-        try:
-            c.basic(on=foes[0])
-            if when_laid == "after":
-                lay()
-        finally:
-            _resolve._mods = plain
+        w.bus.on(AttackRolled, spy)
+        c.basic(on=foes[0])
+        if when_laid == "after":
+            lay()
         return dict(seen)
 
     got = swing("before", 1)
@@ -228639,6 +228783,10 @@ DRIVERS = {
         the_light_silvers_only_the_weapons_it_lent,
         "`i2478p1` silvers weapons inside its light and strips only the "
         "ones it lent the word to (#1341)",
+    ),
+    "made_of": (
+        a_number_says_what_it_is_made_of,
+        "an attack roll and a damage number list their parts and add up (#2383)",
     ),
     "points_with_strings": (
         two_power_points_with_strings_attached,
