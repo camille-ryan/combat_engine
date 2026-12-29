@@ -740,7 +740,39 @@ def go_off(
     for who in marks:
         hits += fire(world, eid, who, by=by, why=why, attack_bonus=attack_bonus,
                      damage=damage, rolled=rolled)
+    keeps_on(world, eid, victim or by)
     return hits
+
+
+def keeps_on(world: World, eid: int, who: int) -> None:
+    """It has gone off for the first time, and from now on has a turn of its own.
+
+    | `Trap.goes_on` | its turn comes |
+    |---|---|
+    | `("after", turns)` | right after `who`, who set it off |
+    | `("first", turns)` | one count above the first of the heroes |
+    """
+    trap, enc = world.need(eid, Trap), getattr(world, "encounter", None)
+    if trap.goes_on is None or world.get(eid, Initiative) is not None \
+            or enc is None or not getattr(enc, "started", False):
+        return
+    trap.sprung, trap.initiative = False, 0
+    world.add(eid, Initiative())
+    if trap.goes_on[0] == "after":
+        enc.join(eid, beside=who)
+    else:
+        enc.join(eid, count=1 + max(
+            (world.need(one, Initiative).rolled for one in enc.order
+             if (side := world.get(one, Side)) is not None and side.team is Team.PC), default=0))
+
+
+def tires(world: World, eid: int) -> None:
+    """One more of the turns its card gives it is over. After the last it is spent."""
+    trap = world.need(eid, Trap)
+    if trap.goes_on is not None and trap.goes_on[1]:
+        trap.goes_on = trap.goes_on[0], trap.goes_on[1] - 1
+        if not trap.goes_on[1]:
+            trap.sprung, trap.initiative = True, None
 
 
 #: The eight ways a thing can be thrown.

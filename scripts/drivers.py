@@ -44560,6 +44560,95 @@ def a_wall_can_stand_on_a_line(out: Result) -> None:
              "a card that asks for a wall beside you finds one on a line", "")
 
 
+def a_trap_that_keeps_on(out: Result) -> None:
+    """A card can say that a trap attacks as it is set off, and then every round. Ours
+    went off once."""
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import AC, FORT, REF, WILL, Bus, Grid, Rng, World, traps
+    from combat_engine.engine.components import Defenses, Health, Initiative, Trap
+    from combat_engine.engine.events import TrapSprung
+    from combat_engine.engine.movement import walk
+    from combat_engine.engine.turns import Encounter
+
+    def board(ref: str, first: bool = True) -> tuple[World, Encounter, int, int, int]:
+        """Two heroes and a foe, and the trap beside one of them."""
+        world = World(bus=Bus(), grid=Grid(30, 30), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character("fighter", 1, []), (5, 5))
+        pal = chargen.spawn(world, chargen.Character("cleric", 1, []), (25, 25))
+        foe = spawn(world, "m80", (25, 5))
+        for one in (me, pal, foe):
+            world.need(one, Health).max_hp = world.need(one, Health).hp = 4000
+            for which in (AC, FORT, REF, WILL):
+                world.need(one, Defenses).values[which] = 0
+        row = must(terrain.named_trap(ref), ref)
+        eid = terrain.arm(world, (6, 5), level=int(row["level"] or 1), printed=row)
+        enc = world.encounter = Encounter(world)
+        if first:
+            enc.start()
+            while world.turn != me:
+                enc.advance()
+        world.rng.loaded = 12
+        return world, enc, me, pal, eid
+
+    def went(world: World, eid: int) -> int:
+        return len([e for e in world.bus.log if isinstance(e, TrapSprung) and e.trap == eid])
+
+    def rounds(world: World, enc: Encounter, me: int, eid: int, n: int) -> list[int]:
+        """How often it attacked, turn of its own by turn."""
+        got = []
+        for _ in range(n):
+            for _ in range(6):
+                enc.advance()
+                if world.turn == eid:
+                    break
+            was = went(world, eid)
+            enc.advance()
+            got.append(was)
+        return got
+
+    for ref in ("t:53", "t:56", "t:67", "t:189", "t:194", "t:206"):
+        world, enc, me, pal, eid = board(ref)
+        trap = world.need(eid, Trap)
+        out.that(eid not in enc.order, f"{ref} has no turn before it is set off", "")
+        walk(world, me, [(6, 5)])
+        out.that(went(world, eid) == 1, f"{ref} attacks as it is set off", str(went(world, eid)))
+        at = enc.order.index(eid) if eid in enc.order else -9
+        out.that(at == (0 if ref == "t:206" else enc.order.index(me) + 1),
+                 f"**{ref} comes {'first' if ref == 't:206' else 'right after who set it off'}**",
+                 f"{enc.order} {eid}")
+        out.that(world.turn == me, "whose turn it is doesn't change", "")
+        out.that(not trap.sprung, "and it isn't spent", "")
+        got = rounds(world, enc, me, eid, 7)
+        want = [2, 3, 4, 5, 6, 6, 6] if ref == "t:189" else [2, 3, 4, 5, 6, 7, 8]
+        out.that(got == want, f"**{ref} attacks every round"
+                 f"{', for five' if ref == 't:189' else ''}**", str(got))
+        out.that(trap.sprung is (ref == "t:189"),
+                 "and then it is spent" if ref == "t:189" else "and goes on", "")
+        out.that(world.need(eid, Initiative).rolled == (
+            1 + max(world.need(one, Initiative).rolled for one in (me, pal)) if ref == "t:206"
+            else world.need(me, Initiative).rolled), "it keeps its count", "")
+        while world.turn != me:
+            enc.advance()
+        was = went(world, eid)
+        walk(world, me, [(5, 5), (6, 5)])
+        out.that(went(world, eid) == was, "a step doesn't set it off again", "")
+        traps.disable(world, eid)
+        enc.advance()
+        rounds(world, enc, me, eid, 2)
+        out.that(went(world, eid) == was, "disabled, it stops", "")
+
+    world, enc, me, _, eid = board("t:67", first=False)
+    walk(world, me, [(6, 5)])
+    out.that(went(world, eid) == 1 and world.get(eid, Initiative) is None
+             and world.need(eid, Trap).sprung, "out of a fight it goes off once", "")
+    world, enc, me, _, eid = board("t:5")
+    walk(world, me, [(6, 5)])
+    out.that(eid not in enc.order and world.need(eid, Trap).sprung,
+             "a card that doesn't say so goes off once", "")
+
+
 def a_door_hangs_on_a_line(out: Result) -> None:
     """Doors, cage doors and portcullises between two squares. #2416."""
     from combat_engine import chargen
@@ -233927,6 +234016,10 @@ DRIVERS = {
     "thin_walls": (
         a_wall_can_stand_on_a_line,
         "a wall or a fence on the line between two squares (#2416)",
+    ),
+    "trap_keeps_on": (
+        a_trap_that_keeps_on,
+        "a trap attacks as it is set off, and then every round if its card says so",
     ),
     "line_doors": (
         a_door_hangs_on_a_line,
