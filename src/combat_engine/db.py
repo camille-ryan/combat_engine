@@ -36,6 +36,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import cache, lru_cache
 from pathlib import Path
 
@@ -113,7 +115,29 @@ def game() -> sqlite3.Connection:
     the cache is per thread rather than per process, because a
     `sqlite3.Connection` cannot be used from two at once. See `_connections`.
     """
+    if _SEALED:
+        raise sqlite3.OperationalError(
+            "a build is running, and what is in game.db is the build before")
     return _open_game()
+
+
+#: True while `etl.build` runs. See `sealed`.
+_SEALED = False
+
+
+@contextmanager
+def sealed() -> Iterator[None]:
+    """Nobody reads the built database while a new one is being made.
+
+    A build that reads the last build's answer depends on what lay on the
+    disk. Six names moved that way once. #1758, #1759.
+    """
+    global _SEALED
+    _SEALED = True
+    try:
+        yield
+    finally:
+        _SEALED = False
 
 
 @cache
