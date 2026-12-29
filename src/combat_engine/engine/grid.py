@@ -203,6 +203,82 @@ def _trace(p0: Point, p1: Point) -> list[frozenset[Square]]:
     return out
 
 
+def side(a: Square, b: Square) -> tuple[Square, Square]:
+    """The side two squares share, as `Grid.edges` names it: the smaller square first."""
+    return (a, b) if a < b else (b, a)
+
+
+def _round(x: int, y: int) -> tuple[Square, Square, Square, Square]:
+    """The four squares that meet at a corner of the grid."""
+    return (x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)
+
+
+def _meeting(x: int, y: int) -> tuple[tuple[Square, Square], ...]:
+    """The four sides that end at a corner of the grid."""
+    nw, ne, sw, se = _round(x, y)
+    return (nw, ne), (nw, sw), (ne, se), (sw, se)
+
+
+#: A stretch of a line: the squares it touches there, and the sides between those.
+Stage = tuple[frozenset[Square], tuple[tuple[Square, Square], ...]]
+
+
+@lru_cache(maxsize=1 << 16)
+def _stages(p0: Point, p1: Point) -> tuple[tuple[Stage, ...], frozenset[tuple[Square, Square]]]:
+    """The segment from one corner to another, stretch by stretch, and every side it
+    comes to. The corners and crossings count as well as what lies between. #2416."""
+    (x0, y0), (x1, y1) = p0, p1
+    ts = {0.0, 1.0}
+    for start, delta in ((x0, x1 - x0), (y0, y1 - y0)):
+        if delta:
+            first, last = sorted((start, start + delta))
+            ts |= {t for n in range(int(first), int(last) + 1)
+                   if 0.0 < (t := (n - start) / delta) < 1.0}
+
+    def at(t: float) -> Stage:
+        xs, ys = _straddle(x0 + (x1 - x0) * t), _straddle(y0 + (y1 - y0) * t)
+        near = frozenset((x, y) for x in xs for y in ys)
+        if len(near) == 4:
+            return near, _meeting(xs[1], ys[1])
+        return near, (side(*near),) if len(near) == 2 else ()
+
+    marks = sorted(ts)
+    out = [at(marks[0])]
+    for one, two in pairwise(marks):
+        out += [at((one + two) / 2), at(two)] if p0 != p1 else []
+    return tuple(out), frozenset(pair for _, pairs in out for pair in pairs)
+
+
+def _walled(p0: Point, p1: Point, src: Square, dst: Square,
+            solid: set[Square] | frozenset[Square],
+            lines: frozenset[tuple[Square, Square]]) -> bool:
+    """Do walls that stand between squares stop this line from `src` to `dst`? #2416.
+
+    It starts inside `src`, and is followed from square to square. At a corner it may go
+    round either way, as it does past one pillar. "A line that runs parallel right along a
+    wall isn't blocked", but it doesn't change to the other side of it.
+    """
+    stages, sides = _stages(p0, p1)
+    if side(src, dst) in lines:
+        return True     # right between the two: no leaning round the end of it
+    if lines.isdisjoint(sides):
+        return False
+    now = {src}
+    for near, pairs in stages:
+        now &= near
+        if lines.isdisjoint(pairs):
+            if now:
+                now = set(near)
+        else:
+            # Two quarters of the way round and no more: a line doesn't turn back.
+            for _ in range(2):
+                now = now | {sq for a, b in pairs if (a, b) not in lines
+                             and (a in now or b in now) for sq in (a, b) if sq not in solid}
+        if len(near) < 4:
+            now -= solid
+    return dst not in now
+
+
 def _straddle(v: float) -> tuple[int, ...]:
     """The column (or row) a coordinate is in, or both it straddles."""
     n = round(v)
@@ -280,6 +356,32 @@ class Door:
     keys: Team | None = None
     #: In pieces. It stays in `Grid.doors` as the way through that it now is.
     broken: bool = False
+    #: The sides it hangs on, for one on the line between squares. `squares` are then the
+    #: ones on both sides of it, and it fills none of them. #2416.
+    sides: frozenset[tuple[Square, Square]] = frozenset()
+    #: "door" or "portcullis", which is seen and shot through. And the map's own word.
+    kind: str = "door"
+    what: str = ""
+    #: The Thievery DC of one on a line. One that fills squares has it in `Grid.locked`.
+    lock: int = 0
+
+
+#: What can stand on the line between two squares, and whether it can be seen and shot
+#: through. #2416.
+LINES: dict[str, bool] = {"wall": False, "fence": True, "door": False, "portcullis": True}
+#: The ones that open, so `Grid.hang_between` lays them.
+HUNG = ("door", "portcullis")
+
+
+@dataclass(frozen=True)
+class Edge:
+    """Something on the line between two squares. #2416."""
+
+    kind: str
+    #: It can be seen and shot through.
+    sees: bool
+    #: The map's own word for it, for the card.
+    what: str = ""
 
 
 @dataclass
@@ -329,6 +431,11 @@ class Grid:
     #: climb, and `c.climb_dc` is how a row moves the surface itself. See
     #: `CLIMB_DC` for the printed values. #1300.
     climb_dc: dict[Square, int] = field(default_factory=dict)
+    #: What stands on the line between two squares, by the side they share. Laid by
+    #: `draw` only, which keeps `opaque` in step. #2416.
+    edges: dict[tuple[Square, Square], Edge] = field(default_factory=dict)
+    #: The ones that can't be seen through.
+    opaque: frozenset[tuple[Square, Square]] = frozenset()
     #: Squares held shut by a lock, and the DC to pick it. Opening a lock is
     #: a **standard action adjacent to the lock** by the printed rules, and
     #: `actions._picking` is what offers it; half of `f3447` is a `+4` to
@@ -423,6 +530,13 @@ class Grid:
     #: Read by `engine/falling.py` and by nothing else: stepping into a
     #: square whose floor is lower than the one you left is a fall.
     elevation: dict[Square, int] = field(default_factory=dict)
+    #: A slope or stairs: one walks between it and a square one higher or lower. #2360.
+    slopes: set[Square] = field(default_factory=set)
+    #: The Athletics number to get up onto a high square, or out of a hole beside it.
+    #: 0 is a ladder. A square without one is `CLIMB_DC["rough"]`. #2200.
+    climbs: dict[Square, int] = field(default_factory=dict)
+    #: The damage for landing here, where the page prints its own. `"0"` is none.
+    landings: dict[Square, str] = field(default_factory=dict)
     #: Squares something has laid a floor over. Crossed as ordinary ground
     #: whatever is underneath -- a hole, rough going, a drop -- which is the
     #: one sentence a bridge prints. It is an overlay rather than an edit of
@@ -470,9 +584,55 @@ class Grid:
                 self.locked.update(dict.fromkeys(door.squares, locked))
         return door
 
+    def hang_between(self, sides: Iterable[tuple[Square, Square]], *, kind: str = "door",
+                     what: str = "", shut: bool = True, locked: int = 0, stuck: int = 0,
+                     breaks: int = 0, barred: bool = False, keys: Team | None = None) -> Door:
+        """Hang a door or a portcullis on the line between squares. The words are those of
+        `hang`. #2416."""
+        if kind not in HUNG:
+            raise ValueError(f"{kind!r} is not one of {', '.join(HUNG)}")
+        pairs = frozenset(side(a, b) for a, b in sides)
+        for a, b in pairs:
+            if abs(a[0] - b[0]) + abs(a[1] - b[1]) != 1:
+                raise ValueError(f"{a} and {b} don't share a side")
+            if (a, b) in self.edges or any((a, b) in d.sides for d in self.doors):
+                raise ValueError(f"there is something between {a} and {b} already")
+        door = Door(frozenset(sq for pair in pairs for sq in pair), stuck=stuck, barred=barred,
+                    keys=keys, breaks=breaks or (BARRED if barred else BREAKS),
+                    breaks_printed=breaks > 0, sides=pairs, kind=kind, what=what)
+        self.doors.append(door)
+        if shut:
+            self.swing(door, shut=True)
+            door.lock = locked
+        return door
+
+    def lock_on(self, door: Door) -> int:
+        """The Thievery DC of what holds it, 0 for no lock."""
+        if door.sides:
+            return door.lock
+        return max((self.locked.get(sq, 0) for sq in door.squares), default=0)
+
+    def unlock(self, door: Door) -> None:
+        """Take its lock away. It stays shut."""
+        door.lock = 0
+        if not door.sides:
+            for sq in door.squares:
+                self.locked.pop(sq, None)
+
     def swing(self, door: Door, *, shut: bool) -> None:
         """Open or shut it. The caller has settled whether that may be done."""
         door.shut = shut
+        if door.sides:
+            for a, b in door.sides:
+                if shut:
+                    self._put(a, b, door.kind, door.what)
+                else:
+                    self.edges.pop((a, b), None)
+            self.aims.clear()
+            if not shut:
+                self.opaque -= door.sides
+                door.stuck, door.barred, door.lock = 0, False, 0
+            return
         if shut:
             self.blocking |= door.squares
             self.porous.update(dict.fromkeys(door.squares, "door"))
@@ -483,13 +643,93 @@ class Grid:
             self.porous.pop(sq, None)
             self.locked.pop(sq, None)
 
-    def door_at(self, sq: Square) -> Door | None:
-        return next((d for d in self.doors if sq in d.squares), None)
+    def door_at(self, sq: Square, between: tuple[Square, Square] | None = None) -> Door | None:
+        """The door that fills this square, or the one that hangs on that side."""
+        return next((d for d in self.doors if (
+            between in d.sides if between else sq in d.squares and not d.sides)), None)
 
     def floor(self, sq: Square) -> int:
         if sq in self.bridged:
             return 0
         return self.elevation.get(sq, 0)
+
+    def draw(self, a: Square, b: Square, kind: str, what: str = "") -> None:
+        """Put a wall or a fence on the line between two squares that share a side."""
+        if kind not in LINES or kind in HUNG:
+            raise ValueError(f"{kind!r} is not a wall or a fence")
+        self._put(a, b, kind, what)
+
+    def _put(self, a: Square, b: Square, kind: str, what: str) -> None:
+        if abs(a[0] - b[0]) + abs(a[1] - b[1]) != 1:
+            raise ValueError(f"{a} and {b} don't share a side")
+        pair = side(a, b)
+        if pair in self.edges:
+            raise ValueError(f"there is a {self.edges[pair].kind} between {a} and {b} already")
+        self.edges[pair] = Edge(kind, LINES[kind], what)
+        self.aims.clear()
+        if not LINES[kind]:
+            self.opaque |= {pair}
+
+    def split(self, body: Iterable[Square]) -> bool:
+        """Does a wall or a fence run through the middle of this space?"""
+        body = frozenset(body)
+        return len(body) > 1 and any(a in body and b in body for a, b in self.edges)
+
+    def fenced(self, here: Iterable[Square], dx: int, dy: int) -> bool:
+        """Is there a wall or a fence in the way of one step that way? Past the end of one
+        there is no going diagonally either."""
+        for x, y in here:
+            if dx and dy:
+                pairs = _meeting(x + (dx > 0), y + (dy > 0))
+            else:
+                pairs = (side((x, y), (x + dx, y + dy)),)
+            if any(pair in self.edges for pair in pairs):
+                return True
+        return False
+
+    def gaps(self, here: Iterable[Square], dx: int, dy: int) -> list[str]:
+        """What stands in the way of a straight step, as `porous` names it: "door",
+        "portcullis", or "" for what has no gap in it."""
+        found = [self.edges.get(side((x, y), (x + dx, y + dy))) for x, y in here]
+        return [it.kind if it.kind in HUNG else "" for it in found if it]
+
+    def by_a_wall(self, body: Iterable[Square]) -> bool:
+        """Is this next to a wall, one that fills a square or one on a line?"""
+        body = frozenset(body)
+        return any(sq in self.blocking for sq in spread(body, 1) - body) or any(
+            a in body or b in body for a, b in self.opaque)
+
+    def _sees(self, body: Iterable[Square], sq: Square) -> bool:
+        return any(self.line_of_effect(one, sq) for one in body)
+
+    def stand(self, squares_: Iterable[Square]) -> int:
+        """The floor a body stands on: the highest of those under it. *"A creature that is
+        only partly over the edge doesn't fall."* #2360."""
+        if not self.elevation:
+            return 0
+        return max((self.floor(sq) for sq in squares_), default=0)
+
+    def around(self, squares_: frozenset[Square] | set[Square], radius: int) -> frozenset[Square]:
+        """`spread`, by the rule for height: count the squares as if both were level, then
+        the difference in height, and the larger is the distance. #2360."""
+        out = spread(squares_, radius)
+        if self.opaque:
+            # "Blocking terrain blocks an aura", and a sword. #2416.
+            out = frozenset(sq for sq in out if self._sees(squares_, sq))
+        if not self.elevation or not squares_:
+            return out
+        level = self.stand(squares_)
+        return frozenset(sq for sq in out if abs(self.floor(sq) - level) <= radius)
+
+    def apart(self, a: frozenset[Square] | set[Square],
+              b: frozenset[Square] | set[Square]) -> int:
+        """`between`, by the same rule. #2360."""
+        flat = between(a, b)
+        if flat == 1 and self.opaque and not any(self._sees(a, sq) for sq in b):
+            flat = 2        # "count around solid obstacles". #2416.
+        if not self.elevation or not a or not b:
+            return flat
+        return max(flat, abs(self.stand(a) - self.stand(b)))
 
     def inside(self, sq: Square) -> bool:
         return 0 <= sq[0] < self.width and 0 <= sq[1] < self.height
@@ -566,7 +806,8 @@ class Grid:
     # -- line of effect ----------------------------------------------------
 
     def unobstructed(
-        self, src: Square, dst: Square, obstacles: frozenset[Square] | set[Square]
+        self, src: Square, dst: Square, obstacles: frozenset[Square] | set[Square],
+        lines: frozenset[tuple[Square, Square]] = frozenset(),
     ) -> bool:
         """At least one corner-to-corner line from `src` to `dst` misses them all.
 
@@ -587,12 +828,16 @@ class Grid:
 
         The endpoints are excluded, as they always were -- a creature
         standing in an obstructed square can still be reached from it.
+
+        `lines` are the walls between squares to count, none unless told: sound asks this
+        as well. #2416.
         """
         if src == dst:
             return True
         between = set(obstacles) - {src, dst}
         return any(
             not _stopped(_trace(a, b), between)
+            and not (lines and _walled(a, b, src, dst, between, lines))
             for a in _corners(src)
             for b in _corners(dst)
         )
@@ -603,7 +848,7 @@ class Grid:
         Creatures never block line of effect in 4e -- they grant cover
         instead -- so only terrain is consulted here.
         """
-        return self.unobstructed(src, dst, self.blocking)
+        return self.unobstructed(src, dst, self.blocking, self.opaque)
 
     def cover(
         self,
@@ -620,13 +865,16 @@ class Grid:
         two is cover, and three or four is superior cover. #2320.
 
         A wall gives no superior cover from `melee`: only a grate or an arrow slit does.
+        A fence between the two is such a grate. #2416.
         """
         if src == dst:
             return Cover.NONE
         obstacles = (self.blocking | set(blockers)) - {src, dst}
+        lines = frozenset(self.edges) if self.edges else self.opaque
         best = 0
         for a in _corners(src):
-            clear = sum(1 for b in _corners(dst) if not _stopped(_trace(a, b), obstacles))
+            clear = sum(1 for b in _corners(dst) if not _stopped(_trace(a, b), obstacles)
+                        and not (lines and _walled(a, b, src, dst, obstacles, lines)))
             if clear == 4:
                 return Cover.NONE
             best = max(best, clear)
@@ -645,7 +893,8 @@ class Grid:
         rectangle gives those two crossing points directly, so this holds for
         a Large creature as written rather than only for a Medium one.
         """
-        if not (spread(target, 1) & {a} and spread(target, 1) & {b}):
+        near = self.around(target, 1)
+        if a not in near or b not in near:
             return False
         xs = [s[0] for s in target]
         ys = [s[1] for s in target]

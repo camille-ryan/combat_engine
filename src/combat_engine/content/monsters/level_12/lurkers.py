@@ -444,8 +444,7 @@ def m4806a2(c: Cast) -> None:
     "Has remained invisible since the start of its turn" is two readings and
     the state in between cannot be reconstructed afterwards, so the start of
     the turn is noted and the end of it compared against the note. Being
-    unseen is the `HIDDEN_FROM` relation, which is what `c.is_hidden` asks;
-    attacking clears it, so a turn it swung in answers no by itself.
+    unseen is the `HIDDEN_FROM` relation, which is what `c.is_hidden` asks.
     """
     me = c.me
     kept = {"unseen": False}

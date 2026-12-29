@@ -762,6 +762,7 @@ def i1335p1(c: Cast) -> None:
         _covered_target,
         "you would attack an enemy behind cover",
         window=Window.BEFORE,
+        creature=True,
     ),
 )
 def i1337p1(c: Cast) -> None:
@@ -933,7 +934,8 @@ def i1473p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you hit an enemy with your p5093 power using this weapon",
-    on=Trigger(Hit, both(_by_row("p5093"), by_this("i1489p1")), "you hit with your p5093 power"),
+    on=Trigger(Hit, both(_by_row("p5093"), by_this("i1489p1")), "you hit with your p5093 power",
+               creature=True),
 )
 def i1489p1(c: Cast) -> None:
     """The spec names the row outright, so the trigger is a comparison on
@@ -953,6 +955,7 @@ def i1489p1(c: Cast) -> None:
     on=Trigger(
         Hit, both(by_this("i1497p1"), by_keyword(Keyword.WEAPON)),
         "you hit with this weapon", at_once=True,
+        creature=True,
     ),
 )
 def i1497p1(c: Cast) -> None:
@@ -979,21 +982,20 @@ def i1510x1(c: Cast) -> None:
     cls=ITEM,
     usage=DAILY,
     action=FREE,
-    reach=Melee(1),
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=NO_TARGET,
     trigger="you hit an enemy with a thunder power using this blade",
     on=Trigger(
         Hit,
-        _of_class("bard", keyword=Keyword.THUNDER),
+        both(by_this("i1510p1"), _of_class("bard", keyword=Keyword.THUNDER)),
         "you hit with a bard thunder power",
+        creature=True,
     ),
 )
 def i1510p1(c: Cast) -> None:
     """Both halves of the printed trigger are header fields on the row that
     hit -- `Power.cls` and `Power.keywords` -- so `get` answers them."""
-    foe = c.target
-    if foe is None:
-        return
+    foe = c.trigger.target
     for e in c.within(2, of=foe, side="enemy"):
         if e != foe:
             c.dazed(on=e, until=When.EONT)
@@ -1122,7 +1124,7 @@ def i1619x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you hit a target with an attack made with this weapon",
-    on=Trigger(Hit, by_this("i1621p1"), "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i1621p1"), "you hit with this weapon", creature=True),
 )
 def i1621p1(c: Cast) -> None:
     """Ongoing fire, and when it stops the burn jumps to a nearby enemy.
@@ -1449,7 +1451,7 @@ def i2060p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target with this weapon",
-    on=Trigger(Hit, by_this("i2116p1"), "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i2116p1"), "you hit with this weapon", creature=True),
 )
 def i2116p1(c: Cast) -> None:
     """"A target of your choice" is any enemy, including the one just hit."""
@@ -1567,7 +1569,7 @@ def i2505x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit a target with this weapon",
-    on=Trigger(Hit, by_this("i2523p1"), "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i2523p1"), "you hit with this weapon", creature=True),
 )
 def i2523p1(c: Cast) -> None:
     c.immobilized(until=When.SAVE_ENDS)
@@ -1598,7 +1600,7 @@ def i2554x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.ILLUSION],
     trigger="you hit an enemy with a bard power using this weapon",
-    on=Trigger(Hit, _of_class("bard"), "you hit an enemy with a bard power"),
+    on=Trigger(Hit, _of_class("bard"), "you hit an enemy with a bard power", creature=True),
 )
 def i2554p1(c: Cast) -> None:
     c.invisible(to=c.target, on=c.me, until=When.EONT)
@@ -1684,7 +1686,7 @@ def i2744p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i2821p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i2821p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i2821p1(c: Cast) -> None:
     """A standing "roll twice and use either" against one creature.
@@ -1789,7 +1791,7 @@ def i2978x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.POISON],
     trigger="you hit an enemy using this weapon",
-    on=Trigger(Hit, by_this("i2978p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i2978p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i2978p1(c: Cast) -> None:
     c.weakened(until=When.SAVE_ENDS)
@@ -1820,7 +1822,7 @@ def i2979x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.POISON],
     trigger="you hit an enemy using this weapon",
-    on=Trigger(Hit, by_this("i2979p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i2979p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i2979p1(c: Cast) -> None:
     c.ongoing(5, DamageType.POISON)
@@ -1894,6 +1896,7 @@ def i3044p1(c: Cast) -> None:
     on=Trigger(
         Hit, both(by_this("i3066p1"), by_keyword(Keyword.WEAPON)),
         "you hit with this weapon",
+        creature=True,
     ),
 )
 def i3066p1(c: Cast) -> None:
@@ -1984,7 +1987,7 @@ def i3147p1(c: Cast) -> None:
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit an adjacent enemy with an attack using this weapon",
     on=Trigger(Hit, both(by_this("i3154p1"), beside_me),
-               "you hit an adjacent enemy with this weapon"),
+               "you hit an adjacent enemy with this weapon", creature=True),
 )
 def i3154p1(c: Cast) -> None:
     """The destination is named by the card, so it is worked out rather
@@ -2040,7 +2043,7 @@ def i3422p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i3422p2"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i3422p2"), "you hit an enemy with this weapon", creature=True),
 )
 def i3422p2(c: Cast) -> None:
     """A beast or a summoned creature is a companion or a servant, which
@@ -2325,6 +2328,7 @@ def i529x1(c: Cast) -> None:
     on=Trigger(
         Hit, both(_hit_a_creature_with_an_aura, by_this("i567p1")),
         "you hit an enemy that has an aura",
+        creature=True,
     ),
 )
 def i567p1(c: Cast) -> None:
@@ -2470,7 +2474,8 @@ def i834x1(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit an enemy with a primal attack power using this weapon",
     on=Trigger(
-        Hit, both(by_this("i845p1"), by_keyword(Keyword.PRIMAL)), "you hit with a primal power"
+        Hit, both(by_this("i845p1"), by_keyword(Keyword.PRIMAL)), "you hit with a primal power",
+        creature=True,
     ),
 )
 def i845p1(c: Cast) -> None:
@@ -2537,7 +2542,7 @@ def i1043p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.TELEPORTATION, Keyword.AUGMENTABLE],
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i1096p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i1096p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i1096p1(c: Cast) -> None:
     """The destination is named, so the square is worked out here rather
@@ -2638,7 +2643,8 @@ def i1231x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC],
     trigger="you hit an enemy with this weapon",
-    on=Trigger(Hit, by_this("i1231p1"), "you hit an enemy with this weapon", at_once=True),
+    on=Trigger(Hit, by_this("i1231p1"), "you hit an enemy with this weapon", at_once=True,
+               creature=True),
 )
 def i1231p1(c: Cast) -> None:
     """One blow that is fire and necrotic at once -- shrugged off only as
@@ -3148,7 +3154,7 @@ def i2418x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with this weapon",
-    on=Trigger(Hit, by_this("i2418p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i2418p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i2418p1(c: Cast) -> None:
     foe = c.target
@@ -3189,6 +3195,7 @@ def i2486x1(c: Cast) -> None:
         both(by_this("i2694p1"),
              either(by_keyword(Keyword.LIGHTNING), by_keyword(Keyword.THUNDER))),
         "you hit with a lightning or thunder power",
+        creature=True,
     ),
 )
 def i2694p1(c: Cast) -> None:
@@ -3279,7 +3286,8 @@ def i2723p2(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a ranged attack using this weapon",
-    on=Trigger(Hit, both(by_this("i2729p1"), by_ranged), "you hit with a ranged attack"),
+    on=Trigger(Hit, both(by_this("i2729p1"), by_ranged), "you hit with a ranged attack",
+               creature=True),
 )
 def i2729p1(c: Cast) -> None:
     """`c.cannot_attack` bars everything or one named victim and takes no
@@ -3444,7 +3452,8 @@ def i2878p1(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit an enemy with a sorcerer attack power using this dagger",
     on=Trigger(
-        Hit, _of_class("sorcerer", attacking=True), "you hit with a sorcerer attack"
+        Hit, _of_class("sorcerer", attacking=True), "you hit with a sorcerer attack",
+        creature=True,
     ),
 )
 def i2901p1(c: Cast) -> None:
@@ -3544,7 +3553,7 @@ def i2946x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.THUNDER],
     trigger="you hit an enemy using this weapon",
-    on=Trigger(Hit, by_this("i2946p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i2946p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i2946p1(c: Cast) -> None:
     """"While the target is taking this damage" is the burn's own hold now,
@@ -3597,7 +3606,7 @@ def i2959x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_me, "you hit an enemy with this weapon", at_once=True),
+    on=Trigger(Hit, by_me, "you hit an enemy with this weapon", at_once=True, creature=True),
 )
 def i2959p1(c: Cast) -> None:
     """"The attack ignores the enemy's immunities and resistances", so it
@@ -3692,7 +3701,8 @@ def i2990p2(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit an enemy with an arcane attack power using this weapon",
     on=Trigger(
-        Hit, both(by_this("i3053p1"), by_keyword(Keyword.ARCANE)), "you hit with an arcane power"
+        Hit, both(by_this("i3053p1"), by_keyword(Keyword.ARCANE)), "you hit with an arcane power",
+        creature=True,
     ),
 )
 def i3053p1(c: Cast) -> None:
@@ -3839,7 +3849,8 @@ def i3141x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING, Keyword.NECROTIC],
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i3141p1"), "you hit an enemy with this weapon", at_once=True),
+    on=Trigger(Hit, by_this("i3141p1"), "you hit an enemy with this weapon", at_once=True,
+               creature=True),
 )
 def i3141p1(c: Cast) -> None:
     """The heal is the damage the card actually dealt, not the number it
@@ -3973,7 +3984,8 @@ def i3152p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FEAR],
     trigger="you hit an adjacent enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i3153p1"), "you hit an adjacent enemy with this weapon"),
+    on=Trigger(Hit, by_this("i3153p1"), "you hit an adjacent enemy with this weapon",
+               creature=True),
 )
 def i3153p1(c: Cast) -> None:
     c.push(5)
@@ -4162,7 +4174,8 @@ def i3486x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit a creature with a melee attack using this weapon",
-    on=Trigger(Hit, both(by_this("i3486p1"), by_melee), "you hit with a melee attack"),
+    on=Trigger(Hit, both(by_this("i3486p1"), by_melee), "you hit with a melee attack",
+               creature=True),
 )
 def i3486p1(c: Cast) -> None:
     c.ongoing(5)
@@ -4257,7 +4270,7 @@ def i571x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you hit a target with the weapon",
-    on=Trigger(Hit, by_this("i605p1"), "you hit with the weapon"),
+    on=Trigger(Hit, by_this("i605p1"), "you hit with the weapon", creature=True),
 )
 def i605p1(c: Cast) -> None:
     """"Each creature adjacent to *you*" -- friend and foe alike, and the
@@ -4401,7 +4414,7 @@ def i1266p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i1266p2"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i1266p2"), "you hit an enemy with this weapon", creature=True),
 )
 def i1266p2(c: Cast) -> None:
     foe = c.target
@@ -4645,7 +4658,8 @@ def i1861x1(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC],
     trigger="you hit an enemy with a psychic attack using this weapon",
     on=Trigger(
-        Hit, both(by_this("i1861p1"), by_keyword(Keyword.PSYCHIC)), "you hit with a psychic power"
+        Hit, both(by_this("i1861p1"), by_keyword(Keyword.PSYCHIC)), "you hit with a psychic power",
+        creature=True,
     ),
 )
 def i1861p1(c: Cast) -> None:
@@ -4795,7 +4809,7 @@ def i2367x1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.CONJURATION],
     trigger="you slay a living creature with an attack using this weapon",
-    on=Trigger(Dropped, by_this("i2437p1"), "you drop an enemy with this weapon"),
+    on=Trigger(Dropped, by_this("i2437p1"), "you drop an enemy with this weapon", creature=True),
 )
 def i2437p1(c: Cast) -> None:
     """Written. The card's whole second paragraph is one parameter now:
@@ -4887,7 +4901,7 @@ def i2855x1(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit an enemy that is taking ongoing damage",
     on=Trigger(Hit, both(by_this("i2866p1"), _burning),
-               "you hit an enemy that is taking ongoing damage"),
+               "you hit an enemy that is taking ongoing damage", creature=True),
 )
 def i2866p1(c: Cast) -> None:
     """"Increase it by 5" is written by reading what is standing and laying
@@ -4938,7 +4952,7 @@ def i2867p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC, Keyword.AUGMENTABLE],
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i2871p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i2871p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i2871p1(c: Cast) -> None:
     amount = c.enhancement
@@ -5166,7 +5180,7 @@ def i3408x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.POISON],
     trigger="you hit an enemy with an attack using this dagger",
-    on=Trigger(Hit, by_me, "you hit an enemy with this dagger"),
+    on=Trigger(Hit, by_me, "you hit an enemy with this dagger", creature=True),
 )
 def i3408p1(c: Cast) -> None:
     """The burn is dealt with the wielder as its source, so an ignore laid
@@ -5228,7 +5242,7 @@ def i3452x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i3452p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i3452p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i3452p1(c: Cast) -> None:
     """"Against the enemy" is a gate on a defence read, and the attack
@@ -5290,7 +5304,7 @@ def i3487p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you drop an undead enemy to 0 hit points",
-    on=Trigger(Dropped, _killed_by_me, "you drop an enemy"),
+    on=Trigger(Dropped, _killed_by_me, "you drop an enemy", creature=True),
 )
 def i456p1(c: Cast) -> None:
     """Declared `SELF`: the downfall event names the fallen creature as its
@@ -5367,7 +5381,7 @@ def i694x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC],
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i694p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i694p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i694p1(c: Cast) -> None:
     """"Your lowest-level arcane encounter attack power" is a question the
@@ -5600,7 +5614,7 @@ def i1078x1(c: Cast) -> None:
     reach=Melee(2),
     target=ONE_CREATURE,
     trigger="you hit a cursed creature with this weapon",
-    on=Trigger(Hit, both(by_me, cursed_by_me), "you hit a cursed enemy"),
+    on=Trigger(Hit, both(by_me, cursed_by_me), "you hit a cursed enemy", creature=True),
 )
 def i1078p1(c: Cast) -> None:
     """"To all creatures" is as wide as the relation goes: it names one
@@ -5724,7 +5738,7 @@ def i1623p1(c: Cast) -> None:
     reach=Melee(2),
     target=ONE_CREATURE,
     trigger="you hit a target with this weapon",
-    on=Trigger(Hit, by_this("i2052p1"), "you hit with this weapon"),
+    on=Trigger(Hit, by_this("i2052p1"), "you hit with this weapon", creature=True),
 )
 def i2052p1(c: Cast) -> None:
     c.ongoing(c.dex_mod + c.enhancement)
@@ -6116,7 +6130,7 @@ def i3488p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you bloody an enemy with an attack that is not a critical hit",
-    on=Trigger(Bloodied, _my_bloodying, "you bloody an enemy", at_once=True),
+    on=Trigger(Bloodied, _my_bloodying, "you bloody an enemy", at_once=True, creature=True),
 
 )
 def i709p1(c: Cast) -> None:
@@ -6299,7 +6313,7 @@ def i1100x1(c: Cast) -> None:
     keywords=[Keyword.RADIANT],
     trigger="you hit an undead creature with this weapon",
     on=Trigger(Hit, both(by_this("i1100p1"), _struck_kind("undead")), "you hit with this weapon",
-        at_once=True),
+        at_once=True, creature=True),
 )
 def i1100p1(c: Cast) -> None:
     c.damage("2d10", dtype=DamageType.RADIANT)
@@ -6539,7 +6553,7 @@ def i1557x1(c: Cast) -> None:
     keywords=[Keyword.FEAR, Keyword.WEAPON],
     attack=Attack(CHA, vs=WILL),
     trigger="you reduce an enemy to 0 hit points with this weapon",
-    on=Trigger(Dropped, by_this("i1557p1"), "you drop an enemy with this weapon"),
+    on=Trigger(Dropped, by_this("i1557p1"), "you drop an enemy with this weapon", creature=True),
 )
 def i1557p1(c: Cast) -> None:
     """The printed "+2 and the enhancement" rides on the roll rather than
@@ -6599,7 +6613,7 @@ def i1687p1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING],
     trigger="you bloody an enemy with an attack",
-    on=Trigger(Bloodied, _my_bloodying, "you bloody an enemy"),
+    on=Trigger(Bloodied, _my_bloodying, "you bloody an enemy", creature=True),
 )
 def i1688p1(c: Cast) -> None:
     """Healing, when the blow that bloodied came through **this** weapon.
@@ -6827,7 +6841,7 @@ def i2030x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with a bard attack power using this blade",
-    on=Trigger(Hit, _of_class("bard", attacking=True), "you hit with a bard attack"),
+    on=Trigger(Hit, _of_class("bard", attacking=True), "you hit with a bard attack", creature=True),
 )
 def i2030p1(c: Cast) -> None:
     foe = c.target
@@ -7035,7 +7049,7 @@ def i2389x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.ZONE],
     trigger="you hit an enemy with this weapon",
-    on=Trigger(Hit, by_this("i2389p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i2389p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i2389p1(c: Cast) -> None:
     """"Heavily obscured" is a zone that sight does not cross. Dismissing
@@ -7046,7 +7060,8 @@ def i2389p1(c: Cast) -> None:
         return
     here = _square_of(c, foe)
     if here is not None:
-        c.zone(spread({here}, 2), blocks_sight=True, until=When.ENCOUNTER)
+        c.endable(c.zone(spread({here}, 2), blocks_sight=True, until=When.ENCOUNTER),
+                  ActionType.FREE)
 
 
 @power(
@@ -7059,7 +7074,7 @@ def i2389p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i2416p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i2416p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i2416p1(c: Cast) -> None:
     """`c.ignore_cover` takes a gate, so the waiver is held to the one
@@ -7078,7 +7093,8 @@ def i2416p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack using this weapon",
-    on=Trigger(Hit, by_this("i2435p1"), "you hit an enemy with this weapon", at_once=True),
+    on=Trigger(Hit, by_this("i2435p1"), "you hit an enemy with this weapon", at_once=True,
+               creature=True),
     keywords=[Keyword.AUGMENTABLE],
 )
 def i2435p1(c: Cast) -> None:

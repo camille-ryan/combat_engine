@@ -1148,7 +1148,7 @@ _M2330_KILL = "it reduces an enemy to 0 hit points"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2330_KILL,
-    on=Trigger(Dropped, by_me, _M2330_KILL),
+    on=Trigger(Dropped, by_me, _M2330_KILL, creature=True),
 )
 def m2330a2(c: Cast) -> None:
     c.temp_hp(20, on=c.me)
@@ -1198,7 +1198,7 @@ _M2613_BLOODIED = "its attack bloodies an enemy"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2613_BLOODIED,
-    on=Trigger(Bloodied, by_me, _M2613_BLOODIED),
+    on=Trigger(Bloodied, by_me, _M2613_BLOODIED, creature=True),
 )
 def m2613a2(c: Cast) -> None:
     foe = _triggering_enemy(c)

@@ -242,10 +242,6 @@ def p2919(c: Cast) -> None:
     duration is rolled by whoever carries the effect -- so written that way
     the avenger would be rolling to lose its own concealment. The relation
     is the same one either way; only the owner of the hold differs.
-
-    Attacking clears `HIDDEN_FROM` for whoever swung, which is the engine's
-    rule and not this row's, so the trick ends at the avenger's next swing
-    whatever the save says.
     """
     victim = c.target
     if c.strike():

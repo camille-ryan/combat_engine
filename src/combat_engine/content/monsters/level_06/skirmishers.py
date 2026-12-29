@@ -60,11 +60,9 @@ from combat_engine.content.monsters.level_04.skirmishers import (
     _charge_rider,
     _guarded_move,
     _has_advantage,
-    _struck,
 )
 from combat_engine.content.monsters.level_05.skirmishers import (
     _MELEE_KINDS,
-    _fly_speed,
     _reach_kind,
 )
 from combat_engine.engine import (
@@ -474,17 +472,10 @@ def m2895a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=ONE_CREATURE,
+    moves_first=("move", 10),
 )
 def m2895a3(c: Cast) -> None:
-    """A pass on the wing: the swing is taken first, for the reason the levels
-    below give on their rows of this shape -- the flight picks its own
-    destination and one taken first can leave the target out of reach.
-    Leaving provokes nothing from the creature it struck, which is the
-    printed exemption. `c.basic` is what "one melee basic attack" names,
-    whichever of its own rows that turns out to be."""
-    c.no_provoke(from_=c.target)
-    c.basic(on=c.target)
-    c.move(_fly_speed(c))
+    c.in_passing(10, at="fly")
 
 
 _M2895_FLANKED = "an enemy moves to a space where it flanks the m2895"
@@ -924,13 +915,10 @@ def m3009a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("shift", 3),
 )
 def m3009a1(c: Cast) -> None:
-    """The swing is taken before the step, for the reason the levels below
-    give: the shift picks its own destination and one taken first can leave
-    the target out of reach. The blade is the row that prints it."""
-    use(c.world, c.me, "m3009a0", targets=[c.target], spend=False)
-    c.shift(3)
+    c.in_passing(3, "m3009a0", shifting=True, quiet="")
 
 
 @power(
@@ -1166,30 +1154,9 @@ def m404a0(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
 )
 def m404a1(c: Cast) -> None:
-    """Six squares, three swings, and nobody hit twice.
-
-    The six are spent two at a time between the swings rather than all at
-    once, because "at any points during his move" is what makes three
-    separate targets reachable and a single step to one destination is not.
-    The row declares no targets: the route decides whom it catches, and the
-    set of who has already been swung at is the printed "only once".
-    """
-    struck: set[int] = set()
-    for _ in range(3):
-        c.shift(2)
-        victim = next(
-            (
-                foe
-                for foe in c.enemies()
-                if foe not in struck and distance_between(c.world, c.me, foe) <= 2
-            ),
-            None,
-        )
-        if victim is None:
-            continue
-        struck.add(victim)
-        for hit in _struck(c, "m404a0", 1, victim):
-            c.damage("1d6", dtype=DamageType.NECROTIC, on=hit, detail="m404a1")
+    c.in_passing(
+        6, "m404a0", shifting=True, times=3, quiet="",
+        after=lambda foe: c.damage("1d6", dtype=DamageType.NECROTIC, on=foe, detail="m404a1"))
 
 
 @power(
@@ -1627,15 +1594,10 @@ def m664a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 4),
 )
 def m664a3(c: Cast) -> None:
-    """The swing is taken first, for the reason the levels below give: the
-    walk picks its own destination and one taken first can leave the target
-    out of reach. Leaving provokes nothing from the creature it struck,
-    which is the printed exemption."""
-    c.no_provoke(from_=c.target)
-    use(c.world, c.me, "m664a1", targets=[c.target], spend=False)
-    c.move(4)
+    c.in_passing(4, "m664a1")
 
 
 # ==========================================================================

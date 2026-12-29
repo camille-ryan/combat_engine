@@ -52,7 +52,6 @@ from combat_engine.content.monsters.level_01.skirmishers_sa import _by_hand
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.skirmishers_sa import (
     _blinding_cloud,
-    _in_and_out,
     _pass_route,
     _swings_in_passing,
 )
@@ -62,7 +61,6 @@ from combat_engine.content.monsters.level_03.skirmishers import _is_bloodied
 from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _adjacent_foes,
     _armed,
-    _mobile_attack,
     _nearest,
     _per_round_rider,
     _shift_up_to,
@@ -442,10 +440,9 @@ def m115887a2(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=NO_TARGET,
-    no_provoke=True,
 )
 def m115887a3(c: Cast) -> None:
-    c.move(4, at="fly")
+    c.move(4, at="fly", no_provoke=True)
 
 
 @power(
@@ -1015,7 +1012,8 @@ def m1936a3(c: Cast) -> None:
     victim = next(iter(c.grabbing()), None)
     if victim is None:
         return
-    c.shift(3, share=True)
+    with c.hauling(only=victim):
+        c.shift(3)
     c.damage("2d6", 3, dtype=DamageType.NECROTIC, on=victim)
 
 
@@ -1524,7 +1522,7 @@ def m3642a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3642a1(c: Cast) -> None:
-    _in_and_out(c, max(1, c.speed_of() // 2))
+    c.in_passing(max(1, c.speed_of() // 2))
 
 
 @power(
@@ -1598,7 +1596,7 @@ def m3775a0(c: Cast) -> None:
     no_provoke=True,
 )
 def m3775a1(c: Cast) -> None:
-    _mobile_attack(c, 6)
+    c.in_passing(6, "m3775a0", at="fly")
 
 
 # --------------------------------------------------------------------------
@@ -1740,7 +1738,7 @@ def m4119a2(c: Cast) -> None:
     no_provoke=True,
 )
 def m4119a3(c: Cast) -> None:
-    _mobile_attack(c, 10)
+    c.in_passing(10, at="fly")
 
 
 @power(
@@ -2100,7 +2098,7 @@ def m4306a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
 )
 def m4306a2(c: Cast) -> None:
-    _mobile_attack(c, c.speed_of())
+    c.in_passing(c.speed_of())
 
 
 # --------------------------------------------------------------------------
@@ -2131,17 +2129,19 @@ def m5299a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    no_provoke=True,
 )
 def m5299a1(c: Cast) -> None:
-    c.move(6, at="fly")
-    c.use_on_a_foe("m5299a0")
-    open_to_it = [f for f in c.in_reach_of("m5299a4")
-                  if has_combat_advantage(c.world, c.me, f)]
-    foe = c.whom(open_to_it, "who to bite", to="swing", optional=True,
-                 ways={f: ("m5299a4",) for f in open_to_it})
-    if foe is not None:
-        c.use_power("m5299a4", on=foe)
+    def swing(foe: int) -> None:
+        c.use_power("m5299a0", on=foe, spend=False)
+        open_to_it = [f for f in c.in_reach_of("m5299a4")
+                      if has_combat_advantage(c.world, c.me, f)]
+        prey = c.whom(open_to_it, "who to bite", to="swing", optional=True,
+                      ways={f: ("m5299a4",) for f in open_to_it})
+        if prey is not None:
+            c.no_provoke(from_=prey, until=When.EOT)
+            c.use_power("m5299a4", on=prey)
+
+    c.in_passing(6, swing, at="fly", reach=c.reach("m5299a0"))
 
 
 @power(
@@ -2397,6 +2397,7 @@ def m5491a6(c: Cast) -> None:
         Hit,
         lambda world, me, ev: ev.attacker == me and ev.power == "m5491a5",
         "it hits an enemy with m5491a5",
+        creature=True,
     ),
 )
 def m5491a7(c: Cast) -> None:
@@ -2573,11 +2574,13 @@ def m5664a1(c: Cast) -> None:
 
 @power("m5664a2", level=6, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
 def m5664a2(c: Cast) -> None:
-    c.shift(c.speed_of())
-    before = [f for f in c.enemies() if c.bloodied(on=f)]
-    foe = c.use_on_a_foe("m5664a0")
-    if foe is not None and c.landed and foe not in before and c.bloodied(on=foe):
-        c.use_power("m5664a0", on=foe)
+    def swing(foe: int) -> None:
+        fresh = not c.bloodied(on=foe)
+        c.use_power("m5664a0", on=foe, spend=False)
+        if c.landed and fresh and c.bloodied(on=foe):
+            c.use_power("m5664a0", on=foe, spend=False)
+
+    c.in_passing(c.speed_of(), swing, shifting=True, reach=c.reach("m5664a0"), quiet="")
 
 
 @power(

@@ -100,13 +100,13 @@ def p13300(c: Cast) -> None:
     written. Nor is "if it takes any damage it disappears": nothing takes a
     conjuration off the board early.
     """
-    c.conjure(
+    c.endable(c.conjure(
         label=c.ref,
         until=When.ENCOUNTER,
         sustain=None,
         speed=c.speed_of(),
         solid=True,
-    )
+    ))
 
 
 @power(

@@ -50,6 +50,8 @@ from .query import (
     enemies,
     hand_for_a_grab,
     is_,
+    mind,
+    quarry,
     team,
 )
 from .resolve import _mods
@@ -77,7 +79,7 @@ RUN_PENALTY = 5
 
 @dataclass(frozen=True)
 class Action:
-    #: power | move | run | shift | charge | stand | escape | second_wind |
+    #: power | move | jump | run | shift | charge | stand | escape | second_wind |
     #: total_defence | coup_de_grace |
     #: bull_rush | grab | aid_attack | aid_defence |
     #: sustain | move_zone | drop | wield | item | instinctive | command |
@@ -132,6 +134,8 @@ class Action:
     #: Only for a rejected option: why the interface should grey it out.
     blocked: str = ""
     path: tuple[Square, ...] = field(default=(), repr=False)
+    #: The side of a square a door hangs on, when it fills none. #2416.
+    side: tuple[Square, Square] | None = None
 
     @property
     def available(self) -> bool:
@@ -168,7 +172,8 @@ def legal(
     """
     out: list[Action] = []
     if not can_act(world, actor):
-        return [Action(kind="end", cost=ActionType.NONE)]
+        return [*_coming_back(world, encounter, actor),
+                Action(kind="end", cost=ActionType.NONE)]
 
     out.extend(_powers(world, encounter, actor, include_blocked))
     out.extend(_recasts(world, encounter, actor))
@@ -195,6 +200,7 @@ def legal(
     out.extend(_spending(world, encounter, actor))
     out.extend(_action_points(world, encounter, actor))
     out.extend(_manoeuvres(world, encounter, actor))
+    out.extend(_drags(world, encounter, actor))
     out.extend(_stabilising(world, encounter, actor))
     out.extend(_first_aid(world, encounter, actor))
     out.extend(_ally_unlocks(world, encounter, actor))
@@ -250,7 +256,30 @@ def legal(
             if a.cost in (ActionType.NONE, ActionType.FREE)
             or a.kind in words or (a.ref and a.ref in words)
         ]
+    if (master := mind(world, actor)) != actor:
+        out = _bidden(world, encounter, actor, master, out)
     return out
+
+
+#: What a creature can't be made to do: what comes once a fight or once a day, and what
+#: is a choice about its turn and no action. #2587.
+_NOT_AT_WILL = frozenset({
+    "action_point", "second_wind", "use_second_wind", "surge_for_points", "delay", "ready"})
+
+
+def _bidden(world: World, encounter: Encounter, actor: int, master: int,
+            menu: list[Action]) -> list[Action]:
+    """*"The dominator chooses a single action ... The only powers and other game features
+    that the dominator can make the creature use are ones that can be used at will."* #2587.
+
+    A free action counts as the one. A dominator who is out cold chooses nothing.
+    """
+    from .query import conscious
+
+    if not (encounter.can_spend(actor, ActionType.MINOR) and conscious(world, master)):
+        return [a for a in menu if a.kind == "end"]
+    return [a for a in menu if a.kind not in _NOT_AT_WILL and not a.augment and (
+        (row := get(a.ref)) is None or row.usage is Usage.AT_WILL)]
 
 
 def _powers(world: World, encounter: Encounter, actor: int, include_blocked: bool) -> list[Action]:
@@ -2012,6 +2041,7 @@ def _shift_offers(world: World, encounter: Encounter, actor: int) -> list[Action
 
 def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
     from .conditions import rules_for
+    from .movement import climb_offers, leaps
     from .query import can_move, can_run, can_walk, speed
 
     out: list[Action] = []
@@ -2070,6 +2100,13 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
                     path=tuple(path),
                 )
             )
+        # Over a pit or a fire that a walk would have to go round or through. #2555.
+        out.extend(Action(kind="jump", cost=ActionType.MOVE, dest=dest, path=leap.path)
+                   for dest, leap in sorted(leaps(world, actor).items()))
+        # Up a side, or down one, with a check. #2200.
+        out.extend(Action(kind="climb", cost=ActionType.MOVE, dest=dest,
+                          path=(*offer.path, dest))
+                   for dest, offer in sorted(climb_offers(world, actor).items()))
     # **Running.** Speed + 2, and you grant combat advantage until the
     # start of your next turn. The engine built no run action at all, so
     # seven content gates reading `kind_ == "run"` -- in fighter, avenger,
@@ -2511,7 +2548,7 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
 _SHED = "shed light"
 
 GRANTABLE = frozenset({
-    "aid_attack", "aid_defence", "command", "dismount", "escape",
+    "aid_attack", "aid_defence", "command", "dismount", "drag", "escape",
     "instinctive", "mount", "move_zone", "pull_grabbed", "second_wind",
     "shift",
     # **`move_companion` arrived with its reader**, which is the rule
@@ -3288,6 +3325,14 @@ def _sustaining(world: World, encounter: Encounter, actor: int) -> list[Action]:
     return out
 
 
+def _coming_back(world: World, encounter: Encounter, actor: int) -> list[Action]:
+    """What a creature off the board may end to come back, if nothing else holds it. #2566."""
+    if not can_act(world, actor, ignoring=Condition.REMOVED):
+        return []
+    return [a for a in _dropping(world, encounter, actor)
+            if a.kind == "drop" and world.effects.live[a.subject or 0].drop_while_gone]
+
+
 def _dropping(world: World, encounter: Encounter, actor: int) -> list[Action]:
     """Ending something deliberately, where the printed line allows it.
 
@@ -3359,6 +3404,10 @@ def _dropping(world: World, encounter: Encounter, actor: int) -> list[Action]:
         # and a minor to its victim.
         cost = seconds.get(eff.id, eff.drop_cost)
         if cost is None or not encounter.can_spend(actor, cost):
+            continue
+        # A card that names who may end it doesn't mean whoever it sits on. #2566.
+        if (eff.drop_by not in (-1, actor) and eff.id not in seconds
+                and not (eff.drop_any is not None and eff.drop_any(world, actor))):
             continue
         # **The condition gates the offer, not the payout.** `Effects.drop`
         # ends the effect before `drop_then` runs, so a payout that refused
@@ -3827,20 +3876,32 @@ def _picking(world: World, encounter: Encounter, actor: int) -> list[Action]:
     `c.grant_action`'s docstring is explicit that a word with no reader is
     carried, costs nothing and does nothing.
     """
-    from .grid import spread
     from .query import squares as occupies
     from .query import works_doors
 
-    if not world.grid.locked or not encounter.can_spend(
+    hung = [d for d in world.grid.doors if d.lock and d.shut]
+    if not (world.grid.locked or hung) or not encounter.can_spend(
         actor, ActionType.STANDARD
     ) or not works_doors(world, actor):
         return []
-    near = spread(occupies(world, actor), 1)
+    near = world.grid.around(occupies(world, actor), 1)
     return [
         Action(kind="open_lock", cost=ActionType.STANDARD, dest=sq)
         for sq in sorted(world.grid.locked)
         if sq in near and _once_a_door(world, actor, sq, near)
-    ]
+    ] + [Action(kind="open_lock", cost=ActionType.STANDARD, dest=at[0], side=at[1])
+         for d in hung if (at := _across(world, actor, d))]
+
+
+def _across(world: World, actor: int, door: Door
+            ) -> tuple[Square, tuple[Square, Square]] | None:
+    """The square beyond a door on a line, and the side it hangs on there, for whoever
+    stands right at it. #2416."""
+    from .query import squares as occupies
+
+    mine = occupies(world, actor)
+    return min((((b if a in mine else a), (a, b)) for a, b in door.sides
+                if a in mine or b in mine), default=None)
 
 
 def _nearest(world: World, actor: int, some: Iterable[Square]) -> Square:
@@ -3865,7 +3926,7 @@ def door_held(world: World, actor: int, door: Door) -> bool:
         return True
     if door.keys is not None and side is not None and side.team is door.keys:
         return False
-    return door.barred or any(sq in world.grid.locked for sq in door.squares)
+    return door.barred or world.grid.lock_on(door) > 0
 
 
 #: What the roll is for, as a row gates a bonus on it and the log tells it. #2300.
@@ -3888,7 +3949,7 @@ def break_dc(world: World, actor: int, door: Door) -> int:
 
     if works_doors(world, actor):
         return _forcing(world, door)[0] if door_held(world, actor, door) else 0
-    held = door.barred or any(sq in world.grid.locked for sq in door.squares)
+    held = door.barred or world.grid.lock_on(door) > 0
     if door.stuck and not held:
         return door.stuck
     return door.breaks if door.breaks_printed else 0
@@ -3896,7 +3957,7 @@ def break_dc(world: World, actor: int, door: Door) -> int:
 
 def _forcing(world: World, door: Door) -> tuple[int, str]:
     """The DC and the purpose: to get a stuck one moving, or to break any other."""
-    held = door.barred or any(sq in world.grid.locked for sq in door.squares)
+    held = door.barred or world.grid.lock_on(door) > 0
     if door.stuck and not held:
         return door.stuck, SHOVE_PURPOSE
     return door.breaks, BREAK_PURPOSE
@@ -3906,14 +3967,14 @@ def door_odds(world: World, actor: int, action: Action) -> float:
     """The chance that this gets its door out of the way. #2300."""
     from .skills import modifier
 
-    door = world.grid.door_at(action.dest)
+    door = world.grid.door_at(action.dest, action.side) if action.dest else None
     if door is None or action.kind == "door":
         return 1.0
     mods = world.get(actor, Mods)
     if action.kind == "open_lock":
         has = modifier(world, actor, "thievery", purpose=LOCK_PURPOSE) + (
             mods.total("open_lock", {}) if mods is not None else 0)
-        need = max(world.grid.locked.get(sq, 0) for sq in door.squares)
+        need = world.grid.lock_on(door)
     else:
         stats = world.get(actor, Stats)
         need, purpose = _forcing(world, door)
@@ -3935,7 +3996,6 @@ def _doors(world: World, encounter: Encounter, actor: int) -> list[Action]:
     whoever is standing in it. An animal does neither, and may break one the page
     gives a number for. #2309.
     """
-    from .grid import spread
     from .query import squares as occupies
     from .query import works_doors
 
@@ -3943,18 +4003,28 @@ def _doors(world: World, encounter: Encounter, actor: int) -> list[Action]:
     if not grid.doors:
         return []
     out: list[Action] = []
-    near = spread(occupies(world, actor), 1)
+    near = world.grid.around(occupies(world, actor), 1)
     for door in grid.doors:
-        beside = door.squares.intersection(near)
-        if not beside or door.broken:
-            continue
-        at = _nearest(world, actor, beside)
+        side: tuple[Square, Square] | None = None
+        if door.sides:
+            hung = _across(world, actor, door)
+            if hung is None or door.broken:
+                continue
+            at, side = hung
+            clear = not any(set(grid.bodies(a)) & set(grid.bodies(b)) for a, b in door.sides)
+        else:
+            beside = door.squares.intersection(near)
+            if not beside or door.broken:
+                continue
+            at = _nearest(world, actor, beside)
+            clear = not any(grid.bodies(s) for s in door.squares)
         if door.shut and not can_open(world, actor, door):
             if break_dc(world, actor, door) and encounter.can_spend(actor, ActionType.STANDARD):
-                out.append(Action(kind="force_door", cost=ActionType.STANDARD, dest=at))
+                out.append(Action(kind="force_door", cost=ActionType.STANDARD, dest=at,
+                                  side=side))
         elif works_doors(world, actor) and encounter.can_spend(actor, ActionType.MINOR) and (
-                door.shut or not any(grid.bodies(s) for s in door.squares)):
-            out.append(Action(kind="door", cost=ActionType.MINOR, dest=at,
+                door.shut or clear):
+            out.append(Action(kind="door", cost=ActionType.MINOR, dest=at, side=side,
                               ref="open" if door.shut else "shut"))
     return out
 
@@ -4160,7 +4230,7 @@ def _recovery(world: World, encounter: Encounter, actor: int) -> list[Action]:
         row = _get(basic)
         if row is None or row.attack is None:
             basic = "mba"
-        for foe in enemies(world, actor):
+        for foe in quarry(world, actor):
             if not alive(world, foe) or distance_between(world, actor, foe) > 1:
                 continue
             if any(condition_rules(c).helpless for c in conditions_on(world, foe)):
@@ -4227,7 +4297,7 @@ def _manoeuvres(world: World, encounter: Encounter, actor: int) -> list[Action]:
     grab_reach = 1 + _stretched(world, actor, "melee", {"as_": "grab"},
                                 printed=1)
     grabs = standard and hand_for_a_grab(world, actor)
-    for foe in enemies(world, actor):
+    for foe in quarry(world, actor):
         if not alive(world, foe) or distance_between(world, actor, foe) > 1:
             continue
         if standard:
@@ -4254,7 +4324,7 @@ def _manoeuvres(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # rush and grab for every adjacent foe in the game, which is a
     # fixture change for a clause two rows print.
     if grabs and grab_reach > 1:
-        for foe in enemies(world, actor):
+        for foe in quarry(world, actor):
             if not alive(world, foe):
                 continue
             apart = distance_between(world, actor, foe)
@@ -4262,6 +4332,28 @@ def _manoeuvres(world: World, encounter: Encounter, actor: int) -> list[Action]:
                 out.append(Action(kind="grab", cost=ActionType.STANDARD,
                                   targets=(foe,)))
     return out
+
+
+def _drags(world: World, encounter: Encounter, actor: int) -> list[Action]:
+    """Walk up to half your speed and take somebody you hold with you. #2415."""
+    from .movement import reachable
+    from .query import can_move, can_walk, speed
+
+    held = [who for who in sorted(world.relations.targets(Relation.GRABBED_BY, actor))
+            if alive(world, who)]
+    pos = world.get(actor, Position)
+    if not held or pos is None or not (can_move(world, actor) and can_walk(world, actor)):
+        return []
+    # A card may make it cheaper, and the cheaper one stands in for the printed.
+    costs = [cost for what, cost in _granted(world, actor) if what == "drag"]
+    pay = next((cost for cost in (*costs, ActionType.STANDARD)
+                if encounter.can_spend(actor, cost)), None)
+    if pay is None:
+        return []
+    ways = reachable(world, actor, speed(world, actor) // 2, kind="walk")
+    return [Action(kind="drag", cost=pay, targets=(who,), dest=dest,
+                   path=tuple(way))
+            for who in held for dest, way in sorted(ways.items()) if dest != pos.square]
 
 
 # --------------------------------------------------------------------------
@@ -4284,7 +4376,7 @@ def _charge_arrived(
     far = p.reach_of(0).size if p is not None and p.reach else 1
     mine = squares(world, actor)
     return all(
-        any(distance(a, b) <= max(1, far) for a in mine for b in squares(world, foe))
+        world.grid.apart(mine, squares(world, foe)) <= max(1, far)
         for foe in foes
     )
 
@@ -4298,11 +4390,15 @@ def _charge_ends_the_turn(world: World, actor: int) -> None:
 
 def perform(world: World, encounter: Encounter, actor: int, action: Action) -> bool:
     """Spend the action and carry it out. False if it was not available."""
+    bidden = mind(world, actor) != actor
     encounter.acting += 1
     try:
         done = _perform(world, encounter, actor, action)
     finally:
         encounter.acting -= 1
+    if done and bidden and action.kind != "end":
+        budget = world.need(actor, Budget)      # that was the one, free or not. #2587
+        budget.standard = budget.move = budget.minor = 0
     # Whoever gives itself away keeps the good of being hidden until the whole action
     # is over, so not after a reaction inside it.
     if done and not encounter.acting:
@@ -4311,7 +4407,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
 
 
 #: The kinds of action that walk, for the roll to stay hidden.
-WALKS = frozenset({"move", "crawl", "run"})
+WALKS = frozenset({"move", "crawl", "run", "jump", "climb"})
 
 
 def still_hidden(world: World, walked: int | None = None) -> None:
@@ -4480,6 +4576,18 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
     if action.kind in ("move", "crawl"):
         walk(world, actor, list(action.path))
         return True
+
+    if action.kind == "jump":
+        from .movement import jump, leaps
+
+        leap = leaps(world, actor).get(action.dest) if action.dest else None
+        return leap is not None and jump(world, actor, leap)
+
+    if action.kind == "climb":
+        from .movement import climb, climb_offers
+
+        offer = climb_offers(world, actor).get(action.dest) if action.dest else None
+        return offer is not None and climb(world, actor, offer)
 
     if action.kind == "delay":
         return encounter.delay_until(actor, action.subject or actor)
@@ -5432,6 +5540,16 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         world.bus.emit(Note(text=f"{actor} sheds light {radius}"))
         return True
 
+    if action.kind == "drag":
+        from .cast import Cast
+
+        who = action.targets[0]
+        cast = Cast(world=world, me=actor, ref="manoeuvre:drag", targets=[who], target=who)
+        if not cast.move_grabbed(on=who):
+            return False
+        with cast.hauling(only=who):
+            return walk(world, actor, list(action.path)) > 0
+
     if action.kind == "pull_grabbed":
         # The grant says a square; `forced` is what moves anybody, so the
         # pull goes through it rather than writing a `Position` by hand --
@@ -5518,22 +5636,24 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         # skill would raise every other use of it.
         from .skills import check
 
-        dc = world.grid.locked.get(action.dest, 0)
+        door = world.grid.door_at(action.dest, action.side) if action.dest else None
+        dc = world.grid.lock_on(door) if door else world.grid.locked.get(action.dest, 0)
         mods = world.get(actor, Mods)
         helped = mods.total("open_lock", {}) if mods is not None else 0
         if check(world, actor, "thievery", dc, bonus=helped, purpose=LOCK_PURPOSE):
             # Only the lock goes. A door stays shut until somebody opens it, as a
             # minor action. #1936.
-            door = world.grid.door_at(action.dest)
-            for sq in door.squares if door is not None else (action.dest,):
-                world.grid.locked.pop(sq, None)
+            if door is not None:
+                world.grid.unlock(door)
+            else:
+                world.grid.locked.pop(action.dest, None)
         return True
 
     if action.kind in ("door", "force_door"):
         from .events import DoorMoved
         from .skills import ability_check
 
-        door = world.grid.door_at(action.dest)
+        door = world.grid.door_at(action.dest, action.side) if action.dest else None
         if door is None:
             return False
         shut = action.kind == "door" and not door.shut

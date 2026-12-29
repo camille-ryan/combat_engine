@@ -37,7 +37,7 @@ from combat_engine.content.monsters.level_02.skirmishers import (
     _conceal,
     _hides_with_cover,
 )
-from combat_engine.content.monsters.level_02.skirmishers_sa import _in_and_out, _melee_only
+from combat_engine.content.monsters.level_02.skirmishers_sa import _melee_only
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -258,24 +258,6 @@ def _per_round_rider(c: Cast, dice: str, matches: Callable[[Any], bool]) -> None
         c.damage(dice, on=ev.target, detail=ref)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
-
-
-def _mobile_attack(c: Cast, total: int, *, shifting: bool = False) -> None:
-    """Move, swing once on the way, move on -- and no opening for the victim.
-
-    The distance is spent in two halves rather than all at once, because "at
-    any point during the movement" is what puts a creature in reach that one
-    step to one destination would not.
-    """
-    half = max(1, total // 2)
-    c.shift(half) if shifting else c.move(half)
-    foe = next(iter(_adjacent_foes(c)), None)
-    if foe is not None:
-        c.no_provoke(from_=foe, on=c.me, until=When.EOT)
-        c.basic(on=foe)
-    rest = total - half
-    if rest > 0:
-        c.shift(rest) if shifting else c.move(rest)
 
 
 def _two_basics(c: Cast, *, separate: bool, between: int = 0, penalty: int = 0) -> None:
@@ -1086,7 +1068,7 @@ def m1136a2(c: Cast) -> None:
     target=NO_TARGET,
     charges=True,
     trigger="it drops an enemy",
-    on=Trigger(Dropped, by_me, "it drops an enemy"),
+    on=Trigger(Dropped, by_me, "it drops an enemy", creature=True),
 
 )
 def m1136a3(c: Cast) -> None:
@@ -1451,7 +1433,7 @@ def m2001a1(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
 )
 def m2001a2(c: Cast) -> None:
-    _mobile_attack(c, 5)
+    c.in_passing(5)
 
 
 @power(
@@ -1462,7 +1444,7 @@ def m2001a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it reduces an enemy to 0 hit points or fewer",
-    on=Trigger(Dropped, by_me, "it drops an enemy"),
+    on=Trigger(Dropped, by_me, "it drops an enemy", creature=True),
 )
 def m2001a3(c: Cast) -> None:
     """It splits, and the copy starts on the same hit points as the original.
@@ -1509,7 +1491,7 @@ def m2022a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2022a1(c: Cast) -> None:
-    _in_and_out(c, max(1, c.speed_of(c.me) // 2))
+    c.in_passing(max(1, c.speed_of(c.me) // 2))
 
 
 @power(
@@ -1819,7 +1801,7 @@ def m3271a2(c: Cast) -> None:
     on=Trigger(Bloodied, about_me, "it is bloodied"),
 )
 def m3271a3(c: Cast) -> None:
-    _mobile_attack(c, 3, shifting=True)
+    c.in_passing(3, shifting=True)
 
 
 # --------------------------------------------------------------------------
@@ -2313,22 +2295,12 @@ def m5066a0(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=8),
 )
 def m5066a1(c: Cast) -> None:
-    """Five squares, one square at a time, and nobody caught twice.
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.slide(2, on=foe)
+            c.prone(on=foe)
 
-    The row declares no targets: the route decides whom it passes, which is
-    what "each enemy it moves adjacent to during the movement" means, and the
-    set of who has already been caught is the rest of that sentence.
-    """
-    struck: set[int] = set()
-    for _ in range(5):
-        c.shift(1)
-        for foe in _adjacent_foes(c):
-            if foe in struck:
-                continue
-            struck.add(foe)
-            if c.strike(on=foe):
-                c.slide(2, on=foe)
-                c.prone(on=foe)
+    c.in_passing(5, swing, shifting=True, times=99, beside=True, quiet="")
 
 
 # --------------------------------------------------------------------------
@@ -3534,7 +3506,7 @@ def m850a1(c: Cast) -> None:
     reach=Melee(1),
     target=NO_TARGET,
     trigger="it hits a bloodied enemy",
-    on=Trigger(Hit, _hit_a_bloodied_enemy, "it hits a bloodied enemy"),
+    on=Trigger(Hit, _hit_a_bloodied_enemy, "it hits a bloodied enemy", creature=True),
     defect="the printed attack line has no defence in the compendium",
 )
 def m850a2(c: Cast) -> None:

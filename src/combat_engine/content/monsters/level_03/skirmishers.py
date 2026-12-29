@@ -76,7 +76,6 @@ from combat_engine.engine import (
     use,
 )
 from combat_engine.engine.events import (
-    AdjacencyGained,
     AttackRolled,
     Bloodied,
     DamageApplied,
@@ -89,7 +88,6 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
-    adjacent,
     bloodied,
     cover_between,
     distance_between,
@@ -318,34 +316,9 @@ def m150a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2795a0(c: Cast) -> None:
-    """It keeps hold of what it is carrying while it walks.
-
-    There is no speed cost for grabbing in the engine -- `Condition.GRABBED`
-    stops the *victim* moving and asks nothing of the grabber -- so the
-    printed exemption has no penalty to lift. What the sentence plainly means
-    is that the creature moves and its prisoner comes with it, and that is
-    what is written: any step that would leave anything Medium or smaller it
-    has hold of behind drags that creature along instead.
-
-    The square it has just left is the wrong destination for a Large body --
-    it is still standing in part of it -- so the prisoner is put in a free
-    square beside wherever the step ended.
-    """
-    me = c.me
-
-    def drag(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for held in c.world.relations.targets(Relation.GRABBED_BY, me):
-            if c.size_of(on=held) not in _SMALL_ENOUGH:
-                continue
-            if adjacent(c.world, me, held):
-                continue
-            landing = _free_square_beside(c, me)
-            if landing is not None:
-                c.pull(1, on=held, to=landing)
-
-    c.watch(Moved, drag, until=When.ENCOUNTER, on=me, label="m2795a0")
+    """It keeps its hold while it walks, on anybody Medium or smaller, and they come along.
+    Grabbing costs nobody speed here, so there is no penalty to lift. #2590."""
+    c.hauls(quiet=False, when=lambda ctx: c.size_of(on=ctx["target"]) in _SMALL_ENOUGH)
 
 
 @power(
@@ -519,35 +492,11 @@ def m2927a2(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=6),
 )
 def m2927a3(c: Cast) -> None:
-    """Five one-square shifts rather than one jump of five.
-
-    `c.shift(5)` picks a destination and steps to it once, so the board only
-    ever sees the creature arrive -- and this line pays out *during* the
-    move, the first time it comes alongside each enemy. Stepping a square at
-    a time is what makes `AdjacencyGained` fire per square, which is the only
-    thing that can answer "for the first time during the move".
-    """
-    me = c.me
-    struck: set[int] = set()
-
-    def alongside(ev: AdjacencyGained) -> None:
-        foe = ev.other
-        if ev.actor != me or foe in struck or foe not in c.enemies():
-            return
-        struck.add(foe)
+    def swing(foe: int) -> None:
         if c.strike(on=foe):
             c.prone(on=foe)
 
-    watching = c.watch(
-        AdjacencyGained, alongside, until=When.ENCOUNTER, on=me, label="m2927a3",
-        waits=True,
-    )
-    try:
-        for _ in range(5):
-            if not c.shift(1):
-                break
-    finally:
-        c.world.effects.end(watching, "the move is over")
+    c.in_passing(5, swing, shifting=True, times=99, beside=True, quiet="")
 
 
 # --------------------------------------------------------------------------
@@ -594,15 +543,10 @@ def m3020a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("shift", 4),
 )
 def m3020a2(c: Cast) -> None:
-    """The attack is taken before the shift, for the reason level 1 gives on
-    its own three of these: the shift picks its own destination and one taken
-    first can leave the target out of reach. The printed line allows either
-    order. The blade is whatever this creature's basic attack actually is,
-    rather than a copy of it."""
-    c.basic()
-    c.shift(4)
+    c.in_passing(4, shifting=True, quiet="")
 
 
 @power(
@@ -776,18 +720,10 @@ def m3071a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", lambda c: c.speed_of()),
 )
 def m3071a1(c: Cast) -> None:
-    """Trample and keep going; leaving provokes nothing from the target.
-
-    The hooves are m3071a0 rather than a copy, so the damage line stays in
-    one place, and the attack is taken before the move for the reason level 1
-    gives: the move picks its own destination and one taken first can leave
-    the target out of reach.
-    """
-    c.no_provoke(from_=c.target)
-    use(c.world, c.me, "m3071a0", targets=[c.target], spend=False)
-    c.move(c.speed_of())
+    c.in_passing(c.speed_of(), "m3071a0")
 
 
 @power(
@@ -823,10 +759,8 @@ _M3071_RIDER_LEVEL = 3
 def m3071a3(c: Cast) -> None:
     """When it runs somebody down, whoever is on its back swings as well.
 
-    Hung on `PowerUsed` rather than written into m3071a1: that is a separate
-    row and cannot reach this one. The announcement comes before the body,
-    so the rider strikes at the same moment the mount does rather than part
-    way along the move -- there is no event for a power having finished.
+    Hung on the kick that m3071a1 makes on its way: by then the mount is beside
+    whoever it kicks, and as m3071a1 starts it may still be far off. #2036.
 
     Only the basic attack is granted. The printed alternative -- forgoing
     both attacks to use one of the rider's own melee powers instead --
@@ -836,7 +770,8 @@ def m3071a3(c: Cast) -> None:
     me = c.me
 
     def alongside(ev: PowerUsed) -> None:
-        if ev.actor != me or ev.power != "m3071a1" or not ev.targets:
+        if ev.actor != me or ev.power != "m3071a0" \
+                or (me, "m3071a1") not in c.world.in_flight or not ev.targets:
             return
         rider = c.rider()
         if rider is None or team(c.world, rider) is not team(c.world, me):
@@ -1056,12 +991,10 @@ def m411a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 8),
 )
 def m411a1(c: Cast) -> None:
-    """Swoop, bite, and away; leaving provokes nothing from the target."""
-    c.no_provoke(from_=c.target)
-    c.basic()
-    c.move(8)
+    c.in_passing(8, at="fly")
 
 
 # --------------------------------------------------------------------------

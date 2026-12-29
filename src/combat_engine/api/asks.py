@@ -17,6 +17,7 @@ from combat_engine.engine import World
 from combat_engine.engine.components import Powers, Side
 from combat_engine.engine.dsl import get
 from combat_engine.engine.events import Hit, Miss, SavingThrow, SkillCheck
+from combat_engine.engine.foresee import may_turn
 from combat_engine.engine.query import bloodied, is_minion
 from combat_engine.engine.types import Team, Usage
 
@@ -50,6 +51,11 @@ LISTS: dict[str, tuple[str, dict[str, Line]]] = {
         "attack.crit": Line("I score a critical hit", "a critical hit")}),
     "self": ("Something I do myself", {
         "self.any": Line("every time", "something they did", "this happens")}),
+    "turn": ("A hit it could turn into a miss", {
+        "turn.yes": Line("it would turn the hit into a miss", "it would turn the hit into a miss",
+                         "this would turn the hit into a miss"),
+        "turn.no": Line("it would still hit", "it would still have been a hit",
+                        "it would still hit")}),
     "me": ("Something is done to me", {
         "me.well": Line("while I'm not bloodied", "something done to them, not bloodied",
                         "this happens and I'm not bloodied"),
@@ -79,6 +85,8 @@ _AGAIN = {"reroll_attack", "reroll_check", "reroll_save"}
 def _line(world: World, me: int, asking: Any) -> str:
     """Which line this moment is. `asking` is what the engine is asking about. A foe's
     blow on a friend is on two lists, and the power's own card says which it waits for."""
+    if asking.turns is not None:
+        return "turn.yes" if asking.turns else "turn.no"
     ways, on_card = list(_ways(world, me, asking)), set(_lists(asking.ref))
     if not on_card:
         return "other.any"
@@ -172,6 +180,13 @@ def _lists(ref: str) -> Iterator[str]:
             yield "foe"
 
 
+def _only_hits(ref: str) -> bool:
+    """Is a blow that lands all it ever waits for?"""
+    row = get(ref)
+    return all({e.__name__ for e in (t.event if isinstance(t.event, tuple) else (t.event,))}
+               <= {"Hit", "AttackRolled"} for t in (row.triggers if row is not None else ()))
+
+
 def usual(ref: str, line: str) -> str:
     """Before anybody has said: ask, but for a second roll where the first was good."""
     row = get(ref)
@@ -187,6 +202,9 @@ def answer_to(habits: Habits, ref: str, line: str) -> str:
 def lines_of(ref: str, habits: Habits) -> list[str]:
     """The lines to show on a power's card: those it can meet, and any answered already."""
     meets = (*_lists(ref), *habits.get(ref, ())) or ("other",)
+    if may_turn(ref):
+        # Whether it would work is the question then, and not how hurt anybody is.
+        meets = ("turn", *habits.get(ref, ()), *(() if _only_hits(ref) else meets))
     return [key for key in LINES if key.startswith(meets)]
 
 

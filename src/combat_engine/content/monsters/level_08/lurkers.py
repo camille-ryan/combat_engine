@@ -222,13 +222,6 @@ def m149a2(c: Cast) -> None:
     second target's roll. Both ignore this row's own attacks for the same
     reason, which is also what "until the m149 attacks" means -- the next
     attack, not this one.
-
-    A third watch puts the relation back. `resolve.attack` clears
-    `HIDDEN_FROM` for whoever swung -- the Stealth rule, and the right
-    default -- which is not this printed line and which every roll of this
-    burst was tripping, so the first target could see again by the time the
-    second was caught. It is only put back while a live effect is still
-    holding it up, so a veil that was ended stays ended.
     """
     me, ref = c.me, c.ref
     if c.first:
@@ -242,17 +235,8 @@ def m149a2(c: Cast) -> None:
             if ev.target == me and ev.attacker != me:
                 _sweep(c, _M149_UNSEEN, "it was hit")
 
-        def broke(ev: RelationCleared) -> None:
-            if ev.kind_ is not Relation.HIDDEN_FROM or ev.source != me:
-                return
-            if ev.why == "attacked" and c.world.effects.carries(
-                Relation.HIDDEN_FROM, me, ev.target
-            ):
-                c.world.relations.set(Relation.HIDDEN_FROM, me, ev.target)
-
         c.watch(AttackRolled, swung, until=When.ENCOUNTER, on=me, label=f"{ref} swung")
         c.watch(Hit, struck, until=When.ENCOUNTER, on=me, label=f"{ref} struck")
-        c.watch(RelationCleared, broke, until=When.ENCOUNTER, on=me, label=f"{ref} veil")
     victim = c.target
     if victim is None or not c.strike():
         return
@@ -994,11 +978,8 @@ def m727a3(c: Cast) -> None:
     measures -- and the way out is a square next to the victim, chosen then
     rather than now.
 
-    Two things are left out. Ending it early is printed as a free action and
-    there is nothing for a creature that cannot act to spend one on. And
-    "only one creature at a time" needs no guard: it is removed from play
-    for as long as the possession lasts, so it cannot reach this row again
-    while it is inside somebody.
+    "Only one creature at a time" needs no guard: it is removed from play for as
+    long as the possession lasts, so it cannot reach this row again meanwhile.
     """
     me, victim = c.me, c.target
     victim = c.target
@@ -1018,3 +999,4 @@ def m727a3(c: Cast) -> None:
         _appear_beside(c, victim)
 
     ridden.on_end.append(step_out)
+    c.endable(ridden, FREE, by=me, while_gone=True)

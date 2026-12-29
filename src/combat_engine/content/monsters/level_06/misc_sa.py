@@ -484,18 +484,7 @@ def m5979a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5979a1(c: Cast) -> None:
-    """"Shifts up to 3 squares and can use [the basic attack] against up to
-    three enemies during the shift" -- one square at a time, one swing per
-    newly adjacent foe not yet struck."""
-    struck: set[int] = set()
-    for _ in range(3):
-        c.shift(1)
-        foe = c.whom([f for f in c.enemies() if c.adjacent(f) and f not in struck],
-                     "who to attack", to="swing")
-        if foe is None:
-            continue
-        struck.add(foe)
-        c.use_power("m5979a0", on=foe)
+    c.in_passing(3, "m5979a0", shifting=True, times=3, quiet="")
 
 
 @power(

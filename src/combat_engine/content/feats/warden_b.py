@@ -304,7 +304,7 @@ def f2552(c: Cast) -> None:
 @power("f2559", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an enemy with p1766",
-       on=Trigger(Hit, _hit_with("p1766"), "you hit with that power"))
+       on=Trigger(Hit, _hit_with("p1766"), "you hit with that power", creature=True))
 def f2559(c: Cast) -> None:
     """The burn is paid to the marked enemies rather than to the one that
     was hit, which may not be marked at all."""

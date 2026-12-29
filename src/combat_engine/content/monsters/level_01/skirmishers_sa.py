@@ -84,6 +84,7 @@ from combat_engine.engine.events import (
     Hit,
     Miss,
     Moved,
+    MoveEnd,
     MoveStart,
     SurgeSpent,
     TurnEnd,
@@ -240,24 +241,6 @@ def _crowd_around(c: Cast, victim: int, *, least: int) -> bool:
         )
         >= least
     )
-
-
-def _mobile_attack(c: Cast, total: int, *, ranged: bool = False) -> None:
-    """Move, swing once on the way, move on -- and no opening for the victim.
-
-    The distance is spent in two halves rather than all at once, because "at
-    any point during the movement" is what puts a creature in reach that one
-    step to one destination would not.
-    """
-    half = max(1, total // 2)
-    c.move(half)
-    foe = next(iter(_adjacent_foes(c, 99 if ranged else 1)), None)
-    if foe is not None:
-        c.no_provoke(from_=foe, on=c.me, until=When.EOT)
-        c.basic(on=foe, ranged=ranged)
-    rest = total - half
-    if rest > 0:
-        c.move(rest)
 
 
 def _shift_through(c: Cast, total: int) -> bool:
@@ -649,7 +632,8 @@ def m3332a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3332a2(c: Cast) -> None:
-    _mobile_attack(c, c.speed_of(), ranged=True)
+    c.in_passing(max(1, c.speed_of() // 2), lambda foe: c.basic(on=foe, ranged=True),
+                 reach=c.reach("m3332a1"), quiet="all")
 
 
 @power(
@@ -926,21 +910,13 @@ def m4591a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4591a1(c: Cast) -> None:
-    """It drags what it is holding along behind it.
-
-    The pull is taken *after* the move and aimed at the creature being held,
-    which is what "with it" means: pulling first would drag the victim to
-    where the beast already was. The waiver is laid on both of them, because
-    the printed line exempts both.
-    """
+    """It drags what it holds along, and neither gives anybody an opening. #2590."""
     held = c.grabbing()
-    half = max(1, c.speed_of() // 2)
     for victim in held:
         c.no_provoke(on=victim, until=When.EOT)
     c.no_provoke(on=c.me, until=When.EOT)
-    c.move(half)
-    for victim in held:
-        c.pull(half, on=victim)
+    with c.hauling():
+        c.move(max(1, c.speed_of() // 2))
 
 
 # --------------------------------------------------------------------------
@@ -2380,12 +2356,7 @@ def m6553a1(c: Cast) -> None:
         c.bonus(d, 5, on=c.me, until=When.EOT) for d in (AC, FORT, REF, WILL)
     ]
     try:
-        half = max(1, c.speed_of() // 2)
-        step = max(1, half // 2)
-        c.shift(step)
-        c.use_on_a_foe("m6553a0")
-        if half - step > 0:
-            c.shift(half - step)
+        c.in_passing(max(1, c.speed_of() // 2), "m6553a0", shifting=True, quiet="")
     finally:
         for guard in held:
             if guard is not None:
@@ -2489,29 +2460,27 @@ def m6621a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("actions.move_grabbed()",),
 )
 def m6621a1(c: Cast) -> None:
-    """It can attempt to haul what it is holding as part of any action it
-    also moves in.
+    """As it sets out it may try to move whom it holds: the printed Strength attack
+    against Fortitude, and on a hit they come along for that move. On a miss it can
+    still go, and the hold ends as it does for anybody. #2590."""
+    me = c.me
+    along: list[Effect] = []
 
-    **Re-aimed, because `c.drags_grabbed()` was standing for two different
-    cards and the claim that nothing can be hung off a walk is false.**
-    `monsters.level_12.minions_sd._drags_its_captive` watches `Moved` for the
-    whole encounter and slides every captive into the square just vacated,
-    and `m5481a1` calls it -- but that card reads "when it moves, it pulls
-    with it any creature grabbed by it", unconditionally, and waives the
-    captive's opportunity attack as well.
+    def off(ev: MoveStart) -> None:
+        if ev.actor != me or ev.kind_ not in ("walk", "shift", "run", "charge"):
+            return
+        held = c.choose(sorted(c.grabbing(of=me)), f"{c.ref}: whom it drags")
+        if held is not None and c.move_grabbed(on=held):
+            along.extend(c.hauls(only=held, until=When.EOT, quiet=False))
 
-    This card says it *can attempt* to move a grabbed target, and says so
-    about any action it moves in -- a relaxation of the printed manoeuvre,
-    which is its own action and a Strength attack against the captive's
-    Fortitude. That manoeuvre is not in this engine: `actions.legal` offers
-    bull rush, grab and the two aids and nothing for a captive, and
-    `movement.py` never mentions a grab. So there is nothing here for the
-    permission to relax, and writing the automatic pull instead would be a
-    stronger rule than the card carrying a waiver the card never grants.
-    """
+    def there(ev: MoveEnd) -> None:
+        while ev.actor == me and along:
+            c.world.effects.end(along.pop(), "it has stopped")
+
+    c.watch(MoveStart, off, until=When.ENCOUNTER, on=me, label=f"{c.ref} sets out")
+    c.watch(MoveEnd, there, until=When.ENCOUNTER, on=me, label=f"{c.ref} arrives")
 
 
 @power(
@@ -2553,22 +2522,23 @@ def m6621a2(c: Cast) -> None:
     attack=Attack(vs=REF, printed=4),
     damage=Damage("1d8", 4, kind=LIMITED),
     requires=_not_grabbing,
+    moves_first=("shift", lambda c: c.speed_of()),
     requires_text="it must have no creature grabbed",
 )
 def m6621a3(c: Cast) -> None:
-    """A pounce: the swing, then the rest of the run.
+    """A pounce.
 
     "Recharge when it hits with bite" is laid on top of the printed 6+ rather
     than instead of it -- the number stays in the header because that is what
     `actions.recharge` rolls and what the card shows, and the two only ever
     agree to make the row available sooner.
     """
-    if c.strike():
-        c.hit()
-        c.grab(dc=12)
-    c.move(c.speed_of())
-    if not c.first:
-        return
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+            c.grab(on=foe, dc=12)
+
+    c.in_passing(c.speed_of(), swing, shifting=True, quiet="")
     me, ref = c.me, c.ref
 
     def bit(ev: Hit) -> None:

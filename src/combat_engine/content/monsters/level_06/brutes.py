@@ -590,7 +590,7 @@ def _bit_a_bleeding_one(world: World, me: int, ev: Hit) -> bool:
     attack=Attack(vs=AC, printed=7),
     damage=Damage("1d6", 2),
     trigger=_M233_SCENT,
-    on=Trigger(Hit, when=_bit_a_bleeding_one, text=_M233_SCENT),
+    on=Trigger(Hit, when=_bit_a_bleeding_one, text=_M233_SCENT, creature=True),
 )
 def m233a1(c: Cast) -> None:
     """A second set of jaws into the same target.
@@ -1274,8 +1274,8 @@ def _felled_by_me(world: World, me: int, ev: Event) -> bool:
     target=NO_TARGET,
     trigger=_M3084_BLOOD,
     on=[
-        Trigger(Bloodied, when=_felled_by_me, text="the m3084 bloodies an enemy"),
-        Trigger(Dropped, when=_felled_by_me, text="or drops one to 0 hit points"),
+        Trigger(Bloodied, when=_felled_by_me, text="the m3084 bloodies an enemy", creature=True),
+        Trigger(Dropped, when=_felled_by_me, text="or drops one to 0 hit points", creature=True),
     ],
 )
 def m3084a3(c: Cast) -> None:

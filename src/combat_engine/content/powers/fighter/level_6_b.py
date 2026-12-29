@@ -172,6 +172,7 @@ def p10335(c: Cast) -> None:
     """
     me = c.me
     stance = c.stance(label=c.ref)
+    c.endable(stance, ActionType.FREE)
 
     def shoulder(ev: DamageRolled) -> None:
         if ev.target == me or ev.amount <= 0 or ev.target not in allies(c.world, me):

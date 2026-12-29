@@ -1777,7 +1777,7 @@ def i3015p1(c: Cast) -> None:
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy with an arcane attack power",
        on=Trigger(Hit, _my_power_with(Keyword.ARCANE, other_than="i3042p1"),
-                  "you hit with an arcane power"))
+                  "you hit with an arcane power", creature=True))
 def i3042p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is None:
@@ -1905,6 +1905,9 @@ def i540x1(c: Cast) -> None:
         # point on nothing. The card says "power"; in this engine a power
         # is the thing that costs an action.
         and row.action is not ActionType.NONE
+        # Nor an answer to something: used as a standard action it has nothing
+        # to answer, and the armour's use of the day was spent on that. #1955.
+        and not row.triggers
     )
     if not offered:
         c.note(f"{c.ref}: nothing martial of its level to store")
@@ -1969,7 +1972,7 @@ def i549p1(c: Cast) -> None:
 @power("i664p1", level=3, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit a target after a charge",
-       on=Trigger(Hit, both(by_me, by_charge), "you hit with a charge"))
+       on=Trigger(Hit, both(by_me, by_charge), "you hit with a charge", creature=True))
 def i664p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is None:
@@ -2813,7 +2816,7 @@ def i610x1(c: Cast) -> None:
 @power("i632p1", level=4, cls=ITEM, usage=DAILY, action=REACTION,
        reach=PERSONAL, target=NO_TARGET,
        trigger="an ally near your spirit companion hits an enemy",
-       on=Trigger(Hit, _ally_hits, "an ally hits an enemy"),
+       on=Trigger(Hit, _ally_hits, "an ally hits an enemy", creature=True),
        keywords=[Keyword.SPIRIT])
 def i632p1(c: Cast) -> None:
     """The companion is the centre of both halves, so the distance is
@@ -2843,7 +2846,7 @@ def i699p1(c: Cast) -> None:
 @power("i728p1", level=4, cls=ITEM, usage=ENCOUNTER, action=FREE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you or an ally within 5 squares bloodies an enemy",
-       on=Trigger(Bloodied, _we_bloodied_one, "you or an ally bloodies an enemy"))
+       on=Trigger(Bloodied, _we_bloodied_one, "you or an ally bloodies an enemy", creature=True))
 def i728p1(c: Cast) -> None:
     """The payout goes to whoever struck the blow, which `Bloodied.source`
     names, and it runs on that creature's own clock -- `When.EOTNT`, not
@@ -2946,7 +2949,7 @@ def i1522x1(c: Cast) -> None:
        reach=PERSONAL, target=NO_TARGET, keywords=[Keyword.HEALING],
        trigger="an ally within 5 squares hits a flanked enemy with a melee attack",
        on=Trigger(DamageApplied, _ally_flanking_melee_hit,
-                  "an ally hits a flanked enemy in melee"))
+                  "an ally hits a flanked enemy in melee", creature=True))
 def i2013p1(c: Cast) -> None:
     """The last of the marker was "`DamageApplied` names no power", and it
     does: `detail` is the ref of whatever dealt the blow, and
@@ -3168,11 +3171,10 @@ def i3125x1(c: Cast) -> None:
 @power("i3125p1", level=5, cls=ITEM, usage=ENCOUNTER, action=STANDARD,
        reach=PERSONAL, target=SELF, keywords=[Keyword.ILLUSION])
 def i3125p1(c: Cast) -> None:
-    """"Until you attack" wants no watch: invisibility is `HIDDEN_FROM`
-    and `resolve.attack` clears it for whoever swung, after the swing has
-    had the benefit. "You can end this effect as a minor action" is
+    """"Until you attack" wants no watch: `until_it_attacks` ends it after
+    the swing has had the benefit. "You can end this effect as a minor action" is
     `c.endable`, which puts a `drop` on the wearer's action menu."""
-    c.endable(c.invisible(on=c.me, until=When.ENCOUNTER))
+    c.endable(c.invisible(on=c.me, until=When.ENCOUNTER, until_it_attacks=True))
 
 
 @power("i3424x1", level=5, cls=ITEM, action=ActionType.NONE,

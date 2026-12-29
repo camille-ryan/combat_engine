@@ -2595,25 +2595,7 @@ def m6202a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6202a2(c: Cast) -> None:
-    """A pass: the flight is spent in two halves, because "at any point
-    during the move" is what brings a creature into reach that one run to one
-    destination would not.
-
-    The distance is flown rather than walked -- `c.move(at=)` names the mode,
-    and this creature's legs are slower than its wings. The printed exemption
-    is from the *target's* opportunity attack alone, so it is laid against
-    that creature and not against the board.
-    """
-    me = c.me
-    total = c.speed_of()
-    half = max(1, total // 2)
-    c.move(half, at="fly")
-    victim = c.use_on_a_foe("m6202a1", spend=False)
-    if victim is not None:
-        c.no_provoke(from_=victim, on=me, until=When.EOT)
-    rest = total - half
-    if rest > 0:
-        c.move(rest, at="fly")
+    c.in_passing(c.speed_of(at="fly"), "m6202a1", at="fly")
 
 
 @power(
@@ -3089,8 +3071,8 @@ def _my_critical(world: World, me: int, ev: Hit) -> bool:
     target=NO_TARGET,
     trigger=_M997_OPENING,
     on=(
-        Trigger(Hit, when=_my_critical, text=_M997_OPENING),
-        Trigger(Dropped, when=by_me, text=_M997_OPENING),
+        Trigger(Hit, when=_my_critical, text=_M997_OPENING, creature=True),
+        Trigger(Dropped, when=by_me, text=_M997_OPENING, creature=True),
     ),
 )
 def m997a4(c: Cast) -> None:

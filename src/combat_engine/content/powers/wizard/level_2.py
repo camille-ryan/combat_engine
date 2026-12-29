@@ -321,7 +321,7 @@ def p11032(c: Cast) -> None:
     ]
     while len(mine) >= max(1, c.int_mod):
         c.world.zones.end(mine.pop(0), "too many at once")
-    c.zone({where}, label=c.ref, until=When.ENCOUNTER, difficult=True)
+    c.endable(c.zone({where}, label=c.ref, until=When.ENCOUNTER, difficult=True))
 
 
 @power(

@@ -117,7 +117,6 @@ from combat_engine.engine import (
     use,
 )
 from combat_engine.engine.events import (
-    AdjacencyGained,
     AttackDeclared,
     Bloodied,
     DamageApplied,
@@ -512,35 +511,7 @@ def m147a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m147a4(c: Cast) -> None:
-    """A step, with a swing at either end of it.
-
-    The spec names a row belonging to a different stat block -- a level 13
-    creature's, at a level 13 attack bonus -- which is the same
-    cross-reference the level 8 batch found twice. The row this creature
-    plainly means is its own longer reach, m147a2, and that is what is
-    swung; see the report.
-
-    One swing before the step and one after, because the two have to land on
-    different creatures and a step is what puts a second one in reach. The
-    second is offered rather than taken: the printed line says once **or**
-    twice.
-    """
-    me = c.me
-    struck: list[int] = []
-
-    def swing() -> None:
-        near = sorted(
-            foe for foe in c.enemies() if c.distance(foe) <= 2 and foe not in struck
-        )
-        victim = c.choose(near, "m147a4: which enemy") if near else None
-        if victim is not None:
-            struck.append(victim)
-            use(c.world, me, "m147a2", targets=[victim], spend=False)
-
-    swing()
-    c.shift(max(1, c.speed_of() // 2))
-    if not struck or c.may("swing a second time"):
-        swing()
+    c.in_passing(max(1, c.speed_of() // 2), "m147a2", shifting=True, times=2, quiet="")
 
 
 _M147_MISSED = "an attack misses the m147"
@@ -815,7 +786,7 @@ def _m2976_felled(world: World, me: int, ev: DamageApplied) -> bool:
     reach=PERSONAL,
     target=SELF,
     trigger=_M2976_FELLED,
-    on=Trigger(DamageApplied, when=_m2976_felled, text=_M2976_FELLED),
+    on=Trigger(DamageApplied, when=_m2976_felled, text=_M2976_FELLED, creature=True),
 )
 def m2976a5(c: Cast) -> None:
     """Off the damage, because the two events that name bloodying and
@@ -921,32 +892,9 @@ def m3072a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3072a1(c: Cast) -> None:
-    """It walks its two squares and lashes out at everything it passes.
-
-    `AdjacencyGained` read from the other side of the usual: `mover` has to
-    be this creature, because the printed line is about **its** approach
-    rather than somebody else's. That field is what `closed_on_me` reads to
-    exclude exactly this case, and without it the two sentences are the same
-    event. The pair is emitted mirrored, so `actor` is checked as well or
-    every neighbour is counted twice.
-
-    The swings come after the step rather than during it: an attack resolved
-    from inside `movement.step` would land while the creature is between
-    squares, and the printed line settles for "during the shift".
-    """
     me = c.me
     _recharge_on(c, Bloodied, lambda ev: ev.actor == me)
-    met: list[int] = []
-
-    def closed(ev: AdjacencyGained) -> None:
-        if ev.mover == me and ev.actor == me and ev.other not in met:
-            met.append(ev.other)
-
-    watcher = c.watch(AdjacencyGained, closed, until=When.EOT, on=me, label=c.ref)
-    c.shift(2)
-    c.world.effects.end(watcher, "the shift is over")
-    for who in met:
-        use(c.world, me, "m3072a0", targets=[who], spend=False)
+    c.in_passing(2, "m3072a0", shifting=True, times=99, beside=True, quiet="")
 
 
 _M3072_HURT = "the m3072 takes damage from an attack"
@@ -1475,19 +1423,7 @@ def m4782a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
 )
 def m4782a2(c: Cast) -> None:
-    """"At any point during the shift" is either side of it, and the side is
-    chosen by where there is somebody to hit: the swing goes first when it
-    can, because a step picks its own destination and one taken first can
-    leave the target out of reach."""
-    victim = _adjacent_foe(c, "m4782a2")
-    if victim is not None:
-        use(c.world, c.me, "m4782a1", targets=[victim], spend=False)
-        c.shift(4)
-        return
-    c.shift(4)
-    later = _adjacent_foe(c, "m4782a2")
-    if later is not None:
-        use(c.world, c.me, "m4782a1", targets=[later], spend=False)
+    c.in_passing(4, "m4782a1", shifting=True, quiet="")
 
 
 @power(

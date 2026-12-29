@@ -23,6 +23,7 @@ from dataclasses import MISSING, asdict, dataclass, field, fields
 from typing import Any
 
 from .grid import Square
+from .made import Share
 from .types import (
     ActionType,
     Condition,
@@ -525,6 +526,8 @@ class Moved(Event):
     #: `0` on every ordinary move. See the docstring for `f2459`, which
     #: is the row that needs it.
     stretched_: int = field(default=0, repr=False)
+    #: Whether this step was part of a jump, so the page can draw one leap. #2555.
+    leapt_: bool = field(default=False, repr=False)
 
 
 @dataclass
@@ -950,6 +953,8 @@ class AttackRolled(Swung, Event):
     total: int
     defence: int
     advantage: bool
+    #: What `total` is made of. See `made.py`.
+    made: tuple[Share, ...] = field(default=(), repr=False, kw_only=True)
 
 
 @dataclass
@@ -977,6 +982,8 @@ class DamageRolled(Decision):
     amount: int
     dtype: DamageType
     detail: str
+    #: What `amount` is made of. See `made.py`.
+    made: tuple[Share, ...] = field(default=(), repr=False, kw_only=True)
     #: The **whole** type of the blow, for a blow that is more than one --
     #: "1d8 lightning and thunder damage" is one roll of two types, which
     #: resistance reads as a unit. Empty is the ordinary case and means
@@ -1028,6 +1035,8 @@ class DamageApplied(Event):
     #: this event -- and one content row had already been routed off `Hit`
     #: to work around it without anyone noticing why.
     detail: str = ""
+    #: What `amount` and `absorbed` together are made of. See `made.py`.
+    made: tuple[Share, ...] = field(default=(), repr=False, kw_only=True)
     #: The weapon the blow came through, by ref -- an attribute, not a
     #: field. See `Bloodied.weapon`.
     #: The whole type of the blow, as on `DamageRolled`. Empty means "just

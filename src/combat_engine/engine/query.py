@@ -42,7 +42,8 @@ from .conditions import (
     rules_for,
 )
 from .conditions import rules_for as _rules_for
-from .grid import Square, between, footprint, linked_spread, spread
+from .grid import Square, footprint, linked_spread
+from .grid import spread as spread  # content asks for it here
 from .types import (
     DEFENCES,
     Ability,
@@ -168,8 +169,10 @@ def creatures(world: World) -> list[int]:
 
     A companion is one of these. It has hit points and a square and is a
     legitimate target, which is the whole reason it is not a `Conjuration`.
+
+    A trap that can be broken has both too and is not one: `dsl.candidates` offers it. #2076.
     """
-    return list(world.having(Health, Position))
+    return [e for e in world.having(Health, Position) if world.get(e, Trap) is None]
 
 
 def combatants(world: World) -> list[int]:
@@ -465,6 +468,35 @@ def allies(world: World, eid: int, *, companions: bool = False) -> list[int]:
         # heal it or buff it. #714.
         and world.get(o, Conjuration) is None
     ]
+
+
+def mind(world: World, eid: int) -> int:
+    """Who decides what this creature does now: itself, or whoever dominates it. #2587.
+
+    *"The creature can't take actions voluntarily. Instead, the dominator chooses a single
+    action for the creature to take on the creature's turn."* Only on that turn: away from
+    it a dominated creature has nothing to choose. A trap has no mind to lend.
+    """
+    if world.turn != eid or Condition.DOMINATED not in active(world, eid):
+        return eid
+    for eff in reversed(world.effects.of(eid)):
+        if eff.suspended or not (Condition.DOMINATED in eff.conditions or any(
+                kind is Relation.DOMINATED_BY for kind, *_ in eff.relations)):
+            continue
+        master = next((s for kind, s, _ in eff.relations if kind is Relation.DOMINATED_BY),
+                      eff.source)
+        if master != eid and world.get(master, Side) is not None:
+            return master
+    return eid
+
+
+def quarry(world: World, eid: int) -> list[int]:
+    """Whom an attack on "one creature" may be aimed at: its foes, and its friends as well
+    if somebody else is choosing. *"The creature's allies remain its allies."* #2587."""
+    if mind(world, eid) == eid:
+        return enemies(world, eid)
+    return [*enemies(world, eid),
+            *(a for a in allies(world, eid, companions=True) if alive(world, a))]
 
 
 def enemies(world: World, eid: int) -> list[int]:
@@ -1026,7 +1058,7 @@ def familiar_echoes(world: World, eid: int) -> bool:
 
 
 def distance_between(world: World, a: int, b: int) -> int:
-    return between(squares(world, a), squares(world, b))
+    return world.grid.apart(squares(world, a), squares(world, b))
 
 
 def adjacent(world: World, a: int, b: int) -> bool:
@@ -1040,7 +1072,7 @@ def adjacent(world: World, a: int, b: int) -> bool:
     """
     mine = squares(world, a)
     theirs = squares(world, b)
-    if spread(mine, 1) & theirs:
+    if world.grid.around(mine, 1) & theirs:
         return True
     return bool(world.grid.links and linked_spread(world.grid.links, mine, 1) & theirs)
 
@@ -1164,7 +1196,6 @@ def nearest_enemy(world: World, of: int, *, seen: bool = False) -> list[int]:
     and does not stand in the way of the next. #2457.
     """
     from .components import Mods
-    from .grid import distance
 
     foes = [e for e in enemies(world, of) if alive(world, e)
             and (not seen or (line_of_sight(world, of, e) and not unseen_by(world, of, e)))]
@@ -1175,7 +1206,7 @@ def nearest_enemy(world: World, of: int, *, seen: bool = False) -> list[int]:
         mine, theirs = squares(world, of), squares(world, foe)
         if not mine or not theirs:
             continue
-        away[foe] = min(distance(a, b) for a in mine for b in theirs)
+        away[foe] = world.grid.apart(mine, theirs)
     if not away:
         return []
     least = min(away.values())
@@ -1253,7 +1284,6 @@ def nearest_creature(world: World, of: int) -> list[int]:
     Excludes `of` itself, since a creature compelled to attack the
     nearest creature is not thereby compelled to attack itself.
     """
-    from .grid import distance
 
     others = [
         c for c in creatures(world)
@@ -1269,7 +1299,7 @@ def nearest_creature(world: World, of: int) -> list[int]:
         theirs = squares(world, who)
         if not theirs:
             continue
-        away[who] = min(distance(a, b) for a in mine for b in theirs)
+        away[who] = world.grid.apart(mine, theirs)
     if not away:
         return []
     least = min(away.values())
@@ -1310,7 +1340,6 @@ def _narrow(
     }
     if not visible:
         return set()
-    from .grid import distance
 
     mine = squares(world, actor)
     if not mine:
@@ -1319,7 +1348,7 @@ def _narrow(
     for who in visible:
         theirs = squares(world, who)
         if theirs:
-            away[who] = min(distance(a, b) for a in mine for b in theirs)
+            away[who] = world.grid.apart(mine, theirs)
     if not away:
         return set()
     least = min(away.values())
@@ -3596,7 +3625,7 @@ def threatened_by(world: World, eid: int) -> list[int]:
         foe
         for foe in enemies(world, eid)
         if alive(world, foe) and can_act(world, foe)
-        and spread(squares(world, foe), _threat(world, foe, eid))
+        and world.grid.around(squares(world, foe), _threat(world, foe, eid))
         & squares(world, eid)
     )
 
@@ -3758,6 +3787,8 @@ def _barred_from_flanking(world: World, eid: int) -> bool:
     # is empty, so this returned `[]` rather than `False` for every
     # creature carrying no modifiers -- falsy, so no caller was ever
     # wrong, and the annotation said `bool`.
+    if Condition.DOMINATED in active(world, eid):       # the third line of it. #2587
+        return True
     return bool(mods is not None and mods.items
                 and mods.total("cannot_flank", {}) > 0)
 
@@ -3782,7 +3813,7 @@ def _near_space(
     next to things its body is not -- see `_flank_stand_ins`. Everything
     `_near` did is here; that function is now one line over it.
     """
-    if spread(mine, 1) & space:
+    if world.grid.around(mine, 1) & space:
         return True
     return bool(
         world.grid.links and linked_spread(world.grid.links, mine, 1) & space
@@ -3830,7 +3861,7 @@ def _flank_stand_ins(
     grid = world.grid
     return frozenset(
         stand
-        for stand in spread(mine, gap) & spread(space, 1)
+        for stand in grid.around(mine, gap) & grid.around(space, 1)
         if stand not in mine
         and grid.passable(stand)
         and grid.occupant(stand) is None

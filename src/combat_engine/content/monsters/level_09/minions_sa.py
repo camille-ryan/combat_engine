@@ -46,9 +46,8 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import Dropped, Hit, TurnStart
-from combat_engine.engine.grid import spread
 from combat_engine.engine.monster_math import MINION
-from combat_engine.engine.query import flanked_by, squares, team
+from combat_engine.engine.query import flanked_by, team
 from combat_engine.engine.triggers import Trigger, about_me, targets_me
 
 # --------------------------------------------------------------------------
@@ -292,19 +291,10 @@ def m6641a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", lambda c: c.speed_of(at="fly")),
 )
 def m6641a1(c: Cast) -> None:
-    """"Uses bite at any point during that movement" has no finer unit than
-    move-then-strike; the attack and damage are `m6641a0`'s own, so this row
-    carries none of its own. So the flight is aimed at the creature the bite
-    is for -- it is the half that has to close."""
-    me = c.me
-    victim = c.target
-    c.no_provoke(on=me, until=When.EOT, when=lambda ctx: bool(
-        victim is not None and spread(squares(c.world, victim), 1) & ctx["left"]))
-    c.move(c.speed_of(), at="fly", toward=victim)
-    if victim is not None:
-        c.use_power("m6641a0", on=victim)
+    c.in_passing(c.speed_of(at="fly"), "m6641a0", at="fly")
 
 
 # ==========================================================================
@@ -344,8 +334,8 @@ def m6684a0(c: Cast) -> None:
 
     def sustained() -> None:
         c.flat(8, on=victim)
-        c.shift(1)
-        c.pull(1, on=victim)
+        with c.hauling(only=victim):
+            c.shift(1)
 
     held = c.effect(f"{c.ref} grip", until=When.SUSTAIN, on=c.me, sustain=ActionType.STANDARD)
     c.on_sustain(held, sustained)

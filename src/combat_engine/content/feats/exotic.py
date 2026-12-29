@@ -300,7 +300,7 @@ def f966b(c: Cast) -> None:
 @power("f967", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit a target with a whip",
-       on=Trigger(Hit, _hit_with_a_whip, "you hit with a whip"),
+       on=Trigger(Hit, _hit_with_a_whip, "you hit with a whip", creature=True),
        once_per_round=True,
        proficiency=("w3622",))
 def f967(c: Cast) -> None:

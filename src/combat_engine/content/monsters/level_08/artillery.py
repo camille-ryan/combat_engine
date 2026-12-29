@@ -926,8 +926,8 @@ def m3085a3(c: Cast) -> None:
     target=NO_TARGET,
     trigger=_M3085_FELLED,
     on=(
-        Trigger(Bloodied, when=_felled_by_me, text=_M3085_FELLED),
-        Trigger(Dropped, when=_felled_by_me, text=_M3085_FELLED),
+        Trigger(Bloodied, when=_felled_by_me, text=_M3085_FELLED, creature=True),
+        Trigger(Dropped, when=_felled_by_me, text=_M3085_FELLED, creature=True),
     ),
 )
 def m3085a4(c: Cast) -> None:
@@ -1209,7 +1209,7 @@ def _my_implement_hit(world: World, me: int, ev: Event) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4716_IMPLEMENT_HIT,
-    on=Trigger(Hit, when=_my_implement_hit, text=_M4716_IMPLEMENT_HIT, at_once=True),
+    on=Trigger(Hit, when=_my_implement_hit, text=_M4716_IMPLEMENT_HIT, at_once=True, creature=True),
 )
 def m4716a4(c: Cast) -> None:
     """The row that swung is named off the `Hit` rather than left to the

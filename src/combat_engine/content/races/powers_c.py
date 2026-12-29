@@ -1139,7 +1139,7 @@ def p6186(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING],
     trigger="you hit a bloodied enemy with an attack",
-    on=Trigger(Hit, both(by_me, struck_bloodied), "you hit a bloodied enemy"),
+    on=Trigger(Hit, both(by_me, struck_bloodied), "you hit a bloodied enemy", creature=True),
 )
 def p16385(c: Cast) -> None:
     """Bloodied when you hit it, not after."""
@@ -1320,7 +1320,7 @@ def p16544(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit an enemy with a close or area attack",
-    on=Trigger(Hit, by_me, "you hit an enemy"),
+    on=Trigger(Hit, by_me, "you hit an enemy", creature=True),
 )
 def p7441(c: Cast) -> None:
     """The close-or-area half of the trigger is asked of the row that hit,
@@ -1383,10 +1383,9 @@ def p11738(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=SELF,
-    no_provoke=True,
 )
 def p16547(c: Cast) -> None:
-    c.jump(c.speed_of())
+    c.jump(c.speed_of(), no_provoke=True)
 
 
 @power(
@@ -1397,7 +1396,6 @@ def p16547(c: Cast) -> None:
     action=INTERRUPT,
     reach=PERSONAL,
     target=SELF,
-    no_provoke=True,
     trigger="you take damage from an area or a ranged attack against AC or Reflex",
     on=Trigger(
         DamageRolled,
@@ -1413,7 +1411,7 @@ def p16550(c: Cast) -> None:
     declared predicate is handed an event and not a stash, so the power is
     the only thing it can ask."""
     c.halve()
-    c.jump(max(1, c.speed_of() // 2))
+    c.jump(max(1, c.speed_of() // 2), no_provoke=True)
 
 
 # -- r52 --------------------------------------------------------------------
@@ -1502,7 +1500,7 @@ def p14032(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.SHADOW],
     trigger="you kill a nonminion enemy with a melee attack",
-    on=Trigger(Dropped, by_me, "you drop an enemy"),
+    on=Trigger(Dropped, by_me, "you drop an enemy", creature=True),
 
 )
 def p14021(c: Cast) -> None:
@@ -1587,11 +1585,10 @@ def p15835(c: Cast) -> None:
 )
 def p15838(c: Cast) -> None:
     """"Until you attack" needs no watch here and must not have one:
-    invisibility is held as `HIDDEN_FROM` and `resolve.attack` clears it
-    for whoever swung, at the point in the swing where the attack has
+    `until_it_attacks` ends it at the point in the swing where the attack has
     already had the benefit. A row ending the hold on `AttackDeclared`
     would take the advantage off the very attack that spends it."""
-    c.invisible(until=When.EONT)
+    c.invisible(until=When.EONT, until_it_attacks=True)
 
 
 # -- r62 --------------------------------------------------------------------

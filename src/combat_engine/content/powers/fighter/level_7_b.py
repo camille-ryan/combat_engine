@@ -283,19 +283,13 @@ def p10506(c: Cast) -> None:
     moves_first=("move", lambda c: c.speed_of()),
 )
 def p12196(c: Cast) -> None:
-    """"You move your speed; at one point during this movement you can make
-    the attack." The move is aimed rather than wandering, which is what
-    `c.run_at` is.
-    """
-    victim = c.target
-    if victim is None:
-        return
-    if not c.adjacent(victim):
-        c.run_at(victim)
-    if c.strike(on=victim):
-        c.damage("1d10", c.str_mod, on=victim)
-        c.slide(1, on=victim)
-        c.prone(on=victim)
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.damage("1d10", c.str_mod, on=foe)
+            c.slide(1, on=foe)
+            c.prone(on=foe)
+
+    c.in_passing(c.speed_of(), swing, quiet="")
 
 
 @power(
@@ -490,7 +484,7 @@ def p856(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=REF),
     trigger=_MY_BASIC_LANDED,
-    on=Trigger(Hit, _my_basic_landed, _MY_BASIC_LANDED),
+    on=Trigger(Hit, _my_basic_landed, _MY_BASIC_LANDED, creature=True),
 )
 def p988(c: Cast) -> None:
     """A polearm or a spear trades the slow for a fall -- "instead", so only

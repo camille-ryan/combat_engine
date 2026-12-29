@@ -981,15 +981,20 @@ class Encounter:
         honest reading of a grab made with a melee attack.
         """
         from .escape import holding, let_go
-        from .movement import _threat
+        from .movement import _threat, bring_along
         from .query import distance_between
+        from .resolve import _mods
 
         who = getattr(ev, "actor", None)
         if who is None:
             return
         far = max(1, _threat(self.world, who))
         for victim in list(holding(self.world, who)):
-            if distance_between(self.world, who, victim) > far:
+            if distance_between(self.world, who, victim) <= far:
+                continue
+            kind = getattr(ev, "kind_", "walk")
+            if not (_mods(self.world, who, "hauls", {"target": victim, "kind": kind}) > 0
+                    and bring_along(self.world, who, victim)):
                 let_go(self.world, who, why="moved away", victim=victim)
 
     def _death_saves(self, ev: TurnEnd) -> None:
@@ -1155,6 +1160,7 @@ def short_rest(world: World, *, surges: bool = True) -> None:
     Healing surges are *spent* over a short rest to get hit points back;
     the pool itself does not refill. That is `Cast.surge`, not this.
     """
+    from .components import PowerPoints
     from .dsl import get
     from .events import ShortRested
 
@@ -1186,6 +1192,8 @@ def short_rest(world: World, *, surges: bool = True) -> None:
         # window exactly as an extended one does.
         powers.vestiges_used.clear()
         rested.append(eid)
+    for _, pool in world.each(PowerPoints):
+        pool.refresh()          # "you regain all your power points". #2563.
     # **After the restore, and in a second pass.** A row answering the rest
     # asks what it has available -- an artificer's banked charge, a
     # sorcerer's phase -- so it has to see the refreshed list. Collected

@@ -90,11 +90,8 @@ from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import enemies, is_, team
 from combat_engine.engine.triggers import Trigger, closed_on_me, targets_me
 
-#: The rows the m173's shell takes away while it is worn, and the label the
-#: shell is held under. Both are read by the row that lays it and by nothing
-#: else, but the pair belongs together at the top.
+#: The label the m173's shell is held under: the one thing it may do inside is end it.
 _M173_SHELL = "m173a2 shell"
-_M173_ATTACKS = ("m173a0", "m173a1")
 
 #: The label the m428's insubstantial form is held under. The row that turns
 #: invisible is printed as usable only while it is worn, which is a
@@ -210,13 +207,9 @@ def m173a2(c: Cast) -> None:
     mirror of `c.vulnerable` and the reason a row like this could not be
     written a level ago.
 
-    "Cannot take actions except to end the effect" is its attacks taken away
-    rather than `Condition.STUNNED`: a creature that cannot act is offered
-    nothing at all by `actions.legal`, including the drop that is the printed
-    way out. `c.no_basic` goes with the forbidding, because what a charge and
-    an opportunity attack reach for is the designation rather than the row.
-
-    Tremorsense is a sense, and the engine holds none, so it is noted.
+    "Cannot take actions except to end the effect" is `c.only_action` with the
+    shell's own label, and not `Condition.STUNNED`, which would take away the
+    way out too. `c.no_basic` goes with it, for an opportunity attack. #2543.
     """
     me = c.me
     shell = c.form(until=When.ENCOUNTER, revert=MINOR, label=_M173_SHELL)
@@ -227,8 +220,8 @@ def m173a2(c: Cast) -> None:
 
     undo(c.resist(25, until=When.ENCOUNTER, on=me))
     undo(c.no_basic(until=When.ENCOUNTER, on=me))
-    for ref in _M173_ATTACKS:
-        undo(c.forbid(ref, on=me, until=When.ENCOUNTER))
+    undo(c.tremorsense(10, until=When.ENCOUNTER, on=me))
+    undo(c.only_action(_M173_SHELL, on=me, until=When.ENCOUNTER))
 
     def trickle(ev: TurnStart) -> None:
         if not ev.ghost and ev.actor == me and not shell.ended:
@@ -238,7 +231,6 @@ def m173a2(c: Cast) -> None:
     shell.on_end.append(
         lambda: c.bonus("damage", 20, until=When.EONT, on=me, once=True)
     )
-    c.note("m173a2: tremorsense 10 while the shell is closed")
 
 
 # ==========================================================================
@@ -553,14 +545,7 @@ def m428a2(c: Cast) -> None:
     requires_text="the m428 must be insubstantial",
 )
 def m428a3(c: Cast) -> None:
-    """`c.hide` rather than `c.invisible`: the printed duration is not a
-    clock but "until it makes an attack", and `resolve.attack` breaks the
-    relation for whoever swung -- which is exactly that sentence.
-
-    Ending it early is printed as a free action and there is nothing to spend
-    one on: what ends it is attacking, which the creature does anyway.
-    """
-    c.hide(until=When.ENCOUNTER)
+    c.endable(c.invisible(on=c.me, until=When.ENCOUNTER, until_it_attacks=True), FREE)
 
 
 @power(

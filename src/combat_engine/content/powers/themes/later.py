@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from combat_engine.content.items.alchemical import ALCHEMICAL, of_category
+from combat_engine.content.items.wondrous import BLESSINGS
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1566,6 +1567,27 @@ def x7_935f10(c: Cast) -> None:
             c.damage("1d6", on=ev.target)
 
     c.watch(Hit, struck, until=When.ENCOUNTER, on=c.me)
+
+
+@_feature("x7_867f5")
+def x7_867f5(c: Cast) -> None:
+    """*"You gain a second blessing to choose from at 5th level."* It is on the card of
+    the item the theme gives. #2119."""
+    c.grant_row(_blessings(c)[1], on=c.me)
+
+
+@_feature("x7_867f10")
+def x7_867f10(c: Cast) -> None:
+    """*"And a third blessing at 10th level."*"""
+    c.grant_row(_blessings(c)[2], on=c.me)
+
+
+def _blessings(c: Cast) -> list[str]:
+    """The three in the order this hero took them."""
+    first = c.chosen_option("x7_867f0") or BLESSINGS[0]
+    left = [b for b in BLESSINGS if b != first]
+    second = c.chosen_option("x7_867f5")
+    return [first, *sorted(left, key=lambda b: b != second)]
 
 
 TRICKS = ("x7_876f0a", "x7_876f0b", "x7_876f0c")

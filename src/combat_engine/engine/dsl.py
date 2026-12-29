@@ -27,7 +27,6 @@ from .cast import Cast, OutOfReach
 from .components import Build, Gear, Mods, Position, Powers, Stats
 from .grid import (
     Square,
-    area_burst,
     blast,
     blast_placements,
     distance,
@@ -55,6 +54,7 @@ from .query import (
     my_misses_this_turn,
     on_build,
     own_squares,
+    quarry,
     scenery,
     squares,
     targetable,
@@ -3775,19 +3775,19 @@ def area_of(
             close |= own_squares(world, eye)
         close = close or set(mine)
     if r.kind == "close_burst":
-        out = spread(close, r.size)
+        out = world.grid.around(close, r.size)
     elif r.kind == "close_blast":
         aim = origin or next(iter(sorted(spread(close, 1) - close)))
-        out = blast(close, r.size, aim)
+        out = blast(close, r.size, aim) & world.grid.around(close, r.size)
     elif r.kind == "area_burst":
-        out = area_burst(origin or next(iter(sorted(mine))), r.size)
+        out = world.grid.around({origin or next(iter(sorted(mine)))}, r.size)
     elif r.kind == "wall":
         # Everywhere the wall may be put, which is what an interface lights
         # up and what `c.wall` picks its run of squares out of.
         out = spread(mine, within_of(world, actor, r,
                                      {"power": p.ref, "range_kind": r.kind}))
     elif r.kind in ("melee", "ranged"):
-        out = spread(mine, _reach_of(world, actor, r, p.ref, stretch=stretch))
+        out = world.grid.around(mine, _reach_of(world, actor, r, p.ref, stretch=stretch))
     elif r.kind == "sight":
         return frozenset((x, y) for x in range(world.grid.width)
                          for y in range(world.grid.height))
@@ -4036,11 +4036,10 @@ def leaves_an_opening(
     if foe is not None:
         who = [foe]
     else:
-        from .grid import spread
         from .query import can_answer
         from .query import squares as occupies
 
-        near = spread(occupies(world, actor), 1)
+        near = world.grid.around(occupies(world, actor), 1)
         who = [f for f in enemies(world, actor) if occupies(world, f) & near]
         who = [f for f in who if can_answer(world, f)] if who else [0]
     return bool(not_refused(world, actor, p.ref, who))
@@ -5365,6 +5364,12 @@ def candidates(
         already = set(pool)
         pool = [*pool, *(e for e in scenery(world, "object", loose=aim.loose)
                          if e not in already)]
+    if p.attack is not None and not aim.everyone and aim.side in ("enemy", "any", "other"):
+        # A hero may pick a trap that can be broken. Last, so nobody gets one by default,
+        # and never as one of "each creature". #2076.
+        from .traps import breakable
+
+        pool = [*pool, *breakable(world, actor)]
     # **`holding` and `max_size` used to be filtered here and nowhere else**,
     # which made them the exact disagreement `_stands_right` exists to
     # prevent: 24 rows refused an oversized creature on the menu and struck
@@ -6298,7 +6303,7 @@ def _can_land(world: World, actor: int, p: Power, branch: int = 0, augment: int 
         # is within reach *after* the run. Asking about the printed melee
         # reach refused the row whenever the target was further off than a
         # sword -- which is every time a charge is the right thing to do.
-        from .query import distance_between, enemies, speed
+        from .query import distance_between, speed
 
         # `switched` alone is half the resolution: it applies the
         # state-switch and not the reshape, so a reshaped size read as the
@@ -6314,7 +6319,7 @@ def _can_land(world: World, actor: int, p: Power, branch: int = 0, augment: int 
             distance_between(world, actor, foe)
             <= swung + speed(world, actor,
                              {"charge": True, "target": foe})
-            for foe in enemies(world, actor)
+            for foe in quarry(world, actor)
         )
     return bool(candidates(world, actor, p, None, branch, augment))
 
@@ -6352,7 +6357,7 @@ def _pool_for(world: World, actor: int, side: str, aim: Target) -> list[int]:
     rather than whether a candidate is allowed -- see the `"object"` entry.
     """
     return {
-        "enemy": enemies(world, actor),
+        "enemy": enemies(world, actor) if aim.everyone else quarry(world, actor),
         # **The caster is not its own ally**, which is the printed word and
         # is what `Cast._side` has always answered on the body path. This
         # line said `[*allies(world, actor), actor]`, so the two halves of
@@ -7144,9 +7149,13 @@ def use(
         # covered up to a cap, which is why one hold serves both cards
         # whatever they paid with. Spent here so it covers exactly one
         # augment.
-        if (augment and not pool.take_payer(augment)
-                and pool.spend(augment) < augment):
-            return False
+        if augment and not pool.take_payer(augment):
+            if pool.spend(augment) < augment:
+                return False
+            from .events import PointsSpent
+
+            world.bus.emit(PointsSpent(who=actor, amount=augment,
+                                       left=pool.points + pool.temporary, by=ref))
         if augment:
             pool.augmented[ref] = pool.augmented.get(ref, 0) + augment
         # Recorded for **every** use of an augmentable row, nought
@@ -7666,11 +7675,10 @@ def _survive_provoking(world: World, actor: int, ref: str) -> bool:
     stops the power rather than merely hurting them on the way.
     """
     from .components import Position
-    from .grid import spread
     from .query import can_act
     from .query import squares as occupies
 
-    reach = spread(occupies(world, actor), 1)
+    reach = world.grid.around(occupies(world, actor), 1)
     # **The other side test, and it has to move with `movement.step`'s.**
     # A stance reading "your allies provoke opportunity attacks from you"
     # that covered a walk and not a ranged power would be half a clause

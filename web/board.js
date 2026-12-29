@@ -151,6 +151,7 @@ export function paintMovement(movement, mode) {
 export function renderPendingSquares(pending) {
   if (!pending) return;
   const movementLayer = layer("movement");
+  for (const sq of pending.about || []) tint(movementLayer, "mv mv-about", sq);
   for (const a of pending.answers || []) {
     for (const sq of a.squares || []) tint(movementLayer, "mv mv-answer", sq);
   }

@@ -4,11 +4,11 @@
 **An `etl/` change owes a wide sweep because nothing can name what moved.**
 A row reads its numbers from `game.db`, so a parser change can move any
 row, and `audit.WIDE` therefore widens to the whole corpus for any change
-under `etl/`. That is sound -- and it is sound only because the previous
-answer is gone: `etl.build` opens with `GAME.unlink(missing_ok=True)`, so
-there has never been an old database to compare the new one against.
+under `etl/`. That is sound, and needed only while nothing says
+what moved. `etl.build` keeps the database it replaces as
+`data/game.before.db`, and `scripts/build.py` runs this at the end. #1758.
 
-Give it one, and the question becomes answerable in a tenth of a second:
+With both, the question is answerable in a tenth of a second:
 48,440 rows across 30 tables, digested per ref. **A ref whose row is
 unchanged cannot have changed behaviour from an ETL change**, because a row
 reads only the database. So:

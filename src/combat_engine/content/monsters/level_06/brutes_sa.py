@@ -69,6 +69,7 @@ from combat_engine.content.monsters.level_06.brutes import (
     _same_row,
 )
 from combat_engine.content.monsters.level_09.brutes import _volley
+from combat_engine.content.monsters.pack import kin_charges
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -98,7 +99,6 @@ from combat_engine.engine import (
     Cover,
     Damage,
     DamageType,
-    Ident,
     Keyword,
     Melee,
     Ranged,
@@ -113,6 +113,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.events import (
+    AttackDeclared,
     Bloodied,
     ConditionApplied,
     ConditionEnded,
@@ -337,39 +338,14 @@ def m1012a2(c: Cast) -> None:
         c.grab(on=foe)
 
 
-_M1012_KIN_CHARGE = "a m1012 charges"
-
-
-def _kin_charged(world: World, me: int, ev: Hit) -> bool:
-    attacker = ev.attacker
-    if attacker is None or attacker == me or not bool(getattr(ev, "charge", False)):
-        return False
-    ident = world.get(attacker, Ident)
-    return (
-        ident is not None
-        and ident.ref == "m1012"
-        and distance_between(world, me, attacker) <= 5
-    )
-
-
 @power(
-    "m1012a3",
-    level=6,
-    usage=ENCOUNTER,
-    action=REACTION,
-    reach=PERSONAL,
-    target=NO_TARGET,
-    trigger=_M1012_KIN_CHARGE,
-    on=Trigger(Hit, both(_kin_charged, can_be_charged("target")), _M1012_KIN_CHARGE),
+    "m1012a3", level=6, usage=ENCOUNTER, action=ActionType.IMMEDIATE_REACTION, reach=PERSONAL,
+    target=NO_TARGET, trigger="another m1012 within 5 squares charges",
+    on=Trigger(AttackDeclared, both(kin_charges("m1012a3"), can_be_charged("target")),
+               "another m1012 within 5 squares charges"),
 )
 def m1012a3(c: Cast) -> None:
-    """"One other m1012" is answered by `me` here: each copy's own row
-    watches for a sibling's charge, so the one that reacts is, by
-    construction, a different creature than the one that charged."""
-    victim = getattr(c.trigger, "target", None)
-    if victim is not None:
-        c.charge_at(victim)
-
+    c.charge_at(c.trigger.target)
 
 # ==========================================================================
 # m1067
@@ -1811,7 +1787,7 @@ _M4724_FELLED = "the m4724 bloodies or drops an enemy to 0 hit points"
     keywords=[Keyword.FEAR],
     attack=Attack(vs=WILL, printed=9),
     on=[
-        Trigger(Bloodied, when=_felled_by_me, text="the m4724 bloodies an enemy"),
+        Trigger(Bloodied, when=_felled_by_me, text="the m4724 bloodies an enemy", creature=True),
         Trigger(Dropped, when=_felled_by_me, text="or drops one to 0 hit points"),
     ],
     trigger=_M4724_FELLED,
@@ -2156,13 +2132,7 @@ def m5089a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5089a2(c: Cast) -> None:
-    """The shift happens first, so each attack is aimed at whoever it is
-    beside once it is done moving rather than measured from where it
-    started -- an approximation of "during the shift" that skips no enemy
-    actually within reach by the end of it."""
-    c.shift(3)
-    for foe in sorted(c.within(1, side="enemy"))[:3]:
-        c.use_power("m5089a1", on=foe)
+    c.in_passing(3, "m5089a1", shifting=True, times=3, quiet="")
 
 
 @power(
@@ -2490,7 +2460,8 @@ def m5405a6(c: Cast) -> None:
     action=FREE,
     reach=PERSONAL,
     target=NO_TARGET,
-    on=[Trigger(Dropped, when=_felled_by_me, text="the m5405 drops an enemy to 0 hit points")],
+    on=[Trigger(Dropped, when=_felled_by_me, text="the m5405 drops an enemy to 0 hit points",
+                creature=True)],
     trigger="the m5405 reduces an enemy to 0 hit points",
 )
 def m5405a7(c: Cast) -> None:

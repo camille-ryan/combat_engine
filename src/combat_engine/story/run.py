@@ -1632,7 +1632,8 @@ def _fight(
             aiding.go(world, actor)
         if gripped is not None:
             gripped.go(world, actor)
-        if quitting.listens and world.need(actor, Side).team is Team.PC:
+        side = world.get(actor, Side)   # a trap has a turn and no side
+        if quitting.listens and side is not None and side.team is Team.PC:
             quitting.talk(encounter, actor, seat)
         if not quitting.go(actor):
             part = world.get(actor, Part)

@@ -42,6 +42,15 @@ master lives. A session already open there moves with
 **Say hello**: message the others what you are about to work on and which
 files. Then read `git log master -10`.
 
+## New work and backlog take turns
+
+After each piece of new work, do a piece of backlog. An update closes at least as many
+issues as were filed since the last one, or the next update is backlog only. `control`
+reports filed, closed and open with each update. Camille, 2026-12-28:
+
+> *"in general, I'd like to have a practice of interleaving backlog work with new work so
+> we don't balloon the issues so much."*
+
 ## What is shared even with a worktree each
 
 | shared | so |
@@ -92,6 +101,8 @@ game plays, or a change to a rule, still waits for Camille's word.
    author. Make it `GIT_AUTHOR_NAME='Claude (Camille)' git merge ...`.
 2. **You → `control`**: the branch, the commit, what ran and what it said,
    and anything still owed.
+   A scene that a new engine rule breaks shows up here, not in the whole check:
+   run every rule that moves, pushes, pulls or charges when you change movement.
 3. **`control`**, in the main checkout: read the diff, then
    `git merge --ff-only <branch>`. One branch at a time. If
    it refuses, master moved; back to step 1. No conflict is ever settled in

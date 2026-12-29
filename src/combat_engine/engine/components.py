@@ -441,6 +441,10 @@ class Movement:
     #: Athletics checks to climb"*. #1300.
     climb_round: int = -1
     climb_squares: int = 0
+    #: Holding on to a side it is getting up or down: where to. #2200.
+    scaling: tuple[int, int] | None = None
+    #: The step under way is a climb, so a sheer side doesn't stop it.
+    climbing: bool = False
     #: Kinds of difficult terrain this creature crosses for nothing, by the
     #: label `Grid.difficult` gives them. `"*"` is all of it.
     ignores: set[str] = field(default_factory=set)
@@ -716,6 +720,13 @@ class Movement:
     #: carrying last turn's origin. `query.displaced_this_action` is the
     #: reader. #1250.
     went_from: Square | None = None
+    #: The square its last step left, for "it returns to the last square it occupied". #2522.
+    stepped_from: Square | None = None
+    #: In the middle of a step, and sent back to where that step began. #2522.
+    stepping: bool = False
+    sent_back: bool = False
+    #: Or held where that step ends: a pit it fell into. #2573.
+    ends_here: bool = False
     #: Who is granting this creature a **running start** it has not run up
     #: for, by ref. Truthy means it has one however little it moved.
     #:
@@ -755,6 +766,8 @@ class Movement:
     #: flier standing in a hazard immune to it, which is the half of the
     #: rule that keeps the other half honest.
     passing: bool = False
+    #: In the middle of a jump, the landing step included. Set by `walk`. #2555.
+    leaping: bool = False
 
 
 @dataclass
@@ -922,9 +935,9 @@ class Defences:
 class Trap:
     """Marks an entity as a hazard rather than a creature.
 
-    A trap has a `Position` and attacks like anything else, but no `Health`
-    and no `Side` -- which is what keeps it out of `query.creatures`, so it
-    takes no turn, holds no initiative slot, and grants nobody cover. The
+    A trap has a `Position` and attacks like anything else, but no `Side`, and
+    `query.creatures` leaves it out, so it is nobody's foe and grants nobody cover. One
+    whose card says how to break it has `Health` as well (`traps.give_body`). The
     component exists mainly so a power can *ask*: several rows give a bonus
     to defences "against traps", and until something on the board could be
     one, that sentence had no subject.
@@ -967,9 +980,8 @@ class Trap:
     #: forgets it, and a party whose best passive is under the DC would
     #: have no way to find the trap at all. #959.
     #:
-    #: It does not override `perception_dc is None`. A block printing no DC
-    #: cannot be found in advance by either route -- otherwise the active
-    #: check would quietly undo the more careful of the two readings above.
+    #: A block printing no DC cannot be found in advance by either route, unless its
+    #: card says that anybody sees it: then it is found from the start. #2578.
     found: bool = False
     #: **The printed save-ends burn**, `(amount, type)`, or `(0, "")` for a
     #: block that prints none.
@@ -991,6 +1003,11 @@ class Trap:
     rider: tuple[int, str] = (0, "")
     #: The card says a miss does half damage. #2249.
     half_on_a_miss: bool = False
+    #: What else a miss does, in the words `traps._play` reads. #2522.
+    on_a_miss: tuple[tuple[Any, ...], ...] = ()
+    #: And what a hit does after its damage, in the same words. It takes the place of
+    #: `rider` and `condition`. #2253, #2573.
+    on_a_hit: tuple[tuple[Any, ...], ...] = ()
     #: **The printed Secondary Attack the primary's hit causes**, as
     #: `(bonus, defence)`, or `(0, "")` for a block that prints none.
     #: `#1709`.
@@ -1033,6 +1050,22 @@ class Trap:
     #: The printed initiative of one that attacks turn after turn once it is set off,
     #: or `None` for one that goes off once and is spent.
     initiative: int | None = None
+    #: What it does as it breaks, and what an attack on it brings. `traps.give_body`
+    #: reads both. #2579.
+    when_broken: tuple[tuple[Any, ...], ...] = ()
+    when_struck: tuple[tuple[Any, ...], ...] = ()
+    #: What sets it off, in the words `traps.listen` reads. Empty is a step on its plate,
+    #: and a card with words of its own needs `("step",)` among them for that. #2252.
+    woken_on: tuple[tuple[Any, ...], ...] = ()
+    #: Its other attacks: when each comes, in the words `traps.also` reads, and what is
+    #: different in it from the first. #2110.
+    also: tuple[tuple[Any, ...], ...] = ()
+    #: The kinds of damage it draws one of, each time.
+    any_type: tuple[str, ...] = ()
+    #: The last turn it went off in, for one that may do so again and again.
+    last_went: tuple[int, int] = (-1, -1)
+    #: Its hit points are one square's, so one lying on several can't be broken whole.
+    each_square: bool = False
     #: A scene's word that its own monsters neither suffer this trap nor set it off.
     spares_foes: bool = False
 
@@ -1732,6 +1765,8 @@ class Mod:
     #: A tuple because "1d6 extra cold **and** lightning damage" is one
     #: rider of two types, which resistance reads as a unit.
     dtype: tuple[DamageType, ...] = ()
+    #: The row `c.credit` named when this was laid, where that is not `label`.
+    by: str = field(default="", compare=False, repr=False)
 
     def applies(self, ctx: dict[str, Any]) -> bool:
         """Does this modifier's own gate pass for this roll?
@@ -1818,41 +1853,43 @@ class Mods:
         rows passing `kind=` to `c.penalty` were writing something that
         `value < 0` short-circuited past before it could mean anything.
         """
-        ctx = ctx or {}
-        best: dict[str, int] = {}
-        worst: dict[str, int] = {}
-        out = 0
-        clip = 0
-        # **One pass, not two.** This is asked for every attack roll, save
-        # and check in the game, so the clip key is matched inside the loop
-        # that was already walking the list rather than by a second scan.
-        clipped = f"{what} {_CLIP}"
-        for m in self.items:
-            if m.what == clipped:
-                if m.applies(ctx):
-                    # The **largest** clip and not their sum: two cards
-                    # each lessening a penalty by 2 is two of a kind, and
-                    # the better applies -- the same rule a typed bonus
-                    # gets two lines down.
-                    clip = max(clip, m.amount())
+        return sum(v for _, v in self.counted(what, ctx or {}))
+
+    def counted(
+        self, what: str, ctx: dict[str, Any], *, by_type: bool = False,
+        most: bool = False,
+    ) -> list[tuple[Mod, int]]:
+        """The modifiers that count, with what each came to. **Rolls their dice.**
+
+        The stacking rules of `total`, or of `split` with `by_type`. #2383.
+        """
+        found = [(m, m.amount(most=most)) for m in self.items
+                 if m.what == what and m.applies(ctx)]
+        if not found:
+            return found
+        out: list[tuple[Mod, int]] = []
+        best: dict[Any, tuple[Mod, int]] = {}
+        worst: dict[Any, tuple[Mod, int]] = {}
+        for m, value in found:
+            if value >= 0 and m.kind == "untyped":
+                out.append((m, value))
                 continue
-            if m.what != what or not m.applies(ctx):
-                continue
-            value = m.amount()
-            if value < 0:
-                worst[m.label] = min(worst.get(m.label, 0), value)
-            elif m.kind == "untyped":
-                out += value
-            else:
-                best[m.kind] = max(best.get(m.kind, 0), value)
-        penalties = sum(worst.values())
-        if clip and penalties:
-            # **Never past zero**, which is what "lessens any penalty by 2"
-            # says and what makes this different from a flat +2: with no
-            # penalty standing it is worth nothing, and `p2384`'s own note
-            # records that a flat bonus "would be a different card".
-            penalties = min(0, penalties + clip)
-        return out + sum(best.values()) + penalties
+            held, name = (worst, m.label) if value < 0 else (best, m.kind)
+            key = (m.dtype, name) if by_type else name
+            had = held.get(key)
+            if had is None or abs(value) > abs(had[1]):
+                held[key] = (m, value)
+        out += [*best.values(), *worst.values()]
+        if worst and not by_type:
+            clipped = f"{what} {_CLIP}"
+            clips = [(m, m.amount()) for m in self.items
+                     if m.what == clipped and m.applies(ctx)]
+            most_off = -sum(v for _, v in worst.values())
+            if clips:
+                m, clip = max(clips, key=lambda one: one[1])
+                if clip > 0:
+                    out.append((m, min(clip, most_off)))
+        return out
 
     def cap(
         self, what: str, ctx: dict[str, Any] | None = None
@@ -1884,7 +1921,8 @@ class Mods:
         return found
 
     def split(
-        self, what: str, ctx: dict[str, Any] | None = None
+        self, what: str, ctx: dict[str, Any] | None = None,
+        into: list[tuple[Mod, int]] | None = None,
     ) -> dict[tuple[DamageType, ...], int]:
         """`total`, but kept apart by the damage type each modifier carries.
 
@@ -1902,24 +1940,12 @@ class Mods:
         character who had earned both deal one of them.
         """
         ctx = ctx or {}
-        most = what == "damage" and bool(ctx.get("crit"))
         out: dict[tuple[DamageType, ...], int] = {}
-        best: dict[tuple[tuple[DamageType, ...], str], int] = {}
-        worst: dict[tuple[tuple[DamageType, ...], str], int] = {}
-        for m in self.items:
-            if m.what != what or not m.applies(ctx):
-                continue
-            value = m.amount(most=most)
-            if value < 0:
-                key = (m.dtype, m.label)
-                worst[key] = min(worst.get(key, 0), value)
-            elif m.kind == "untyped":
-                out[m.dtype] = out.get(m.dtype, 0) + value
-            else:
-                key = (m.dtype, m.kind)
-                best[key] = max(best.get(key, 0), value)
-        for (types, _), value in list(best.items()) + list(worst.items()):
-            out[types] = out.get(types, 0) + value
+        most = what == "damage" and bool(ctx.get("crit"))
+        for m, value in self.counted(what, ctx, by_type=True, most=most):
+            out[m.dtype] = out.get(m.dtype, 0) + value
+            if into is not None:
+                into.append((m, value))
         return out
 
 
@@ -3159,11 +3185,16 @@ class PowerPoints:
         self.payers.remove(fits[0])
         return True
 
+    @property
+    def most(self) -> int:
+        """As many as it can hold today: `maximum` less those gone for the day. #2565."""
+        return max(self.maximum - self.locked, 0)
+
     def refresh(self) -> None:
         """A new fight. `locked` and `stored` are the two things it
         leaves alone, and both for a printed reason -- see their own
         notes."""
-        self.points = max(self.maximum - self.locked, 0)
+        self.points = self.most
         self.temporary = 0
         # Belt and braces: the line above leaves no expiring points, so
         # the word is never consulted and a plant removing this cannot
@@ -3206,7 +3237,7 @@ class PowerPoints:
         return n
 
     def gain(self, n: int) -> int:
-        """Put `n` points back, never above `maximum`. Returns how many went.
+        """Put `n` points back, never above `most`. Returns how many went.
 
         The mirror of `spend`, and clamped at the top for the same reason
         that clamps at the bottom: *"you regain 2 power points"* on a full
@@ -3214,7 +3245,7 @@ class PowerPoints:
         would be the one place in the tree doing its own bookkeeping on a
         store five readers share.
         """
-        n = max(0, min(n, self.maximum - self.points))
+        n = max(0, min(n, self.most - self.points))
         self.points += n
         return n
 

@@ -124,7 +124,8 @@ def _bladespell_missed(world: World, me: int, ev: Miss) -> bool:
 
 
 BLADESPELL = Trigger(
-    Hit, _bladespell, "you hit an enemy with a one-handed melee basic attack"
+    Hit, _bladespell, "you hit an enemy with a one-handed melee basic attack",
+    creature=True,
 )
 
 #: The second arm `cf:wizard-bladesinger-f16` adds, carried by all six

@@ -1381,7 +1381,7 @@ def m3833a1(c: Cast) -> None:
     "m3833a2",
     level=10,
     usage=AT_WILL,
-    action=MOVE,
+    action=ActionType.STANDARD,
     reach=Melee(0),
     target=NO_TARGET,
     attack=Attack(vs=REF, printed=11),
@@ -2177,8 +2177,8 @@ _M5211_LANDED = "it bloodies an enemy or reduces one to 0 hit points or fewer"
     target=NO_TARGET,
     trigger=_M5211_LANDED,
     on=(
-        Trigger(Bloodied, by_me, _M5211_LANDED),
-        Trigger(Dropped, by_me, _M5211_LANDED),
+        Trigger(Bloodied, by_me, _M5211_LANDED, creature=True),
+        Trigger(Dropped, by_me, _M5211_LANDED, creature=True),
     ),
 )
 def m5211a3(c: Cast) -> None:
@@ -3256,7 +3256,7 @@ def m6117a5(c: Cast) -> None:
     "m6117a6",
     level=10,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=CloseBurst(2),
     target=EACH_OTHER,
     trigger="a melee attack damages it",
@@ -3427,7 +3427,7 @@ _M6284_DAMAGES = "its attack damages an enemy"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6284_DAMAGES,
-    on=Trigger(DamageApplied, by_me, _M6284_DAMAGES, at_once=True),
+    on=Trigger(DamageApplied, by_me, _M6284_DAMAGES, at_once=True, creature=True),
 )
 def m6284a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)

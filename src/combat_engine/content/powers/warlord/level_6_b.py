@@ -439,7 +439,7 @@ def p10934(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING, Keyword.MARTIAL],
     trigger=_I_HIT_IN_MELEE_OR_AT_RANGE,
-    on=Trigger(Hit, when=_i_hit_with_a_weapon, text=_I_HIT_IN_MELEE_OR_AT_RANGE),
+    on=Trigger(Hit, when=_i_hit_with_a_weapon, text=_I_HIT_IN_MELEE_OR_AT_RANGE, creature=True),
 )
 def p11611(c: Cast) -> None:
     """The warlord's own surge is the whole of what this can say.
@@ -492,7 +492,7 @@ def p11724(c: Cast) -> None:
     spot = c.choose(sorted(room), "where that ally slips out of sight") if room else None
     if spot is not None:
         c.shift(to=spot, who=friend)
-    c.invisible(on=friend, until=When.ENCOUNTER)
+    c.invisible(on=friend, until=When.ENCOUNTER, how="hidden")
 
 
 @power(

@@ -217,7 +217,7 @@ def p9341(c: Cast) -> None:
         return
     for foe in covered:
         if foe != hardest:
-            c.invisible(to=foe, on=c.me, until=When.ENCOUNTER)
+            c.invisible(to=foe, on=c.me, until=When.ENCOUNTER, how="hidden")
 
 
 @power(

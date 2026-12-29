@@ -138,6 +138,7 @@ def p13790(c: Cast) -> None:
     spirit = c.conjure(at=spot, until=When.EONT, sustain=None, aura=1)
     if not spirit:
         return
+    c.endable(spirit, ActionType.FREE)
 
     def bite(ev: TurnEnd) -> None:
         if ev.ghost or ev.actor not in c.enemies():
@@ -159,7 +160,8 @@ def p13790(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.ARCANE],
     trigger="an enemy within 10 squares of you is hit by your ally's attack",
-    on=Trigger(Hit, _ally_hits_enemy, "an ally hits an enemy within 10 squares", at_once=True),
+    on=Trigger(Hit, _ally_hits_enemy, "an ally hits an enemy within 10 squares", at_once=True,
+               creature=True),
 )
 def p14466(c: Cast) -> None:
     """Aimed off the trigger: the dispatcher points a single-enemy row at the

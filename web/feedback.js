@@ -230,6 +230,13 @@ async function keep() {
 }
 
 open.addEventListener("click", ask);
+// While a dialog is up nothing outside it can be clicked, so the button goes inside. One that
+// fills itself anew drops it, and gets it back. #2494.
+new MutationObserver(() => {
+  const up = [...document.querySelectorAll("dialog:modal")].filter((d) => d !== box);
+  const home = up.at(-1) || document.body;
+  if (open.parentNode !== home) home.append(open);
+}).observe(document.body, { subtree: true, childList: true, attributeFilter: ["open"] });
 // The page has keys of its own, and none of them is meant while somebody is writing.
 box.addEventListener("keydown", (ev) => {
   ev.stopPropagation();

@@ -636,7 +636,7 @@ def m1577a1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="its attack bloodied an enemy",
-    on=Trigger(Bloodied, _bloodied_an_enemy, "its attack bloodied an enemy"),
+    on=Trigger(Bloodied, _bloodied_an_enemy, "its attack bloodied an enemy", creature=True),
 )
 def m1577a2(c: Cast) -> None:
     """`Powers.restore` is what a recharge is, and `Bloodied.source` is what
@@ -961,28 +961,7 @@ def m2304a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
 )
 def m2304a1(c: Cast) -> None:
-    """Six squares with two swings somewhere inside them.
-
-    "At any point during that movement" is written as a swing, half the
-    movement, a swing, and whatever is left over -- which is the only reading
-    that lets the second blow land on somebody the first step reached.
-
-    The immunity is laid before each swing and names the creature being
-    swung at, because the printed line exempts only "the targets of these
-    attacks" and not every enemy it walks past.
-    """
-    left = 6
-    for _ in range(2):
-        victim = _in_reach(c, c.reach(), c.ref)
-        if victim is None and left:
-            left -= c.move(min(3, left))
-            victim = _in_reach(c, c.reach(), c.ref)
-        if victim is None:
-            continue
-        c.no_provoke(from_=victim, on=c.me, until=When.EOT)
-        c.basic(on=victim)
-    if left:
-        c.move(left)
+    c.in_passing(6, times=2, apart=False)
 
 
 @power(
@@ -1314,6 +1293,7 @@ def m2647a1(c: Cast) -> None:
         _marked_by_its_ally,
         "an ally attacks an enemy it marked because of m2647a3",
         window=Window.AFTER,
+        creature=True,
     ),
 )
 def m2647a2(c: Cast) -> None:

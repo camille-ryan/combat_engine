@@ -371,7 +371,7 @@ def f1801(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you hit an adjacent creature with an illusion power",
        on=Trigger(Hit, both(_my_illusion_encounter, beside_me),
-                  "you hit an adjacent creature with an illusion"))
+                  "you hit an adjacent creature with an illusion", creature=True))
 def f1805(c: Cast) -> None:
     c.shift(1)
 
@@ -386,7 +386,7 @@ def f1806(c: Cast) -> None:
     what this printed line is -- the Stealth check and the cover it
     depends on are both out of a fight's reach, so the hide is granted
     against that target and no other."""
-    c.invisible(to=c.trigger.target, on=c.me, until=When.SONT)
+    c.invisible(to=c.trigger.target, on=c.me, until=When.SONT, how="hidden")
 
 
 @power("f1811", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -534,7 +534,7 @@ def f2815(c: Cast) -> None:
        trigger="you hit a shrouded target with p1831",
        on=Trigger(Hit, lambda w, me, ev: (
            ev.attacker == me and ev.power == "p1831"
-       ), "you hit with that racial power"))
+       ), "you hit with that racial power", creature=True))
 def f1831_rider(c: Cast) -> None:
     """Another shroud when a named racial power lands on a shrouded
     enemy."""

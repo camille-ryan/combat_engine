@@ -516,7 +516,8 @@ def _hit_with_card(ref: str):  # noqa: ANN202
 @power("f2026", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit a target with f2023b",
-       on=Trigger(Hit, _hit_with_card("f2023b"), "you hit with that card", at_once=True))
+       on=Trigger(Hit, _hit_with_card("f2023b"), "you hit with that card", at_once=True,
+                  creature=True))
 def f2026(c: Cast) -> None:
     """"f2023b deals fire and radiant damage equal to your Cosmic Power
     damage bonus."

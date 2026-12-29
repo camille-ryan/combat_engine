@@ -68,7 +68,6 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _recharge_on,
 )
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
-from combat_engine.content.monsters.level_04.skirmishers_sa import _hauls_the_grabbed
 from combat_engine.content.monsters.level_05.skirmishers_sa import _edge_on_target
 from combat_engine.content.monsters.level_08.skirmishers import _adjacent_foe
 from combat_engine.content.monsters.level_08.skirmishers_sa import _rolled_would_hit
@@ -127,7 +126,6 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
-    AdjacencyGained,
     AttackDeclared,
     AttackRolled,
     Bloodied,
@@ -158,6 +156,7 @@ from combat_engine.engine.query import (
     squares,
     team,
 )
+from combat_engine.engine.skills import modifier
 from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me
 
 # --------------------------------------------------------------------------
@@ -420,6 +419,10 @@ def m1032a3(c: Cast) -> None:
 # ==========================================================================
 
 
+def _standing_jump(c: Cast, check: int) -> int:
+    return min(c.speed_of(), max(0, check) // 10)
+
+
 @power(
     "m1097a0",
     level=10,
@@ -429,12 +432,15 @@ def m1032a3(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=15),
     damage=Damage("1d6", 4),
-    dropped=("c.jump(before=)",),
+    moves_first=("move", lambda c: _standing_jump(
+        c, 1 + modifier(c.world, c.me, "athletics"))),
 )
 def m1097a0(c: Cast) -> None:
-    """The slam lands. The printed "standing long jump before the attack,
-    without provoking" names no distance and nothing ties a jump to one
-    specific attack's own timing -- `c.jump` exists but takes no such hook."""
+    """A standing jump is a tenth of the Athletics check, and never past its speed. It
+    slams only what even the worst roll reaches. #2503."""
+    if c.first and (c.must_close() or c.may("jump first", who=c.me, default=False)):
+        c.jump(_standing_jump(c, c.check("athletics").total), toward=c.target,
+               no_provoke=True)
     if c.strike():
         c.hit()
 
@@ -898,27 +904,7 @@ def m1405a2(c: Cast) -> None:
     keywords=[Keyword.POISON],
 )
 def m1405a3(c: Cast) -> None:
-    """Flies up to 10 and bites once along the way. The exemption from
-    opportunity attacks is scoped to the creature bitten, not to everyone
-    passed -- armed the instant adjacency with it is gained, before the move
-    continues, so that creature's own window is already vetoed."""
-    me = c.me
-    bitten: list[int] = []
-
-    def closed(ev: AdjacencyGained) -> None:
-        if ev.mover == me and ev.actor == me and ev.other in c.enemies() and not bitten:
-            bitten.append(ev.other)
-            c.no_provoke(on=me, from_=ev.other, until=When.EOT)
-
-    watcher = c.watch(AdjacencyGained, closed, until=When.EOT, on=me, label=c.ref)
-    c.shift(10)
-    c.world.effects.end(watcher, "the flight is over")
-    if bitten:
-        # "Makes a bite attack" is the bite row, so it is run rather than
-        # re-rolled here: this header carries no attack or damage line of its
-        # own -- the card gives none -- and `c.strike()` raises without one.
-        # `m1405a2` runs a row twice the same way.
-        c.use_power("m1405a0", on=bitten[0], spend=False, again=True)
+    c.in_passing(10, "m1405a0", at="fly")
 
 
 @power(
@@ -1357,29 +1343,21 @@ def _hit_with_m1996a1(world: World, me: int, ev: Hit) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it attacks a creature with m1996a1",
-    on=Trigger(Hit, _hit_with_m1996a1, "it attacks a creature with m1996a1", at_once=True),
+    on=Trigger(Hit, _hit_with_m1996a1, "it attacks a creature with m1996a1", at_once=True,
+               creature=True),
 )
 def m1996a2(c: Cast) -> None:
-    """"The attack deals no damage. Instead, the target is grabbed" --
-    offered on the hit itself and read by `m1996a0` before it pays out, so
-    the two never both land on the same creature. "Slides along" is the
-    drag-the-grabbed-creature step `m5824a1` already settled on, rearmed
-    for the rest of the fight."""
+    """"The attack deals no damage. Instead, the target is grabbed" -- offered on the hit
+    itself and read by `m1996a0` before it pays out, so the two never both land on the
+    same creature. It comes along for as long as it is held. #2590."""
     foe = getattr(c.trigger, "target", None)
     if foe is None or not c.may(f"{c.ref}: grab instead of damage"):
         return
-    c.grab(on=foe)
+    hold = c.grab(on=foe)
     _M1996_GRABBED(c.world).add(foe)
-    me = c.me
-    label = f"{c.ref} drag {foe}"
-    if any(e.label == label for e in c.world.effects.of(me)):
-        return
-
-    def haul(ev: Moved) -> None:
-        if ev.actor == me and foe in c.grabbing(of=me):
-            _hauls_the_grabbed(c, foe)
-
-    c.watch(Moved, haul, until=When.ENCOUNTER, on=me, label=label)
+    if hold is not None:
+        for laid in c.hauls(only=foe, quiet=False):
+            hold.on_end.append(lambda e=laid: c.world.effects.end(e, "the grab ended"))
 
 
 # ==========================================================================
@@ -1462,28 +1440,10 @@ def m2065a3(c: Cast) -> None:
 
 
 @power(
-    "m2065a4",
-    level=10,
-    usage=AT_WILL,
-    action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=13),
-    damage=Damage("2d6", 5),
+    "m2065a4", level=10, usage=AT_WILL, action=ActionType.MOVE, reach=PERSONAL, target=NO_TARGET,
 )
 def m2065a4(c: Cast) -> None:
-    """The printed sentence names a restriction ("even if the target isn't
-    taking ongoing poison damage") that `m2065a1` never imposes and names
-    this creature's own ref in place of whatever word the restriction was
-    about -- the same slip `m2250a4` carries the other way. Read as an
-    unrestricted, always-available twin of `m2065a1`'s attack, which is the
-    part of the sentence this block's own cards support."""
-    if c.strike():
-        c.hit()
-        c.slide(2)
-        c.grab()
-        c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS)
-
+    c.shift(3)
 
 # ==========================================================================
 # m2083
@@ -2332,19 +2292,7 @@ def m3830a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3830a3(c: Cast) -> None:
-    me = c.me
-    bitten: list[int] = []
-
-    def closed(ev: AdjacencyGained) -> None:
-        if ev.mover == me and ev.actor == me and ev.other in c.enemies() and not bitten:
-            bitten.append(ev.other)
-            c.no_provoke(on=me, from_=ev.other, until=When.EOT)
-
-    watcher = c.watch(AdjacencyGained, closed, until=When.EOT, on=me, label=c.ref)
-    c.shift(8)
-    c.world.effects.end(watcher, "the flight is over")
-    if bitten:
-        c.basic(on=bitten[0])
+    c.in_passing(8, at="fly")
 
 
 @power(
@@ -2637,7 +2585,7 @@ def m4264a4(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it hits an enemy",
-    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True),
+    on=Trigger(Hit, by_me, "it hits an enemy", at_once=True, creature=True),
 )
 def m4264a5(c: Cast) -> None:
     foe = _triggering_enemy(c)
@@ -3085,25 +3033,12 @@ def m4664a1(c: Cast) -> None:
     damage=Damage("3d6", 8, dtype=DamageType.FIRE),
 )
 def m4664a2(c: Cast) -> None:
-    """Moves 6 and attacks once along the way. The printed `+13 vs Reflex`
-    and `3d6+8 fire` were missing from this header, so the strike below
-    raised the moment the move brought it next to an enemy."""
-    me = c.me
-    met: list[int] = []
-
-    def closed(ev: AdjacencyGained) -> None:
-        if ev.mover == me and ev.actor == me and ev.other in c.enemies() and not met:
-            met.append(ev.other)
-            c.no_provoke(on=me, from_=ev.other, until=When.EOT)
-
-    watcher = c.watch(AdjacencyGained, closed, until=When.EOT, on=me, label=c.ref)
-    c.shift(6)
-    c.world.effects.end(watcher, "the move is over")
-    if met:
-        foe = met[0]
+    def swing(foe: int) -> None:
         if c.strike(on=foe):
             c.hit(on=foe)
             c.prone(on=foe)
+
+    c.in_passing(6, swing)
 
 
 @power(
@@ -3589,15 +3524,7 @@ def m5792a6(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5813a0(c: Cast) -> None:
-    me = c.me
-
-    def haul(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for victim in c.grabbing(of=me):
-            _hauls_the_grabbed(c, victim)
-
-    c.watch(Moved, haul, until=When.ENCOUNTER, on=me, label=f"{c.ref} drags")
+    c.hauls(quiet=False)
 
 
 @power(
@@ -3677,10 +3604,8 @@ def m5813a3(c: Cast) -> None:
     keywords=[Keyword.TELEPORTATION],
 )
 def m5813a4(c: Cast) -> None:
-    victims = list(c.grabbing(of=c.me))
-    c.teleport(10)
-    for victim in victims:
-        _hauls_the_grabbed(c, victim)
+    with c.hauling(kinds=("teleport",)):
+        c.teleport(10)
 
 
 # ==========================================================================
@@ -3977,37 +3902,15 @@ def _m6110_not_grabbing(world: World, eid: int) -> bool:
     requires_text="the m6110 must not be grabbing a creature",
 )
 def m6110a1(c: Cast) -> None:
-    """Flies up to 8 and swings once along the way, the `m1405a3` /
-    `m3830a3` shape. Dragging the grab along afterwards reuses `m5813a0`'s
-    own watch, armed once and left standing for the rest of the fight."""
-    me = c.me
-    met: list[int] = []
+    """Whoever it catches on the way comes along for the rest of the flight. #2590."""
 
-    def closed(ev: AdjacencyGained) -> None:
-        if ev.mover == me and ev.actor == me and ev.other in c.enemies() and not met:
-            met.append(ev.other)
-            c.no_provoke(on=me, from_=ev.other, until=When.EOT)
-
-    watcher = c.watch(AdjacencyGained, closed, until=When.EOT, on=me, label=c.ref)
-    c.shift(8)
-    c.world.effects.end(watcher, "the flight is over")
-    if met:
-        foe = met[0]
+    def swing(foe: int) -> None:
         if c.strike(on=foe):
             c.hit(on=foe)
             c.grab(on=foe, dc=18)
 
-    label = f"{c.ref} drags"
-    if any(e.label == label for e in c.world.effects.of(me)):
-        return
-
-    def haul(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for victim in c.grabbing(of=me):
-            _hauls_the_grabbed(c, victim)
-
-    c.watch(Moved, haul, until=When.ENCOUNTER, on=me, label=label)
+    with c.hauling():
+        c.in_passing(8, swing, at="fly")
 
 
 # ==========================================================================
@@ -4121,20 +4024,11 @@ def m6406a2(c: Cast) -> None:
     damage=Damage("2d10", 2),
 )
 def m6406a3(c: Cast) -> None:
-    me = c.me
-    met: list[int] = []
-
-    def closed(ev: AdjacencyGained) -> None:
-        if ev.mover == me and ev.actor == me and ev.other in c.enemies() and not met:
-            met.append(ev.other)
-
-    watcher = c.watch(AdjacencyGained, closed, until=When.EOT, on=me, label=c.ref)
-    c.shift(c.speed_of())
-    c.world.effects.end(watcher, "the move is over")
-    if met:
-        foe = met[0]
+    def swing(foe: int) -> None:
         if c.strike(on=foe):
             c.hit(on=foe)
+
+    c.in_passing(c.speed_of(), swing, shifting=True, quiet="")
 
 
 @power(

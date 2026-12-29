@@ -297,85 +297,6 @@ def _two_swings(c: Cast, *, then: Any) -> None:
         then()
 
 
-def _shift_and_swing(c: Cast, total: int) -> None:
-    """Shift, swing once on the way, and spend the rest of the step.
-
-    The distance goes in two halves rather than all at once: "at any point
-    during that movement" is what puts a creature in reach that one step to
-    one destination would not.
-    """
-    half = max(1, total // 2)
-    c.shift(half)
-    foe = next(iter(_adjacent_foes(c, 1)), None)
-    if foe is not None:
-        c.basic(on=foe)
-    rest = total - half
-    if rest > 0:
-        c.shift(rest)
-
-
-def _steps_to(c: Cast, foe: int, total: int, *, reach: int, kind: str) -> int | None:
-    """The fewest squares of movement that put `foe` in reach, or None."""
-    if c.distance(foe) <= reach:
-        return 0
-    pos = c.world.get(c.me, Position)
-    if pos is None:
-        return None
-    near = spread(squares(c.world, foe), reach)
-    for n in range(1, total + 1):
-        if any(
-            footprint(sq, pos.size) & near
-            for sq in c.world.reachable_paths(c.me, n, kind=kind)
-        ):
-            return n
-    return None
-
-
-def _in_and_out(
-    c: Cast, total: int, *, reach: int = 1, shifting: bool = False, at: str = "",
-) -> bool:
-    """Move, make one melee basic attack on the way, and move on. Up to
-    `total` squares in all, with no opening for the creature it swung at as it
-    leaves.
-
-    The first leg takes the **fewest** squares that bring somebody into reach,
-    so what is left is there to get away with. The waiver covers the second
-    leg only, and only against the creature that was attacked.
-
-    False when nobody can be reached. It has then closed in and not swung.
-    """
-    kind = "shift" if shifting else "walk"
-
-    def go(n: int, **where: int) -> None:
-        if shifting:
-            c.shift(n, **where)
-        else:
-            c.move(n, at=at, **where)
-
-    cost = {
-        foe: n for foe in c.enemies()
-        if (n := _steps_to(c, foe, total, reach=reach, kind=kind)) is not None
-    }
-    foe = c.choose(sorted(cost, key=lambda f: (cost[f], f)), "which enemy to attack")
-    if foe is None:
-        near = min(c.enemies(), key=lambda f: (c.distance(f), f), default=None)
-        if near is not None:
-            go(total, toward=near)
-        return False
-    if cost[foe]:
-        go(cost[foe], toward=foe)
-    c.basic(on=foe)
-    rest = total - cost[foe]
-    if rest > 0:
-        waiver = c.no_provoke(from_=foe, on=c.me, until=When.EOT)
-        try:
-            go(rest, away_from=foe)
-        finally:
-            if waiver is not None:
-                c.world.effects.end(waiver, "the move is over")
-    return True
-
-
 def _chargeable(world: World, eid: int) -> list[int]:
     """Enemies this creature could charge from here, nearest first.
 
@@ -2387,10 +2308,7 @@ def m4693a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4693a2(c: Cast) -> None:
-    """"At any point during that movement" is why the shift is spent in two
-    halves: one step to one destination puts nobody in reach who was not
-    already there."""
-    _shift_and_swing(c, 3)
+    c.in_passing(3, shifting=True, quiet="")
 
 
 # --------------------------------------------------------------------------

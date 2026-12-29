@@ -446,7 +446,7 @@ def p11722(c: Cast) -> None:
     if friend is None:
         return
     c.shift(max(1, c.speed_of(friend) // 2), who=friend)
-    c.invisible(on=friend, until=When.ENCOUNTER)
+    c.invisible(on=friend, until=When.ENCOUNTER, how="hidden")
     c.bonus(
         "damage",
         3,

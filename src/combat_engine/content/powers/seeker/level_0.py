@@ -126,7 +126,7 @@ def _repeating(c: Cast) -> bool:
     target=SELF,
     keywords=PRIMAL,
     trigger="you miss a creature with a ranged attack",
-    on=Trigger(Miss, both(by_me, by_ranged), "you miss with a ranged attack"),
+    on=Trigger(Miss, both(by_me, by_ranged), "you miss with a ranged attack", creature=True),
 )
 def p9501(c: Cast) -> None:
     """The shot leaves from the missed creature's square, lent for this one swing.

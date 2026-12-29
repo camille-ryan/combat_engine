@@ -455,7 +455,7 @@ _M1589_BLED_SOMEBODY = "its attack bloodies an enemy"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M1589_BLED_SOMEBODY,
-    on=Trigger(Bloodied, when=by_me, text=_M1589_BLED_SOMEBODY),
+    on=Trigger(Bloodied, when=by_me, text=_M1589_BLED_SOMEBODY, creature=True),
 )
 def m1589a2(c: Cast) -> None:
     """A free swing with either of its two at-wills. Which one is a choice
@@ -3108,24 +3108,8 @@ def m5386a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5386a1(c: Cast) -> None:
-    """What it holds travels with it, and gets no parting swing.
-
-    `Moved` rather than `MoveEnd`, because the pull is toward the square it
-    has just arrived in and that is the field `Moved` carries. The grab is
-    not re-laid: the relation was never cleared, which is the printed "the
-    creature remains grabbed".
-    """
-    me = c.me
-
-    def dragged(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for held in sorted(_holding(c.world, me)):
-            c.no_provoke(from_=held, on=me, until=When.EOT)
-            if distance_between(c.world, me, held) > 1:
-                c.pull(2, on=held, anchor=ev.to)
-
-    c.watch(Moved, dragged, until=When.ENCOUNTER, on=me, label=c.ref)
+    """What it holds comes along when it moves. #2590."""
+    c.hauls()
 
 
 @power(
@@ -4154,7 +4138,7 @@ def _my_attack_fell_short(world: World, me: int, ev: AttackRolled) -> bool:
     target=NO_TARGET,
     keywords=[Keyword.NECROTIC],
     trigger=_M6017_FELL_SHORT,
-    on=Trigger(AttackRolled, when=_my_attack_fell_short, text=_M6017_FELL_SHORT),
+    on=Trigger(AttackRolled, when=_my_attack_fell_short, text=_M6017_FELL_SHORT, creature=True),
 )
 def m6017a5(c: Cast) -> None:
     """The Special line is a second way to get the use back, and it is a

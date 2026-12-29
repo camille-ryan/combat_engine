@@ -86,7 +86,7 @@ def _divine_hit_near(world, me: int, ev: Any) -> bool:  # noqa: ANN001
 @power("f483", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an enemy within 3 squares with an invoker power",
-       on=Trigger(Hit, _divine_hit_near, "you hit somebody close"))
+       on=Trigger(Hit, _divine_hit_near, "you hit somebody close", creature=True))
 def f483(c: Cast) -> None:
     """"An invoker power" is read as a divine one: the engine has no
     per-class keyword, and every row this character casts that carries

@@ -567,7 +567,7 @@ def f1153(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you hit a bloodied enemy under your curse",
        on=Trigger(Hit, both(_hit_by_me, struck_bloodied, cursed_by_me),
-                  "you hit a bloodied enemy under your curse"))
+                  "you hit a bloodied enemy under your curse", creature=True))
 def f2080(c: Cast) -> None:
     _next_save(c, c.trigger.target, -2)
 
@@ -1027,7 +1027,7 @@ def f2192(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you drop an enemy you have cursed",
        on=Trigger(Dropped, cursed_by_me,
-                  "an enemy you have cursed drops to 0 hit points"))
+                  "an enemy you have cursed drops to 0 hit points", creature=True))
 def f2191(c: Cast) -> None:
     """Fire in the space where a cursed enemy fell.
 

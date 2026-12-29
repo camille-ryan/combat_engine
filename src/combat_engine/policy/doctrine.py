@@ -239,6 +239,7 @@ from combat_engine.engine.dsl import (
 )
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
+from combat_engine.engine.movement import _SAFE
 from combat_engine.engine.query import (
     alive,
     can_answer,
@@ -595,10 +596,14 @@ def hurts(ref: str) -> bool:
     return out
 
 
-def splashed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
-    """Who stands beside a target of this row and gets hurt with it, and by how much. #2430.
+def splashed(world: Any, actor: int, action: Action,
+             pushed: bool = False) -> list[tuple[int, float]]:
+    """Who near a target of this row could get hurt with it, and by how much. #2430.
 
     Not for one that takes in everybody in an area: they are targets, and counted so.
+    A row that takes only one of them has all it could take here: `splash` picks.
+    `pushed` counts whoever the target could be shoved up to, for a burst that goes off
+    where it lands. #2518.
     """
     p = get(action.ref) if action.ref else None
     mine = world.get(actor, Side)
@@ -607,18 +612,38 @@ def splashed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
     arm = (action.weapon, action.branch) if action.weapon or action.branch else None
     shot = p.reach_of(action.branch).kind in ("ranged", "area_burst")
     found: dict[int, float] = {}
+    shove = T.row_push(world, actor, action.ref, arm) if pushed else 0
     for t in action.targets:
         for who in creatures(world):
             theirs = world.get(who, Side)
             # What a blow does to the one who strikes it is not counted yet. #2406.
             if (who in action.targets or theirs is None or (who == actor and not shot)
-                    or world.get(who, Position) is None or distance_between(world, who, t) > 1):
+                    or world.get(who, Position) is None
+                    or (gap := distance_between(world, who, t)) > T.SPLASH):
                 continue
-            hurt = T.spreads(world, actor, action.ref,
-                             Team.PC if theirs.team is mine.team else Team.ENEMY, arm)
+            hurt = T.splash_at(world, actor, action.ref, _as_measured(world, actor, who),
+                               max(1, gap - shove), arm)
             if hurt > 0:
                 found[who] = max(found.get(who, 0.0), hurt)
     return sorted(found.items())
+
+
+def _as_measured(world: Any, actor: int, who: int) -> Team:
+    """The side `who` has on a measuring board, where `actor` is a hero."""
+    return Team.PC if world.need(who, Side).team is world.need(actor, Side).team else Team.ENEMY
+
+
+def splash(world: Any, actor: int, action: Action) -> float:
+    """What hurting those near its targets is worth: foes for it, friends against. #2518."""
+    arm = (action.weapon, action.branch) if action.weapon or action.branch else None
+    near, sides = foes(world, actor), {Team.ENEMY: [0.0], Team.PC: [0.0]}
+    for who, hurt in splashed(world, actor, action):
+        if alive(world, who) and not _is_down(world, who):
+            sides[Team.ENEMY if who in near else Team.PC].append(T.risked(world, who, hurt))
+    for side, worth in sides.items():
+        if len(worth) > 2 and T.takes_one(world, actor, action.ref, side, arm):
+            worth[:] = [max(worth)]
+    return sum(sides[Team.ENEMY]) - sum(sides[Team.PC])
 
 
 def _hits_a_downed_ally(world: Any, encounter: Any, actor: int,
@@ -660,7 +685,7 @@ def _hits_a_downed_ally(world: Any, encounter: Any, actor: int,
     # The ruling says bursts. Some of these cards print one round the target, and others say
     # "each creature adjacent to it". Taking those for the same is a reading of it. #2430.
     return any(_is_down(world, who) and alive(world, who) and who not in foes(world, actor)
-               for who, _ in splashed(world, actor, action))
+               for who, _ in splashed(world, actor, action, pushed=True))
 
 
 def benefits(ref: str) -> bool:
@@ -766,6 +791,13 @@ BEST = "best"
 #: Cover from the nearest enemy, per (round, creature, square). 29,798 calls
 #: for 3.6 seconds, and `Grid.cover` traces corner to corner each time.
 COVER = "cover"
+#: The actions with a square that give no opening. **It lists the safe ones**, so a new way
+#: of going is dangerous until somebody adds it here. First `movement`'s own, then those
+#: where somebody or something else goes, and last those where nobody does. #2390.
+NO_OPENING = _SAFE | {
+    "move_companion", "move_conjuration", "send", "pull_grabbed", "slide_grabbed",
+    "slide_subject", "door", "force_door", "open_lock",
+}
 #: Who may swing at a creature as it moves, and from where, per (round, creature).
 OPENERS = "openers"
 T.PLACED |= {FOES, BEST, COVER, OPENERS}
@@ -1114,7 +1146,13 @@ def _square_of(world: Any, eid: int) -> Any:
 
 
 def provoked(world: Any, actor: int, action: Action) -> list[int]:
-    """Everybody who gets an opening from this move, by `movement.step`'s own test."""
+    """Everybody who gets an opening from this move, by `movement.step`'s own test.
+
+    Nobody, for a shift or a teleport. It priced those as a walk, so stepping back with
+    care cost as much as turning one's back. #2390.
+    """
+    if action.kind in NO_OPENING:
+        return []
     from combat_engine.engine.movement import provoked_along, threats_to
     from combat_engine.engine.query import can_answer
 
@@ -1989,6 +2027,37 @@ def kept_to_finish(world: Any, actor: int, action: Action) -> float:
     return cost
 
 
+def called_in(world: Any, actor: int, action: Action) -> float:
+    """What the creatures this brings in would take from the enemy. #2031.
+
+    Their blows are counted against the enemies who stand, one as likely as another.
+    Nothing if the last use brought nobody: "no more than three" is known to the row alone.
+    """
+    from combat_engine.engine.events import PowerUsed, Summoned
+
+    if not action.ref or not T.may_call(action.ref):
+        return 0.0
+    came = False
+    for ev in reversed(world.bus.log):
+        if isinstance(ev, Summoned) and ev.actor == actor:
+            came = True
+        elif isinstance(ev, PowerUsed) and ev.actor == actor and ev.power == action.ref:
+            if not came:
+                return 0.0
+            break
+    up = [f for f in foes(world, actor) if alive(world, f) and not _is_down(world, f)]
+    if not up:
+        return 0.0
+    team = world.need(actor, Side).team
+    who, paid = T.called(world, actor, action.ref)
+    harm = sum(best * T.lasts(world, team, left) for best, left in who)
+    if not harm:
+        return 0.0
+    # Some pay for the call with their own hit points.
+    return max(0.0, sum(T.risked(world, f, harm) for f in up) / len(up)
+               - T.risked(world, actor, paid))
+
+
 def _aimed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
     """Who this would hit, and how much of its worth it does from here.
 
@@ -2125,10 +2194,10 @@ def doctrine_features(
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
             removed += -got if ours else got
-        for who, hurt in () if blind else splashed(world, actor, action):
-            if alive(world, who) and not _is_down(world, who):
-                got = T.risked(world, who, hurt)
-                removed += got if who in foes(world, actor) else -got
+        if not blind:
+            removed += splash(world, actor, action)
+    came = called_in(world, actor, action)
+    removed += came
     if removed:
         f["hp_swing"] = removed
     if worse_off:
@@ -2459,6 +2528,8 @@ HALVES = frozenset({"sheathe", "let_go", "shield_off", "shield_on"})
 #: How many destinations survive pruning. 16 against the ~210 `legal` offers, which
 #: is where the cost of a turn actually is.
 KEEP = 16
+#: And how many that give nobody a swing are weighed beside them. #2390.
+SAFE = 3
 
 #: More squares than any reach, for an enemy behind a wall.
 FAR = 1000
@@ -2736,18 +2807,35 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     # one `legal` offers. Otherwise the same squares in reverse chose differently. #2127.
     # Which squares are best to keep is #2060.
     keep = sorted(first or second, key=lambda a: (_STEPS.index(a.kind), a.dest, str(a))) or third
+    # A shift gives nobody a swing, and it came last here, so the cut took it first.
+    shifts = [a for a in keep[KEEP:] if a.kind == "shift"]
     if not keep:
         # No tier matched, so close the distance instead. For a ranged creature with
         # nothing in range this is the same thing: get in range.
         ranked.sort(key=lambda t: (t[0], t[1]))
         keep = [a for _, _, a in ranked[:KEEP]]
+    # Where getting there gives somebody a swing, the nearest squares that cost nothing
+    # are weighed too: with the attack spent, standing beside a foe may not be worth one.
+    kept = set(map(id, keep[:KEEP]))
+    safe = []
+    if any(provoked(world, actor, a) for a in keep[:KEEP]):
+        ranked.sort(key=lambda t: (t[0], t[1]))
+        free = (a for _, _, a in ranked
+                if id(a) not in kept and not provoked(world, actor, a))
+        safe = [a for a, _ in zip(free, range(SAFE), strict=False)]
     health = world.get(actor, Health)
     if health is not None and health.hp < health.max_hp * 0.35:
         ranked.sort(key=lambda t: (-t[0], t[1]))
         for _, _, a in ranked[:3]:
             if a not in keep:
                 keep.append(a)
-    return keep[:KEEP + 3]
+    chosen = keep[:KEEP + 3]
+    had = set(map(id, chosen))
+    for a in (*shifts, *safe):
+        if id(a) not in had:
+            had.add(id(a))
+            chosen.append(a)
+    return chosen
 
 
 @dataclass
@@ -2873,7 +2961,8 @@ class DoctrinePolicy:
             T.spares(world, actor, action.ref, t) for t in action.targets)
         # `inert` looks at the target, and a stance changes the one who takes it.
         # One that shows no gain stays idle, so it can never outbid an attack.
-        idle = bool(action.ref) and inert(world, actor, action.ref) and not (
+        idle = bool(action.ref) and inert(world, actor, action.ref) and not called_in(
+            world, actor, action) and not (
             not mindless(world, actor) and is_stance(world, actor, action.ref)
             and T.stance_gain(world, actor, action.ref) > 0)
         if action.ref and (idle or on_already or nobody):

@@ -491,7 +491,7 @@ def i849x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with a melee weapon attack using this weapon",
-    on=Trigger(Hit, both(by_this("i1028p1"), by_melee), "you hit with this weapon"),
+    on=Trigger(Hit, both(by_this("i1028p1"), by_melee), "you hit with this weapon", creature=True),
     defect=(
         "the player's arcane defiling power is not in the"
         " compendium: 0 Power or ClassFeature rows name it,"
@@ -606,7 +606,7 @@ def i1150x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you hit a Large or larger creature with an attack using this weapon",
-    on=Trigger(Hit, _hit_big, "you hit a Large or larger creature", at_once=True),
+    on=Trigger(Hit, _hit_big, "you hit a Large or larger creature", at_once=True, creature=True),
 )
 def i1150p1(c: Cast) -> None:
     """A free action after the blow has landed, so the extra damage is a
@@ -675,7 +675,7 @@ def i1252x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with this weapon",
-    on=Trigger(Hit, by_this("i1319p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i1319p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i1319p1(c: Cast) -> None:
     """`once=True` is "your next attack": a one-shot attack bonus is spent
@@ -1277,7 +1277,8 @@ def i2010x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit a target affected by your curse with this weapon",
-    on=Trigger(Hit, both(by_this("i2010p1"), cursed_by_me), "you hit a cursed enemy"),
+    on=Trigger(Hit, both(by_this("i2010p1"), cursed_by_me), "you hit a cursed enemy",
+               creature=True),
 )
 def i2010p1(c: Cast) -> None:
     foe = _struck(c)
@@ -1377,7 +1378,7 @@ def i2019p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit an enemy with this weapon",
-    on=Trigger(Hit, by_this("i2054p1"), "you hit an enemy with this weapon"),
+    on=Trigger(Hit, by_this("i2054p1"), "you hit an enemy with this weapon", creature=True),
 )
 def i2054p1(c: Cast) -> None:
     """"Until you are no longer adjacent to it" is not a `When`, so the
@@ -1487,7 +1488,8 @@ def i2125p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you attack an enemy with this weapon and miss",
-    on=Trigger(Miss, by_this("i2150p1"), "you attack an enemy with this weapon and miss"),
+    on=Trigger(Miss, by_this("i2150p1"), "you attack an enemy with this weapon and miss",
+               creature=True),
 )
 def i2150p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
@@ -1771,7 +1773,8 @@ def i3069x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you attack an enemy with a bard attack power using this weapon",
-    on=Trigger(Hit, both(by_this("i3069p1"), _bard_power), "you attack with a bard power"),
+    on=Trigger(Hit, both(by_this("i3069p1"), _bard_power), "you attack with a bard power",
+               creature=True),
 )
 def i3069p1(c: Cast) -> None:
     """The class gate is back: `Hit` carries `power`.

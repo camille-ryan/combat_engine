@@ -385,11 +385,7 @@ def p11680(c: Cast) -> None:
     keywords=[*DIVINE, Keyword.ILLUSION],
 )
 def p11681(c: Cast) -> None:
-    """"Or until you hit or miss" needs no writing: `resolve.attack` clears
-    `HIDDEN_FROM` for whoever swung, which is the engine's own rule and ends
-    this exactly where the printed line does.
-    """
-    c.invisible(on=c.me, until=When.EONT)
+    c.invisible(on=c.me, until=When.EONT, until_it_attacks=True)
 
 
 @power(

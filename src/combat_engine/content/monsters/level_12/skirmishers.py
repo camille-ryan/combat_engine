@@ -60,7 +60,6 @@ from combat_engine.content.monsters.level_02.skirmishers_sa import _melee_only
 from combat_engine.content.monsters.level_07.lurkers import _shift_beside
 from combat_engine.content.monsters.level_07.soldiers import _recharge_on
 from combat_engine.content.monsters.level_08.brutes import _is_bloodied
-from combat_engine.content.monsters.level_08.skirmishers import _adjacent_foe
 
 #: The four defences, for a printed "+2 bonus to all defenses". Four
 #: modifiers, because the engine holds each defence separately and one
@@ -542,30 +541,14 @@ def m3058a1(c: Cast) -> None:
     keywords=[Keyword.FIRE],
 )
 def m3058a2(c: Cast) -> None:
-    """A pass: it comes down on somebody at some point during the flight.
-
-    Declared with no target, because a target list is chosen before the body
-    runs and the creature it swings at may be ten squares away when it
-    starts. Which of its two attacks it makes is its own choice, and the
-    blast is used through `use` so its printed line stays in one place.
-
-    "Its speed" is the fly speed where there is one, which for this creature
-    there is; `c.speed_of` reads the legs and would be the wrong number.
-    """
-    me = c.me
-    waiver = c.no_provoke(until=When.EOT)
-    try:
-        c.move(_fly_span(c))
-    finally:
-        if waiver is not None:
-            c.world.effects.end(waiver, "the pass is over")
+    """The blast has no one foe to go for, so it is let off where the flight ends."""
+    span = _fly_span(c)
     ref = c.choose(["m3058a0", "m3058a1"], "m3058a2: which attack") or "m3058a0"
-    if ref == "m3058a1":
-        use(c.world, me, ref, spend=False)
+    if ref == "m3058a0":
+        c.in_passing(span, ref, at="fly", quiet="all")
         return
-    prey = _adjacent_foe(c, c.ref)
-    if prey is not None:
-        use(c.world, me, ref, targets=[prey], spend=False)
+    c.move(span, at="fly", no_provoke=True)
+    use(c.world, c.me, ref, spend=False)
 
 
 @power(

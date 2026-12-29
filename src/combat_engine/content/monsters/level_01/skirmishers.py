@@ -46,7 +46,6 @@ from combat_engine.engine import (
     get,
     power,
     spread,
-    use,
 )
 from combat_engine.engine.events import (
     AttackDeclared,
@@ -219,18 +218,10 @@ def m2998a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 6),
 )
 def m2998a1(c: Cast) -> None:
-    """Bite, then fly off without giving the target an opening.
-
-    The attack is m2998a0 rather than a copy of it, so the damage line stays
-    in one place and rescales with it. The flight is taken *after* the bite:
-    `c.move` picks its own destination and a flight taken first can leave the
-    target out of reach.
-    """
-    c.no_provoke(from_=c.target)
-    use(c.world, c.me, "m2998a0", targets=[c.target], spend=False)
-    c.move(6)
+    c.in_passing(6, "m2998a0", at="fly")
 
 
 # --------------------------------------------------------------------------
@@ -382,17 +373,10 @@ def m430a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 8),
 )
 def m430a2(c: Cast) -> None:
-    """Strike, then fly clear of the creature it struck.
-
-    `c.basic` rather than a named row, because the printed line says basic
-    attack and a monster may have had its basic replaced. Attack first, then
-    fly, for the reason given on m2998a1.
-    """
-    c.no_provoke(from_=c.target)
-    c.basic()
-    c.move(8)
+    c.in_passing(8, at="fly")
 
 
 # --------------------------------------------------------------------------
@@ -797,21 +781,18 @@ def m665a2(c: Cast) -> None:
     action=STANDARD,
     reach=Ranged(10),
     target=ONE_CREATURE,
+    moves_first=("move", lambda c: max(1, c.speed_of() // 2)),
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=6),
     damage=Damage("1d6", 2),
     no_provoke=True,
 )
 def m665a3(c: Cast) -> None:
-    """Shoot, then move -- the printed line allows either order.
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
 
-    The shot is written out rather than delegated to m665a2, because using
-    that row would open an opportunity window this one says it does not, and
-    the header is where "does not provoke" is said.
-    """
-    if c.strike():
-        c.hit()
-    c.move(max(1, c.speed_of() // 2))
+    c.in_passing(max(1, c.speed_of() // 2), swing, quiet="")
 
 
 _M665_MISSED = "missed by an attack"

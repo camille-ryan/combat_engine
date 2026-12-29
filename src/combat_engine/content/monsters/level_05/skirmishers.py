@@ -250,21 +250,6 @@ def _crowded(c: Cast, who: int, pack: list[int], needed: int) -> list[int]:
     ]
 
 
-def _unbroken_veil(c: Cast, veil: Effect | None) -> None:
-    """Put back the concealment the creature's own swing just cleared.
-
-    `resolve.attack` clears `HIDDEN_FROM` for whoever attacked, which is the
-    Stealth rule and the right default. A printed line reading "becomes
-    invisible until the end of its next turn" is a clock rather than a
-    hiding place and swinging does not stop it, so the relations the effect
-    carries are set again -- and the effect's own duration still ends them.
-    """
-    if veil is None:
-        return
-    for kind, source, target in veil.relations:
-        c.world.relations.set(kind, source, target)
-
-
 def _cannot_attack(c: Cast, until: When) -> None:
     """Take every attack this creature has away for a while.
 
@@ -538,17 +523,10 @@ def m272a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", lambda c: c.speed_of(at="fly")),
 )
 def m272a3(c: Cast) -> None:
-    """A pass on the wing: the swing is taken first, for the reason levels 1
-    and 4 give on their own rows of this shape -- the flight picks its own
-    destination and one taken first can leave the target out of reach.
-    Leaving provokes nothing from the creature it struck, which is the
-    printed exemption, and the claw is the row that prints it rather than a
-    copy."""
-    c.no_provoke(from_=c.target)
-    use(c.world, c.me, "m272a1", targets=[c.target], spend=False)
-    c.move(_fly_speed(c))
+    c.in_passing(c.speed_of(at="fly"), "m272a1", at="fly")
 
 
 # --------------------------------------------------------------------------
@@ -947,13 +925,10 @@ def m3024a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("shift", 4),
 )
 def m3024a2(c: Cast) -> None:
-    """The swing is taken before the step, for the reason the levels below
-    give: the shift picks its own destination and one taken first can leave
-    the target out of reach. The blade is the row that prints it."""
-    use(c.world, c.me, "m3024a0", targets=[c.target], spend=False)
-    c.shift(4)
+    c.in_passing(4, "m3024a0", shifting=True, quiet="")
 
 
 _M3024_SWUNG_AT = "an enemy attacks the m3024"
@@ -1370,8 +1345,7 @@ def m493a6(c: Cast) -> None:
     It is a gate rather than something put on and taken off, because the
     attack context carries `opportunity`, and it ends with the flight.
     """
-    if not use(c.world, c.me, "m493a5"):
-        use(c.world, c.me, "m493a3", spend=False)
+    breathed = use(c.world, c.me, "m493a5")
     me = c.me
     guards = [
         c.bonus(
@@ -1385,7 +1359,10 @@ def m493a6(c: Cast) -> None:
         for d in (AC, FORT, REF, WILL)
     ]
     try:
-        c.move(_fly_speed(c))
+        if breathed:
+            c.move(_fly_speed(c), at="fly")
+        else:
+            c.in_passing(_fly_speed(c), "m493a3", at="fly", quiet="")
     finally:
         for guard in guards:
             if guard is not None:
@@ -1593,14 +1570,9 @@ def m1279a1(c: Cast) -> None:
     way round from the printed order and the reason the levels below give
     for doing it: the shift picks its own destination, and one taken first
     puts the blade out of reach of everything on the board.
-
-    Swinging clears `HIDDEN_FROM` for whoever swung, which is the Stealth
-    rule and not this printed clock, so it is put back -- "until the end of
-    its next turn" is a duration and attacking does not end it.
     """
-    veil = c.invisible(until=When.EONT)
+    c.invisible(until=When.EONT)
     use(c.world, c.me, "m1279a0", spend=False)
-    _unbroken_veil(c, veil)
     c.shift(2)
 
 

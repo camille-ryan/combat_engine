@@ -109,6 +109,7 @@ from combat_engine.engine import (
     Melee,
     Miss,
     Moved,
+    MoveEnd,
     PowerResolved,
     PowerUsed,
     Ranged,
@@ -128,6 +129,7 @@ from combat_engine.engine import (
     query,
     spread,
 )
+from combat_engine.engine.grid import distance as grid_distance
 
 ITEM = "item"
 
@@ -372,12 +374,17 @@ def _my_push(world: World, me: int, ev: Any) -> bool:
 
 
 def _long_move(world: World, me: int, ev: Any) -> bool:
-    """"You move at least half your speed during this turn.\""""
-    if getattr(ev, "actor", None) != me:
+    """"You move at least half your speed during this turn": every square since the turn
+    began, asked as a move ends. One step of a walk is one square and never enough."""
+    if ev.actor != me or ev.kind_ == "forced":
         return False
-    a, b = ev.from_, ev.to
-    gone = max(abs(a[0] - b[0]), abs(a[1] - b[1]))
-    return gone >= max(1, query.speed(world, me) // 2)
+    gone = sum(grid_distance(past.from_, past.to) for past in query.since_turn_began(world, me)
+               if isinstance(past, Moved) and past.actor == me and past.kind_ not in _SHOVED)
+    return gone * 2 >= query.speed(world, me)
+
+
+#: The moves somebody else makes you make.
+_SHOVED = ("push", "pull", "slide", "forced")
 
 
 def _pick(c: Cast, radius: int) -> int:
@@ -702,11 +709,9 @@ def i724x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you move at least half your speed during this turn",
-    on=Trigger(Moved, _long_move, "you move at least half your speed"),
+    on=Trigger(MoveEnd, _long_move, "you move at least half your speed"),
 )
 def i724p1(c: Cast) -> None:
-    """`Moved` carries `from_` and `to` and no distance, so the half-speed
-    test is the step it took, measured."""
     for d in _DEFENCES:
         c.bonus(d, 2, on=c.me, until=When.EONT)
 
@@ -938,6 +943,7 @@ def i1956p1(c: Cast) -> None:
         Hit,
         lambda w, me, ev: ev.attacker == me and _hit_defence(ev) is WILL,
         "you hit a creature's Will defence", at_once=True,
+        creature=True,
     ),
 )
 def i1968p1(c: Cast) -> None:
@@ -1151,7 +1157,7 @@ def i1160x1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.RADIANT],
     trigger="you reduce an enemy to 0 hit points with this holy symbol",
-    on=Trigger(Dropped, by_me, "you drop an enemy"),
+    on=Trigger(Dropped, by_me, "you drop an enemy", creature=True),
 )
 def i1843p1(c: Cast) -> None:
     """`Dropped` carries `source`, so `by_me` is the whole trigger. The
@@ -1225,7 +1231,8 @@ def i1884x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an arcane radiant power using this staff",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.RADIANT)), "you hit with radiant", at_once=True),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.RADIANT)), "you hit with radiant", at_once=True,
+               creature=True),
 )
 def i1884p1(c: Cast) -> None:
     foe = _struck(c)
@@ -1322,7 +1329,7 @@ def i1979p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a divine attack power using this rod",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.DIVINE)), "you hit with divine"),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.DIVINE)), "you hit with divine", creature=True),
 )
 def i2292p1(c: Cast) -> None:
     """"Until the end of its next turn" is the target's turn, not yours."""
@@ -1559,7 +1566,7 @@ def i2586p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.TELEPORTATION, Keyword.AUGMENTABLE],
     trigger="you hit an enemy within 3 squares with a force attack",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.FORCE)), "you hit with force"),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.FORCE)), "you hit with force", creature=True),
 )
 def i2598p1(c: Cast) -> None:
     """The augment is written as the pull it prints -- `anchor` is the
@@ -1982,7 +1989,7 @@ def i2805x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.ZONE],
     trigger="you hit an enemy with a primal attack power using this totem",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PRIMAL)), "you hit with primal"),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PRIMAL)), "you hit with primal", creature=True),
 )
 def i2907p1(c: Cast) -> None:
     """A zone with teeth is `c.hazard`; "heavily obscured" is
@@ -2013,7 +2020,8 @@ def i2907p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC],
     trigger="you hit an enemy with a primal implement power using this totem",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PRIMAL)), "you hit with primal", at_once=True),
+    on=Trigger(Hit, both(by_me, by_keyword(Keyword.PRIMAL)), "you hit with primal", at_once=True,
+               creature=True),
 )
 def i3087p1(c: Cast) -> None:
     """The extra dice land; changing the attack's own damage type after the
@@ -2062,7 +2070,7 @@ def i3173p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.POISON],
     trigger="you hit a creature with an attack using this staff",
-    on=Trigger(Hit, by_me, "you hit with this staff"),
+    on=Trigger(Hit, by_me, "you hit with this staff", creature=True),
 )
 def i3186p1(c: Cast) -> None:
     foe = _struck(c)
@@ -2158,7 +2166,7 @@ def i3403x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.ACID],
     trigger="you hit and damage an enemy with an attack using this rod",
-    on=Trigger(DamageRolled, by_me, "you damage an enemy with this rod"),
+    on=Trigger(DamageRolled, by_me, "you damage an enemy with this rod", creature=True),
 )
 def i3403p1(c: Cast) -> None:
     """Declared on the roll rather than on the hit: `c.reduce` takes a
@@ -2345,6 +2353,7 @@ def i1237p1(c: Cast) -> None:
         DamageApplied,
         lambda w, me, ev: ev.source == me,
         "you damage an enemy",
+        creature=True,
     ),
 )
 def i1263p1(c: Cast) -> None:
@@ -2582,7 +2591,7 @@ def i1649p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an aberrant creature with an attack using this symbol",
-    on=Trigger(Hit, by_me, "you hit with this holy symbol"),
+    on=Trigger(Hit, by_me, "you hit with this holy symbol", creature=True),
 )
 def i1811p1(c: Cast) -> None:
     """Both halves read the same word off the creature's type set: the
@@ -2655,6 +2664,7 @@ def i1887p1(c: Cast) -> None:
         Hit,
         lambda w, me, ev: ev.attacker == me and _hit_defence(ev) is WILL,
         "you hit a creature's Will defence",
+        creature=True,
     ),
 )
 def i1941p1(c: Cast) -> None:
@@ -2757,7 +2767,7 @@ def i1959p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.CHARM],
     trigger="you damage an enemy with an attack",
-    on=Trigger(DamageApplied, by_me, "you damage an enemy"),
+    on=Trigger(DamageApplied, by_me, "you damage an enemy", creature=True),
 )
 def i1961p1(c: Cast) -> None:
     """"One of its adjacent allies" is one of *my* enemies standing next to
@@ -3106,7 +3116,7 @@ def i2468p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.CHARM],
     trigger="you hit an enemy with an attack power using this staff",
-    on=Trigger(Hit, by_me, "you hit with this staff"),
+    on=Trigger(Hit, by_me, "you hit with this staff", creature=True),
 )
 def i2618p1(c: Cast) -> None:
     """"One creature of your choice" -- the caster is in the pool, and the
@@ -3130,7 +3140,7 @@ def i2618p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an implement power using this staff",
-    on=Trigger(Hit, by_me, "you hit with this staff"),
+    on=Trigger(Hit, by_me, "you hit with this staff", creature=True),
 )
 def i2640p1(c: Cast) -> None:
     """**The trigger is written, and `c.grant_action(trigger=)` was a false

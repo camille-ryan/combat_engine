@@ -355,7 +355,7 @@ def f1833(c: Cast) -> None:
     state and does take one."""
     spirit = c.companion()
     if spirit is not None:
-        c.invisible(on=spirit, to=c.trigger.target, until=When.ENCOUNTER)
+        c.invisible(on=spirit, to=c.trigger.target, until=When.ENCOUNTER, how="hidden")
 
 
 @power("f1877", level=1, cls="", usage=ENCOUNTER, action=FREE,
@@ -551,7 +551,7 @@ def f3054(c: Cast) -> None:
                       and ev.actor != me
                       and team(w, ev.actor) is not team(w, me)
                   ),
-                  "you drop an enemy"))
+                  "you drop an enemy", creature=True))
 def f3049(c: Cast) -> None:
     """"With a spirit attack power" was dropped because `Dropped` carries
     who struck the blow and not the row that struck it. It does not have

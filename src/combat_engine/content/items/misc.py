@@ -793,7 +793,7 @@ def i2403x1(c: Cast) -> None:
 @power("i2588p1", level=2, cls=ITEM, usage=DAILY, action=FREE,
        reach=CloseBurst(1), target=NO_TARGET, keywords=[Keyword.ZONE],
        trigger="you hit an enemy with an attack",
-       on=Trigger(Hit, by_me, "you hit an enemy with an attack"),
+       on=Trigger(Hit, by_me, "you hit an enemy with an attack", creature=True),
        no_provoke=True)
 def i2588p1(c: Cast) -> None:
     """"Lightly obscured" is concealment, and `c.conceal` is a modifier
@@ -1465,11 +1465,11 @@ def i2426p1(c: Cast) -> None:
 
 
 @power("i2858x1", level=3, cls=ITEM, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, out_of_combat=True)
+       reach=PERSONAL, target=SELF)
 def i2858x1(c: Cast) -> None:
-    """`c.jump` rolls nothing and charges no running start, so both halves
-    of this property are bonuses to a check that never happens in a
-    fight."""
+    c.bonus("skill:athletics", 5, on=c.me,
+            when=lambda ctx: ctx.get("purpose") == "jump")
+    c.running_start(on=c.me)
 
 
 @power("i2858p1", level=3, cls=ITEM, usage=ENCOUNTER, action=FREE,
@@ -1789,7 +1789,7 @@ def _bloodied_req(world: World, eid: int) -> bool:
        requires=_bloodied_req, requires_text="you must be bloodied",
        trigger="you hit an enemy with a melee attack",
        on=Trigger(Hit, both(by_me, by_melee),
-                  "you hit an enemy with a melee attack"))
+                  "you hit an enemy with a melee attack", creature=True))
 def i3395p1(c: Cast) -> None:
     """The surge is conditional on the swing landing, as printed."""
     near = c.within(1)
@@ -1857,7 +1857,7 @@ def i3506x1(c: Cast) -> None:
 @power("i3506p1", level=3, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=SELF, keywords=[Keyword.HEALING],
        trigger="you drop an enemy to 0 hit points",
-       on=Trigger(Dropped, by_me, "you drop an enemy to 0 hit points"))
+       on=Trigger(Dropped, by_me, "you drop an enemy to 0 hit points", creature=True))
 def i3506p1(c: Cast) -> None:
     """"Or" becomes "both" for an aberrant or undead enemy, so the two
     clauses are asked separately rather than as a choice between them."""
@@ -2310,7 +2310,7 @@ def i3399x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you hit an enemy with a melee attack",
        on=Trigger(Hit, both(by_me, by_melee),
-                  "you hit an enemy with a melee attack"))
+                  "you hit an enemy with a melee attack", creature=True))
 def i3399p1(c: Cast) -> None:
     for foe in c.within(1):
         c.condition(Condition.IMMOBILIZED, on=foe, until=When.SAVE_ENDS,
@@ -2631,6 +2631,7 @@ def i2714p1(c: Cast) -> None:
     # rather than assumed.
     c.world.add(beast, Commanded(owner=me, ref=c.ref, kind="summon"))
     c.world.bus.emit(Summoned(actor=me, summon=beast, ref=c.ref))
+    c.dismissable(beast)
     c.cast_from(me, on=beast, until=When.ENCOUNTER)
 
     def unattended(ev: TurnEnd) -> None:
@@ -2849,7 +2850,7 @@ def _brought_low_under_mark(world: World, me: int, ev: Any) -> bool:
        reach=PERSONAL, target=SELF,
        trigger="you reduce an enemy marked by your p5736 to 10 hit points",
        on=Trigger(DamageApplied, _brought_low_under_mark,
-                  "you bring a marked enemy to 10 hit points or fewer"))
+                  "you bring a marked enemy to 10 hit points or fewer", creature=True))
 def i3410p1(c: Cast) -> None:
     """Bring a marked enemy low enough and it drops outright.
 
@@ -2875,7 +2876,7 @@ def i3446x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        keywords=[Keyword.LIGHTNING, Keyword.THUNDER],
        trigger="you hit an enemy with a melee or ranged attack",
-       on=Trigger(Hit, by_me, "you hit an enemy with an attack", at_once=True))
+       on=Trigger(Hit, by_me, "you hit an enemy with an attack", at_once=True, creature=True))
 def i3446p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is None:
@@ -2954,7 +2955,7 @@ def i1409p1(c: Cast) -> None:
        reach=PERSONAL, target=SELF, keywords=[Keyword.HEALING],
        trigger="you hit and damage an enemy with a melee attack",
        on=Trigger(Hit, both(by_me, by_melee),
-                  "you hit an enemy with a melee attack"))
+                  "you hit an enemy with a melee attack", creature=True))
 def i1411p1(c: Cast) -> None:
     c.heal(20 if getattr(c.trigger, "critical", False) else 10, on=c.me)
 
@@ -3274,7 +3275,7 @@ def i1704x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF, keywords=[Keyword.POISON],
        trigger="you hit an enemy with a weapon attack",
        on=Trigger(Hit, _hit_by_me_with(Keyword.WEAPON),
-                  "you hit an enemy with a weapon attack", at_once=True))
+                  "you hit an enemy with a weapon attack", at_once=True, creature=True))
 def i1704p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is not None:
@@ -3741,7 +3742,7 @@ def i3401x1(c: Cast) -> None:
 @power("i3401p1", level=8, cls=ITEM, usage=ENCOUNTER, action=FREE,
        reach=PERSONAL, target=SELF, keywords=[Keyword.POISON],
        trigger="you hit a creature with a melee or a ranged attack",
-       on=Trigger(Hit, by_me, "you hit a creature with an attack"))
+       on=Trigger(Hit, by_me, "you hit a creature with an attack", creature=True))
 def i3401p1(c: Cast) -> None:
     """Ongoing damage is dealt with the creature that laid it as the
     source -- `durations` hands `eff.source` to `world.damage` -- so an
@@ -4202,7 +4203,7 @@ def i2838x1(c: Cast) -> None:
        on=Trigger(Dropped, lambda w, me, ev: (
            getattr(ev, "source", None) is not None
            and getattr(ev, "source", None) != me),
-           "an ally reduces a creature to 0 hit points"))
+           "an ally reduces a creature to 0 hit points", creature=True))
 def i2838p1(c: Cast) -> None:
     ally = getattr(c.trigger, "source", None)
     if ally is None or ally not in c.allies() or not c.can_see(ally):

@@ -273,7 +273,7 @@ _granted("f618", "f618b")
        reach=PERSONAL, target=NO_TARGET,
        keywords=[Keyword.DIVINE, Keyword.RADIANT], group=CHANNEL_DIVINITY,
        trigger="you hit an enemy with a radiant power",
-       on=Trigger(Hit, _radiant_hit, "you hit with a radiant power", at_once=True))
+       on=Trigger(Hit, _radiant_hit, "you hit with a radiant power", at_once=True, creature=True))
 def f618b(c: Cast) -> None:
     """"All targets hit by the power" -- the trigger names one, so the
     extra lands on that one. A `Hit` is announced per target, so a burst
@@ -600,7 +600,7 @@ def f511(c: Cast) -> None:
         and Keyword.FIRE in p.keywords
         and (d := w.get(ev.target, Defences)) is not None
         and d.resist.get(DamageType.FIRE, 0) > 0
-    ), "you hit a fire-resistant target with a fire power", at_once=True))
+    ), "you hit a fire-resistant target with a fire power", at_once=True, creature=True))
 def f517(c: Cast) -> None:
     """Five extra fire damage from **any** fire power against that one
     target, until the end of your next turn. Gated on the damage type and

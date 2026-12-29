@@ -339,9 +339,9 @@ def p11871(c: Cast) -> None:
     keywords=MARTIAL,
     trigger="you bloody an enemy or reduce an enemy to 0 hit points with a melee attack",
     on=(
-        Trigger(Bloodied, both(by_me, by_melee_only), "you bloody an enemy"),
+        Trigger(Bloodied, both(by_me, by_melee_only), "you bloody an enemy", creature=True),
         Trigger(Dropped, both(by_me, by_melee_only),
-                "you reduce an enemy to 0 hit points"),
+                "you reduce an enemy to 0 hit points", creature=True),
     ),
 )
 def p12234(c: Cast) -> None:
@@ -1020,7 +1020,8 @@ def p14126(c: Cast) -> None:
     target=NO_TARGET,
     keywords=MARTIAL,
     trigger="you hit a creature with a charge attack",
-    on=Trigger(Hit, both(by_me, by_charge), "you hit a creature with a charge attack"),
+    on=Trigger(Hit, both(by_me, by_charge), "you hit a creature with a charge attack",
+               creature=True),
 )
 def p14145(c: Cast) -> None:
     c.immobilized(on=c.trigger.target, until=When.EOTNT)
@@ -1216,6 +1217,7 @@ def p14183(c: Cast) -> None:
         Hit,
         both(by_me, both(by_melee, _with_advantage)),
         "your melee attack hits a creature granting combat advantage to you",
+        creature=True,
     ),
 )
 def p14374(c: Cast) -> None:
@@ -1695,7 +1697,7 @@ def p16076(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.FEAR],
     trigger="you hit an enemy with an attack",
-    on=Trigger(Hit, by_me, "you hit an enemy with an attack"),
+    on=Trigger(Hit, by_me, "you hit an enemy with an attack", creature=True),
 )
 def p16374(c: Cast) -> None:
     """**Written.** The printed mark ends when a turn of mine passes without
@@ -1759,7 +1761,7 @@ def p16375(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you hit an enemy with an attack",
-    on=Trigger(Hit, by_me, "you hit an enemy with an attack"),
+    on=Trigger(Hit, by_me, "you hit an enemy with an attack", creature=True),
 )
 def p16376(c: Cast) -> None:
     foe = c.trigger.target
@@ -1782,7 +1784,7 @@ def p16376(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING],
     trigger="you reduce a nonminion enemy to 0 hit points",
-    on=Trigger(Dropped, by_me, "you reduce an enemy to 0 hit points"),
+    on=Trigger(Dropped, by_me, "you reduce an enemy to 0 hit points", creature=True),
 )
 def p16377(c: Cast) -> None:
     """"Nonminion" is asked in the body: `Dropped` carries who fell and
@@ -1900,7 +1902,7 @@ def p16440(c: Cast) -> None:
 
         pool = c.world.get(c.me, PowerPoints)
         if pool is not None:
-            pool.points = min(pool.points + 2, max(pool.maximum, pool.points))
+            pool.gain(2)
 
 
 @power(
@@ -1945,6 +1947,7 @@ def p16441(c: Cast) -> None:
         Hit,
         both(by_me, _with_advantage),
         "you hit a creature granting combat advantage to you", at_once=True,
+        creature=True,
     ),
 )
 def p16562(c: Cast) -> None:

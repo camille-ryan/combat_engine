@@ -120,6 +120,7 @@ from combat_engine.engine import (
     would_hit_me,
 )
 from combat_engine.engine.events import ActionSpent, DamageRolled, TurnStart
+from combat_engine.engine.made import answered
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import alive, distance_between, team
 from combat_engine.engine.triggers import Trigger
@@ -766,6 +767,7 @@ def m2870a5(c: Cast) -> None:
     result.total += extra
     ev.total += extra
     ev.bonus += extra
+    answered(ev, extra, c.ref)
     c.note(f"m2870a5: it adds {extra} to the roll, and to skill checks it cannot make")
 
 
@@ -887,15 +889,10 @@ def m2947a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m2947a5(c: Cast) -> None:
-    """Deliberately inert: the engine has no jump. `Movement.modes` names
-    flying, swimming, climbing and burrowing and nothing that leaves the
-    ground for a square, so there is no move for the waiver to sit on --
-    and `c.no_provoke` names a creature or everybody and cannot name a
-    reason. See the report."""
-    c.note("m2947a5: it provokes no opportunity attacks while jumping")
+    """The jump anybody can make as part of a move, with no opening given. #2555."""
+    c.jumps_safely(on=c.me)
 
 
 # ==========================================================================

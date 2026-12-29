@@ -48,7 +48,6 @@ from combat_engine.engine import (
     query,
 )
 from combat_engine.engine.events import Hit, SkillCheck
-from combat_engine.engine.grid import spread
 
 #: The five skills `p16490`'s Trigger names, lowercased the way
 #: `SkillCheck.skill` carries them.
@@ -111,8 +110,7 @@ def _beside_blocking(world: World, me: int, ev: object) -> bool:
     same read `items/consumable._against_something_big` makes, without the
     furniture half -- the card names terrain and not objects.
     """
-    mine = query.squares(world, me)
-    return any(sq in world.grid.blocking for sq in spread(mine, 1) - mine)
+    return world.grid.by_a_wall(query.squares(world, me))
 
 
 def _trap_attacks_me(world: World, me: int, ev: object) -> bool:

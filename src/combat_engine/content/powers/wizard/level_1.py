@@ -19,7 +19,6 @@ from combat_engine.engine import (
     ENCOUNTER,
     FORT,
     INT,
-    MINOR,
     ONE_CREATURE,
     REF,
     STANDARD,
@@ -37,7 +36,6 @@ from combat_engine.engine import (
     When,
     power,
 )
-from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
 
@@ -93,12 +91,6 @@ def p463(c: Cast) -> None:
     c.flat(2 + c.int_mod, dtype=DamageType.FORCE)
 
 
-def _yours_to_end(c: Cast, zone: int) -> None:
-    """The card says "or until you end it as a minor action"."""
-    held = c.world.get(zone, Zone)
-    c.endable(held.effect if held is not None else None, MINOR)
-
-
 @power(
     "p1164",
     level=1,
@@ -115,8 +107,8 @@ def p1164(c: Cast) -> None:
     if c.strike():
         c.damage("1d6", c.int_mod, dtype=DamageType.FORCE)
     if c.first:
-        _yours_to_end(c, c.hazard(c.area(), max(1, c.wis_mod), DamageType.FORCE,
-                                  until=When.EONT, sustain=None))
+        c.endable(c.hazard(c.area(), max(1, c.wis_mod), DamageType.FORCE,
+                           until=When.EONT, sustain=None))
 
 
 @power(
@@ -173,7 +165,7 @@ def p1424(c: Cast) -> None:
         c.damage("1d6", c.int_mod, dtype=DamageType.COLD)
         c.prone()
     if c.first:
-        _yours_to_end(c, c.zone(c.area(), until=When.EONT, difficult=True))
+        c.endable(c.zone(c.area(), until=When.EONT, difficult=True))
 
 
 @power(

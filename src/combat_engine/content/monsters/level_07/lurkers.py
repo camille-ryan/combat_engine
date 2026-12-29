@@ -15,11 +15,7 @@ by hand the way `Attack.bonus_for` trims the header's.
 Five things this file had to settle.
 
 **"Becomes invisible until <clock>"** is a duration rather than a hiding
-place, and attacking does not end it -- but `resolve.attack` clears
-`HIDDEN_FROM` for whoever swung, which is the Stealth rule and the right
-default for `c.hide`. So the relation is put back as it is broken, and only
-the effect's own clock ends it. Level 5 did this by hand around one swing;
-here it is a watch, because the clock outlives the row that set it.
+place, and attacking does not end it. `c.invisible` is that.
 
 **"While adjacent to any enemy, it is invisible"** is neither a clock nor a
 hiding place: it is a fact about the board, so the hold is kept in step with
@@ -103,7 +99,6 @@ from combat_engine.engine.events import (
     Moved,
     MoveEnd,
     MoveStart,
-    RelationCleared,
     TurnStart,
 )
 from combat_engine.engine.query import (
@@ -118,31 +113,6 @@ from combat_engine.engine.triggers import (
     enemy_within,
     targets_me,
 )
-
-
-def _clocked_veil(c: Cast, until: When) -> Effect | None:
-    """"Becomes invisible until <clock>" -- a duration, not a hiding place.
-
-    `resolve.attack` clears `HIDDEN_FROM` for whoever swung, which is the
-    Stealth rule and the right default for `c.hide`. A printed clock is not
-    ended by attacking, so the relation is set again as it is broken -- only
-    where the break was the swing, which is what `why` distinguishes -- and
-    the watch comes down with the veil.
-    """
-    veil = c.invisible(until=until)
-    if veil is None:
-        return None
-    me = c.me
-
-    def broke(ev: RelationCleared) -> None:
-        if ev.kind_ is not Relation.HIDDEN_FROM or ev.source != me:
-            return
-        if ev.why == "attacked":
-            c.world.relations.set(Relation.HIDDEN_FROM, me, ev.target)
-
-    seen = c.watch(RelationCleared, broke, until=until, on=me, label=f"{c.ref} veil")
-    veil.on_end.append(lambda: c.world.effects.end(seen, "the veil is down"))
-    return veil
 
 
 def _shift_beside(c: Cast, victim: int, squares_: int) -> bool:
@@ -206,7 +176,7 @@ def m451a0(c: Cast) -> None:
 )
 def m451a1(c: Cast) -> None:
     c.teleport(5)
-    _clocked_veil(c, When.EONT)
+    c.invisible(until=When.EONT)
 
 
 @power(
@@ -261,10 +231,6 @@ def m4905a1(c: Cast) -> None:
     the set of creatures it hides from actually changes -- so a creature
     that stays in contact is not announced as vanishing once per square
     anybody walks.
-
-    Swinging clears `HIDDEN_FROM` for whoever swung, which is the Stealth
-    rule and not this printed line, so a break by attack is put straight
-    back while it is still in contact.
     """
     me = c.me
     veil: list[Effect] = []
@@ -285,16 +251,9 @@ def m4905a1(c: Cast) -> None:
             veil.append(hold)
             covered.update(want)
 
-    def broke(ev: RelationCleared) -> None:
-        if ev.kind_ is not Relation.HIDDEN_FROM or ev.source != me:
-            return
-        if ev.why == "attacked" and ev.target in covered:
-            c.world.relations.set(Relation.HIDDEN_FROM, me, ev.target)
-
     recount()
     c.watch(Moved, recount, until=When.ENCOUNTER, on=me, label="m4905a1")
     c.watch(TurnStart, recount, until=When.ENCOUNTER, on=me, label="m4905a1 turn")
-    c.watch(RelationCleared, broke, until=When.ENCOUNTER, on=me, label="m4905a1 seen")
 
 
 @power(

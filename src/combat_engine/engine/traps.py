@@ -31,16 +31,43 @@ caller -- so the action, when it lands, has something to set.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from random import Random
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from .components import Health, Initiative, Position, Side, Trap
+from .components import (
+    Conditions,
+    Defences,
+    Defenses,
+    Health,
+    Initiative,
+    Mod,
+    Mods,
+    Movement,
+    Position,
+    Side,
+    Trap,
+)
 from .durations import When
-from .events import Note, TrapSprung
+from .events import (
+    Bloodied,
+    DamageApplied,
+    Dropped,
+    EffectApplied,
+    EnterSquare,
+    Moved,
+    Note,
+    PowerResolved,
+    PowerUsed,
+    TrapSprung,
+    TurnEnd,
+    TurnStart,
+)
 from .grid import area_burst, blast_placements, distance, spread
 from .resolve import attack
 from .rng import dice_or_flat
-from .types import Condition, DamageType, Defense, Team
+from .types import DEFENCES, Condition, DamageType, Defense, Forced, Relation, Team
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -207,6 +234,135 @@ def _secondary(world: World, eid: int, victim: int, trap: Trap) -> bool:
     return True
 
 
+def _holds(world: World, eid: int) -> list[tuple[int, Any]]:
+    """Whoever this trap has in its grip, and the effect that is it: a grab, a hold that
+    lasts until they get out, or being shut up inside. #2579."""
+    return [(who, eff) for who in list(world.having(Health)) for eff in world.effects.of(who)
+            if eff.source == eid and (eff.escape_dc or eff.relations
+                                      or Condition.REMOVED in eff.conditions)]
+
+
+@contextmanager
+def _as(trap: Trap, over: dict[str, Any]) -> Iterator[None]:
+    """The trap with another of its attacks for the length of the block."""
+    was = {key: getattr(trap, key) for key in over}
+    for key, value in over.items():
+        setattr(trap, key, value)
+    try:
+        yield
+    finally:
+        for key, value in was.items():
+            setattr(trap, key, value)
+
+
+def _breaks(world: World, eid: int) -> None:
+    """At 0 hit points: its last attack if it has one, and nobody is held any more. #2579.
+
+    `("attack", {...})` goes off once more, with what the card changes about it;
+    `("rubble", n)` leaves rough ground that far round it, and `("free", ...)` is what
+    happens to whoever comes out.
+    """
+    trap = world.need(eid, Trap)
+    does = {what: how for what, *how in trap.when_broken}
+    if "attack" in does and not suppressed(world, eid):
+        with _as(trap, does["attack"][0]):
+            go_off(world, eid, why="broken")
+    disable(world, eid)
+    if "rubble" in does:
+        for sq in spread(frozenset(world.need(eid, Position).squares), does["rubble"][0]):
+            if world.grid.inside(sq) and sq not in world.grid.blocking:
+                world.grid.difficult.setdefault(sq, "rubble")
+    for who, eff in _holds(world, eid):
+        world.effects.end(eff, "it is broken")
+        _play(world, eid, who, trap, tuple(does.get("free", ())))
+
+
+def _answers(world: World, eid: int) -> Callable[[PowerResolved], None]:
+    """What an attack on it brings, once that attack is over. #2579.
+
+    `("wake",)` sets it off, `("attack", {...})` is an immediate reaction, so once a
+    round, with what the card changes about it,
+    and `("hurts", n, type, far)` harms everybody that near on a hit.
+    """
+    from .query import alive, creatures, squares
+
+    trap, answered = world.need(eid, Trap), [-1]
+
+    def struck(ev: PowerResolved) -> None:
+        blows = [roll for roll in ev.rolls if roll.target == eid]
+        if not blows or suppressed(world, eid):
+            return
+        for what, *how in trap.when_struck:
+            if what == "wake":
+                wake(world, eid)
+            elif what == "attack" and answered[0] != world.round:
+                answered[0] = world.round
+                with _as(trap, how[0] if how else {}):
+                    go_off(world, eid, ev.actor, why="struck")
+            elif what == "hurts":
+                points, kind, far = how
+                here = world.grid.around(frozenset(world.need(eid, Position).squares), far)
+                for _ in (b for b in blows if b.hit):
+                    for who in sorted(creatures(world)):
+                        if alive(world, who) and not here.isdisjoint(squares(world, who)):
+                            world.damage(eid, who, points, DamageType(kind), detail=trap.ref)
+
+    return struck
+
+
+def _half_from(kinds: tuple[str, ...]) -> Callable[[dict[str, Any]], bool]:
+    """*"Half damage from melee and ranged attacks."* Asked of each blow. #2579."""
+    from .dsl import get
+
+    def asks(ctx: dict[str, Any]) -> bool:
+        row = get(str(ctx.get("power") or ""))
+        return bool(ctx.get("from_attack")) and row is not None \
+            and row.reach_of(int(ctx.get("branch") or 0)).kind in kinds
+
+    return asks
+
+
+def give_body(world: World, eid: int, body: tuple[Health, Defenses, Defences],
+              *, no_miss: bool = False, half_from: tuple[str, ...] = ()) -> None:
+    """This trap can be attacked, and at 0 hit points it is done for. #2076.
+
+    It has no `Side`, so it is nobody's foe: `breakable` says who may aim at it.
+    """
+    for part in body:
+        world.add(eid, part)
+    if half_from:
+        world.add(eid, Conditions(counts={Condition.INSUBSTANTIAL: 1}))
+        world.need(eid, Defences).half_when.append(_half_from(half_from))
+    if world.need(eid, Trap).when_struck:
+        world.bus.on(PowerResolved, _answers(world, eid), owner=eid)
+    world.add(eid, Mods(items=[Mod("no_miss_damage", 1, label="trap")] if no_miss else []))
+
+    def fell(ev: Dropped) -> None:
+        if ev.actor == eid:
+            _breaks(world, eid)
+
+    def sheds(ev: EffectApplied) -> None:
+        """It never saves, so nothing that waits for a save stays on it."""
+        if ev.target == eid and ev.save_ends:
+            for effect in list(world.effects.of(eid)):
+                world.effects.end(effect, "a thing")
+
+    world.bus.on(Dropped, fell, owner=eid)
+    world.bus.on(EffectApplied, sheds, owner=eid)
+
+
+def breakable(world: World, actor: int) -> list[int]:
+    """The traps this creature may pick as a target: a hero's, and only known ones. #2076."""
+    side = world.get(actor, Side)
+    if side is None or side.team is not Team.PC:
+        return []
+    return [eid for eid, trap in world.each(Trap)
+            if trap.found and not trap.disabled and world.get(eid, Health) is not None
+            # One that is spent is let be, unless it has hold of somebody.
+            and not (trap.sprung and trap.initiative is None and not _holds(world, eid))
+            and not (trap.each_square and len(world.need(eid, Position).squares) > 1)]
+
+
 def covers(world: World, eid: int) -> frozenset[Square]:
     """Every square this trap can hit from where it is. #2075.
 
@@ -223,7 +379,7 @@ def covers(world: World, eid: int) -> frozenset[Square]:
     # A square behind a wall is out of it. A trap has no body in its own square, so
     # whoever stands there is hit too.
     return own | frozenset(
-        s for s in spread(own, far) if world.grid.inside(s)
+        s for s in world.grid.around(own, far) if world.grid.inside(s)
         and world.grid.line_of_effect(at.square, s))
 
 
@@ -232,11 +388,13 @@ def plate(world: World, eid: int) -> frozenset[Square]:
     trap, at = world.get(eid, Trap), world.get(eid, Position)
     if trap is None or at is None:
         return frozenset()
+    if trap.woken_on and ("step",) not in trap.woken_on:
+        return frozenset()
     own = frozenset(at.squares)
     if trap.wakes <= 0:
         return own
     return own | frozenset(
-        s for s in spread(own, trap.wakes) if world.grid.inside(s)
+        s for s in world.grid.around(own, trap.wakes) if world.grid.inside(s)
         and world.grid.line_of_effect(at.square, s))
 
 
@@ -247,6 +405,10 @@ def sets_off(world: World, eid: int, who: int) -> bool:
     trap, side = world.get(eid, Trap), world.get(who, Side)
     # Health is what tells a creature from the scenery and the zones.
     if trap is None or world.get(who, Health) is None or not alive(world, who):
+        return False
+    # Whoever flies or jumps over a plate doesn't step on it. #2555.
+    going = world.get(who, Movement)
+    if going is not None and going.passing and trap.wakes <= 0:
         return False
     if trap.woken_by != "heroes" and not trap.spares_foes:
         return True
@@ -265,6 +427,215 @@ def wake(world: World, eid: int) -> bool:
     return True
 
 
+def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None:
+    """What sets it off besides a step, off its card. #2252.
+
+    `far` is in squares from its own: 0 is standing in it, None is anywhere.
+
+    | word | goes off when |
+    |---|---|
+    | `("bloodied", there)` | anybody is bloodied; `there` moves it beside them |
+    | `("attacks", far)` | somebody that near makes an attack |
+    | `("uses", kinds, far)` | they use a power of one of these kinds, `item` among them |
+    | `("struck", kinds, far)` | they are hit, by an attack of one of these kinds if any |
+    | `("caught", kinds)` | it lies in the area of an attack of one of these kinds, if any |
+    | `("hurt", far, spared)` | somebody that near takes damage, unless of a spared kind |
+    | `("leaves",)` | somebody walks off one of its squares |
+    | `("ends", far)` | somebody ends their turn that near |
+    | `("at once",)` | it attacks as it wakes, too |
+    | `("again", "turn" or "round")` | not spent by going off: once in each of these |
+
+    It answers a power once that is over, by who stood where as it began.
+    """
+    from .dsl import get, keywords_of
+    from .query import creatures, kinds_of, squares
+
+    trap = world.need(eid, Trap)
+    words = {what: how for what, *how in trap.woken_on}
+    #: Each power now under way: whom it would set this off by, and who stood near.
+    begun: dict[tuple[int, str], tuple[bool, set[int]]] = {}
+
+    def near(who: int, far: int | None) -> bool:
+        if far is None:
+            return True
+        own = frozenset(world.need(eid, Position).squares)
+        return not world.grid.around(own, far).isdisjoint(squares(world, who)) if far else \
+            not own.isdisjoint(squares(world, who))
+
+    def counts(who: int) -> bool:
+        return who != eid and world.get(who, Trap) is None and sets_off(world, eid, who)
+
+    def now(who: int) -> None:
+        if suppressed(world, eid) or world.get(eid, Initiative) is not None:
+            return
+        if trap.initiative is not None:
+            trap.found = True
+            wake(world, eid)
+            if "at once" in words:
+                strike(who)
+            return
+        turn = (world.round, -1 if words.get("again") == ["round"] else world.turn or -1)
+        if trap.sprung or trap.last_went == turn:
+            return
+        trap.last_went = turn
+        trap.sprung = "again" not in words
+        strike(who)
+        if "caught" in words and trap.sprung:
+            spreads(eid)
+
+    def spreads(burst: int) -> None:
+        """One patch that blows up sets off the others it reaches."""
+        reached = covers(world, burst)
+        for other, its in list(world.each(Trap)):
+            if its.ref == trap.ref and not its.sprung and not suppressed(world, other) \
+                    and not reached.isdisjoint(world.need(other, Position).squares):
+                its.sprung = True
+                go_off(world, other, why="caught")
+                spreads(other)
+
+    def kinds(ev: PowerUsed) -> set[str]:
+        row = get(ev.power)
+        said = {str(k.value) for k in keywords_of(world, ev.actor, row)}
+        return said | ({"item"} if row is not None and row.cls == "item" else set())
+
+    def begins(ev: PowerUsed) -> None:
+        said, row = kinds(ev), get(ev.power)
+        stood: set[int] = set()
+        if "struck" in words and (not words["struck"][0] or said & set(words["struck"][0])):
+            stood = {who for who in creatures(world) if near(who, words["struck"][1])}
+        by_use = "uses" in words and counts(ev.actor) and bool(
+            said & set(words["uses"][0])) and near(ev.actor, words["uses"][1])
+        by_blow = "attacks" in words and counts(ev.actor) and row is not None \
+            and row.attack is not None and near(ev.actor, words["attacks"][0])
+        by_area = "caught" in words and row is not None and row.attack is not None \
+            and not ev.area.isdisjoint(world.need(eid, Position).squares) \
+            and (not words["caught"][0] or bool(said & set(words["caught"][0])))
+        if by_use or by_blow or by_area or stood:
+            begun[ev.actor, ev.power] = by_use or by_blow or by_area, stood
+
+    def over(ev: PowerResolved) -> None:
+        going, stood = begun.pop((ev.actor, ev.power), (False, set()))
+        if going:
+            now(ev.actor)
+        for roll in ev.rolls:
+            if roll.hit and roll.target in stood and counts(roll.target):
+                now(roll.target)
+
+    def bled(ev: Bloodied) -> None:
+        if not counts(ev.actor) or world.get(eid, Initiative) is not None:
+            return
+        if words["bloodied"][0]:
+            at = min(squares(world, ev.actor))
+            free = [s for s in sorted(spread({at}, 1)) if world.grid.inside(s)
+                    and world.grid.line_of_effect(at, s) and s not in squares(world, ev.actor)]
+            world.need(eid, Position).square = free[0] if free else at
+        now(ev.actor)
+
+    def hurt(ev: DamageApplied) -> None:
+        far, spared = words["hurt"]
+        if ev.source != eid and counts(ev.target) and near(ev.target, far) \
+                and spared not in kinds_of(world, ev.target):
+            now(ev.target)
+
+    def left(ev: Moved) -> None:
+        if ev.kind_ in ("walk", "run", "charge") and counts(ev.actor) \
+                and ev.from_ in world.need(eid, Position).squares:
+            now(ev.actor)
+
+    def ended(ev: TurnEnd) -> None:
+        if not ev.ghost and counts(ev.actor) and near(ev.actor, words["ends"][0]):
+            now(ev.actor)
+
+    if "ends" in words:
+        world.bus.on(TurnEnd, ended, owner=eid)
+    if words.keys() & {"uses", "attacks", "struck", "caught"}:
+        world.bus.on(PowerUsed, begins, owner=eid)
+        world.bus.on(PowerResolved, over, owner=eid)
+    if "bloodied" in words:
+        world.bus.on(Bloodied, bled, owner=eid)
+    if "hurt" in words:
+        world.bus.on(DamageApplied, hurt, owner=eid)
+    if "leaves" in words:
+        world.bus.on(Moved, left, owner=eid)
+
+
+def on_its_turn(world: World, eid: int, strike: Callable[[], None]) -> None:
+    """Its first attack, or the one it has for somebody close, and then any other. #2110."""
+    trap = world.need(eid, Trap)
+    for what, *how in trap.also:
+        if what == "near":
+            with _as(trap, how[0]):
+                close = prey(world, eid)
+                if close:
+                    go_off(world, eid)
+            if close:
+                break
+    else:
+        strike()
+    for what, *how in trap.also:
+        if what == "then":
+            with _as(trap, how[0]):
+                go_off(world, eid)
+
+
+def also(world: World, eid: int) -> None:
+    """What sets off its other attacks, each with what is different in it. #2110.
+
+    | word | it comes |
+    |---|---|
+    | `("then", {...})` | on its turn, after the first |
+    | `("near", {...})` | on its turn, in place of the first, if it can reach anybody |
+    | `("enters", far, often, {...})` | when somebody comes onto a square that near |
+    | `("leaves", far, often, {...})` | when somebody walks away from one |
+    | `("starts", far, often, {...})` | when somebody starts their turn there |
+    | `("stays", far, often, {...})` | when they end it there without having moved |
+
+    `often` is `"turn"`, once in each, or `"once"` in the fight.
+    """
+    from .query import squares
+
+    trap = world.need(eid, Trap)
+    #: When each last came, and where everybody stood as their turn began.
+    came: dict[int, tuple[int, int]] = {}
+    began: dict[int, frozenset[Square]] = {}
+
+    def comes(what: str, who: int, where: Iterable[Square]) -> None:
+        if who == eid or world.get(who, Trap) is not None or not sets_off(world, eid, who):
+            return
+        turn, where = (world.round, world.turn or -1), frozenset(where)
+        for n, (word, *how) in enumerate(trap.also):
+            if word != what or suppressed(world, eid):
+                continue
+            far, often, over = how
+            own = frozenset(world.need(eid, Position).squares)
+            if (world.grid.around(own, far) if far else own).isdisjoint(where) \
+                    or came.get(n) == turn or (often == "once" and n in came):
+                continue
+            came[n] = turn
+            with _as(trap, over):
+                go_off(world, eid, who, why=what)
+
+    def starts(ev: TurnStart) -> None:
+        if not ev.ghost and world.get(ev.actor, Position) is not None:
+            began[ev.actor] = frozenset(squares(world, ev.actor))
+            comes("starts", ev.actor, began[ev.actor])
+
+    def ends(ev: TurnEnd) -> None:
+        if not ev.ghost and world.get(ev.actor, Position) is not None:
+            here = frozenset(squares(world, ev.actor))
+            if began.get(ev.actor) == here:
+                comes("stays", ev.actor, here)
+
+    def left(ev: Moved) -> None:
+        if ev.kind_ in ("walk", "run", "charge"):
+            comes("leaves", ev.actor, [ev.from_])
+
+    world.bus.on(EnterSquare, lambda ev: comes("enters", ev.actor, [ev.square]), owner=eid)
+    world.bus.on(Moved, left, owner=eid)
+    world.bus.on(TurnStart, starts, owner=eid)
+    world.bus.on(TurnEnd, ends, owner=eid)
+
+
 def spare_foes(world: World, eid: int) -> None:
     """The scene says this trap leaves its monsters alone. #2250."""
     world.need(eid, Trap).spares_foes = True
@@ -278,23 +649,26 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
     trap's own turn take one creature in reach **by chance, because a trap has no mind**,
     and a blast faces it. Somebody standing before somebody down, as for everybody. #328.
     """
-    from .query import alive, creatures, kinds_of, line_of_sight, squares
+    from .query import alive, bloodied, creatures, kinds_of, line_of_sight, squares
 
     trap, at = world.get(eid, Trap), world.get(eid, Position)
-    if trap is None or at is None:
+    if trap is None or at is None or trap.aims == "nobody":
         return []
     if victim is not None and (trap.shape in ("", "melee") or trap.aims == "trigger"):
         return [victim]
     spared = trap.aims == "enemies" or trap.spares_foes
+    left_out = frozenset(trap.spares or ())
 
     def among(area: frozenset[Square]) -> list[int]:
         return [e for e in sorted(creatures(world)) if alive(world, e)
                 and not area.isdisjoint(squares(world, e))
-                and not (trap.spares and kinds_of(world, e) & set(trap.spares))
+                and not (left_out and kinds_of(world, e) & left_out)
                 and not (spared and (side := world.get(e, Side)) is not None
                          and side.team is not Team.PC)]
 
     near = among(covers(world, eid))
+    if trap.aims == "bloodied":
+        near = [e for e in near if bloodied(world, e)]
     one = trap.shape in ("melee", "ranged") or trap.aims == "trigger"
     if not near or (trap.shape in ("", "burst") and not one):
         return near
@@ -339,6 +713,9 @@ def go_off(
     trap = world.get(eid, Trap)
     if trap is None or suppressed(world, eid):
         return 0
+    trap.found = True       # it has shown itself
+    if trap.any_type:
+        trap.damage_types = (world.rng.choice(list(trap.any_type)),)
     hits = 0
     dice = damage or trap.damage
     marks = prey(world, eid, victim)
@@ -347,6 +724,166 @@ def go_off(
         hits += fire(world, eid, who, by=by, why=why, attack_bonus=attack_bonus,
                      damage=damage, rolled=rolled)
     return hits
+
+
+#: The eight ways a thing can be thrown.
+_ROUND = [(x, y) for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y]
+
+#: How long a card says a condition lasts. `trap` is the end of the trap's own next turn,
+#: `next` the start of it.
+_LASTS = {"save": When.SAVE_ENDS, "turn": When.EOTNT, "start": When.SOTNT,
+          "trap": When.EONT, "next": When.SONT, "fight": When.ENCOUNTER}
+
+#: The numbers a card's word for a penalty lowers.
+_LESS = {"attack": ("attack",), "saves": ("save",), "checks": ("skill", "ability_check"),
+         "will": (Defense.WILL.value,), "defences": tuple(d.value for d in DEFENCES)}
+
+
+def _burning(points: int, kinds: str) -> dict[str, Any]:
+    """Damage each turn, of one type, of several at once, or of none."""
+    types = tuple(DamageType(k) for k in kinds.split())
+    return {"ongoing": (points, types[0] if types else DamageType.UNTYPED),
+            "ongoing_types": types if len(types) > 1 else ()}
+
+
+def _already(world: World, eid: int, victim: int,
+             steps: tuple[tuple[Any, ...], ...]) -> tuple[tuple[tuple[Any, ...], ...], bool]:
+    """What to play on this victim, and whether it takes the damage. #2575.
+
+    *"If the target is already prone, it takes no damage, but its turn ends"* stands in
+    place of the rest of the hit, and is asked before any of it.
+    """
+    from .query import has_combat_advantage, is_
+
+    def so(word: str) -> bool:
+        if word == "bloodied":
+            return world.need(victim, Health).bloodied
+        if word == "advantage":
+            return has_combat_advantage(world, eid, victim)
+        return is_(world, victim, Condition(word))
+
+    for what, *how in steps:
+        if what in ("already", "spared") and any(so(word) for word in how[0].split()):
+            return tuple(how[1:]), what == "already"
+    return tuple(s for s in steps if s[0] not in ("already", "spared")), True
+
+
+def _play(world: World, eid: int, victim: int, trap: Trap,
+          steps: tuple[tuple[Any, ...], ...], crit: bool = False) -> None:
+    """What a card does beside plain damage, in printed order. #2522, #2253."""
+    from .movement import forced, step_back, stop_here
+    from .query import alive, speed
+
+    for what, *how in steps:
+        if not alive(world, victim):
+            return
+        if what == "damage":
+            dice, kind = how
+            points = world.need(victim, Health).max_hp // 2 if dice == "bloodied value" \
+                else world.rng.roll(dice_or_flat(dice)).total
+            world.damage(eid, victim, points,
+                         DamageType(kind) if kind else DamageType.UNTYPED, detail=trap.ref)
+        elif what == "ongoing":
+            _hold(world, eid, victim, trap, "", "save", burn=how)
+        elif what == "heal":
+            world.heal(eid, victim, how[0])
+        elif what == "over":
+            stop_here(world, victim)
+            if world.encounter is not None and world.turn == victim:
+                world.encounter.end_turn()
+        elif what == "back":
+            step_back(world, victim)
+        elif what == "stop":
+            stop_here(world, victim)
+        elif what == "surge":
+            health = world.need(victim, Health)
+            health.surges = max(0, health.surges - 1)
+        elif what == "both":
+            _play(world, eid, victim, trap, tuple(how))
+        elif what == "crit":        # this on a critical hit, and otherwise the next
+            _play(world, eid, victim, trap, tuple(how[:1] if crit else how[1:]))
+        elif what in ("push", "pull", "slide"):
+            far = speed(world, victim) if how[0] == "speed" else how[0]
+            to = None
+            if how[1:]:     # in a direction nobody chooses
+                x, y = world.need(victim, Position).square
+                dx, dy = world.rng.choice(_ROUND)
+                to = x + dx * far, y + dy * far
+            forced(world, eid, victim, Forced(what), far, power=trap.ref, to=to)
+        elif what == "fall":
+            from .falling import drop
+
+            drop(world, victim, how[0], by=eid)
+        elif what == "grab":
+            world.effects.apply(
+                victim, eid, When.ENCOUNTER, label=f"{trap.ref} grab",
+                relations=[(Relation.GRABBED_BY, eid, victim)], escape_dc=how[0],
+                by=trap.ref, **(_burning(how[1], how[2]) if how[1:] else {}))
+        elif what in ("dies", "drops"):
+            from .resolve import _check_down
+
+            health = world.need(victim, Health)
+            was_up = health.hp > 0
+            health.hp = health.dying_at if what == "dies" else min(health.hp, 0)
+            _check_down(world, victim, health, source=eid, power=trap.ref, was_up=was_up)
+        elif what == "hold":
+            words, lasts, *more = how
+            _hold(world, eid, victim, trap, words, lasts, **(more[0] if more else {}))
+        else:
+            _hold(world, eid, victim, trap, what, how[0] if how else "fight")
+
+
+def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: str, *,
+          burn: Any = None, worse: tuple[Any, ...] | None = None,
+          after: tuple[Any, ...] | None = None, saves: int = 0, escape: int = 0,
+          fails: tuple[Any, ...] | None = None, less: tuple[int, str] | None = None,
+          weak: tuple[int, str] | None = None, open_: bool = False) -> None:
+    """Conditions and a burn that end together.
+
+    `worse` is what takes their place on a failed save, `after` what is left when they
+    end, `saves` what the card adds to each save, and `escape` the number that gets one
+    out. No card prints both of the first
+    two for one hold: `after` would come as it worsened. #2253.
+
+    `fails` happens on each failed save and ends nothing. `less` is a penalty, to the
+    words of `_LESS`. `weak` is extra damage taken, from one type or from all, and
+    `open_` grants everybody combat advantage. #2575.
+    """
+    from .query import alive
+
+    mods = [Mod(what=key, value=-less[0], label=trap.ref)
+            for word in less[1].split() for key in _LESS[word]] if less else []
+    if open_:
+        mods.append(Mod(what="grants_ca_to", value=1, kind=trap.ref, label=trap.ref))
+    defences = world.get(victim, Defences) or world.add(victim, Defences())
+    kind = DamageType(weak[1]) if weak and weak[1] else None
+    soft = (kind, weak[0] if weak else 0, lambda _ctx: True)
+
+    def weaken() -> None:
+        defences.vulnerable_when.append(soft)
+
+    def left() -> None:
+        if after and not world.effects.closing and alive(world, victim):
+            _play(world, eid, victim, trap, (after,))
+
+    def failed(held: Any) -> None:
+        if worse:
+            world.effects.end(held)
+        _play(world, eid, victim, trap, tuple(s for s in (worse, fails) if s))
+
+    said = words or (f"ongoing {burn[0]}" if burn else f"-{less[0]} {less[1]}" if less
+                     else f"vulnerable {weak[0]}" if weak else "advantage")
+    if weak:
+        weaken()
+    world.effects.apply(
+        victim, eid, _LASTS[lasts], label=f"{trap.ref} {said}",
+        conditions=tuple(Condition(word) for word in words.split()),
+        mods=[(victim, m) for m in mods],
+        escalate=failed if worse or fails else None, on_end=[left] if after else (),
+        on_suspend=[lambda: defences.vulnerable_when.remove(soft)] if weak else (),
+        on_resume=[weaken] if weak else (),
+        save_mod=saves, escape_dc=escape, by=trap.ref,
+        **(_burning(*burn) if burn else {}))
 
 
 def fire(
@@ -417,22 +954,29 @@ def fire(
     # signal `arm` does: a trap in the initiative order has an
     # `Initiative` component, which is exactly what `query.turn_takers`
     # tests for.
-    if world.get(eid, Initiative) is None and trap.initiative is None:
+    if world.get(eid, Initiative) is None and trap.initiative is None \
+            and not any(what == "again" for what, *_ in trap.woken_on):
         trap.sprung = True
     world.bus.emit(TrapSprung(trap=eid, victim=victim, by=by, why=why))
     # Through `resolve.attack` with the trap itself as the attacker, so
     # `query.is_trap(ctx["attacker"])` is true for the rows that ask and a
     # bonus hung on the trap by a power is read like anybody else's.
-    landed = bool(attack(world, eid, victim, bonus,
-                         _DEFENCES.get(trap.defence, Defense.REF), power=trap.ref))
-    if dice and (landed or trap.half_on_a_miss):
+    landed = attack(world, eid, victim, bonus,
+                    _DEFENCES.get(trap.defence, Defense.REF), power=trap.ref)
+    does, hurt = _already(world, eid, victim, trap.on_a_hit) if landed else ((), True)
+    if dice and hurt and (landed or trap.half_on_a_miss):
         kinds = tuple(DamageType(k) for k in trap.damage_types)
         full = world.rng.roll(dice_or_flat(dice)).total if rolled is None else rolled
         world.damage(eid, victim, full if landed else full // 2,
                      kinds[0] if kinds else DamageType.UNTYPED,
                      detail=trap.ref, dtypes=kinds if len(kinds) > 1 else ())
     if not landed:
+        _play(world, eid, victim, trap, trap.on_a_miss)
         return False
+    if trap.on_a_hit:
+        _play(world, eid, victim, trap, does, landed.critical)
+        _secondary(world, eid, victim, trap)
+        return True
     # **And the printed save-ends burn, which nothing applied.**
     # `check.py --only rules` has named this on every run: *"303 of 631
     # printed traps carry a save-ends rider and `terrain.arm` applies

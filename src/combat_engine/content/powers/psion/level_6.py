@@ -120,6 +120,7 @@ def p11318(c: Cast) -> None:
             _unaugmented_at_will,
         ),
         "you hit an enemy with an unaugmented psionic force at-will",
+        creature=True,
     ),
 )
 def p13327(c: Cast) -> None:
@@ -181,6 +182,7 @@ def p13328(c: Cast) -> None:
                       defences_of=c.me, defences_plus=4, hp=c.surge_value())
     if not prism:
         return
+    c.endable(prism)
     c.cast_from(prism, optional=True, until=When.ENCOUNTER)
 
     def shattered(ev: Dropped) -> None:

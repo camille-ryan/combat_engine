@@ -261,7 +261,7 @@ def p13524(c: Cast) -> None:
     target=NO_TARGET,
     keywords=PRIMAL,
     trigger=_COMPANION_HIT,
-    on=Trigger(Hit, _companion_hit_near_me, _COMPANION_HIT),
+    on=Trigger(Hit, _companion_hit_near_me, _COMPANION_HIT, creature=True),
 )
 def p13540(c: Cast) -> None:
     """The printed Target is the creature the companion just hit, which the
@@ -485,11 +485,8 @@ def summon_of_your_aspect(c: Cast) -> None:
 
     Two clocks, and the card gives them in one sentence. Dropping below 1
     hit point costs the summoner a surge; otherwise it lasts *"until you
-    dismiss it as a minor action or until the end of the encounter"*. So
-    the hold is `When.ENCOUNTER` and `c.endable` prices the early exit,
-    which is how every other deliberate ending in the tree is written.
-    `c.summon_inline` spawns a `Companion`, and `c.dismiss_companion` is
-    the verb that takes one away.
+    dismiss it as a minor action or until the end of the encounter"*, and
+    both summon verbs offer that. #2567.
 
     `get(c.ref).summon` and not a captured spec: `c.ref` is the **caller's**
     ref, so each printing reads its own declared `Summon`.
@@ -525,11 +522,6 @@ def summon_of_your_aspect(c: Cast) -> None:
              else c.summon_inline(get(c.ref).summon, at=c.origin))
     if not beast:
         return
-    c.endable(
-        c.effect(f"{c.ref} summoned", until=When.ENCOUNTER, on=c.me),
-        MINOR, then=c.dismiss_companion,
-    )
-
     def fell(ev: Dropped) -> None:
         if ev.actor == beast:
             c.spend_surge(on=c.me)
@@ -547,7 +539,7 @@ def summon_of_your_aspect(c: Cast) -> None:
     target=NO_TARGET,
     keywords=PRIMAL,
     trigger=_COMPANION_HIT,
-    on=Trigger(Hit, _companion_hit_near_me, _COMPANION_HIT),
+    on=Trigger(Hit, _companion_hit_near_me, _COMPANION_HIT, creature=True),
 )
 def p16117(c: Cast) -> None:
     """The second slide names its destination -- "to a square adjacent to the

@@ -136,6 +136,7 @@ from combat_engine.engine.events import (
     MoveEnd,
     MoveStart,
     PointsSpent,
+    PointsStored,
     PowerResolved,
     PowerUsed,
     SkillCheck,
@@ -1132,7 +1133,7 @@ _swap("f3206", "f3206b", Swap(6, utility=True))
        requires=_wielding("w3719"),
        requires_text="wielding the weapon this chain names",
        trigger="you hit an enemy with a gouge",
-       on=Trigger(Hit, _i_hit, "you hit an enemy"))
+       on=Trigger(Hit, _i_hit, "you hit an enemy", creature=True))
 def f3206b(c: Cast) -> None:
     """"To a square adjacent to the enemy" is `toward=` the creature the
     trigger is about: the squares are offered closest-first, so the step
@@ -1366,7 +1367,7 @@ _swap("f3211", "f3211b", Swap(6, utility=True))
        requires=_wielding("w3720"),
        requires_text="wielding the weapon this chain names",
        trigger="you hit an enemy with the weapon this chain names",
-       on=Trigger(Hit, _i_hit, "you hit an enemy"))
+       on=Trigger(Hit, _i_hit, "you hit an enemy", creature=True))
 def f3211b(c: Cast) -> None:
     """"Against the triggering enemy" is a gate on the attack context,
     which carries `attacker` -- unlike the damage context, which does
@@ -1472,7 +1473,7 @@ def f3214(c: Cast) -> None:
            ev.source == me
            and getattr(ev, "detail", "") == "cf:ranger-f1"
            and distance_between(w, me, ev.target) <= 1
-       ), "your quarry rider damages an adjacent enemy"))
+       ), "your quarry rider damages an adjacent enemy", creature=True))
 def f3215(c: Cast) -> None:
     """**The quarry rider is identifiable after all.**
 
@@ -2478,7 +2479,7 @@ def f3295(c: Cast) -> None:
         pool = c.world.get(c.me, PowerPoints)
         if pool is None:
             return
-        pool.points = min(pool.maximum, pool.points + 1)
+        pool.gain(1)
 
     c.watch(ActionPointSpent, spent, on=c.me, until=When.ENCOUNTER,
             label=f"{c.ref} point")
@@ -2727,7 +2728,7 @@ def f3313(c: Cast) -> None:
        trigger="you attack an enemy you have combat advantage against",
        on=Trigger(AttackRolled,
                   lambda w, me, ev: ev.attacker == me and ev.advantage,
-                  "you swing with combat advantage"))
+                  "you swing with combat advantage", creature=True))
 def f3317(c: Cast) -> None:
     """The ally is chosen from within the radius of a telepathy the
     character has. That radius is on the board now -- `rt:r49-t4` lays
@@ -2821,68 +2822,34 @@ def f3329(c: Cast) -> None:
     c.shift(1)
 
 
-@power("f3389", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
+@power("f3389", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        asks=("Which class lends you its power point?",))
 def f3389(c: Cast) -> None:
-    """The feature is a row, so "you gain it" is `c.grant_row`.
+    """One class feature, and 1 power point: *"Once you spend this power point, you do not
+    regain the power point until you take an extended rest."*
 
-    **Re-aimed off `dsl.use(augment=)`, which arrived.** Spending a point
-    to augment is now a thing a character can do, so that half of the
-    printed sentence is no longer this row's gap -- and handing over
-    `cf:psion-f1` now buys a real feature rather than a refused row.
-
-    **The point itself is written now.** "Nothing adds to a pool" was
-    wrong: `PowerPoints.points` is a plain field and `c.transfer_points`
-    already writes it, so the grant is that write behind a once-a-fight
-    latch, and the pool is made for a character that had none -- which is
-    the whole point of a feat that hands out the class feature. `maximum`
-    is left alone deliberately: the point sits over the pool's own ceiling,
-    exactly as a transferred one does and for the same reason.
-
-    What is left is the printed restriction, and the marker now names it
-    rather than the pool write. Once spent this point does not come back
-    until an extended rest, and `PowerPoints.refresh` restores the whole
-    pool every encounter -- a rule about rests, which is nothing this row
-    can call and nothing one encounter can show.
-
-    **And the rest itself is not the missing half, which is why the marker
-    names a field.** `turns.extended_rest` exists: it clears every spent
-    power, refills hit points, surges and action points. What it does not
-    touch is `PowerPoints` at all -- the pool is refreshed per *encounter*
-    and by nothing else -- so there is nowhere to record that this one
-    granted point is spent until the longer rest, and nothing for
-    `refresh` to honour if a row wrote it. That field is the gap, and it
-    is on the component rather than on `Cast` because the rule is about
-    what survives a refresh and not about anything a body does.
-
-    **Re-pointed off `c.regain_points()`, which arrived and is not this.**
-    That verb caps at the pool's maximum, by design: a regain refills what
-    was spent. This point sits *over* the ceiling, exactly as a
-    transferred one does, so the existing write is the right one and
-    swapping it for the new verb would hand the character nothing at all.
+    It is one more on top of the hero's own (`maximum`), and the last to go. Once it has,
+    `per_day` says so for the fights to come and `locked` for this one. #2565.
     """
+    me = c.me
     taken = c.pick(("cf:psion-f1", "cf:ardent-f2", "cf:battlemind-f0"),
                    ask=False, usual="cf:psion-f1") or "cf:psion-f1"
-    c.grant_row(taken, on=c.me, until=When.ENCOUNTER)
-    # `"point"` in the key because the surge latch above is per `(ref, me)`
-    # too, and a row reaching both clauses must latch them separately.
-    if not c.once_per_board("point", c.me):
-        return
-    pool = c.world.get(c.me, PowerPoints) or c.world.add(c.me, PowerPoints())
-    pool.points += 1
-    # **"Once you spend this power point, you do not regain the power
-    # point until you take an extended rest."** `pool.refresh` refills
-    # every encounter, so the restriction is `PowerPoints.locked`: how
-    # far short of `maximum` a refresh leaves the pool.
-    #
-    # Laid at the grant rather than when the point is spent, which is
-    # the simpler reading and the same one: the pool is one point over
-    # its own ceiling until the point goes and one short of it
-    # afterwards. `maximum` is deliberately left alone here, so
-    # `maximum - locked` is the character's own pool either way, and
-    # `turns.extended_rest` clears it.
-    pool.locked += 1
+    c.grant_row(taken, on=me, until=When.ENCOUNTER)
+    pool = c.world.get(me, PowerPoints) or c.world.add(me, PowerPoints())
+    if c.once_per_board(me):
+        c.ceiling("points", 1, on=me)
+        if c.per_day_left(c.ref, 1):
+            pool.points += 1
+        else:
+            pool.locked += 1
+
+    def went(ev: PointsSpent | PointsStored) -> None:
+        if ev.who == me and pool.points < 1 and c.spend_per_day(c.ref, 1):
+            pool.locked += 1
+
+    for kind in (PointsSpent, PointsStored):
+        c.watch(kind, went, until=When.ENCOUNTER, on=me, label=f"{c.ref} point")
 
 
 

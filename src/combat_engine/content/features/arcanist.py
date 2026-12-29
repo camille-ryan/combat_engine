@@ -311,7 +311,7 @@ def rogue_tactic_bludgeon(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.ARCANE, Keyword.IMPLEMENT],
     trigger="you miss an enemy with a wizard illusion power",
-    on=Trigger(Miss, by_me, "you miss an enemy with a wizard illusion power"),
+    on=Trigger(Miss, by_me, "you miss an enemy with a wizard illusion power", creature=True),
 )
 def wizard_orb_deception(c: Cast) -> None:
     """The missed spell is thrown again at somebody standing nearby.
@@ -910,7 +910,7 @@ def _apprentice_illusion(ref: str, level: int, leg: str = ""):  # noqa: ANN202
         target=NO_TARGET,
         keywords=[Keyword.ARCANE],
         trigger=_ILLUSION_HIT,
-        on=Trigger(Hit, _my_school_hit(Keyword.ILLUSION), _ILLUSION_HIT),
+        on=Trigger(Hit, _my_school_hit(Keyword.ILLUSION), _ILLUSION_HIT, creature=True),
     )
     def row(c: Cast) -> None:
         _illusion_penalty(c)
@@ -986,7 +986,7 @@ mage_apprentice_f3s2 = _apprentice_illusion("cf:wizard-mage-f3s2", 4)
     target=NO_TARGET,
     keywords=[Keyword.ARCANE],
     trigger=_NECROMANCY_HIT,
-    on=Trigger(Hit, _my_school_hit(Keyword.NECROMANCY), _NECROMANCY_HIT),
+    on=Trigger(Hit, _my_school_hit(Keyword.NECROMANCY), _NECROMANCY_HIT, creature=True),
 )
 def mage_apprentice_s3(c: Cast) -> None:
     """Two temporary hit points for landing one.
@@ -1016,7 +1016,7 @@ def mage_apprentice_s3(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.ARCANE],
     trigger=_NETHERMANCY_HIT,
-    on=Trigger(Hit, _my_school_hit(Keyword.NETHERMANCY), _NETHERMANCY_HIT),
+    on=Trigger(Hit, _my_school_hit(Keyword.NETHERMANCY), _NETHERMANCY_HIT, creature=True),
 )
 def mage_apprentice_s4(c: Cast) -> None:
     """The creature struck sees its own enemies badly, past 2 squares.
