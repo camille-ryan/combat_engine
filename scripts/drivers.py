@@ -115229,6 +115229,18 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
                       "Carried over the edge: 2d10 damage", "Athletics DC 15 avoids it",
                       "Strikes only once"],
              "and water, a check, a push and a daze", str(said))
+    rune = {"name": "it", "says": "x", "when": ["enter"],
+            "attack": 5, "against": "will", "damage": "1d4", "reach": 5,
+            "type": "psychic", "runs": "a", "once_each": True, "position": "u"}
+    made = must(danger_mod.read(rune, "x", [], ("u",)), "a danger on a letter")
+    said = [words(made, called=c) for c in ({"a": "the way out"}, {})]
+    made_said = said[0]
+    out.that(said[0] == ["On entering: +5 vs. Will",
+                         "Hit: 1d4 psychic damage, runs at once toward the way out",
+                         "Also strikes everybody within 5 squares of whoever set it off",
+                         "Each one strikes a creature only once"]
+             and said[1][1].endswith("runs at once"),
+             "one that screams: how far, where they run to, and once for each (#2473)", str(said))
     said = put(when=["end"], damage="3", type="poison", lit="fire", spares=["demon"])
     out.that(said == ["Harmless until fire damage touches it",
                       "On ending a turn here: 3 poison damage", "No effect on any demon"],
@@ -115287,6 +115299,26 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
         over = [e for e in fight.world.bus.log if isinstance(e, EffectExpired)][-1:]
         told, whose = render.narrate_span(fight, [*over]), fight.wire.label(burns)
         wire.say(story, "", "", 1)
+        # And one on the page's own map, where the card says what the map calls the place.
+        path.write_text(json.dumps({
+            "id": "sign", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
+                {"id": "a", "kind": "combat", "name": "A", "exits": [],
+                 "foes": [{"count": 1, "name": "Big X", "rank": "standard"}],
+                 "map": {"rows": ["##########", "#p......a#", "#p..uu..a#", "#p......m#",
+                                  "#p......m#", "##########"],
+                         "key": {"u": {"is": "danger"}, "m": "big x",
+                                 "a": {"is": "open", "what": "the way out"}}},
+                 "dangers": [{**rune, "name": "a sign", "spares": ["foes"]}]}]}))
+        story = wire.start(str(path), seed=8)
+        story.fights = "own"
+        wire.advance(story)
+        asked = must(story.gate.question, "the fight on the map")
+        signs = [z for z in render.board(SESSIONS[asked.options[0]["id"]]).zones
+                 if z.label == "a sign"]
+        wire.say(story, "", "", 1)
+    out.that(bool(signs) and signs[0].does == [*made_said, "No effect on your foes"],
+             "and on the board it says where they run to, by the map",
+             str([z.does for z in signs]))
     out.that(told == f"{whose}: the pit ends",
              "what it leaves on somebody ends under its whole name", told)
     card = printed_rules("p1395")

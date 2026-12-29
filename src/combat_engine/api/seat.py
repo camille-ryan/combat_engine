@@ -376,7 +376,8 @@ class Seat:
         scene = self.story.module.scenes.get(campaign.scene or "")
         if scene is not None:
             foes = [f.name for f in scene.foes]
-            self.fight.dangers = {d.name: dangers.words(d, foes) for d in scene.dangers}
+            called = {k: g.what for k, g in scene.map.ground} if scene.map else {}
+            self.fight.dangers = {d.name: dangers.words(d, foes, called) for d in scene.dangers}
             self.fight.made_of = {d.name: dangers.made_of(d) for d in scene.dangers}
             self.fight.props = {
                 d.name: (model, partial(dangers.stands, d)) for d in scene.dangers

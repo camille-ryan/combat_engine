@@ -7,7 +7,7 @@ has those that any square can have.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 
 from combat_engine.engine.components import Trap
 from combat_engine.engine.grid import Square, spread
@@ -169,8 +169,10 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
     return said
 
 
-def words(danger: Danger, foes: Iterable[str] = ()) -> list[str]:
-    """Who it strikes, when, what it does to them, and what it leaves alone."""
+def words(danger: Danger, foes: Iterable[str] = (),
+          called: Mapping[str, str] | None = None) -> list[str]:
+    """Who it strikes, when, what it does to them, and what it leaves alone. `called` is
+    what the scene's map calls each letter."""
     sort = f"{danger.type} " if danger.type else ""
     does = _hit(danger.damage, danger.type, danger.ongoing, danger.type)
     if danger.drift:
@@ -181,6 +183,9 @@ def words(danger: Danger, foes: Iterable[str] = ()) -> list[str]:
         does.append(f"pushed {danger.push} square{'s'[:danger.push > 1]}")
     if danger.prone:
         does.append("knocked prone")
+    if danger.runs:
+        goal = (called or {}).get(danger.runs, "")
+        does.append(f"runs at once{f' toward {goal}' if goal else ''}")
     said = []
     if danger.lit:
         far = (f", then reaches {danger.beside} square{'s'[:danger.beside > 1]} farther"
@@ -193,6 +198,8 @@ def words(danger: Danger, foes: Iterable[str] = ()) -> list[str]:
         else:
             said += [f"{when}: +{danger.attack} vs. {_AGAINST[danger.against]}",
                      f"Hit: {', '.join(does)}"]
+    if danger.reach:
+        said.append(f"Also strikes everybody {_near(danger.reach)} of whoever set it off")
     if danger.half:
         said.append("Miss: half damage")
     if danger.falls:
@@ -210,6 +217,8 @@ def words(danger: Danger, foes: Iterable[str] = ()) -> list[str]:
         said.append("Spreads as the fight goes on")
     if danger.once:
         said.append("Strikes only once")
+    if danger.once_each:
+        said.append("Each one strikes a creature only once")
     if danger.quenched:
         said.append("Can be put out")
     if danger.spares:
