@@ -24,7 +24,7 @@ import {
   thingCard,
   zoneCard,
 } from "./card.js";
-import { onBoard, boardPixelSize, place, squareRect, squaresRect, standsStill } from "./coords.js";
+import { onBoard, boardPixelSize, place, squareRect, squaresOutline, squaresRect, standsStill } from "./coords.js";
 import { clear, div } from "./dom.js";
 import { floorColour } from "./land.js";
 import { lineThing } from "./lines.js";
@@ -126,8 +126,8 @@ function movementTones(movement, mode) {
       ["free", m.shift || []],
     ];
   }
-  if (mode === "jump") {
-    const jumps = Object.values(m.jumps || {});
+  if (mode === "jump" || mode === "climb") {
+    const jumps = Object.values((mode === "jump" ? m.jumps : m.climbs) || {});
     return ["risky", "free"].map((tone) => [tone, jumps.filter((j) => j.risky === (tone === "risky")).map((j) => j.path.at(-1))]);
   }
   if (mode === "run") {
@@ -211,6 +211,22 @@ export function renderBoard(s) {
       if (does.has(k)) hovers(tile, () => groundCard(does.get(k)));
       place(tile, squareRect(x, y));
       boardLayer.appendChild(tile);
+    }
+  }
+
+  for (const { up, slope, squares } of board.heights || []) {
+    const kind = `${up < 0 ? "down" : "up"}${slope ? " slope" : ""}`;
+    for (const [x, y] of squares) {
+      const step = div(`height ${kind}`, up ? `${up * 5} ft` : "");
+      place(step, squareRect(x, y));
+      boardLayer.appendChild(step);
+    }
+    // The thick side is where one goes up or down.
+    for (const [x1, y1, x2, y2] of squaresOutline(squares)) {
+      const a = squareRect(Math.min(x1, x2), Math.min(y1, y2));
+      const rim = div(`rim ${kind}`);
+      place(rim, x1 === x2 ? { left: a.left - 2, top: a.top, width: 4, height: a.height } : { left: a.left, top: a.top - 2, width: a.width, height: 4 });
+      boardLayer.appendChild(rim);
     }
   }
 

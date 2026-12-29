@@ -20,7 +20,7 @@ const GROUPS = [
 ];
 const TURN = [["standard", "Standard"], ["move", "Move"], ["minor", "Minor"]];
 /** Not worth an icon each: the bar has better ways, or nobody presses them. */
-const LEFT_OUT = new Set(["power", "move", "run", "shift", "jump", "end", "delay"]);
+const LEFT_OUT = new Set(["power", "move", "run", "shift", "jump", "climb", "end", "delay"]);
 const MOVES = new Set(["stand", "escape", "mount", "dismount"]);
 const FIGHTS = new Set(["charge", "bull_rush", "grab", "drag", "coup_de_grace"]);
 const FRONT = new Set(["walk", "second_wind", "action_point"]);

@@ -124,10 +124,20 @@ class FloorDTO(BaseModel):
     squares: list[Square]
 
 
+class HeightDTO(BaseModel):
+    """Squares whose floor is above or below the rest, by as many squares as `up`, which is
+    minus for a pit. `slope` is a slope or stairs. #2360."""
+
+    up: int
+    slope: bool
+    squares: list[Square]
+
+
 class BoardDTO(BaseModel):
     width: int
     height: int
     blocking: list[Square]
+    heights: list[HeightDTO] = Field(default_factory=list)
     edges: list[EdgeDTO] = Field(default_factory=list)
     #: Each way through a wall that crosses the room, as its squares in a line. #2149.
     doorways: list[list[Square]] = Field(default_factory=list)
@@ -284,6 +294,8 @@ class ActorDTO(BaseModel):
     apart: bool = False
     square: Square
     squares: list[Square]
+    #: How far off the board's own floor they are, in squares: on a ledge, or in the air.
+    up: int = 0
     #: Whose back they are on. The two share a space. #2392.
     rides: str | None = None
     hp: int
@@ -441,6 +453,8 @@ class MovementDTO(BaseModel):
     run: list[Square] = Field(default_factory=list)
     #: Where a jump lands that a safe walk doesn't get to, keyed "x,y". #2555.
     jumps: dict[str, JumpDTO] = Field(default_factory=dict)
+    #: The same for a side that is climbed with a check. #2200.
+    climbs: dict[str, JumpDTO] = Field(default_factory=dict)
     #: The route to each reachable square, keyed "x,y". What the page draws
     #: when the player points at one.
     paths: dict[str, list[Square]] = Field(default_factory=dict)

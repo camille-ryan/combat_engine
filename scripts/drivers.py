@@ -121207,6 +121207,72 @@ def a_door_on_a_line_reaches_the_page(out: Result) -> None:
              "a portcullis is seen and shot through, and says so", str(bars.does))
 
 
+def the_page_is_told_of_heights(out: Result) -> None:
+    """Which squares are up or down, who stands there, and what a climb would take: each
+    compared with what the engine then does. #2360, #2200."""
+    from combat_engine.api import render, terms
+    from combat_engine.api.session import Session
+    from combat_engine.engine import Grid
+    from combat_engine.engine.components import Budget, Position, Skills
+    from combat_engine.engine.movement import climb_offers
+
+    session = Session.create(seed=7)
+    world, me = session.world, session.current
+    assert me is not None
+    grid, at = world.grid, world.need(me, Position)
+    before = render.state(session)
+    out.that(before.board.heights == [] and before.movement.climbs == {}
+             and {a.up for a in before.actors} == {0}, "a flat board says nothing of it", "")
+    x, y = at.square
+    ledge = [(x + 1, b) for b in range(grid.height)]
+    for sq in ledge:
+        grid.elevation[sq] = 2
+        grid.climbs[sq] = 15
+        grid.blocking.discard(sq)
+    grid.elevation[x + 1, 0] = 1
+    grid.slopes.add((x + 1, 0))
+    now = render.state(session)
+    told = {(h.up, h.slope): h.squares for h in now.board.heights}
+    out.that(told == {(1, True): [(x + 1, 0)], (2, False): ledge[1:]},
+             "the ledge and its stairs are told, each with its height", str(told))
+    offers = climb_offers(world, me)
+    out.that({tuple(map(int, k.split(","))): c.path[-1] for k, c in now.movement.climbs.items()}
+             == {sq: sq for sq in offers} and bool(offers),
+             "each climb the engine offers can be picked on the board", str(offers))
+    says = now.movement.climbs[f"{x + 1},{y}"].says
+    skill = world.need(me, Skills)
+    world.rng.loaded = 1
+    session.walk_to((x + 1, y), mode="climb")
+    session.settled()
+    out.that("Athletics DC 15" in says and "10 feet up" in says and at.square == (x, y)
+             and "stay" in says, "a climb that fails leaves one at the foot, as it says", says)
+    world.need(me, Budget).move = 1
+    world.rng.loaded = 20
+    session.walk_to((x + 1, y), mode="climb")
+    session.settled()
+    up = next(a for a in render.state(session).actors if a.id == session.wire.id(me))
+    out.that(at.square == (x + 1, y) and up.up == at.height == 2,
+             "one that succeeds puts one up there, and the page knows how high",
+             f"{up.up} {at} {skill is not None}")
+
+    small = Grid(9, 9)
+    for sq in ((1, 1), (2, 1)):
+        small.elevation[sq] = -4
+    small.elevation[5, 5] = 1
+    small.elevation[7, 7] = 2
+    small.climbs[7, 7] = 0
+    deep, step, high = (terms.height(small, sq) for sq in ((1, 1), (5, 5), (7, 7)))
+    out.that(deep == ["20 feet down", "Climb out: Athletics DC 20, at half speed",
+                      "Falling in: 2d10 damage"], "a pit says how deep and what it does", str(deep))
+    out.that(step == ["5 feet up", "Step up: 1 extra square of movement"],
+             "one square up is only a step", str(step))
+    out.that(high == ["10 feet up", "Climb up: a ladder", "Falling off: 1d10 damage"],
+             "a ladder needs no roll", str(high))
+    small.landings[1, 1] = "0"
+    out.that(terms.height(small, (1, 1))[-1] == "Falling in: no damage",
+             "and a net at the bottom is said", "")
+
+
 def the_page_is_told_who_rides_whom(out: Result) -> None:
     """A rider and its mount share a space, so the page draws one on the other's back. The
     mount's step brings the rider, and is told before the rider's own. #2392."""
@@ -235630,6 +235696,10 @@ DRIVERS = {
     "hung_on_lines": (
         a_door_on_a_line_reaches_the_page,
         "a door between two squares reaches the page, and is opened from beside it (#2416)",
+    ),
+    "heights_told": (
+        the_page_is_told_of_heights,
+        "the page is told of ledges, pits and climbs, as the engine has them (#2360)",
     ),
     "who_rides": (
         the_page_is_told_who_rides_whom,

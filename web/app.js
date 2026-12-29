@@ -125,7 +125,7 @@ let armed = null;
 //: The ways of moving, as the page names them, against the `Action.kind`
 //: each one resolves to. Walking is called "walk" here and "move" on the wire
 //: because "move" is also the name of the action it costs.
-const MOVE_MODES = { walk: "move", run: "run", shift: "shift", jump: "jump" };
+const MOVE_MODES = { walk: "move", run: "run", shift: "shift", jump: "jump", climb: "climb" };
 
 function isMoveMode(mode) {
   return typeof mode === "string" && Object.hasOwn(MOVE_MODES, mode);
@@ -274,8 +274,9 @@ function previewPath(at) {
     return;
   }
   const move = (state && state.movement) || {};
-  const leap = aiming === "jump" ? (move.jumps || {})[at] : null;
-  const path = !at ? null : aiming === "jump" ? leap?.path : (move.paths || {})[at];
+  const rolled = { jump: move.jumps, climb: move.climbs }[aiming];
+  const leap = rolled?.[at];
+  const path = !at ? null : rolled ? leap?.path : (move.paths || {})[at];
   if (at === shownPath) return;
   shownPath = at;
   clear(el.highlights);
@@ -701,6 +702,10 @@ function movementRows(s) {
   const jumps = Object.values(move.jumps || {});
   if (jumps.length) {
     rows.push(["Jump", "jump", jumps.map((j) => j.path.at(-1)), `over a pit or another danger, with an Athletics check${traded}`]);
+  }
+  const climbs = Object.values(move.climbs || {});
+  if (climbs.length) {
+    rows.push(["Climb", "climb", climbs.map((j) => j.path.at(-1)), `up or down a side, with an Athletics check${traded}`]);
   }
   return rows;
 }
@@ -2407,6 +2412,7 @@ function pick([x, y]) {
         aiming === "shift"
           ? "A shift is one square, and not onto somebody else."
           : aiming === "jump" ? "No jump lands there."
+          : aiming === "climb" ? "No climb goes there."
           : "You cannot reach that square.",
         "warn",
       );

@@ -1417,6 +1417,13 @@ main {
   background: repeating-linear-gradient(90deg, #7a5230 0 5px, #63411f 5px 7px);
 }
 /* On the line between two squares. */
+.height { position: absolute; padding: 1px 3px; font-size: 0.6rem; color: #e6d9b8; pointer-events: none; }
+.height.up { background: rgba(214, 190, 140, 0.16); }
+.height.down { background: rgba(0, 0, 0, 0.45); }
+.height.slope { background-image: repeating-linear-gradient(0deg, rgba(230, 217, 184, 0.28) 0 2px, transparent 2px 9px); }
+.rim { position: absolute; background: #c9b27c; pointer-events: none; }
+.rim.down { background: #5b4c3a; }
+.rim.slope { background: none; }
 .edge { position: absolute; background: #b8ae98; }
 .edge-fence { background: repeating-linear-gradient(45deg, #8d949e 0 4px, transparent 4px 7px); }
 .edge-door { background: #7a5230; opacity: 0.45; }

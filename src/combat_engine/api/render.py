@@ -67,7 +67,7 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.grid import HUNG
-from combat_engine.engine.movement import leaps, risk_along, swim_dc
+from combat_engine.engine.movement import Climb, climb_offers, leaps, risk_along, swim_dc
 from combat_engine.engine.query import (
     alive,
     creatures,
@@ -216,6 +216,8 @@ def board(session: Session) -> dto.BoardDTO:
         width=world.grid.width,
         height=world.grid.height,
         blocking=sorted(world.grid.blocking),
+        heights=[dto.HeightDTO(up=up, slope=slope, squares=squares)
+                 for (up, slope), squares in terms.levels(world.grid).items()],
         edges=[dto.EdgeDTO(squares=pair, kind=edge.kind, what=edge.what, does=terms.line(edge))
                for pair, edge in sorted(world.grid.edges.items()) if edge.kind not in HUNG],
         # A door has its own frame on the page, and a broken one is only a gap.
@@ -327,6 +329,7 @@ _AT_THE_DOOR = {
     "break objects": ("tries to break a door down", "it gives", "it holds"),
     "open lock": ("picks at a lock", "it opens", "it stays shut"),
     "jump": ("jumps", "far enough", "it falls short"),
+    "climb": ("climbs", "it goes up", "it gets no further"),
 }
 
 
@@ -520,6 +523,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         and side.team is Team.NEUTRAL,
         square=pos.square,
         squares=sorted(pos.squares),
+        up=pos.height,
         rides=next((on for mount in world.relations.sources(Relation.RIDDEN_BY, eid)
                     if (on := wire.id(mount)) is not None
                     and pos.squares & world.need(mount, Position).squares), None),
@@ -1081,6 +1085,8 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         return f"run to {tuple(action.dest)}"
     if action.kind == "jump":
         return f"jump to {tuple(action.dest)}"
+    if action.kind == "climb":
+        return f"climb to {tuple(action.dest)}"
     if action.kind == "drag":
         return f"drag {_name(session, action.targets[0])} along to {tuple(action.dest)}"
     if action.kind == "wield":
@@ -1637,6 +1643,9 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
     jumps: dict[str, dto.JumpDTO] = {}
     over = leaps(world, actor) if any(a.kind == "jump" for a in options) else {}
     springs = modifier(world, actor, "athletics", purpose="jump") if over else 0
+    climbs: dict[str, dto.JumpDTO] = {}
+    sides = climb_offers(world, actor) if any(a.kind == "climb" for a in options) else {}
+    grips = modifier(world, actor, "athletics", purpose="climb") if sides else 0
     for action in options:
         if action.kind == "jump" and action.dest in over:
             lands = max(0.0, min(1.0, (21 - over[action.dest].dc + springs) / 20))
@@ -1646,6 +1655,10 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
             jumps[f"{action.dest[0]},{action.dest[1]}"] = dto.JumpDTO(
                 path=list(action.path), risky=bool(why) or lands < 1,
                 says=sure + (f". It {why}" if why else ""))
+            continue
+        if action.kind == "climb" and action.dest in sides:
+            climbs[f"{action.dest[0]},{action.dest[1]}"] = _climb(
+                world, actor, sides[action.dest], grips)
             continue
         if action.kind not in rank or action.dest is None:
             continue
@@ -1681,9 +1694,28 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
         shift=sorted(shift),
         run=sorted(run),
         jumps=jumps,
+        climbs=climbs,
         paths=paths,
         warnings=warnings,
     )
+
+
+def _climb(world: World, actor: int, offer: Climb, grips: int) -> dto.JumpDTO:
+    """One climb, its chance, and what a bad roll does. #2200."""
+    does = max(0.0, min(1.0, (21 - offer.dc + grips) / 20))
+    up = world.grid.floor(offer.to) >= world.need(actor, Position).height
+    # Five short is a fall, but only for one who hangs on the side already.
+    held = world.need(actor, Movement).scaling is not None
+    said = "Sure to climb" if does >= 1 else f"{does:.0%} to climb"
+    said += f" {5 * offer.far} feet {'up' if up else 'down'}"
+    if does < 1:
+        said += f" (Athletics DC {offer.dc}). " + (
+            "If it fails by 5, you fall" if held else "If it fails, you stay at the foot")
+    if offer.far < offer.left:
+        said += f". {5 * (offer.left - offer.far)} feet are left after that"
+    why = risk_along(world, actor, list(offer.path))
+    return dto.JumpDTO(path=[*offer.path, offer.to], risky=bool(why) or does < 1,
+                       says=said + (f". It {why}" if why else ""))
 
 
 def _triggered(session: Session, q: Any) -> str:

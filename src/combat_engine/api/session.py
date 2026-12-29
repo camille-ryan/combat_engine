@@ -177,7 +177,7 @@ class Turnstile:
 #:
 #: "walk" is the word the page has always sent for a plain move.
 MODES = {"move": "move", "walk": "move", "shift": "shift", "run": "run",
-         "jump": "jump"}
+         "jump": "jump", "climb": "climb"}
 
 
 @dataclass
