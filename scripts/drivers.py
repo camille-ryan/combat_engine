@@ -120965,6 +120965,10 @@ def the_page_is_told_who_rides_whom(out: Result) -> None:
     step(world, mount, to, kind="place")
     out.that(seen[:2] == [(mount, to), (rider, to)],
              "the mount's step is told first, and the rider's ends in the same square", str(seen))
+    world.need(rider, Position).square = at
+    out.that({a.rides for a in render.state(session).actors} == {None},
+             "one that has left its mount's space isn't drawn on it", "")
+    world.need(rider, Position).square = to
     world.relations.clear(Relation.RIDDEN_BY, mount, rider)
     out.that({a.rides for a in render.state(session).actors} == {None},
              "and once it is off, no more", "")

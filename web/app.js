@@ -1020,8 +1020,9 @@ function pickAt(square) {
   const o = state.options[picking.index];
   const back = picking.who.find((id) => standsOn([id], at));
   const more = openToPick().find((id) => standsOn([id], at));
-  if (back) picking.who = picking.who.filter((id) => id !== back);
-  else if (more) picking.who = [...picking.who, more];
+  // Two can share a square, a rider and its mount: the second click takes the other one.
+  if (more) picking.who = [...picking.who, more];
+  else if (back) picking.who = picking.who.filter((id) => id !== back);
   else {
     say(standsOn(o.pool, at) ? "Not together with those already picked." : "Click somebody lit.", "warn");
     return;

@@ -1830,11 +1830,18 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
 
   /** The figure or shut door drawn at the ray, with whose or what it is. */
   function standsThere() {
-    for (const hit of ray.intersectObjects([...[...stands.values()].map((s) => s.root), ...doorLeaves(), ...onLines(), ...grown.filter((l) => l.shut).map((l) => l.model)], true)) {
+    const hits = ray.intersectObjects([...[...stands.values()].map((s) => s.root), ...doorLeaves(), ...onLines(), ...grown.filter((l) => l.shut).map((l) => l.model)], true);
+    const onPaper = (hit) => hit.object.userData.printed !== undefined && Math.abs(hit.uv.x - 0.5) <= 0.32;
+    for (const hit of hits) {
       const { actor, thing } = hit.object.userData;
       // The card is wider than the figure printed on it.
       if (actor && hit.object.userData.printed !== undefined && Math.abs(hit.uv.x - 0.5) > 0.32) continue;
-      if (actor) return { actor: actors.get(actor) };
+      if (actor) {
+        // The mount's paper is clear above its back, and the rider shows through there.
+        const up = onPaper(hit) && hit.uv.y > 0.6
+          && hits.find((h) => onPaper(h) && actors.get(h.object.userData.actor)?.rides === actor);
+        return { actor: actors.get(up ? up.object.userData.actor : actor) };
+      }
       if (thing) return { thing };
     }
     return null;
@@ -1862,7 +1869,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const key = p && worldToSquare(p.x, p.z).join();
     if (figure && lit((figure.actor || figure.thing).squares) && !clickable.has(key)) return figure;
     const actor = [...actors.values()].find((a) => (a.squares || []).some((sq) => sq.join() === key));
-    if (actor) return { actor };
+    // A rider and its mount share the square: whichever figure is pointed at is meant.
+    const pair = figure?.actor && actor && (figure.actor.rides === actor.id || actor.rides === figure.actor.id);
+    if (actor) return pair ? figure : { actor };
     // The edge round a trap, whose tile is smaller than its square, still means the trap.
     const thing = [...overlay.children, ...doorLeaves(), ...grown.map((l) => l.model)].map((o) => o.userData.thing)
       .find((o) => (o?.squares || []).some((sq) => sq.join() === key));
