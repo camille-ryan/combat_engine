@@ -41,7 +41,6 @@ from combat_engine.content.monsters.level_01.artillery_sa import (
 )
 from combat_engine.content.monsters.level_01.skirmishers_sa import (
     _adjacent_foes,
-    _mobile_attack,
 )
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _edge_damage,
@@ -904,14 +903,11 @@ def m4737a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 8),
     charges=False,
 )
 def m4737a1(c: Cast) -> None:
-    """The flight is spent in two halves rather than all at once, because "at
-    any point during that movement" is what puts a creature in reach that one
-    step to one destination would not. The waiver of the opening is laid
-    against the victim only, as printed."""
-    _mobile_attack(c, 8)
+    c.in_passing(8, at="fly")
 
 
 @power(

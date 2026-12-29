@@ -487,10 +487,9 @@ def m115741a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=SELF,
-    no_provoke=True,
 )
 def m115741a1(c: Cast) -> None:
-    c.move(c.speed_of(), at="fly")
+    c.move(c.speed_of(at="fly"), at="fly", no_provoke=True)
     c.use_on_a_foe("m115741a0")
 
 
@@ -502,18 +501,14 @@ def m115741a1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF)
 def m115741a2(c: Cast) -> None:
-    """Tremorsense 10 comes with the form, as the card prints it.
-
-    "Cannot take actions except to end the effect" is the shape
-    `level_09/lurkers.py` already settled: `Condition.STUNNED` would make the
-    printed way out unreachable, so its own attacks are taken away instead and
-    given back when the form ends."""
+    """The shape of m173a2. The form has a label of its own: with the plain ref,
+    this power could be used again from inside. #2543."""
     me, ref = c.me, c.ref
-    shape = c.form(until=When.ENCOUNTER, revert=MINOR, label=ref)
+    shape = c.form(until=When.ENCOUNTER, revert=MINOR, label=f"{ref} form")
     for held in (
         c.resist(20, on=me, until=When.ENCOUNTER),
-        c.forbid("m115741a0", on=me, until=When.ENCOUNTER),
-        c.forbid("m115741a1", on=me, until=When.ENCOUNTER),
+        c.tremorsense(10, on=me, until=When.ENCOUNTER),
+        c.only_action(f"{ref} form", on=me, until=When.ENCOUNTER),
         c.no_basic(on=me, until=When.ENCOUNTER),
     ):
         if held is not None:
@@ -654,16 +649,8 @@ def m1168a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1168a1(c: Cast) -> None:
-    """"At any point during the move" is abstracted, as `_mobile_attack`
-    already abstracts it two levels down: the shift happens first and the two
-    swings land on whoever is adjacent afterwards, each at a different
-    target."""
-    c.shift(8)
-    foes = sorted({f for f in c.enemies() if c.adjacent(f)}, key=c.distance)[:2]
-    for foe in foes:
-        c.use_power("m1168a0", on=foe)
-        if c.landed:
-            c.slide(3, on=foe)
+    c.in_passing(8, "m1168a0", shifting=True, times=2, quiet="",
+                 after=lambda foe: c.slide(3, on=foe))
 
 
 @power(

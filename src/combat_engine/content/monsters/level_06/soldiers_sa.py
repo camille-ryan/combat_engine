@@ -1742,7 +1742,7 @@ def m5825a3(c: Cast) -> None:
     to arrive. Moving the designation to `Relation.QUARRY_OF` reaches
     `m5825a0` and `m5825a2` as well, so it is an issue rather than a
     marker."""
-    half = max(1, c.speed_of() // 2)
+    half = max(1, c.speed_of(at="fly") // 2)
     c.move(half, at="fly")
     victim = c.target
     q = _current_quarry(c)
@@ -1752,7 +1752,7 @@ def m5825a3(c: Cast) -> None:
     if victim is not None and victim == q and small_enough and c.strike(on=victim):
         c.hit(on=victim)
         c.grab(on=victim, dc=15)
-    c.move(max(0, c.speed_of() - half), at="fly")
+    c.move(max(0, c.speed_of(at="fly") - half), at="fly")
 
 
 @power(

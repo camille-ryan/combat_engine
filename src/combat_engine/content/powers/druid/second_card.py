@@ -268,12 +268,11 @@ def p10848b(c: Cast) -> None:
     moves_first=("shift", lambda c: max(1, c.speed_of() // 2)),
 )
 def p10850b(c: Cast) -> None:
-    """"At any point during this movement" is before it or after it: one shift is one
-    jump, and its middle is not a place to stop."""
-    far = max(1, c.speed_of() // 2)
-    with c.either_side(f"shift {far} squares", lambda: c.shift(far), early=False):
-        if c.strike():
-            c.damage("2d10", c.wis_mod)
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.damage("2d10", c.wis_mod, on=foe)
+
+    c.in_passing(max(1, c.speed_of() // 2), swing, shifting=True, quiet="")
 
 
 @power(
@@ -299,7 +298,7 @@ def p10852b(c: Cast) -> None:
     attacks is ended when the flight is rather than left to run to the end of
     the turn."""
     quiet = c.no_provoke(on=c.me, until=When.EOT)
-    c.move(max(1, c.speed_of() // 2), at="fly")
+    c.move(max(1, c.speed_of(at="fly") // 2), at="fly")
     if quiet is not None:
         c.world.effects.end(quiet, "the flight ended")
     if c.strike():

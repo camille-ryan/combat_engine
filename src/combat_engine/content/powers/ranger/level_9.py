@@ -146,14 +146,14 @@ def p384(c: Cast) -> None:
     both, two take one each. `c.attack_mod` is what keeps the damage line on
     the branch actually being used -- Strength in reach, Dexterity at range.
     """
-    if c.first:
-        c.move(c.speed_of(c.me))
-    shots = 2 if (c.first and c.last) else 1
-    for _ in range(shots):
-        if c.strike():
-            c.damage(c.w(3), c.attack_mod)
+    def shot(foe: int) -> None:
+        if c.strike(on=foe):
+            c.damage(c.w(3), c.attack_mod, on=foe)
         else:
-            c.half_damage(c.w(3), c.attack_mod)
+            c.half_damage(c.w(3), c.attack_mod, on=foe)
+
+    if c.first:
+        c.in_passing(c.speed_of(), shot, times=2, apart=len(c.targets) > 1, quiet="")
 
 
 @power(

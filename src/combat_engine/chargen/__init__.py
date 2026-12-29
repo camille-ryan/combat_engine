@@ -106,10 +106,8 @@ class ClassLine:
     #: it since `30e72c6`, which was step 1 of #339; this is what lets anything
     #: resolve a class *by* it, which is step 2.
     ref: str = ""
-    #: Power points at first level, for a class that augments its powers.
-    #: **Only the first-level number is settled.** `game.db` carries no
-    #: power point column and the by-level table is not in it, so this does
-    #: not grow with level; raising it is one number when the table lands.
+    #: Power points at first level, for a class that augments its powers. What comes
+    #: with level is in `POINTS_GAINED`.
     power_points: int = 0
     #: How many rows a slot holds in the spellbook -- what a wizard owns
     #: per prepared power. 0 for a class that prepares nothing.
@@ -1632,6 +1630,10 @@ CLASSES.update(_from_the_book())
 #: rather than derived, because the psionic *keyword* is on the monk's rows
 #: too and a monk has no points to spend.
 PSIONIC = ("ardent", "battlemind", "psion")
+
+#: The points they gain after 1st level, by the level they gain them at. All three print
+#: the same line. #2563.
+POINTS_GAINED = {3: 2, 7: 2, 13: 1, 17: 2, 21: 2, 23: 2, 27: 2}
 
 for _psi in PSIONIC:
     if _psi in CLASSES:
@@ -14159,6 +14161,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         for c in swapped_in if c.startswith("points:")
     )
     pool = line.power_points + traded
+    if line.power_points:
+        pool += sum(more for at, more in POINTS_GAINED.items() if at <= who.level)
     if line.power_points or traded:
         world.add(eid, PowerPoints(points=max(pool, 0),
                                    maximum=max(pool, 0)))

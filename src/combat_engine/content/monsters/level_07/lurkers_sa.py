@@ -1076,7 +1076,6 @@ def m5560a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    no_provoke=True,
     attack=Attack(vs=AC, printed=12),
     damage=Damage("4d10", 8, kind=LIMITED),
     requires=_underground,
@@ -1091,7 +1090,8 @@ def m5560a3(c: Cast) -> None:
     partway through."""
     _recharge_when_using(c, "m5560a2")
     mv = c.world.get(c.me, Movement)
-    c.move(mv.modes.get("burrow", 0) if mv is not None else 0, at="burrow")
+    c.move(mv.modes.get("burrow", 0) if mv is not None else 0, at="burrow",
+           no_provoke=True)
     if mv is not None:
         mv.using = ""
     if c.strike():

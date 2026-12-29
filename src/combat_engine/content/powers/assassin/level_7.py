@@ -48,7 +48,7 @@ def p16478(c: Cast) -> None:
         c.damage("2d10", c.dex_mod, dtype=DamageType.PSYCHIC)
     for foe in c.enemies():
         if foe != victim:
-            c.invisible(to=foe, on=c.me, until=When.EONT)
+            c.invisible(to=foe, on=c.me, until=When.EONT, until_it_attacks=True)
 
 
 @power(

@@ -113,22 +113,6 @@ from combat_engine.engine.query import (
 from combat_engine.engine.triggers import Trigger, about_me, both
 
 
-def _flies(c: Cast, squares_: int) -> int:
-    """Cover ground in the air for one move, and come down afterwards.
-
-    Three stat blocks here print "flies N squares" and one of them has no
-    fly speed at all, so the mode is lent for the length of the move and
-    taken back -- `movement.mode_of` puts anything with one in the air the
-    moment it moves, and `settle` would otherwise keep finding it there.
-    """
-    lent = c.mode("fly", squares_, until=When.EOT, on=c.me)
-    try:
-        return c.move(squares_)
-    finally:
-        if lent is not None:
-            c.world.effects.end(lent, "it lands")
-
-
 def _at_double_speed(c: Cast, run: Any) -> Any:
     """Do something that measures `query.speed`, with the speed doubled.
 
@@ -560,32 +544,15 @@ def m2924a2(c: Cast) -> None:
     damage=Damage("1d8", 4, kind=LIMITED),
 )
 def m2924a3(c: Cast) -> None:
-    """A pass: it comes down on somebody at some point during the flight.
+    """Only the burn is poison. It has no wings of its own, so the flight is lent."""
+    c.mode("fly", 8, until=When.EOT, on=c.me)
 
-    Declared with no target, because a target list is chosen before the body
-    runs and the creature it swings at may be eight squares away when it
-    starts. The swing goes first where there is anything in reach -- the
-    flight picks its own destination and one taken first can leave the
-    target behind -- and otherwise it flies and then swings, which is the
-    same printed sentence read the other way round.
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+            c.ongoing(10, DamageType.POISON, on=foe)
 
-    This creature has no fly speed of its own, so the mode is lent for the
-    length of the move and taken back. Only the burn is poison.
-    """
-    waiver = c.no_provoke(until=When.EOT)
-    try:
-        victim = _adjacent_foe(c, c.ref)
-        if victim is None:
-            _flies(c, 8)
-            victim = _adjacent_foe(c, c.ref)
-        else:
-            _flies(c, 8)
-    finally:
-        if waiver is not None:
-            c.world.effects.end(waiver, "the pass is over")
-    if victim is not None and alive(c.world, victim) and c.strike(on=victim):
-        c.hit(on=victim)
-        c.ongoing(10, DamageType.POISON, on=victim)
+    c.in_passing(8, swing, at="fly", quiet="all")
 
 
 def _has_the_drop(world: World, eid: int) -> bool:

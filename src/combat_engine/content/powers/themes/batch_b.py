@@ -2074,17 +2074,9 @@ def p16089(c: Cast) -> None:
     line is "an unoccupied square in range", and an aimed point may hold
     somebody.
 
-    The drop cost and the dismissal are one hold, which is `p16026`'s
-    arrangement for the same two printed sentences. `c.flat(c.surge_value())`
+    `c.flat(c.surge_value())`
     is "or hit points equal to your healing surge value if you have no
-    surges left", the fallback when `c.spend_surge` comes back False, and
-    `c.endable` hangs the minor action on the same effect so dismissing the
-    creature also retires the clause about it falling. End of the encounter
-    is the duration.
-
-    **Not `c.dismiss_companion`.** `spawn_associate` gives the creature no
-    `Companion`, so `c.companion()` would answer with whatever companion the
-    character already had; the despawn names the entity this row made.
+    surges left", the fallback when `c.spend_surge` comes back False.
 
     **The clause is `dropped=` still, and the marker is re-pointed one
     layer down.** It read `c.ignore_line_of_effect()`, which exists now --
@@ -2142,8 +2134,8 @@ def p16089(c: Cast) -> None:
         if ev.actor == made and not c.spend_surge(on=me):
             c.flat(c.surge_value(of=me), on=me)
 
-    watching = c.watch(Dropped, fell, until=When.ENCOUNTER)
-    c.endable(watching, MINOR, then=lambda: c.world.despawn(made))
+    c.watch(Dropped, fell, until=When.ENCOUNTER)
+    c.dismissable(made)
 
 
 @power(

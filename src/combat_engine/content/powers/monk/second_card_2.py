@@ -339,7 +339,7 @@ def p16163b(c: Cast) -> None:
     """The monk has no fly speed of its own, so the flight is lent for the
     turn -- the creature is put down again by the end of it."""
     c.mode("fly", c.speed_of(), until=When.EOT)
-    c.move(c.speed_of(), at="fly")
+    c.move(c.speed_of(at="fly"), at="fly")
 
 
 @power(

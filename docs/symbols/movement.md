@@ -13,7 +13,7 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Could that creature charge this one, who may be a friend of its own? #2389.
 - `c.charge: bool`
   - is this use a charge?
-- `c.charge_at(self, victim: 'int', ref: 'str' = '', *, who: 'int | None' = None, ignoring: 'Condition | None' = None, ran: 'bool' = False) -> 'bool'`
+- `c.charge_at(self, victim: 'int', ref: 'str' = '', *, who: 'int | None' = None, ignoring: 'Condition | None' = None, ran: 'bool' = False, no_provoke: 'bool' = False) -> 'bool'`
   - Charge somebody: the run, and the swing, marked as a charge.
 - `c.charge_one(self, who: 'int | None' = None, *, among: 'Iterable[int] | None' = None, ref: 'str' = '', optional: 'bool' = False, ignoring: 'Condition | None' = None) -> 'int | None'`
   - "You charge an enemy", "one ally can charge": pick one who can be charged, and
@@ -27,9 +27,9 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - The target runs, under its own power, as far from you as it can.
 - `c.hover(self, squares_: 'int' = 0, *, across: 'int' = 0, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, sustain: 'ActionType | None' = None) -> 'Effect | None'`
   - Go up and stay up. Yours, so it defaults to the caster.
-- `c.jump(self, squares_: 'int', *, on: 'int | None' = None, toward: 'int | None' = None, away_from: 'int | None' = None) -> 'int'`
+- `c.jump(self, squares_: 'int', *, on: 'int | None' = None, toward: 'int | None' = None, away_from: 'int | None' = None, no_provoke: 'bool' = False) -> 'int'`
   - A jump: ground crossed rather than walked over.
-- `c.move(self, squares_: 'int', *, who: 'int | None' = None, at: 'str' = '', toward: 'int | None' = None, away_from: 'int | None' = None) -> 'int'`
+- `c.move(self, squares_: 'int', *, who: 'int | None' = None, at: 'str' = '', toward: 'int | None' = None, away_from: 'int | None' = None, no_provoke: 'bool' = False) -> 'int'`
   - Walk. `at` names a movement mode to travel at instead.
 - `c.moving_as(self, mode: 'str', *, on: 'int | None' = None) -> 'bool'`
   - Is this creature moving that way **right now**?
@@ -128,7 +128,7 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - "A Medium creature can ride this." The size rule, relaxed.
 - `c.shares_space(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, difficult: 'bool' = True) -> 'Effect | None'`
   - Anyone may stand in this creature's square, and it costs them.
-- `c.speed_of(self, who: 'int | None' = None) -> 'int'`
+- `c.speed_of(self, who: 'int | None' = None, *, at: 'str' = '') -> 'int'`
   - How fast somebody is. **Defaults to the caster**, not the target.
 - `c.squares_for(self, ref: 'str' = '', default: 'int' = 0, ctx: 'dict[str, Any] | None' = None) -> 'int'`
   - How far this row moves this creature, after anything lengthening it.

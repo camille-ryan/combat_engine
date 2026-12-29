@@ -1688,17 +1688,10 @@ def m2546a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=ONE_CREATURE,
+    moves_first=("move", 12),
 )
 def m2546a3(c: Cast) -> None:
-    """The flight is aimed at the creature the bite is for: "at any point
-    during the move" has no finer unit than move-then-bite, so the move has
-    to be the half that closes."""
-    victim = c.target
-    if victim is not None:
-        c.no_provoke(from_=victim, on=c.me, until=When.EOT)
-    c.move(12, who=c.me, toward=victim)
-    if victim is not None:
-        c.use_power("m2546a0", on=victim)
+    c.in_passing(12, "m2546a0", at="fly")
 
 
 def _beside_and_stood_still(world: World, me: int, ev: TurnEnd) -> bool:
@@ -2491,8 +2484,8 @@ def m3788a6(c: Cast) -> None:
     both swarms to the whole board. The concealment that clause pays out
     hangs off it and goes with it."""
     me = c.me
-    born = [eid for eid in (c.summon("m3789", after=me),
-                            c.summon("m3789", after=me)) if eid]
+    born = [eid for eid in (c.summon("m3789", after=me, dismiss=FREE),
+                            c.summon("m3789", after=me, dismiss=FREE)) if eid]
     if not born:
         return
     left = set(born)

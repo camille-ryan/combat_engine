@@ -94,6 +94,7 @@ def p1430(c: Cast) -> None:
     if not area:
         return
     zone = c.zone(area, until=When.EONT)
+    c.endable(zone)
 
     def dawn(ev: TurnStart) -> None:
         if ev.ghost or ev.actor not in c.world.zones.occupants(zone):

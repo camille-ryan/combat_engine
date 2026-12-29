@@ -59,7 +59,6 @@ from combat_engine.content.monsters.level_02.skirmishers_sa import (
     _can_charge_somebody,
     _charge_out_of,
     _chargeable,
-    _in_and_out,
     _until_escape,
 )
 from combat_engine.content.monsters.level_03.skirmishers import (
@@ -69,7 +68,6 @@ from combat_engine.content.monsters.level_03.skirmishers import (
 from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _adjacent_foes,
     _has_the_drop,
-    _mobile_attack,
     _per_round_rider,
     _reachable,
     _recharge_when_bloodied,
@@ -104,7 +102,6 @@ from combat_engine.engine import (
     DamageType,
     Keyword,
     Melee,
-    Movement,
     Ranged,
     Relation,
     Size,
@@ -154,34 +151,6 @@ _MISSED_ME = "an attack misses it"
 # --------------------------------------------------------------------------
 # Shared shapes new to this level
 # --------------------------------------------------------------------------
-
-
-def _run_and_strike(
-    c: Cast, total: int, *, ref: str = "", times: int = 1, shifting: bool = False
-) -> None:
-    """Spend the movement in halves and swing on the way, once or twice.
-
-    `_mobile_attack` is the one-basic-attack version; a *named* row and a
-    second swing are what the dragons and the fliers here print instead, and
-    neither could be passed to it. The distance goes in two halves rather than
-    all at once because "at any point during that movement" is what puts a
-    creature in reach that one step to one destination would not.
-    """
-    step = c.shift if shifting else c.move
-    half = max(1, total // 2)
-    step(half)
-    for _ in range(times):
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is None:
-            break
-        c.no_provoke(from_=foe, on=c.me, until=When.EOT)
-        if ref:
-            c.use_power(ref, on=foe)
-        else:
-            c.basic(on=foe)
-    rest = total - half
-    if rest > 0:
-        step(rest)
 
 
 def _shift_into(c: Cast, total: int, pay: Callable[[int], None]) -> None:
@@ -1158,7 +1127,7 @@ def m3129a1(c: Cast) -> None:
     target=SELF,
 )
 def m3129a2(c: Cast) -> None:
-    _run_and_strike(c, 8, ref="m3129a1", times=2)
+    c.in_passing(8, "m3129a1", times=2, apart=False)
 
 
 @power(
@@ -1425,7 +1394,7 @@ def m3502a1(c: Cast) -> None:
     target=SELF,
 )
 def m3502a2(c: Cast) -> None:
-    _run_and_strike(c, 4, times=2, shifting=True)
+    c.in_passing(4, times=2, shifting=True, apart=False, quiet="")
 
 
 @power(
@@ -1668,22 +1637,10 @@ def m3548a1(c: Cast) -> None:
     target=SELF,
 )
 def m3548a2(c: Cast) -> None:
-    """"One basic attack" is either of the two it has: `m3548a0` beside
-    somebody, or `m3548a1` thrown. The waiver covers the whole use, because a
-    thrown attack beside an enemy opens a window of its own."""
-    waiver = c.no_provoke(on=c.me, until=When.EOT)
-    try:
-        if _in_and_out(c, 3, shifting=True):
-            return
-        victim = c.choose(
-            [f for f in c.enemies() if c.distance(f) <= 6 and c.can_see(f)],
-            "which enemy to throw at",
-        )
-        if victim is not None:
-            c.use_power("m3548a1", on=victim)
-    finally:
-        if waiver is not None:
-            c.world.effects.end(waiver, "the attack is over")
+    if c.in_passing(3, shifting=True, quiet="all"):
+        return
+    with c._not_provoking(c.me, True):
+        c.use_on_a_foe("m3548a1")
 
 
 @power(
@@ -1898,7 +1855,7 @@ def m3560a0(c: Cast) -> None:
     target=SELF,
 )
 def m3560a1(c: Cast) -> None:
-    _in_and_out(c, max(1, c.speed_of() // 2))
+    c.in_passing(max(1, c.speed_of() // 2))
 
 
 @power(
@@ -2214,7 +2171,7 @@ def m4182a2(c: Cast) -> None:
     target=SELF,
 )
 def m4182a3(c: Cast) -> None:
-    _mobile_attack(c, 8)
+    c.in_passing(8, at="fly")
 
 
 @power(
@@ -2877,7 +2834,7 @@ def m5824a2(c: Cast) -> None:
     target=SELF,
 )
 def m5824a3(c: Cast) -> None:
-    _run_and_strike(c, c.speed_of(), ref="m5824a2")
+    c.in_passing(c.speed_of(at="fly"), "m5824a2", at="fly")
 
 
 @power(
@@ -2997,7 +2954,7 @@ def m5834a1(c: Cast) -> None:
     target=SELF,
 )
 def m5834a2(c: Cast) -> None:
-    _run_and_strike(c, c.speed_of(), ref="m5834a0")
+    c.in_passing(c.speed_of(), "m5834a0")
 
 
 # --------------------------------------------------------------------------
@@ -3353,7 +3310,7 @@ def m6398a3(c: Cast) -> None:
     target=SELF,
 )
 def m6398a4(c: Cast) -> None:
-    _run_and_strike(c, max(1, c.speed_of() // 2), times=2, shifting=True)
+    c.in_passing(max(1, c.speed_of() // 2), times=2, shifting=True, apart=False, quiet="")
 
 
 @power(
@@ -3550,11 +3507,7 @@ def m977a0(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
 )
 def m977a1(c: Cast) -> None:
-    """"While flying" is how it travels, so half of its **fly** speed is the
-    distance and the move is made in the air."""
-    legs = c.world.get(c.me, Movement)
-    fly = legs.modes.get("fly", 0) if legs is not None else 0
-    _in_and_out(c, max(1, (fly or c.speed_of()) // 2), at="fly")
+    c.in_passing(max(1, c.speed_of(at="fly") // 2), at="fly")
 
 
 @power(

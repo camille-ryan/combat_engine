@@ -138,6 +138,7 @@ def p13790(c: Cast) -> None:
     spirit = c.conjure(at=spot, until=When.EONT, sustain=None, aura=1)
     if not spirit:
         return
+    c.endable(spirit, ActionType.FREE)
 
     def bite(ev: TurnEnd) -> None:
         if ev.ghost or ev.actor not in c.enemies():
