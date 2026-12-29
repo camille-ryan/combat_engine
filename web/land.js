@@ -143,6 +143,49 @@ const GROWS = [
       k.rock(r, `hsl(34, 12%, ${38 + roll() * 20}%)`, [spread(roll, 0.8), r * 0.5, spread(roll, 0.8)]);
     }
   } }],
+  // One ring round all of its squares, drawn with the first of them. Nothing stands up from it.
+  [/(?<!stone )\bcircles?\b/, { high: 0.03, build(k, roll, beside, walls, word, climb, { first, x, z, wide, deep }) {
+    const colour = liesAs(word)[1];
+    k.wash(colour, 0.16);
+    if (!first) return;
+    for (const [out, thick] of [[0.96, 0.05], [0.8, 0.028]]) k.ring(out, thick, colour, [x, 0.02, z], [wide / 2, deep / 2]);
+    const spot = (i, far) => [x + Math.sin((i * Math.PI) / 3) * far * (wide / 2), z - Math.cos((i * Math.PI) / 3) * far * (deep / 2)];
+    // Two triangles inside it, and a sign between the rings at each of their points.
+    for (let i = 0; i < 6; i++) {
+      const [[ax, az], [bx, bz]] = [spot(i, 0.8), spot(i + 2, 0.8)];
+      k.glow([Math.hypot(bx - ax, bz - az), 0.008, 0.03], colour, [(ax + bx) / 2, 0.018, (az + bz) / 2], [0, -Math.atan2(bz - az, bx - ax), 0]);
+      const [sx, sz] = spot(i + 0.5, 0.88);
+      k.glow([0.09, 0.012, 0.09], colour, [sx, 0.022, sz], [0, roll() * 3, 0]);
+    }
+  } }],
+  [/ladder/, { high: 0.85, low: true, build(k, roll, beside, walls, word, { way: [a, b] }) {
+    // One ladder, however wide its place is.
+    if (beside.some(([x, y]) => x + y < 0)) return;
+    const side = (s) => [b ? s : 0, a ? s : 0];
+    const leans = walls.some(([x, y]) => x === a && y === b);
+    if (!leans) k.box([0.8, 0.012, 0.8], "#16110f", [0, 0.006, 0]);
+    // Against its wall, or else flat over the hole it goes down.
+    const at = (up) => (leans ? [a * (0.22 + 0.26 * up), 0.92 * up, b * (0.22 + 0.26 * up)] : [a * (up - 0.5) * 0.8, 0.03, b * (up - 0.5) * 0.8]);
+    const tilt = leans ? Math.atan2(0.26, 0.92) : Math.PI / 2;
+    for (const s of [-0.2, 0.2]) {
+      const [[x, y, z], [i, j]] = [at(0.5), side(s)];
+      k.box([0.06, leans ? 0.98 : 0.86, 0.06], "#7d5c38", [x + i, y, z + j], [b * tilt, 0, -a * tilt]);
+    }
+    for (const up of [0.12, 0.31, 0.5, 0.69, 0.88]) k.box(b ? [0.4, 0.04, 0.04] : [0.04, 0.04, 0.4], "#9a7446", at(up));
+  } }],
+  [/\b(broken|smashed|fallen|splintered)\b.*\bdoor/, { high: 0.1, build(k, roll) {
+    // Its boards on the floor, two of them snapped.
+    for (let i = 0; i < 6; i++) {
+      const long = i % 3 === 1 ? 0.34 : 0.62 + roll() * 0.2;
+      k.box([0.13, 0.035, long], `hsl(26, 38%, ${25 + roll() * 9}%)`, [(i - 2.5) * 0.14, 0.025 + (i % 2) * 0.02, spread(roll, 0.2)], [spread(roll, 0.06), spread(roll, 0.7), 0]);
+    }
+    k.box([0.6, 0.03, 0.06], "#4a4744", [0.04, 0.08, -0.12], [0, 0.5, 0]);
+  } }],
+  [/basin|fountain|\bwells?\b(?! house)/, { high: 0.42, low: true, build(k) {
+    k.cone(0.4, 0.26, 0.36, "#a39c8e", [0, 0.18, 0]);
+    k.ring(0.4, 0.09, "#c2bbab", [0, 0.37, 0], [1, 1], false);
+    k.rod(0.33, 0.012, "#3f86b5", [0, 0.366, 0]);
+  } }],
   [STAIRS, { high: 0.06, build(k, roll, beside, walls, word, { way: [a, b], at, of, said }) {
     // Treads across the way up, almost flat: whoever stands there stands on the floor. They
     // get lighter to the top of the whole staircase, where the map says which end that is.
@@ -374,9 +417,11 @@ const stone = (roll) => `hsl(${210 + roll() * 20}, 5%, ${50 + roll() * 16}%)`;
  * stands, for a mini in the brush has to be seen. `beside` are the ways, as [x, y] steps,
  * to the squares next to it with the same on them, and `walls` to those with a wall.
  * `climb` is for stairs: the `way` up, and which row this is `at` `of` them all.
+ * `whole` is the middle of all its squares, seen from this one, how big they are together,
+ * and whether this is the `first` of them.
  * `flat` is the server's word that one walks over it and gets no cover; `shut` that nobody does.
  */
-export function makeLand(THREE, word, roll, { beside = [], walls = [], flat = false, shut = false, brick = null, climb = { way: [0, -1], at: 0, of: 1, said: false } } = {}) {
+export function makeLand(THREE, word, roll, { beside = [], walls = [], flat = false, shut = false, brick = null, whole = { first: true, x: 0, z: 0, wide: 1, deep: 1 }, climb = { way: [0, -1], at: 0, of: 1, said: false } } = {}) {
   const said = word.toLowerCase();
   const { look, known } = drawingOf(said, { flat, shut });
   const { high, low, build } = look;
@@ -400,8 +445,20 @@ export function makeLand(THREE, word, roll, { beside = [], walls = [], flat = fa
       put(new THREE.BoxGeometry(a ? 0.05 : 1, 0.02, b ? 0.05 : 1), colour, [a * 0.475, 0.012, b * 0.475]).castShadow = false;
     }
   };
+  /** A flat ring: how far out it reaches, how thick it is, and the two halves of its size. */
+  const ring = (out, thick, colour, at, [a, b], lit = true) => {
+    const mesh = put(new THREE.RingGeometry(out - thick, out, 48), colour, at, [-Math.PI / 2, 0, 0]);
+    mesh.scale.set(a, b, 1);
+    if (lit) glowing(mesh, colour);
+  };
+  const glowing = (mesh, colour) => {
+    mesh.castShadow = false;
+    Object.assign(mesh.material, { emissive: new THREE.Color(colour), emissiveIntensity: 0.9 });
+  };
   build({
     wash,
+    ring,
+    glow: (size, colour, at, turn) => glowing(put(new THREE.BoxGeometry(...size), colour, at, turn), colour),
     rim,
     wall: (size, at) => { Object.assign(put(new THREE.BoxGeometry(...size), "#ffffff", at).material, { map: brick, flatShading: false }); },
     box: (size, color, at, turn) => put(new THREE.BoxGeometry(...size), color, at, turn),
@@ -410,6 +467,6 @@ export function makeLand(THREE, word, roll, { beside = [], walls = [], flat = fa
     rock: (wide, color, at) => put(new THREE.DodecahedronGeometry(wide, 0), color, at).rotation.set(roll() * 3, roll() * 3, 0),
     leaf: (wide, color, at) => put(new THREE.IcosahedronGeometry(wide, 1), color, at).rotation.set(roll() * 3, roll() * 3, 0),
     cone: (above, below, tall, color, at) => put(new THREE.CylinderGeometry(above, below, tall, 12), color, at),
-  }, roll, beside, walls, said, climb);
+  }, roll, beside, walls, said, climb, whole);
   return { model, high, low: Boolean(low), known, lying: look === FLAT };
 }
