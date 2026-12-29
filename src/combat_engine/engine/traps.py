@@ -49,7 +49,17 @@ from .components import (
     Trap,
 )
 from .durations import When
-from .events import Dropped, EffectApplied, Note, PowerResolved, TrapSprung
+from .events import (
+    Bloodied,
+    DamageApplied,
+    Dropped,
+    EffectApplied,
+    Moved,
+    Note,
+    PowerResolved,
+    PowerUsed,
+    TrapSprung,
+)
 from .grid import area_burst, blast_placements, distance, spread
 from .resolve import attack
 from .rng import dice_or_flat
@@ -363,6 +373,8 @@ def plate(world: World, eid: int) -> frozenset[Square]:
     trap, at = world.get(eid, Trap), world.get(eid, Position)
     if trap is None or at is None:
         return frozenset()
+    if trap.woken_on and ("step",) not in trap.woken_on:
+        return frozenset()
     own = frozenset(at.squares)
     if trap.wakes <= 0:
         return own
@@ -400,6 +412,131 @@ def wake(world: World, eid: int) -> bool:
     return True
 
 
+def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None:
+    """What sets it off besides a step, off its card. #2252.
+
+    `far` is in squares from its own: 0 is standing in it, None is anywhere.
+
+    | word | goes off when |
+    |---|---|
+    | `("bloodied", there)` | anybody is bloodied; `there` moves it beside them |
+    | `("attacks", far)` | somebody that near makes an attack |
+    | `("uses", kinds, far)` | they use a power of one of these kinds, `item` among them |
+    | `("struck", kinds, far)` | they are hit, by an attack of one of these kinds if any |
+    | `("caught", kinds)` | it lies in the area of an attack of one of these kinds, if any |
+    | `("hurt", far, spared)` | somebody that near takes damage, unless of a spared kind |
+    | `("leaves",)` | somebody walks off one of its squares |
+    | `("at once",)` | it attacks as it wakes, too |
+    | `("again", "turn" or "round")` | not spent by going off: once in each of these |
+
+    It answers a power once that is over, by who stood where as it began.
+    """
+    from .dsl import get, keywords_of
+    from .query import creatures, kinds_of, squares
+
+    trap = world.need(eid, Trap)
+    words = {what: how for what, *how in trap.woken_on}
+    #: Each power now under way: whom it would set this off by, and who stood near.
+    begun: dict[tuple[int, str], tuple[bool, set[int]]] = {}
+
+    def near(who: int, far: int | None) -> bool:
+        if far is None:
+            return True
+        own = frozenset(world.need(eid, Position).squares)
+        return not spread(own, far).isdisjoint(squares(world, who)) if far else \
+            not own.isdisjoint(squares(world, who))
+
+    def counts(who: int) -> bool:
+        return who != eid and world.get(who, Trap) is None and sets_off(world, eid, who)
+
+    def now(who: int) -> None:
+        if suppressed(world, eid) or world.get(eid, Initiative) is not None:
+            return
+        if trap.initiative is not None:
+            trap.found = True
+            wake(world, eid)
+            if "at once" in words:
+                strike(who)
+            return
+        turn = (world.round, -1 if words.get("again") == ["round"] else world.turn or -1)
+        if trap.sprung or trap.last_went == turn:
+            return
+        trap.last_went = turn
+        trap.sprung = "again" not in words
+        strike(who)
+        if "caught" in words and trap.sprung:
+            spreads(eid)
+
+    def spreads(burst: int) -> None:
+        """One patch that blows up sets off the others it reaches."""
+        reached = covers(world, burst)
+        for other, its in list(world.each(Trap)):
+            if its.ref == trap.ref and not its.sprung and not suppressed(world, other) \
+                    and not reached.isdisjoint(world.need(other, Position).squares):
+                its.sprung = True
+                go_off(world, other, why="caught")
+                spreads(other)
+
+    def kinds(ev: PowerUsed) -> set[str]:
+        row = get(ev.power)
+        said = {str(k.value) for k in keywords_of(world, ev.actor, row)}
+        return said | ({"item"} if row is not None and row.cls == "item" else set())
+
+    def begins(ev: PowerUsed) -> None:
+        said, row = kinds(ev), get(ev.power)
+        stood: set[int] = set()
+        if "struck" in words and (not words["struck"][0] or said & set(words["struck"][0])):
+            stood = {who for who in creatures(world) if near(who, words["struck"][1])}
+        by_use = "uses" in words and counts(ev.actor) and bool(
+            said & set(words["uses"][0])) and near(ev.actor, words["uses"][1])
+        by_blow = "attacks" in words and counts(ev.actor) and row is not None \
+            and row.attack is not None and near(ev.actor, words["attacks"][0])
+        by_area = "caught" in words and row is not None and row.attack is not None \
+            and not ev.area.isdisjoint(world.need(eid, Position).squares) \
+            and (not words["caught"][0] or bool(said & set(words["caught"][0])))
+        if by_use or by_blow or by_area or stood:
+            begun[ev.actor, ev.power] = by_use or by_blow or by_area, stood
+
+    def over(ev: PowerResolved) -> None:
+        going, stood = begun.pop((ev.actor, ev.power), (False, set()))
+        if going:
+            now(ev.actor)
+        for roll in ev.rolls:
+            if roll.hit and roll.target in stood and counts(roll.target):
+                now(roll.target)
+
+    def bled(ev: Bloodied) -> None:
+        if not counts(ev.actor) or world.get(eid, Initiative) is not None:
+            return
+        if words["bloodied"][0]:
+            at = min(squares(world, ev.actor))
+            free = [s for s in sorted(spread({at}, 1)) if world.grid.inside(s)
+                    and world.grid.line_of_effect(at, s) and s not in squares(world, ev.actor)]
+            world.need(eid, Position).square = free[0] if free else at
+        now(ev.actor)
+
+    def hurt(ev: DamageApplied) -> None:
+        far, spared = words["hurt"]
+        if ev.source != eid and counts(ev.target) and near(ev.target, far) \
+                and spared not in kinds_of(world, ev.target):
+            now(ev.target)
+
+    def left(ev: Moved) -> None:
+        if ev.kind_ in ("walk", "run", "charge") and counts(ev.actor) \
+                and ev.from_ in world.need(eid, Position).squares:
+            now(ev.actor)
+
+    if words.keys() & {"uses", "attacks", "struck", "caught"}:
+        world.bus.on(PowerUsed, begins, owner=eid)
+        world.bus.on(PowerResolved, over, owner=eid)
+    if "bloodied" in words:
+        world.bus.on(Bloodied, bled, owner=eid)
+    if "hurt" in words:
+        world.bus.on(DamageApplied, hurt, owner=eid)
+    if "leaves" in words:
+        world.bus.on(Moved, left, owner=eid)
+
+
 def spare_foes(world: World, eid: int) -> None:
     """The scene says this trap leaves its monsters alone. #2250."""
     world.need(eid, Trap).spares_foes = True
@@ -413,7 +550,7 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
     trap's own turn take one creature in reach **by chance, because a trap has no mind**,
     and a blast faces it. Somebody standing before somebody down, as for everybody. #328.
     """
-    from .query import alive, creatures, kinds_of, line_of_sight, squares
+    from .query import alive, bloodied, creatures, kinds_of, line_of_sight, squares
 
     trap, at = world.get(eid, Trap), world.get(eid, Position)
     if trap is None or at is None:
@@ -431,6 +568,8 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
                          and side.team is not Team.PC)]
 
     near = among(covers(world, eid))
+    if trap.aims == "bloodied":
+        near = [e for e in near if bloodied(world, e)]
     one = trap.shape in ("melee", "ranged") or trap.aims == "trigger"
     if not near or (trap.shape in ("", "burst") and not one):
         return near
@@ -714,7 +853,8 @@ def fire(
     # signal `arm` does: a trap in the initiative order has an
     # `Initiative` component, which is exactly what `query.turn_takers`
     # tests for.
-    if world.get(eid, Initiative) is None and trap.initiative is None:
+    if world.get(eid, Initiative) is None and trap.initiative is None \
+            and not any(what == "again" for what, *_ in trap.woken_on):
         trap.sprung = True
     world.bus.emit(TrapSprung(trap=eid, victim=victim, by=by, why=why))
     # Through `resolve.attack` with the trap itself as the attacker, so
