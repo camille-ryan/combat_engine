@@ -1505,9 +1505,10 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
         out, paths = 0.0, []
     store[key] = out
     store[_key(eid, ref, arm, sort, "burns")] = frozenset(kinds)
-    # One roll that does nothing on a miss is what most rows are, and needs no paths.
+    # One roll that does the same on every hit, and nothing on a miss, needs no paths.
     store[*key, "paths"] = tuple(paths)
-    store[*key, "plain"] = all((w.hits, w.misses, w.near) == (1, 0, ()) for w in paths)
+    store[*key, "plain"] = len({w.dealt for w in paths}) < 2 and all(
+        (w.hits, w.misses, w.near) == (1, 0, ()) for w in paths)
     return out
 
 

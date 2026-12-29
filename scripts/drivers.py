@@ -174305,6 +174305,56 @@ def a_price_of_two_swings_minds_the_target(out: Result) -> None:
              f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
 
 
+def a_price_has_as_many_criticals_as_the_die(out: Result) -> None:
+    """A 20 comes up as often against a hard enemy as against an easy one, so what a
+    critical adds does not shrink with the chance to hit. #2544."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Health, Mod, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    # Extra dice with so many uses are in the price while they last, and nobody here
+    # would use them.
+    lent = {"p12668", "cf:fighter-knight-f2", "i2757p1"}
+
+    def laid(cls: str, wide: int, harder: int) -> tuple[Any, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(20, 14), Rng(1), Bus())
+        me = chargen.spawn(w, chargen.Character(cls, 5, []), (5, 5))
+        known = w.need(me, Powers)
+        known.known = [r for r in known.known if r not in lent]
+        foe = dummy.spawn(w, 5, (6, 5), team=Team.ENEMY)
+        w.effects.apply(foe, me, When.ENCOUNTER, label="harder", mods=[
+            (foe, Mod(what=what, value=harder, kind="untyped", label="harder"))
+            for what in ("ac", "fort", "ref", "will")])
+        if wide:
+            w.effects.apply(me, me, When.ENCOUNTER, label="wide", mods=[
+                (me, Mod(what="crit_range", value=wide, kind="untyped", label="wide"))])
+        return w, me, foe
+
+    for cls, wide, say in (("fighter", 0, "a high crit weapon"),
+                           ("fighter", 2, "critical on 18 to 20"), ("ranger", 0, "a light one")):
+        for harder, odds in ((-5, "easy to hit"), (0, "control: even"), (8, "**hard to hit**")):
+            w, me, foe = laid(cls, wide, harder)
+            ai, dealt, h = T.expected_vs(w, me, "mba", foe), 0, w.need(foe, Health)
+            stood = set(w.effects.live)
+            for seed in range(3000):
+                w.rng, h.hp, h.max_hp = Rng(seed), 9000, 9000
+                use(w, me, "mba", targets=[foe], spend=False)
+                dealt += 9000 - h.hp
+                for eff in [e for i, e in w.effects.live.items() if i not in stood]:
+                    w.effects.end(eff, "measured")
+            real = dealt / 3000
+            out.that(abs(ai - real) <= 0.07 * real, f"{cls}, {say}, {odds}: priced as it lands",
+                     f"AI {ai:.2f}, real {real:.2f}")
+
+
 def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
     """The book, on both numbers a weapon prints: past the second a square "can't
     be targeted", and past the first the attack "takes a -2 penalty". For a thrown
@@ -225197,6 +225247,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "price_criticals": (
+        a_price_has_as_many_criticals_as_the_die,
+        "a critical is as likely against a hard enemy as against an easy one (#2544)",
     ),
     "price_two_swings": (
         a_price_of_two_swings_minds_the_target,

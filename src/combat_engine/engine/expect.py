@@ -127,13 +127,20 @@ class Way(NamedTuple):
     #: The rolls a bonus afterwards made or could have made a hit, each by the share of the
     #: die it saves: above 0 for a miss that was saved, below for one too low. #2526.
     near: tuple[float, ...] = ()
+    #: For each hit, how often its roll is a critical: above 0 where it was one, below
+    #: where it was an ordinary hit. #2544.
+    crits: tuple[float, ...] = ()
 
     def at(self, live: float, base: float) -> float:
         """How likely this way is where a roll hits `live` of the time, and not `base`.
 
         A bonus saves the same faces whoever is struck, so a saved miss keeps its odds.
+        And a 20 comes up as often against anybody, so a critical does too.
         """
-        out = self.odds * (live / base) ** self.hits * ((1 - live) / (1 - base)) ** self.misses
+        out = self.odds * ((1 - live) / (1 - base)) ** self.misses
+        for often in self.crits or (0.0,) * self.hits:
+            out *= (min(1.0, live / often) if often > 0
+                    else max(0.0, live + often) / max(0.05, base + often))
         for share in self.near:
             wide = abs(share)
             # A 1 always misses, so against an easy target there is less to save.
@@ -854,7 +861,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             if (had := world.get(me, kind)) is not None]
 
     def walk(prefix: list[tuple[bool, bool, int]],
-             odds: Fraction = Fraction(1), near: tuple[float, ...] = ()) -> Fraction:
+             odds: Fraction = Fraction(1), near: tuple[float, ...] = (),
+             crit_odds: tuple[float, ...] = ()) -> Fraction:
         # Every path starts from the same board, or one that moved swings at nobody.
         # Not after the last: `threat.stance_gain` wants the stance left standing.
         if prefix:
@@ -880,20 +888,22 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             faces_missed = prefix[-1][2]
             far, wide = Fraction(low - 1, faces_missed), (faces_missed - low + 1) / 20
             rest = far * walk([*prefix[:-1], (False, False, low - 1)], odds * far,
-                              (*near, -wide))
+                              (*near, -wide), crit_odds)
             share, odds, near = 1 - far, odds * (1 - far), (*near, wide)
         if rolled is None:
             if paths is not None and value:
                 hits = sum(hit for hit, _, _ in prefix)
                 paths.append(Way(float(odds), hits, len(prefix) - hits - len(near),
-                                 float(value), near))
+                                 float(value), near, crit_odds))
             return rest + share * (value or 0)
         if len(prefix) >= cap:
             return rest
+        ways = faces(rolled.need, rolled.crit_range, crits, rolled.twice)
+        often = float(sum(p for p, _, crit, _ in ways if crit))
         return rest + share * sum(
-            (p * walk([*prefix, (hit, crit, nat)], odds * p, near)
-             for p, hit, crit, nat in faces(
-                 rolled.need, rolled.crit_range, crits, rolled.twice)),
+            (p * walk([*prefix, (hit, crit, nat)], odds * p, near,
+                      (*crit_odds, often if crit else -often) if hit else crit_odds)
+             for p, hit, crit, nat in ways),
             Fraction(0),
         )
 
