@@ -63,6 +63,8 @@ _ADVICE = re.compile(
     r"|\bassume (?:that )?(?:they|you)\b|\byou can (?:deal|roll|read|use)\b|\bremember that\b"
     r"|\bcould be fun\b|\bbest thing for (?:them|you) to do\b|\bin no case\b"
     r"|\b(?:can['\u2019]t|cannot) (?:provide|offer|give) any\b|\bask specific questions\b"
+    r"|^they (?:can|could|should|must|may|need to) (?:question|ask|talk to|convince|persuade"
+    r"|search|try|attempt|choose|use)\b"
     r"|\bguaranteed to be\b|\bonly knows? (?:the most|just|what)\b|\bpoints? \d+[a-z]\b"
     r"|\b(?:part|portion) of the (?:adventure|chapter)\b|\bfights? (?:until|to the death)\b"
     r"|\bcovers? (?:his|her|their) retreat\b|\bwill soon (?:contact|meet|find) you\b", re.I)
@@ -88,7 +90,8 @@ def _of_themselves(name: str, line: str) -> bool:
         return False
     names = "|".join(re.escape(w) for w in name.split() if len(w) > 3 and w[0].isupper())
     does = re.match(
-        r"(?:(?:When|Once|While|As|If|Though|However|In|Of)\b[^,]*, )?(?:[Tt]he )?"
+        r"(?:(?:When|Once|While|As|If|Though|However|In|Of)\b[^,]*, "
+        r"|(?:Then|Sometimes|Often|Now) )?(?:[Tt]he )?"
         rf"(?:(?:{names or 'He'}|[Hh]e|[Ss]he)\b ?)+(?P<how>\W?(?:ll|s)\b)?,? ?"
         r"(?:\w+ly |also |then |now |just )*(?P<verb>[\w'\u2019]+) ?(?P<next>\w*)", line)
     if does is None:

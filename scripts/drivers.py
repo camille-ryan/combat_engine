@@ -167563,6 +167563,8 @@ def a_kind_is_told_from_a_name(out: Result) -> None:
         "a zzporter": "the zzporter",
         "The Zzwarden": "the Zzwarden",
         "the zzporter": "the zzporter",
+        "the zzporters": "one of the zzporters", "the zzabus": "the zzabus",
+        "the zzporter (and two others)": "the zzporter (and two others)",
         "one of the zzporters": "one of the zzporters",
         "Zzabus": "the zzabus", "Zzguardsmen": "one of the zzguardsmen",
         "Zzory": "Zzory", "Zzilla": "Zzilla", "Old Zzfar": "Old Zzfar",
@@ -220571,7 +220573,8 @@ def nobody_tells_a_note_about_themselves(out: Result) -> None:
         "The bell is guaranteed to be heard.", "The guards only know the most common tales.",
         "Two stand by the arch (at points 1a and 1b).", "Orla will soon contact you.",
         "In this portion of the adventure, the bell rings.",
-        "The old ringer can\u2019t provide any help with the well.",
+        "Then Orla rings the bell at midnight.", "They can question the ringers about the bell.",
+        "They should try the well.", "The old ringer can\u2019t provide any help with the well.",
         "The ringers cannot offer any help with the well.",
         "The ringers talk of the well to those who ask specific questions.",
         "\u2014 A ringer, late at night", "WORDS ABOUT A BELL AND A WELL")
@@ -220584,6 +220587,7 @@ def nobody_tells_a_note_about_themselves(out: Result) -> None:
         "Tam smiles at the guards.", "\"She smiles at everybody,\" they say.",
         "If asked, she tells you that the bell is cracked.", "Orla doubts that it will hold.",
         "The bell is cracked \u2014 a thief did it.", "The well can't hold any more water.",
+        "Then Tam rings the bell.", "Then Orla rang it.", "They can hear it in the hills.",
         "The bell (or the well/spring) is cracked.")
     lost = [x for x in news if scrub.told("Orla", [x]) != ([x], [])]
     out.that(not lost, "CONTROL: what they know, want, did and are stays, and so do others",

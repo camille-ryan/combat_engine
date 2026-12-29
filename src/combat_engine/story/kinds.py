@@ -69,6 +69,9 @@ def _ends_in_a_kind(name: str, book: str) -> bool:
 def called(name: str, book: str) -> str:
     """The name as it is, or "the gatekeeper" where the book has it for a kind."""
     if re.match(r"(?:the|[Oo]ne|[Ss]ome|[Tt]wo|[Tt]hree|[Ff]our)\s", name):
+        # "The guards says" is no English either.
+        if (many := re.match(r"[Tt]he\s+(.+)", name)) and _some(many[1], book):
+            return f"one of the {many[1]}"
         return name
     what = re.sub(r"^(?:[Tt]he|[Aa]n?)\s+", "", name)
     if what == name and name[:1].isupper():
