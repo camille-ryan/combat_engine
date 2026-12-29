@@ -1065,11 +1065,14 @@ def _check_sums(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     for at in range(numbers.count()):
         numbers.nth(at).hover()
         _became(page, lambda: card.locator(".sum-card").count() == 1)
-        shown = [int(t) for t in card.locator(".sum-amount").all_inner_texts()]
-        heads = [int(t.split()[0]) for t in card.locator(".card-name").all_inner_texts()]
-        if not shown or sum(shown) != sum(heads) or not all(
-                t.strip() for t in card.locator(".sum-says").all_inner_texts()):
-            wrong.append((numbers.nth(at).inner_text(), card.inner_text()))
+        # In one read: the log still grows, and may put another card under the pointer.
+        amounts, names, says, whole = card.evaluate("""card => [
+            ...[".sum-amount", ".card-name", ".sum-says"].map(
+                part => [...card.querySelectorAll(part)].map(e => e.innerText)),
+            card.innerText]""")
+        if not amounts or sum(map(int, amounts)) != sum(int(t.split()[0]) for t in names) \
+                or not all(t.strip() for t in says):
+            wrong.append((numbers.nth(at).inner_text(), whole))
     check.that(not wrong, "each lists its parts, and they add up", str(wrong[:1]))
     page.mouse.move(5, 5)
     check.that(_became(page, lambda: not card.is_visible()),
