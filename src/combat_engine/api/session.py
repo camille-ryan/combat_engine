@@ -175,7 +175,8 @@ class Turnstile:
 #: for "shift", so the one surface most people play could not run.
 #:
 #: "walk" is the word the page has always sent for a plain move.
-MODES = {"move": "move", "walk": "move", "shift": "shift", "run": "run"}
+MODES = {"move": "move", "walk": "move", "shift": "shift", "run": "run",
+         "jump": "jump"}
 
 
 @dataclass

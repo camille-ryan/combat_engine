@@ -134,6 +134,7 @@ from . import thrown as thrown_mod
 from . import town as town_mod
 from . import unaware as unaware_mod
 from . import unquiet as unquiet_mod
+from . import weaken as weaken_mod
 from . import xp as xp_mod
 from .aid import Aiding
 from .battlemap import Plan
@@ -679,6 +680,8 @@ def _fight(
     to see what happened was to play it again -- which, while the seeding was
     broken, did not give the same fight twice.
     """
+    scene = replace(scene, obstacles=tuple(
+        o for o in scene.obstacles if not o.comes_if or _happened(campaign, o.comes_if)))
     draw = _stream(campaign, scene, "cast")
     rested = rested_since_the_last_fight(campaign, module)
     pitch = tension.pitch(campaign.record, rested=rested)
@@ -3729,10 +3732,12 @@ def _obstacle_try(
             continue
         if obstacle.calls and obstacle.calls not in uncalled:
             continue        # never coming, or here already
+        if obstacle.weakens and not weaken_mod.whom(encounter.world, obstacle.weakens):
+            continue
         # The computer only works at what the page gives something for. To end
         # the fight, or for its own sake, is for a player to choose. #1929.
         if not (obstacle.stops or obstacle.throws or obstacle.breaks or obstacle.opens
-                or obstacle.calls) and (
+                or obstacle.calls or obstacle.weakens) and (
                 seat is None or not seat.holds(actor)):
             continue
         bonus = _knack(encounter.world, actor, obstacle.skill)
@@ -3751,6 +3756,15 @@ def _obstacle_try(
                         seat.far(actor, Way(obstacle.what, obstacle.action, obstacle.skill),
                                  _ring(encounter.world, gate, 1))
                     continue
+        if obstacle.weakens and obstacle.position and not (
+                seat is not None and seat.holds(actor)) and (
+                obstacle.action != "standard"
+                or not standards.get(encounter.world.round, 0)):
+            weaken_mod.walk_to(encounter, actor, _around(
+                encounter.world, obstacle.position, obstacle.reach, scene.map),
+                ActionType(obstacle.action))
+            if not can_act(encounter.world, actor):
+                return
         # **A located obstacle is only workable from near it**, which is the
         # half `#1842` filed as missing: without this the party opens a
         # specific door from anywhere on the board. `reach` of 0 means
@@ -3819,6 +3833,10 @@ def _obstacle_try(
                     step.say(f"{obstacle.calls} finds no room to come in.", "note")
             else:
                 _gives(obstacle, i, step, opened, nobody_else, all_stop, working)
+                if obstacle.weakens:
+                    step.say(f"Weaker, {obstacle.weakens.foe}: {obstacle.what}.", "scene",
+                             obstacle.weakens.says)
+                    weaken_mod.strike(encounter.world, actor, obstacle.weakens, obstacle.what)
                 if obstacle.opens and bars_mod.away(encounter.world, shut):
                     step.say(f"Opened: {obstacle.what}.", "scene", obstacle.opens)
 

@@ -101,6 +101,8 @@ from .town import Town
 from .town import read as read_town
 from .unquiet import Unquiet
 from .unquiet import read as read_unquiet
+from .weaken import Weakens
+from .weaken import read as read_weakens
 
 #: The shape a printed terrain ref takes. `#458`.
 #:
@@ -1374,6 +1376,10 @@ class Obstacle:
     #: after whoever called. `says` is what the players are told. #2017.
     calls: str = ""
     says: str = ""
+    #: Done, a foe loses hit points, or is worse at something for good. #2571.
+    weakens: Weakens | None = None
+    #: It is here only if this has happened: a flag, or a scene they have been to.
+    comes_if: str = ""
 
 
 @dataclass(frozen=True)
@@ -4367,8 +4373,17 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             problems.append(f"{at}: calls is an ally here ('who') and what the players "
                             "are told as they come ('says'), and it does nothing else")
             continue
+        weakens = None
+        if "weakens" in item:
+            weakens = read_weakens(item["weakens"], at, [f.name for f in foes], problems)
+            if weakens is None:
+                continue
+            if stops or ends or throws or breaks or opens or calls:
+                problems.append(f"{at}: weakens a foe, and does nothing else")
+                continue
         if skill not in SKILLS and skill not in PLAIN and not (
-                (stops or ends or throws or breaks or opens or calls) and not skill):
+                (stops or ends or throws or breaks or opens or calls or weakens)
+                and not skill):
             problems.append(
                 f"{at}: {skill!r} is not a skill. Known: "
                 f"{', '.join([*sorted(SKILLS), *PLAIN])}")
@@ -4430,7 +4445,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                                   throws=throws, once=once,
                                   breaks=breaks.strip(), opens=opens.strip(),
                                   calls=calls.get("who", "").strip(),
-                                  says=calls.get("says", "").strip()))
+                                  says=calls.get("says", "").strip(),
+                                  weakens=weakens,
+                                  comes_if=str(item.get("comes_if", "")).strip()))
     if obstacles and kind != "combat":
         # Belt and braces beside the `unused` table below, which catches the
         # field by name. This catches it having been *parsed*, so the two
@@ -4539,6 +4556,10 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         if d.follows and d.follows not in {f.name.lower() for f in foes}:
             problems.append(f"{where}: {d.name} follows {d.follows!r}, and no "
                             "foe here is called that")
+        if (d.runs or d.once_each) and d.runs not in ({"", *(k for k, _ in plan.ground)}
+                                                      if plan else ()):
+            problems.append(f"{where}: {d.name}: 'runs' is a letter on the page's map, and "
+                            "'once_each' needs that map too")
         if d.opens == "quake" and quake is None:
             problems.append(f"{where}: {d.name} opens after a 'quake', and there is none")
         if d.quenched and not in_combat:
@@ -4840,6 +4861,10 @@ def parse(raw: dict, path: Path) -> Module:
                     problems.append(
                         f"scene {scene.id!r}: {ally.name!r} waits on {what!r}, which is "
                         "neither a flag nor another scene")
+        problems += [f"scene {scene.id!r}: {o.what!r} waits on {o.comes_if!r}, which is "
+                     "neither a flag nor another scene" for o in scene.obstacles
+                     if o.comes_if and (o.comes_if == scene.id or (
+                         o.comes_if not in flags and o.comes_if not in scenes))]
         if off and off not in flags and off not in scenes:
             problems.append(
                 f"scene {scene.id!r}: its ambush is off for {off!r}, which is "

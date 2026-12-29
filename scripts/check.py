@@ -329,7 +329,7 @@ CHECKS = (
         "agrees with the loader"),
     Instrument("play", ("uv", "run", "scripts/play.py", "--play",
                         "scripts/fixtures/modules/sunken-mill.json",
-                        "--seed", "7", "--quiet", "--solo", "--no-llm",
+                        "--seed", "8", "--quiet", "--solo", "--no-llm",
                         "--finish"),
                "a whole adventure runs, carrying the party between scenes"),
     Instrument("leaks-modules",

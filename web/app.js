@@ -21,6 +21,8 @@ import {
   moveCard,
   powerCard,
   showCard,
+  showCardAbove,
+  sumCard,
   zoneCard,
   thingCard,
 } from "./card.js";
@@ -119,10 +121,10 @@ let picking = null;
 // A thing with nothing to aim, pressed once by its number key and waiting for the second.
 let armed = null;
 
-//: The three ways of moving, as the page names them, against the `Action.kind`
+//: The ways of moving, as the page names them, against the `Action.kind`
 //: each one resolves to. Walking is called "walk" here and "move" on the wire
 //: because "move" is also the name of the action it costs.
-const MOVE_MODES = { walk: "move", run: "run", shift: "shift" };
+const MOVE_MODES = { walk: "move", run: "run", shift: "shift", jump: "jump" };
 
 function isMoveMode(mode) {
   return typeof mode === "string" && Object.hasOwn(MOVE_MODES, mode);
@@ -271,14 +273,15 @@ function previewPath(at) {
     return;
   }
   const move = (state && state.movement) || {};
-  const path = at ? (move.paths || {})[at] : null;
+  const leap = aiming === "jump" ? (move.jumps || {})[at] : null;
+  const path = !at ? null : aiming === "jump" ? leap?.path : (move.paths || {})[at];
   if (at === shownPath) return;
   shownPath = at;
   clear(el.highlights);
   if (!path) return;
   for (const sq of path) tint(el.highlights, "hl hl-path", sq);
-  const why = (move.warnings || {})[at];
-  if (why) say(why, "warn");
+  const why = leap ? leap.says : (move.warnings || {})[at];
+  if (why) say(why, leap && !leap.risky ? "" : "warn");
 }
 
 // Whether to show a creature as out of the fight.
@@ -693,6 +696,10 @@ function movementRows(s) {
   }
   if ((move.shift || []).length) {
     rows.push(["Shift", "shift", move.shift, `one square, provokes nothing${traded}`]);
+  }
+  const jumps = Object.values(move.jumps || {});
+  if (jumps.length) {
+    rows.push(["Jump", "jump", jumps.map((j) => j.path.at(-1)), `over a pit or another danger, with an Athletics check${traded}`]);
   }
   return rows;
 }
@@ -1126,6 +1133,8 @@ function priced(s, i) {
 function askWhich(s) {
   if (offered.every((i) => priced(s, i) && s.options[i].label === s.options[offered[0]].label)) return "Which action pays for it?";
   if (offered.length === 1) return "Are you sure?";
+  const about = { drop: "End which?", sustain: "Keep up which?" }[state.options[offered[0]].kind];
+  if (about) return about;
   const arms = new Set(offered.map((i) => s.options[i].weapon));
   return arms.size > 1 ? "Which weapon?" : "Which way?";
 }
@@ -1376,6 +1385,25 @@ function appendEvent(ev) {
   appendLog(row);
 }
 
+/** A line of the log. A roll or a damage number in it lists its parts when pointed at. */
+function narrationLine(n) {
+  if (!n.bits?.length) return div("narration", n.text);
+  const line = div("narration");
+  for (const bit of n.bits) {
+    const piece = document.createElement("span");
+    piece.textContent = bit.text;
+    if (bit.sums.length) {
+      piece.className = "sum";
+      piece.tabIndex = 0;
+      const show = () => showCardAbove(sumCard(bit.sums), piece);
+      for (const on of ["mouseenter", "focus", "click"]) piece.addEventListener(on, show);
+      for (const off of ["mouseleave", "blur"]) piece.addEventListener(off, hideCard);
+    }
+    line.appendChild(piece);
+  }
+  return line;
+}
+
 // A narration frame borrows the seq of the last event in its span, so two of
 // them never share one and a strictly-increasing check dedupes a reconnect the
 // same way `appendEvent` does. It is a separate counter because narration
@@ -1393,7 +1421,7 @@ function appendNarration(n) {
     shownRound = n.round;
     tellLater(n.seq, div("log-round", `Round ${n.round}`));
   }
-  tellLater(n.seq, div("narration", n.text));
+  tellLater(n.seq, narrationLine(n));
 }
 
 // Lines about what the table has still to act out, oldest first. Shown as they came, a
@@ -2275,7 +2303,7 @@ document.addEventListener("click", (ev) => {
 // somewhere to hand the board back when it has finished playing.
 anim.init({
   tokenFor: (actorId) =>
-    el.board.querySelector(`.token[data-actor="${CSS.escape(actorId)}"]`),
+    el.board.querySelector(`.token[data-actor="${CSS.escape(actorId)}"], .thing[data-thing="${CSS.escape(actorId)}"]`),
   onReached: tellUpTo,
   onIdle() {
     tellUpTo(Infinity);
@@ -2328,7 +2356,7 @@ function pick([x, y]) {
     return;
   }
   if (aiming === null) {
-    say("Pick Move, Run, Shift or a power first, then click a square.", "warn");
+    say("Pick a way to move or a power first, then click a square.", "warn");
     return;
   }
   const square = [x, y];
@@ -2346,6 +2374,7 @@ function pick([x, y]) {
       say(
         aiming === "shift"
           ? "A shift is one square, and not onto somebody else."
+          : aiming === "jump" ? "No jump lands there."
           : "You cannot reach that square.",
         "warn",
       );
