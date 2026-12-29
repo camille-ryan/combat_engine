@@ -217516,6 +217516,67 @@ def an_items_choice_goes_by_its_owner_and_its_level(out: Result) -> None:
              "and a +2 book found in play holds two spells, the same in every fight", f"{got}")
 
 
+def the_gear_page_asks_what_an_item_asks(out: Result) -> None:
+    """A found item that asks its owner something asks it on the gear page, in words, and
+    what is picked is kept. #2520."""
+    from unittest.mock import patch
+
+    from combat_engine.api import story as wire
+    from combat_engine.api.wire import printed_name
+    from combat_engine.story import wear
+
+    BOOK, ROW = "i2900", "i2900x1"
+    kept: list[str] = []
+    with patch.dict(wire.STORIES), patch.object(wire, "keep", lambda s: kept.append(s.id)):
+        story = wire.start("scripts/fixtures/modules/sunken-mill.json", seed=7, scripted=True)
+        slot = story.campaign.control.index("human")
+        sheet = story.campaign.party.sheets[slot]
+        mate = next(i for i, who in enumerate(story.campaign.control) if who != "human")
+        flags = lambda: [h["asked"] for h in wire.state(story)["heroes"]]  # noqa: E731
+        before = wire.gear(story, slot)["asks"], flags()
+        wear.pack(sheet, BOOK, 7)
+        wear.pack(story.campaign.party.sheets[mate], BOOK, 7)
+        asks = wire.gear(story, slot)["asks"]
+        out.that(before[0] == [] and not any(before[1]) and len(asks) == 1
+                 and asks[0]["row"] == ROW and asks[0]["item"] == printed_name(BOOK)
+                 and asks[0]["picks"] == 2 and bool(asks[0]["says"]),
+                 "a hero's gear asks what a found book asks, and nothing before", str(asks)[:300])
+        if not asks:
+            return
+        ways = asks[0]["options"]
+        out.that(len(ways) > 2 and all(o["name"] == printed_name(o["ref"]) and o["does"]
+                                       for o in ways),
+                 "each spell has its name and its rules", str(ways)[:300])
+        out.that(flags() == [i == slot for i in range(len(flags()))]
+                 and wire.gear(story, mate)["asks"] == [],
+                 "the player's hero is marked, and a companion with the same book is not asked",
+                 str(flags()))
+
+        def refused(row: str, picked: list[str]) -> str:
+            try:
+                wire.settle(story, slot, row, picked)
+            except ValueError as exc:
+                return str(exc)
+            return ""
+
+        kept.clear()
+        # The two that are not both the usual ones.
+        want = sorted((o["ref"] for o in ways), key=lambda ref: ref in asks[0]["usual"])[:2]
+        out.that(bool(refused(ROW, want[:1])) and not kept
+                 and wire.gear(story, slot)["asks"] == asks,
+                 "too few are refused with the reason, and nothing is kept", refused(ROW, want[:1]))
+        out.that(refused(ROW, want) == "" and kept == [story.id]
+                 and sorted(c.rpartition(":")[2] for c in sheet.packed[BOOK]["chose"]
+                            if c.startswith(f"option:{ROW}:")) == sorted(want),
+                 "what is picked goes in the book, and the story is saved",
+                 f"{want} {sheet.packed[BOOK]}")
+        out.that(wire.gear(story, slot)["asks"] == [] and not any(flags())
+                 and bool(refused(ROW, want)), "and it is asked once", str(flags()))
+        wear.pack(sheet, "i2775", 7)
+        kinds = [o["name"] for a in wire.gear(story, slot)["asks"] for o in a["options"]]
+        out.that("Dragon" in kinds, "a sort of creature is told as a word", str(kinds))
+
+
 def a_found_item_asks_what_its_owner_chooses(out: Result) -> None:
     """Some items print a choice made when they are got: which spells a book holds, which
     kind of creature a symbol works on. One found in play never asked, and the draw went by
@@ -228901,6 +228962,10 @@ DRIVERS = {
     "raise_dead": (
         a_dead_hero_is_brought_back,
         "a dead hero can be brought back, for a price, and is weak for a while (#2201)",
+    ),
+    "gear_asks": (
+        the_gear_page_asks_what_an_item_asks,
+        "the gear page asks what a found item asks its owner, once (#2520)",
     ),
     "found_choice": (
         a_found_item_asks_what_its_owner_chooses,

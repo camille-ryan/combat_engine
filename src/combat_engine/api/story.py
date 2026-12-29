@@ -80,7 +80,7 @@ from combat_engine.story.save import Campaign
 from combat_engine.story.seat import Way
 from combat_engine.story.table import Table
 
-from . import beasts, crew, hero_names, naming, purse, readying, warming, whose
+from . import beasts, choosing, crew, hero_names, naming, purse, readying, warming, whose
 from .hero import OFTEN, face
 from .seat import Seat, StoryFight
 from .session import SESSIONS, Turnstile
@@ -1122,6 +1122,7 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
     return {
         "name": who[:1].upper() + who[1:],
         "yours": story.campaign.controls(slot) == "human",
+        "asks": choosing.offers(story, slot),
         "pack": pack,
         "others": others,
         "places": [{**told(place), "label": _WORN[place["id"]],
@@ -1132,13 +1133,23 @@ def gear(story: Story, slot: int) -> dict[str, Any]:
 def change_gear(story: Story, slot: int, ref: str, place: str) -> None:
     """Put `ref` on in `place`, or with no ref take off what is there. Refused, the
     `ValueError` says why."""
+    _dress(story, lambda: wear.swap_in(story.campaign, slot, ref, place) if ref
+           else wear.swap_out(story.campaign, slot, place))
+
+
+def settle(story: Story, slot: int, row: str, picked: list[str]) -> None:
+    """Choose what an item asks its owner. Once, and for good. #2520."""
+    _dress(story, lambda: wear.answer(story.campaign, slot, row, picked))
+
+
+def _dress(story: Story, change: Callable[[], str]) -> None:
+    """Make one change between two scenes and keep the story, or say why not."""
     if not dressing(story):
         raise ValueError("Gear is for between two scenes.")
     why = []
 
     def body() -> None:
-        why.append(wear.swap_in(story.campaign, slot, ref, place) if ref
-                   else wear.swap_out(story.campaign, slot, place))
+        why.append(change())
         if not why[0]:
             keep(story)
 
@@ -1565,6 +1576,7 @@ def state(story: Story) -> dict[str, Any]:
     scene = story.module.scenes.get(story.campaign.scene or "")
     question = story.gate.question
     better = _better_packed(story)
+    asked = choosing.waiting(story) if dressing(story) else set()
     lines, cards = naming.marked(story.module, story.campaign, story.lines)
     return {
         "id": story.id,
@@ -1597,7 +1609,8 @@ def state(story: Story) -> dict[str, Any]:
         "waking": warming.loading(story.voices),
         "working": story.gate.working,
         "fights": story.fights,
-        "heroes": [{**h, "better": i in better, "plays": whose.plays(story, i)}
+        "heroes": [{**h, "better": i in better, "asked": i in asked,
+                    "plays": whose.plays(story, i)}
                    for i, h in enumerate(_heroes(story.campaign))],
         "rests": rests(story),
         "readies": readying.offers(story, _told),

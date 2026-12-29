@@ -227,8 +227,8 @@ function heroChip(hero, gear, leave) {
   if (gear) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = `hero-gear${hero.better ? " hero-better" : ""}`;
-    b.textContent = hero.better ? "Gear: something better in the pack" : "Gear";
+    b.className = `hero-gear${hero.better || hero.asked ? " hero-better" : ""}`;
+    b.textContent = hero.asked ? "Gear: something to choose" : hero.better ? "Gear: something better in the pack" : "Gear";
     b.setAttribute("aria-label", `Gear: ${hero.name}`);
     b.addEventListener("click", gear);
     chip.append(b);

@@ -1340,6 +1340,56 @@ def _check_gear(page, check: Checks) -> None:  # noqa: ANN001
         check.that(_became(page, lambda: not box.is_visible()), "and Escape shuts it")
 
 
+def _check_item_asks(page, check: Checks) -> None:  # noqa: ANN001
+    """A found item that asks its owner something asks on the gear page, once. #2520."""
+    base = page.url.split("/story.html")[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "k", "party_level": 3, "party_size": 5, "start": "a", "scenes": [
+                {"id": "a", "kind": "roleplay", "name": "A", "exits": ["b"],
+                 "npcs": [{"name": "Old Tom", "wants": "company"}],
+                 "grants": [{"what": "i2775"}]},
+                {"id": "b", "kind": "roleplay", "name": "B", "exits": []}]}))
+        story = _begun(page, base, {"module": str(path), "seed": 5, "scripted": True})
+        page.goto(f"{base}/story.html?story={story}")
+        opens = page.locator(".hero-gear")
+        _became(page, lambda: page.locator("#advance").is_visible() and opens.count() == 5)
+        first = opens.first.inner_text()
+        page.click("#advance")
+        for _ in range(60):
+            if page.locator("#asking").is_visible():
+                page.click("#end-scene" if page.locator("#end-scene").is_visible() else "#listen")
+            elif opens.count() and page.locator("#rests").is_visible():
+                break
+            page.wait_for_timeout(250)
+        there = _became(page, lambda: opens.count() == 5
+                        and opens.first.inner_text() == "Gear: something to choose")
+        check.that(there and "choose" not in first and opens.nth(1).inner_text() == "Gear",
+                   "a hero whose find asks something is marked, and nobody else",
+                   str(opens.all_inner_texts()))
+        if not there:
+            return
+        opens.first.click()
+        asks = page.locator("#gear .gear-asks")
+        _became(page, lambda: asks.count() == 1)
+        ways, keep = asks.locator(".ready-place button"), asks.locator(".gear-act")
+        named, waits = ways.all_inner_texts(), keep.is_hidden()
+        ways.first.click()
+        ways.last.click()
+        check.that(len(named) == 5 and "Dragon" in named and waits and keep.is_visible()
+                   and asks.locator("[aria-pressed=true]").all_inner_texts() == named[-1:],
+                   "it lists what there is, and is kept only once one is picked", str(named))
+        keep.click()
+        check.that(_became(page, lambda: asks.count() == 0)
+                   and page.request.get(f"{base}/api/story/{story}/heroes/0/gear").json()[
+                       "asks"] == [],
+                   "what is kept is not asked again", page.locator("#gear").inner_text()[:200])
+        page.locator("#gear .gear-close").click()
+        check.that(_became(page, lambda: opens.first.inner_text() == "Gear"),
+                   "and the mark goes", opens.first.inner_text())
+
+
 def _check_shop(page, check: Checks) -> None:  # noqa: ANN001
     """Between two scenes a player buys and sells, where the book has a shop. #2215."""
     base = page.url.split("/story.html")[0]
@@ -2271,6 +2321,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_land(page, check)
     _check_puzzle(page, check)
     _check_gear(page, check)
+    _check_item_asks(page, check)
     _check_shop(page, check)
     _check_dealers(page, check)
     _check_buyer(page, check)

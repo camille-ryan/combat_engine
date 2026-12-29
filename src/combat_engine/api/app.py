@@ -941,7 +941,10 @@ class Wearing(BaseModel):
     """Put `ref` on in `place`. With no `ref`, take off what is there."""
 
     ref: str = ""
-    place: str
+    place: str = ""
+    #: Or choose what an item asks: the line of it that asks, and what was picked. #2520.
+    row: str = ""
+    picked: list[str] = Field(default_factory=list, max_length=20)
 
 
 class Trading(BaseModel):
@@ -1255,7 +1258,10 @@ def change_gear(story_id: str, slot: int, body: Wearing) -> dict:
     """Put something on, or with no `ref` take off what is in `place`."""
     made = _hero_of(story_id, slot)
     try:
-        story_mode.change_gear(made, slot, body.ref, body.place)
+        if body.row:
+            story_mode.settle(made, slot, body.row, body.picked)
+        else:
+            story_mode.change_gear(made, slot, body.ref, body.place)
         return story_mode.gear(made, slot)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
