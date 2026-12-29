@@ -31,10 +31,12 @@ caller -- so the action, when it lands, has something to set.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from random import Random
 from typing import TYPE_CHECKING, Any
 
 from .components import (
+    Conditions,
     Defences,
     Defenses,
     Health,
@@ -47,7 +49,7 @@ from .components import (
     Trap,
 )
 from .durations import When
-from .events import Dropped, EffectApplied, Note, TrapSprung
+from .events import Dropped, EffectApplied, Note, PowerResolved, TrapSprung
 from .grid import area_burst, blast_placements, distance, spread
 from .resolve import attack
 from .rng import dice_or_flat
@@ -218,19 +220,101 @@ def _secondary(world: World, eid: int, victim: int, trap: Trap) -> bool:
     return True
 
 
+def _holds(world: World, eid: int) -> list[tuple[int, Any]]:
+    """Whoever this trap has in its grip, and the effect that is it: a grab, a hold that
+    lasts until they get out, or being shut up inside. #2579."""
+    return [(who, eff) for who in list(world.having(Health)) for eff in world.effects.of(who)
+            if eff.source == eid and (eff.escape_dc or eff.relations
+                                      or Condition.REMOVED in eff.conditions)]
+
+
+def _breaks(world: World, eid: int) -> None:
+    """At 0 hit points: its last attack if it has one, and nobody is held any more. #2579.
+
+    `("attack", {...})` goes off once more, with what the card changes about it;
+    `("rubble", n)` leaves rough ground that far round it, and `("free", ...)` is what
+    happens to whoever comes out.
+    """
+    trap = world.need(eid, Trap)
+    does = {what: how for what, *how in trap.when_broken}
+    if "attack" in does and not suppressed(world, eid):
+        was = {key: getattr(trap, key) for key in does["attack"][0]}
+        for key, value in does["attack"][0].items():
+            setattr(trap, key, value)
+        go_off(world, eid, why="broken")
+        for key, value in was.items():
+            setattr(trap, key, value)
+    disable(world, eid)
+    if "rubble" in does:
+        for sq in spread(frozenset(world.need(eid, Position).squares), does["rubble"][0]):
+            if world.grid.inside(sq) and sq not in world.grid.blocking:
+                world.grid.difficult.setdefault(sq, "rubble")
+    for who, eff in _holds(world, eid):
+        world.effects.end(eff, "it is broken")
+        _play(world, eid, who, trap, tuple(does.get("free", ())))
+
+
+def _answers(world: World, eid: int) -> Callable[[PowerResolved], None]:
+    """What an attack on it brings, once that attack is over. #2579.
+
+    `("wake",)` sets it off, `("attack",)` is an immediate reaction, so once a round,
+    and `("hurts", n, type, far)` harms everybody that near on a hit.
+    """
+    from .query import alive, creatures, squares
+
+    trap, answered = world.need(eid, Trap), [-1]
+
+    def struck(ev: PowerResolved) -> None:
+        blows = [roll for roll in ev.rolls if roll.target == eid]
+        if not blows or suppressed(world, eid):
+            return
+        for what, *how in trap.when_struck:
+            if what == "wake":
+                wake(world, eid)
+            elif what == "attack" and answered[0] != world.round:
+                answered[0] = world.round
+                go_off(world, eid, ev.actor, why="struck")
+            elif what == "hurts":
+                points, kind, far = how
+                here = spread(frozenset(world.need(eid, Position).squares), far)
+                for _ in (b for b in blows if b.hit):
+                    for who in sorted(creatures(world)):
+                        if alive(world, who) and not here.isdisjoint(squares(world, who)):
+                            world.damage(eid, who, points, DamageType(kind), detail=trap.ref)
+
+    return struck
+
+
+def _half_from(kinds: tuple[str, ...]) -> Callable[[dict[str, Any]], bool]:
+    """*"Half damage from melee and ranged attacks."* Asked of each blow. #2579."""
+    from .dsl import get
+
+    def asks(ctx: dict[str, Any]) -> bool:
+        row = get(str(ctx.get("power") or ""))
+        return bool(ctx.get("from_attack")) and row is not None \
+            and row.reach_of(int(ctx.get("branch") or 0)).kind in kinds
+
+    return asks
+
+
 def give_body(world: World, eid: int, body: tuple[Health, Defenses, Defences],
-              *, no_miss: bool = False) -> None:
+              *, no_miss: bool = False, half_from: tuple[str, ...] = ()) -> None:
     """This trap can be attacked, and at 0 hit points it is done for. #2076.
 
     It has no `Side`, so it is nobody's foe: `breakable` says who may aim at it.
     """
     for part in body:
         world.add(eid, part)
+    if half_from:
+        world.add(eid, Conditions(counts={Condition.INSUBSTANTIAL: 1}))
+        world.need(eid, Defences).half_when.append(_half_from(half_from))
+    if world.need(eid, Trap).when_struck:
+        world.bus.on(PowerResolved, _answers(world, eid), owner=eid)
     world.add(eid, Mods(items=[Mod("no_miss_damage", 1, label="trap")] if no_miss else []))
 
     def fell(ev: Dropped) -> None:
         if ev.actor == eid:
-            disable(world, eid)
+            _breaks(world, eid)
 
     def sheds(ev: EffectApplied) -> None:
         """It never saves, so nothing that waits for a save stays on it."""
@@ -249,7 +333,8 @@ def breakable(world: World, actor: int) -> list[int]:
         return []
     return [eid for eid, trap in world.each(Trap)
             if trap.found and not trap.disabled and world.get(eid, Health) is not None
-            and not (trap.sprung and trap.initiative is None)
+            # One that is spent is let be, unless it has hold of somebody.
+            and not (trap.sprung and trap.initiative is None and not _holds(world, eid))
             and not (trap.each_square and len(world.need(eid, Position).squares) > 1)]
 
 
@@ -454,7 +539,9 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
             return
         if what == "damage":
             dice, kind = how
-            world.damage(eid, victim, world.rng.roll(dice_or_flat(dice)).total,
+            points = world.need(victim, Health).max_hp // 2 if dice == "bloodied value" \
+                else world.rng.roll(dice_or_flat(dice)).total
+            world.damage(eid, victim, points,
                          DamageType(kind) if kind else DamageType.UNTYPED, detail=trap.ref)
         elif what == "ongoing":
             _hold(world, eid, victim, trap, "", "save", burn=how)

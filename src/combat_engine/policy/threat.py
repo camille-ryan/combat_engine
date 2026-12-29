@@ -214,6 +214,18 @@ def memo(world: Any, which: str) -> dict:
     return got
 
 
+def other_stores(world: Any, key: Any) -> dict[str, dict]:
+    """Go over to a second set of stores for this board, kept inside the first, and give
+    back the first. For a creature weighed as one of the other side. #2587."""
+    first = _MEMOS.setdefault(world, {})
+    _MEMOS[world] = first.setdefault("other", {}).setdefault(key, {})
+    return first
+
+
+def put_stores(world: Any, stores: dict[str, dict]) -> None:
+    _MEMOS[world] = stores
+
+
 #: The store names. Strings rather than module-level dicts, because the dict
 #: now hangs off the board and the name is all that has to be global.
 #:
@@ -2835,6 +2847,8 @@ class Pinned:
     #: hand-set constant #314 exists to remove. Pricing `no_reactions` is the real
     #: fix and it wants a term for conceded opportunity attacks.
     one_action: bool = False
+    #: Somebody else chooses what it does, and makes it hit its own friends. #2587.
+    turned: bool = False
 
 
 def from_rules(conds: Sequence[Condition], mods: Sequence[Any] = ()) -> Pinned:
@@ -2864,6 +2878,7 @@ def from_rules(conds: Sequence[Condition], mods: Sequence[Any] = ()) -> Pinned:
             weakened=out.weakened or r.weakened,
             attack=out.attack + r.attack,
             one_action=out.one_action or r.one_action,
+            turned=out.turned or cond is Condition.DOMINATED,
         )
     extra = sum(m.value for m in mods if getattr(m, "what", "") == "attack")
     if extra:
@@ -3032,6 +3047,37 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
     return best / 2 if pin is not None and pin.weakened else best
 
 
+def against_its_own(world: Any, eid: int) -> float:
+    """What this creature would do to its own friends in a round, if made to. #2587.
+
+    One action and an at-will: an attack from where it stands, or a charge.
+    """
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.types import Usage
+
+    known, me, mine = world.get(eid, Powers), world.get(eid, Position), world.get(eid, Side)
+    if known is None or me is None or mine is None:
+        return 0.0
+    mates = [m for m in creatures(world) if m != eid and alive(world, m)
+             and (s := world.get(m, Side)) is not None and s.team is mine.team
+             and (h := world.get(m, Health)) is not None and h.hp > 0]
+    basic, best = known.basic or "mba", 0.0
+    for ref in swings(world, eid):
+        p = get(ref)
+        if p is None or p.reach is None or p.usage is not Usage.AT_WILL or not p.target \
+                or p.target.everyone:
+            continue
+        span = max(1, how_far(world, eid, p))
+        if ref == basic and p.reach.kind == "melee":
+            span += _speed_under(world, eid, None)
+        for mate in mates:
+            at = world.get(mate, Position)
+            if at is not None and distance(me.square, at.square) <= span:
+                best = max(best, expected_vs(world, eid, ref, mate))
+    return best
+
+
 def potential(world: Any, eid: int) -> float:
     """Its best round once it has closed, in hit points. The denominator.
 
@@ -3158,7 +3204,9 @@ def _denial(world: Any, target: int, laid: Sequence[Laid], pushed: int) -> float
         pin = from_rules(one.conditions, one.mods)
         if pin == Pinned() and where is None:
             continue      # the effect does nothing to what it can do
-        pinned = per_round(world, target, pin, where=where)
+        # Dominated, it does nothing for its own side, and strikes at it. #2587.
+        pinned = (-against_its_own(world, target) if pin.turned
+                  else per_round(world, target, pin, where=where))
         lost = max(0.0, 1.0 - pinned / free)
         best = max(best, min(float(ROUNDS), turns) * lost)
     return best

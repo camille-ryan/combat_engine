@@ -50,6 +50,8 @@ from .query import (
     enemies,
     hand_for_a_grab,
     is_,
+    mind,
+    quarry,
     team,
 )
 from .resolve import _mods
@@ -251,7 +253,30 @@ def legal(
             if a.cost in (ActionType.NONE, ActionType.FREE)
             or a.kind in words or (a.ref and a.ref in words)
         ]
+    if (master := mind(world, actor)) != actor:
+        out = _bidden(world, encounter, actor, master, out)
     return out
+
+
+#: What a creature can't be made to do: what comes once a fight or once a day, and what
+#: is a choice about its turn and no action. #2587.
+_NOT_AT_WILL = frozenset({
+    "action_point", "second_wind", "use_second_wind", "surge_for_points", "delay", "ready"})
+
+
+def _bidden(world: World, encounter: Encounter, actor: int, master: int,
+            menu: list[Action]) -> list[Action]:
+    """*"The dominator chooses a single action ... The only powers and other game features
+    that the dominator can make the creature use are ones that can be used at will."* #2587.
+
+    A free action counts as the one. A dominator who is out cold chooses nothing.
+    """
+    from .query import conscious
+
+    if not (encounter.can_spend(actor, ActionType.MINOR) and conscious(world, master)):
+        return [a for a in menu if a.kind == "end"]
+    return [a for a in menu if a.kind not in _NOT_AT_WILL and not a.augment and (
+        (row := get(a.ref)) is None or row.usage is Usage.AT_WILL)]
 
 
 def _powers(world: World, encounter: Encounter, actor: int, include_blocked: bool) -> list[Action]:
@@ -4177,7 +4202,7 @@ def _recovery(world: World, encounter: Encounter, actor: int) -> list[Action]:
         row = _get(basic)
         if row is None or row.attack is None:
             basic = "mba"
-        for foe in enemies(world, actor):
+        for foe in quarry(world, actor):
             if not alive(world, foe) or distance_between(world, actor, foe) > 1:
                 continue
             if any(condition_rules(c).helpless for c in conditions_on(world, foe)):
@@ -4244,7 +4269,7 @@ def _manoeuvres(world: World, encounter: Encounter, actor: int) -> list[Action]:
     grab_reach = 1 + _stretched(world, actor, "melee", {"as_": "grab"},
                                 printed=1)
     grabs = standard and hand_for_a_grab(world, actor)
-    for foe in enemies(world, actor):
+    for foe in quarry(world, actor):
         if not alive(world, foe) or distance_between(world, actor, foe) > 1:
             continue
         if standard:
@@ -4271,7 +4296,7 @@ def _manoeuvres(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # rush and grab for every adjacent foe in the game, which is a
     # fixture change for a clause two rows print.
     if grabs and grab_reach > 1:
-        for foe in enemies(world, actor):
+        for foe in quarry(world, actor):
             if not alive(world, foe):
                 continue
             apart = distance_between(world, actor, foe)
@@ -4315,11 +4340,15 @@ def _charge_ends_the_turn(world: World, actor: int) -> None:
 
 def perform(world: World, encounter: Encounter, actor: int, action: Action) -> bool:
     """Spend the action and carry it out. False if it was not available."""
+    bidden = mind(world, actor) != actor
     encounter.acting += 1
     try:
         done = _perform(world, encounter, actor, action)
     finally:
         encounter.acting -= 1
+    if done and bidden and action.kind != "end":
+        budget = world.need(actor, Budget)      # that was the one, free or not. #2587
+        budget.standard = budget.move = budget.minor = 0
     # Whoever gives itself away keeps the good of being hidden until the whole action
     # is over, so not after a reaction inside it.
     if done and not encounter.acting:

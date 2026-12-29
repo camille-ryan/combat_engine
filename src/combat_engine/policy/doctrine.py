@@ -288,6 +288,7 @@ from . import (
 )
 from . import threat as T
 from .around import detours, extra, gates_against, saved_by, walled_off
+from .bidden import COUNTS, TURNS_ROUND, WALKS_IN, chooser, counted_in, master_of
 
 #: The doctrine half of the weight table. Merged with `policy.WEIGHTS`'s 37 into the
 #: one dict the policy carries; kept separate here so `scripts/doctrine.py` can report
@@ -2996,7 +2997,7 @@ def mindless(world: Any, actor: int) -> bool:
     from combat_engine.engine.components import Stats
     from combat_engine.engine.types import Ability
 
-    stats = world.get(actor, Stats)
+    stats = world.get(chooser(world, actor), Stats)
     return stats is not None and stats.score(Ability.INT) <= MINDLESS
 
 
@@ -3439,6 +3440,21 @@ class DoctrinePolicy:
         """The weights this creature is scored with. **Ask here, not `weights`.**"""
         return FIXED if mindless(world, actor) else self.weights
 
+    def _made_to(self, world: Any, encounter: Encounter, actor: int, action: Action,
+                 master: int) -> dict[str, float]:
+        """The one action a dominated creature is made to take, as its dominator sees it:
+        what it does to its own friends, and what it walks into. #2587."""
+        # Who swings at it as it goes is asked with everybody on their own side.
+        own = doctrine_features(world, encounter, actor, action)
+        with counted_in(world, actor, master):
+            f = self.weighed(world, encounter, actor, action)
+        f = {k: v if k in COUNTS else 0.0 for k, v in f.items()}
+        if f.get("hp_swing", 0.0) <= 0:
+            f["is_power"] = f["is_charge"] = 0.0
+        for k in TURNS_ROUND:
+            f[k] = -own.get(k, 0.0) * (WALKS_IN if k == "into_hazard" else 1.0)
+        return f
+
     def _leapt(
         self, world: Any, encounter: Encounter, actor: int, action: Action
     ) -> dict[str, float]:
@@ -3469,6 +3485,8 @@ class DoctrinePolicy:
         report built to tell them apart. #292.
         """
         T.keep_up(world)
+        if (master := master_of(world, actor)) is not None:
+            return self._made_to(world, encounter, actor, action, master)
         if action.kind == "jump":
             return self._leapt(world, encounter, actor, action)
         f = features(world, encounter, actor, action)
@@ -3679,6 +3697,8 @@ class DoctrinePolicy:
         keeps two runs of a seed identical when several actions score the same.
         """
         T.keep_up(world)
+        if (master := master_of(world, actor)) is not None:
+            return self._bid(world, encounter, actor, options, master)
         moves = [a for a in options if a.kind in _STEPS and a.dest is not None]
         if len(moves) > KEEP:
             keep = set(map(id, worth_standing(world, actor, moves)))
@@ -3737,6 +3757,21 @@ class DoctrinePolicy:
             return best
         return (self.step_first(world, encounter, actor, usable, best)
                 or self.boost_first(world, encounter, actor, usable, best))
+
+    def _bid(self, world: Any, encounter: Encounter, actor: int, options: list[Action],
+             master: int) -> Action:
+        """The best single action for whoever dominates this creature. #2587.
+
+        There is no step or boost before it, as it gets one action. Every square is looked
+        at: the ones worth walking it to are not the ones it would pick.
+        """
+        with counted_in(world, actor, master):
+            usable = [aimed_at_the_best(self, world, encounter, actor, a)
+                      for a in options if a.available and a.kind not in HALVES]
+            usable = [a for a in usable
+                      if not _hits_a_downed_ally(world, encounter, actor, a)] or options
+        return max(usable, key=lambda a: (self.score(world, encounter, actor, a),
+                                          a.kind == "end", str(a)))
 
     def step_first(self, world: Any, encounter: Encounter, actor: int,
                    usable: list[Action], blow: Action) -> Action | None:
@@ -3979,6 +4014,9 @@ class DoctrinePolicy:
         several enemies is the first who stands. Anything else takes the first option,
         which is sorted, so it is stable rather than arbitrary.
         """
+        if (master := master_of(world, actor)) is not None:
+            with counted_in(world, actor, master):
+                return self.decide(world, actor, kind, options, prompt)
         if kind in ("push", "pull", "slide") and options and _is_square(options[0]):
             # Where to shove somebody. Into a danger, and a friend clear of one. #2158.
             # Then away from its friends, which is the
