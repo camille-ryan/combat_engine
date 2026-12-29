@@ -43,8 +43,12 @@ _WORTH_OF = re.compile(rf"{_SUM} ?gp(?: worth of |-)(?P<what>[a-z][a-z -]{{2,30}
 _PRICE = re.compile(r"\b(?:value|cost\w*|price\w*|sells?|buys?|pay\w*|offer\w*|for|reward\w*"
                     r"|bounty|up to|per)\W*(?:of |at |them |is |a |total )*$", re.I)
 _SOLD = re.compile(rf"\bsell (?P<what>(?:the|this|these) [\w' -]{{2,40}}?) for {_SUM} ?gp\b", re.I)
-_LEVEL = re.compile(r"\blevel (\d+) (?:suit of )?(?:common |uncommon |rare )?(?:magic )?"
-                    r"(item|weapon|armor|implement|neck|ring)\b", re.I)
+_LEVEL = re.compile(
+    r"\b(?:(?P<how>common|uncommon|rare) )?"
+    r"(?:level (?P<level>\d+)(?: or lower)? (?:suit of )?(?:(?P<kind>common|uncommon|rare) )?"
+    r"(?:(?P<slot>arms|head|neck|waist|feet|hands)[ -]?slot )?(?:magic )?"
+    r"(?P<what>item|weapon|armor|implement|neck|ring)(?: or (?:magic )?(?P<or>weapon|implement))?"
+    r"|(?:magic )?item of level (?P<of>\d+))\b", re.I)
 _OR = re.compile(r"\b(?:alternatively|or (?:has |have )?some other|replace|instead|another"
                  r"|or a? ?level)\b", re.I)
 _COUNTED = "|".join(sorted(_NUMBER, key=len, reverse=True))
@@ -191,8 +195,11 @@ def read(text: str, party: int = 5) -> dict[str, Any]:
     for left in _LEVEL.finditer(text):
         # "Or another level 8 item from their wish lists" is instead of the one it names.
         if not (named and _OR.search(text[:left.start()].rsplit(". ", 1)[-1])):
-            kind = left[2].lower()
-            named.append({"level": int(left[1]), **({} if kind == "item" else {"of": [kind]})})
+            sorts = [w.lower() for w in (left["slot"], left["what"], left["or"]) if w]
+            of = [w for w in sorts if w != "item"]
+            rarity = (left["how"] or left["kind"] or "").capitalize()
+            named.append({"level": int(left["level"] or left["of"]), **({"of": of} if of else {}),
+                          **({"rarity": rarity} if rarity else {})})
     finds += named
     return {**({"coins": round(coins, 2)} if coins else {}), **({"finds": finds} if finds else {})}
 
@@ -237,6 +244,7 @@ def put_in(raw: dict[str, Any], page_text: Callable[[int], str], pages: Iterable
     pages = list(pages)
     listed = parcels(page_text(n) for n in pages)
     for page in pages:
+        seen: list[dict[str, Any]] = []
         for block in blocks(page_text(page)):
             if (scene := whose(raw, page_text, page)) is None:
                 continue
@@ -244,7 +252,9 @@ def put_in(raw: dict[str, Any], page_text: Callable[[int], str], pages: Iterable
             for n in _SUGGESTED.findall(block):
                 got = add(got, read(listed.get(int(n), "")))
             got = add(got, read(_SUGGESTED.sub("", block)))
-            if got:
+            # The same page twice over in a scan, with a letter read wrong in one.
+            if got and got not in seen:
+                seen.append(got)
                 scene["treasure"] = add(scene.get("treasure", {}), got)
                 say(f"{scene['name']}: treasure {got}")
     return raw

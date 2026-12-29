@@ -167001,11 +167001,20 @@ def an_import_finds_the_treasure_its_pages_print(out: Result) -> None:
             (f"His {boots} is not magic.", []),
             ("The chest has a level 4 magic weapon and a level 3 item.",
              [("", 0, 4, 1, ("weapon",)), ("", 0, 3, 1, ())]),
+            ("There is a level 4 or lower common arms-slot magic item.",
+             [("", 0, 4, 1, ("arms",))]),
+            ("There is a magic item of level 6.", [("", 0, 6, 1, ())]),
+            ("There is a level 5 magic implement or magic weapon.",
+             [("", 0, 5, 1, ("implement", "weapon"))]),
             (f"Bram wears {boots}. Alternatively, replace it with another level 9 item, or "
              "its equivalent in coins (680 gp).", [(boots, 0, first, 1, ())])):
         got = finds(text)
         out.that(got == want, f"to be found: {text}".replace(boots, "the boots").replace(
             sabre, "a kind of sabre").replace(other, "hidden"), str(got))
+
+    rare = [hauled.read(f"There is {w} magic item.")["finds"][0].get("rarity")
+            for w in ("an uncommon level 3", "a level 3 rare", "a level 3")]
+    out.that(rare == ["Uncommon", "Rare", None], "how rare it is, where the page says", str(rare))
 
     def fight(at: str, page: int, **more: object) -> dict:
         return {"id": at, "kind": "combat", "name": at, "_pages": f"{page}-{page}",
@@ -167024,7 +167033,7 @@ def an_import_finds_the_treasure_its_pages_print(out: Result) -> None:
         2: "The Ford\nEncounter Level 1 (500 XP)\nOtters bite.\n",
         3: "Otter Level 1 Brute\nTreasure: The otters have 5 gp.\nTactics: They guard 9 gp.\n",
         4: "The Lane\nTreasure: A purse with 7 gp lies here.\n"
-           "Treasure: A purse with 7 gp lies here.\n",
+           "Treasure: A purse wth 7 gp lies here.\n",
         5: "Treasure\nUse the following rules to divide 90 gp of it.\n",
         6: "The Loft\nEncounter Level 1 (500 XP)\nTREASURE\nParcel Number: (Suggested: 2)\n"
            "Parcel Number: (Suggested: 3)\nIt is in the hay.\n",
