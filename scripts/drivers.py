@@ -113476,8 +113476,11 @@ def a_level_gives_all_that_its_feat_prints(out: Result) -> None:
 
 
 def the_page_says_whose_moment_it_is(out: Result) -> None:
-    """The companion about to speak is named while the player is asked, so listening
-    or speaking first is a real choice. #1776."""
+    """What the companion about to speak wants to do is told while the player is asked, so
+    listening or speaking first is a real choice. #1776. Camille: *"“This is a moment for X
+    character” should have some actual notable thing that they want to do."* #2355."""
+    import dataclasses
+    import time
     from unittest.mock import patch
 
     from combat_engine.api import story as wire
@@ -113488,24 +113491,33 @@ def the_page_says_whose_moment_it_is(out: Result) -> None:
 
         everybody = False
         leave = False
+        idle = False
         turn = 0
+        told = 0
 
         def joins(self, playing, actors) -> list[int]:  # noqa: ANN001
             slots = [a.slot for a in actors if a.played]
             self.turn += 1
             return slots if self.everybody else [slots[self.turn % len(slots)]]
 
+        def declare(self, actor, playing, situation) -> Any:  # noqa: ANN001
+            self.told += 1
+            return dataclasses.replace(super().declare(actor, playing, situation),
+                                       wants="" if self.idle else f"zz {actor.slot}")
+
         def match(self, playing, intents) -> dict:  # noqa: ANN001
             return ({i.slot: "go-down" for i in intents} if self.leave
                     else super().match(playing, intents))
 
-    def seen(everybody: bool, leave: bool = False) -> tuple[list, list, list[str], list[str]]:
+    def seen(everybody: bool, leave: bool = False, idle: bool = False
+             ) -> tuple[list, list, list[str], list[str]]:
         """What the page is told at each ask, at each offer to end, and afterwards."""
         director = Turns(scripted=True)
-        director.everybody, director.leave = everybody, leave
+        director.everybody, director.leave, director.idle = everybody, leave, idle
         with patch.dict(wire.STORIES), patch.object(wire, "keep", lambda _story: None):
             story = wire.start("scripts/fixtures/modules/sunken-mill.json", seed=7, god=True)
-            names = [story.campaign.persona(i).name for i in range(len(story.campaign.control))]
+            names = [f"{story.campaign.persona(i).name} wants to zz {i}."
+                     for i in range(len(story.campaign.control))]
             asks, offers = [], []
             wire.advance(story, director=director)
             for _ in range(12):
@@ -113513,7 +113525,15 @@ def the_page_says_whose_moment_it_is(out: Result) -> None:
                 if now["asking"] is None or now["asking"]["kind"] != "say":
                     break
                 ending = bool(now["asking"]["options"])
-                (offers if ending else asks).append(now["moment"])
+                # They make up their minds while the player thinks.
+                due = 0 if ending or idle else len(names) - 1 if everybody else 1
+                for _ in range(40):
+                    if director.told >= director.turn and len(story.moment) >= due:
+                        break
+                    time.sleep(0.05)
+                time.sleep(0.05 if idle else 0)
+                now = wire.state(story)
+                (offers if ending else asks).append(sorted(now["moment"]))
                 # Go on once past the first offer, so an old name could linger.
                 story.gate.answer_free(0 if len(offers) == 2 else {"speech": "Hm.", "doing": ""})
             return asks, offers, wire.state(story)["moment"], names
@@ -113522,17 +113542,20 @@ def the_page_says_whose_moment_it_is(out: Result) -> None:
     others = names[1:]
     want = [[others[(n + 1) % len(others)]] for n in range(len(asks))]
     out.that(len(asks) >= 2 and asks == want,
-             "each turn names the companion about to speak", f"{asks} {want}")
+             "each turn tells what the companion about to speak wants to do", f"{asks} {want}")
     out.that(len(offers) == 2 and not any(offers) and not after,
-             "nobody is named where the scene may end, nor once it has",
+             "nobody is told of where the scene may end, nor once it has",
              f"{offers} {after}")
     asks, offers, after, _ = seen(everybody=False, leave=True)
     out.that(any(asks) and not offers and not after,
-             "and the name goes when they walk out of the scene mid-talk",
+             "and it goes when they walk out of the scene mid-talk",
              f"{asks} {offers} {after}")
     asks, *_ = seen(everybody=True)
+    out.that(len(asks) >= 2 and all(a == sorted(others) for a in asks),
+             "and of each of them when they all join in", f"{asks}")
+    asks, *_ = seen(everybody=False, idle=True)
     out.that(len(asks) >= 2 and not any(asks),
-             "and nobody when they all join in", f"{asks}")
+             "but one with nothing worth announcing is not announced", f"{asks}")
 
 
 def a_zone_nobody_owns_has_its_name(out: Result) -> None:
@@ -224929,7 +224952,7 @@ DRIVERS = {
     ),
     "moment_shown": (
         the_page_says_whose_moment_it_is,
-        "the page says which companion is about to speak, before the player is asked (#1776)",
+        "the page says what a companion wants to do, while the player is asked (#1776, #2355)",
     ),
     "moment_notable": (
         a_companions_moment_has_something_in_it,

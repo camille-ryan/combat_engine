@@ -133,8 +133,8 @@ class Story:
     phase: str = ""
     #: What answers in this story, once a page has asked for it to be loaded. #2369.
     voices: tuple[llm.Role, ...] = ()
-    #: The companions about to speak, by name, while a player is asked. Empty when
-    #: that is all of them, or when nobody knows yet. #1776.
+    #: What each companion about to speak wants to do, while a player is asked: "Fiora
+    #: wants to ...". Empty until one has something worth it. #2355.
     moment: list[str] = field(default_factory=list)
     #: The party wins every fight and none is played. Off unless the page
     #: asks. `story/CLAUDE.md`: it hands over every fight and **says so,
@@ -772,6 +772,20 @@ def _between(story: Story) -> None:
         _levels(story)
 
 
+def _moments(story: Story, director: beat_mod.Director) -> None:
+    """Have the page told what the companions want to do, once they know. #2355."""
+    def moment(slots: list[int]) -> None:
+        del slots
+        story.moment = []
+
+    def wanting(slot: int, what: str) -> None:
+        # From a worker thread each: added to the list, or one of two at once is lost.
+        if what:
+            story.moment.append(f"{story.campaign.persona(slot).name} wants to {what}.")
+
+    director.moment, director.wanting = moment, wanting
+
+
 def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     """Play the scene the campaign is on. Returns when it parks or ends.
 
@@ -797,12 +811,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             story.phase = which
         director.phases = phase
 
-        def moment(slots: list[int]) -> None:
-            others = [i for i, who in enumerate(story.campaign.control)
-                      if who != "human" and not story.campaign.party.sheets[i].down]
-            story.moment = ([] if set(slots) >= set(others)
-                            else [story.campaign.persona(i).name for i in slots])
-        director.moment = moment
+        _moments(story, director)
 
     going_on: list[Any] = []
 

@@ -523,11 +523,12 @@ def _check_ending(page, check: Checks) -> None:  # noqa: ANN001
 
     def named(route) -> None:  # noqa: ANN001
         answer = route.fetch()
-        route.fulfill(response=answer, json={**answer.json(), "moment": ["Corm"]})
+        route.fulfill(response=answer, json={**answer.json(), "moment": ["Corm wants to zz."]})
 
     page.route(where, named)
-    check.that(quiet and _became(page, moment.is_visible) and "Corm" in moment.inner_text(),
-               "the page says whose moment it is, and only when it is somebody's")
+    check.that(quiet and _became(page, moment.is_visible) and moment.inner_text()
+               == "Corm wants to zz. Speak first, or let them go on.",
+               "the page says what a companion wants to do, and only when it is something")
     page.unroute(where)
     _became(page, moment.is_hidden)
     while _became(page, ready) and not end.is_visible() and typed < 10:
