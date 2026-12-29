@@ -12,13 +12,14 @@ What is kept between them is in `Campaign.long`, by the challenge's id.
 """
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from . import challenge as ch
 
 if TYPE_CHECKING:
-    from .module import Module, Scene
+    from .module import Ambush, Bite, Module, Scene
     from .save import Campaign
 
 #: Hurdles before one scene, at most.
@@ -36,7 +37,7 @@ class Due(NamedTuple):
 
 def begin(run: ch.Running) -> dict[str, Any]:
     """What to keep of a challenge that has only been opened."""
-    return keep(run, {"used": [], "left": {}, "over": ""})
+    return keep(run, {"used": [], "left": {}, "over": "", "bitten": 0, "fed": []})
 
 
 def keep(run: ch.Running, was: dict[str, Any]) -> dict[str, Any]:
@@ -49,7 +50,7 @@ def keep(run: ch.Running, was: dict[str, Any]) -> dict[str, Any]:
         "unlisted": sorted([slot, skill] for slot, skill in run.unlisted),
         "tries": [[a.slot, a.skill, a.counted, a.natural, a.rolled_by] for a in run.attempts],
         "used": list(was["used"]), "left": dict(was["left"]),
-        "over": was["over"],
+        "over": was["over"], "bitten": was["bitten"], "fed": list(was["fed"]),
     }
 
 
@@ -114,6 +115,51 @@ def ahead(campaign: Campaign, whole: Scene) -> list[str]:
     return [s for s in whole.spans if s not in campaign.visited]
 
 
+def roused(campaign: Campaign, module: Module, here: Scene) -> tuple[bool, Ambush | None]:
+    """Are the foes here ready for the party, and lying in wait, by how it has gone?"""
+    ready, waits = False, None
+    for sid, was in campaign.long.items():
+        whole = module.scenes.get(sid)
+        if whole is None or was["over"] == "won" or here.id not in whole.spans:
+            continue
+        for bite in whole.steps:
+            if bite.at <= was["bitten"]:
+                ready, waits = ready or bite.rouses, bite.ambush or waits
+    return ready, waits
+
+
+def bites(whole: Scene, was: dict[str, Any]) -> list[Bite]:
+    """What its failures bring on now. Taking one back later undoes none of it."""
+    new = [b for b in whole.steps if was["bitten"] < b.at <= was["failures"]]
+    was["bitten"] = max(was["bitten"], was["failures"])
+    return new
+
+
+def news(whole: Scene, was: dict[str, Any], here: Scene, won: Collection[str],
+         got_away: Collection[str]) -> tuple[int, int]:
+    """The successes and failures that a scene brings a challenge from outside it.
+
+    Somebody who gets away is one failure however many run, and a choice counts once.
+    """
+    good = bad = 0
+    if here.id in whole.spans and any(not who or who in got_away for who in whole.escapes
+                                      if got_away):
+        bad += 1
+    for choice, many in whole.feeds:
+        if choice in won and choice not in was["fed"]:
+            was["fed"].append(choice)
+            good, bad = good + max(0, many), bad + max(0, -many)
+    was["successes"] += good
+    was["failures"] += bad
+    return good, bad
+
+
+def ended(was: dict[str, Any]) -> str:
+    """`won` or `lost`, once it is settled."""
+    return ("won" if was["successes"] >= was["needs"]
+            else "lost" if was["failures"] >= was["limit"] else "")
+
+
 def run_out(campaign: Campaign, module: Module, here: Scene) -> list[str]:
     """Challenges whose last scene is behind the party, with nothing decided."""
     return [sid for sid, was in campaign.long.items()
@@ -121,8 +167,8 @@ def run_out(campaign: Campaign, module: Module, here: Scene) -> list[str]:
             and ((whole := module.scenes.get(sid)) is None or not ahead(campaign, whole))]
 
 
-def stands(run: ch.Running) -> str:
+def stands(successes: int, needs: int, failures: int, limit: int) -> str:
     """The tally, as the player reads it."""
-    return (f"So far: {run.successes} of {run.needs}, and "
-            f"{run.failures or 'no'} failure{'' if run.failures == 1 else 's'}. "
-            f"{run.limit} would be too many.")
+    return (f"So far: {successes} of {needs}, and "
+            f"{failures or 'no'} failure{'' if failures == 1 else 's'}. "
+            f"{limit} would be too many.")

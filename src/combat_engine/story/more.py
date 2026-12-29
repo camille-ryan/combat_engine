@@ -399,6 +399,16 @@ EXTRAS = (
               {"sets": "A patrol comes round the corner.",
                "primary": [{"skill": "stealth", "dc": 12, "what": "get out of sight",
                             "group": "half"}]}]}),
+    Extra("challenge", "What each failure of one that runs on does as it comes: `rouses` and "
+          "the foes are ready, `ambush` and they lie in wait. `escapes`: a foe who gets away "
+          "and would tell is a failure, by name or `true`. `feeds`: a choice that brings "
+          "successes.",
+          {"on_failure": "", "spans": ["guard-room", "cellar"],
+           "hurdles": [{"sets": "A guard sits on the stairs with his boots off."}],
+           "steps": [{"at": 1, "says": "People talk of strangers.", "about": "the talk"},
+                     {"at": 2, "says": "The guards are doubled.", "about": "the guards",
+                      "rouses": True, "ambush": {"dc": 15}}],
+           "escapes": ["the miller"], "feeds": {"stir": 1}}),
     Extra("skill", "A good roll here counts for more than one, and a bad one too.",
           {"counts": 2, "misses": 2}),
     Extra("challenge", "What a lost challenge takes for the rest of the adventure.",

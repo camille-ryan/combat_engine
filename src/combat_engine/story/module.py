@@ -792,6 +792,25 @@ class Warned:
 
 
 @dataclass(frozen=True)
+class Bite:
+    """What a failure in a long challenge does, when it happens. #2374.
+
+    A page may print one for each: talk of the party, then guards who are ready for
+    it. It holds in every fight the challenge covers, unless the party wins it.
+    """
+
+    #: How many failures bring it on.
+    at: int
+    #: Read to the players then, and kept, under this name.
+    says: str
+    about: str
+    #: Nobody there is asleep, idle or crept up on any more.
+    rouses: bool = False
+    #: And they lie in wait, where the page has none waiting already.
+    ambush: Ambush | None = None
+
+
+@dataclass(frozen=True)
 class ReadIf:
     """Words a scene opens with only if the quests went a certain way. #2069.
 
@@ -2081,6 +2100,11 @@ class Scene:
     #: stands in the way there: each a small challenge scene. `long.py`. #2374.
     spans: tuple[str, ...] = ()
     hurdles: tuple[Scene, ...] = ()
+    #: What each failure does as it comes, and what else moves the tally: a foe who gets
+    #: away from a fight it covers (by name, or `("",)` for any), and choices won.
+    steps: tuple[Bite, ...] = ()
+    escapes: tuple[str, ...] = ()
+    feeds: tuple[tuple[str, int], ...] = ()
     primary: tuple[str, ...] = ()
     secondary: tuple[str, ...] = ()
     #: How many successes one primary skill may contribute, by skill.
@@ -3504,6 +3528,41 @@ def _as_spans(raw: dict, where: str, kind: str, index: int,
     return tuple(str(s).strip() for s in spans), tuple(made)
 
 
+def _as_moves(raw: dict, where: str, long: bool, problems: list[str],
+              ) -> tuple[tuple[Bite, ...], tuple[str, ...], tuple[tuple[str, int], ...]]:
+    """What a long challenge's failures do, and what else moves its tally. #2374."""
+    steps, runs, feeds = raw.get("steps") or [], raw.get("escapes"), raw.get("feeds") or {}
+    if (steps or runs or feeds) and not long:
+        problems.append(f"{where}: steps, escapes and feeds are for a challenge with spans")
+        return (), (), ()
+    names = {f.name for f in fields(Bite)}
+    bites = []
+    for one in steps if isinstance(steps, list) else [steps]:
+        if (not isinstance(one, dict) or set(one) - names
+                or not isinstance(one.get("at"), int) or one["at"] < 1
+                or not str(one.get("says", "")).strip()
+                or not str(one.get("about", "")).strip()
+                or not isinstance(one.get("rouses", False), bool)):
+            problems.append(f"{where}: a step takes at (how many failures), says, about, and "
+                            f"may take rouses and ambush, got {one!r}")
+            continue
+        bites.append(Bite(one["at"], one["says"].strip(), one["about"].strip(),
+                          one.get("rouses", False),
+                          _as_ambush(one.get("ambush"), where, problems)))
+    if runs is not None and runs is not True and not (
+            isinstance(runs, list) and runs and all(isinstance(x, str) and x for x in runs)):
+        problems.append(f"{where}: escapes is true, or the names of who would tell")
+        runs = None
+    if not isinstance(feeds, dict) or not all(
+            isinstance(n, int) and not isinstance(n, bool) and n for n in feeds.values()):
+        problems.append(f"{where}: feeds is a choice and the successes it brings, for each, "
+                        "or the failures, below 0")
+        feeds = {}
+    return (tuple(sorted(bites, key=lambda b: b.at)),
+            ("",) if runs is True else tuple(runs or ()),
+            tuple((str(k), n) for k, n in feeds.items()))
+
+
 def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     where = f"scene {index}"
     if not isinstance(raw, dict):
@@ -3990,6 +4049,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         )
 
     spans, hurdles = _as_spans(raw, where, kind, index, problems)
+    bites, escapes, feeds = _as_moves(raw, where, bool(spans), problems)
 
     foes = tuple(
         _as_foe(f, where, problems) for f in raw.get("foes", ())
@@ -4807,7 +4867,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         objective=objective,
         complexity=complexity,
         level=int(raw.get("level", 0) or 0),
-        spans=spans, hurdles=hurdles,
+        spans=spans, hurdles=hurdles, steps=bites, escapes=escapes, feeds=feeds,
         primary=primary,
         secondary=secondary,
         tries=tries,
@@ -4888,7 +4948,12 @@ def parse(raw: dict, path: Path) -> Module:
                 f"and which lore was rolled. Name a place that is not a "
                 f"scene")
 
+    choices = {a.id for s in scenes.values() for a in s.affordances}
     for scene in scenes.values():
+        for named, _n in scene.feeds:
+            if named not in choices:
+                problems.append(f"scene {scene.id!r}: feeds on {named!r}, which is no choice "
+                                "in this module")
         for to in scene.spans:
             if to not in scenes or to == scene.id:
                 problems.append(f"scene {scene.id!r}: spans {to!r}, which is not another "

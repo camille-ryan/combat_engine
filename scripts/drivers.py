@@ -131519,6 +131519,164 @@ def a_long_challenge_runs_between_the_scenes(out: Result) -> None:
              "shown again", str(seen))
 
 
+def a_failure_in_a_long_challenge_bites_when_it_happens(out: Result) -> None:
+    """**Each failure does something at once, and fights and talks count too.** #2374.
+
+    The page prints what one, two and three failures do: talk of strangers, then guards
+    who are ready and may get the first blow. A foe who runs from a fight and would tell
+    is a failure, and setting one side on the other is a success.
+    """
+    import json
+    from pathlib import Path
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import llm
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    foe = {"count": 1, "name": "zz one", "role": "brute", "rank": "minion"}
+    talk = {"at": 1, "says": "They talk of strangers.", "about": "the talk of the town"}
+    guard = {"at": 2, "says": "The guards are doubled.", "about": "the guards"}
+
+    def book(steps: Any = None, foes: Any = None, readiness: str = "distracted",
+             spans: str = "bcd", **more: Any) -> Any:
+        return mod.parse({
+            "id": "probe", "party_level": 3, "party_size": 5, "start": "a", "scenes": [
+                {"id": "a", "kind": "skill_challenge", "sets": "The town.", "complexity": 1,
+                 "exits": ["b"], "spans": list(spans),
+                 "primary": [{"skill": "arcana", "dc": 1}, {"skill": "bluff", "dc": 90}],
+                 "hurdles": [{"sets": f"Thing {n}."} for n in range(9)],
+                 **({"steps": steps} if steps else {}), **more},
+                {"id": "b", "kind": "combat", "name": "B", "sets": "A yard.",
+                 "readiness": readiness, "foes": foes or [foe], "exits": ["c"]},
+                {"id": "c", "kind": "roleplay", "sets": "A kitchen.", "exits": ["d"],
+                 "max_beats": 1, "npcs": [{"name": "zz cook", "wants": "quiet"}],
+                 "affordances": [{"id": "spark", "what": "set them on each other",
+                                  "win": "They will be at it all night."}]},
+                {"id": "d", "kind": "roleplay", "sets": "A gate.", "exits": []}]},
+            Path("<driver>"))
+
+    def start(built: Any, bad: int, seed: int = 3) -> Any:
+        """In the town with this many failures, and what each one brought."""
+        camp, told = run_mod.begin(built, seed=seed), []
+        run_mod.step(camp, built, record=False)
+        for _ in range(bad):
+            camp.long["a"]["left"].clear()          # another before the same scene
+            made = run_mod.step(camp, built, record=False,
+                                choose=lambda _r, _t: (0, "bluff"))
+            told.append("\n".join(ln.shown for ln in made.lines))
+            camp = save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(camp))))
+        if camp.long["a"]["over"] == "":
+            camp.long["a"]["left"]["b"] = 0         # and now the way is clear
+        return camp, told
+
+    calm = book([talk, {**guard, "rouses": True}])
+    camp, told = start(calm, 2)
+    out.that(["strangers" in t for t in told] == [True, False]
+             and ["doubled" in t for t in told] == [False, True],
+             "each failure says what it did, when it happens, and once", str(told)[-300:])
+    out.that(all(camp.told.find(one) for one in ("the talk of the town", "the guards")),
+             "and the DM can be asked about it later")
+
+    def fight(built: Any, bad: int, seed: int = 3) -> tuple[Any, Any]:
+        camp, _t = start(built, bad, seed)
+        return run_mod.step(camp, built, record=False), camp
+
+    once, twice = fight(calm, 1)[0], fight(calm, 2)[0]
+    out.that(once.surprised == 1 and twice.surprised == 0,
+             "guards who are doubled are not caught idle, and after one failure they still are",
+             f"{once.surprised} {twice.surprised}")
+    waiting = book([talk, {**guard, "ambush": {"dc": 60}}], readiness="ready")
+    free, hit = fight(waiting, 1)[0], fight(waiting, 2)[0]
+    out.that(not free.caught and len(hit.caught) == 5,
+             "or lie in wait, when the page says they may", f"{free.caught} {hit.caught}")
+    after = fight(waiting, 3)
+    out.that(len(after[0].caught) == 5 and after[1].long["a"]["over"] == "lost",
+             "and it does not stop when the challenge is lost", str(after[1].long["a"]))
+    camp, _t = start(waiting, 2)
+    camp.long["a"]["over"] = "won"
+    out.that(not run_mod.step(camp, waiting, record=False).caught,
+             "but does when it was won all the same")
+    away = book([talk, {**guard, "ambush": {"dc": 60}}], readiness="ready", spans="cd")
+    camp, _t = start(away, 0)
+    camp.long["a"]["bitten"] = 2
+    out.that(not run_mod.step(camp, away, record=False).caught,
+             "nor does it reach a fight outside the town")
+
+    # -- somebody runs, and tells -------------------------------------------
+    runs = [{"count": 4, "name": "zz one", "role": "brute", "rank": "minion",
+             "quits": {"when": [{"fallen": {"zz one": 1}}], "how": "runs"}}]
+
+    def flown(**more: Any) -> tuple[Any, Any]:
+        built = book([talk], foes=runs, readiness="ready", **more)
+        for seed in range(1, 25):
+            made, camp = fight(built, 0, seed)
+            if camp.fled and camp.party.sheets and camp.scene:
+                return made, camp
+        return None, None
+
+    made, camp = flown(escapes=True)
+    if made is None:
+        out.that(False, "somebody got away in one of 24 fights")
+        return
+    said = "\n".join(ln.shown for ln in made.lines)
+    out.that(camp.long["a"]["failures"] == 1 and len(camp.fled["b"]["zz one"]) >= 1,
+             "who gets away from a fight is one failure, however many ran", str(camp.fled))
+    out.that("will talk" in said and "strangers" in said,
+             "the party is told, and it bites like any other", said[-300:])
+    out.that(flown()[1].long["a"]["failures"] == 0
+             and flown(escapes=["zz other"])[1].long["a"]["failures"] == 0
+             and flown(escapes=["zz one"])[1].long["a"]["failures"] == 1
+             and flown(escapes=True, spans="cd")[1].long["a"]["failures"] == 0,
+             "only where the page says so, by whom it says, and in the scenes it covers")
+
+    # -- a talk that goes well ------------------------------------------------
+    class Typed(bt.Director):
+        def joins(self, *_a: Any, **_k: Any) -> list[int]:
+            return []
+
+        def match(self, playing: Any, intents: list[Any]) -> dict[int, str]:
+            del playing
+            return {i.slot: "spark" if "set" in i.doing else "none" for i in intents}
+
+        def react(self, *_a: Any, **_k: Any) -> str:
+            return "The pot boils."
+
+    def chat(built: Any, good: int = 0) -> tuple[Any, Any]:
+        camp, _t = start(built, 0)
+        camp.scene, camp.long["a"]["left"]["c"] = "c", 0
+        camp.long["a"]["successes"] = good
+        camp.control = ["human"] + ["ai"] * 4
+        return run_mod.step(camp, built, record=False, director=Typed(roles=llm.ROLES),
+                            ask_human=lambda _a, _s: ("", "set them on each other")), camp
+
+    fed = book(feeds={"spark": 1})
+    made, camp = chat(fed)
+    out.that(camp.long["a"]["successes"] == 1
+             and "1 of 4" in "\n".join(ln.shown for ln in made.lines),
+             "setting them on each other is a success, and the party sees it", str(camp.long))
+    camp.scene, camp.long["a"]["left"]["c"] = "c", 0
+    run_mod.step(camp, fed, record=False, director=Typed(roles=llm.ROLES),
+                 ask_human=lambda _a, _s: ("", "set them on each other"))
+    out.that(camp.long["a"]["successes"] == 1, "and is so once", str(camp.long))
+    made, camp = chat(fed, good=3)
+    said = "\n".join(ln.shown for ln in made.lines)
+    out.that(camp.long["a"]["over"] == "won" and said.count("earns") == 1,
+             "it can be the one that wins it, and that pays", said[-300:])
+
+    refused = []
+    for more, word in (({"feeds": {"zz": 1}}, "no choice"), ({"escapes": "yes"}, "escapes"),
+                       ({"steps": [{"at": 1, "says": "x"}]}, "about"),
+                       ({"steps": [{**talk, "zz": 1}]}, "a step takes")):
+        try:
+            book(**more)
+            refused.append(f"{more} loads")
+        except mod.ModuleError as exc:
+            refused += [] if word in str(exc) else [str(exc)[:200]]
+    out.that(not refused, "one written badly is refused", str(refused))
+
+
 def a_loss_can_ask_for_one_more_success_later(out: Result) -> None:
     """Lose here and a later challenge wants more to win it. #1947.
 
@@ -199655,7 +199813,8 @@ def every_example_of_the_importers_second_page_loads(out: Result) -> None:
                  "foes": [{**foes[0], "quits": {"when": [{"bloodied": True}]}}],
                  "allies": mates, "exits": ["here"]},
                 scene,
-                {"id": "next-room", "kind": "roleplay", "name": "N", "exits": ["cellar"]},
+                {"id": "next-room", "kind": "roleplay", "name": "N", "exits": ["cellar"],
+                 "affordances": [{"id": "stir", "what": "stir them up", "win": "they row"}]},
                 {"id": "cellar", "kind": "combat", "name": "C", "foes": foes,
                  "allies": mates, "exits": []}]}
 
@@ -242189,6 +242348,10 @@ DRIVERS = {
     "challenge_long": (
         a_long_challenge_runs_between_the_scenes,
         "a long challenge is met a check at a time, between other scenes",
+    ),
+    "challenge_bites": (
+        a_failure_in_a_long_challenge_bites_when_it_happens,
+        "each failure in a long challenge does something when it happens",
     ),
     "challenge_printed": (
         a_printed_challenge_is_a_scene,

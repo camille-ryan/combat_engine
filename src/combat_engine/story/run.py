@@ -3281,7 +3281,8 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
         run = challenge_mod.play_out(run, table, choose=choose, after=tell)
     table.strike()
     step.say(run.tally, "note",
-             told_end(run) if going is None or run.done else long_mod.stands(run))
+             told_end(run) if going is None or run.done else long_mod.stands(
+                 run.successes, run.needs, run.failures, run.limit))
     step.challenge_tries = run.attempts[before:]
     step.challenge = (run.successes, run.failures, run.won)
     if going is not None and not run.done:
@@ -3330,9 +3331,22 @@ def _hurdle(campaign: Campaign, module: Module, due: long_mod.Due, made: Step,
     was = campaign.long[whole.id] = long_mod.keep(run, was)
     was["used"].append(due.number)
     was["left"][campaign.scene] = due.more
-    if not run.done:
+    _long_moves(campaign, module, whole, made, owe, picks)
+
+
+def _long_moves(campaign: Campaign, module: Module, whole: Scene, step: Step,
+                owe: bool, picks: bool) -> None:
+    """What the tally brings on now, and what the end of it pays or costs. #2374."""
+    was = campaign.long[whole.id]
+    for bite in long_mod.bites(whole, was):
+        step.say(bite.says, "scene")
+        _put_on_record(campaign, whole, bite.about, bite.says)
+    if not (over := long_mod.ended(was)):
         return
-    was["over"] = made.outcome
+    was["over"] = over
+    # On a step of its own: the scene it ended in may be a fight that went another way.
+    made = Step(scene=whole, echo=step.echo, outcome=over)
+    made.challenge = (was["successes"], was["failures"], over == "won")
     were_up = falls_mod.standing(campaign)
     quests(campaign, module, whole, made)
     reward(campaign, module, whole, made, owe)
@@ -3340,13 +3354,38 @@ def _hurdle(campaign: Campaign, module: Module, due: long_mod.Due, made: Step,
     learn(campaign, whole, made)
     search(campaign, whole, made)
     charge(campaign, whole, made)
-    falls_mod.tend(campaign, were_up, seed_for(campaign, scene, "falls"), made)
-    if made.outcome == "won":
+    falls_mod.tend(campaign, were_up, seed_for(campaign, whole, "falls"), made)
+    if over == "won":
         campaign.found += treasure.given(whole)
         for note in loot.hand_over(campaign.party.sheets, whole.grants,
                                    lambda ref, turn: _given(campaign, ref, turn)):
             made.say(note, "note")
-    campaign.record.append(made.outcome)
+    campaign.record.append(over)
+    step.lines += made.lines
+
+
+def _long_news(campaign: Campaign, module: Module, scene: Scene, made: Step,
+               ran: dict[str, list[int]], owe: bool, picks: bool) -> None:
+    """What this scene did to a challenge that covers it: who got away, what was won."""
+    away = {who for who, hps in campaign.fled.get(scene.id, {}).items()
+            if len(hps) > len(ran.get(who, []))}
+    won = made.played.found if made.played is not None else ()
+    for sid, was in campaign.long.items():
+        whole = module.scenes.get(sid)
+        if whole is None or was["over"]:
+            continue
+        good, bad = long_mod.news(whole, was, scene, won, away)
+        if not (good or bad):
+            continue
+        tally = was["successes"], was["needs"], was["failures"], was["limit"]
+        over = long_mod.ended(was)
+        made.say(f"{sid}: {good} success(es) and {bad} failure(s) from here, now "
+                 f"{tally[0]} of {tally[1]} and {tally[2]} of {tally[3]}.", "note",
+                 ("Somebody got away, and will talk. " if bad and away else "")
+                 + ("That settles it, for the party." if over == "won" else
+                    "That settles it, against the party." if over
+                    else long_mod.stands(*tally)))
+        _long_moves(campaign, module, whole, made, owe, picks)
 
 
 def _the_price(gift: Gift, purse: int) -> str:
@@ -6662,6 +6701,13 @@ def step(
             sets="\n\n".join(filter(None, [scene.sets, scene.warned.says])))
     elif scene.ambush and scene.ambush.told:
         scene = replace(scene, ambush=None)
+    if scene.kind == "combat":
+        ready, waits = long_mod.roused(campaign, module, scene)
+        if ready:
+            scene = replace(scene, sneak=False, readiness="ready" if (
+                scene.readiness in CAUGHT) else scene.readiness)
+        if waits and scene.readiness not in CAUGHT:
+            scene = replace(scene, sneak=False, ambush=scene.ambush or waits)
     if scene.id in campaign.left:
         scene = away_mod.ready(scene)
     if campaign.called:
@@ -6671,6 +6717,7 @@ def step(
         scene = replace(scene, affordances=tuple(
             a for a in scene.affordances if a.offered(campaign.quests)))
     made = Step(scene=scene, echo=narrate, watch=watch)
+    ran = {who: list(hps) for who, hps in campaign.fled.get(scene.id, {}).items()}
 
     # **The frontier gate, asked before anything is played and before any
     # campaign state moves.** A streaming import gives the runner a module
@@ -6934,6 +6981,8 @@ def step(
     # it -- a module can walk the party somewhere and then talk. #937.
     travel(campaign, module, scene, made)
     falls_mod.tend(campaign, were_up, seed_for(campaign, scene, "falls"), made)
+    if campaign.long and campaign.party.sheets:
+        _long_news(campaign, module, scene, made, ran, owe, picks)
 
     # **After the body, so a fight's grant is a reward rather than a loan.**
     # Unconditional on the outcome, which is the smallest honest version:
