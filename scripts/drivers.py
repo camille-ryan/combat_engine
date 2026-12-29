@@ -141995,6 +141995,48 @@ def a_second_elemental_manifestation(out: Result) -> None:
              f"{REGISTRY[PICK].unfinished}")
 
 
+def power_points_come_with_level(out: Result) -> None:
+    """"You start with 2 power points. You gain 2 additional power points at 3rd and 7th
+    level, 1 at 13th, and 2 at 17th, 21st, 23rd, and 27th", and "you regain all your power
+    points when you take a short or an extended rest". #2563."""
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World, turns
+    from combat_engine.engine.components import PowerPoints
+
+    def pool(cls: str, level: int, *feats: str, also: str = "") -> tuple[Any, Any]:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character(cls, level, [], feats=[*feats] or ["f44"],
+                                                multiclass=also), (4, 6))
+        return w, w.get(me, PowerPoints)
+
+    # The totals the page prints beside the levels, and what they stay at in between.
+    totals = [2, 2, 4, 4, 4, 4, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 9, 9, 9, 9, 11, 11,
+              13, 13, 13, 13, 15, 15, 15, 15]
+    for cls in ("ardent", "battlemind", "psion"):
+        got = [(p.points, p.maximum) for p in (pool(cls, n)[1] for n in range(1, 31))]
+        out.that(got == [(n, n) for n in totals],
+                 f"**a {cls} has the page's points at each level, 1 to 30**", f"{got}")
+    out.that(all(pool(cls, 7)[1] is None for cls in ("monk", "fighter")),
+             "a class that spends none is given none", "")
+    lent = [pool("warlord", n, "f2731", "f2698", also="psion")[1] for n in (7, 10)]
+    out.that([p and p.maximum for p in lent] == [2, 2],
+             "one who dabbles has what `f2698` gives, and no more for their level", f"{lent}")
+    for name, rest in (("short", turns.short_rest), ("extended", turns.extended_rest)):
+        w, p = pool("psion", 7)
+        p.points = 1
+        rest(w)
+        out.that(p.points == 6, f"**{name} rest: all of them come back**", f"{p.points}")
+    w, p = pool("psion", 7)
+    p.points, p.locked = 0, 1
+    turns.short_rest(w)
+    first = p.points
+    turns.extended_rest(w)
+    p.points = 0
+    turns.short_rest(w)
+    out.that((first, p.points) == (5, 6),
+             "one that is gone for the day waits for the long rest", f"{first}, {p.points}")
+
+
 def a_multiclass_swap_pays_power_points(out: Result) -> None:
     """Two multiclass swap feats move power points, by the same printed
     table read from opposite sides.
@@ -225717,6 +225759,10 @@ DRIVERS = {
         a_second_elemental_manifestation,
         "`f604` deals a second elemental manifestation and `f1848` pays "
         "5 more for holding two (#914)",
+    ),
+    "power_points_by_level": (
+        power_points_come_with_level,
+        "psionic heroes gain power points as they level, and a rest gives them back (#2563)",
     ),
     "swap_pays_power_points": (
         a_multiclass_swap_pays_power_points,
