@@ -240,11 +240,11 @@ class AttackResult:
 
 
 def forecast_ctx(world: World, attacker: int, target: int, row: Any, vs: Defense,
-                 branch: int = 0, augment: int = 0) -> dict[str, Any]:
+                 branch: int = 0, augment: int = 0, how: str = "") -> dict[str, Any]:
     """What `attack` would tell the modifiers about an attack nobody has made yet.
 
-    For `Power.hit_chance`. An ordinary use on its own turn: not a charge, not an
-    opportunity, granted by nobody.
+    For `Power.hit_chance`. An ordinary use on its own turn, granted by nobody, unless
+    `how` says "charge" or "opportunity". #2219.
     """
     from .components import Gear
 
@@ -257,7 +257,7 @@ def forecast_ctx(world: World, attacker: int, target: int, row: Any, vs: Defense
         "attacker": attacker, "target": target, "power": row.ref, "defence": vs.value,
         "advantage": has_combat_advantage(
             world, attacker, target, row.ref, "main", reach, weapon),
-        "opportunity": False, "charge": False, "instinctive": False,
+        "opportunity": how == "opportunity", "charge": how == "charge", "instinctive": False,
         "granted_by": -1, "granted_via": "", "action_point": False,
         "ranged": _is_ranged(row.ref, branch, world, attacker), "reach": reach,
         "branch": branch, "hand": "main", "weapon": weapon,

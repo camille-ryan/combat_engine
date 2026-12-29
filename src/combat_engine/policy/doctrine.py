@@ -258,6 +258,7 @@ from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.movement import _SAFE
 from combat_engine.engine.query import (
     alive,
+    allies,
     can_answer,
     creatures,
     distance_between,
@@ -1213,7 +1214,7 @@ def shape_gain(world: Any, actor: int, ref: str, blow: Action | None = None) -> 
         if shut and r not in after:
             continue
         caught = _in_area(world, actor, here, r) or int(
-            p.reach.kind != "personal" and off <= walk + max(1, p.reach.size))
+            p.reach.kind != "personal" and off <= walk + max(1, T.how_far(world, actor, p)))
         worth = T.row_damage(world, actor, r) * caught if caught else 0.0
         if not shut:
             now = max(now, worth)
@@ -1551,7 +1552,8 @@ def conceded(world: Any, actor: int, foes: list[int]) -> float:
     # `expected_vs` scales by the real chance of the swing landing against my real
     # defences; `row_damage` is the baseline figure and charged a soldier and a
     # wizard the same for standing next to the same brute.
-    incoming = sum(T.expected_vs(world, f, _basic_of(world, f), actor) for f in foes)
+    incoming = sum(T.expected_vs(world, f, _basic_of(world, f), actor, how="opportunity")
+                   for f in foes)
     return T.risked(world, actor, incoming)
 
 
@@ -1569,7 +1571,7 @@ def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
     p = get(ref)
     if p is None or p.attack is None or p.reach is None:
         return 0
-    kind, size = p.reach.kind, max(1, p.reach.size)
+    kind, size = p.reach.kind, max(1, T.how_far(world, actor, p))
     if kind == "personal":
         return 0
     caught = 0
@@ -2148,11 +2150,12 @@ def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
 
 
 def _burning(
-    world: Any, actor: int
+    world: Any, actor: int, seen_by: int | None = None
 ) -> list[tuple[frozenset[Any], tuple[str, ...], float, tuple[float, ...]]]:
     """The room's own dangers this creature knows of and is not spared by: where each
     is, when it strikes, what one strike costs, and what ending a turn beside it costs
-    by how many of its squares are there. #2153, #1998.
+    by how many of its squares are there. #2153, #1998. `seen_by` is who knows of them,
+    when that is not the creature they would burn.
 
     In hit points of its own output, like a found trap: the printed damage by its
     chance to hit, and what it leaves: the turns lost, and being easier to hit.
@@ -2165,7 +2168,7 @@ def _burning(
 
     out = []
     for eid, zone in world.zones.all():
-        if not zone.hindering or not notices(world, actor, eid):
+        if not zone.hindering or not notices(world, actor if seen_by is None else seen_by, eid):
             continue
         # With nothing written on it, it burns as `Zones._burns` does.
         harm = zone.harm or Harm(("enter", "end"))
@@ -2196,6 +2199,79 @@ def _burning(
             for n in range(1, len(zone.squares) + 1)) if harm.near else ()
         out.append((frozenset(zone.squares), harm.when, cost, (0.0, *beside)))
     return out
+
+
+def shove_burns(world: Any, shover: int, target: int, how: Any, far: int) -> dict[Any, float]:
+    """What a shove of `far` squares can do with the room's dangers, by its first step.
+
+    In hit points of the target's output, for the best way the shover has. Going in
+    strikes once, and so does starting the next turn there. Below 0 where every way that
+    starts so is bad for the shover. Empty with no danger it knows of. #2158.
+
+    The target throws a save at the edge of a danger, and a good one stops it there.
+    """
+    from combat_engine.engine.grid import footprint, neighbours
+    from combat_engine.engine.movement import cuts_corner
+    from combat_engine.engine.types import Forced
+
+    at, me = world.get(target, Position), _square_of(world, shover)
+    if at is None or me is None or how is None or far <= 0:
+        return {}
+    dangers = _burning(world, target, shover)
+    if not dangers:
+        return {}
+    # A friend is steered clear of it.
+    sign = 1.0 if target in foes(world, shover) else -1.0
+    known: dict[Any, float | None] = {}
+
+    def inside(sq: Any) -> frozenset[int]:
+        body = footprint(sq, at.size)
+        return frozenset(i for i, d in enumerate(dangers) if not d[0].isdisjoint(body))
+
+    was = inside(at.square)
+
+    def ends(sq: Any, met: frozenset[int]) -> float:
+        now = inside(sq)
+        got = sum(dangers[i][2] for i in met if "enter" in dangers[i][1])
+        got += sum(dangers[i][2] for i in now - was if "start" in dangers[i][1])
+        got *= 1.0 - T.SAVE_CHANCE
+        got -= sum(dangers[i][2] for i in was - now if "start" in dangers[i][1])
+        return sign * got
+
+    def steps(sq: Any) -> list[Any]:
+        out = []
+        for to in neighbours(sq):
+            more = distance(to, me) - distance(sq, me)
+            if (how is Forced.PUSH and more <= 0) or (how is Forced.PULL and more >= 0):
+                continue
+            body = footprint(to, at.size)
+            if (all(world.grid.passable(s) and world.grid.occupant(s) in (None, target)
+                    for s in body)
+                    and not cuts_corner(world, target, footprint(sq, at.size), body)):
+                out.append(to)
+        return out
+
+    def best(sq: Any, left: int, met: frozenset[int]) -> float:
+        key = (sq, left, met)
+        if key not in known:
+            on = steps(sq) if left else []
+            known[key] = (max(best(to, left - 1, met | (inside(to) - was)) for to in on)
+                          if on else ends(sq, met))
+        return known[key]
+
+    return {to: best(to, far - 1, inside(to) - was) for to in steps(at.square)}
+
+
+def _being_shoved(world: Any, shover: int) -> tuple[int, Any, int] | None:
+    """Whom this creature is shoving now, how, and how many squares are left."""
+    from combat_engine.engine.events import ForcedMove, Moved
+
+    gone = 0
+    for ev in reversed(world.bus.log):
+        if isinstance(ev, ForcedMove) and ev.source == shover:
+            return ev.target, ev.how, max(1, ev.squares - gone)
+        gone += isinstance(ev, Moved)
+    return None
 
 
 def _walk_burns(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
@@ -2397,6 +2473,46 @@ def called_in(world: Any, actor: int, action: Action) -> float:
                - T.risked(world, actor, paid))
 
 
+def lent_blows(world: Any, actor: int, action: Action) -> float:
+    """What the attacks this hands to an ally take from the enemy, for the best ally. #2020.
+
+    An ally counts who can make that attack from where it stands.
+    """
+    if not action.ref or not T.may_lend(action.ref):
+        return 0.0
+    ours = {a for a in allies(world, actor)
+            if a != actor and alive(world, a) and not _is_down(world, a)}
+    named = [t for t in action.targets if t in ours]
+    against = [t for t in action.targets if t in foes(world, actor)]
+    row = get(action.ref)
+    got = []
+    for mate in named or sorted(ours):
+        worth = 0.0
+        for ref, sure, extra_hurt, on_hit, on_miss in T.lent(
+                world, actor, action.ref, mate, bool(named), action.branch):
+            blow = get(ref)
+            reach = candidates(world, mate, blow) if blow is not None else []
+            best = 0.0
+            for foe in set(against or reach) & set(reach):
+                if not alive(world, foe) or (_is_down(world, foe) and not _undying(world, foe)):
+                    continue
+                lands = T.chance(world, mate, foe, blow)
+                lands = 1.0 if lands is None else lands
+                more = min(0.95, lands + sure / 20) if lands else 0.0
+                # Counted as the ally's own turn would count it.
+                took = T.taken_from(world, mate, ref, foe) * (more / lands if lands else 1.0)
+                best = max(best, min(T.output(world, foe),
+                                     took + T.risked(world, foe, more * extra_hurt)))
+            if against and row is not None and row.attack is not None:
+                hit = T.chance(world, actor, against[0], row)
+                hit = 1.0 if hit is None else hit
+                best *= hit * on_hit + (1.0 - hit) * on_miss
+            worth += best
+        got.append(worth)
+    # Aimed at several it is each of theirs, and else the one it picks.
+    return (sum(got) if named else max(got)) if got else 0.0
+
+
 def _aimed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
     """Who this would hit, and how much of its worth it does from here.
 
@@ -2457,6 +2573,7 @@ def doctrine_features(
     blind = mindless(world, actor)
     if action.ref:
         arm = (action.weapon, action.branch) if action.weapon or action.branch else None
+        how = "charge" if action.kind == "charge" else ""
         for t, share in _aimed(world, actor, action):
             sort = T.sort_of(world, action.ref, t)
             laid = T.row_effects(world, actor, action.ref, arm, sort)
@@ -2485,7 +2602,7 @@ def doctrine_features(
             # that tickled its worst.
             ours = theirs.team is mine.team
             budget = T.output(world, t)
-            got = T.taken_from(world, actor, action.ref, t, arm) if health.hp > 0 else 0.0
+            got = T.taken_from(world, actor, action.ref, t, arm, how) if health.hp > 0 else 0.0
             # A mindless creature sees the wound and not the rounds after it, so
             # it is given the same plain figure: hit points knocked off now.
             if budget <= 0 or blind:
@@ -2501,7 +2618,7 @@ def doctrine_features(
                 # floor under any target: killing something is worth at least the
                 # something. Still small, so a familiar does not outrank an enemy -- it
                 # just stops being worth nothing.
-                got = (T.takes_off(world, actor, action.ref, t, arm)
+                got = (T.takes_off(world, actor, action.ref, t, arm, how)
                        if health.hp > 0 else 0.0)
             # **An undying creature, and the blow that would drop it.** #318.
             # Damage above 0 sticks normally, so an ordinary swing at a healthy
@@ -2515,7 +2632,7 @@ def doctrine_features(
             # Read off a declared `Undying`, not guessed: the row implementing the
             # clause now says so, and a policy cannot read a body.
             if _undying(world, t) and not blind:
-                dealt = T.expected_vs(world, actor, action.ref, t, arm=arm)
+                dealt = T.expected_vs(world, actor, action.ref, t, arm=arm, how=how)
                 if dealt >= float(T.effective_hp(world, t)):
                     got = budget if _finishes(world, t, action.ref) else 0.0
             # An effect that makes a creature easier to hit does not reduce its own
@@ -2536,10 +2653,17 @@ def doctrine_features(
             shoved = 0 if swapped else T.row_push(world, actor, action.ref, arm, sort)
             if shoved and not fallen:
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
+                # Into a fire, or a friend out of one, if it hits. #2158.
+                burns = shove_burns(world, actor, t, T.row_shoves(
+                    world, actor, action.ref, arm, sort), shoved)
+                if burns:
+                    lands = T.chance(world, actor, t, get(action.ref), arm, how)
+                    got += (max(burns.values()) * (1.0 if lands is None else lands)
+                            * (-1.0 if ours else 1.0))
             got *= share
             removed += -got if ours else got
         if not blind:
-            removed += splash(world, actor, action)
+            removed += splash(world, actor, action) + lent_blows(world, actor, action)
     came = called_in(world, actor, action)
     removed += came
     removed += freed(world, actor, action) + steadied(world, actor, action)
@@ -2763,7 +2887,10 @@ def doctrine_features(
                 wasted += 1.0
                 continue
             odds = passes(world, actor, t, FIRST_AID_WIND_DC, "second wind") if helped else 1.0
-            given += odds * T.risked(world, t, float(min(missing, surge_value(world, t))))
+            got = float(min(missing, surge_value(world, t)))
+            # Healing starts from 0, so all of it counts on one who is down. #324.
+            given += odds * (T.once_up(world, t, got) if health.hp <= 0
+                             else T.risked(world, t, got))
             if (risk := T.near_death(world, t)) > 0:
                 given += odds * risk * T.a_death(world, t)
             elif health.hp <= 0 or health.bloodied:
@@ -2910,7 +3037,7 @@ def best_reach(world: Any, actor: int) -> int:
         if p is None or p.attack is None or p.reach is None:
             continue
         if known.available(ref):
-            far = max(far, p.reach.size)
+            far = max(far, T.how_far(world, actor, p))
     return far
 
 
@@ -2933,7 +3060,7 @@ def melee_reach(world: Any, eid: int) -> int:
         if p is None or p.attack is None or p.reach is None:
             continue
         if p.reach.kind == "melee" and known.available(ref):
-            far = max(far, p.reach.size)
+            far = max(far, T.how_far(world, eid, p))
     return far
 
 
@@ -3378,6 +3505,9 @@ class DoctrinePolicy:
             world, actor, action) and not (
             not mindless(world, actor) and is_stance(world, actor, action.ref)
             and T.stance_gain(world, actor, action.ref) > 0)
+        # Nor does it see an attack somebody else makes. With nobody who can, idle it is.
+        idle = idle and not (action.ref and not mindless(world, actor)
+                             and lent_blows(world, actor, action) > 0)
         if action.ref and (idle or on_already or nobody):
             # **An inert row is not a power, for scoring purposes.** `is_power` is a
             # flat +6.0, which made any row beat any alternative -- so a row that can
@@ -3592,13 +3722,14 @@ class DoctrinePolicy:
                     # Free and never used up, it would be chosen for ever.
                     or (a.cost is ActionType.FREE and p.usage is Usage.AT_WILL
                         and not (p.once_per_turn or p.once_per_round))
-                    or not ((T.is_mark(a.ref) and tuple(a.targets) == tuple(blow.targets))
+                    or not ((T.is_mark(a.ref) and set(a.targets) <= set(blow.targets))
                             or tuple(a.targets) in ((), (actor,)))
                     or is_stance(world, actor, a.ref)
                     or not self.leaves_the_blow(world, encounter, actor, a)):
                 continue
             if T.is_mark(a.ref):
-                gain = T.mark_gain(world, actor, a.ref, blow.ref, blow.targets[0])
+                gain = max((T.mark_gain(world, actor, a.ref, blow.ref, t)
+                            for t in a.targets), default=0.0)
             elif is_shape(world, actor, a.ref):
                 gain = shape_gain(world, actor, a.ref, blow)
             elif running(world, actor, a.ref):
@@ -3610,12 +3741,19 @@ class DoctrinePolicy:
         if not found:
             return blow
         gain, _, boost = max(found, key=lambda one: one[:2])
+        # There is one minor action, and somebody may need it more. The flat for being a
+        # power is no need: a gain is counted in hit points and has none.
+        flat = self.weights.get("is_power", 0.0)
+
+        def bare(a: Action) -> float:
+            return (self.score(world, encounter, actor, a)
+                    - flat * self.weighed(world, encounter, actor, a).get("is_power", 0.0))
+
         # What goes on helping is worth more than this one blow gains. #1102.
         if later_blows(world, actor, boost) > 0:
-            gain = max(gain, self.score(world, encounter, actor, boost))
-        # There is one minor action, and somebody may need it more.
+            gain = max(gain, bare(boost))
         if boost.cost is ActionType.MINOR and any(
-                self.score(world, encounter, actor, a) > gain for a in usable
+                bare(a) > gain for a in usable
                 if a.cost is ActionType.MINOR and a.ref != boost.ref):
             return blow
         return boost
@@ -3777,7 +3915,8 @@ class DoctrinePolicy:
         which is sorted, so it is stable rather than arbitrary.
         """
         if kind in ("push", "pull", "slide") and options and _is_square(options[0]):
-            # Where to shove somebody. Away from its friends, which is the
+            # Where to shove somebody. Into a danger, and a friend clear of one. #2158.
+            # Then away from its friends, which is the
             # point of a push -- it is worth more than the square of damage
             # it came with. Ties break in sorted order, so a seed replays.
             mates = [
@@ -3785,7 +3924,17 @@ class DoctrinePolicy:
                 for a in _allies_of(world, actor)
                 if alive(world, a)
             ]
-            if not mates or mindless(world, actor):
+            if mindless(world, actor):
+                return options[0]
+            shoved = _being_shoved(world, actor)
+            burns = shove_burns(world, actor, *shoved) if shoved is not None else {}
+            if burns:
+                most = max(burns.get(sq, 0.0) for sq in options)
+                options = [sq for sq in options if burns.get(sq, 0.0) >= most - 1e-9]
+            if shoved is not None and shoved[0] not in enemies(world, actor):
+                # A friend goes where it would step itself, not away from everybody.
+                return self.decide(world, shoved[0], "shift", options, prompt)
+            if not mates:
                 return options[0]
 
             def isolation(sq: Any) -> tuple[int, Any]:
@@ -3814,6 +3963,10 @@ class DoctrinePolicy:
                 return min(distance(sq, _square(world, e)) + extra(world, actor, sq, e)
                            for e in foes)
 
+            # Not out of reach with a blow of the same power still to come. #2386.
+            if retreat and T.still_to_swing(world, actor, prompt.rsplit(": ", 1)[0]):
+                span = max(1, melee_reach(world, actor))
+                options = [sq for sq in options if reach(sq) <= span] or options
             # Of two as near, the one out of a trap's reach. #2269.
             far = -1 if retreat else 1
             return min(options, key=lambda sq: (far * reach(sq), risk[sq]))
