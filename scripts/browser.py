@@ -1295,6 +1295,7 @@ def _check_apart(page, check: Checks) -> None:  # noqa: ANN001
                    f"{told[:200]} {hue}")
         page.locator("#tabletop").check()
         page.wait_for_timeout(300)
+        page.goto(f"{base}/story.html")          # where the next check starts
 
 
 def _check_land(page, check: Checks) -> None:  # noqa: ANN001
