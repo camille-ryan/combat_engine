@@ -3709,7 +3709,7 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "and a change made on the table is kept with the group")
     save.party_path(group).unlink(missing_ok=True)
     page.evaluate("window.dispatchEvent(new Event('focus'))")
-    page.wait_for_selector("#group-field", state="hidden")
+    page.wait_for_selector(f'#group option[value="{group}"]', state="detached")
     check.that(page.locator("#group").input_value() == "" and page.locator("#level").is_visible(),
                "a group that is gone is no longer offered")
 
@@ -4459,6 +4459,8 @@ def _check_party(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
         for leaf in ("/chargen.html", "/story.html", "/replay.html"):
             base = base.split(leaf)[0].rstrip("/")
         page.goto(f"{base}/party.html")
+        # The page opens the first party there is, and that may be another one.
+        page.locator("#party").select_option(PARTY_SAVE)
         page.wait_for_selector(".swap-row", timeout=20000)
 
         rows = _settled(page, ".swap-row", carried, timeout=20000)
@@ -4502,6 +4504,8 @@ def _check_party(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
         # `load_party` and re-spawns, which is the path that used to undo
         # the choice.
         page.goto(f"{base}/party.html")
+        # The page opens the first party there is, and that may be another one.
+        page.locator("#party").select_option(PARTY_SAVE)
         page.wait_for_selector(".swap-row", timeout=20000)
         after = (page.locator(".swap-apply").first
                  .get_attribute("data-holding"))
