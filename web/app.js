@@ -21,6 +21,8 @@ import {
   moveCard,
   powerCard,
   showCard,
+  showCardAbove,
+  sumCard,
   zoneCard,
   thingCard,
 } from "./card.js";
@@ -1383,6 +1385,25 @@ function appendEvent(ev) {
   appendLog(row);
 }
 
+/** A line of the log. A roll or a damage number in it lists its parts when pointed at. */
+function narrationLine(n) {
+  if (!n.bits?.length) return div("narration", n.text);
+  const line = div("narration");
+  for (const bit of n.bits) {
+    const piece = document.createElement("span");
+    piece.textContent = bit.text;
+    if (bit.sums.length) {
+      piece.className = "sum";
+      piece.tabIndex = 0;
+      const show = () => showCardAbove(sumCard(bit.sums), piece);
+      for (const on of ["mouseenter", "focus", "click"]) piece.addEventListener(on, show);
+      for (const off of ["mouseleave", "blur"]) piece.addEventListener(off, hideCard);
+    }
+    line.appendChild(piece);
+  }
+  return line;
+}
+
 // A narration frame borrows the seq of the last event in its span, so two of
 // them never share one and a strictly-increasing check dedupes a reconnect the
 // same way `appendEvent` does. It is a separate counter because narration
@@ -1400,7 +1421,7 @@ function appendNarration(n) {
     shownRound = n.round;
     tellLater(n.seq, div("log-round", `Round ${n.round}`));
   }
-  tellLater(n.seq, div("narration", n.text));
+  tellLater(n.seq, narrationLine(n));
 }
 
 // Lines about what the table has still to act out, oldest first. Shown as they came, a

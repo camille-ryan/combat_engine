@@ -368,6 +368,27 @@ class EventDTO(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+class PartDTO(BaseModel):
+    """One part of a number: "+4", and what gave it."""
+
+    amount: str
+    says: str
+
+
+class SumDTO(BaseModel):
+    """What one attack roll or one blow comes to, and its parts. #2383."""
+
+    head: str
+    parts: list[PartDTO]
+
+
+class BitDTO(BaseModel):
+    """A piece of a line in the log. A number that sums up several blows has several sums."""
+
+    text: str
+    sums: list[SumDTO] = Field(default_factory=list)
+
+
 class JumpDTO(BaseModel):
     """One jump on offer. It has its own route: a walk to the same square goes another way
     or falls in. #2555."""

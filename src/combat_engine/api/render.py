@@ -90,7 +90,7 @@ from combat_engine.story.danger import SHUT
 from combat_engine.story.quits import Apart
 from combat_engine.story.seat import Way
 
-from . import asks, dangers, dto, picking, terms
+from . import asks, dangers, dto, picking, sums, terms
 from .mini import mini
 from .session import Session
 from .wire import Wire, _spec_lines, part_of, printed_rules
@@ -1987,15 +1987,18 @@ class Telling:
         #: Whose power the last line shown was about.
         self._shown: Whose | None = None
 
-    def tell(self, session: Session, done: tuple[list[Event], Whose | None]) -> str:
-        """A sentence that is over, in words. It says whose power goes on only where a line
-        about something else was shown since: what cut in may have had nothing to say."""
+    def tell(self, session: Session, done: tuple[list[Event], Whose | None],
+             ) -> tuple[str, list[dto.BitDTO]]:
+        """A sentence that is over, in words, and cut at the numbers that say more. It says
+        whose power goes on only where a line about something else was shown since: what cut
+        in may have had nothing to say."""
         span, within = done
-        text = narrate_span(session, span, None if within == self._shown else within)
+        numbers: list[sums.Number] = []
+        text = narrate_span(session, span, None if within == self._shown else within, numbers)
         if text:
             self._shown = next(((e.actor, e.power) for e in span if isinstance(e, PowerUsed)),
                                within)
-        return text
+        return text, sums.bits(session.wire, text, numbers)
 
     def cut(self) -> None:
         """The story said something in between."""
@@ -2229,9 +2232,10 @@ def _again(session: Session, ev: Rerolled, used: set[str]) -> str:
 
 
 def narrate_span(session: Session, events: list[Event],
-                 within: Whose | None = None) -> str:
+                 within: Whose | None = None,
+                 numbers: list[sums.Number] | None = None) -> str:
     """One sentence for one thing that happened. `within` is whose power goes on in it,
-    when something else came between.
+    when something else came between. `numbers` is filled with the rolls and damage in it.
 
     The page shows these and hides the raw event lines behind a checkbox, so
     this is the log a player actually reads. Composed from a span rather than
@@ -2255,6 +2259,7 @@ def narrate_span(session: Session, events: list[Event],
     at: dict[int, int] = {}
     damage: dict[int, int] = {}
     less: dict[int, list[str]] = {}
+    blows: dict[int, list[Event]] = {}
     # The dangerous floor that did it, or "" for anybody else.
     by: dict[int, list[str]] = {}
     shoved, far = (0, "", ""), 0
@@ -2290,8 +2295,11 @@ def narrate_span(session: Session, events: list[Event],
         elif kind == "TrapSprung":
             lines.append(f"{_name(session, d['trap'])} goes off")
         elif kind == "AttackRolled":
+            whom, rolled = f"{_name(session, d['target'])}: ", f"{d['natural']}{d['bonus']:+d}"
+            if numbers is not None:
+                numbers.append(sums.Number(whom, rolled, (event,)))
             lines.append(
-                f"{_name(session, d['target'])}: {d['natural']}{d['bonus']:+d} "
+                f"{whom}{rolled} "
                 f"vs {d['vs'].upper()} {d['defence']}"
                 + (" with combat advantage" if d.get("advantage") else "")
             )
@@ -2305,6 +2313,7 @@ def narrate_span(session: Session, events: list[Event],
                 lines.append("")
             damage[d["target"]] = damage.get(d["target"], 0) + d["amount"]
             less.setdefault(d["target"], []).append(_soaked(d))
+            blows.setdefault(d["target"], []).append(event)
             floor = d.get("detail", "")
             if (lasting := _ONGOING.search(floor)) is not None:
                 floor = f"ongoing {'damage' if lasting[1] == 'untyped' else lasting[1]}"
@@ -2391,7 +2400,10 @@ def narrate_span(session: Session, events: list[Event],
         why = (whys[0] if len(whys) == 1 else
                "each halved: insubstantial" if all("insubstantial" in w for w in whys) else "")
         floor = "" if "" in by[who] else " and ".join(by[who])
-        lines[at[who]] = (f"{_name(session, who)} takes {amount or 'no damage'}"
+        takes, much = f"{_name(session, who)} takes ", str(amount or "no damage")
+        if numbers is not None:
+            numbers.append(sums.Number(takes, much, tuple(blows[who])))
+        lines[at[who]] = (f"{takes}{much}"
                           + (f" from {floor}" if floor else "") + (f" ({why})" if why else ""))
     lines = _ends_once(lines)
     # A turn it had no use for, and not one that went wrong. #2497.

@@ -396,13 +396,14 @@ async def _stream(session: Session, cursor: int, request: Request) -> AsyncItera
 
     def sentence(done: tuple[list, render.Whose | None]) -> str | None:
         """One finished span as one readable line."""
-        text = telling.tell(session, done)
+        text, bits = telling.tell(session, done)
         if not text:
             return None
         payload = {
             "round": at,
             "seq": done[0][-1].seq + 1,
             "text": text,
+            "bits": [b.model_dump() for b in bits],
         }
         return f"event: narration\ndata: {json.dumps(payload)}\n\n"
 

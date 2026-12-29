@@ -1286,6 +1286,13 @@ main {
   color: var(--ink);
 }
 
+/* A number in it that says what it is made of. #2383. */
+.narration .sum { border-bottom: 1px dotted var(--ink-dim); cursor: help; }
+.narration .sum:hover, .narration .sum:focus { color: var(--warn); outline: none; }
+.sum-part { display: flex; gap: 0.6rem; font-size: 0.8rem; line-height: 1.5; }
+.sum-amount { min-width: 1.8rem; text-align: right; font-variant-numeric: tabular-nums; }
+.sum-card .card-head:not(:first-child) { margin-top: 0.4rem; }
+
 /* A story's own words, in the log of its fight. */
 .told { margin: 0.3rem 0; padding-left: 0.6rem; border-left: 3px solid var(--warn); font-style: italic; }
 

@@ -102,6 +102,23 @@ function sentence(words) {
   return words.filter(Boolean).join(" ");
 }
 
+/** What a number in the log is made of: each roll or blow, a part to a line. #2383. */
+export function sumCard(sums) {
+  const card = div("card-body sum-card");
+  for (const one of sums) {
+    const head = div("card-head");
+    head.appendChild(div("card-name", one.head));
+    card.appendChild(head);
+    for (const part of one.parts) {
+      const r = div("sum-part");
+      r.appendChild(div("sum-amount", part.amount));
+      r.appendChild(div("sum-says", part.says));
+      card.appendChild(r);
+    }
+  }
+  return card;
+}
+
 // ---------------------------------------------------------------- creature
 
 /**

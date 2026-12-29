@@ -143863,6 +143863,116 @@ def an_effect_shows_its_dice(out: Result) -> None:
     out.that(said == "+2 to hit", "CONTROL: a plain bonus reads as it did", said)
 
 
+def a_number_in_the_log_lists_its_parts(out: Result) -> None:
+    """Pointing at a roll or at damage in the log lists what it is made of. #2383."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.events import AttackRolled, DamageApplied
+    from combat_engine.engine.made import Share
+    from combat_engine.engine.types import DamageType, Defense
+
+    ME, OTHER = "p12196", "i2965x1"
+    fight = Session.create(seed=3, level=1, pcs=["fighter"] * 2)
+    world, me, wire = fight.world, fight.current, fight.wire
+    assert me is not None
+    one, two = [e for e, side in world.each(Side) if side.team is Team.ENEMY][:2]
+
+    def swing(at: int, face: int, plus: int, *made: Share) -> AttackRolled:
+        return AttackRolled(attacker=me, target=at, power="mba", vs=Defense.AC, natural=face,
+                            bonus=plus, total=face + plus, defence=14, advantage=False,
+                            made=made)
+
+    def blow(at: int, much: int, *made: Share, soaked: int = 0) -> DamageApplied:
+        return DamageApplied(source=me, target=at, amount=much, dtype=DamageType.UNTYPED, hp=9,
+                             absorbed=soaked, made=made)
+
+    def told(*events: Any) -> tuple[str, list[tuple[str, list[Any]]]]:
+        """The line, and each number in it with its (head, parts) for every blow."""
+        text, bits = render.Telling().tell(fight, ([*events], None))
+        out.that(not bits or "".join(b.text for b in bits) == text,
+                 "cut up, the line still reads the same", f"{text} {bits}")
+        return text, [(b.text, [(s.head, [(p.amount, p.says) for p in s.parts])
+                                for s in b.sums]) for b in bits if b.sums]
+
+    die, strong = Share(15, "die", dice="d20", faces=(15,)), Share(4, "ability", "str")
+    hit = swing(one, 15, 4, die, strong)
+    _, got = told(hit)
+    out.that(got == [("15+4", [("19 vs AC 14", [("+15", "d20"), ("+4", "Strength")])])],
+             "an attack roll lists the die and the ability", str(got))
+
+    dice = Share(9, "dice", dice="2d6", faces=(4, 5))
+    feat, magic = Share(2, "bonus", ME), Share(1, "magic", OTHER)
+    _, got = told(hit, blow(one, 11, dice, strong, feat, magic, Share(-5, "resisted")))
+    parts = [("+9", "2d6, rolled 4 and 5"), ("+4", "Strength"), ("+2", wire.power(ME)),
+             ("+1", f"{wire.power(OTHER)}, magic"), ("-5", "resisted")]
+    out.that([n for n, _ in got] == ["15+4", "11"] and got[1][1] == [("11 damage", parts)],
+             "damage lists its dice as they fell, and what gave the rest", str(got))
+
+    shown, wire.show_names = wire.show_names, False
+    _, got = told(blow(one, 2, feat))
+    wire.show_names = shown
+    out.that(got == [("2", [("2 damage", [("+2", ME)])])],
+             "with names off a part goes by its ref", str(got))
+
+    _, got = told(blow(one, 4, dice, soaked=5))
+    out.that(got == [("4", [("4 damage", [("+9", "2d6, rolled 4 and 5"),
+                                          ("-5", "off temporary hit points")])])],
+             "what temporary hit points took is a part, so it still adds up", str(got))
+
+    _, got = told(blow(one, 9, dice), blow(two, 4, strong), blow(one, 2, feat))
+    out.that([(n, [h for h, _ in s]) for n, s in got]
+             == [("11", ["9 damage", "2 damage"]), ("4", ["4 damage"])],
+             "two blows told as one number are both listed, each with its own creature",
+             str(got))
+
+    # One name ends with the other, and both rolled the same.
+    wire.call(one, "Rat")
+    wire.call(two, "Big, Rat")
+    text, got = told(swing(two, 15, 4, die, strong), swing(one, 15, 4, die, feat, feat),
+                     swing(one, 15, 4, die, magic))
+    out.that([s[0][1][1:] for _, s in got] == [
+                 [("+4", "Strength")], [("+2", wire.power(ME))] * 2,
+                 [("+1", f"{wire.power(OTHER)}, magic")]],
+             "rolls that read the same keep their own parts", f"{text} {got}")
+
+    _, got = told(swing(one, 15, 4))
+    out.that(got == [], "a number that can't say what it is made of is plain", str(got))
+    said = [p for _, s in told(
+        swing(one, 15, 4, Share(3), Share(1, "newfangled")),
+        blow(two, 7, Share(7), Share(4, "bonus", ME, dtypes=(DamageType.FIRE,))))[1]
+        for p in s[0][1]]
+    out.that(said == [("+3", "attack bonus"), ("+1", "newfangled"), ("+7", "damage bonus"),
+                      ("+4", f"{wire.power(ME)} (fire)")],
+             "a plain number, a new word and another kind of damage all read", str(said))
+
+    # -- and a real fight: everything rolled is in the log, and adds up
+    fight = Session.create(seed=1, level=1, pcs=["fighter", "wizard", "rogue", "cleric"])
+    for _ in range(60):
+        if fight.gate.question is not None:
+            fight.answer(0)
+        elif fight.encounter.finished or fight.current is None:
+            break
+        else:
+            scores = [fight.policy.score(fight.world, fight.encounter, fight.current, o)
+                      for o in fight.options()]
+            fight.act(scores.index(max(scores)))
+    telling, rolled, listed, wrong = render.Telling(), 0, 0, []
+    for event in fight.world.bus.log:
+        span, within = telling.add(event)
+        text, bits = telling.tell(fight, (span, within))
+        rolled += sum(isinstance(e, AttackRolled) or (
+            isinstance(e, DamageApplied) and bool(e.amount)) for e in span)
+        for bit in bits:
+            listed += len(bit.sums)
+            for s in bit.sums:
+                if sum(int(p.amount) for p in s.parts) != int(s.head.split()[0]):
+                    wrong.append((text, s))
+    out.that(rolled > 20 and listed >= rolled and not wrong,
+             "in a real fight every roll and every blow is listed and adds up",
+             f"{rolled} rolled, {listed} listed, {wrong[:1]}")
+
+
 def a_jump_is_offered_and_told(out: Result) -> None:
     """Where a jump lands, how likely, and what came of it, for the page. #2555."""
     from combat_engine.api import render
@@ -229906,6 +230016,10 @@ DRIVERS = {
     "dice_told": (
         an_effect_shows_its_dice,
         "an effect that adds dice says which, and not +0 (#2383)",
+    ),
+    "sums_told": (
+        a_number_in_the_log_lists_its_parts,
+        "a roll or damage in the log lists what it is made of (#2383)",
     ),
     "jump_told": (
         a_jump_is_offered_and_told,
