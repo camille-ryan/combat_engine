@@ -1528,7 +1528,7 @@ _M5684_BLED = "an enemy bloodies it"
     "m5684a3",
     level=13,
     usage=ENCOUNTER,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M5684_BLED,

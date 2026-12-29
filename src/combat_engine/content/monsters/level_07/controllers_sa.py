@@ -4788,7 +4788,7 @@ def m6427a1(c: Cast) -> None:
     "m6427a2",
     level=7,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
 )

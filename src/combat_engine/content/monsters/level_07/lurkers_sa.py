@@ -443,7 +443,7 @@ def m1496a4(c: Cast) -> None:
     )
 
 
-@power("m1496a5", level=7, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
+@power("m1496a5", level=7, usage=AT_WILL, action=ActionType.MOVE, reach=PERSONAL, target=NO_TARGET)
 def m1496a5(c: Cast) -> None:
     me = c.me
     c.bonus(AC, 4, on=me, until=When.EOT, when=lambda ctx: bool(ctx.get("opportunity")))

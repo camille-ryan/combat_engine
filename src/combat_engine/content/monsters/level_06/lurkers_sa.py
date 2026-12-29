@@ -49,6 +49,7 @@ from combat_engine.content.monsters.level_05.lurkers_sa import (
     _DISLIKED_ROLL,
     _disliked_my_roll,
 )
+from combat_engine.content.monsters.veil import until_its_attack_is_over
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1236,16 +1237,19 @@ def m6408a5(c: Cast) -> None:
     level=6,
     usage=Usage.RECHARGE,
     recharge=4,
-    action=STANDARD,
+    action=ActionType.MOVE,
     reach=PERSONAL,
     target=SELF,
     keywords=[Keyword.FIRE, Keyword.ILLUSION, Keyword.TELEPORTATION],
 )
 def m6408a6(c: Cast) -> None:
     _splash_adjacent(c, 5, DamageType.FIRE)
-    _vanish_until_it_swings(c, When.EONT)
+    going = c.effect(f"{c.ref} unseen", until=When.SUSTAIN, sustain=STANDARD, on=c.me)
+    veil = c.invisible(until=When.ENCOUNTER)
+    if going is not None and veil is not None:
+        going.on_end.append(lambda: c.end_effect(veil))
+    until_its_attack_is_over(c, going, veil, listen=When.ENCOUNTER)
     c.teleport(10)
-
 
 @power(
     "m6408a7",
