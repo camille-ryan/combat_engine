@@ -309,6 +309,12 @@ def _half_fall(c: Cast, *, until: When = When.ENCOUNTER) -> None:
 # -- level 2 ----------------------------------------------------------------
 
 
+def _jumps_better(c: Cast) -> None:
+    """*"A +2 item bonus to Athletics checks to jump."* `movement.jump` rolls it."""
+    c.bonus("skill:athletics", 2, on=c.me, kind="item",
+            when=lambda ctx: ctx.get("purpose") == "jump")
+
+
 @power("i1270p1", level=2, cls=ITEM, usage=DAILY, action=ActionType.NONE,
        reach=PERSONAL, target=SELF, keywords=[Keyword.TELEPORTATION],
        trigger="you fall",
@@ -366,10 +372,9 @@ def i756p1(c: Cast) -> None:
 
 
 @power("i2743x1", level=3, cls=ITEM, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, out_of_combat=True)
+       reach=PERSONAL, target=SELF)
 def i2743x1(c: Cast) -> None:
-    """`c.jump` crosses ground and asks for no check, so a bonus to the
-    Athletics behind a jump has nothing to land on."""
+    _jumps_better(c)
 
 
 @power("i2743p1", level=3, cls=ITEM, usage=DAILY, action=MOVE,
@@ -752,10 +757,9 @@ def i3220x1(c: Cast) -> None:
 
 
 @power("i748x1", level=6, cls=ITEM, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, out_of_combat=True)
+       reach=PERSONAL, target=SELF)
 def i748x1(c: Cast) -> None:
-    """`c.jump` asks for no Athletics check, so the printed bonus has no
-    roll in a fight to reach."""
+    _jumps_better(c)
 
 
 @power("i748p1", level=6, cls=ITEM, usage=ENCOUNTER, action=MOVE,
@@ -1099,10 +1103,9 @@ def i840p1(c: Cast) -> None:
 
 
 @power("i3215x1", level=9, cls=ITEM, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, out_of_combat=True)
+       reach=PERSONAL, target=SELF)
 def i3215x1(c: Cast) -> None:
-    """`c.jump` asks for no Athletics check, so the printed bonus has no
-    roll in a fight to reach."""
+    _jumps_better(c)
 
 
 @power("i3215p1", level=9, cls=ITEM, usage=ENCOUNTER, action=MOVE,
