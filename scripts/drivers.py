@@ -192727,7 +192727,7 @@ def a_wall_between_two_squares_of_a_map(out: Result) -> None:
     import copy
     from pathlib import Path
 
-    from combat_engine.engine import Bus, Encounter, Grid, Rng, Side, Team
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, Side, Team, World
     from combat_engine.engine.components import Position
     from combat_engine.engine.types import Size
     from combat_engine.story import module as mod
