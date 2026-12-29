@@ -167550,6 +167550,9 @@ def a_kind_is_told_from_a_name(out: Result) -> None:
         "Zzcutters, old zzcutters and young zzcutters.",
         "A zzabus is here, a tired zzabus.",
         "Zzguardsmen came, a zzguardsmen hall, the zzguardsmen. One zzguardsman left.",
+        "Zzisle Zzkeepers stand here. The bald zzkeeper who sleeps is no help.",
+        "Zzada Zzcooper, Zzada Zzcooper, Zzada Zzcooper, Zzada Zzcooper. Ask the zzcooper.",
+        "Zzisle Zzdrover! Zzisle Zzdrover! Two zzdrovers of the isle came.",
     ]
     names = {
         "Zzwarden": "the Zzwarden",             # behind an article
@@ -167563,6 +167566,10 @@ def a_kind_is_told_from_a_name(out: Result) -> None:
         "one of the zzporters": "one of the zzporters",
         "Zzabus": "the zzabus", "Zzguardsmen": "one of the zzguardsmen",
         "Zzory": "Zzory", "Zzilla": "Zzilla", "Old Zzfar": "Old Zzfar",
+        "Zzisle Zzkeepers": "one of the Zzisle Zzkeepers",   # a heading's capitals
+        "Zzisle Zzdrover": "the Zzisle Zzdrover",            # small only as more than one
+        "Zzory, Zzkeeper": "Zzory, Zzkeeper",   # a name, and what they are
+        "Zzada Zzcooper": "Zzada Zzcooper",     # a surname that is a word as well
         "Zzunseen Zzilla": "Zzunseen Zzilla", "Zznobody": "Zznobody",
     }
     got = {n: kinds.called(n, " ".join(book)) for n in names}
