@@ -1608,7 +1608,7 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
     for action in options:
         if action.kind == "jump" and action.dest in over:
             lands = max(0.0, min(1.0, (21 - over[action.dest].dc + springs) / 20))
-            why = risk_along(world, actor, list(action.path))
+            why = risk_along(world, actor, list(action.path), leap=over[action.dest].length)
             sure = "Sure to land there" if lands >= 1 else (
                 f"{lands:.0%} to land there (Athletics), or it comes down short")
             jumps[f"{action.dest[0]},{action.dest[1]}"] = dto.JumpDTO(

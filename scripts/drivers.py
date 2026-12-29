@@ -143647,6 +143647,14 @@ def a_jump_is_offered_and_told(out: Result) -> None:
     out.that(bool(sure) and all(not j.risky and j.says == "Sure to land there" for j in sure),
              "one that needs no roll is sure", str([j.says for j in sure]))
     out.that([tuple(sq) for sq in one.path] == list(key.path), "along its own way", str(one.path))
+    out.that(key.length > 1 and not any("danger" in j.says for j in move.jumps.values()),
+             "and what it passes over is no danger to it",
+             str([j.says for j in move.jumps.values()]))
+    walks = {k: move.warnings.get(k, "") for k in move.jumps if k in move.paths}
+    out.that(bool(walks) and all("danger you can see" in w for w in walks.values())
+             and not {f"{a},{b}" for a, b in move.free} & set(walks),
+             "and a walk to the same squares, through the pit, is no longer called safe (#2584)",
+             str(walks))
 
     for die, word, lands in ((20, "far enough", True), (2, "it falls short", False)):
         fight, me = board()
