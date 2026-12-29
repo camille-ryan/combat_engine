@@ -174305,6 +174305,64 @@ def a_price_of_two_swings_minds_the_target(out: Result) -> None:
              f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
 
 
+def a_cheap_second_wind_is_taken_before_the_dear_one(out: Result) -> None:
+    """`p13211`: "You use your second wind", for a minor action. The AI gave it no worth,
+    and spent the main action on the ordinary one with this in hand. #2278."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import ActionPoints, Health, Powers
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    ref = "p13211"
+
+    def turn(share: float, holds: bool = True, taken: bool = False) -> list[tuple[str, str]]:
+        T.clear()
+        D.forget()
+        w = World(Grid(20, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("fighter", 5, []), (5, 5))
+        known = w.need(me, Powers)
+        known.known = [r for r in known.known if r != ref] + [ref] * holds
+        dummy.spawn(w, 5, (6, 5), team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(3):
+            if w.turn == me:
+                break
+            enc.advance()
+        w.drop(me, ActionPoints)
+        h = w.need(me, Health)
+        h.hp = max(1, int(h.max_hp * share))
+        if taken:
+            known.note_use("second-wind", 1)
+        pol, did = D.DoctrinePolicy(), []
+        for _ in range(8):
+            act = pol.act(w, enc, me, legal(w, enc, me))
+            did.append((act.kind, act.ref))
+            if act.kind == "end":
+                break
+            perform(w, enc, me, act)
+        return did
+
+    def winds(did: list[tuple[str, str]]) -> int:
+        return sum(k == "second_wind" or r == ref for k, r in did)
+
+    did = turn(0.2)
+    out.that(("power", ref) in did and winds(did) == 1,
+             "**badly hurt, it takes the second wind that costs a small action**", f"{did}")
+    out.that(any(k in ("power", "charge") and r != ref for k, r in did),
+             "**and still attacks in the same turn**", f"{did}")
+    did = turn(0.2, holds=False)
+    out.that(("second_wind", "") in did, "control: without the power, the ordinary one", f"{did}")
+    did = turn(1.0)
+    out.that(winds(did) == 0, "control: unhurt, neither", f"{did}")
+    did = turn(0.2, taken=True)
+    out.that(winds(did) == 0, "**once taken this fight, the power is worth nothing**", f"{did}")
+
+
 def a_price_has_as_many_criticals_as_the_die(out: Result) -> None:
     """A 20 comes up as often against a hard enemy as against an easy one, so what a
     critical adds does not shrink with the chance to hit. #2544."""
@@ -225247,6 +225305,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "cheap_second_wind": (
+        a_cheap_second_wind_is_taken_before_the_dear_one,
+        "a second wind for a small action is taken before the one for the main action (#2278)",
     ),
     "price_criticals": (
         a_price_has_as_many_criticals_as_the_die,

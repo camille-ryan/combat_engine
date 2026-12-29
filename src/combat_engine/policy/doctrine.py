@@ -224,11 +224,20 @@ from __future__ import annotations
 
 import inspect
 from dataclasses import dataclass, field, replace
+from functools import cache
 from itertools import pairwise
 from typing import Any
 
 from combat_engine.engine.actions import Action
-from combat_engine.engine.components import Barrier, Budget, Health, Movement, Position, Side
+from combat_engine.engine.components import (
+    Barrier,
+    Budget,
+    Health,
+    Movement,
+    Position,
+    Powers,
+    Side,
+)
 from combat_engine.engine.dsl import (
     candidates,
     get,
@@ -248,6 +257,7 @@ from combat_engine.engine.query import (
     enemies,
     flanked_by,
     flankers,
+    granted_actions,
     is_,
     notices,
     speed,
@@ -554,6 +564,32 @@ def heals(ref: str) -> bool:
         src = ""
     out = _HEALS[ref] = any(v in src for v in _HEAL_VERBS)
     return out
+
+
+@cache
+def own_second_wind(ref: str) -> bool:
+    """Is this row the user's own second wind, for less than a main action? #2278."""
+    p = get(ref) if ref else None
+    if (p is None or p.body is None or p.triggers or p.target.side != "self"
+            or p.action not in (ActionType.MINOR, ActionType.FREE)):
+        return False
+    try:
+        text = inspect.getsource(p.body)
+    except (OSError, TypeError):
+        return False
+    return "c.second_wind(on=c.me" in text or "c.second_wind()" in text
+
+
+def cheaper_second_wind(world: Any, encounter: Encounter, actor: int) -> bool:
+    """Could it take its second wind now without its main action?"""
+    known = world.get(actor, Powers)
+    # A grant with a condition has more words after its cost, and is none of these.
+    costs = {cost for cost in (ActionType.MINOR, ActionType.FREE, ActionType.MOVE)
+             if ("second_wind", cost.value) in granted_actions(world, actor)}
+    if known is not None:
+        costs |= {get(r).action for r in known.known
+                  if own_second_wind(r) and known.available(r)}
+    return any(encounter.can_spend(actor, cost) for cost in costs)
 
 
 def hurts(ref: str) -> bool:
@@ -3045,6 +3081,14 @@ class DoctrinePolicy:
             # this one predicate rather than a second copy of the approach rules.
             f["is_total_defence"] = 0.0
         f.update(doctrine_features(world, encounter, actor, action))
+        if own_second_wind(action.ref) and action.kind == "power" and (
+                not world.need(actor, Powers).times("second-wind")
+                and world.need(actor, Health).surges > 0):
+            f["is_second_wind"], f["inert_wastes_action"] = 1.0, 0.0
+        elif (action.kind == "second_wind" and action.cost is ActionType.STANDARD
+                and cheaper_second_wind(world, encounter, actor)):
+            # The same for a small action, and the main one is left for a blow. #2278.
+            f["is_second_wind"] = 0.0
         if _lets_it_act(world, encounter, actor, action):
             # Shut in it can do nothing at all. The flats for dropping something outweighed
             # a weak creature's attacks, and it never came out. #2543.
