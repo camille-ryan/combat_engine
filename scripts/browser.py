@@ -1062,18 +1062,32 @@ def _check_sums(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         return page.close()
     card = page.locator("#card")
     wrong = []
-    for at in range(numbers.count()):
+
+    def pointed(at: int) -> list | None:
+        """The number and its card in one read, or None if the pointer is not on it: a new
+        line scrolls the log, the number slides away and its card shuts."""
         numbers.nth(at).hover()
-        _became(page, lambda: card.locator(".sum-card").count() == 1)
-        # In one read: the log still grows, and may put another card under the pointer.
-        amounts, names, says, whole = card.evaluate("""card => [
-            ...[".sum-amount", ".card-name", ".sum-says"].map(
-                part => [...card.querySelectorAll(part)].map(e => e.innerText)),
-            card.innerText]""")
-        if not amounts or sum(map(int, amounts)) != sum(int(t.split()[0]) for t in names) \
-                or not all(t.strip() for t in says):
-            wrong.append((numbers.nth(at).inner_text(), whole))
-    check.that(not wrong, "each lists its parts, and they add up", str(wrong[:1]))
+        return page.evaluate("""at => {
+            const on = document.querySelectorAll("#log .narration .sum")[at];
+            const card = document.querySelector("#card");
+            if (!on.matches(":hover") || !card.querySelector(".sum-card")) return null;
+            return [on.innerText, ...[".card-name", ".sum-amount", ".sum-says"].map(
+                part => [...card.querySelectorAll(part)].map(e => e.innerText))];
+        }""", at)
+
+    for at in range(numbers.count()):
+        seen: list = []
+        if not _became(page, lambda at=at, seen=seen: seen.append(pointed(at)) or seen[-1]):
+            wrong.append((at, "no card"))
+            continue
+        number, heads, amounts, says = seen[-1]
+        total = sum(int(t.split()[0]) for t in heads)
+        # "13+10" is the die and what is added to it.
+        if not amounts or not all(t.strip() for t in says) \
+                or {sum(map(int, amounts)), sum(map(int, re.findall(r"[+-]?\d+", number)))
+                    } != {total}:
+            wrong.append(tuple(seen[-1]))
+    check.that(not wrong, "each lists its parts, and they add up to that number", str(wrong[:1]))
     page.mouse.move(5, 5)
     check.that(_became(page, lambda: not card.is_visible()),
                "the list goes away with the pointer", card.inner_text()[:80])
