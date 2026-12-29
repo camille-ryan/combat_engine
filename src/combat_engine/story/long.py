@@ -42,7 +42,7 @@ def begin(run: ch.Running) -> dict[str, Any]:
 
 def keep(run: ch.Running, was: dict[str, Any]) -> dict[str, Any]:
     return {
-        "needs": run.needs, "limit": run.limit,
+        "needs": run.needs, "limit": run.limit, "advantages": run.advantages,
         "successes": run.successes, "failures": run.failures,
         "primaries": run.primaries, "bonus": run.pending_bonus, "rerolls": run.rerolls,
         "spent": sorted(run.spent), "opened": sorted(run.opened),
@@ -68,7 +68,7 @@ def again(scene: Scene, was: dict[str, Any], *, party_level: int,
     run.needs, run.limit = was["needs"], was["limit"]
     run.successes, run.failures = was["successes"], was["failures"]
     run.primaries, run.pending_bonus = was["primaries"], was["bonus"]
-    run.rerolls = was["rerolls"]
+    run.rerolls, run.advantages = was["rerolls"], was["advantages"]
     run.spent, run.opened = set(was["spent"]), set(was["opened"])
     run.won_with, run.cap_bonus = dict(was["won_with"]), dict(was["raised"])
     run.unlisted = {(slot, skill) for slot, skill in was["unlisted"]}
@@ -167,8 +167,11 @@ def run_out(campaign: Campaign, module: Module, here: Scene) -> list[str]:
             and ((whole := module.scenes.get(sid)) is None or not ahead(campaign, whole))]
 
 
-def stands(successes: int, needs: int, failures: int, limit: int) -> str:
+def stands(was: dict[str, Any]) -> str:
     """The tally, as the player reads it."""
+    successes, needs, failures, limit, left = (
+        was[k] for k in ("successes", "needs", "failures", "limit", "advantages"))
     return (f"So far: {successes} of {needs}, and "
             f"{failures or 'no'} failure{'' if failures == 1 else 's'}. "
-            f"{limit} would be too many.")
+            f"{limit} would be too many."
+            + (f" The party has {left} advantage{'' if left == 1 else 's'} left." if left else ""))

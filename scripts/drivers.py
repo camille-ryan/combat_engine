@@ -131677,6 +131677,143 @@ def a_failure_in_a_long_challenge_bites_when_it_happens(out: Result) -> None:
     out.that(not refused, "one written badly is refused", str(refused))
 
 
+def a_hard_success_can_buy_more(out: Result) -> None:
+    """**A big challenge gives the party advantages to spend.** #2375.
+
+    > *"yes and yes."*
+
+    The Rules Compendium's table gives 2, 4 and 6 at complexity 3, 4 and 5. A success at a
+    hard number may count as two, or take a failure away and not count itself.
+    """
+    import json
+    from dataclasses import replace
+    from pathlib import Path
+
+    from combat_engine.dc import dc as dc_for
+    from combat_engine.story import challenge as ch
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    # Level 2 in a hall of heroes who can't miss: the number is what is hard, not the roll.
+    low, high = dc_for(2, "moderate"), dc_for(2, "hard")
+    near = (low + high) // 2 + 1
+
+    def book(dc: int = high, complexity: int = 5, **more: Any) -> Any:
+        return mod.parse({
+            "id": "probe", "party_level": 2, "party_size": 5, "start": "a", "scenes": [
+                {"id": "a", "kind": "skill_challenge", "sets": "The town.",
+                 "complexity": complexity, "exits": ["b"], "level": 2,
+                 "caps": {"arcana": 12, "bluff": 12},
+                 "primary": [{"skill": "arcana", "dc": dc}, {"skill": "bluff", "dc": 90}],
+                 **more},
+                {"id": "b", "kind": "roleplay", "sets": "A yard.", "exits": []}]},
+            Path("<driver>"))
+
+    def play(built: Any, skills: str = "arcana", spend: Any = None,
+             sure: bool = True) -> Any:
+        """The scene played, each try in turn, by heroes who always make a hard number."""
+        camp, turn = run_mod.begin(built, seed=3), iter(skills.split() * 60)
+        real = ch.Table.check
+
+        def check(self: Any, slot: int, skill: str, dc: int) -> Any:
+            got = real(self, slot, skill, dc)
+            return replace(got, total=max(got.total, 60), success=True) if (
+                skill != "bluff" and sure) else replace(got, total=1, success=False)
+
+        ch.Table.check = check              # ty: ignore[invalid-assignment]
+        try:
+            return run_mod.step(camp, built, record=False, spend=spend,
+                                choose=lambda _r, _t: (0, next(turn))), camp
+        finally:
+            ch.Table.check = real
+
+    def tries(made: Any) -> list[tuple[str, str]]:
+        return [(a.counted, a.spent) for a in made.challenge_tries]
+
+    made, _c = play(book())
+    out.that(made.challenge == (12, 0, True) and len(tries(made)) == 6
+             and [s for _c2, s in tries(made)].count("twice") == 6,
+             "twelve successes are six hard ones, each counted twice", str(tries(made)))
+    lines = "\n".join(ln.shown for ln in made.lines)
+    out.that(lines.count("counts twice") == 6, "and the player reads that they do", lines[-300:])
+    for size, many in ((1, 0), (2, 0), (3, 2), (4, 4)):
+        spent = [s for _c2, s in tries(play(book(complexity=size))[0]) if s]
+        out.that(len(spent) == many, f"complexity {size} has {many}, as printed", str(spent))
+
+    out.that(not any(s for _c2, s in tries(play(book(low))[0])),
+             "a moderate number earns none")
+    out.that(all(s for _c2, s in tries(play(book(near))[0]))
+             and not any(s for _c2, s in tries(play(book(near - 1))[0])),
+             "and one nearer the hard number than the moderate one does", f"{low} {near} {high}")
+
+    made, _c = play(book(), "arcana bluff bluff arcana arcana arcana arcana arcana arcana")
+    out.that([s for _c2, s in tries(made)][:5] == ["twice", "", "", "back", "twice"]
+             and made.outcome == "won",
+             "with nobody asked, a party one short of losing takes a failure back first",
+             str(tries(made)))
+
+    asked: list[tuple[int, int, int, str]] = []
+
+    def picks(answers: list[str]) -> Any:
+        left = iter(answers)
+
+        def ask(run: Any, skill: str) -> str:
+            asked.append((run.successes, run.failures, run.advantages, skill))
+            return next(left, "keep")
+        return ask
+
+    made, _c = play(book(), "bluff arcana arcana arcana arcana", picks(["back", "keep", "twice"]))
+    out.that(asked[:4] == [(0, 1, 6, "arcana"), (0, 0, 5, "arcana"), (1, 0, 5, "arcana"),
+                           (3, 0, 4, "arcana")],
+             "a player is asked each time: a failure taken back is no success, one kept is "
+             "not spent, and one counted twice is two", str(asked[:4]))
+    out.that(len(asked) == sum(c == "success" for c, _s in tries(made)) - 1,
+             "nobody is asked about the one that wins it, nor about a miss",
+             f"{len(asked)} of {len(tries(made))}")
+    asked.clear()
+    made, _c = play(book(), "arcana", picks(["back", "back"]))
+    out.that([s for _c2, s in tries(made)][:2] == ["", ""] and asked[1][:3] == (1, 0, 6),
+             "with no failure to take back it is an ordinary success, and nothing is spent",
+             str(asked[:2]))
+
+    # -- a skill the page does not list, and everybody at once ---------------
+    built = book(low)
+    camp = run_mod.begin(built, seed=3)
+    scene = built.scenes["a"]
+    from combat_engine.story import table as table_mod
+    floor = table_mod.lay(camp.party, seed=1)
+    run = ch.open_challenge(scene, party_level=2)
+    for slot in range(5):
+        for _ in range(4):
+            ch.attempt(run, floor, slot, "history", allow=True)
+    own = [a.spent for a in run.attempts if a.counted == "success"]
+    out.that(bool(own) and all(s in ("twice", "back") for s in own),
+             "a skill the page does not list is let in at the hard number, and earns one too",
+             str([(a.counted, a.spent) for a in run.attempts]))
+    made, _c = play(book(primary=[{"skill": "arcana", "dc": high, "group": "half"},
+                                  {"skill": "bluff", "dc": 90}]))
+    out.that([s for _c2, s in tries(made)] == ["twice"] * 6,
+             "and so does the whole party together", str(tries(made)))
+
+    # -- one that runs on between scenes ---------------------------------------
+    going = book(spans=["b"], hurdles=[{"sets": "A wall."}, {"sets": "A dog."}])
+    _m, camp = play(going)
+    out.that(camp.long["a"]["advantages"] == 6, "a long one keeps them", str(camp.long)[:200])
+    real = ch.Table.check
+    ch.Table.check = lambda self, i, s, dc: replace(  # ty: ignore[invalid-assignment]
+        real(self, i, s, dc), total=60, success=True)
+    try:
+        for want in (5, 4):
+            made = run_mod.step(camp, going, record=False, choose=lambda _r, _t: (0, "arcana"))
+            camp = save_mod.from_dict(json.loads(json.dumps(save_mod.to_dict(camp))))
+            said = "\n".join(ln.shown for ln in made.lines)
+            out.that(camp.long["a"]["advantages"] == want and f"{want} advantages left" in said,
+                     f"{want} left after one is spent, saved and shown", said[-200:])
+    finally:
+        ch.Table.check = real
+
+
 def a_loss_can_ask_for_one_more_success_later(out: Result) -> None:
     """Lose here and a later challenge wants more to win it. #1947.
 
@@ -165223,7 +165360,7 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
             camp, mod.load(
                 ROOT / "scripts/fixtures/modules/sunken-mill.json"),
             scene, probe_step, floor,
-            Tries(), beat_mod.silent)
+            Tries(), beat_mod.silent, ch.open_challenge(scene, record=camp.record))
         floor.strike()
     finally:
         ch.standing = real_standing
@@ -242352,6 +242489,10 @@ DRIVERS = {
     "challenge_bites": (
         a_failure_in_a_long_challenge_bites_when_it_happens,
         "each failure in a long challenge does something when it happens",
+    ),
+    "challenge_advantages": (
+        a_hard_success_can_buy_more,
+        "a hard success in a big challenge counts twice, or takes a failure back",
     ),
     "challenge_printed": (
         a_printed_challenge_is_a_scene,

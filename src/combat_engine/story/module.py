@@ -163,9 +163,8 @@ ROLES = ("soldier", "brute", "artillery", "skirmisher", "controller", "lurker")
 
 #: The three columns this reads, **by name**, and the order the callers
 #: unpack. Named rather than `SELECT *` for the reason `dc.py` gives: a
-#: positional read goes wrong silently the day the importer adds a column,
-#: and `rules_complexity` already carries a fourth (`advantages`) that
-#: nothing here wants.
+#: positional read goes wrong silently the day the importer adds a column.
+#: A fourth, `advantages`, is read on its own below.
 _COLUMNS = ("successes", "moderate", "hard")
 
 #: How many rows the glossary prints. A short table is the failure that
@@ -216,6 +215,17 @@ def complexity_table() -> dict[int, tuple[int, int, int]]:
             f" (`scripts/build.py`). See #1001 for the import."
         )
     return rows
+
+
+@cache
+def advantages(complexity: int) -> int:
+    """How many advantages the table gives a challenge of this complexity. #2375."""
+    from combat_engine.db import game
+
+    row = game().execute("SELECT advantages FROM rules_complexity WHERE complexity = ?",
+                         (complexity,)).fetchone()
+    return int(row["advantages"]) if row else 0
+
 
 #: What a successful secondary skill check is worth. Both readings are printed
 #: and a module says which it means; this is the default when it does not.

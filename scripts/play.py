@@ -51,6 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from combat_engine.db import localisation
 from combat_engine.story import Party, importer, intake, reached
 from combat_engine.story import beat as beat_mod
+from combat_engine.story import challenge as challenge_mod
 from combat_engine.story import doors as doors_mod
 from combat_engine.story import maker as maker_mod
 from combat_engine.story import module as module_mod
@@ -302,6 +303,25 @@ def choose_door(ways: tuple[doors_mod.Door, ...]) -> str:
             return ""
         if said.isdigit() and int(said) < len(ways):
             return ways[int(said)].to
+        print(f"     a number from 0 to {len(ways) - 1}, or Enter.")
+
+
+def choose_advantage(run: challenge_mod.Running, skill: str) -> str:
+    """What a hard success is spent on. Only at a terminal, as above. #2375."""
+    ways = [(challenge_mod.TWICE, "count it twice")]
+    if run.failures:
+        ways.append((challenge_mod.BACK, "take back a failure instead"))
+    ways.append((challenge_mod.KEEP, "count it once, and keep the advantage"))
+    print(f"   {skill} was a hard one, and made. {run.tally}.")
+    for i, (_way, says) in enumerate(ways):
+        print(f"      {i}  {says}")
+    while True:
+        try:
+            said = input("     [0] ").strip() or "0"
+        except EOFError:
+            return challenge_mod.sensible(run, skill)
+        if said.isdigit() and int(said) < len(ways):
+            return ways[int(said)][0]
         print(f"     a number from 0 to {len(ways) - 1}, or Enter.")
 
 
@@ -847,6 +867,7 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
             # form the drivers assert on. #1765.
             may_end=scene_over if live else None,
             whither=choose_door if live else None,
+            spend=choose_advantage if live else None,
             narrate=(lambda line: print(
                 f"   {line if dice else line.named(printed)}", flush=True))
             if live else None,
