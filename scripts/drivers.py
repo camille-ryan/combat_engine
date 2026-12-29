@@ -173934,6 +173934,30 @@ def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
     out.that(("drop", "statue") not in did and shut,
              "and when ending it would cost the attack itself", f"{did}")
 
+    # A weak creature too. The flats for dropping something, and for a form that goes by the
+    # name of the row that laid it, came to more than its attacks are worth. #2543.
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import ActionType
+
+    w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+    foe = loader.spawn(w, "m239", (5, 6), team=Team.ENEMY)
+    chargen.spawn(w, chargen.Character("fighter", 1, []), (6, 6))
+    D.forget()
+    enc = Encounter(w)
+    enc.start()
+    for _ in range(3):
+        if w.turn == foe:
+            break
+        enc.advance()
+    c = Cast(world=w, me=foe, ref="m239a0", target=foe)
+    c.form(until=When.ENCOUNTER, revert=ActionType.MINOR, label="m239a0")
+    c.only_action("m239a0", on=foe, until=When.ENCOUNTER)
+    act = D.DoctrinePolicy().act(w, enc, foe, legal(w, enc, foe))
+    out.that((act.kind, act.ref) == ("drop", "m239a0"),
+             "**a weak creature shut in its own form comes out as well**",
+             f"{act.kind} {act.ref}")
+
 
 def a_price_counts_what_the_attack_sets_off(out: Result) -> None:
     """The AI's price for a blow against the blow really struck. #1941, #2033, #2085.

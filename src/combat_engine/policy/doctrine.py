@@ -2371,7 +2371,7 @@ def doctrine_features(
     # already on the creature, so casting it again buys nothing. `Effect.label` is
     # prefixed with the ref that laid it, which is what makes this readable.
     on_myself = action.ref and (not action.targets or tuple(action.targets) == (actor,))
-    if on_myself and running(world, actor, action.ref):
+    if on_myself and action.kind != "drop" and running(world, actor, action.ref):
         f["already_on"] = 1.0
 
     # -- healing --------------------------------------------------------------
@@ -3045,6 +3045,10 @@ class DoctrinePolicy:
             # this one predicate rather than a second copy of the approach rules.
             f["is_total_defence"] = 0.0
         f.update(doctrine_features(world, encounter, actor, action))
+        if _lets_it_act(world, encounter, actor, action):
+            # Shut in it can do nothing at all. The flats for dropping something outweighed
+            # a weak creature's attacks, and it never came out. #2543.
+            f["is_drop"] = f["inert_wastes_action"] = 0.0
         if (action.ref and len(action.targets) == 1 and not f.get("hp_swing")
                 and T.is_mark(action.ref) and not mindless(world, actor)
                 and T.for_blows(world, actor, action.ref)):
