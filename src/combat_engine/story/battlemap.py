@@ -21,7 +21,10 @@ is `{"foe": "the miller", "on": "b"}`. `{"ally": "the guard"}` is where one of t
 allies stands; those without a letter stand by the party. `{"is": "fence", "what": "cage
 bars"}` nobody walks through and everybody shoots through, and a map may have many.
 `{"is": "open", "what": "curtain", "hides": true}` is the other way about: nobody sees past
-it and anybody walks through, slowly if it is `rough`. #2308.
+it and anybody walks through, slowly if it is `rough`. #2308. Rough ground that no card
+has a word for says which it counts as: `{"is": "rough", "what": "stairs", "slow":
+"uneven stone"}`. Stairs say which way they climb, as `"up": "north"`, the top row being
+north; where the page tells only the line they run along, `"up": "north or south"`. #2536.
 
 `{"trap": "the arrow slits"}` is where a trap of the scene's stands, once for each square;
 with `"wall": true` it is built into one, and nobody walks there. `{"sets_off": "the arrow
@@ -54,6 +57,7 @@ from . import bars
 Square = tuple[int, int]
 
 SMALLEST, LARGEST = 5, 40
+UPS = ("north", "east", "south", "west", "north or south", "east or west")
 WALL, FLOOR, ROUGH, PARTY, DOOR = "#", ".", ":", "p", "+"
 SOLID, SLOW, OPEN = KINDS = ("solid", "rough", "open")
 #: `in`: whoever stands there is harder to hit. `both`: and so is anybody they
@@ -73,6 +77,10 @@ class Ground:
     dim: bool = False
     #: Nobody sees past it, and whoever stands in it sees and is seen.
     hides: bool = False
+    #: What a card calls such going, where that isn't what the players read.
+    slow: str = ""
+    #: On stairs: the way one walks to go up, one of `UPS`. Empty: the map doesn't say.
+    up: str = ""
 
 
 @dataclass(frozen=True)
@@ -207,7 +215,7 @@ class Plan:
                 continue
             world.zones.create(
                 0, ground.what, squares, When.ENCOUNTER,
-                difficult=ground.what if ground.kind == SLOW else False,
+                difficult=(ground.slow or ground.what) if ground.kind == SLOW else False,
                 obscured="dim" if ground.dim else "", blocks_sight=ground.hides)
             if ground.cover:
                 _covers(world, squares, ground.cover)
@@ -463,24 +471,30 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
             else:
                 leaves.append((letter, leaf))
         elif (not isinstance(said, dict)
-              or set(said) - {"is", "what", "cover", "dim", "hides",
-                              *([HARM] * (said.get("is") == SOLID))}
+              or set(said) - {"is", "what", "cover", "dim", "hides", "up",
+                              *([HARM] * (said.get("is") == SOLID)),
+                              *(["slow"] * (said.get("is") == SLOW))}
               or said.get(HARM, True) is not True
               or said.get("is") not in KINDS or not str(said.get("what", "")).strip()
               or said.get("cover", IN) not in COVERS
               or said.get("hides", True) is not True
+              or said.get("up", UPS[0]) not in UPS
               or not isinstance(said.get("dim", False), bool)):
             wrong(f"{letter!r} is a foe's name, or 'is' ({', '.join(KINDS)}) and "
                   "'what', with 'cover' ({', '.join(COVERS)}) and 'dim' if the page says so, "
-                  "or 'hides' (true) if nobody sees past it")
+                  "'hides' (true) if nobody sees past it, or 'up' for stairs "
+                  f"({', '.join(UPS)})")
         elif said["is"] == SOLID and set(said) - {"is", "what", HARM}:
             wrong(f"{letter!r} is solid, so nobody stands in it")
-        elif said["is"] == SLOW and "hides" not in said and not label(said["what"]):
-            wrong(f"{letter!r}: {said['what']!r} is no sort of rough ground we know")
+        elif said["is"] == SLOW and ("slow" in said or "hides" not in said) and not label(
+                sort := said.get("slow", said["what"])):
+            wrong(f"{letter!r}: {sort!r} is no sort of rough ground we know; 'slow' may "
+                  "name one, and 'what' is then free")
         else:
             ground.append((letter, Ground(said["is"], said["what"].strip(),
                                           said.get("cover", ""), said.get("dim", False),
-                                          "hides" in said)))
+                                          "hides" in said, said.get("slow", ""),
+                                          said.get("up", ""))))
             harms += [letter] * (HARM in said)
     hard = {k for k, g in ground if g.kind == SOLID}
     stood = {ROUGH, *harms, *(k for k, _ in ground), *(k for k, _ in whole)} - hard
