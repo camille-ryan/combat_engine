@@ -213943,7 +213943,7 @@ def a_thunder_daze_and_a_long_move_ward_on_a_staged_board(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY, get
-    from combat_engine.engine.events import ConditionApplied
+    from combat_engine.engine.events import ConditionApplied, Hit
     from combat_engine.engine.grid import footprint
     from combat_engine.engine.types import Condition, Keyword
 
@@ -213978,7 +213978,8 @@ def a_thunder_daze_and_a_long_move_ward_on_a_staged_board(out: Result) -> None:
         world.grid.place(who, footprint(where, pos.size))
     _ = far
 
-    cast = Cast(world=world, me=me, ref="i1510p1", target=foes[0])
+    cast = Cast(world=world, me=me, ref="i1510p1",
+                trigger=Hit(me, foes[0], bard, critical=False))
     n = len(world.bus.log)
     REGISTRY["i1510p1"].body(cast)
     dazed = {e.target for e in world.bus.log[n:]
@@ -214004,7 +214005,7 @@ def a_thunder_daze_and_a_long_move_ward_on_a_staged_board(out: Result) -> None:
         pos.square, pos.spans = where, frozenset()
         out_of_reach.grid.place(who, footprint(where, pos.size))
     cast2 = Cast(world=out_of_reach, me=me2, ref="i1510p1",
-                 target=others[0])
+                 trigger=Hit(me2, others[0], bard, critical=False))
     n = len(out_of_reach.bus.log)
     REGISTRY["i1510p1"].body(cast2)
     spread = {e.target for e in out_of_reach.bus.log[n:]
