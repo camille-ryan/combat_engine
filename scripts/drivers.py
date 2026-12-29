@@ -122550,7 +122550,8 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
     from combat_engine.engine.components import Health
-    from combat_engine.policy import doctrine
+    from combat_engine.engine.events import ItemConsumed
+    from combat_engine.policy import doctrine, spending
     from combat_engine.story import module as mod
     from combat_engine.story import run, table
     from combat_engine.story import save as saves
@@ -122558,13 +122559,19 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     mill = "scripts/fixtures/modules/sunken-mill.json"
 
     class Watches:
-        """Sees the fight and touches nothing."""
+        """Sees the fight and touches nothing, but for saying who may use up an oil: the
+        companions, and never a player's own hero unasked. #1102."""
 
         world = None
+
+        def __init__(self, humans: tuple[int, ...] = ()) -> None:
+            self.humans = humans
 
         def sit(self, world, encounter, policy):  # noqa: ANN001, ANN202
             del encounter
             self.world = world
+            spending.let(world, [eid for slot, eid in enumerate(table.characters(world))
+                                 if slot not in self.humans])
             return policy
 
         def called(self, eid: int, name: str) -> None: ...
@@ -122651,7 +122658,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
           patch.object(saves, "save", lambda *_a, **_k: None)):
         seen_as: dict[str, list[str]] = {}
         for scene, humans in (("cellar", (0,)), ("loft", (1, 2)), ("cellar_alarmed", (3,))):
-            plain, eyes = begun(scene, humans), Watches()
+            plain, eyes = begun(scene, humans), Watches(humans)
             run.step(plain.campaign, plain.module, record=False, seat=eyes, owe=True)
             got = played(scene, humans)
             fight = got["fight"]
@@ -122670,6 +122677,12 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
             out.that(got["sheets"] == sheets(plain),
                      "and the party walks out in the same state", f"{got['sheets']}")
             party = table.characters(fight.world) if fight else []
+            if scene == "cellar_alarmed":
+                used = {e.who for e in fight.world.bus.log if isinstance(e, ItemConsumed)}
+                out.that(bool(used) and used <= {eid for slot, eid in enumerate(party)
+                                                 if slot not in humans},
+                         "a companion uses up what they carry, and the player's hero does not",
+                         f"{used} of {party}, played {humans}")
             mine = {party[i] for i in humans}
             out.that(bool(got["turns"]) and set(got["turns"]) <= mine
                      and {who for _, who in got["kinds"]} <= mine,
@@ -183092,15 +183105,14 @@ def a_climb_is_worth_where_it_ends(out: Result) -> None:
 
 def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
     """The AI scored a jump as if it went nowhere, and a fall as costing nothing. #2555."""
-    from dataclasses import replace
-
     from combat_engine import chargen
     from combat_engine.content import terrain
     from combat_engine.content.loader import spawn
     from combat_engine.engine import Bus, Grid, Rng, World
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Movement, Trap
+    from combat_engine.engine.components import Health, Movement, Position, Trap
+    from combat_engine.engine.movement import walk
     from combat_engine.engine.skills import modifier
     from combat_engine.engine.turns import Encounter
     from combat_engine.policy import doctrine as D
@@ -183135,12 +183147,11 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
     for gap in ("pit", "drop"):
         w, me, on, menu = board("fighter", gap)
         jump = worth(w, me, on["jump", (9, 6)])
-        if gap == "pit":
-            step = worth(w, me, on["move", (9, 6)])
-            out.that(jump > step, "over a pit, a jump is worth more than the walk through it",
-                     f"{jump:.2f}, {step:.2f}")
-        else:
-            out.that(("move", (9, 6)) not in on, "nobody walks off a drop that hurts", "")
+        # A walk ends at the bottom of a drop. #2360.
+        to = (9, 6) if gap == "pit" else over
+        step = worth(w, me, on["move", to])
+        out.that(jump > step, f"over a {gap}, a jump is worth more than the walk into it",
+                 f"{jump:.2f}, {step:.2f}")
         got = pol.act(w, w.encounter, me, menu)
         out.that(got.kind == "jump", f"**and a fighter past a {gap} jumps**", str(got))
     w, me, on, _ = board("wizard", "pit")
@@ -183156,12 +183167,25 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
              and each[0] < got < each[1],
              "**so a jump is worth its landings, each by its chance**", f"{got:.2f} of {each}")
     w, me, on, _ = board("fighter", "drop")
-    way = replace(on["jump", (9, 6)], path=((6, 6), (7, 6), (8, 6), (9, 6)))
+    out.that(("move", (9, 6)) not in on, "nobody walks on past a drop that hurts")
+    way = on["move", over]
     fell = D._falls(w, me, way.dest, way.path)
     out.that(abs(fell - T.risked(w, me, 11.0)) < 1e-9 and fell > 0,
-             "**four squares down is two dice, walked into on the way as well**", f"{fell:.2f}")
+             "**four squares down is two dice, and counted once**", f"{fell:.2f}")
     w.need(me, Movement).using = "fly"
     out.that(D._falls(w, me, way.dest, way.path) == 0, "and nothing to a flier")
+    for mode in ("climb", "fly"):
+        w, me, on, _ = board("fighter", "drop")
+        w.need(me, Movement).modes[mode] = 6
+        T.clear()
+        D.forget()
+        price = D._falls(w, me, over, way.path)
+        had = w.need(me, Health).hp
+        walk(w, me, list(way.path))
+        out.that(price == 0 and w.need(me, Health).hp == had
+                 and w.need(me, Position).square == over,
+                 f"**nor to one with a {mode} speed, who goes down there unhurt**",
+                 f"{price:.2f}, {had - w.need(me, Health).hp} lost")
     # -- an opening on the way: the foe reaches only squares it flies over -
     w, me, on, _ = board("fighter", "pit")
     w.grid.blocking.discard((8, 7))

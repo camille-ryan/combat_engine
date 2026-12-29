@@ -2399,6 +2399,9 @@ def _falls(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     pos = world.get(actor, Position)
     if pos is None or not world.grid.elevation or airborne(world, actor):
         return 0.0
+    # On its own feet it falls nowhere: it climbs down, or flies over. #2360.
+    if (mv := world.get(actor, Movement)) and (mv.modes.get("climb") or mv.modes.get("fly")):
+        return 0.0
     # Whoever starts on a ledge has no height of its own yet. #2360.
     at, dice = max(pos.height, world.grid.stand(pos.squares)), 0
     for sq in (*path, *(() if dest is None else (dest,))):
