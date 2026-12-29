@@ -220928,6 +220928,68 @@ def an_adventure_opens_where_its_book_says(out: Result) -> None:
              "two scenes off one page have its talk once, after the first fight", f"{tams} {ids}")
 
 
+def a_name_a_book_misspells_is_one_person(out: Result) -> None:
+    """Two spellings of one name, one of them a slip of the book's, make one person. #2586."""
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import unscan
+
+    def says(name: str, times: int) -> str:
+        return f"Then came {name} again. " * times
+
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp) / "a" / "pages"
+        folder.mkdir(parents=True)
+        (folder / "0001.txt").write_text(
+            says("Halvorn", 20) + says("Brelda", 10) + says("Orstin", 10) + says("Tamrick", 4)
+            + says("Wenlock", 9) + says("Quellis", 10) + says("Quillis", 10) + says("Vorles", 10)
+            + says("Mirdwoman", 10) + says("Lantern", 10) + says("Sorvik", 20))
+        (folder / "0002.txt").write_text(
+            says("Halvornn", 2) + says("Breda", 1) + says("Orsitn", 1) + says("Tamrik", 1)
+            + says("Wenlocke", 2) + says("Quallis", 1) + says("Vorless", 1) + says("Vorle", 1)
+            + says("Mirdwomen", 1) + says("Lanterm", 1) + "It hung a lanterm there. "
+            + says("Zorvik", 1) + says("Sorvak", 1) + says("Halvonr", 1))
+        everybody = ("Halvornn", "Breda", "Orsitn", "Tamrik", "Wenlocke", "Quallis", "Vorle",
+                     "Mirdwomen", "Lanterm", "Zorvik", "Old Sorvak")
+        raw = {"id": "a", "scenes": [
+            {"id": "yard", "_gist": [{"quote": "Halvornn is here."}],
+             "sets": "Halvornn waits by the well. Halvornns do not.",
+             "npcs": [{"name": n, "knows": [f"{n} has the key."]} for n in everybody],
+             "affordances": [{"what": "attack Halvornn", "leads_to": "yard-if"}]},
+            {"id": "yard-if", "foes": [{"name": "Halvonr", "count": 1}]}]}
+        said: list[str] = []
+        with patch.object(unscan, "ENGLISH", Path(tmp) / "no"):
+            unscan._book.cache_clear()
+            got = unscan.spelt(raw, Path(tmp), said.append)
+        unscan._book.cache_clear()
+    yard, fight = got["scenes"]
+    now = dict(zip(everybody, [n["name"] for n in yard["npcs"]], strict=True))
+    for slip, right in (("Halvornn", "Halvorn"), ("Breda", "Brelda"), ("Orsitn", "Orstin"),
+                        ("Old Sorvak", "Old Sorvik")):
+        out.that(now[slip] == right, f"a letter more, fewer, swapped or other: {slip}", now[slip])
+    out.that(now["Wenlocke"] == "Wenlocke", "a name used nearly as often stays", now["Wenlocke"])
+    out.that(now["Tamrik"] == "Tamrik", "so does one whose other spelling is rare too")
+    out.that(now["Quallis"] == "Quallis", "and one that could be either of two")
+    out.that(now["Vorle"] == "Vorle" and now["Mirdwomen"] == "Mirdwomen",
+             "one and many are no slip", f"{now['Vorle']} {now['Mirdwomen']}")
+    out.that(now["Lanterm"] == "Lanterm", "nor is a word the book also writes small")
+    out.that(now["Zorvik"] == "Zorvik", "nor a name that begins with another letter")
+    out.that(yard["sets"] == "Halvorn waits by the well. Halvornns do not."
+             and yard["npcs"][0]["knows"] == ["Halvorn has the key."]
+             and yard["affordances"][0]["what"] == "attack Halvorn"
+             and fight["foes"][0]["name"] == "Halvorn",
+             "it is put right wherever the scenes have it, and nowhere inside a longer word",
+             f"{yard['sets']} {fight}")
+    out.that(yard["_gist"][0]["quote"] == "Halvornn is here.", "what the page had is kept")
+    out.that(len(said) == 5 and "Halvornn" in str(said), "and each is said aloud", str(said))
+    out.that(raw["scenes"][0]["npcs"][0]["name"] == "Halvornn", "the import handed in is as it was")
+    script = Path("scripts/gist.py").read_text()
+    out.that(0 < script.find("unscan.spelt(") < script.find("kinds.put_right("),
+             "the import does it before it asks who has a name")
+
+
 def a_page_of_talk_becomes_somebody_to_meet(out: Result) -> None:
     """Who the party meets, how a scene opens, and what the scanner misread. #2353.
 
@@ -225943,6 +226005,10 @@ DRIVERS = {
     "import_size": (
         an_import_reads_how_big_a_foe_is,
         "a foe an import brings is as big as its card says (#2481)",
+    ),
+    "import_spelling": (
+        a_name_a_book_misspells_is_one_person,
+        "a name a book misspells is one person (#2586)",
     ),
     "import_quotes": (
         an_imported_speech_keeps_its_quote_marks,
