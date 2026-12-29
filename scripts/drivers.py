@@ -191015,6 +191015,42 @@ def a_blow_whose_mark_still_lies_is_struck_again(out: Result) -> None:
              f"{harmless}")
 
 
+def what_is_worn_is_worth_what_it_adds_to_a_blow(out: Result) -> None:
+    """A shop asks whether an item helps its wearer in a fight. #2610, #1443."""
+    from dataclasses import asdict, replace
+
+    from combat_engine import story
+    from combat_engine.engine import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.policy.spending import deals
+    from combat_engine.story import wear
+
+    def alone(cls: str, ref: str = "") -> tuple[Any, int]:
+        """That hero as the shop stands them on a board, with this on or without."""
+        [sheet] = story.Party.of([cls], 5, seed=3).sheets
+        kit = list(sheet.kit)
+        if ref:
+            magic = wear._made(sheet, ref)
+            assert magic is not None
+            kit = [k for k in kit if k["slot"] != magic.slot] + [asdict(magic)]
+        return story.fielded(replace(sheet, kit=kit).character)
+
+    # `i792` adds 2 to a hit with a melee basic attack, `i1520` 1 to Perception.
+    bare = deals(*alone("fighter"))
+    out.that(bare.get("AT_WILL", 0.0) > 0, "THE CONTROL: a fighter alone on a board has a blow",
+             f"{bare}")
+    out.that(deals(*alone("fighter", "i1520")) == bare, "**sharper eyes add nothing to it**")
+    more = deals(*alone("fighter", "i792"))
+    out.that(more["AT_WILL"] > bare["AT_WILL"], "**a harder swing does**", f"{bare} {more}")
+    cast, shot = deals(*alone("wizard")), deals(*alone("wizard", "i792"))
+    out.that(cast == shot, "**one who only casts gains nothing from a swing**", f"{cast} {shot}")
+    world, eid = alone("fighter")
+    first = deals(world, eid)
+    Cast(world=world, me=eid, ref="probe").bonus("damage", 2, on=eid, until=When.ENCOUNTER)
+    out.that(deals(world, eid)["AT_WILL"] > first["AT_WILL"],
+             "and asked twice on one board, the second answer is a new one")
+
+
 def the_ai_halves_what_the_target_halves(out: Result) -> None:
     """A creature that takes half was priced, and shown, as taking all of it. #2211."""
     from combat_engine import chargen
@@ -238758,6 +238794,10 @@ DRIVERS = {
     "forecast_is_the_roll": (
         the_chance_to_hit_is_what_the_roll_needs,
         "the chance to hit that is shown and weighed is the one that is rolled (#2173)",
+    ),
+    "worn_and_dealt": (
+        what_is_worn_is_worth_what_it_adds_to_a_blow,
+        "what an item adds to its wearer's best blow, for a hero alone in a shop (#2610)",
     ),
     "struck_again": (
         a_blow_whose_mark_still_lies_is_struck_again,

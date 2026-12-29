@@ -80,3 +80,35 @@ def _ordinary(level: int) -> int:
         "AND (rank IS NULL OR rank = 'standard')", (level,)).fetchall()
     top = max(r[0] for r in rows)
     return Counter(xp for its, xp in rows if its == top).most_common(1)[0][0]
+
+
+def deals(world: Any, eid: int) -> dict[str, float]:
+    """The best blow this creature has of each usage, against the practice foe, in hit points.
+
+    To tell whether something worn helps its wearer in a fight: ask with it on and with it
+    off. It changes nothing on `world` and needs no foe there. A plain swing counts only for
+    one who has a melee power, or no attack to use at will: a caster would never make it, so
+    a harder one is no gain. #2610, #1443.
+    """
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Usage
+
+    from . import doctrine, threat
+
+    # A price is kept for the board and the creature, and what it wears may have changed.
+    doctrine.forget()
+    known = world.get(eid, Powers)
+    if known is None:
+        return {}
+    # By harm and not by the attack roll: some spells hit without one.
+    harm = {ref: (row, threat.row_damage(world, eid, ref)) for ref in threat.swings(world, eid)
+            if (row := get(ref)) is not None}
+    own = [row for ref, (row, hurt) in harm.items()
+           if hurt > 0 and ref not in (known.basic, known.ranged)]
+    swings = any(row.reach is not None and row.reach.kind == "melee" for row in own) or not any(
+        row.usage is Usage.AT_WILL for row in own)
+    best: dict[str, float] = {}
+    for ref, (row, hurt) in harm.items():
+        if ref != known.basic or swings:
+            best[row.usage.name] = max(best.get(row.usage.name, 0.0), hurt)
+    return best
