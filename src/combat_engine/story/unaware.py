@@ -99,14 +99,15 @@ def split(world: World, foes: list[tuple[int, str, Reflavour, Square]],
     """Which of these haven't noticed, by their place in the list.
 
     `needed` are names something else in the scene counts from the start. If nobody
-    sees the party, the nearest and whoever sees that one begin the fight.
+    sees the party and the page has nobody start, the nearest and whoever sees that
+    one begin the fight.
     """
     if not FOES_WAIT or not foes:
         return {}
     party = _party(world)
     body = [squares(world, eid) for eid, *_ in foes]
     in_it = {i for i in range(len(foes)) if _sees(world, body[i], party)}
-    if not in_it:
+    if not in_it and not any(flavour.joins == START for *_, flavour, _ in foes):
         first = min(range(len(foes)), key=lambda i: min(
             distance(a, b) for a in body[i] for b in party))
         in_it = {i for i in range(len(foes)) if _sees(world, body[i], body[first])}

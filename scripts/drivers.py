@@ -192657,6 +192657,16 @@ def foes_notice_a_fight_by_the_books_numbers(out: Result) -> None:
              "of two alike, the one who comes has its own square still",
              f"{g['start']} {g['came']}")
 
+    closet = ["#" * 17, "#p.p....#......A#", "#.p.....#.......#", "#p.p....+.......#",
+              "#....#+##########", "#....#C##########", "#" * 17]
+    key = {"A": "zz one", "C": "zz near"}
+    g = play(raw(NEAR, ONE, rows=closet, key=key), 0)
+    out.that(stood(g["start"], (6, 5)), "nobody sees the party, so the nearest begins",
+             f"{g['start']}")
+    g = play(raw(NEAR, {**ONE, "joins": "start"}, rows=closet, key=key), 0)
+    out.that(stood(g["start"], A), "unless the page has somebody else start: then only they do",
+             f"{g['start']}")
+
     # -- seeing -------------------------------------------------------------
     def open_it(w: Any) -> None:
         w.grid.swing(w.grid.doors[0], shut=False)
