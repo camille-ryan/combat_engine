@@ -122476,7 +122476,8 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     from combat_engine.api.seat import StoryFight
     from combat_engine.api.session import SESSIONS
     from combat_engine.engine.components import Health
-    from combat_engine.policy import doctrine
+    from combat_engine.engine.events import ItemConsumed
+    from combat_engine.policy import doctrine, spending
     from combat_engine.story import module as mod
     from combat_engine.story import run, table
     from combat_engine.story import save as saves
@@ -122484,13 +122485,19 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     mill = "scripts/fixtures/modules/sunken-mill.json"
 
     class Watches:
-        """Sees the fight and touches nothing."""
+        """Sees the fight and touches nothing, but for saying who may use up an oil: the
+        companions, and never a player's own hero unasked. #1102."""
 
         world = None
+
+        def __init__(self, humans: tuple[int, ...] = ()) -> None:
+            self.humans = humans
 
         def sit(self, world, encounter, policy):  # noqa: ANN001, ANN202
             del encounter
             self.world = world
+            spending.let(world, [eid for slot, eid in enumerate(table.characters(world))
+                                 if slot not in self.humans])
             return policy
 
         def called(self, eid: int, name: str) -> None: ...
@@ -122577,7 +122584,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
           patch.object(saves, "save", lambda *_a, **_k: None)):
         seen_as: dict[str, list[str]] = {}
         for scene, humans in (("cellar", (0,)), ("loft", (1, 2)), ("cellar_alarmed", (3,))):
-            plain, eyes = begun(scene, humans), Watches()
+            plain, eyes = begun(scene, humans), Watches(humans)
             run.step(plain.campaign, plain.module, record=False, seat=eyes, owe=True)
             got = played(scene, humans)
             fight = got["fight"]
@@ -122596,6 +122603,12 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
             out.that(got["sheets"] == sheets(plain),
                      "and the party walks out in the same state", f"{got['sheets']}")
             party = table.characters(fight.world) if fight else []
+            if scene == "cellar_alarmed":
+                used = {e.who for e in fight.world.bus.log if isinstance(e, ItemConsumed)}
+                out.that(bool(used) and used <= {eid for slot, eid in enumerate(party)
+                                                 if slot not in humans},
+                         "a companion uses up what they carry, and the player's hero does not",
+                         f"{used} of {party}, played {humans}")
             mine = {party[i] for i in humans}
             out.that(bool(got["turns"]) and set(got["turns"]) <= mine
                      and {who for _, who in got["kinds"]} <= mine,

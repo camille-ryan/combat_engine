@@ -1064,6 +1064,7 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
     same words, and a player cannot tell them apart or see that the list is
     ordered by what each one catches.
     """
+    to = tuple(action.dest or ())
     wire = session.wire
     if action.kind == "power":
         name = wire.power(action.ref)
@@ -1082,7 +1083,7 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
             name += f" (+{action.augment} power point{'s' if action.augment > 1 else ''})"
         return f"{name} -> {who}" if who else name
     if action.kind == "move":
-        return f"move to {tuple(action.dest)}"
+        return f"move to {to}"
     if action.kind == "door":
         return f"{action.ref} the door"
     if action.kind == "force_door":
@@ -1090,7 +1091,7 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
     if action.kind == "open_lock" and action.dest and session.world.grid.door_at(action.dest):
         return f"pick the lock (Thievery, {_odds(session, actor, action)})"
     if action.kind == "shift":
-        return f"shift to {tuple(action.dest)}"
+        return f"shift to {to}"
     if action.kind == "instinctive" and action.subject is not None:
         return f"{wire.label(action.subject)} acts on instinct"
     if action.kind == "command" and action.subject is not None:
@@ -1098,11 +1099,11 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         mine = wire.label(action.subject)
         return f"command {mine} to attack {who}" if who else f"command {mine}"
     if action.kind == "run":
-        return f"run to {tuple(action.dest)}"
+        return f"run to {to}"
     if action.kind == "jump":
-        return f"jump to {tuple(action.dest)}"
+        return f"jump to {to}"
     if action.kind == "drag":
-        return f"drag {_name(session, action.targets[0])} along to {tuple(action.dest)}"
+        return f"drag {_name(session, action.targets[0])} along to {to}"
     if action.kind == "wield":
         # **Which weapon.** Every swap read "wield", so three of them on a
         # ranger's card were the same word three times.
