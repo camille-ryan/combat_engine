@@ -3428,6 +3428,8 @@ class DoorMoved(Event):
     squares: tuple[Square, ...]
     shut: bool
     broken: bool = False
+    #: Its lock had been picked first.
+    picked: bool = False
 
 
 @dataclass

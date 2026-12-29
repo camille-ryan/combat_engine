@@ -364,6 +364,8 @@ class Door:
     what: str = ""
     #: The Thievery DC of one on a line. One that fills squares has it in `Grid.locked`.
     lock: int = 0
+    #: Its lock was picked. Some traps let whoever did that through. #2252.
+    picked: bool = False
 
 
 #: What can stand on the line between two squares, and whether it can be seen and shot
@@ -616,7 +618,8 @@ class Grid:
         return max((self.locked.get(sq, 0) for sq in door.squares), default=0)
 
     def unlock(self, door: Door) -> None:
-        """Take its lock away. It stays shut."""
+        """Take its lock away, as a lockpick does. It stays shut."""
+        door.picked = True
         door.lock = 0
         if not door.sides:
             for sq in door.squares:
