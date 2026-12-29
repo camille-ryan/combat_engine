@@ -5762,7 +5762,7 @@ BUYER_SEED = 3
 
 #: A fight that opens with a wall hiding somebody and with somebody under a condition.
 #: Another wall has somebody just out of its cover, and must stay solid.
-HIDDEN_SEED = 18
+HIDDEN_SEED = 31
 
 #: A fight with an aura that reaches past the edge of the board.
 AURA_SEED = 7
