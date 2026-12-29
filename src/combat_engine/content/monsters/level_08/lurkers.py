@@ -978,11 +978,8 @@ def m727a3(c: Cast) -> None:
     measures -- and the way out is a square next to the victim, chosen then
     rather than now.
 
-    Two things are left out. Ending it early is printed as a free action and
-    there is nothing for a creature that cannot act to spend one on. And
-    "only one creature at a time" needs no guard: it is removed from play
-    for as long as the possession lasts, so it cannot reach this row again
-    while it is inside somebody.
+    "Only one creature at a time" needs no guard: it is removed from play for as
+    long as the possession lasts, so it cannot reach this row again meanwhile.
     """
     me, victim = c.me, c.target
     victim = c.target
@@ -1002,3 +999,4 @@ def m727a3(c: Cast) -> None:
         _appear_beside(c, victim)
 
     ridden.on_end.append(step_out)
+    c.endable(ridden, FREE, by=me, while_gone=True)

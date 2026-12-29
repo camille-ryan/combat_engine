@@ -710,10 +710,7 @@ def m3557a0(c: Cast) -> None:
     attack=Attack(vs=WILL, printed=10),
 )
 def m3557a1(c: Cast) -> None:
-    """It rides inside its victim, off the board, until the domination ends.
-
-    Ending it by choice is not offered: what is removed from play has no turn. #2566.
-    """
+    """It rides inside its victim, off the board, until the domination ends."""
     me, victim = c.me, c.target
     if victim is None or not c.strike(on=victim):
         return
@@ -725,7 +722,7 @@ def m3557a1(c: Cast) -> None:
         if ev.actor == victim and not ev.ghost and held in c.world.effects.of(victim):
             c.flat(5, dtypes=(DamageType.FIRE, DamageType.NECROTIC), on=victim)
 
-    watch = c.watch(TurnStart, toll, until=When.SAVE_ENDS, on=c.me, label=f"{c.ref} grip")
+    watch = c.watch(TurnStart, toll, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} grip")
     where = c.world.get(victim, Position)
     if where is not None:
         c.teleport(distance_between(c.world, me, victim), to=where.square, share=True)
@@ -738,6 +735,7 @@ def m3557a1(c: Cast) -> None:
         _appear_beside(c, victim)
 
     held.on_end.append(step_out)
+    c.endable(held, FREE, by=me, while_gone=True)
 
 
 @power(

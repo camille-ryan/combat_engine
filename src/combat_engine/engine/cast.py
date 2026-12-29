@@ -2817,8 +2817,12 @@ class Cast:
         when: Callable[[Any, int], bool] | None = None,
         also: tuple[ActionType, int] | None = None,
         on_check: Callable[[Any, int], bool] | None = None,
+        while_gone: bool = False,
     ) -> Effect | None:
         """Let whoever holds this effect end it deliberately, for an action.
+
+        `while_gone` is for a creature that is off the board for as long as the effect
+        lasts, and comes back by ending it. It can do nothing else there. #2566.
 
         A zone, an aura or a conjuration may be given as it is, by its number.
 
@@ -2902,6 +2906,7 @@ class Cast:
                 effect.drop_also = also
             if on_check is not None:
                 effect.drop_check = on_check
+            effect.drop_while_gone = while_gone
             effect.drop_then = then
             if by is not None:
                 effect.drop_by = by
