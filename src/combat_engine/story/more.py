@@ -245,6 +245,14 @@ EXTRAS = (
                "throws": {"name": "the ballista", "says": "A bolt lands.", "burst": 1,
                           "attack": 7, "against": "reflex", "damage": "2d6",
                           "puts_out": "fire"}}]}),
+    Extra("combat", "Something a hero does that makes a foe weaker until the fight is over: `hurt` "
+          "is what it loses at once, and `attacks`, `damage` and `defences` what comes off "
+          "them. `comes_if`: only a party that has been there, or with that flag, can do it.",
+          {"obstacles": [
+              {"what": "ring the old bell", "action": "standard", "position": "north",
+               "reach": 0, "comes_if": "guard-room",
+               "weakens": {"foe": "the miller", "says": "He claps his hands to his ears.",
+                           "hurt": 20, "attacks": 2, "damage": 5, "defences": 2}}]}),
     Extra("combat", "Words that are not in Common. `says` is what everybody sees or hears, "
           "and `means` only a hero who has the language is told. On a notice or a find. A "
           "notice nobody can miss has no `skill` and no `dc`.",

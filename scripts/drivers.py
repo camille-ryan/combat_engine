@@ -186928,6 +186928,211 @@ def a_companion_knows_their_own_magic(out: Result) -> None:
     out.that(told[3].count("shine") == 1, "nothing is said twice", told[3])
 
 
+def a_foe_is_weakened_by_what_heroes_do(out: Result) -> None:
+    """Hit points off and a number lowered for good, for an action in the right spot. #2571."""
+    import copy
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import AttackRolled, DamageApplied, TurnStart
+    from combat_engine.engine.query import defence
+    from combat_engine.engine.types import DEFENCES
+    from combat_engine.story import PARTY, Party, run, weaken
+    from combat_engine.story import module as mod
+    from combat_engine.story.save import Campaign
+
+    ROWS = ["################",
+            "#p.....A......E#",
+            "#p............E#",
+            "#p.....B......F#",
+            "#pp...........F#",
+            "################"]
+    KEY = {"E": "zz ogre", "F": "zz rat", "A": {"is": "open", "what": "red ring"},
+           "B": {"is": "open", "what": "blue ring"}}
+    RED = {"what": "set the horn in the red ring", "action": "standard", "position": "A",
+           "reach": 0, "weakens": {"foe": "zz ogre", "says": "His arm drops.", "hurt": 70,
+                                   "attacks": 10, "defences": 10}}
+    BLUE = {"what": "set the tooth in the blue ring", "action": "standard", "position": "B",
+            "reach": 0, "weakens": {"foe": "zz ogre", "says": "He sags.", "damage": 15}}
+
+    def raw(*obstacles: dict, **more: Any) -> dict:
+        return {"id": "probeW", "party_level": 3, "party_size": 5, "start": "f",
+                "flags": {"has-horn": 0}, "scenes": [{
+                    "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+                    "xp": 2000, "obstacles": list(obstacles) or [RED, BLUE],
+                    "foes": [{"count": 1, "name": "zz ogre", "role": "brute", "level": 5,
+                              "hp": 400},
+                             {"count": 1, "name": "zz rat", "role": "brute", "level": 1}],
+                    "map": {"rows": ROWS, "key": KEY}, **more}]}
+
+    def refused(*obstacles: dict) -> str:
+        try:
+            mod.parse(copy.deepcopy(raw(*obstacles)), Path("<driver>"))
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    class Mine:
+        """A person who plays everybody, and never does what they are asked."""
+
+        def __init__(self, says: Any = None) -> None:
+            self.asked: list[tuple[int, str]] = []
+            self.shown: list[tuple[int, str, frozenset]] = []
+            self.says = says
+
+        def sit(self, world: Any, encounter: Any, policy: Any) -> Any:
+            return policy
+
+        def called(self, eid: int, name: str) -> None: ...
+
+        def holds(self, actor: int) -> bool:
+            return True
+
+        def offer(self, actor: int, ways: list, tally: Any = None) -> int | None:
+            self.asked += [(actor, w.what) for w in ways]
+            return self.says
+
+        def far(self, actor: int, way: Any, squares: Any) -> None:
+            self.shown.append((actor, way.what, squares))
+
+        def rise(self) -> None: ...
+
+    def play(built: Any, seat: Any = None, flags: Any = (), kill: bool = False,
+             seed: int = 3) -> tuple[Any, dict[str, Any]]:
+        camp = Campaign(module="probeW", seed=seed, party=Party.of(PARTY, 3, seed=seed),
+                        scene="f")
+        camp.control = ["ai"] * 5
+        camp.flags.update(dict.fromkeys(flags, 1))
+        saw: dict[str, Any] = {"hurt": [], "aims": [], "walks": [], "guard": [], "blows": []}
+        was = Encounter.start
+
+        def begun(self: Any, *a: Any, **k: Any) -> Any:
+            w = self.world
+            if "ogre" not in saw:
+                foes = [e for e, s in w.each(Side) if s.team is Team.ENEMY]
+                ogre = saw["ogre"] = max(foes, key=lambda e: w.need(e, Health).hp)
+                if kill:
+                    w.need(ogre, Health).hp = 0
+
+                def look(e: Any) -> None:
+                    if w.get(ogre, Health) is not None:
+                        guard = [defence(w, ogre, d) for d in DEFENCES]
+                        if not saw["guard"] or saw["guard"][-1] != guard:
+                            saw["guard"].append(guard)
+
+                w.bus.on(TurnStart, look)
+
+                def felt(e: Any) -> None:
+                    saw["hurt"].append((w.round, e.target, e.amount))
+                    # Poison that runs on and an aura are no roll, and stay as they are.
+                    if e.source == ogre and e.detail in saw["with"]:
+                        saw["blows"].append((bool(saw["done"]), e.amount))
+
+                saw["done"], saw["with"] = [], set()
+                w.bus.on(DamageApplied, felt)
+
+                def aimed(e: Any) -> None:
+                    if e.attacker == ogre:
+                        saw["with"].add(e.power)
+                        saw["aims"].append((bool(saw["done"]), e.bonus))
+
+                w.bus.on(AttackRolled, aimed)
+            return was(self, *a, **k)
+
+        struck, walked = weaken.strike, weaken.walk
+
+        def walks(w: Any, eid: int, path: list) -> int:
+            saw["walks"].append(tuple(path))
+            return walked(w, eid, path)
+
+        def strikes(*a: Any, **k: Any) -> None:
+            saw["done"].append(a[-1])
+            struck(*a, **k)
+
+        with (patch.object(Encounter, "start", begun), patch.object(weaken, "walk", walks),
+              patch.object(weaken, "strike", strikes)):
+            step = run.step(camp, built, record=False, **({"seat": seat} if seat else {}))
+        saw["said"] = [ln.shown for ln in step.lines]
+        return step, saw
+
+    both = mod.parse(raw(), Path("<driver>"))
+    step, saw = play(both)
+    rounds = [r for r, *_ in step.obstacle_rolls]
+    out.that(sorted(step.obstacles_open) == sorted(o["what"] for o in (BLUE, RED)),
+             "the computer's heroes walk to the spot and do it, each once",
+             f"{step.obstacles_open} {rounds}")
+    lava = raw()
+    lava["scenes"][0]["map"]["rows"] = [r[:5] + "L" + r[6:] if 0 < y < 5 else r
+                                        for y, r in enumerate(ROWS)]
+    lava["scenes"][0]["map"]["key"] = {**KEY, "L": {"is": "danger"}}
+    lava["scenes"][0]["dangers"] = [{"name": "the pit", "says": "It gapes.", "position": "L",
+                                     "when": ["enter"], "damage": "4d10"}]
+    built = mod.parse(lava, Path("<driver>"))
+    ways = [p for n in (3, 4, 5) for p in play(built, seed=n)[1]["walks"]]
+    out.that(bool(saw["walks"]) and not any(x == 5 for p in ways for x, _ in p),
+             "but not through what hurts", f"{saw['walks']} {ways}")
+    out.that([a for _, e, a in saw["hurt"] if e == saw["ogre"]].count(70) == 1,
+             "it loses the page's hit points at once", str(saw["hurt"][:12]))
+    out.that("His arm drops." in saw["said"] and "He sags." in saw["said"],
+             "the players are told", str([s for s in saw["said"] if s][:20]))
+    first = saw["guard"][0]
+    out.that([n - 10 for n in first] == saw["guard"][-1],
+             "all four of its defences are ten lower, to the end", str(saw["guard"]))
+    spent = step.challenge_standards
+    out.that(len(spent) == len(set(spent)) == 2, "one hero a round, and it costs the action",
+             str(spent))
+    hard = {**RED, "weakens": {**RED["weakens"], "attacks": 200}}
+    soft = {**BLUE, "weakens": {**BLUE["weakens"], "damage": 500}}
+    plain = {**RED, "weakens": {"foe": "zz ogre", "says": "Ow.", "hurt": 1}}
+    fights = {k: [play(mod.parse(raw(o), Path("<driver>")), seed=n)[1] for n in (3, 4, 5)]
+              for k, o in (("plain", plain), ("hard", hard), ("soft", soft))}
+    aims = {k: [b for one in fights[k] for done, b in one["aims"] if done]
+            for k in ("plain", "hard")}
+    out.that(bool(aims["hard"]) and max(aims["hard"]) < -150 < min(aims["plain"]),
+             "it hits worse by the page's number", str(aims))
+    hits = {k: [a for one in fights[k] for done, a in one["blows"] if done]
+            for k in ("plain", "soft")}
+    out.that(bool(hits["soft"]) and max(hits["soft"]) == 0 < max(hits["plain"]),
+             "and hurts less by the page's number", str(hits))
+    step, saw = play(both, kill=True)
+    out.that(not step.obstacle_rolls, "nobody bothers once that foe is gone",
+             str(step.obstacle_rolls))
+    late = mod.parse(raw({**RED, "comes_if": "has-horn"}), Path("<driver>"))
+    without, having = play(late)[0], play(late, flags=("has-horn",))[0]
+    out.that(not without.obstacle_rolls and len(having.obstacles_open) == 1,
+             "only a party that has what it takes can do it",
+             f"{without.obstacle_rolls} {having.obstacles_open}")
+    seat = Mine()
+    step, saw = play(both, seat)
+    out.that({w for _, w, _ in seat.shown} == {RED["what"], BLUE["what"]}
+             and {s for _, w, s in seat.shown if w == RED["what"]} == {frozenset({(7, 1)})}
+             and not step.obstacle_rolls and not saw["walks"],
+             "a player is shown where, and does it only if they say so",
+             f"{seat.shown[:3]} {step.obstacle_rolls}")
+    near = copy.deepcopy(raw())
+    near["scenes"][0]["map"]["rows"] = [
+        "################", "#AAAA.........E#", "#ApAA.........E#", "#AppA.........F#",
+        "#pp...........F#", "################"]
+    near["scenes"][0]["map"]["key"].pop("B")
+    near["scenes"][0]["obstacles"] = [{**RED, "reach": 1}]
+    seat = Mine(0)
+    step, _ = play(mod.parse(near, Path("<driver>")), seat)
+    out.that(len(seat.asked) == 1 and step.obstacles_open == [RED["what"]],
+             "and one who stands there and says yes does it", f"{seat.asked} {step.obstacles_open}")
+    wrong = {
+        "no foe here": {**RED, "weakens": {**RED["weakens"], "foe": "zz bear"}},
+        "does not know": {**RED, "weakens": {**RED["weakens"], "speed": 2}},
+        "each a number": {**RED, "weakens": {"foe": "zz ogre", "says": "Ow."}},
+        "nothing else": {**RED, "ends": "It is over."},
+        "neither a flag": {**RED, "comes_if": "nowhere"},
+    }
+    said = {want: refused(one) for want, one in wrong.items()}
+    out.that(all(want in got for want, got in said.items()), "what makes no sense is refused",
+             str(said))
+
+
 def a_gate_that_falls_on_the_pages_map(out: Result) -> None:
     """The scene's `bars` are up until a hero steps on the stone that drops them. #2434."""
     import copy
@@ -230572,6 +230777,10 @@ DRIVERS = {
     "door_told": (
         the_page_is_told_of_doors,
         "a door's card and its buttons say what can be done with it (#2300)",
+    ),
+    "foe_weakened": (
+        a_foe_is_weakened_by_what_heroes_do,
+        "a hero can do something in the room that weakens a foe for good (#2571)",
     ),
     "gate_across": (
         a_gate_holds_one_side_back,
