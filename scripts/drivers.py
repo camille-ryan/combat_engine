@@ -188298,12 +188298,11 @@ def a_wall_between_two_squares_of_a_map(out: Result) -> None:
         step = run.step(campaign, book, record=False)
     finally:
         Encounter.start = start
-    edges = {tuple(sorted(pair)) for pair in seen[0].grid.edges}
-    out.that(edges == WALL | FENCE, "**each run is on the board, one side of a square at a "
+    edges = seen[0].grid.edges
+    out.that(set(edges) == WALL | FENCE, "**each run is on the board, one side of a square at a "
              "time**, whichever end it is written from", f"{sorted(edges)}")
     drawn = book.scene("f").map
-    kinds = {(a, b): (kind, what) for a, b, kind, what in drawn.lines.edges} \
-        if drawn and drawn.lines else {}
+    kinds = {pair: (edge.kind, edge.what) for pair, edge in edges.items()}
     out.that({kinds.get(e) for e in WALL} == {("wall", "")}
              and {kinds.get(e) for e in FENCE} == {("fence", "cage bars")},
              "a wall is a wall and a fence a fence", f"{kinds}")
@@ -188316,7 +188315,8 @@ def a_wall_between_two_squares_of_a_map(out: Result) -> None:
              "a map without any has none")
     if drawn is not None:
         out.that([drawn.between((1, 5), sq) for sq in ((2, 5), (2, 6), (1, 6), (2, 4))]
-                 == [True, True, False, True] and not drawn.between((1, 6), (2, 6)),
+                 == [True, True, False, True] and drawn.between((1, 6), (2, 5))
+                 and not drawn.between((1, 6), (2, 6)),
                  "nobody steps through one, nor past the end of it from corner to corner")
 
     whole = {"from": [2, 1], "to": [2, 7], "is": "wall"}
