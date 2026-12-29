@@ -28,15 +28,18 @@ and `settle` puts anything still overlapping into the nearest square it fits.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .components import (
     Barrier,
     Conjuration,
     Health,
+    Initiative,
     Mods,
     Movement,
     Position,
+    Trap,
 )
 from .events import (
     AdjacencyGained,
@@ -247,6 +250,30 @@ def _stopped(world: World, eid: int, kind: str, was: Gait) -> bool:
         now[3] and not was[3] and mv is not None and mv.went >= 2)
 
 
+def step_back(world: World, eid: int) -> None:
+    """*"It returns to the last square it occupied, and its movement ends."* #2522.
+
+    Asked for in the middle of a step, it goes once that step is done, so the log tells
+    it in order. `step` then says it got nowhere, and that ends the move. It stays where
+    it is if that square has been taken, or if it never stepped.
+    """
+    mv = world.get(eid, Movement)
+    pos = world.get(eid, Position)
+    if mv is None or pos is None:
+        return
+    if mv.stepping:
+        mv.sent_back = True
+    elif mv.stepped_from not in (None, pos.square):
+        step(world, eid, mv.stepped_from, kind="place", room=STOP)
+
+
+def stop_here(world: World, eid: int) -> None:
+    """Whatever move it is making, by choice or not, ends in this square: a pit. #2573."""
+    mv = world.get(eid, Movement)
+    if mv is not None:
+        mv.ends_here = True
+
+
 def _still(world: World, eid: int, kind: str, was: Gait) -> Gait:
     """`was`, less what the creature has shaken off since. Laid again, it is new. #1896."""
     now = _gait(world, eid, kind)
@@ -292,8 +319,47 @@ def _neighbours(world: World, eid: int) -> set[int]:
     return {o for o in creatures(world) if o != eid and adjacent(world, eid, o)}
 
 
+def sheer(world: World, eid: int, here: Iterable[Square], there: Iterable[Square], *,
+          shoved: bool = False) -> bool:
+    """Is it too steep to step up from one to the other? #2360.
+
+    A slope or stairs takes a walker one square up. A climb speed or a card that steps
+    over things does it anywhere, and so does a jump that starts high enough. Nobody is
+    pushed up a side: *"unless the target flies or stands on a slope that holds it"*.
+    """
+    grid = world.grid
+    if not grid.elevation:
+        return False
+    here, there = frozenset(here), frozenset(there)
+    level, up = grid.stand(here), grid.stand(there)
+    mv, pos = world.get(eid, Movement), world.get(eid, Position)
+    if mv is not None and mv.leaping and pos is not None:
+        level = max(level, pos.height)
+    if up <= level or (up == level + 1 and not grid.slopes.isdisjoint(here | there)):
+        return False
+    if mv is None:
+        return True
+    if mv.using in ("fly", "hover", "levitate"):
+        return False
+    if shoved:
+        return True
+    if mv.climbing or mv.modes.get("climb") or mv.modes.get("fly"):
+        return False
+    mods = world.get(eid, Mods)
+    return mods is None or up - level > mods.total("step_over", {})
+
+
+def drops(world: World, eid: int, here: Iterable[Square], there: Iterable[Square]) -> bool:
+    """Would that step be a fall that can hurt? From 10 feet, by the page. #2360."""
+    grid, mv = world.grid, world.get(eid, Movement)
+    return bool(grid.elevation) and grid.stand(here) - grid.stand(there) > 1 and not (
+        mv is not None and (mv.modes.get("climb") or mv.modes.get("fly")))
+
+
 #: Kinds of going that pass over nothing on the way.
 _NO_WAY_BETWEEN = frozenset({"teleport", "place"})
+#: Kinds that somebody else does to a creature.
+FORCED_KINDS = frozenset(how.value for how in Forced)
 
 
 def step(
@@ -332,6 +398,12 @@ def step(
     # means to `_clear`.
     overhead = mode in OVERHEAD or through
     if not _clear(world, eid, target, overhead=overhead, room=room):
+        return False
+    up = world.get(eid, Movement)
+    if up is not None and up.scaling is not None and not up.climbing:
+        up.scaling, up.using = None, ""     # it lets go of what it was climbing
+    if (world.grid.elevation and kind not in _NO_WAY_BETWEEN and mode not in OVERHEAD
+            and sheer(world, eid, pos.squares, target, shoved=kind in FORCED_KINDS)):
         return False
     # **Asked here as well as in the search, and the second place is the one
     # that matters.** A route built any other way -- a scripted path, a
@@ -375,14 +447,15 @@ def step(
         big, foes = len(pos.squares) > 1, enemies(world, eid)
         gone = world.get(eid, Movement)
         first = gone is None or gone.went == 0
-        hops = mode == "fly" and not _takes_off(world, eid, from_)
+        hops = ((mode == "fly" and not _takes_off(world, eid, from_))
+                or (gone is not None and gone.leaping and _leaps_safely(world, eid)))
         for other in () if hops else sorted(watchers):
             # **`watchers` is side-agnostic and this line is the side test**, which is
             # why "your allies provoke opportunity attacks from you" is one condition
             # here. `provoked_by_allies` fast-paths on an empty dict.
             if other not in foes and not provoked_by_allies(world, other, eid):
                 continue
-            if not big or vacated & spread(
+            if not big or vacated & world.grid.around(
                     threatening_squares(world, other), _threat(world, other, eid)):
                 # No `by`: a move is not a row, and **the absence is the
                 # signal**. `f1302` prints "opportunity attacks provoked by
@@ -416,6 +489,10 @@ def step(
     pos.square = to
     if pos.spans:
         pos.spans = target
+    going = world.get(eid, Movement)
+    if going is not None:
+        going.stepped_from = from_
+        going.stepping, going.sent_back, going.ends_here = True, False, False
     if in_play(world, eid) and (
             mode not in OVERHEAD or not _occupied(world, eid, target)):
         # Overhead and directly above somebody: stay out of the occupancy
@@ -430,6 +507,7 @@ def step(
     # `repr=False` so it reaches neither the wire nor a replay fixture.
     # Set on every emission, so `ev.kind_` is never missing.
     moved.kind_ = kind
+    moved.leapt_ = going is not None and going.leaping
     # And how many squares beyond its printed distance were spent getting
     # here. **Both are declared fields now**: `Moved`'s note used to say a
     # field "would reach the wire and every replay fixture", which `#1103`
@@ -453,7 +531,7 @@ def step(
             # and a rider is a sharer like a flyer overhead. Saying so
             # here stops it reading as a write that silently failed.
             del seat
-            carried = Moved(actor=passenger, from_=from_, to=to)
+            carried = Moved(actor=passenger, from_=from_, to=to, leapt_=moved.leapt_)
             carried.kind_ = kind
             # **Zero, and not the mount's number.** `stretched_` is "squares
             # this creature spent beyond what its own card printed", and a
@@ -467,10 +545,12 @@ def step(
     # Whatever it stepped into, it now stands on the floor of. A square that
     # has been sunk has its floor below the rest of the board, so this is
     # where walking off a ledge becomes a fall -- see `engine/falling.py`.
-    if world.grid.floor(to) != 0 or pos.height != 0:
+    # Not while it is jumping over it. #2555.
+    if (world.grid.floor(to) != 0 or pos.height != 0) and not (
+            going is not None and going.passing and going.leaping):
         from .falling import ground
 
-        ground(world, eid)
+        ground(world, eid, down=kind not in FORCED_KINDS)
 
     after = _neighbours(world, eid)
     for other in sorted(after - before):
@@ -484,6 +564,12 @@ def step(
         # as one rule. #368.
         world.bus.emit(AdjacencyLost(actor=eid, other=other, mover=eid))
         world.bus.emit(AdjacencyLost(actor=other, other=eid, mover=eid))
+    if going is not None:
+        going.stepping = False
+        if going.sent_back:
+            step(world, eid, from_, kind="place", room=STOP)
+        elif going.ends_here:
+            return False
     return pos.square != from_
 
 
@@ -739,8 +825,8 @@ def _reachers(world: World, eid: int) -> set[int]:
         # squares need this extra arm.
         extra = lent.get(other, frozenset())
         if (
-            (extra and spread(extra, reach) & mine)
-            or (reach > 1 and spread(squares(world, other), reach) & mine)
+            (extra and world.grid.around(extra, reach) & mine)
+            or (reach > 1 and world.grid.around(squares(world, other), reach) & mine)
         ):
             out.add(other)
     return out
@@ -1193,7 +1279,7 @@ def threats_to(world: World, eid: int) -> dict[int, frozenset[Square]]:
     """
     foes = enemies(world, eid)
     return {
-        who: frozenset(spread(threatening_squares(world, who), _threat(world, who, eid)))
+        who: world.grid.around(threatening_squares(world, who), _threat(world, who, eid))
         for who in creatures(world)
         if who != eid and alive(world, who)
         and (who in foes or provoked_by_allies(world, who, eid))
@@ -1202,15 +1288,18 @@ def threats_to(world: World, eid: int) -> dict[int, frozenset[Square]]:
 
 def provoked_along(world: World, eid: int, path: Iterable[Square],
                    threats: dict[int, frozenset[Square]] | None = None,
-                   kind: str = "walk", able: bool = False) -> list[int]:
+                   kind: str = "walk", able: bool = False, leap: int = 0) -> list[int]:
     """Who gets an opening when this creature walks that path, each of them once.
 
     Not those who have no opportunity action left, nor where something standing says that
     this step gives none. #2366, #2390. `able`: `threats` holds only those who have one left.
+    The last `leap` squares are a jump, as in `walk`. #2555.
     """
     pos, out = world.get(eid, Position), []
     if pos is None:
         return out
+    if leap and _leaps_safely(world, eid):
+        path = list(path)[:-leap]
     threats = threats_to(world, eid) if threats is None else threats
     here, mode = pos.squares, mode_of(world, eid, None)
     flies, first = mode == "fly", True
@@ -1270,8 +1359,12 @@ def walk(
     world: World, eid: int, path: list[Square], *, kind: str = "walk",
     mode: str | None = None,
     prefer: Callable[[list[Square]], list[Square]] | None = None,
+    leap: int = 0,
 ) -> int:
     """Walk a path one square at a time. Returns how many squares were covered.
+
+    The last `leap` squares are a jump: it passes over all of those but the one it
+    lands on. #2555.
 
     Difficult terrain costs an extra square, so the budget is spent here
     rather than checked by the caller.
@@ -1319,7 +1412,7 @@ def walk(
     # creature charges, correctly, and always did. Camille caught me naming it here
     # as the hazard; measured, `can_walk` is True under `rooted` and False under
     # `immobilized`, and the charge covers 0 squares under the second.
-    from .query import can_run, can_walk
+    from .query import can_run, can_walk, hindering_at, mind
 
     if kind in ("walk", "charge") and not can_walk(world, eid):
         return 0
@@ -1403,6 +1496,10 @@ def walk(
     # window and what moves the creature into the zone that burns it.
     spent_box = [0]
 
+    # *"If the dominator tries to force the creature to throw itself into a pit"*, it
+    # gets a save, and stops short on a success. #2587.
+    made_to = [mind(world, eid) != eid]
+
     def cover(leg: list[Square]) -> bool:
         """Walk one leg. False if a step was refused, which ends the move.
 
@@ -1430,14 +1527,19 @@ def walk(
             # leaving, and by escaping a watcher's reach rather than per
             # square, so no per-step flag can carry it. `step` tests
             # `went_from` instead.
-            over = hops and n != last
+            jumps = leap > 0 and leg is path and n > last - leap
+            over = (hops or jumps) and n != last
+            if made_to[0] and not over and hindering_at(world, sq):
+                made_to[0] = False
+                if _into_hindering(world, eid, sq, "", prone=False):
+                    return False
             if mv is not None:
-                mv.passing = over
+                mv.passing, mv.leaping = over, jumps
             if _off_its_path(world, eid, sq) or _stopped(world, eid, kind, was) or not step(
                     world, eid, sq, kind=kind, mode=mode,
                     room=STOP if n == last else PASS):
                 if mv is not None:
-                    mv.passing = False
+                    mv.passing = mv.leaping = False
                 return False
             was = _still(world, eid, kind, was)
             # **The cost waiver is the one the exception narrows, and the
@@ -1508,13 +1610,13 @@ def walk(
     # hazard immune to it, which is the half of Camille's rule that keeps
     # the other half honest.
     if mv is not None:
-        mv.passing = False
+        mv.passing = mv.leaping = False
     pos = world.get(eid, Position)
     world.bus.emit(MoveEnd(actor=eid, at=pos.square if pos else (0, 0), kind_=kind))
     return spent
 
 
-def risk_along(world: World, eid: int, path: list[Square]) -> str:
+def risk_along(world: World, eid: int, path: list[Square], *, leap: int = 0) -> str:
     """What walking this path would cost you that is not movement.
 
     Answered here because it is a rule, and the page is not allowed to know
@@ -1524,6 +1626,9 @@ def risk_along(world: World, eid: int, path: list[Square]) -> str:
     Returns a short reason, or "" when the way is clear. A reason rather
     than a flag because the interface shows it: "provokes" and "crosses a
     zone" are different warnings and a player weighs them differently.
+
+    The last `leap` squares are a jump, as in `walk`. A trap or a fire counts only if
+    this creature can see it. #2584.
     """
     pos = world.get(eid, Position)
     if pos is None or not path:
@@ -1535,14 +1640,44 @@ def risk_along(world: World, eid: int, path: list[Square]) -> str:
         if zone.owner in threats:
             hostile |= zone.squares
 
-    provokes = bool(provoked_along(world, eid, path, threats=threats))
+    dangers, nearby = _burns_on_entry(world, eid), _wakes_nearby(world, eid)
+    flies = mode_of(world, eid, None) == "fly"
+    provokes = bool(provoked_along(world, eid, path, threats=threats, leap=leap))
+    at, height = pos.squares, pos.height
     for i, nxt in enumerate(path):
         there = footprint(nxt, pos.size)
         if provokes and provoked_along(world, eid, path[:i + 1], threats=threats):
             return "provokes an opportunity attack"
+        over = i + 1 < len(path) and (flies or i >= len(path) - leap)
+        if any(there & hurts and not at & hurts for hurts in (nearby if over else dangers)):
+            return "walks into a danger you can see"
+        if over:
+            continue
+        if not flies and world.grid.floor(nxt) < height:
+            return "walks off a drop"
+        at, height = there, world.grid.floor(nxt)
         if there & hostile:
             return "walks into an enemy zone"
     return ""
+
+
+def bring_along(world: World, hauler: int, held: int) -> bool:
+    """Whoever is held comes to the nearest free square beside its captor. #2590."""
+    from .query import squares
+
+    pos = world.need(held, Position)
+    here = squares(world, hauler)
+    ring = {sq for one in spread(frozenset(here), 1 + len(pos.squares)) for sq in [one]}
+    spots = [sq for sq in ring
+             if min(distance(a, b) for a in standing_at(pos, sq) for b in here) == 1
+             and _clear(world, held, standing_at(pos, sq))]
+    for to in sorted(spots, key=lambda sq: (distance(pos.square, sq), sq)):
+        for sq in _line(pos.square, to)[1:]:
+            if not step(world, held, sq, kind="pull"):
+                break
+        if world.need(held, Position).square == to or step(world, held, to, kind="pull"):
+            return True
+    return False
 
 
 def settle(world: World, eid: int) -> bool:
@@ -1556,6 +1691,8 @@ def settle(world: World, eid: int) -> bool:
     """
     if not in_play(world, eid):
         return False            # nobody is there to put down. #1886
+    if world.get(eid, Trap) is not None:
+        return False            # a trap stays put, and fills no square. #2589
     mv = world.get(eid, Movement)
     if mv is not None and mv.using == "fly":
         mv.using = ""       # it comes down; it is not flying any more
@@ -1877,7 +2014,7 @@ def _extending_zones(world: World, square: Square) -> dict[int, int]:
 
 
 def _into_hindering(
-    world: World, target: int, into: Square, power: str
+    world: World, target: int, into: Square, power: str, *, prone: bool = True
 ) -> bool:
     """Did the shoved creature save against being put in hindering terrain?
 
@@ -1938,7 +2075,7 @@ def _into_hindering(
             granted_via=power, keywords=(),
         )
     ).saved
-    if saved and not _keeps_its_feet(world, target):
+    if saved and prone and not _keeps_its_feet(world, target):
         # **Prone, which is the printed success.** The creature is left at
         # the edge -- it has not stepped, so it is already in the last
         # square before the unsafe one and only the condition is owed.
@@ -2032,6 +2169,8 @@ def forced_squares(
             Forced.SLIDE: True,
         }[how]
         if (ok and _clear(world, target, footprint(cand, pos.size))
+                and not sheer(world, target, pos.squares, footprint(cand, pos.size),
+                              shoved=True)
                 and not cuts_corner(world, target, footprint(here, pos.size),
                                     footprint(cand, pos.size))):
             out.append(cand)
@@ -2148,7 +2287,9 @@ def reachable(
     open_: dict[Square, bool] = {}
 
     small = len(footprint(start, pos.size)) == 1
-    solid = world.grid.blocking
+    solid, high = world.grid.blocking, bool(world.grid.elevation)
+    #: Squares this walk would fall into. #2360.
+    fell: set[Square] = set()
     # A price only changes along with an arrival, so in between the order stands.
     ordered = False
     while frontier:
@@ -2158,6 +2299,8 @@ def reachable(
         node = frontier.pop(0)
         here, used = node
         spent, risked, burnt = best[node]
+        if high and here in fell:
+            continue        # it lands down there, and that is the end of its walk
         # A linked square is one step away like any neighbour. `step` never
         # asked whether a destination was adjacent to where the mover stood,
         # so the search is the only place a rift has to be known about.
@@ -2180,6 +2323,11 @@ def reachable(
                     and not (linked and nxt in linked)
                     and cuts_corner(world, eid, standing_at(pos, here), standing_at(pos, nxt))):
                 continue
+            if high and mode not in OVERHEAD:
+                if sheer(world, eid, standing_at(pos, here), standing_at(pos, nxt)):
+                    continue
+                if drops(world, eid, standing_at(pos, here), standing_at(pos, nxt)):
+                    fell.add(nxt)
             full = price(here, nxt)
             provokes = int(here in danger if small else bool(
                 danger and (footprint(here, pos.size) - footprint(nxt, pos.size)) & danger))
@@ -2449,20 +2597,205 @@ def threatening_squares(world: World, eid: int) -> frozenset[Square]:
     return squares(world, eid) | lent_squares(world).get(eid, frozenset())
 
 
+def _wakes_nearby(world: World, eid: int) -> list[frozenset[Square]]:
+    """The found traps that go off when somebody comes near: over them as well. #2584."""
+    from . import traps
+
+    return [traps.plate(world, tid) for tid, trap in world.each(Trap)
+            if trap.wakes > 0 and trap.found and not trap.sprung and not trap.disabled
+            and world.get(tid, Initiative) is None and traps.sets_off(world, tid, eid)]
+
+
 def _burns_on_entry(world: World, eid: int) -> list[frozenset[Square]]:
     """The dangers this creature can see that strike whoever comes in. #2157.
 
-    One with no `harm` written on it burns on entry, as `Zones._burns` does.
+    One with no `harm` written on it burns on entry, as `Zones._burns` does. A trap that
+    has been found is one of these too, if this creature's step would set it off. #2574.
     """
+    from . import traps
     from .query import notices
 
     return [
-        frozenset(zone.squares) for zid, zone in world.zones.all()
-        if zone.hindering and zone.squares
-        and (zone.harm is None
-             or ("enter" in zone.harm.when and eid not in zone.harm.spares))
-        and notices(world, eid, zid)
+        *(traps.plate(world, tid) for tid, trap in world.each(Trap)
+          if trap.found and not trap.sprung and not trap.disabled
+          and world.get(tid, Initiative) is None and traps.sets_off(world, tid, eid)),
+        *(frozenset(zone.squares) for zid, zone in world.zones.all()
+          if zone.hindering and zone.squares
+          and (zone.harm is None
+               or ("enter" in zone.harm.when and eid not in zone.harm.spares))
+          and notices(world, eid, zid)),
     ]
+
+
+@dataclass(frozen=True)
+class Leap:
+    """One jump on offer: the whole way there, and what it takes. #2555."""
+
+    path: tuple[Square, ...]
+    #: How many squares at the end of `path` are the jump, the landing one included.
+    length: int
+    #: The Athletics check to land where it means to.
+    dc: int
+    #: What the check is divided by: 10, or 5 with a running start.
+    per: int
+
+
+def leaps(world: World, eid: int) -> dict[Square, Leap]:
+    """Where a jump gets this creature that a safe walk doesn't. #2555.
+
+    > *"Divide the Athletics check result by 10 (rounded down). This determines the number
+    > of squares the creature clears with the jump. The creature lands 1 square beyond the
+    > squares it clears."* And by 5 after moving at least 2 squares.
+
+    Every square of it is movement. Only over a danger it can see or a drop in the floor,
+    and in a straight line. Not over anybody: that takes a check of 40.
+    """
+    from .query import RUN_UP, speed
+    from .skills import modifier
+
+    pos, mv = world.get(eid, Position), world.get(eid, Movement)
+    if pos is None or mv is None or mode_of(world, eid, None) in OVERHEAD:
+        return {}
+    gaps = frozenset().union(*_burns_on_entry(world, eid)) | {
+        sq for sq in world.grid.elevation if world.grid.floor(sq) < pos.height}
+    if not gaps:
+        return {}
+    budget = speed(world, eid)
+    best = 20 + modifier(world, eid, "athletics", purpose="jump")
+    price, shut = world.crossing(eid, "walk"), world.barred(eid, "walk")
+    shut |= frozenset().union(*_wakes_nearby(world, eid))
+
+    ways = reachable(world, eid, budget)
+    paid = costs(world, eid, budget)
+    walked = {sq for sq, way in ways.items()
+              if not any(standing_at(pos, at) & gaps for at in way)}
+    out: dict[Square, tuple[tuple[int, int, Square], Leap]] = {}
+    for off, way, cost in [(pos.square, [], 0),
+                           *((sq, ways[sq], paid[sq]) for sq in sorted(walked))]:
+        per = 5 if mv.run_up or len(way) >= RUN_UP else 10
+        for dx, dy in ((x, y) for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y):
+            line: list[Square] = []
+            at = off
+            for n in range(1, min(budget - cost, best // per + 1) + 1):
+                to = (off[0] + n * dx, off[1] + n * dy)
+                body, here = standing_at(pos, to), standing_at(pos, at)
+                if (not _clear(world, eid, body) or body & shut
+                        or cuts_corner(world, eid, here, body)
+                        or world.grid.stand(body) > pos.height):
+                    break
+                line.append(to)
+                # Whatever a walk can't safely reach from here lies past a gap.
+                if not body & gaps and to not in walked and to != pos.square:
+                    spent = cost + n - 1 + price(at, to)
+                    dc = per * (n - 1)
+                    rank = (dc, spent, off)
+                    if spent <= budget and (to not in out or rank < out[to][0]):
+                        out[to] = rank, Leap((*way, *line), n, dc, per)
+                at = to
+    return {to: leap for to, (_, leap) in out.items()}
+
+
+def jump(world: World, eid: int, leap: Leap) -> bool:
+    """Run up and jump. A check that falls short comes down short. #2555."""
+    from .skills import check
+
+    got = check(world, eid, "athletics", leap.dc, purpose="jump").total
+    far = min(leap.length, max(0, got) // leap.per + 1)
+    before = len(leap.path) - leap.length
+    return walk(world, eid, list(leap.path[:before + far]), leap=far) > 0
+
+
+@dataclass(frozen=True)
+class Climb:
+    """One climb on offer. #2200."""
+
+    #: The walk to the foot of it, or to the edge.
+    path: tuple[Square, ...]
+    to: Square
+    dc: int
+    #: How many squares up or down are left, and how many this action does.
+    left: int
+    far: int
+
+
+def climb_offers(world: World, eid: int) -> dict[Square, Climb]:
+    """What this creature can climb up onto, or down to, with a check. #2200.
+
+    *"Make an Athletics check to climb. You climb at half speed."* So each square is two of
+    movement. A side too high for one action takes several, and is begun only from its foot.
+    A creature with a climb speed just goes, and so isn't offered any.
+    """
+    from .grid import CLIMB_DC
+    from .query import speed
+
+    pos, mv = world.get(eid, Position), world.get(eid, Movement)
+    grid = world.grid
+    if (pos is None or mv is None or not grid.elevation or mode_of(world, eid, None) in OVERHEAD
+            or mv.modes.get("climb") or mv.modes.get("fly")):
+        return {}
+    budget, start = speed(world, eid), pos.square
+    ways: dict[Square, list[Square]] = {start: []}
+    paid = {start: 0}
+    if mv.scaling is None:
+        ways |= reachable(world, eid, budget)
+        paid |= costs(world, eid, budget)
+    out: dict[Square, tuple[tuple[int, int, Square], Climb]] = {}
+    for foot, way in ways.items():
+        body = standing_at(pos, foot)
+        level = pos.height if mv.scaling is not None else grid.stand(body)
+        if way and drops(world, eid, pos.squares, body):
+            continue
+        for to in neighbours(foot) if mv.scaling is None else (mv.scaling,):
+            top = standing_at(pos, to)
+            if not (sheer(world, eid, body, top) or drops(world, eid, body, top)) \
+                    or not _clear(world, eid, top, room=STOP) or cuts_corner(world, eid, body, top):
+                continue
+            left = abs(grid.stand(top) - level)
+            far = min(max(1, left), (budget - paid.get(foot, budget)) // 2)
+            if far <= 0 or (way and far < left):
+                continue
+            high = top if grid.stand(top) > grid.stand(body) else body
+            dc = max((grid.climbs.get(sq, CLIMB_DC["rough"]) for sq in high
+                      if grid.floor(sq) == grid.stand(high)), default=CLIMB_DC["rough"])
+            rank = (dc, paid.get(foot, 0) + 2 * far, foot)
+            if to not in out or rank < out[to][0]:
+                out[to] = rank, Climb(tuple(way), to, dc, left, far)
+    return {to: found for to, (_, found) in out.items()}
+
+
+def climb(world: World, eid: int, offer: Climb) -> bool:
+    """Walk to the foot and climb. Five short of the number is a fall. #2200."""
+    from .falling import drop
+    from .skills import check
+
+    pos, mv = world.need(eid, Position), world.need(eid, Movement)
+    if offer.path and walk(world, eid, list(offer.path)) < len(offer.path):
+        return True
+    got = check(world, eid, "athletics", offer.dc, purpose="climb")
+    if not got.success:
+        if offer.dc - got.total >= 5 and mv.scaling is not None:
+            mv.scaling, mv.using = None, ""
+            drop(world, eid)
+        return True
+    if offer.far < offer.left:
+        up = world.grid.stand(standing_at(pos, offer.to)) > pos.height
+        pos.height += offer.far if up else -offer.far
+        mv.scaling, mv.using = offer.to, "climb"
+        return True
+    mv.climbing = True
+    try:
+        walk(world, eid, [offer.to])
+    finally:
+        mv.climbing = False
+        if mv.scaling is not None:
+            mv.scaling, mv.using = None, ""
+    return True
+
+
+def _leaps_safely(world: World, eid: int) -> bool:
+    """Whether a card says that its jumps provoke nothing: `c.jumps_safely`."""
+    mods = world.get(eid, Mods)
+    return mods is not None and bool(mods.total("jump_safe"))
 
 
 def _straightest(start: Square, dest: Square, came: dict[Square, list[Square]]) -> list[Square]:

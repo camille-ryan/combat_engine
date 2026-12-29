@@ -42,6 +42,7 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _recharge_on,
     _vanish_until_it_swings,
 )
+from combat_engine.content.monsters.veil import until_its_attack_is_over
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -243,7 +244,7 @@ def _unseen_rider(c: Cast, dice: str, bonus: int = 0) -> None:
         if ev.attacker != me:
             return
         if c.world.relations.holds(Relation.HIDDEN_FROM, me, ev.target):
-            c.damage(dice, bonus, on=ev.target, detail=ref)
+            c.damage(dice, bonus, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -543,15 +544,10 @@ def m2800a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 8),
 )
 def m2800a2(c: Cast) -> None:
-    """Bite on the wing: the attack is taken first, for the reason level 1
-    gives on its own three of these -- the flight picks its own destination
-    and one taken first can leave the target out of reach. Leaving provokes
-    nothing from the creature it bit, which is the printed exemption."""
-    c.no_provoke(from_=c.target)
-    use(c.world, c.me, "m2800a0", targets=[c.target], spend=False)
-    c.move(8)
+    c.in_passing(8, "m2800a0", at="fly")
 
 
 @power(
@@ -847,19 +843,10 @@ def m319a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("shift", lambda c: max(1, c.speed_of() // 2)),
 )
 def m4708a0(c: Cast) -> None:
-    """Half its speed, and the swing taken first for the usual reason.
-
-    The attack this names is one the stat block never prints, so it is the
-    creature's basic one -- and `c.basic` is what says that without naming
-    a row. "Shifts **or** climbs" is one distance either way: the engine has
-    one move op and a climb speed is a mode rather than a separate action,
-    so what is left of the choice is the number of squares, which is the
-    same for both.
-    """
-    c.basic()
-    c.shift(c.speed_of() // 2)
+    c.in_passing(max(1, c.speed_of() // 2), shifting=True, quiet="")
 
 
 @power(
@@ -2047,7 +2034,7 @@ def m880a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m880a3(c: Cast) -> None:
-    _vanish_until_it_swings(c, When.EONT)
+    until_its_attack_is_over(c, c.invisible(until=When.EONT))
 
 
 @power(

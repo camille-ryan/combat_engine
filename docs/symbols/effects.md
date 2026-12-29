@@ -117,7 +117,7 @@ Things that persist on the board or on a creature, and the windows that fire whi
   - Put your companion on the board, moving the one you have if any.
 - `c.dismiss_companion(self) -> 'bool'`
   - "Your spirit companion disappears." An Effect line on ~20 rows.
-- `c.summon(self, ref: 'str', at: 'Square | None' = None, *, team: 'Team | None' = None, after: 'int | None' = None) -> 'int'`
+- `c.summon(self, ref: 'str', at: 'Square | None' = None, *, team: 'Team | None' = None, after: 'int | None' = None, dismiss: 'ActionType | None' = None) -> 'int'`
   - Put a creature on the board mid-fight and give it a turn.
 - `c.summon_inline(self, spec: 'Any', at: 'Square | None' = None) -> 'int'`
   - Put a creature the *power itself* defines on the board.
@@ -137,11 +137,13 @@ Things that persist on the board or on a creature, and the windows that fire whi
   - A `c.watch` that costs the watcher the action a trigger costs.
 - `c.cancel(self) -> 'bool'`
   - Stop the thing that triggered this.
+- `c.dismissable(self, who: 'int', cost: 'ActionType' = <ActionType.MINOR: 'minor'>) -> 'Effect | None'`
+  - The caster may send this creature away. *"Until you dismiss it as a minor action."*
 - `c.dispel(self, thing: 'int') -> 'bool'`
   - Destroy a zone or a conjuration, and unwind what it was holding.
 - `c.end_effect(self, effect: 'Effect | None' = None, *, on: 'int | None' = None, against: 'str' = '', save_ends: 'bool' = False, carrying: 'Condition | None' = None, why: 'str' = '') -> 'Effect | None'`
   - Take a live effect off early, before its duration runs out.
-- `c.endable(self, effect: 'Effect | None', cost: 'ActionType' = <ActionType.MINOR: 'minor'>, *, then: 'Callable[[], None] | None' = None, by: 'int | None' = None, by_any: 'Callable[[Any, int], bool] | None' = None, when: 'Callable[[Any, int], bool] | None' = None, also: 'tuple[ActionType, int] | None' = None, on_check: 'Callable[[Any, int], bool] | None' = None) -> 'Effect | None'`
+- `c.endable(self, effect: 'Effect | int | None', cost: 'ActionType' = <ActionType.MINOR: 'minor'>, *, then: 'Callable[[], None] | None' = None, by: 'int | None' = None, by_any: 'Callable[[Any, int], bool] | None' = None, when: 'Callable[[Any, int], bool] | None' = None, also: 'tuple[ActionType, int] | None' = None, on_check: 'Callable[[Any, int], bool] | None' = None, while_gone: 'bool' = False) -> 'Effect | None'`
   - Let whoever holds this effect end it deliberately, for an action.
 - `c.extend_effect(self, effect: 'Effect', *, until: 'When', clock: 'int | None' = None) -> 'bool'`
   - Push a standing effect's clock on. False if it already runs that

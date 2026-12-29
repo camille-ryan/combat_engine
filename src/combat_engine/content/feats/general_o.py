@@ -353,7 +353,7 @@ def f2903b(c: Cast) -> None:
 
     `When.EONT` because the card says *"until the end of your next
     turn"* -- the swim is the move action and the waiver outlasts it."""
-    c.move(c.speed_of(), at="swim")
+    c.move(c.speed_of(at="swim"), at="swim")
     c.no_underwater_penalty(on=c.me, until=When.EONT)
 
 
@@ -2675,8 +2675,8 @@ def f3174(c: Cast) -> None:
             return
         ev.amount = 0
         pool = c.world.get(me, PowerPoints)
-        if pool is not None and pool.points < pool.maximum:
-            pool.points += 1
+        if pool is not None:
+            pool.gain(1)
 
     c.watch(PowerUsed, arming, until=When.ENCOUNTER, on=me,
             label=f"{c.ref} arming")

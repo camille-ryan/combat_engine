@@ -371,6 +371,7 @@ def p5057(c: Cast) -> None:
     if not area:
         return
     zone = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR, difficult=True)
+    c.endable(zone)
     foes = set(c.enemies())
     zone_hold(
         c, zone,

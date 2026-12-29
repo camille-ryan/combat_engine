@@ -295,13 +295,10 @@ def m2988a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m2988a3(c: Cast) -> None:
-    """Deliberately inert, for the reason m2947a5 gives: the engine has no
-    jump, so there is no move for the waiver to apply to. See the
-    report."""
-    c.note("m2988a3: it can jump without provoking opportunity attacks")
+    """The jump anybody can make as part of a move, with no opening given. #2555."""
+    c.jumps_safely(on=c.me)
 
 
 # ==========================================================================

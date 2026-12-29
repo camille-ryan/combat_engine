@@ -59,8 +59,9 @@ from combat_engine.content.monsters.level_03.brutes_sa import (
     _while_bloodied,
 )
 from combat_engine.content.monsters.level_03.skirmishers_sa import _two_basics
-from combat_engine.content.monsters.level_04.brutes import _crit_line, _holding, _is_bloodied, _kin
+from combat_engine.content.monsters.level_04.brutes import _crit_line, _holding, _is_bloodied
 from combat_engine.content.monsters.level_04.skirmishers import _has_advantage
+from combat_engine.content.monsters.pack import kin_charges
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -115,7 +116,6 @@ from combat_engine.engine.events import (
     EffectApplied,
     Hit,
     Miss,
-    Moved,
     TurnEnd,
     ZoneEntered,
     ZoneExited,
@@ -126,9 +126,8 @@ from combat_engine.engine.triggers import (
     Trigger,
     about_me,
     both,
-    by_charge,
-    by_me,
     by_melee,
+    can_be_charged,
     hits_me,
 )
 
@@ -224,26 +223,13 @@ def m1009a1(c: Cast) -> None:
 
 
 @power(
-    "m1009a2",
-    level=4,
-    usage=ENCOUNTER,
-    action=REACTION,
-    reach=PERSONAL,
-    target=NO_TARGET,
-    trigger="it charges",
-    on=Trigger(AttackDeclared, both(by_me, by_charge), "it charges"),
+    "m1009a2", level=4, usage=ENCOUNTER, action=ActionType.IMMEDIATE_REACTION, reach=PERSONAL,
+    target=NO_TARGET, trigger="another m1009 within 5 squares charges",
+    on=Trigger(AttackDeclared, both(kin_charges("m1009a2"), can_be_charged("target")),
+               "another m1009 within 5 squares charges"),
 )
 def m1009a2(c: Cast) -> None:
-    """The ally runs at whatever this creature is charging, read off the
-    triggering attack: a reaction declares no target of its own and
-    `PowerUsed.targets` would name nobody."""
-    ev = c.trigger
-    victim = getattr(ev, "target", None)
-    mates = [m for m in _kin(c, 5, "m1009")
-             if victim is not None and c.can_charge(victim, m)]
-    if victim is not None and mates:
-        c.charge_at(victim, who=mates[0])
-
+    c.charge_at(c.trigger.target)
 
 # --------------------------------------------------------------------------
 # m1023
@@ -281,12 +267,11 @@ def m1023a0(c: Cast) -> None:
     damage=Damage("2d6", 4),
 )
 def m1023a1(c: Cast) -> None:
-    """The move is the creature's own and the pull drags the held target along,
-    so both take the creature's speed."""
+    """Its own move, and the held creature comes with it. #2590."""
     if c.strike():
         c.hit()
-        c.move(c.speed_of())
-        c.pull(c.speed_of())
+        with c.hauling(only=c.target, quiet=False):
+            c.move(c.speed_of())
 
 
 @power(
@@ -298,21 +283,10 @@ def m1023a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1023a2(c: Cast) -> None:
-    """Three of the four clauses the engine already keeps: a grab here is a
-    relation nothing has to sustain and no condition ends. What is left to say
-    is the escape defence -- `escape.attempt` reads a `grab_defence` modifier,
-    which is the one hook for a printed number on top of a defence -- and the
-    drag when something else moves the creature."""
-    me = c.me
-    c.bonus("grab_defence", 5, on=me, until=When.ENCOUNTER)
-
-    def dragged(ev: Moved) -> None:
-        if ev.actor != me or getattr(ev, "kind_", "") not in ("push", "pull", "slide"):
-            return
-        for victim in list(c.world.relations.targets(Relation.GRABBED_BY, me)):
-            c.pull(10, on=victim)
-
-    c.watch(Moved, dragged, until=When.ENCOUNTER, on=me, label=f"{c.ref} drag")
+    """A grab here needs no sustaining and no condition ends it. What is left to say is the
+    escape defence, and that whoever it holds comes along when something shoves it. #2590."""
+    c.bonus("grab_defence", 5, on=c.me, until=When.ENCOUNTER)
+    c.hauls(kinds=("push", "pull", "slide"), quiet=False)
 
 
 # --------------------------------------------------------------------------

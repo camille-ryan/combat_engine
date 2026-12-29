@@ -38,6 +38,7 @@ from combat_engine.db import (
     SOURCE,
     book_names,
     localisation,
+    sealed,
 )
 
 from . import feat, item, sanitise, wields
@@ -1098,7 +1099,14 @@ CREATE TABLE trap (
   -- **What sets it off.** `wakes` is how near somebody has to come, 0 for its own
   -- square. NULL on a trap with an initiative is one that acts from the start.
   -- `woken_by` is `heroes` where the card says a character or an enemy.
-  wakes INTEGER, woken_by TEXT);
+  wakes INTEGER, woken_by TEXT,
+  -- What it takes to break it, as JSON: `hp`, `ac`, `fort`, `ref`, `will`, `resist`,
+  -- `vulnerable` and `immune`. NULL where the card prints no hit points with an AC.
+  -- An older card says it in a sentence, often of one part: "attack the altar (AC 26,
+  -- other defenses 24; hp 125)". Which part ends the trap is not read here. #2076.
+  body TEXT,
+  -- 1 where the card says that anybody sees it: "No check is necessary". #2076.
+  plain INTEGER);
 CREATE INDEX trap_level ON trap(level);
 
 -- **Every (skill, DC) a trap block prints**, which is what a countermeasure
@@ -1524,6 +1532,8 @@ class Report:
     #: copy. 12 runs, 28 occurrences -- and a 220x over-report before the
     #: capitalised run was confined to one line. #929.
     unindexed: int = 0
+    short_names: int = 0
+    guarded: int = 0
     #: How many `common_word` rows `sanitise` could actually see while the
     #: build was running. **Expected to be 0 today**, and that is the point:
     #: `vocabulary()` reads the census back through its own connection, so it
@@ -1646,6 +1656,8 @@ class Report:
             f"(print a modifier; the rest state one in words or not at all)",
             f"counter-meas  {self.countermeasures:6d}  "
             f"(skill + DC pairs a trap prints, across 16 of 17 skills)",
+            f"short names   {self.short_names:6d}  cards naming their own creature in part\n"
+            f"guarded names {self.guarded:6d}  held one ({len(sanitise.guarded())} on the list)\n"
             f"unindexed     {self.unindexed:6d}  "
             f"(proper names with no ref anywhere, given an opaque token)",
             f"trap hp       {self.trap_hp:6d}  "
@@ -1757,6 +1769,11 @@ def _grp(found: re.Match[str] | None, n: int) -> str:
     return found.group(n) if found is not None else ""
 
 
+#: Where a build writes, and where the database it replaced goes.
+BUILDING = GAME.with_name("game.building.db")
+BEFORE = GAME.with_name("game.before.db")
+
+
 def connect() -> sqlite3.Connection:
     if not SOURCE.exists():
         raise SystemExit(
@@ -1770,6 +1787,12 @@ def connect() -> sqlite3.Connection:
 
 
 def build() -> Report:
+    """Make `game.db` and `names.json` anew, reading nothing of the last build."""
+    with sealed():
+        return _build()
+
+
+def _build() -> Report:
     # **Before anything is opened or deleted.** `#1654`: the sanitiser
     # decides what counts as a printed name against the system word
     # lists, and it used to skip a missing one silently -- so on a
@@ -1786,7 +1809,7 @@ def build() -> Report:
     # see its subject says so. The build is where an empty set has a
     # consequence, so the build is where it stops.
     #
-    # First line of the function, before `GAME.unlink`, so a refused
+    # First line of the function, before anything is written, so a refused
     # build leaves the previous database intact.
     from .sanitise import require_word_lists
 
@@ -1825,9 +1848,16 @@ def build() -> Report:
     source = connect()
     GAME.parent.mkdir(parents=True, exist_ok=True)
     NAMES.parent.mkdir(parents=True, exist_ok=True)
-    GAME.unlink(missing_ok=True)
+    # **Beside the old one, and swapped in at the end.** A build that is
+    # stopped halfway leaves the old database whole, and the old one is kept
+    # as `BEFORE` so `scripts/moved.py` can name what moved. #1758.
+    BUILDING.unlink(missing_ok=True)
 
-    out = sqlite3.connect(GAME)
+    out = sqlite3.connect(BUILDING)
+    # The file is made from scratch every time, so a crash loses nothing that
+    # matters. Waiting for the disk after every small write did: on the
+    # desktop the schema alone took over a minute.
+    out.execute("PRAGMA synchronous = OFF")
     out.executescript(SCHEMA)
     report = Report()
     names: dict[str, dict[str, str]] = {}
@@ -1882,6 +1912,7 @@ def build() -> Report:
     ).fetchone()[0]
     report.disable_none, report.disable_many = _disable_split(out)
     report.trap_hp, report.trap_hp_level = _object_stat_lines(out)
+    _trap_bodies(out)
     report.poisons = _poisons(source, out, names)
     report.rituals, report.ritual_choices = _rituals(source, out, names)
     report.deities, report.deity_domains = _deities(source, out, names)
@@ -1955,6 +1986,8 @@ def build() -> Report:
     # ability ref standing in a stat-block header is the one place
     # that ref is certainly meant.
     report.crossed += _opaque_in_a_header(out, names)
+    report.short_names = _short_self_names(out, names)
+    report.guarded = _guarded_names(out, names)
     report.links_found, report.links_total = _links_resolve(source, out)
     # **Last, and it has to be.** The vocabulary is the `weapon` table and the
     # text is `power.spec`, so this runs once both are finished; earlier it would
@@ -1995,6 +2028,9 @@ def build() -> Report:
 
     report.inflected = _inflect(names)
     NAMES.write_text(json.dumps(names, indent=1, sort_keys=True))
+    if GAME.exists():
+        GAME.replace(BEFORE)
+    BUILDING.replace(GAME)
     localisation.cache_clear()
     report.names = len(names)
     return report
@@ -5197,6 +5233,9 @@ _GIVES_A_CARD = re.compile(r"(?:You g|G)ain the [^.]+ power\.?")
 #: theme's name in its name, and the pages its text is cut from. Where the page
 #: names the card itself, `name` finds it.
 _THEME_CARDS: tuple[tuple[str, str, str, tuple[int, ...], str], ...] = (
+    # On the item the theme gives, and not on the theme's page. #2119.
+    ("x7_867f5", "level 5 feature", "Item", (1509,), r"(?P<text>You gain a second blessing.+)"),
+    ("x7_867f10", "level 10 feature", "Item", (1509,), r"(?P<text>You gain a second blessing.+)"),
     ("x7_876f0a", "", "Theme", (876,), r"(?m)^(?P<name>[^:\n]+): (?P<text>.*\bteleport\b.*)$"),
     ("x7_876f0b", "", "Theme", (876,), r"(?m)^(?P<name>[^:\n]+): (?P<text>.*\breroll\b.*)$"),
     ("x7_876f0c", "", "Theme", (876,), r"(?m)^(?P<name>[^:\n]+): (?P<text>.*\binvisible\b.*)$"),
@@ -5407,7 +5446,7 @@ def _trap_wakes(spec: str, reach: int | None) -> tuple[int | None, str | None]:
     found = _TRAP_TRIGGER.search(spec)
     said = found.group(1).strip()[:300] if found else ""
     # In the newer layout a Trigger below the standard actions is another attack's.
-    if not said or "Standard Actions" in spec[:found.start()]:
+    if found is None or not said or "Standard Actions" in spec[:found.start()]:
         return None, None
     first = said.split(". ")[0]
     by = "heroes" if _TRAP_HEROES.search(first) else None
@@ -6500,6 +6539,73 @@ def _object_stat_lines(out: sqlite3.Connection) -> tuple[int, int]:
         if level is not None and int(head.group(2)) == level:
             agree += 1
     return stored, agree
+
+
+_HP_FIRST = re.compile(r"(?<![.\d])\b(?:HP|hit points)\s+(\d+)|\b(\d+)\s+(?:hp|hit points)", re.I)
+_TYPED = re.compile(
+    r"(\d+)\s+(?:to\s+)?(all\s+damage(?:\s+types)?\s+(?:but|except|other than)\s+[a-z]+"
+    r"(?:(?:,\s*|,?\s+and\s+)[a-z]+)*|(?:[a-z]+(?:,\s*|,?\s+and\s+)?)+)", re.I)
+_PLAIN = re.compile(r"Detect\s*:?\s*automatic|\bNo\s+(?:Perception\s+)?check\s+is\s+"
+                    r"(?:necessary|required|needed)", re.I)
+
+
+def _kinds_said(words: str) -> list[str]:
+    """The damage types some words name: "all but fire" is every one but fire."""
+    kinds = [k for k in _KIND.split("|") if k != "lighting"]
+    every, *spared = re.split(r"\b(?:but|except|other than)\b", words.lower())
+    if spared:
+        return [k for k in kinds if not re.search(rf"\b{k}\b", spared[0])]
+    return ["all"] if re.search(r"\ball\b", every) else [
+        k for k in kinds if re.search(rf"\b{k}\b", every)]
+
+
+def _trap_body(spec: str) -> dict | None:
+    """The first thing on a trap's card with an AC and hit points. #2076."""
+    text = " ".join(spec.split())
+    for ac in re.finditer(r"\bAC(\s*(?:/|and)\s*(?:Ref\w*|other defenses))?"
+                          r"(?:\s+defenses?)?(?:\s+of)?\s*(\d+)", text):
+        # Its own sentence, or in a stat block everything up to the actions. The `HP` is
+        # before the `AC` there, and after it in a sentence.
+        block = re.search(r"\bHP\s+\d+[^.]{0,60}$|\bHP 1; a missed attack never damages"
+                          r"[^.]*\.\s*$", text[max(0, ac.start() - 90):ac.start()])
+        rest = re.split(r"\bSpeed\b|\bTraits\b|\b(?:Standard|Minor|Move|Triggered) Actions\b"
+                        r"|\bCountermeasures\b|\bTrigger\b" if block else
+                        r"\)|\.(?:\s|$)", text[ac.end():])[0][:420]
+        hp = _HP_FIRST.search(block[0]) if block else _HP_FIRST.search(rest)
+        if hp is None:
+            continue
+        said: dict = {"hp": int(hp[1] or hp[2]), "ac": int(ac[2])}
+        both = ac[1] or ""
+        other = re.search(r"\b(?:other\s+defenses(?:\s+of)?|Defenses|Def)\s*:?\s*(\d+)", rest, re.I)
+        for key, word in (("fort", "Fort"), ("ref", "Ref"), ("will", "Will")):
+            one = re.search(rf"\b{word}\w*(?:\s+defense of)?\s*(\d+)", rest)
+            said[key] = (int(one[1]) if one else int(other[1]) if other else int(ac[2])
+                         if "other" in both or ("Ref" in both and key == "ref") else None)
+        for key in ("resist", "vulnerable"):
+            part = " ".join(re.findall(rf"\b{key}\s+(\d[^;()]*?)(?=;|$|\bimmune\b|"
+                                       r"\bvulnerable\b|\bresist\b|\bhp\b)", rest, re.I))
+            said[key] = {kind: int(n) for n, words in _TYPED.findall(part)
+                         for kind in _kinds_said(words)}
+        out = re.search(r"\bimmune\s+(?:to\s+)?([^;()]*?)(?=;|$|\bvulnerable\b|\bresist\b"
+                        r"|\bhp\b)", rest, re.I)
+        said["immune"] = [w for w in (re.sub(r"^and\s+", "", x.strip().lower())
+                                      for x in out[1].split(",")) if w] if out else []
+        # "all damage except force and radiant": the types it does leave out.
+        for w in [w for w in said["immune"]
+                  if re.match(r"all\b.*\b(?:but|except|other than)\b", w)]:
+            said["immune"] += _kinds_said(w)
+        # "a missed attack never damages" it.
+        said["no_miss"] = "missed attack never damages" in text[max(0, ac.start() - 90):ac.start()]
+        return said
+    return None
+
+
+def _trap_bodies(out: sqlite3.Connection) -> None:
+    for ref, spec in out.execute("SELECT ref, spec FROM trap WHERE spec IS NOT NULL").fetchall():
+        body = _trap_body(spec)
+        out.execute("UPDATE trap SET body = ?, plain = ? WHERE ref = ?",
+                    (json.dumps(body) if body else None,
+                     1 if _PLAIN.search(" ".join(spec.split())) else None, ref))
 
 
 def _disable_split(out: sqlite3.Connection) -> tuple[int, int]:
@@ -9353,6 +9459,22 @@ def _creature_reprints(spec: str, reprints: dict[str, str], ref: str) -> str:
     return spec
 
 
+#: `_tails`' last answer, with how many names there were when it was made.
+_TAILS: tuple[int, list[tuple[str, str]]] = (-1, [])
+
+
+def _tails(names: dict[str, dict[str, str]]) -> list[tuple[str, str]]:
+    """Every `<Parent>: <Tail>` name as `(ref, tail)`. Kept while no name is
+    added: the passes that ask mint names as they go, and never change one."""
+    global _TAILS
+    if _TAILS[0] != len(names):
+        _TAILS = (len(names), [
+            (ref, tail) for ref, entry in names.items()
+            if ":" in (name := entry.get("name") or "")
+            and len(tail := name.split(":", 1)[1].strip()) > 5])
+    return _TAILS[1]
+
+
 def _cited_tails(spec: str, names: dict[str, dict[str, str]]) -> str:
     """Swap a printed colon tail for the ref the spec already cites.
 
@@ -9381,12 +9503,9 @@ def _cited_tails(spec: str, names: dict[str, dict[str, str]]) -> str:
     from .sanitise import scrub
 
     found: dict[str, str] = {}
-    for ref, entry in names.items():
-        name = (entry.get("name") or "")
-        if ":" not in name:
-            continue
-        tail = name.split(":", 1)[1].strip()
-        if len(tail) <= 5 or tail.lower() not in spec.lower():
+    low = spec.lower()
+    for ref, tail in _tails(names):
+        if tail.lower() not in low:
             continue
         if not re.search(rf"\b{re.escape(ref)}\b", spec):
             continue
@@ -9461,13 +9580,14 @@ def _flanked_lists(
         if nm and re.fullmatch(r"w\d+", ref):
             one_weapon.setdefault(nm, []).append(ref)
     weapons = {nm: refs[0] for nm, refs in one_weapon.items() if len(refs) == 1}
+    by_family = _family_index(names)
     moved = 0
     for table in tables:
         rows = list(
             out.execute(f"SELECT ref, spec FROM {table} WHERE spec IS NOT NULL")
         )
         for ref, spec in rows:
-            fixed = _weapon_list(_flanked_list(spec, names), weapons)
+            fixed = _weapon_list(_flanked_list(spec, by_family), weapons)
             if fixed != spec:
                 out.execute(
                     f"UPDATE {table} SET spec=? WHERE ref=?", (fixed, ref)
@@ -9651,7 +9771,21 @@ def _own_space_is_a_feature(
     return moved
 
 
-def _flanked_list(spec: str, names: dict[str, dict[str, str]]) -> str:
+def _family_index(names: dict[str, dict[str, str]]) -> dict[tuple[str, str], str]:
+    """Each name under its ref's family, for `_flanked_list`. **Once a build**:
+    made anew for every spec it was 20 of a build's 33 minutes."""
+    index: dict[tuple[str, str], str] = {}
+    for ref, row in names.items():
+        nm = ((row or {}).get("name") or "").strip().lower()
+        if not nm:
+            continue
+        family = re.match(r"^([a-z]{1,4}:|[a-z])", ref)
+        if family:
+            index.setdefault((family.group(1), nm), ref)
+    return index
+
+
+def _flanked_list(spec: str, index: dict[tuple[str, str], str]) -> str:
     """A list element between two resolved refs of one family is a ref too.
 
     `#1660`'s weapon group. A spec reads *"bonus to damage rolls with the
@@ -9681,15 +9815,6 @@ def _flanked_list(spec: str, names: dict[str, dict[str, str]]) -> str:
     Runs **after** the general substitution for the same reason
     `_CITING_LATE` does: its whole anchor is a ref that pass put there.
     """
-    index: dict[tuple[str, str], str] = {}
-    for ref, row in names.items():
-        nm = ((row or {}).get("name") or "").strip().lower()
-        if not nm:
-            continue
-        family = re.match(r"^([a-z]{1,4}:|[a-z])", ref)
-        if family:
-            index.setdefault((family.group(1), nm), ref)
-
     def swap(m: re.Match[str]) -> str:
         left, element, right = m.group(1), m.group(2), m.group(3)
         fam_l = re.match(r"^([a-z]{1,4}:|[a-z])", left)
@@ -11248,7 +11373,7 @@ def _common_words(
         if n >= COMMON_IN and w not in cited_not_common
     ]
     report.cited_names = len(cited_not_common & {w for w, n in seen.items() if n >= COMMON_IN})
-    out.executemany("INSERT INTO common_word VALUES (?, ?)", rows)
+    out.executemany("INSERT INTO common_word VALUES (?, ?)", sorted(rows))
     report.common = len(rows)
     return frozenset(w for w, _ in rows)
 
@@ -11303,6 +11428,129 @@ def _inside(other: str, ref: str) -> bool:
     if other == ref:
         return True
     return other.startswith(ref) and not other[len(ref):len(ref) + 1].isdigit()
+
+
+#: The row a spec is about, off its own ref: `m4854a0` is about `m4854`.
+_SUBJECT = re.compile(r"m\d+(?=a\d)|comp:\d+|x10_\d+")
+
+
+def _mechanical_words(out: sqlite3.Connection) -> set[str]:
+    """Words a card says as rules even when they are in a creature's name.
+
+    Read out of the monster table, so a new role or keyword is covered. Not
+    `RULES_TERMS`: that holds sword, shield and head, and "the sword shifts 1
+    square" is a creature. All 66 places were read, and every one is itself.
+    """
+    words = {
+        "fire", "cold", "acid", "lightning", "thunder", "poison", "necrotic",
+        "radiant", "psychic", "force", "attack", "target", "blast", "burst",
+        "zone", "aura", "wall",
+    }
+    for column in ("role", "size", "origin", "kind", "keywords"):
+        for (value,) in out.execute(f"SELECT DISTINCT {column} FROM monster"):
+            words |= set(re.findall(r"[a-z]+", (value or "").lower()))
+    return words
+
+
+def _short_self_names(
+    out: sqlite3.Connection, names: dict[str, dict[str, str]]
+) -> int:
+    """A creature called "the <part of its own name>" on its own card. #1754.
+
+    `scrub` swaps the whole name and left the short form, so one sentence
+    held both. **"the" is the signal**: "a <word>" can be somebody else.
+    Monsters' cards only. A trap or a summoned animal keeps its word, which
+    is plainer to read than its ref.
+    """
+    mechanical = _mechanical_words(out)
+    changed = 0
+    for ref, spec in out.execute("SELECT ref, spec FROM monster_power").fetchall():
+        subject = _SUBJECT.match(ref)
+        if not spec or not subject:
+            continue
+        own = subject.group(0)
+        words = re.findall(r"[a-z]+", ((names.get(own) or {}).get("name") or "").lower())
+        if len(words) < 2:
+            continue
+        runs = {
+            " ".join(words[i:j])
+            for i in range(len(words)) for j in range(i + 1, len(words) + 1)
+            if words[i] not in sanitise.STOPWORDS
+            and words[j - 1] not in sanitise.STOPWORDS
+        }
+        # A creature named in the plural says "the <one of them>" too.
+        runs |= {r[:-1] for r in runs if r.endswith("s") and not r.endswith("ss")}
+        fixed = spec
+        for run in sorted(runs, key=lambda r: (-len(r), r)):
+            if len(run) < 4 or run in mechanical:
+                continue
+            spelt = r"\s+".join(run.split())
+            # "the blade m962": `scrub` got the rest of the name already.
+            fixed = re.sub(
+                rf"\b(the\s+){spelt}\b(?:\s+{own}\b)?",
+                rf"\g<1>{own}", fixed, flags=re.I)
+        if fixed != spec:
+            out.execute("UPDATE monster_power SET spec = ? WHERE ref = ?", (fixed, ref))
+            changed += 1
+    return changed
+
+
+def _guarded_names(
+    out: sqlite3.Connection, names: dict[str, dict[str, str]]
+) -> int:
+    """No creature name from the guarded list stays in any spec. #1753.
+
+    `identifies` waives a name made of two ordinary words, and the gate's
+    list (`sanitise.guarded`) says which of those are names all the same.
+
+    "the <name>" on a creature's own card is that creature, so it gets the
+    row's own ref. Everywhere else -- a trap that speaks of a creature
+    beside it, a crystal cut like one -- it is **not** the row, and gets the
+    `x_` token of a creature so named.
+
+    A creature's one-word name with an apostrophe inside it is made up, so it
+    counts as listed. Cards print the curly one, and the index the straight.
+    """
+    changed = 0
+    creatures = sorted(
+        (len(e.get("name") or ""), int(r[1:]), r, (e.get("name") or "").lower())
+        for r, e in names.items() if re.fullmatch(r"m\d+", r))
+    beasts = {
+        _low(e.get("name") or ""): r for r, e in sorted(names.items())
+        if re.fullmatch(r"comp:\d+", r)}
+    odd = {n for n in beasts if re.fullmatch(r"[a-z]+'[a-z]{2,}", n)}
+    for term in sorted({*sanitise.guarded(), *odd}, key=lambda t: (-len(t), t)):
+        spelt = r"\s+".join(re.escape(w) for w in term.split())
+        spelt = spelt.replace("'", "['\u2019]")
+        found = re.compile(rf"(\bthe\s+)?\b{spelt}s?\b(?:\s+(m\d+)\b)?", re.I)
+        holder = next(
+            (r for _n, _i, r, low in creatures if re.search(rf"\b{spelt}\b", low)), "")
+        for table in SPEC_TABLES:
+            for ref, spec in out.execute(f"SELECT ref, spec FROM {table}").fetchall():
+                subject = _SUBJECT.match(ref)
+                own = subject.group(0) if subject else ""
+
+                def swap(
+                    m: re.Match, own: str = own, holder: str = holder,
+                    beast: str = beasts.get(term, ""),
+                ) -> str:
+                    the, after = m.group(1) or "", m.group(2) or ""
+                    if after and after == own:
+                        return the + own
+                    if the and own:
+                        return the + own + (f" {after}" if after else "")
+                    if beast:
+                        return the + beast + (f" {after}" if after else "")
+                    if not holder:
+                        return m.group(0)
+                    names.setdefault(f"x_{holder}", {"name": names[holder]["name"]})
+                    return the + f"x_{holder}" + (f" {after}" if after else "")
+
+                fixed = found.sub(swap, spec or "")
+                if spec and fixed != spec:
+                    out.execute(f"UPDATE {table} SET spec = ? WHERE ref = ?", (fixed, ref))
+                    changed += 1
+    return changed
 
 
 def _own_forms(name: str, ref: str) -> dict[str, str]:

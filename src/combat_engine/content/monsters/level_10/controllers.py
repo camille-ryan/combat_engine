@@ -42,11 +42,6 @@ it, because a triggered row cannot arm anything before it is triggered.
 closes, which is the one moment a guard raised in answer can still turn the
 blow aside.
 
-**A creature that cannot see the m3042** is the hidden relation, pointed at
-one watcher. `resolve.attack` clears that for whoever swung, which is the
-Stealth rule and not what a save-ends hold means, so the relation is set
-again as it is broken -- `_clocked_veil`'s arrangement, narrowed to one pair.
-
 Each stat block in ref order.
 """
 
@@ -91,7 +86,6 @@ from combat_engine.engine import (
     Melee,
     OpportunityWindow,
     Ranged,
-    Relation,
     SavingThrow,
     Target,
     TurnEnd,
@@ -104,7 +98,6 @@ from combat_engine.engine import (
     spread,
     would_hit_me,
 )
-from combat_engine.engine.events import RelationCleared
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import adjacent, distance_between, is_, squares
 from combat_engine.engine.triggers import Trigger
@@ -291,11 +284,7 @@ def m3042a1(c: Cast) -> None:
     Built through `Effects.apply` rather than `c.penalty` because the printed
     line escalates, and `escalate` is not a `c.bonus` argument.
 
-    "Cannot see the m3042" is the hidden relation pointed at one watcher.
-    `resolve.attack` clears it for whoever swung -- the Stealth rule, and
-    the wrong one for a hold that ends on a saving throw -- so the relation
-    is set again as it is broken, which is the arrangement `_clocked_veil`
-    settled on three levels down.
+    "Cannot see the m3042" is a veil against one watcher.
     """
     if not c.strike():
         return
@@ -312,17 +301,7 @@ def m3042a1(c: Cast) -> None:
         if veil is None:
             return
 
-        def broke(ev: RelationCleared) -> None:
-            if ev.kind_ is not Relation.HIDDEN_FROM or ev.source != me:
-                return
-            if ev.target == victim and ev.why == "attacked":
-                c.world.relations.set(Relation.HIDDEN_FROM, me, victim)
-
-        watcher = c.watch(
-            RelationCleared, broke, until=When.ENCOUNTER, on=me, label=f"{c.ref} unseen"
-        )
         eff.on_end.append(lambda: c.world.effects.end(veil, "the target can see again"))
-        eff.on_end.append(lambda: c.world.effects.end(watcher, "the charm ended"))
 
     # `#1326`. The `when=` gate rides the modifier exactly as it did in
     # the `Mod(...)` construction -- `c.penalty` passes it straight

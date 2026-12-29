@@ -184,7 +184,7 @@ CATEGORIES: dict[str, dict] = {
             ("voluntary -- the creature spends its own movement", [
                 "can_charge", "charge", "charge_at", "charge_one", "charge_through",
                 "dismount", "draws_charge",
-                "altitude_limit", "flee", "hover", "jump", "move",
+                "altitude_limit", "flee", "hover", "in_passing", "jump", "jumps_safely", "move",
                 "moving_as", "overrun",
                 "ride", "rise", "run_at", "run_in", "running_start", "shift",
                 # **Beside `shift` because it is a shift's own trade**,
@@ -324,7 +324,7 @@ CATEGORIES: dict[str, dict] = {
             ("writers -- a condition under another name, or the generic", [
                 "bind", "cannot_approach", "command", "condition", "control",
                 "dominate", "grab", "grab_attempt", "latch", "leash", "link",
-                "move_grabbed",
+                "move_grabbed", "hauls", "hauling",
                 "mark", "unlatch", "unpin", "worsen",
                 # **Beside `grab`, which is the relation it is modelled
                 # on.** `swallow` records that one creature is inside
@@ -562,7 +562,7 @@ CATEGORIES: dict[str, dict] = {
             ("ending, suspending, watching", [
                 "aftereffect", "arm_trigger", "cancel", "dispel", "end_effect",
                 "extend_effect",
-                "endable", "lingers_label", "on_attack", "on_sustain",
+                "dismissable", "endable", "lingers_label", "on_attack", "on_sustain",
                 "suspend_when", "watch", "suspend_trait",
             ]),
         ],
@@ -1587,7 +1587,7 @@ READERS: dict[str, list[str]] = {
     # character is*, off the build rather than off the board. #692.
     "who, and whose side": [
         "active", "alive", "allies", "combatants", "conscious", "creatures",
-        "enemies", "feat_categories", "feats_of", "is_", "is_conjuration",
+        "enemies", "mind", "quarry", "feat_categories", "feats_of", "is_", "is_conjuration",
         "provoked_by_allies",
         "alignment", "evil_at",
         # `lends` is here with `team` and `race_of` and not under a

@@ -41,7 +41,6 @@ from combat_engine.content.monsters.level_01.artillery_sa import (
 )
 from combat_engine.content.monsters.level_01.skirmishers_sa import (
     _adjacent_foes,
-    _mobile_attack,
 )
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _edge_damage,
@@ -54,13 +53,12 @@ from combat_engine.content.monsters.level_02.skirmishers_sa import _blinding_clo
 from combat_engine.content.monsters.level_03.brutes import _squeezes_freely
 from combat_engine.content.monsters.level_03.brutes_sa import _recharge_and_fire
 from combat_engine.content.monsters.level_03.skirmishers import (
-    _free_square_beside,
     _vanish_until_it_swings,
 )
 from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _while_bloodied,
 )
-from combat_engine.content.monsters.level_04.brutes import _has_hold, _holding
+from combat_engine.content.monsters.level_04.brutes import _has_hold
 from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
@@ -113,7 +111,6 @@ from combat_engine.engine.events import (
     ForcedMove,
     Hit,
     Miss,
-    Moved,
     PowerUsed,
     TurnStart,
 )
@@ -242,28 +239,6 @@ def _recharge_on_melee_miss(c: Cast) -> None:
             c.restore_use(ref, on=me)
 
     c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label=label)
-
-
-def _drags_its_catch(c: Cast) -> None:
-    """Whoever it has hold of travels with it and stays held.
-
-    The captive is placed rather than pushed: the printed line names the
-    destination -- a square of the creature's choice adjacent to it -- and a
-    bare distance would ask the controller to pick, which on a quiet board
-    walks the other way.
-    """
-    me = c.me
-
-    def along(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for victim in _holding(c):
-            sq = _free_square_beside(c, me)
-            if sq is not None:
-                c.teleport(1, who=victim, to=sq)
-                c.grab(on=victim, by=me)
-
-    c.watch(Moved, along, until=When.ENCOUNTER, on=me, label=f"{c.ref} drag")
 
 
 def _shoved_me_by_a_foe(world: World, me: int, ev: ForcedMove) -> bool:
@@ -904,14 +879,11 @@ def m4737a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", 8),
     charges=False,
 )
 def m4737a1(c: Cast) -> None:
-    """The flight is spent in two halves rather than all at once, because "at
-    any point during that movement" is what puts a creature in reach that one
-    step to one destination would not. The waiver of the opening is laid
-    against the victim only, as printed."""
-    _mobile_attack(c, 8)
+    c.in_passing(8, at="fly")
 
 
 @power(
@@ -1310,9 +1282,11 @@ def m6038a0(c: Cast) -> None:
 def m6038a1(c: Cast) -> None:
     """"Or 2d8 + 10" replaces the printed damage rather than adding to it, so
     it is one expression or the other and the header's line is skipped."""
+    # Asked before the blow, which gives it away. #2545.
+    unseen = c.target in hidden_from(c.world, c.me)
     if not c.strike():
         return
-    if c.target in hidden_from(c.world, c.me):
+    if unseen:
         c.damage("2d8", 10, dtype=DamageType.POISON)
     else:
         c.hit()
@@ -1435,7 +1409,7 @@ def m6345a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6395a0(c: Cast) -> None:
-    _drags_its_catch(c)
+    c.hauls(quiet=False)
 
 
 @power(
@@ -1681,9 +1655,10 @@ def m6584a1(c: Cast) -> None:
     """The extra die is added to the printed line rather than replacing it,
     which is what "plus" says -- the sibling block's card says "or" and is
     written the other way."""
+    unseen = c.target in hidden_from(c.world, c.me)     # before the blow. #2545.
     if c.strike():
         c.hit()
-        if c.target in hidden_from(c.world, c.me):
+        if unseen:
             c.damage("1d8")
 
 

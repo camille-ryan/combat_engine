@@ -408,6 +408,8 @@ class Sheet:
     #: Written by `Party.of` and by whatever applies a re-tune; read by
     #: `Sheet.character` into `Character.choices_pinned`.
     choices: list[str] = field(default_factory=list)
+    #: The rows of what is worn whose choice its player has not been asked. `wear.py`. #2520.
+    unasked: list[str] = field(default_factory=list)
     #: "A number of times per day", counted here because there is nowhere else.
     #: `Powers.used` is per encounter and `extended_rest` clears it, so the
     #: paladin's Wisdom-modifier-times-per-day heal had nothing to count
@@ -699,10 +701,15 @@ class Sheet:
         from dataclasses import asdict
         from random import Random
 
+        from .wear import settle
+
         worn = {k["slot"] for k in self.kit}
-        self.kit = [*self.kit, *(asdict(one) for one in chargen.treasure(
-            self.character, Random(f"{seed}:{self.cls}:gear"))
-            if one.slot not in worn)]
+        for one in chargen.treasure(self.character, Random(f"{seed}:{self.cls}:gear")):
+            if one.slot in worn:
+                continue
+            self.kit = [*self.kit, asdict(one)]
+            chose, still = settle(self, one, [])
+            self.choices, self.unasked = [*self.choices, *chose], [*self.unasked, *still]
 
     @property
     def character(self) -> chargen.Character:
@@ -840,6 +847,7 @@ class Party:
             dealt_hand,
             feats_for,
             item_choices,
+            item_facts,
             keep_swapped,
             languages,
             power_buys,
@@ -1031,7 +1039,7 @@ class Party:
             # Its own stream, keyed the way the other four are. #1727.
             picked = sorted(traded | item_choices(
                 [p for k in kit for p in k["powers"]], build.name,
-                f"{seed}:{key}:build-option",
+                f"{seed}:{key}:build-option", held=item_facts(kit, [*kept, *taken]),
             ) | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
                 [*taken, *kept], None, build.name,
                 key=f"{seed}:{key}:build-option",

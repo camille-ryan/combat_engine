@@ -102,7 +102,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Miss,
-    Moved,
     Powers,
     Ranged,
     Relation,
@@ -179,32 +178,6 @@ def _sunlight_kills(c: Cast) -> None:
 
     c.watch(TurnStart, dawn, until=When.ENCOUNTER, on=me, label=f"{ref} dawn")
     c.watch(TurnEnd, dusk, until=When.ENCOUNTER, on=me, label=f"{ref} dusk")
-
-
-def _drags_its_captive(c: Cast) -> None:
-    """Whatever it is holding comes with it, and gets no free swing.
-
-    `Moved` is the only movement event that carries `from_`, and that square
-    is exactly where the captive has to end up for the hold to survive the
-    step -- a grab breaks on distance, so sliding it into the square just
-    vacated is the printed "the creature remains grabbed" rather than a
-    separate re-grab.
-
-    The waived opportunity attack is narrower than `no_provoke=True` on every
-    row: the printed line waives it only for the creature being dragged, so who
-    that is gets asked as each opening comes.
-    """
-    me = c.me
-
-    def along(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for caught in c.grabbing(of=me):
-            c.slide(0, on=caught, to=ev.from_)
-
-    c.watch(Moved, along, until=When.ENCOUNTER, on=me, label=c.ref)
-    c.no_provoke(on=me, until=When.ENCOUNTER, when=lambda ctx: bool(
-        ctx["to"] and ctx["actor"] in c.grabbing(of=me)))
 
 
 def _used_this_turn_by_another(c: Cast, ref: str) -> bool:
@@ -973,7 +946,7 @@ def m5230a1(c: Cast) -> None:
     creature is facing, so "directly forward or diagonally forward, and it
     cannot turn" has nowhere to be asked -- the distance is exact and the
     facing is the named gap."""
-    c.move(c.speed_of(), at="fly")
+    c.move(c.speed_of(at="fly"), at="fly")
 
 
 @power(
@@ -987,7 +960,7 @@ def m5230a1(c: Cast) -> None:
 )
 def m5230a2(c: Cast) -> None:
     """Half its speed, and the one turn it is allowed is the same gap."""
-    c.move(max(1, c.speed_of() // 2), at="fly")
+    c.move(max(1, c.speed_of(at="fly") // 2), at="fly")
 
 
 @power(
@@ -1078,7 +1051,7 @@ _tether_to_parent("m5481a0", 20)
     target=NO_TARGET,
 )
 def m5481a1(c: Cast) -> None:
-    _drags_its_captive(c)
+    c.hauls()
 
 
 @power(
@@ -1131,7 +1104,7 @@ _tether_to_parent("m5482a0", 20)
     target=NO_TARGET,
 )
 def m5482a1(c: Cast) -> None:
-    _drags_its_captive(c)
+    c.hauls()
 
 
 @power(

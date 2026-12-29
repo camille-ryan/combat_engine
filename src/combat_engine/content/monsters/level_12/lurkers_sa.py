@@ -1158,7 +1158,8 @@ def m1975a4(c: Cast) -> None:
     if c.strike():
         c.hit()
     held = next(iter(c.grabbing(of=me)), None)
-    c.shift(2, share=True)
+    with c.hauling(only=held):
+        c.shift(2)
     if held is None:
         return
     if any(foe != held and c.adjacent(foe) for foe in c.enemies()):
@@ -2759,8 +2760,7 @@ def m5235a1(c: Cast) -> None:
     also where the reappearance and the free swing hang, because the end of
     the hold is the only moment that can be seen, however it ended.
 
-    The free action the card offers for ending it early is `c.endable` on the
-    victim's hold, which is the same door the save opens.
+    Ending it early is this creature's own choice, by the same door the save opens.
     """
     victim = c.target
     if victim is None or not c.strike(on=victim):
@@ -2779,7 +2779,7 @@ def m5235a1(c: Cast) -> None:
         c.use_power("m5235a0", on=victim, spend=False)
 
     hold.on_end.append(surfaces)
-    c.endable(hold, FREE)
+    c.endable(hold, FREE, by=c.me, while_gone=True)
 
 
 # ==========================================================================
@@ -3048,7 +3048,7 @@ def m5480a3(c: Cast) -> None:
         lambda ev: not ev.ghost and ev.actor == me and not _underground(c.world, me),
     )
     c.no_provoke(until=When.EOT)
-    c.move(c.speed_of(), at="burrow")
+    c.move(c.speed_of(at="burrow"), at="burrow")
 
 
 _M5480_LIMB_FELLED = "an enemy drops one of the m5480's limbs with a melee attack"

@@ -453,6 +453,12 @@ main {
   box-shadow: inset 0 0 0 1px rgba(126, 178, 255, 0.75);
 }
 
+/* Whom a question is about: there to see, not to click. */
+.mv-about {
+  background: rgba(255, 210, 63, .4);
+  box-shadow: inset 0 0 0 2px #ffd23f;
+}
+
 .tile {
   position: absolute;
   border-right: 1px solid #262b35;
@@ -1754,6 +1760,12 @@ body.tabletop:not(.replay-page) main {
 .over { font-weight: bold; margin: .5rem 0; }
 .rests { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: .5rem; margin: .5rem 0; }
 .rests[hidden] { display: none; }
+.readies { margin: .5rem 0; }
+.ready-name { font-weight: 700; margin-top: .4rem; }
+.ready-place { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .3rem 0; }
+.ready-says { font-size: .85rem; opacity: .7; }
+.ready-place button { font: inherit; padding: .3rem .7rem; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.ready-place button[aria-pressed="true"] { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); }
 .rest-why, .rest-gives { font-size: .85rem; }
 .rest-gives { opacity: .7; }
 .rest-risk { font-size: .85rem; color: var(--warn); }
@@ -2050,6 +2062,9 @@ body.tabletop:not(.replay-page) .table-stage {
   .bar-icons { gap: 0.25rem; }
   .bar-end svg { display: none; }
   .bar-end { height: 2.75rem; padding: 0 0.7rem; }
+  /* Beside the button, in two lines: above it, it made the whole block wider. */
+  .bar-side { position: relative; }
+  .bar-asks { position: absolute; left: 0; bottom: 0.2rem; width: 3.2rem; line-height: 1.15; text-align: left; }
 }
 .bar[data-fit="3"] {
   .bar-end { height: 2.2rem; padding: 0 0.6rem; }
@@ -2461,6 +2476,10 @@ html { scroll-padding-top: var(--restart-bar, 0px); }
 .gear-does { margin-top: 0.25rem; font-size: 0.85rem; line-height: 1.4; white-space: pre-line; }
 .gear-item { margin-bottom: 0.7rem; padding: 0.7rem 0.8rem; color: #2c241d; background: #f1e7d3; border-radius: 8px; }
 .gear-not { opacity: 0.65; }
+.gear-asks { border: 2px solid #d0a03c; }
+.gear-asks .ready-place button { color: inherit; background: #fff8e8; border-color: #cbbd9f; }
+.gear-asks .ready-place button[aria-pressed="true"] { background: #e6cf8f; border-color: #8a6a1e; box-shadow: none; font-weight: 700; }
+.gear-about:not(:empty) { margin: 0.4rem 0; padding: 0.5rem 0.6rem; background: #e6dac2; border-radius: 6px; font-size: 0.9rem; }
 .gear-why { margin-top: 0.3rem; font-size: 0.9rem; font-weight: 700; color: #6e2f1c; }
 .gear-off { margin-top: 0.3rem; font-size: 0.85rem; font-style: italic; }
 .gear-change { font-size: 0.9rem; line-height: 1.4; font-weight: 700; color: #3d5a26; }

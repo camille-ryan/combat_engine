@@ -25,6 +25,7 @@ from .components import (
     Defences,
     Gear,
     Health,
+    Mod,
     Mods,
 )
 from .conditions import DROPPED
@@ -46,6 +47,7 @@ from .events import (
     TempHP,
 )
 from .grid import Square
+from .made import Share, mod_shares, settled, shares_from, shares_of
 from .query import (
     CONCEALED_FROM_AREA,
     alive,
@@ -283,6 +285,7 @@ def situational_attack(
     ignore_cover: bool = False,
     branch: int = 0,
     among: tuple[int, ...] = (),
+    into: list[Share] | None = None,
 ) -> int:
     """Everything the *situation* adds to an attack roll, and nothing the
     attacker brings to it.
@@ -294,12 +297,21 @@ def situational_attack(
     row with advantage: 12.70 against a simulated 15.24, and the whole of that
     gap was this. Two implementations of one rule is how they drift.
     """
+    told: list[Share] = [] if into is None else into
     situational = attack_penalty(world, attacker)
-    situational += _mods(world, attacker, "attack", ctx)
+    told.append(Share(situational, "condition"))
+    if into is None:
+        situational += _mods(world, attacker, "attack", ctx)
+    else:
+        given = mod_shares(world.get(attacker, Mods), "attack", ctx)
+        situational += sum(s.amount for s in given)
+        told.extend(given)
     if ca:
         situational += 2
+        told.append(Share(2, "advantage"))
     if charge:
         situational += 1   # the printed charge bonus
+        told.append(Share(1, "charge"))
     if not ignore_cover:
         # **Each half is waived against its own number, and only then do
         # they meet.** Cover and concealment still do not add -- the larger
@@ -371,10 +383,15 @@ def situational_attack(
         if cap and worst > cap:
             worst = cap
         situational -= worst
-    situational -= _long_range(world, attacker, target, power, branch, ctx)
-    situational += _mark_penalty(world, attacker, among or (target,))
-    situational += _underwater(world, attacker, target, power, ctx)
-    situational -= _aimed_through(world, attacker, target)
+        told.append(Share(-worst, "concealment" if from_concealment > from_cover else "cover"))
+    for what, n in (
+        ("range", -_long_range(world, attacker, target, power, branch, ctx)),
+        ("mark", _mark_penalty(world, attacker, among or (target,))),
+        ("water", _underwater(world, attacker, target, power, ctx)),
+        ("zone", -_aimed_through(world, attacker, target)),
+    ):
+        situational += n
+        told.append(Share(n, what))
     return situational
 
 
@@ -755,6 +772,7 @@ def attack(
     """Roll one attack. `bonus` is everything the attacker brings to it;
     everything the *situation* brings is added here."""
     settle_.rolls(world, attacker, target)
+    brought, bonus = shares_of(bonus), int(bonus)
     result = AttackResult()
     result.finisher = finisher
     # The weapon of record, stamped once at the top so every rider that
@@ -1068,10 +1086,11 @@ def attack(
             "conditions": power_conditions(power),
         }
 
+        around: list[Share] = []
         situational = situational_attack(
             world, attacker, target, power, ctx,
             ca=ca, charge=charge, ignore_cover=ignore_cover,
-            branch=branch, among=among,
+            branch=branch, among=among, into=around,
         )
 
         def need() -> tuple[int, int]:
@@ -1128,6 +1147,9 @@ def attack(
         # without it `c.reroll_attack` had nothing to change and silently
         # did nothing at all.
         rolled.result = result
+        rolled.made = settled(
+            (Share(natural, "die", dice="d20", faces=tuple(result.rolls)), *brought, *around),
+            total, "flat")
         # Everyone this one power use is aimed at, not just this
         # announcement. Rides as a plain attribute so it stays off the wire
         # and out of a replay fixture, like `result` beside it. Without it a
@@ -1388,7 +1410,9 @@ def attack(
         # feature damage. The roll was already right; it is the riders that are
         # not. So the ordering stays and the real fix is to let a rider read the
         # attack-time state -- #446.
-        world.relations.clear_source(Relation.HIDDEN_FROM, attacker, "attacked")
+        #
+        # **Hiding, and not invisibility**, which lasts as long as its card says. #2547.
+        world.effects.given_away(attacker)
 
     announced = AttackDeclared(attacker=attacker, target=target, power=power, vs=vs)
     announced.blow = result  # ty: ignore[unresolved-attribute]
@@ -1630,12 +1654,17 @@ IGNORE_ALL = 999
 
 
 def _split_mods(
-    world: World, eid: int, what: str, ctx: dict
+    world: World, eid: int, what: str, ctx: dict, made: list[Share] | None = None
 ) -> dict[tuple[DamageType, ...], int]:
     from .components import Mods
 
     mods = world.get(eid, Mods)
-    return mods.split(what, ctx) if mods else {}
+    counted: list[tuple[Mod, int]] = []
+    out = mods.split(what, ctx, counted) if mods else {}
+    called = "crit" if what == "crit_damage" else "bonus"
+    if made is not None:
+        made.extend(shares_from(counted, called))
+    return out
 
 
 def _add_mods(
@@ -2166,6 +2195,7 @@ def deal_damage(
     # same entry twice for no change and one more chance to be wrong.
     types: tuple[DamageType, ...] = tuple(dict.fromkeys(dtypes)) or (dtype,)
     dtype = types[0]
+    made, amount = list(shares_of(amount, detail.partition(" (")[0])), int(amount)
 
     dmg_ctx = damage_ctx(
         world, source, target, types, detail,
@@ -2195,7 +2225,7 @@ def deal_damage(
         # against the target until the end of the encounter" -- and for a
         # while this line was missing, so every one of them was stored and
         # never read. Nothing failed; the damage was simply never larger.
-        parts = _add_mods(parts, _split_mods(world, source, "damage", dmg_ctx))
+        parts = _add_mods(parts, _split_mods(world, source, "damage", dmg_ctx, made))
         amount = sum(v for _, v in parts)
     # **What a critical hit adds beyond maximising the dice.** 734 of the
     # heroic magic items print "Critical: +1d6 damage per plus" and the
@@ -2207,7 +2237,7 @@ def deal_damage(
     # crit rider is rolled (`Mod.roll` already carries "+1d6") and because
     # the two stack differently: every item you hold adds its own.
     if crit and not rider:
-        parts = _add_mods(parts, _split_mods(world, source, "crit_damage", dmg_ctx))
+        parts = _add_mods(parts, _split_mods(world, source, "crit_damage", dmg_ctx, made))
         amount = sum(v for _, v in parts)
     # The amount with every modifier in it and before *this* function's
     # halving, which is the quantity a changed die has to be priced against.
@@ -2225,6 +2255,7 @@ def deal_damage(
                 if mine is not None and mine.items else 0)
     if from_attack and (deals_half(world, source) or narrowed > 0):
         halved = True
+        made.append(Share(amount // 2 - amount, "half"))
         amount = amount // 2
         parts = _rescale(parts, amount)
 
@@ -2249,6 +2280,7 @@ def deal_damage(
         if share > 0:
             kept = _rescale(parts, amount - share)
             parts = [*[(t, v) for t, v in kept if v > 0], ((half_as,), share)]
+            made += [Share(-share, "turned"), Share(share, "turned", dtypes=(half_as,))]
 
     # **Who is taking credit for this blow, when it is not the row dealing
     # it.** A feat's damage clause written into the power it names is dealt
@@ -2347,10 +2379,13 @@ def deal_damage(
     # values** of it -- which is what makes it discriminating where
     # `from_attack` is not. #731.
     announce.by_attack = by_attack  # ty: ignore[missing-attribute]
+    announce.made = settled(made, amount)
     rolled = world.bus.emit(announce)
     if rolled.cancelled:
         return 0
+    rolled.made = settled(rolled.made, rolled.amount)
     amount = max(0, rolled.amount)
+    made = list(settled(rolled.made, amount))
     parts = _rescale(parts, amount)
     # The type too. It is on the event and mutable, and every reader below
     # -- immunity, resistance, vulnerability, and the DamageApplied that is
@@ -2413,6 +2448,7 @@ def deal_damage(
         # either.
         before_half = amount
         amount = amount // 2
+        made.append(Share(amount - before_half, "half"))
         parts = _rescale(parts, amount)
 
     # What the target's defences take off, summed across every step below
@@ -2495,10 +2531,13 @@ def deal_damage(
             # that a single-part blow -- every blow in the tree that has
             # no typed rider -- lands on exactly the arithmetic this did
             # before parts existed.
-            live[0][0] += met.vuln(worst_vuln)
+            weak = met.vuln(worst_vuln)
+            made.append(Share(weak, "vulnerable"))
+            live[0][0] += weak
             shrugged = met.shrug(live)
             amount = max(0, sum(v for v, _ in live) - shrugged)
             resisted += shrugged
+        made.append(Share(-resisted, "resisted"))
 
     # "The creature takes no damage from an attack that misses" -- the
     # minion clause, printed on anything standing at one hit point. Nothing
@@ -2528,6 +2567,7 @@ def deal_damage(
         or _mods(world, target, "no_miss_damage",
                  {"power": detail, "source": source})
     ):
+        made.append(Share(-amount, "miss"))
         amount = 0
     # **The weaker printed form: halved rather than removed.**
     #
@@ -2549,6 +2589,7 @@ def deal_damage(
         world, target, "half_miss_damage",
         {"power": detail, "source": source},
     ):
+        made.append(Share(amount // 2 - amount, "half"))
         amount //= 2
 
     # **A conjuration whose card prints a destruction threshold leaves the
@@ -2600,6 +2641,7 @@ def deal_damage(
     # *landed*, and a blow a resistance ate whole is not it. Attaching it
     # only to `DamageRolled` would have left all three unable to read it.
     landed_ev.by_attack = by_attack  # ty: ignore[missing-attribute]
+    landed_ev.made = settled(made, amount)
     # An attribute, not a field -- see `DamageApplied.weapon`. A field
     # reached every replay fixture and all seven diverged.
     landed_ev.weapon = weapon  # ty: ignore[missing-attribute]

@@ -63,7 +63,6 @@ from combat_engine.content.monsters.level_02.soldiers_sa import (
     _save_ends_on_me,
 )
 from combat_engine.content.monsters.level_03.artillery_sa import _death_throe
-from combat_engine.content.monsters.level_03.skirmishers_sa import _mobile_attack
 from combat_engine.content.monsters.level_04.brutes import _is_bloodied
 from combat_engine.content.monsters.level_05.artillery_sa import _bloodied_edge
 from combat_engine.content.monsters.level_05.brutes_sa import _i_charged
@@ -255,16 +254,7 @@ def m1022a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1022a2(c: Cast) -> None:
-    """"A single basic attack against each creature it moves adjacent to
-    during this move." One square at a time, nobody struck twice."""
-    struck: set[int] = set()
-    for _ in range(c.speed_of()):
-        c.shift(1)
-        for foe in c.enemies():
-            if foe in struck or c.distance(foe) > 1:
-                continue
-            struck.add(foe)
-            c.basic(on=foe)
+    c.in_passing(c.speed_of(), times=99, beside=True, quiet="")
 
 
 # ==========================================================================
@@ -694,7 +684,7 @@ def m2778a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2778a2(c: Cast) -> None:
-    _mobile_attack(c, max(1, c.speed_of() // 2))
+    c.in_passing(max(1, c.speed_of() // 2))
 
 
 @power(
@@ -1364,7 +1354,7 @@ def m4305a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4305a2(c: Cast) -> None:
-    _mobile_attack(c, max(1, c.speed_of() // 2))
+    c.in_passing(max(1, c.speed_of() // 2))
 
 
 @power(
@@ -1442,16 +1432,17 @@ def m4418a1(c: Cast) -> None:
     usage=AT_WILL,
     action=STANDARD,
     reach=Melee(1),
-    target=UpTo(3),
+    target=NO_TARGET,
     keywords=[Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d6", 4, dtype=DamageType.NECROTIC),
 )
 def m4418a2(c: Cast) -> None:
-    if c.first:
-        c.shift(6)
-    if c.strike():
-        c.hit()
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+
+    c.in_passing(6, swing, shifting=True, times=3, quiet="")
 
 
 @power(
@@ -1823,17 +1814,17 @@ def m5404a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", lambda c: c.speed_of(at="fly")),
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d6", 4),
 )
 def m5404a1(c: Cast) -> None:
-    c.mode("fly", c.speed_of(), until=When.EOT, on=c.me)
-    half = max(1, c.speed_of() // 2)
-    c.move(half, at="fly")
-    if c.strike():
-        c.hit()
-        c.slide(2)
-    c.move(c.speed_of() - half, at="fly")
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+            c.slide(2, on=foe)
+
+    c.in_passing(c.speed_of(at="fly"), swing, at="fly", quiet="")
 
 
 @power(

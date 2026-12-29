@@ -124,7 +124,7 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - "Can be behind blocking terrain or otherwise out of line of
 - `c.ignores_long_range(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">) -> 'Effect | None'`
   - "You take no penalty to attack rolls for attacking at long range."
-- `c.invisible(self, *, to: 'int | None' = None, on: 'int | None' = None, until: 'When' = <When.SONT: "start of source's next turn">, how: 'str' = 'invisible') -> 'Effect | None'`
+- `c.invisible(self, *, to: 'int | None' = None, on: 'int | None' = None, until: 'When' = <When.SONT: "start of source's next turn">, how: 'str' = 'invisible', until_it_attacks: 'bool' = False) -> 'Effect | None'`
   - Cannot be seen -- by one creature, or by everybody.
 - `c.must_attack(self, against: 'int | str' = 'nearest_creature', *, on: 'int | None' = None, sight: 'bool' = False, when: 'Callable[[dict[str, Any]], bool] | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, onto: 'Effect | None' = None) -> 'Effect | None'`
   - *"He must attack the nearest foe."* `#1390`.

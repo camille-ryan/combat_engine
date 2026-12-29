@@ -26,7 +26,7 @@ from functools import lru_cache
 from combat_engine import chargen
 from combat_engine.db import localisation
 from combat_engine.engine import Ident, Side, Team, World
-from combat_engine.engine.components import Barrier
+from combat_engine.engine.components import Barrier, Trap
 from combat_engine.engine.zones import Zone
 
 
@@ -660,10 +660,11 @@ def _creatures(world: World) -> list[tuple[int, Ident]]:
     """
     from combat_engine.engine import Health, Position
 
+    # A trap that can be broken has both as well. It is a `thing`. #2076.
     return [
         (eid, ident)
         for eid, ident in world.each(Ident)
-        if world.has(eid, Health) and world.has(eid, Position)
+        if world.has(eid, Health) and world.has(eid, Position) and not world.has(eid, Trap)
     ]
 
 

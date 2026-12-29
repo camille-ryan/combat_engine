@@ -1165,7 +1165,7 @@ def f1280(c: Cast) -> None:
     foe = c.target
     if foe is None:
         return
-    c.quarry(on=foe, until=When.ENCOUNTER)
+    c.endable(c.quarry(on=foe, until=When.ENCOUNTER), ActionType.FREE)
     for what in ("attack", "damage"):
         c.bonus(
             what, 2, on=c.me, until=When.EONT,

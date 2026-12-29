@@ -423,6 +423,13 @@ class Grid:
     #: Read by `engine/falling.py` and by nothing else: stepping into a
     #: square whose floor is lower than the one you left is a fall.
     elevation: dict[Square, int] = field(default_factory=dict)
+    #: A slope or stairs: one walks between it and a square one higher or lower. #2360.
+    slopes: set[Square] = field(default_factory=set)
+    #: The Athletics number to get up onto a high square, or out of a hole beside it.
+    #: 0 is a ladder. A square without one is `CLIMB_DC["rough"]`. #2200.
+    climbs: dict[Square, int] = field(default_factory=dict)
+    #: The damage for landing here, where the page prints its own. `"0"` is none.
+    landings: dict[Square, str] = field(default_factory=dict)
     #: Squares something has laid a floor over. Crossed as ordinary ground
     #: whatever is underneath -- a hole, rough going, a drop -- which is the
     #: one sentence a bridge prints. It is an overlay rather than an edit of
@@ -490,6 +497,30 @@ class Grid:
         if sq in self.bridged:
             return 0
         return self.elevation.get(sq, 0)
+
+    def stand(self, squares_: Iterable[Square]) -> int:
+        """The floor a body stands on: the highest of those under it. *"A creature that is
+        only partly over the edge doesn't fall."* #2360."""
+        if not self.elevation:
+            return 0
+        return max((self.floor(sq) for sq in squares_), default=0)
+
+    def around(self, squares_: frozenset[Square] | set[Square], radius: int) -> frozenset[Square]:
+        """`spread`, by the rule for height: count the squares as if both were level, then
+        the difference in height, and the larger is the distance. #2360."""
+        out = spread(squares_, radius)
+        if not self.elevation or not squares_:
+            return out
+        level = self.stand(squares_)
+        return frozenset(sq for sq in out if abs(self.floor(sq) - level) <= radius)
+
+    def apart(self, a: frozenset[Square] | set[Square],
+              b: frozenset[Square] | set[Square]) -> int:
+        """`between`, by the same rule. #2360."""
+        flat = between(a, b)
+        if not self.elevation or not a or not b:
+            return flat
+        return max(flat, abs(self.stand(a) - self.stand(b)))
 
     def inside(self, sq: Square) -> bool:
         return 0 <= sq[0] < self.width and 0 <= sq[1] < self.height

@@ -1465,11 +1465,11 @@ def i2426p1(c: Cast) -> None:
 
 
 @power("i2858x1", level=3, cls=ITEM, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, out_of_combat=True)
+       reach=PERSONAL, target=SELF)
 def i2858x1(c: Cast) -> None:
-    """`c.jump` rolls nothing and charges no running start, so both halves
-    of this property are bonuses to a check that never happens in a
-    fight."""
+    c.bonus("skill:athletics", 5, on=c.me,
+            when=lambda ctx: ctx.get("purpose") == "jump")
+    c.running_start(on=c.me)
 
 
 @power("i2858p1", level=3, cls=ITEM, usage=ENCOUNTER, action=FREE,
@@ -2631,6 +2631,7 @@ def i2714p1(c: Cast) -> None:
     # rather than assumed.
     c.world.add(beast, Commanded(owner=me, ref=c.ref, kind="summon"))
     c.world.bus.emit(Summoned(actor=me, summon=beast, ref=c.ref))
+    c.dismissable(beast)
     c.cast_from(me, on=beast, until=When.ENCOUNTER)
 
     def unattended(ev: TurnEnd) -> None:

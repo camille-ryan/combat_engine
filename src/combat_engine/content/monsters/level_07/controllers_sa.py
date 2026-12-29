@@ -1833,7 +1833,9 @@ def m3462a2(c: Cast) -> None:
 def m3462a3(c: Cast) -> None:
     if c.target is not None:
         # Untyped: the card prints "+1 to AC" and names no bonus type.
-        c.bonus(AC, 1, on=c.target, until=When.ENCOUNTER)
+        ally = c.target
+        c.endable(c.bonus(AC, 1, on=ally, until=When.ENCOUNTER), ActionType.FREE,
+                  then=lambda: c.temp_hp(5, on=ally))
 
 
 @power(
@@ -4788,7 +4790,7 @@ def m6427a1(c: Cast) -> None:
     "m6427a2",
     level=7,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
 )

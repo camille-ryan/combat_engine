@@ -463,7 +463,9 @@ def _race(ref: str) -> tuple[str, str]:
     facts.append(line.size.value.capitalize())
     table = localisation() if names_enabled() else {}
     said = []
-    for row in (f"rt:{ref}-t{at}" for at in range(20)):
+    # A variant's own, then what it keeps of its parent's. #1979.
+    kept = [r for r in line.traits if line.parent and r.startswith(f"rt:{line.parent}-")]
+    for row in [*(f"rt:{ref}-t{at}" for at in range(20)), *kept]:
         if text := _printed(row):
             said.append(f"{(table.get(row) or {}).get('name') or ''}: {text}")
     return ". ".join(f for f in facts if f) + ".", "\n\n".join(said)
@@ -991,8 +993,17 @@ def _tongue(ref: str, wire: Wire) -> str:
     return wire.power(ref) if ref in chargen.RACES else _title(ref)
 
 
+#: A block of an item, as `i2775x1` and `i1392p1` are.
+ITEMS_OWN = re.compile(r"i\d+[a-z]")
+
+
 def _giver(q: maker.Question) -> str:
-    return "theme" if themes.asks(q.kind) else "feat"
+    """What a choice comes with, in a word for the player."""
+    if themes.asks(q.kind):
+        return "theme"
+    if any(q.kind in line.granted() for line in chargen.RACES.values()):
+        return "ancestry"
+    return "item" if ITEMS_OWN.match(q.kind) else "feat"
 
 
 def _of_theme(made: dict[str, list[dto.HeroSlotDTO]],
@@ -1312,7 +1323,8 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     locked = [p for p in offered if not hero_gear.in_play(p, gear)]
     made: dict[str, list[dto.HeroSlotDTO]] = {}
     for slot, q, took, first in asked.slots:
-        if (q.key in ("boost", "trait", "borrow") or q.kind == "born") and not chosen:
+        if not chosen and (q.key in ("boost", "trait", "borrow") or q.kind == "born"
+                           or (q.key == "opens" and _giver(q) == "ancestry")):
             continue
         # Beside the two it is about.
         made.setdefault("known" if q.key == "ready" else q.key, []).append(dto.HeroSlotDTO(
@@ -1344,6 +1356,11 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
         ))
     _feat_arms(made, fixer, sheet, gear, wire, questions, settled)
     own = _of_theme(made, questions)
+    # A choice stands with what brings it. #2441.
+    brought = {"ancestry": "race", "item": "item"}
+    opens = {step: [s for s in made.get("opens", ())
+                    if brought.get(_giver(questions[s.id]), "feat") == step]
+             for step in ("race", "item", "feat")}
     tongues = made.pop("language", [])
     steps = []
     for key, title, keys in STEPS:
@@ -1354,8 +1371,8 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
                   if key == "race" else _note(key, party, sheet, hero, not slots)),
             link=_link(key, sheet, settled, slots, wire),
             groups=_groups(key, slots, questions, wire)))
-        if key == "feat":
-            steps[-1].groups += _groups("opens", made.get("opens", []), questions, wire)
+        if key in opens:
+            steps[-1].groups += _groups("opens", opens[key], questions, wire)
         if key in ("race", "feat"):
             steps[-1].groups += _groups("language", [
                 s for s in tongues if (questions[s.id].kind == "born") == (key == "race")],

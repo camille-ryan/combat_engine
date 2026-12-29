@@ -452,6 +452,7 @@ def p13139(c: Cast) -> None:
     if not c.last:
         return
     posture = c.stance(conditions=[Condition.SLOWED])
+    c.endable(posture, ActionType.FREE)
     struck: dict[int, int] = {}
 
     def snap(ev: AdjacencyGained) -> None:

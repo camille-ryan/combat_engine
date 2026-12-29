@@ -652,6 +652,7 @@ def m5003a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", lambda c: c.speed_of()),
     attack=Attack(vs=FORT, printed=14),
     damage=Damage(bonus=8, kind=MINION),
 )

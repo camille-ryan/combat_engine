@@ -58,7 +58,6 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _recharge_on,
 )
 from combat_engine.content.monsters.level_03.skirmishers_sa import (
-    _mobile_attack,
     _per_round_rider,
 )
 from combat_engine.content.monsters.level_05.artillery_sa import _one_save_for_both
@@ -447,11 +446,10 @@ def m1167a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("1d12", 5),
-    no_provoke=True,
     moves_first=("move", 7),
 )
 def m1167a1(c: Cast) -> None:
-    c.move(7)
+    c.move(7, no_provoke=True)
     if c.strike():
         c.hit()
     c.shift(3)
@@ -931,18 +929,11 @@ def m1826a2(c: Cast) -> None:
     damage=Damage("3d4", 5, kind=LIMITED),
 )
 def m1826a3(c: Cast) -> None:
-    struck: set[int] = set()
-    remaining = c.speed_of()
-    while True:
-        for foe in c.enemies():
-            if c.adjacent(foe) and foe not in struck:
-                struck.add(foe)
-                if c.strike(on=foe):
-                    c.hit(on=foe)
-        if remaining <= 0:
-            break
-        c.shift(1)
-        remaining -= 1
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+
+    c.in_passing(c.speed_of(), swing, shifting=True, times=99, quiet="")
 
 
 @power(
@@ -1126,7 +1117,7 @@ def m2010a1(c: Cast) -> None:
 
 @power("m2010a2", level=8, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
 def m2010a2(c: Cast) -> None:
-    _mobile_attack(c, 6, shifting=True)
+    c.in_passing(6, shifting=True, quiet="")
 
 
 # --------------------------------------------------------------------------
@@ -1449,11 +1440,10 @@ def m3289a1(c: Cast) -> None:
     target=ONE_CREATURE,
     is_charge=True,
     keywords=[Keyword.WEAPON],
-    no_provoke=True,
 )
 def m3289a2(c: Cast) -> None:
     victim = c.target
-    if victim is not None and c.charge_at(victim) and c.landed:
+    if victim is not None and c.charge_at(victim, no_provoke=True) and c.landed:
         c.flat(c.roll("1d8"), on=victim)
 
 
@@ -2126,10 +2116,10 @@ def m4255a3(c: Cast) -> None:
 
 @power(
     "m4255a4", level=8, usage=Usage.RECHARGE, recharge=4, action=MOVE, reach=PERSONAL,
-    target=NO_TARGET, no_provoke=True,
+    target=NO_TARGET,
 )
 def m4255a4(c: Cast) -> None:
-    c.jump(6)
+    c.jump(6, no_provoke=True)
 
 
 @power(
@@ -2499,7 +2489,7 @@ def m5293a5(c: Cast) -> None:
     """The early end -- "until after it hits or misses" -- is not asked;
     the fixed end of its next turn is the safe upper bound that is
     written."""
-    c.invisible(until=When.EONT)
+    c.invisible(until=When.EONT, until_it_attacks=True)
 
 
 # --------------------------------------------------------------------------
@@ -2822,13 +2812,7 @@ def m6003a1(c: Cast) -> None:
 
 @power("m6003a2", level=8, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
 def m6003a2(c: Cast) -> None:
-    total = c.roll("1d6") + 2
-    half = max(1, total // 2)
-    c.shift(half)
-    foe = _adjacent_foe(c, c.ref)
-    if foe is not None:
-        c.use_power("m6003a1", on=foe, spend=False)
-    c.shift(total - half)
+    c.in_passing(c.roll("1d6") + 2, "m6003a1", shifting=True, quiet="")
 
 
 _M6003_HIT = "m6003 is hit by a melee or a ranged attack"
@@ -2966,15 +2950,13 @@ def m6071a0(c: Cast) -> None:
 
 @power("m6071a1", level=8, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
 def m6071a1(c: Cast) -> None:
-    half = max(1, c.speed_of() // 2)
-    c.shift(half)
-    foe = _adjacent_foe(c, c.ref)
-    bloodied_before = c.bloodied(on=foe) if foe is not None else False
-    if foe is not None:
+    def swing(foe: int) -> None:
+        fresh = not c.bloodied(on=foe)
         c.use_power("m6071a0", on=foe, spend=False)
-    if foe is not None and not bloodied_before and c.bloodied(on=foe):
-        c.use_power("m6071a0", on=foe, spend=False)
-    c.shift(c.speed_of() - half)
+        if c.landed and fresh and c.bloodied(on=foe):
+            c.use_power("m6071a0", on=foe, spend=False)
+
+    c.in_passing(c.speed_of(), swing, shifting=True, reach=c.reach("m6071a0"), quiet="")
 
 
 _M6071_DOWN = "the m6071 drops to 0 hit points"
@@ -3125,7 +3107,8 @@ def m6436a1(c: Cast) -> None:
     target=NO_TARGET, keywords=[Keyword.TELEPORTATION],
 )
 def m6436a2(c: Cast) -> None:
-    c.teleport(5, share=True)
+    with c.hauling(kinds=("teleport",)):
+        c.teleport(5, share=True)
 
 
 @power(

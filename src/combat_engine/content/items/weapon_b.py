@@ -979,21 +979,19 @@ def i1510x1(c: Cast) -> None:
     cls=ITEM,
     usage=DAILY,
     action=FREE,
-    reach=Melee(1),
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=NO_TARGET,
     trigger="you hit an enemy with a thunder power using this blade",
     on=Trigger(
         Hit,
-        _of_class("bard", keyword=Keyword.THUNDER),
+        both(by_this("i1510p1"), _of_class("bard", keyword=Keyword.THUNDER)),
         "you hit with a bard thunder power",
     ),
 )
 def i1510p1(c: Cast) -> None:
     """Both halves of the printed trigger are header fields on the row that
     hit -- `Power.cls` and `Power.keywords` -- so `get` answers them."""
-    foe = c.target
-    if foe is None:
-        return
+    foe = c.trigger.target
     for e in c.within(2, of=foe, side="enemy"):
         if e != foe:
             c.dazed(on=e, until=When.EONT)
@@ -7046,7 +7044,8 @@ def i2389p1(c: Cast) -> None:
         return
     here = _square_of(c, foe)
     if here is not None:
-        c.zone(spread({here}, 2), blocks_sight=True, until=When.ENCOUNTER)
+        c.endable(c.zone(spread({here}, 2), blocks_sight=True, until=When.ENCOUNTER),
+                  ActionType.FREE)
 
 
 @power(

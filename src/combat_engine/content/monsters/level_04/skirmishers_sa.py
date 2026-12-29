@@ -59,7 +59,6 @@ from combat_engine.content.monsters.level_02.skirmishers_sa import (
     _can_charge_somebody,
     _charge_out_of,
     _chargeable,
-    _in_and_out,
     _until_escape,
 )
 from combat_engine.content.monsters.level_03.skirmishers import (
@@ -69,12 +68,10 @@ from combat_engine.content.monsters.level_03.skirmishers import (
 from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _adjacent_foes,
     _has_the_drop,
-    _mobile_attack,
     _per_round_rider,
     _reachable,
     _recharge_when_bloodied,
     _shift_up_to,
-    _step_beside,
     _while_bloodied,
 )
 from combat_engine.content.monsters.payback import pay_back
@@ -104,7 +101,6 @@ from combat_engine.engine import (
     DamageType,
     Keyword,
     Melee,
-    Movement,
     Ranged,
     Relation,
     Size,
@@ -156,34 +152,6 @@ _MISSED_ME = "an attack misses it"
 # --------------------------------------------------------------------------
 
 
-def _run_and_strike(
-    c: Cast, total: int, *, ref: str = "", times: int = 1, shifting: bool = False
-) -> None:
-    """Spend the movement in halves and swing on the way, once or twice.
-
-    `_mobile_attack` is the one-basic-attack version; a *named* row and a
-    second swing are what the dragons and the fliers here print instead, and
-    neither could be passed to it. The distance goes in two halves rather than
-    all at once because "at any point during that movement" is what puts a
-    creature in reach that one step to one destination would not.
-    """
-    step = c.shift if shifting else c.move
-    half = max(1, total // 2)
-    step(half)
-    for _ in range(times):
-        foe = next(iter(_adjacent_foes(c)), None)
-        if foe is None:
-            break
-        c.no_provoke(from_=foe, on=c.me, until=When.EOT)
-        if ref:
-            c.use_power(ref, on=foe)
-        else:
-            c.basic(on=foe)
-    rest = total - half
-    if rest > 0:
-        step(rest)
-
-
 def _shift_into(c: Cast, total: int, pay: Callable[[int], None]) -> None:
     """Shift, let the step land in an occupied square, and pay out on whoever
     was standing there.
@@ -219,19 +187,6 @@ def _step_into_flank(c: Cast) -> bool:
             if any(c.world.grid.flanks(sq, b, space) for b in mine):
                 return c.shift(1, to=sq)
     return False
-
-
-def _hauls_the_grabbed(c: Cast, victim: int) -> None:
-    """Drag a grabbed creature along, and give it no opening for the trip.
-
-    The destination is named rather than the distance -- the card says the
-    creature ends adjacent -- so `_step_beside` picks the square and `c.slide`
-    puts it there. The grab survives because nothing here ends it.
-    """
-    sq = _step_beside(c, victim, c.me)
-    if sq is not None:
-        c.slide(99, on=victim, to=sq)
-    c.no_provoke(from_=victim, on=c.me, until=When.EOT)
 
 
 def _ridden_by_fourth_level(world: World, eid: int) -> bool:
@@ -1158,7 +1113,7 @@ def m3129a1(c: Cast) -> None:
     target=SELF,
 )
 def m3129a2(c: Cast) -> None:
-    _run_and_strike(c, 8, ref="m3129a1", times=2)
+    c.in_passing(8, "m3129a1", times=2, apart=False)
 
 
 @power(
@@ -1425,7 +1380,7 @@ def m3502a1(c: Cast) -> None:
     target=SELF,
 )
 def m3502a2(c: Cast) -> None:
-    _run_and_strike(c, 4, times=2, shifting=True)
+    c.in_passing(4, times=2, shifting=True, apart=False, quiet="")
 
 
 @power(
@@ -1668,22 +1623,10 @@ def m3548a1(c: Cast) -> None:
     target=SELF,
 )
 def m3548a2(c: Cast) -> None:
-    """"One basic attack" is either of the two it has: `m3548a0` beside
-    somebody, or `m3548a1` thrown. The waiver covers the whole use, because a
-    thrown attack beside an enemy opens a window of its own."""
-    waiver = c.no_provoke(on=c.me, until=When.EOT)
-    try:
-        if _in_and_out(c, 3, shifting=True):
-            return
-        victim = c.choose(
-            [f for f in c.enemies() if c.distance(f) <= 6 and c.can_see(f)],
-            "which enemy to throw at",
-        )
-        if victim is not None:
-            c.use_power("m3548a1", on=victim)
-    finally:
-        if waiver is not None:
-            c.world.effects.end(waiver, "the attack is over")
+    if c.in_passing(3, shifting=True, quiet="all"):
+        return
+    with c._not_provoking(c.me, True):
+        c.use_on_a_foe("m3548a1")
 
 
 @power(
@@ -1898,7 +1841,7 @@ def m3560a0(c: Cast) -> None:
     target=SELF,
 )
 def m3560a1(c: Cast) -> None:
-    _in_and_out(c, max(1, c.speed_of() // 2))
+    c.in_passing(max(1, c.speed_of() // 2))
 
 
 @power(
@@ -2214,7 +2157,7 @@ def m4182a2(c: Cast) -> None:
     target=SELF,
 )
 def m4182a3(c: Cast) -> None:
-    _mobile_attack(c, 8)
+    c.in_passing(8, at="fly")
 
 
 @power(
@@ -2538,18 +2481,11 @@ def m5367a3(c: Cast) -> None:
         "when first bloodied"),
 )
 def m5367a4(c: Cast) -> None:
-    """Two named rows against two named targets, with the move spent in halves
-    so "before, during, or after" has somewhere to put each swing."""
+    """Two named rows against two different targets, at any point of the move."""
     _recharge_when_bloodied(c)
-    total = c.speed_of() + 2
-    half = max(1, total // 2)
-    c.move(half)
-    struck: list[int | None] = []
-    for ref in ("m5367a2", "m5367a3"):
-        struck.append(c.use_on_a_foe(ref, apart=struck))
-    rest = total - half
-    if rest > 0:
-        c.move(rest)
+    left = ["m5367a2", "m5367a3"]
+    c.in_passing(c.speed_of() + 2, lambda foe: c.use_power(left.pop(0), on=foe, spend=False),
+                 times=2, quiet="")
 
 
 @power(
@@ -2832,21 +2768,9 @@ def m5824a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5824a1(c: Cast) -> None:
-    """The card names a destination -- the creature ends adjacent -- rather
-    than a distance, so the square is picked and `c.slide` aims at it. Lifting
-    it off the ground is the same operation here: height is the mount's own and
-    the passenger arrives wherever the mount is."""
-    me = c.me
-
-    def haul(ev: Moved) -> None:
-        if ev.actor != me or c.turn_of() != me:
-            return
-        for victim in c.grabbing(of=me):
-            _hauls_the_grabbed(c, victim)
-
-    c.watch(Moved, haul, until=When.ENCOUNTER, on=me, label=f"{c.ref} carries")
-    c.no_provoke(until=When.ENCOUNTER, when=lambda ctx: bool(
-        ctx["to"] and ctx["actor"] in c.grabbing(of=me)))
+    """What it holds comes along when it moves on its own turn. Off the ground too: whoever
+    is held is set down beside it, wherever that is. #2590."""
+    c.hauls(when=lambda ctx: c.turn_of() == c.me)
 
 
 @power(
@@ -2877,7 +2801,7 @@ def m5824a2(c: Cast) -> None:
     target=SELF,
 )
 def m5824a3(c: Cast) -> None:
-    _run_and_strike(c, c.speed_of(), ref="m5824a2")
+    c.in_passing(c.speed_of(at="fly"), "m5824a2", at="fly")
 
 
 @power(
@@ -2997,7 +2921,7 @@ def m5834a1(c: Cast) -> None:
     target=SELF,
 )
 def m5834a2(c: Cast) -> None:
-    _run_and_strike(c, c.speed_of(), ref="m5834a0")
+    c.in_passing(c.speed_of(), "m5834a0")
 
 
 # --------------------------------------------------------------------------
@@ -3200,10 +3124,10 @@ def m5938a2(c: Cast) -> None:
     requires_text="must have a Medium or smaller creature grabbed",
 )
 def m5938a3(c: Cast) -> None:
-    c.shift(max(1, c.speed_of() // 2))
-    for victim in c.grabbing(of=c.me):
-        if c.size_of(victim) in (Size.TINY, Size.SMALL, Size.MEDIUM):
-            _hauls_the_grabbed(c, victim)
+    held = [who for who in c.grabbing(of=c.me)
+            if c.size_of(who) in (Size.TINY, Size.SMALL, Size.MEDIUM)]
+    with c.hauling(only=held[0] if held else None):
+        c.shift(max(1, c.speed_of() // 2))
 
 
 # --------------------------------------------------------------------------
@@ -3353,7 +3277,7 @@ def m6398a3(c: Cast) -> None:
     target=SELF,
 )
 def m6398a4(c: Cast) -> None:
-    _run_and_strike(c, max(1, c.speed_of() // 2), times=2, shifting=True)
+    c.in_passing(max(1, c.speed_of() // 2), times=2, shifting=True, apart=False, quiet="")
 
 
 @power(
@@ -3550,11 +3474,7 @@ def m977a0(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
 )
 def m977a1(c: Cast) -> None:
-    """"While flying" is how it travels, so half of its **fly** speed is the
-    distance and the move is made in the air."""
-    legs = c.world.get(c.me, Movement)
-    fly = legs.modes.get("fly", 0) if legs is not None else 0
-    _in_and_out(c, max(1, (fly or c.speed_of()) // 2), at="fly")
+    c.in_passing(max(1, c.speed_of(at="fly") // 2), at="fly")
 
 
 @power(

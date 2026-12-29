@@ -471,22 +471,9 @@ def m115827a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m115827a4(c: Cast) -> None:
-    """Whoever it has hold of is read *before* the step, because the pull is
-    what the flight does to them and the grab outlives the move.
-
-    The captive is set down beside the creature rather than walked: a grabbed
-    body has no movement of its own to spend, and `_put_beside` measures the
-    footprint being moved rather than the caster's. Vertical pulling needs
-    nothing of its own -- the board is flat and `c.height` rides along with
-    the mover.
-    """
-    captive = sorted(_holding(c.world, c.me))
-    for who in captive:
-        c.no_provoke(from_=who, on=c.me, until=When.EOT)
-    c.move(max(1, c.speed_of() // 2), at="fly")
-    for who in captive:
-        if not c.adjacent(who):
-            _put_beside(c, who, c.me)
+    """What it holds comes along when it moves. #2590."""
+    with c.hauling():
+        c.move(max(1, c.speed_of(at="fly") // 2), at="fly")
 
 
 # ==========================================================================
@@ -2253,25 +2240,8 @@ _M5334_FELLED = "the m5334 drops to 0 hit points"
     target=NO_TARGET,
 )
 def m5334a0(c: Cast) -> None:
-    """Whoever it has hold of is read before each step, because the drag is
-    what the movement does to them and the grab outlives the move.
-
-    `Moved` is the one movement event carrying both ends of a step, so the
-    captive is set down beside where the creature finished. The opportunity
-    attack the printed line waives is laid at the same moment -- a hold with
-    no duration to wait for, since it is spent inside the step.
-    """
-    me, ref = c.me, c.ref
-
-    def drag(ev: Any) -> None:
-        if getattr(ev, "actor", None) != me:
-            return
-        for who in sorted(_holding(c.world, me)):
-            c.no_provoke(from_=who, on=me, until=When.EOT)
-            if not c.adjacent(who):
-                _put_beside(c, who, me)
-
-    c.watch(Moved, drag, until=When.ENCOUNTER, on=me, label=ref)
+    """What it holds comes along when it moves. #2590."""
+    c.hauls()
 
 
 @power(

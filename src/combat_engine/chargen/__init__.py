@@ -106,10 +106,8 @@ class ClassLine:
     #: it since `30e72c6`, which was step 1 of #339; this is what lets anything
     #: resolve a class *by* it, which is step 2.
     ref: str = ""
-    #: Power points at first level, for a class that augments its powers.
-    #: **Only the first-level number is settled.** `game.db` carries no
-    #: power point column and the by-level table is not in it, so this does
-    #: not grow with level; raising it is one number when the table lands.
+    #: Power points at first level, for a class that augments its powers. What comes
+    #: with level is in `POINTS_GAINED`.
     power_points: int = 0
     #: How many rows a slot holds in the spellbook -- what a wizard owns
     #: per prepared power. 0 for a class that prepares nothing.
@@ -1633,6 +1631,10 @@ CLASSES.update(_from_the_book())
 #: too and a monk has no points to spend.
 PSIONIC = ("ardent", "battlemind", "psion")
 
+#: The points they gain after 1st level, by the level they gain them at. All three print
+#: the same line. #2563.
+POINTS_GAINED = {3: 2, 7: 2, 13: 1, 17: 2, 21: 2, 23: 2, 27: 2}
+
 for _psi in PSIONIC:
     if _psi in CLASSES:
         CLASSES[_psi] = replace(CLASSES[_psi], power_points=2)
@@ -1725,6 +1727,16 @@ KIND_ARMOUR: dict[tuple[str, str], tuple[str, int]] = {
 def class_line(key: str) -> ClassLine | None:
     """One class's chassis, by word or by ref. `None` if it is neither."""
     return CLASSES.get(class_word(key))
+
+
+def kind_line(word: str, chassis: str) -> ClassLine:
+    """The class's line, with the weapons and armour this kind's own page prints."""
+    printed = CLASSES[word]
+    if own := KIND_BANDS.get((word, chassis)):
+        printed = replace(printed, bands=own)
+    if worn := KIND_ARMOUR.get((word, chassis)):
+        printed = replace(printed, armour=worn[0], shield=worn[1])
+    return printed
 
 
 def build_of(cls: str, name: str = "", chassis: str = "") -> Build:
@@ -1921,10 +1933,36 @@ def granted_to(ref: str, cls: str, chassis: str) -> bool:
     So a warpriest still gets its own rows and nobody else does. The
     behaviour was right and the explanation was not.
     """
+    if ref in gone_with_the_old_line(cls, chassis):
+        return False
     pairs = _granted_map().get(ref)
     if not pairs:
         return True
     return f"{cls.lower()}:{chassis.lower()}" in pairs
+
+
+@cache
+def gone_with_the_old_line(cls: str, chassis: str) -> frozenset[str]:
+    """Powers named by the features this line replaces and by none it has. #2505.
+
+    The feature that hands one over is gone, on `superseded_for`'s ruling, so the power
+    is too. Read off the class page. One with a level of its own may still be picked.
+    """
+    old = superseded_for(cls, chassis)
+    if not old:
+        return frozenset()
+    from combat_engine.db import game
+
+    out, kept = set(), set()
+    for row in game().execute(
+            "SELECT ref, build, spec FROM class_feature WHERE lower(class) = ?", (cls.lower(),)):
+        named = re.findall(r"\bp\d+\b", row["spec"] or "")
+        if row["ref"] in old:
+            out.update(named)
+        elif not (row["build"] or "").strip() or _slug_chassis(row["build"]) == chassis:
+            kept.update(named)
+    free = {r["ref"] for r in game().execute("SELECT ref FROM power WHERE level = 0")}
+    return frozenset((out - kept) & free)
 
 
 @cache
@@ -4238,11 +4276,7 @@ class Character:
         does not know its options keeps the old answer.
         """
         word = class_word(self.cls)
-        printed = CLASSES[word]
-        if own := KIND_BANDS.get((word, self.chassis)):
-            printed = replace(printed, bands=own)
-        if worn := KIND_ARMOUR.get((word, self.chassis)):
-            printed = replace(printed, armour=worn[0], shield=worn[1])
+        printed = kind_line(word, self.chassis)
         if not self.line_options:
             return printed
         return narrowed_line(printed, self.line_options)
@@ -4723,7 +4757,8 @@ def loadout(
     # Not already dealt: a class whose heal is itself a level-0 row was
     # handed it twice, so `Powers.known` carried the ref twice over. The
     # bard and the ardent are the two.
-    out += sorted(p.ref for p in mine if _is_class_heal(p) and p.ref not in out)
+    out += sorted(p.ref for p in mine if _is_class_heal(p) and p.ref not in out
+                  and granted_to(p.ref, cls, chassis))
     if cls == "druid" and WILD_SHAPE not in out:
         # Two later kinds have no such feature, so no shape and nothing that needs one.
         out = [ref for ref in out if ref != "p5032"]
@@ -7000,6 +7035,7 @@ def _dailies_of(cls: str, keyword: str, ceiling: int) -> tuple[str, ...]:
         and keyword in {
             str(getattr(k, "value", k)).lower() for k in (p.keywords or ())
         }
+        and not p.ref.endswith("b")      # a card's second half is no power of its own
         and 0 < (p.level or 0) <= ceiling
     ))
 
@@ -7019,6 +7055,30 @@ def _dailies_of(cls: str, keyword: str, ceiling: int) -> tuple[str, ...]:
 #: than this table's: wizard dailies land at levels 1, 5 and 9, so a
 #: level-3 ceiling admits only the level-1 ones and the import holds a
 #: single cold daily among them.
+def _copy_level(block: str, held: Iterable[str], least: int) -> int:
+    """The level of the copy in hand, which goes up with its bonus. #2521."""
+    said = f"level:{block}:"
+    return max((int(h[len(said):]) for h in held if h.startswith(said)), default=least)
+
+
+def item_facts(kit: Iterable[Any], knows: Iterable[str] = ()) -> set[str]:
+    """What an item's choice may hang on, for `options_for`'s `held`: the powers and feats
+    its owner has, and the level of each copy. `kit` is `Magic`, or the same as a dict."""
+    from combat_engine.db import game
+
+    out = set(knows)
+    for one in kit:
+        ref, plus, blocks = (one["ref"], one["plus"], one["powers"]) if isinstance(
+            one, dict) else (one.ref, one.plus, one.powers)
+        if not (asks := item_asks(blocks)):
+            continue
+        row = game().execute("SELECT level FROM item_step WHERE ref = ? AND plus = ?",
+                             (ref, plus)).fetchone()
+        if row is not None:
+            out |= {f"level:{block}:{row['level']}" for block in asks}
+    return out
+
+
 def _bound_vestige_pool(held: frozenset[str]) -> tuple[str, ...]:
     """The daily powers in this hand that grant a vestige. `i2345x1`.
 
@@ -7375,8 +7435,8 @@ BUILD_OPTIONS: dict[
     # registry.** Callables rather than literals -- see `_dailies_of`
     # and the note above this dict. Both deal two, which
     # `OPTION_PICKS` carries.
-    "i2899x1": lambda: _dailies_of("wizard", "cold", 3),
-    "i2900x1": lambda: _dailies_of("wizard", "fire", 2),
+    "i2899x1": lambda held: _dailies_of("wizard", "cold", _copy_level("i2899x1", held, 3)),
+    "i2900x1": lambda held: _dailies_of("wizard", "fire", _copy_level("i2900x1", held, 2)),
     # **The three forks that deal TWO.** `OPTION_PICKS` carries the
     # count; these are the sets it draws from. All three print *"you
     # gain two of the following"* and had no entry at all, so the
@@ -8084,6 +8144,8 @@ BUILD_OPTIONS: dict[
     # The first-level alchemical item whose formula the hero knows.
     "x7_849f0": ("i1564", "i3309", "i3314", "i3323", "i3482", "i470", "i471",
                  "i472", "i521", "i898", "i899"),
+    # Which blessing its item has. #2119.
+    "x7_867f0": ("i1509p2", "i1509p3", "i1509p4"),
     # Which of its three small tricks.
     "x7_876f0": ("x7_876f0a", "x7_876f0b", "x7_876f0c"),
     # Which of the four printed beasts.
@@ -8102,7 +8164,8 @@ BUILD_OPTIONS: dict[
 
 #: Choices whose list hangs on the hero, so none is drawn for one nobody asked: the row
 #: takes the usual one. `maker.theme_offer` makes the list. #2011.
-OPEN_PICKS = ("p15895", "x7_854f5", "x7_876f10", "x7_917f10", "x7_935f10", "x7_989f5")
+OPEN_PICKS = ("p15895", "x7_854f5", "x7_867f5", "x7_876f10", "x7_917f10", "x7_935f10",
+              "x7_989f5")
 
 
 #: How many of its options a fork deals, where the card says more than one.
@@ -8637,7 +8700,8 @@ def superiors_for(cls: str, build: Build, race: str = "", arms: Iterable[str] = 
 def _build_options(taken: list[str], rng: Random | None = None,
                    leg: str = "", *, key: str = "",
                    pinned: tuple[str, ...] = (),
-                   usable: tuple[str, ...] | None = None) -> set[str]:
+                   usable: tuple[str, ...] | None = None,
+                   also: Iterable[str] = ()) -> set[str]:
     """`option:<ref>:<value>` for every row the build took that asks one.
 
     **`leg` is passed through for the pact-keyed forks**, which is the one
@@ -8698,6 +8762,8 @@ def _build_options(taken: list[str], rng: Random | None = None,
     makes this safe to apply inside the comprehension rather than around
     it.
 
+    `also` is what a pool may read besides `taken`, and is asked nothing itself.
+
     `usable` is `superiors_for`: what `f2624` may teach this hero. `None` is a
     caller who does not know, and gets the whole table.
 
@@ -8711,7 +8777,7 @@ def _build_options(taken: list[str], rng: Random | None = None,
     # here. The two that make a sheet left it out, and every fight drew another. #2440.
     if any(b.companion for legs in BUILDS.values() for b in legs if b.name == leg):
         taken = [*taken, BEAST_CHOICE]
-    held = set(taken)
+    held = {*taken, *also}
     #: The pinned answer per fork, off `option:<fork>:<value>`. Cut at the
     #: **first** colon after `option:` and not with `rsplit`, because both
     #: halves carry colons -- `option:cf:wizard-arcanist-f0:cf:...-f0s5`
@@ -8808,9 +8874,11 @@ def item_asks(blocks: Iterable[str]) -> list[str]:
 
 
 def item_choices(blocks: Iterable[str], leg: str, key: str,
-                 pinned: tuple[str, ...] = ()) -> set[str]:
-    """The records for what is worn. Apart from the hand's: the kit is dealt after it."""
-    return _build_options(item_asks(blocks), None, leg, key=key or f"{leg}:item", pinned=pinned)
+                 pinned: tuple[str, ...] = (), held: Iterable[str] = ()) -> set[str]:
+    """The records for what is worn. Apart from the hand's: the kit is dealt after it.
+    `held` is `item_facts`."""
+    return _build_options(item_asks(blocks), None, leg, key=key or f"{leg}:item", pinned=pinned,
+                          also=held)
 
 
 def _topped_up(ref: str, pinned: list[str], hand: list[str]) -> list[str]:
@@ -9393,7 +9461,8 @@ def feats_for(
             broke = cannot_pay(legal, held, taken, cls)
             legal = [f for f in legal if f not in broke]
         dealt = _one_feat(legal, cls, build, pick, held,
-                          learned_arms(race_ref, taken), taken) if legal else ""
+                          learned_arms(race_ref, taken), taken,
+                          like.chassis if like else "") if legal else ""
         took = choose(len(taken), dealt, held + taken) if choose else dealt
         if not took:
             break
@@ -9427,6 +9496,7 @@ def _feat_levels(level: int, race: str = "") -> list[int]:
 def _one_feat(
     legal: list[str], cls: str, build: Build | None, pick: Random,
     known: Sequence[str] = (), owns: Sequence[Weapon] = (), taken: Sequence[str] = (),
+    chassis: str = "",
 ) -> str:
     """One feat from the legal pool -- scored and sampled, or uniform.
 
@@ -9440,7 +9510,7 @@ def _one_feat(
         return pick.choice(legal)
     from .choices import FEAT_TOP, feat_options, sample
 
-    drawn = sample(feat_options(legal, cls, build, known, owns, taken), pick, top=FEAT_TOP)
+    drawn = sample(feat_options(legal, cls, build, known, owns, taken, chassis), pick, top=FEAT_TOP)
     return drawn.ref if drawn is not None else pick.choice(legal)
 
 
@@ -14094,6 +14164,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         for c in swapped_in if c.startswith("points:")
     )
     pool = line.power_points + traded
+    if line.power_points:
+        pool += sum(more for at, more in POINTS_GAINED.items() if at <= who.level)
     if line.power_points or traded:
         world.add(eid, PowerPoints(points=max(pool, 0),
                                    maximum=max(pool, 0)))
@@ -14114,6 +14186,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # every item spend as belonging to a row the character no longer held.
     # #1101.
     worn: tuple[str, ...] = ()
+    copies: list[Magic] = []
     for magic in (who.gear or treasure(
             who, Random(f"{world.rng.seed}:{who.ref}:{who.level}:gear"),
             implement=_specialty_of(took_options))):
@@ -14125,12 +14198,13 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         equip(world, eid, magic,
               onto="off" if magic.ref in OFF_HAND_ONLY else "")
         worn += magic.powers
+        copies.append(magic)
     if asks := [ref for ref in item_asks(worn) if ref not in {*powers, *feats}]:
         # Off the sheet if it is there. One found since is settled by who wears it and not
         # by the fight, so it stays what it is. #2441.
         world.need(eid, BuildState).choices.update(item_choices(
             asks, build.name, "" if pins else f"{world.rng.seed}:{who.cls}:build-option",
-            pins))
+            pins, item_facts(copies, [*powers, *feats])))
     place(world, eid, square)
     return eid
 

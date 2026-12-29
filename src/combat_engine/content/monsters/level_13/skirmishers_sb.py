@@ -194,25 +194,6 @@ def _foe_within(c: Cast, reach: int, *, exclude: Sequence[int] = ()) -> int | No
     return c.choose(near, f"{c.ref}: which enemy") if near else None
 
 
-def _swing_and_move(c: Cast, ref: str, reach: int, move: Callable[[], None]) -> None:
-    """"At any point during the movement it uses <ref>."
-
-    The swing goes first where there is anything in reach, because the move
-    picks its own destination and one taken first can leave the only target
-    behind; with nothing in reach it moves and then looks again, which is the
-    same printed sentence read the other way round.
-    """
-    victim = _foe_within(c, reach)
-    if victim is not None:
-        c.use_power(ref, on=victim, spend=False)
-        move()
-        return
-    move()
-    victim = _foe_within(c, reach)
-    if victim is not None:
-        c.use_power(ref, on=victim, spend=False)
-
-
 def _labelled(c: Cast, label: str, *, on: int | None = None) -> bool:
     """Is that hold standing? Several rows here are a named state."""
     who = on if on is not None else c.me
@@ -671,23 +652,7 @@ def m115673a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m115673a5(c: Cast) -> None:
-    """A shift of half its speed with one or two swings of the reach line
-    somewhere in it. The swings go first where there is anything in reach;
-    the second has to be a different creature, which is what the card says.
-    """
-    half = max(1, c.speed_of() // 2)
-    struck: list[int] = []
-    for _ in range(2):
-        victim = _foe_within(c, 3, exclude=struck)
-        if victim is None:
-            break
-        struck.append(victim)
-        c.use_power("m115673a3", on=victim, spend=False)
-    c.shift(half)
-    if len(struck) < 2:
-        victim = _foe_within(c, 3, exclude=struck)
-        if victim is not None:
-            c.use_power("m115673a3", on=victim, spend=False)
+    c.in_passing(max(1, c.speed_of() // 2), "m115673a3", shifting=True, times=2, quiet="")
 
 
 @power(
@@ -726,9 +691,8 @@ def m115673a6(c: Cast) -> None:
     on=Trigger(Miss, targets_me, _M115673_MISSED),
 )
 def m115673a7(c: Cast) -> None:
-    """One square and a swing of the reach line, in either order. A miss the
-    veil caused is a real `Miss`, so this answers that one too."""
-    _swing_and_move(c, "m115673a3", 3, lambda: c.shift(1))
+    """A miss the veil caused is a real `Miss`, so this answers that one too."""
+    c.in_passing(1, "m115673a3", shifting=True, quiet="")
 
 
 # ==========================================================================
@@ -948,14 +912,10 @@ def m115917a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m115917a2(c: Cast) -> None:
-    """Shakes a mark, then four squares with one of its two attack lines
-    somewhere in the middle. Which line is a choice, because one is melee and
-    the other reaches ten squares and the card offers both."""
     c.cure(Condition.MARKED, on=c.me)
     ref = c.choose(["m115917a0", "m115917a1"], f"{c.ref}: which attack")
-    if ref is None:
-        return
-    _swing_and_move(c, ref, 1 if ref == "m115917a0" else 10, lambda: c.shift(4))
+    if ref is not None:
+        c.in_passing(4, ref, shifting=True, quiet="")
 
 
 # ==========================================================================
@@ -3237,7 +3197,7 @@ def m5679a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5679a1(c: Cast) -> None:
-    _swing_and_move(c, "m5679a0", 1, lambda: c.shift(3))
+    c.in_passing(3, "m5679a0", shifting=True, quiet="")
 
 
 @power(

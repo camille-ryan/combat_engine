@@ -1842,7 +1842,7 @@ def f3541(c: Cast) -> None:
         "p13744", "steed",
         # No square passed: `c.summon` finds a free one near the caster when
         # given none, which is what `p13744` does for its own default too.
-        lambda _c: c.summon("x10_13"),
+        lambda _c: c.summon("x10_13", dismiss=ActionType.MINOR),
         on=c.me, until=When.ENCOUNTER,
     )
 

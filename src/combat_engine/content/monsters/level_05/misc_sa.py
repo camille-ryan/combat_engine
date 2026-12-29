@@ -37,7 +37,6 @@ from combat_engine.content.monsters.level_02.lurkers_sa import (
     _triggering_enemy,
 )
 from combat_engine.content.monsters.level_03.brutes_sa import _press
-from combat_engine.content.monsters.level_04.artillery_sa import _shoot_on_the_move
 from combat_engine.content.monsters.level_04.misc_sa import (
     _bigger_against_an_opening,
 )
@@ -440,12 +439,7 @@ def m6472a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6472a4(c: Cast) -> None:
-    """The distance is spent in two halves rather than all at once, because "at
-    any point during the move" is what brings a creature into reach that one
-    step to one destination would not. The printed exemption is from the
-    *target's* opportunity attack alone, so it is laid against that creature and
-    not against the board."""
-    _shoot_on_the_move(c, "m6472a2", 4)
+    c.in_passing(4, "m6472a2")
 
 
 @power(

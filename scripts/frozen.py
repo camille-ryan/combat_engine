@@ -33,16 +33,27 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 #: Before #1988, #2003, #2004, #2006, #2013 and #2014.
 YARDSTICK = "a25d69ba"
-FILES = {"__init__": "policy/__init__", "doctrine": "policy/doctrine",
-         "threat": "policy/threat", "expect": "engine/expect"}
+HOME = "src/combat_engine/"
 
 
-def _source(commit: str, name: str, package: str) -> str:
-    text = subprocess.run(
-        ["git", "show", f"{commit}:src/combat_engine/{FILES[name]}.py"],
-        cwd=ROOT, check=True, capture_output=True, text=True).stdout
+def _git(*args: str) -> str:
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True,
+                          text=True).stdout
+
+
+def _files(commit: str) -> dict[str, str]:
+    """Its parts, by the name each gets: all of `policy/` as it was then, and the odds."""
+    had = _git("ls-tree", "--name-only", commit, f"{HOME}policy/").split()
+    return {Path(f).stem: f for f in had if f.endswith(".py")} | {
+        "expect": f"{HOME}engine/expect.py"}
+
+
+def _source(commit: str, name: str, path: str, package: str) -> str:
+    text = _git("show", f"{commit}:{path}")
     if name == "expect":
         text = re.sub(r"^(\s*from )\.(\w)", r"\1combat_engine.engine.\2", text, flags=re.M)
+        text = re.sub(r"^(\s*from )\. import", r"\1combat_engine.engine import", text,
+                      flags=re.M)
     text = text.replace("combat_engine.engine.expect", f"{package}.expect")
     return text.replace("combat_engine.policy", package)
 
@@ -56,15 +67,14 @@ def whole(package: str) -> Any:
 
 def load(commit: str) -> Any:
     """That commit's `policy` package."""
-    sha = subprocess.run(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"],
-                         cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+    sha = _git("rev-parse", "--verify", f"{commit}^{{commit}}").strip()
     package = f"ai_{sha[:12]}"
     home = ROOT / "logs" / "frozen"
     if not (home / package).is_dir():
         home.mkdir(parents=True, exist_ok=True)
         made = Path(tempfile.mkdtemp(dir=home, prefix="."))
-        for name in FILES:
-            (made / f"{name}.py").write_text(_source(sha, name, package))
+        for name, path in _files(sha).items():
+            (made / f"{name}.py").write_text(_source(sha, name, path, package))
         try:
             os.rename(made, home / package)
         except OSError:  # another process got there first, with the same files

@@ -253,7 +253,7 @@ def p13744(c: Cast) -> None:
     The surge lost when the steed drops is still not written: nothing here
     watches a summon's own `Dropped`."""
     where = c.origin or _free_square(c, 5)
-    steed = c.instead_of("steed", lambda: c.summon("x10_12", at=where))
+    steed = c.instead_of("steed", lambda: c.summon("x10_12", at=where, dismiss=MINOR))
     if steed:
         c.ride(on=steed)
 

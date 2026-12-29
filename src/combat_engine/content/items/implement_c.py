@@ -109,6 +109,7 @@ from combat_engine.engine import (
     Melee,
     Miss,
     Moved,
+    MoveEnd,
     PowerResolved,
     PowerUsed,
     Ranged,
@@ -128,6 +129,7 @@ from combat_engine.engine import (
     query,
     spread,
 )
+from combat_engine.engine.grid import distance as grid_distance
 
 ITEM = "item"
 
@@ -372,12 +374,17 @@ def _my_push(world: World, me: int, ev: Any) -> bool:
 
 
 def _long_move(world: World, me: int, ev: Any) -> bool:
-    """"You move at least half your speed during this turn.\""""
-    if getattr(ev, "actor", None) != me:
+    """"You move at least half your speed during this turn": every square since the turn
+    began, asked as a move ends. One step of a walk is one square and never enough."""
+    if ev.actor != me or ev.kind_ == "forced":
         return False
-    a, b = ev.from_, ev.to
-    gone = max(abs(a[0] - b[0]), abs(a[1] - b[1]))
-    return gone >= max(1, query.speed(world, me) // 2)
+    gone = sum(grid_distance(past.from_, past.to) for past in query.since_turn_began(world, me)
+               if isinstance(past, Moved) and past.actor == me and past.kind_ not in _SHOVED)
+    return gone * 2 >= query.speed(world, me)
+
+
+#: The moves somebody else makes you make.
+_SHOVED = ("push", "pull", "slide", "forced")
 
 
 def _pick(c: Cast, radius: int) -> int:
@@ -702,11 +709,9 @@ def i724x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you move at least half your speed during this turn",
-    on=Trigger(Moved, _long_move, "you move at least half your speed"),
+    on=Trigger(MoveEnd, _long_move, "you move at least half your speed"),
 )
 def i724p1(c: Cast) -> None:
-    """`Moved` carries `from_` and `to` and no distance, so the half-speed
-    test is the step it took, measured."""
     for d in _DEFENCES:
         c.bonus(d, 2, on=c.me, until=When.EONT)
 

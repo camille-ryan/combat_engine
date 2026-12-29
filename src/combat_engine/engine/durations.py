@@ -38,6 +38,7 @@ from .events import (
     TurnEnd,
     TurnStart,
 )
+from .made import part
 from .query import immune_to, immune_to_power, is_gone, squares
 from .types import ActionType, Condition, DamageType, Relation
 
@@ -223,6 +224,8 @@ class Effect:
     #: whether the effect actually goes. The action is spent regardless,
     #: which is what the card says.
     drop_check: Callable[[Any, int], bool] | None = None
+    #: May whoever ends it do so while it is off the board? #2566.
+    drop_while_gone: bool = False
     #: **A condition on being allowed to sustain it at all**, for the
     #: printed Sustain that asks something of the sustainer beyond the
     #: action. `p13804`: *"Sustain Minor: the zone persists, and **you must
@@ -236,6 +239,11 @@ class Effect:
     #:
     #: Handed the world and the sustainer, like `drop_when`.
     sustain_when: Callable[[Any, int], bool] | None = None
+    #: Does attacking show whoever this hides? Yes for hiding, and for a card that says
+    #: "until it attacks". Invisibility lasts as long as its card says. #2547.
+    shown_by_attack: bool = field(default=False, repr=False)
+    #: `Relations.starts` as this laid its relations. See `still_gives`. #2551.
+    relations_at: int = field(default=-1, repr=False)
     #: What ending it deliberately *buys*, when the printed line offers a
     #: trade rather than a dismissal -- "the ally can end the effect as a
     #: free action to teleport", "the target can end the effect by taking
@@ -806,6 +814,8 @@ class Effects:
         # that is deliberate. Saying it here keeps the intent next to the
         # code and leaves the baseline alone.
         eff.credit = self.crediting()  # ty: ignore[missing-attribute]
+        for _, mod in eff.mods:
+            mod.by = mod.by or self.crediting()
         # **And which weapon the blow came through**, an attribute for the
         # reason `by` above is one. `ConditionApplied.power` answers the
         # clause's keyword and the attack's shape and says nothing about
@@ -979,6 +989,7 @@ class Effects:
                 via=(getattr(eff, "via", "") or getattr(eff, "by", "")
                      or ""),
             )
+        eff.relations_at = self.world.relations.starts
 
     def _install_conditions(self, eff: Effect, source: int, duration: str) -> None:
         """Lay the conditions and announce each one that was not already held.
@@ -1104,7 +1115,11 @@ class Effects:
             if holder is not None and mod in holder.items:
                 holder.items.remove(mod)
         for kind, s, t in eff.relations:
-            self.world.relations.clear(kind, s, t, why)
+            other = self.still_gives(kind, s, t, eff)
+            if other is None:
+                self.world.relations.clear(kind, s, t, why)
+            else:
+                self.world.relations.handed_to(kind, s, t, other.via or other.by)
         for fn in eff.on_suspend:
             fn()
         # **And a creature removed from play comes back onto the grid.**
@@ -1184,6 +1199,7 @@ class Effects:
         """
         if eff.ended:
             return False
+        mod.by = mod.by or self.crediting()
         eff.mods.append((eid, mod))
         if eff.suspended:
             return False
@@ -1617,6 +1633,40 @@ class Effects:
             (kind, source, target) in eff.relations for eff in self.live.values()
         )
 
+    def still_gives(
+        self, kind: Relation, source: int, target: int, ending: Effect,
+    ) -> Effect | None:
+        """Another effect that gives the same thing, so `ending` doesn't take it away.
+
+        Not one from before the relation last started: that grab was escaped, or that
+        mark beaten. A new mark or grab replaces the old one, so there only a later one
+        counts. #2551.
+        """
+        began = self.world.relations.began.get((kind, source, target))
+        if began is None:
+            return None
+        replaces = kind in (Relation.MARKED_BY, Relation.GRABBED_BY)
+        return next((
+            eff for eff in reversed(self.live.values())
+            if eff is not ending and not eff.suspended
+            and (kind, source, target) in eff.relations and eff.relations_at >= began
+            and not (replaces and eff.id < ending.id)
+        ), None)
+
+    def given_away(self, who: int) -> None:
+        """It attacked, which ends its hiding. A veil that attacking doesn't lift stays up,
+        and then the hiding under it is over all the same. #2547.
+        """
+        relations = self.world.relations
+        for watcher in relations.targets(Relation.HIDDEN_FROM, who):
+            pair = (Relation.HIDDEN_FROM, who, watcher)
+            up = [e for e in self.live.values() if pair in e.relations and not e.suspended]
+            if all(e.shown_by_attack for e in up):
+                relations.clear(*pair, "attacked")
+            for eff in up:
+                if eff.shown_by_attack:
+                    eff.relations_at = -1
+
     def sustain(self, eff: Effect) -> None:
         eff.sustained = self.world.round
         # **Announced, because this used to be an unobservable state
@@ -1721,7 +1771,9 @@ class Effects:
                 # this is the other half of the same printed sentence,
                 # which that issue's framing did not name.
                 self.world.damage(
-                    eff.source, eff.owner, amount, dtype, detail=str(eff),
+                    eff.source, eff.owner,
+                    part(amount, "ongoing", getattr(eff, "credit", "") or eff.by),
+                    dtype, detail=str(eff),
                     dtypes=eff.ongoing_types, from_attack=False,
                 )
             if (

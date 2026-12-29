@@ -53,7 +53,7 @@ def height(world: World, eid: int) -> int:
     pos = world.get(eid, Position)
     if pos is None:
         return 0
-    return pos.height - world.grid.floor(pos.square)
+    return pos.height - world.grid.stand(pos.squares)
 
 
 def lift(world: World, eid: int, squares: int) -> int:
@@ -167,7 +167,7 @@ def drop(world: World, eid: int, squares: int = 0, *, by: int = 0, safe: bool = 
     # start a second fall from the height the first has not come down from yet.
     if eid in world.falling:
         return 0
-    floor = world.grid.floor(pos.square)
+    floor = world.grid.stand(pos.squares)
     far = squares if squares else pos.height - floor
     if far <= 0:
         return 0
@@ -191,8 +191,12 @@ def drop(world: World, eid: int, squares: int = 0, *, by: int = 0, safe: bool = 
         # Read back off the event, not off the locals: an interrupt softens
         # a fall by changing these, and the emitter is the one that acts.
         pos.height = floor
-        dice = ev.squares // SQUARES_PER_DIE
-        rolled = sum(world.rng.roll(FALL_DIE).total for _ in range(dice))
+        printed = world.grid.landings.get(pos.square)
+        if printed is not None:
+            rolled = world.rng.roll(printed).total if printed != "0" else 0
+        else:
+            dice = ev.squares // SQUARES_PER_DIE
+            rolled = sum(world.rng.roll(FALL_DIE).total for _ in range(dice))
         # **Additive with `ev.soften`, and after the window.** An interrupt
         # softening a fall and the faller's own Acrobatics check are two
         # different reductions of one number, so they sum; and the check is
@@ -206,7 +210,8 @@ def drop(world: World, eid: int, squares: int = 0, *, by: int = 0, safe: bool = 
                 world, by or eid, eid, hurt, DamageType.UNTYPED, "fall",
                 from_attack=False,
             )
-        if ev.prone:
+        # "The creature lands prone unless it takes no damage from the fall." #2360.
+        if ev.prone and hurt:
             world.effects.apply(
                 eid, by or eid, When.ENCOUNTER, label="fall",
                 conditions=[Condition.PRONE],
@@ -263,7 +268,8 @@ def catches_itself(
     if pos is None or airborne(world, eid):
         # A flyer is where it means to be; there is no edge to go over.
         return False
-    if world.grid.floor(into) >= world.grid.floor(pos.square):
+    level, below = world.grid.stand(pos.squares), world.grid.floor(into)
+    if below >= level or (level - below == 1 and {into, *pos.squares} & world.grid.slopes):
         return False
     natural = world.rng.roll("1d20").total
     plus = bonus + _mods(
@@ -296,18 +302,22 @@ def catches_itself(
     ).saved
 
 
-def ground(world: World, eid: int) -> int:
+def ground(world: World, eid: int, *, down: bool = False) -> int:
     """Settle a creature onto the floor of the square it is standing in.
 
     Called at the end of every step. Walking off a ledge -- or into a square
     somebody has sunk -- leaves the creature standing above its own floor,
     and that is a fall. A flyer is not settled; it is where it means to be.
+
+    One square down is only a step: "a fall is likely to hurt from 10 feet". `down` is a
+    creature going by itself, which climbs down if that is something it does. #2360.
     """
     pos = world.get(eid, Position)
     if pos is None or airborne(world, eid):
         return 0
-    floor = world.grid.floor(pos.square)
-    if pos.height < floor:
-        pos.height = floor  # walked up out of a hollow
+    floor, mv = world.grid.stand(pos.squares), world.get(eid, Movement)
+    climbs = down and mv is not None and (mv.climbing or mv.modes.get("climb"))
+    if pos.height <= floor + 1 or climbs:
+        pos.height = floor
         return 0
     return drop(world, eid)

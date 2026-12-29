@@ -113,7 +113,6 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
-    AdjacencyGained,
     AttackDeclared,
     AttackRolled,
     Bloodied,
@@ -514,22 +513,7 @@ def m115732a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
 )
 def m115732a1(c: Cast) -> None:
-    """Shifts its speed and swings at every enemy it passes -- `AdjacencyGained`
-    read from its own side, the shape `m3072a1` settled: `mover` has to be
-    this creature, and the pair comes mirrored so `actor` is checked too or
-    each neighbour counts twice."""
-    me = c.me
-    met: list[int] = []
-
-    def closed(ev: AdjacencyGained) -> None:
-        if ev.mover == me and ev.actor == me and ev.other in c.enemies() and ev.other not in met:
-            met.append(ev.other)
-
-    watcher = c.watch(AdjacencyGained, closed, until=When.EOT, on=me, label=c.ref)
-    c.shift(c.speed_of())
-    c.world.effects.end(watcher, "the shift is over")
-    for who in met:
-        c.use_power("m115732a0", on=who, spend=False, again=True)
+    c.in_passing(c.speed_of(), "m115732a0", shifting=True, times=99, beside=True, quiet="")
 
 
 @power(
@@ -1290,24 +1274,12 @@ def m3762a1(c: Cast) -> None:
     damage=Damage("1d6", 5),
 )
 def m3762a2(c: Cast) -> None:
-    """"Moves 6 squares and makes up to three attacks ... attacking a
-    different target each time" -- `AdjacencyGained` read off its own move,
-    the shape `m115732a1` and `m3072a1` share, capped at three and never
-    repeating a victim."""
-    me = c.me
-    met: list[int] = []
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.hit(on=foe)
+            c.slide(1, on=foe)
 
-    def closed(ev: AdjacencyGained) -> None:
-        if ev.mover == me and ev.actor == me and ev.other in c.enemies() and ev.other not in met:
-            met.append(ev.other)
-
-    watcher = c.watch(AdjacencyGained, closed, until=When.EOT, on=me, label=c.ref)
-    c.shift(6)
-    c.world.effects.end(watcher, "the move is over")
-    for who in met[:3]:
-        if c.strike(on=who):
-            c.hit(on=who)
-            c.slide(1, on=who)
+    c.in_passing(6, swing, times=3, quiet="")
 
 
 # ==========================================================================
@@ -3015,7 +2987,7 @@ def m6073a6(c: Cast) -> None:
     "m6073a7",
     level=9,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.TELEPORTATION],
@@ -3700,7 +3672,7 @@ def m872a2(c: Cast) -> None:
     "m872a3",
     level=9,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.IMMEDIATE_REACTION,
     reach=PERSONAL,
     target=NO_TARGET,
     on=Trigger(AttackDeclared, _feared_at, "it is targeted by a power with the fear keyword"),

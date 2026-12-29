@@ -111,7 +111,6 @@ from combat_engine.content.monsters.level_04.skirmishers import _struck
 from combat_engine.content.monsters.level_07.brutes import _living
 from combat_engine.content.monsters.level_07.soldiers import _hands_free, _recharge_on
 from combat_engine.content.monsters.level_08.brutes import _has_hold, _holding
-from combat_engine.content.monsters.level_10.soldiers import _drag_beside
 from combat_engine.content.monsters.level_11.soldiers import _charge
 from combat_engine.content.monsters.level_12.brutes import _in_reach, _trample
 from combat_engine.engine import (
@@ -165,7 +164,6 @@ from combat_engine.engine.events import (
     ForcedMove,
     Hit,
     Miss,
-    MoveEnd,
     TurnEnd,
     TurnStart,
 )
@@ -1089,20 +1087,15 @@ def m1938a0(c: Cast) -> None:
     requires_text="it must have a creature grabbed",
 )
 def m1938a1(c: Cast) -> None:
-    """"Targets a creature grabbed by it" is narrower than any `Target` can
-    say, so the Requirement carries the caster's half and the body picks.
-
-    The Effect is written before the attack, which is one of the two orders
-    the card allows, and `_drag_beside` is what "pulling the target with it"
-    means on a grid: the grab survives the move either way, so the pull is
-    the part that has to be said.
-    """
+    """"Targets a creature grabbed by it" is narrower than any `Target` can say, so the
+    Requirement carries the caster's half and the body picks. It shifts before the attack,
+    one of the two orders the card allows."""
     held = sorted(_holding(c.world, c.me))
     victim = c.choose(held, f"{c.ref}: which of them it drags") if held else None
     if victim is None:
         return
-    c.shift(2)
-    _drag_beside(c, victim, c.me, 2)
+    with c.hauling(only=victim):
+        c.shift(2)
     if c.strike(on=victim):
         _drains(c, victim, 10)
 
@@ -1790,13 +1783,8 @@ def m4338a1(c: Cast) -> None:
     requires_text="usable only in the shape m4338a5 takes",
 )
 def m4338a2(c: Cast) -> None:
-    """No damage on the hit line: the hold is the whole of it.
-
-    "It can move normally while grabbing, pulling the grabbed target with
-    him" is a watch on its own movement -- the grab survives a move either
-    way, so the pull is the part that has to be said -- and "only one target
-    at a time" lets the standing hold go when a new one lands.
-    """
+    """No damage on the hit line: the hold is the whole of it, and whoever is held comes
+    along. "Only one target at a time" lets the standing hold go when a new one lands."""
     victim = c.target
     if victim is None:
         return
@@ -1806,15 +1794,7 @@ def m4338a2(c: Cast) -> None:
     if not c.strike():
         return
     _grab_and_sustain(c, victim, 10, DamageType.ACID)
-    me = c.me
-
-    def dragged(ev: MoveEnd) -> None:
-        if ev.actor != me:
-            return
-        for who in sorted(_holding(c.world, me)):
-            _drag_beside(c, who, me, 99)
-
-    c.watch(MoveEnd, dragged, until=When.ENCOUNTER, on=me, label=f"{c.ref} drag")
+    c.hauls(only=victim, quiet=False)
 
 
 @power(
@@ -2040,13 +2020,10 @@ _M5219_HELD = "it is immobilized, restrained, pulled, pushed or slid"
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.jump(no_provoke=)",),
 )
 def m5219a0(c: Cast) -> None:
-    """A jump is a move with the rough going and the bodies ignored for its
-    length, and nothing waives the opening it gives. `c.no_provoke` is
-    board-wide and for a duration, so laying it would exempt every ordinary
-    walk as well -- the gap is the jump's own exemption."""
+    """The jump anybody can make as part of a move, with no opening given. #2555."""
+    c.jumps_safely(on=c.me)
 
 
 @power(
@@ -2085,15 +2062,14 @@ def m5219a1(c: Cast) -> None:
     requires_text="it must have a creature grabbed",
 )
 def m5219a2(c: Cast) -> None:
-    """No damage on the hit line: the surge is the whole of it. The Effect
-    runs before the attack, which is one of the two orders the card allows,
-    and the pull is what "pulling the target with it" means on a grid."""
+    """No damage on the hit line: the surge is the whole of it. It shifts before the attack,
+    one of the two orders the card allows."""
     held = sorted(_holding(c.world, c.me))
     victim = c.choose(held, f"{c.ref}: which of them it drags") if held else None
     if victim is None:
         return
-    c.shift(2)
-    _drag_beside(c, victim, c.me, 2)
+    with c.hauling(only=victim):
+        c.shift(2)
     if c.strike(on=victim):
         c.spend_surge(on=victim)
 
@@ -2219,21 +2195,8 @@ def m5463a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5483a0(c: Cast) -> None:
-    """Whatever it has hold of comes along, and does not get a swing at it
-    for going. The grab survives a move on its own -- nothing but an escape
-    clears one -- so the clauses that need saying are the drag and the
-    exemption, which is handed out per grabbed creature rather than
-    board-wide."""
-    me = c.me
-
-    def dragged(ev: MoveEnd) -> None:
-        if ev.actor != me:
-            return
-        for who in sorted(_holding(c.world, me)):
-            c.no_provoke(from_=who, on=me, until=When.EOT)
-            _drag_beside(c, who, me, 99)
-
-    c.watch(MoveEnd, dragged, until=When.ENCOUNTER, on=me, label=c.ref)
+    """What it holds comes along when it moves. #2590."""
+    c.hauls()
 
 
 @power(
