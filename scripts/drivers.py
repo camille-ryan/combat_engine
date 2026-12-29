@@ -118495,7 +118495,7 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
              f"{forced} / {lever} / {twice}")
     hard = "Provides superior cover to whoever is behind it"
     free = ["Does not block line of effect", hard, "Can be attacked and broken"]
-    low, near = gate(replace(bars, low=True)), gate(replace(bars, clear_beside=True))
+    low, near = gate(replace(bars, plain=True)), gate(replace(bars, clear_beside=True))
     out.that(low[2] == "Provides partial cover to whoever is behind it"
              and near[2] == f"{hard}, unless the attacker is next to it",
              "and which cover it gives, and to whom not", f"{low} / {near}")
@@ -194965,7 +194965,7 @@ def a_gate_holds_one_side_back(out: Result) -> None:
                      for t in (Team.PC, Team.ENEMY))
         return hero, foe
 
-    play(raw(), 1, held)
+    play(raw(cover="plain"), 1, held)
     w, gate = look["world"], look["gate"]
     hero, foe = ends(w)
     c = Cast(world=w, me=foe, ref="drivers:gate")
@@ -195010,7 +195010,8 @@ def a_gate_holds_one_side_back(out: Result) -> None:
     near = cover_between(w, foe, hero, ctx={"attacker": foe, "target": hero})
     out.that(far == (Cover.PARTIAL,) * 4 and near is Cover.NONE
              and w.grid.line_of_effect((5, 5), (9, 5)),
-             "through it, both sides see and aim at -2; on one side of it, neither",
+             "where the page says it gives cover, both sides see and aim through it at -2; "
+             "on one side of it, neither",
              f"{far}, {near}")
     c.condition(Condition.PRONE, on=gate)
     c.condition(Condition.DAZED, on=gate, until=When.SAVE_ENDS)
@@ -195035,6 +195036,8 @@ def a_gate_holds_one_side_back(out: Result) -> None:
              is Cover.NONE,
              "broken, the way is open and nothing is in the line", f"{w.get(gate, Barrier)}")
 
+    out.that("'cover' is" in refused(raw(cover="superior")) and not refused(raw(cover="plain")),
+             "a page's cover is \"plain\" or not said", refused(raw(cover="superior")))
     play(raw(clear_beside=True), 1, held)
     w, gate = look["world"], look["gate"]
     hero, foe = ends(w)
@@ -195047,8 +195050,10 @@ def a_gate_holds_one_side_back(out: Result) -> None:
     for x in (8, 10):
         stand(foe, (x, beside[1]))
         back.append(cover_between(w, foe, hero, ctx={"attacker": foe, "target": hero}))
-    out.that(back == [Cover.NONE, Cover.PARTIAL],
-             "where the page says so, whoever stands right by it aims past it", f"{back}")
+    out.that(back == [Cover.NONE, Cover.SUPERIOR],
+             "where the page says so, whoever stands right by it aims past it; and where it "
+             "says nothing of cover, a gate gives the rules' own for a portcullis, -5",
+             f"{back}")
 
     # -- the other way round, and opened ------------------------------------
     lock = {"what": "the lock", "skill": "thievery", "dc": 1, "action": "standard",

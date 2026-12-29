@@ -53,7 +53,9 @@ from combat_engine.engine.grid import distance, neighbours, spread
 from combat_engine.engine.movement import place, standing_at
 from combat_engine.engine.types import Cover
 
-from . import bars, lines
+from . import bars
+from .lines import Lines
+from .lines import read as read_lines
 
 Square = tuple[int, int]
 
@@ -128,7 +130,7 @@ class Plan:
     #: Letter to what sort of cage, railing or grate it is. #2475.
     fences: tuple[tuple[str, str, bool], ...] = ()
     #: Walls and fences between two squares.
-    lines: lines.Lines | None = None
+    lines: Lines | None = None
     #: Made up by `floors.py`, and none of it the page's. What the scene places by our
     #: words for a room, "the middle", is still placed by those.
     made: bool = False
@@ -201,7 +203,7 @@ class Plan:
         for letter, what, low in self.fences:
             for squares in _touching(self.at(letter)):
                 stands = bars.lay(
-                    world, bars.Bars(what, bars.FOES, 0, 0, 0, 0, "", "", low=low),
+                    world, bars.Bars(what, bars.FOES, 0, 0, 0, 0, "", "", plain=low),
                     sorted(squares), lambda: None, lambda _eid: "", alone=True)
                 world.add(stands, Scenery(kind=what))   # so that the page shows it
         for sq in self.at(ROUGH):
@@ -529,7 +531,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
                 frozenset((x, y) for y, row in enumerate(rows)
                           for x, one in enumerate(row) if one in gate), tuple(under),
                 tuple(harms), tuple(set_up), tuple(plates), tuple(walled),
-                tuple(whole), tuple(fences), lines.read(raw.get("lines"), rows, wrong, _leaf))
+                tuple(whole), tuple(fences), read_lines(raw.get("lines"), rows, wrong, _leaf))
     for name, many in many_traps.items():
         if not (found := len(plan.trap_bodies(name))) or found % many:
             wrong(f"{many} of the trap {name!r} are here, and it has {found} "

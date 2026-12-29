@@ -221,10 +221,11 @@ EXTRAS = (
                     "fortitude": 10, "reflex": 5, "says": "An iron gate shuts the way.",
                     "broken": "The gate falls."}}),
     Extra("combat", "Whoever stands by the gate reaches through it (`clear_beside`), small "
-          "ones go between the bars (`slips`), and a lock `opens` it.",
+          "ones go between the bars (`slips`), and a lock `opens` it. `cover` is \"plain\" "
+          "where the page says that it gives cover.",
           {"room": {"width": 14, "height": 10, "kind": "gated"},
            "bars": {"what": "the grate", "holds": "foes", "hp": 30, "ac": 5,
-                    "fortitude": 10, "reflex": 5, "clear_beside": True,
+                    "fortitude": 10, "reflex": 5, "clear_beside": True, "cover": "plain",
                     "slips": ["the miller"], "says": "A grate stands between you.",
                     "broken": "The grate breaks."},
            "obstacles": [{"what": "the lock of the grate", "skill": "thievery", "dc": 16,
