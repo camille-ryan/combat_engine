@@ -127,6 +127,7 @@ from . import falls as falls_mod
 from . import floors as floors_mod
 from . import formation as formation_mod
 from . import grip as grip_mod
+from . import heights as heights_mod
 from . import plan as plan_mod
 from . import quake as quake_mod
 from . import table as table_mod
@@ -1059,6 +1060,7 @@ def _fight(
         lay_named(world, dressed.armed, board_seed, awake=frozenset(dressed.awake),
                   spares=frozenset(dressed.spares))
 
+    heights_mod.settle(world)
     encounter = Encounter(world)
     policy: Policy = DoctrinePolicy()
     if seat is not None:
@@ -4194,6 +4196,7 @@ def reinforce(
             if not make_room(world, eid):
                 world.despawn(eid)      # too big for what is left. #1887
                 continue
+            heights_mod.settle(world, [eid])
             apply_flavour(world, eid, wave.flavour)
             if wave.flavour.apart:
                 world.add(eid, Apart())
