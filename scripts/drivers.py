@@ -176758,6 +176758,7 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
     from combat_engine.content.loader import spawn
     from combat_engine.engine import Bus, Grid, Rng, World
     from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement, Trap
     from combat_engine.engine.skills import modifier
     from combat_engine.engine.turns import Encounter
@@ -176801,12 +176802,12 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
     ends = D.landings(w, me, on["jump", (9, 6)])
     more = modifier(w, me, "athletics", purpose="jump")
     short = sum(d + more < 5 for d in range(1, 21)) / 20
-    out.that(0 < short < 1 and [(round(o, 4), a.dest) for o, a in ends]
+    out.that(0 < short < 1 and [(round(o, 4), a.dest) for o, a, _ in ends]
              == [(round(short, 4), over), (round(1 - short, 4), (9, 6))],
              "falling short is counted by its chance, and lands in the pit", f"{ends}")
-    each = [worth(w, me, a) for _, a in ends]
+    each = [worth(w, me, a) for _, a, _ in ends]
     got = worth(w, me, on["jump", (9, 6)])
-    out.that(abs(got - sum(o * v for (o, _), v in zip(ends, each, strict=True))) < 1e-9
+    out.that(abs(got - sum(o * v for (o, _, _), v in zip(ends, each, strict=True))) < 1e-9
              and each[0] < got < each[1],
              "**so a jump is worth its landings, each by its chance**", f"{got:.2f} of {each}")
     w, me, on, _ = board("fighter", "drop")
@@ -176816,6 +176817,24 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
              "**four squares down is two dice, walked into on the way as well**", f"{fell:.2f}")
     w.need(me, Movement).using = "fly"
     out.that(D._falls(w, me, way.dest, way.path) == 0, "and nothing to a flier")
+    # -- an opening on the way: the foe reaches only squares it flies over -
+    w, me, on, _ = board("fighter", "pit")
+    w.grid.blocking.discard((8, 7))
+    spawn(w, "m80", (8, 7))
+    foe = max(D.foes(w, me))
+    T.clear()
+    D.forget()
+    over_it = worth(w, me, on["jump", (9, 6)])
+    out.that([who for _, _, who in D.landings(w, me, on["jump", (9, 6)])] == [[foe]],
+             "a foe beside the gap gets its opening at a jumper")
+    Cast(world=w, me=me, ref="zz").jumps_safely()
+    T.clear()
+    D.forget()
+    calm = worth(w, me, on["jump", (9, 6)])
+    out.that([who for _, _, who in D.landings(w, me, on["jump", (9, 6)])] == [[]]
+             and calm > over_it,
+             "**and not at one whose card says its jumps give none**",
+             f"{over_it:.2f}, {calm:.2f}")
     w, me, on, _ = board("fighter", "")
     way = on["move", (9, 6)]
     out.that(D._falls(w, me, way.dest, way.path) == 0

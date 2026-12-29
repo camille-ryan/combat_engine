@@ -1212,7 +1212,7 @@ def _square_of(world: Any, eid: int) -> Any:
 #: -0.25 where the flat penalty alone is -9.
 
 
-def provoked(world: Any, actor: int, action: Action) -> list[int]:
+def provoked(world: Any, actor: int, action: Action, leap: int = 0) -> list[int]:
     """Everybody who gets an opening from this move, by `movement.step`'s own test.
 
     Nobody, for a shift or a teleport. It priced those as a walk, so stepping back with
@@ -1236,14 +1236,14 @@ def provoked(world: Any, actor: int, action: Action) -> list[int]:
         store["able", actor] = now, able
     path = action.path or ([action.dest] if action.dest is not None else [])
     return provoked_along(world, actor, path, able, _GOES.get(action.kind, action.kind),
-                          able=True)
+                          able=True, leap=leap)
 
 
 #: What `movement.step` calls each way of going, where the menu has another word.
-_GOES = {"move": "walk", "crawl": "walk", "move_in_zone": "walk"}
+_GOES = {"move": "walk", "jump": "walk", "crawl": "walk", "move_in_zone": "walk"}
 
 
-def provokers(world: Any, actor: int, action: Action) -> list[int]:
+def provokers(world: Any, actor: int, action: Action, leap: int = 0) -> list[int]:
     """Which enemies would get a free swing if `actor` made this move.
 
     The creatures and not a yes or no, because the *cost* of provoking is what each of them
@@ -1253,7 +1253,7 @@ def provokers(world: Any, actor: int, action: Action) -> list[int]:
     one opportunity action a turn. #330, #2390.
     """
     who = foes(world, actor)
-    return [foe for foe in provoked(world, actor, action) if foe in who]
+    return [foe for foe in provoked(world, actor, action, leap) if foe in who]
 
 
 def _basic_of(world: Any, eid: int) -> str:
@@ -1914,10 +1914,11 @@ def trap_threat(world: Any, actor: int, eid: int) -> float:
     return store[key]
 
 
-def landings(world: Any, actor: int, action: Action) -> list[tuple[float, Action]]:
-    """Where this jump may come down, each with its chance, as a walk that ends there.
+def landings(world: Any, actor: int, action: Action) -> list[tuple[float, Action, list[int]]]:
+    """Where this jump may come down, each with its chance, as a walk that ends there, and
+    who gets an opening from it: the squares in the air count for that. #2555.
 
-    The squares it is over in the air aren't on the way, so nothing in them is set off.
+    Nothing in those squares is set off, so they aren't on the walk's way.
     """
     from combat_engine.engine.movement import leaps
     from combat_engine.engine.skills import modifier
@@ -1931,7 +1932,7 @@ def landings(world: Any, actor: int, action: Action) -> list[tuple[float, Action
             leaps(world, actor), modifier(world, actor, "athletics", purpose="jump"))
     leap = ways.get(action.dest)
     if leap is None:
-        return [(1.0, replace(action, kind="move"))]
+        return [(1.0, replace(action, kind="move"), provokers(world, actor, action))]
     run = leap.path[:len(leap.path) - leap.length]
     odds: dict[int, float] = {}
     for die in range(1, 21):
@@ -1940,7 +1941,9 @@ def landings(world: Any, actor: int, action: Action) -> list[tuple[float, Action
     out = []
     for far, chance in sorted(odds.items()):
         at = leap.path[len(run) + far - 1]
-        out.append((chance, replace(action, kind="move", dest=at, path=(*run, at))))
+        flown = replace(action, dest=at, path=leap.path[:len(run) + far])
+        out.append((chance, replace(action, kind="move", dest=at, path=(*run, at)),
+                    provokers(world, actor, flown, far)))
     return out
 
 
@@ -3121,8 +3124,10 @@ class DoctrinePolicy:
     ) -> dict[str, float]:
         """A jump: a walk to each square it may come down in, by the chance of it. #2555."""
         f: dict[str, float] = {}
-        for odds, short in landings(world, actor, action):
-            for k, v in self.weighed(world, encounter, actor, short).items():
+        for odds, short, giving in landings(world, actor, action):
+            got = self.weighed(world, encounter, actor, short)
+            got["threat_conceded"] = conceded(world, actor, giving) if giving else 0.0
+            for k, v in got.items():
                 f[k] = f.get(k, 0.0) + odds * v
         return f
 
