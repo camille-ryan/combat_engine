@@ -116675,6 +116675,10 @@ def a_traps_card_says_all_its_hit_does(out: Result) -> None:
              str(odd[:2]))
     quiet = [ref for ref in terrain.ALSO if not any(d.startswith("On ") for d in says(ref))]
     out.that(not quiet, "and no such trap is left out", str(quiet))
+    new = dangers.trap(Trap(ref="zz", damage="1d6", also=(("sneezes", 1, "turn", {}),),
+                            woken_on=(("sneezes",),)), False, 1)
+    out.that("Set off by something else" in new and any("At another time" in d for d in new),
+             "a word of the rules that the card doesn't know yet does not break it", str(new))
     out.that(says("t:1043")[0] == "Set off by ending a turn within 1 square",
              "one that waits for a turn to end says so", str(says("t:1043")[:2]))
     rolled = [d for d in says("t:944") if "(rolled each time)" in d]

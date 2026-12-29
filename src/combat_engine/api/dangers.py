@@ -239,7 +239,8 @@ def _also(it: Trap) -> list[str]:
                 "enters": f"On somebody {'coming' if how[0] else 'stepping'}{far}",
                 "leaves": f"On somebody walking away from{far or ' it'}",
                 "starts": f"On somebody starting their turn{far}",
-                "stays": f"On somebody ending their turn{far} without having moved"}[what]
+                "stays": f"On somebody ending their turn{far} without having moved"}.get(
+                    what, "At another time")
         if len(how) > 1:
             when += ", once each turn" if how[1] == "turn" else ", once"
         whom, does = _blow(other, "them" if len(how) > 1 else "")
