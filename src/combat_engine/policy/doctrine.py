@@ -3529,9 +3529,9 @@ class DoctrinePolicy:
     ) -> Any:
         """Choices inside a power.
 
-        A step inside a power is weighed like one on the menu (#2169). A creature with
-        no mind goes toward the nearest enemy, off a danger. The squares on the way
-        there are not looked at. One of
+        A step inside a power keeps off a danger, and is then weighed like one on the
+        menu (#2169). The badly hurt step away, and one with no mind goes toward the
+        nearest enemy. The squares on the way there are not looked at. One of
         several enemies is the first who stands. Anything else takes the first option,
         which is sorted, so it is stable rather than arbitrary.
         """
@@ -3553,8 +3553,6 @@ class DoctrinePolicy:
             return max(options, key=isolation)
 
         if kind in ("shift", "move", "teleport") and options and _is_square(options[0]):
-            if (best := self.best_step(world, actor, kind, options)) is not None:
-                return best
             health = world.get(actor, Health)
             retreat = (health is not None and health.hp < health.max_hp * 0.35
                        and not mindless(world, actor))
@@ -3562,6 +3560,10 @@ class DoctrinePolicy:
             risk = {sq: _hazard_at(world, actor, sq) + _walk_burns(world, actor, sq)
                     for sq in options}
             options = [sq for sq in options if risk[sq] <= 0] or options
+            # The badly hurt step away: the score sees nothing in that. #2530.
+            if not retreat and (
+                    best := self.best_step(world, actor, kind, options)) is not None:
+                return best
             foes = [e for e in enemies(world, actor) if alive(world, e)]
             if not foes:
                 return options[0]

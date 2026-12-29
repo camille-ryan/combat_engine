@@ -186252,8 +186252,12 @@ def a_rooms_own_danger_is_priced_by_its_page(out: Result) -> None:
     out.that([mind.decide(world, me, k, [inside, outside], "") for k in kinds]
              == [outside] * 3,
              "**of two squares as near the foe, it takes the one out of the trap's reach**")
-    out.that(mind.decide(world, me, "shift", [clear, inside], "") == inside,
-             "THE CONTROL: it goes no farther from the foe to get out")
+    # Only as far as the score says: nearness alone settled this before #2169.
+    out.that(mind.decide(world, me, "shift", [clear, inside], "") == clear
+             and D.DoctrinePolicy(weighs_steps=False).decide(
+                 world, me, "shift", [clear, inside], "") == inside,
+             "**with nobody in reach it goes farther from the foe to get out**, "
+             "where nearness alone would stay")
     world.need(trap, Trap).found = False
     out.that(mind.decide(world, me, "shift", [inside, outside], "") == inside,
              "THE CONTROL: a trap nobody has found changes nothing")
