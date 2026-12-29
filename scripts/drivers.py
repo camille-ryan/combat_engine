@@ -117898,6 +117898,11 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
         "t:468": ["anybody but a demon taking damage within 1 square",
                   "Can go off once each round"],
         "t:504": ["one of you using a magic power or an item on it", "Can go off once each turn"],
+        "t:100": ["one of you opening a door on it or next to it"],
+        "t:53": ["one of you opening a door on it or next to it, unless by picking its lock"],
+        "t:56": ["one of you opening a door on it or next to it, unless by breaking it down"],
+        "t:1067": ["stepping on it, or opening a door on it or next to it",
+                   "Can go off once each turn"],
         "t:416": ["one of you coming within 2 squares, or using an arcane power within 3 squares",
                   "Can go off once each turn"]}
     odd, steps, dark = [], [], []
@@ -188883,10 +188888,12 @@ def the_page_is_told_of_doors(out: Result) -> None:
                  "door": "shut the door"},
              "opened, its card and its button say so", f"{now.doors} {told(session, me)}")
     seen += [DoorMoved(actor=me, squares=tuple(gap), shut=True),
-             DoorMoved(actor=me, squares=tuple(gap), shut=False, broken=True)]
+             DoorMoved(actor=me, squares=tuple(gap), shut=False, broken=True),
+             DoorMoved(actor=me, squares=tuple(gap), shut=False, picked=True)]
     said = [render.narrate_span(session, [ev]) for ev in seen]
     who = session.wire.label(me)
-    out.that(said == [f"{who} {how} a door" for how in ("opens", "shuts", "breaks down")],
+    out.that(said == [f"{who} {how} a door" for how in (
+        "opens", "shuts", "breaks down", "picks the lock of and opens")],
              "and so does the log", str(said))
     tried = {}
     for what, kind in (("stuck", "force_door"), ("breaks", "force_door"), ("locked", "open_lock")):

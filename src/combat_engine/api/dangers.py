@@ -162,7 +162,9 @@ def _wakers(it: Trap, who: str) -> str:
         elif what == "leaves":
             said.append("walking off it")
         elif what == "opens":
-            said.append("opening a door on it or next to it")
+            spared = {"picked": "picking its lock", "broken": "breaking it down"}
+            safe = f", unless by {_and([spared[k] for k in how[0]], 'or')}" if how[0] else ""
+            said.append(f"opening a door on it or next to it{safe}")
         elif what == "ends":
             said.append(f"ending a turn{_where(how[0])}")
         elif what == "attacks":
