@@ -31,9 +31,10 @@ _MOST = 1500
 _NUMBER = {w: n for n, w in enumerate(
     ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
      "eleven", "twelve"], 1)} | {"a": 1, "an": 1, "the": 1, "single": 1, "his": 1, "her": 1}
-_OLD = {"cp": 0.01, "sp": 0.1, "gp": 1, "pp": 100}
+_OLD = {"c": 0.01, "s": 0.1, "g": 1, "p": 100}
 _SUM = r"(?P<sum>\d[\d,]*(?:\.\d+)?)"
-_COINS = re.compile(rf"{_SUM}[ -]?(?P<sort>gp|sp|cp|pp)\b", re.I)
+_COINS = re.compile(rf"{_SUM}[ -]?(?P<sort>[gscp]p|(?:gold|silver|copper|platinum) pieces?)\b",
+                    re.I)
 #: What a thing that is no coin is worth, before it or after it.
 _WORTH = re.compile(rf"\(?(?:(?:also |each |total )?worth (?:about |a total of )?|\()"
                     rf"{_SUM} ?gp\b(?P<each> each| apiece)?(?! worth)\)?", re.I)
@@ -185,7 +186,7 @@ def read(text: str, party: int = 5) -> dict[str, Any]:
     for hit in _COINS.finditer(text):
         if not any(a <= hit.start() < b for a, b in gone) and not _PRICE.search(
                 text[:hit.start()]) and not text[hit.end():].lstrip().startswith(("each", "gem")):
-            coins += much(hit) * _OLD[hit["sort"].lower()]
+            coins += much(hit) * _OLD[hit["sort"][0].lower()]
     named = _items(text)
     for left in _LEVEL.finditer(text):
         # "Or another level 8 item from their wish lists" is instead of the one it names.

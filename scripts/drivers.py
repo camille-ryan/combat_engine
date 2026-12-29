@@ -166891,6 +166891,10 @@ def an_import_finds_the_fires_and_pits_its_pages_print(out: Result) -> None:
              pit("a pit", "1d10", shut=True, spares=("foes",))),
             ("one that works once", "Hole: It opens only once. Whoever falls takes 1d10 "
              "damage.", pit("a hole", "1d10", once=True)),
+            ("a soft landing", "Pit: A creature that falls in takes 1d10\u20132 damage.",
+             pit("a pit", "1d10-2")),
+            ("what nobody counts", "Ditch Water: A creature that enters it takes 5 acid damage.",
+             fire("ditch water", ("enter",), "5", sort="acid")),
             ("two in one room", "Illumination: Bright light.\nOven: A creature that enters "
              "the oven takes 5 fire damage. Shaft: A fall deals 1d10 damage.",
              fire("an oven", ("enter",), "5") + pit("a shaft", "1d10"))):
@@ -166971,7 +166975,8 @@ def an_import_finds_the_treasure_its_pages_print(out: Result) -> None:
 
     for text, want in (
             ("The rats have 12 gp, 45 sp and 2 pp.", 216.5),
-            ("A crate holds 1,200 gp.", 1200), ("He has 20 gp and an opal worth 200 gp.", 20),
+            ("A crate holds 1,200 gp.", 1200),
+            ("In it are 100 gold pieces.", 100), ("He has 20 gp and an opal worth 200 gp.", 20),
             ("Each character gets 30 gp.", 150), ("The miller has 6 gp per character.", 30),
             ("The boots (value 840 gp) are his.", 0), ("He sells flour for 5 gp.", 0)):
         got = hauled.read(text).get("coins", 0)
