@@ -1824,6 +1824,8 @@ READERS: dict[str, list[str]] = {
         # this creature, which is the printed "Immune poison".
         "immune_to", "immune_to_power",
         "may_ride", "needs_loading", "ready_to_fire",
+        # Whose movement a rider goes by, and the mount it sits on. #2598.
+        "legs", "steed",
         "ready_to_throw", "rideable_by", "willing_mount",
     ],
     "what has already happened": [

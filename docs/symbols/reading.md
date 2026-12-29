@@ -307,6 +307,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Can this condition not be laid on this creature at all?
 - `query.immune_to_power(world: 'World', eid: 'int', power: 'str', *, caster: 'int | None' = None) -> 'Keyword | None'`
   - A keyword of `power` this creature's printed immunity covers, or None.
+- `query.legs(world: 'World', eid: 'int') -> 'int | None'`
+  - Whose movement it is when this creature walks, shifts, runs or charges: its own, or
 - `query.may_attack(world: 'World', eid: 'int', target: 'int') -> 'bool'`
   - Has nothing told this creature it cannot attack that one? `c.cannot_attack`. #2370.
 - `query.may_ride(world: 'World', rider: 'int', mount: 'int') -> 'bool'`
@@ -321,6 +323,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Every standing refusal of a free attack: `c.no_provoke`'s and `c.no_openings`'s.
 - `query.rideable_by(world: 'World', mount: 'int') -> 'frozenset[str]'`
   - Which rider sizes this creature may carry **despite the size rule**.
+- `query.steed(world: 'World', rider: 'int') -> 'int | None'`
+  - The friendly mount this creature sits on, whose legs it goes by. #2598.
 - `query.swung(world: 'World', eid: 'int', ctx: 'dict[str, Any]') -> 'Weapon | None'`
   - Which weapon made this attack, or None for a punch.
 - `query.swung_by(world: 'World', ev: 'Any') -> 'Weapon | None'`
