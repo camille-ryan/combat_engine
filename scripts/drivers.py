@@ -166989,6 +166989,8 @@ def an_import_finds_the_treasure_its_pages_print(out: Result) -> None:
             ("There are tin mice (one for each hero), each worth 6 gp.",
              [("something of value", 6, 0, 5, ())]),
             ("It holds 500 gp worth of amber.", [("amber", 500, 0, 1, ())]),
+            ("In it are six 100-gp green gems.", [("green gems", 100, 0, 6, ())]),
+            ("In it are three 200 gp gems and a flute.", [("gems", 200, 0, 3, ())]),
             ("They can sell the clock for 80 gp.", [("the clock", 80, 0, 1, ())]),
             ("There is a level 5 suit of magic armor and gems worth 70 gp.",
              [("something of value", 70, 0, 1, ()), ("", 0, 5, 1, ("armor",))]),
@@ -167042,11 +167044,15 @@ def an_import_finds_the_treasure_its_pages_print(out: Result) -> None:
         8: "The dogs talk of treasure. They have 11 gp.\n",
         9: "The Barn\nEncounter Level 1 (500 XP)\nCats bite.\n",
         10: "The Inn\nEncounter Level 1 (500 XP)\nTreasure: The cook has 3 gp.\n",
+        11: "The Vault\nEncounter Level 1 (500 XP)\nA chest under the bed contains 80 gp. A reward "
+            "of 60 gp is hidden nowhere. The door costs 9 gp. Treasure: It holds 2 gp.\n",
+        12: "The Vault again\nEncounter Level 1 (500 XP)\nA box contains 55 gp. The mayor offers "
+            "and carries 45 gp.\nTreasure: It holds 2 gp.\nOtter Level 1 Brute\n",
     }
     raw = {"id": "b", "start": "mill", "scenes": [
         fight("mill", 1), fight("ford", 2), talk("otters", 3), talk("lane", 4), talk("rules", 5),
         fight("loft", 6), talk("table", 7), talk("dogs", 8), fight("barn", 9),
-        talk("inn", 10)]}
+        talk("inn", 10), talk("vault", 11), fight("vault-2", 12)]}
     for one, after in zip(raw["scenes"], raw["scenes"][1:], strict=False):
         one["exits"] = [after["id"]]
     said: list[str] = []
@@ -167058,16 +167064,19 @@ def an_import_finds_the_treasure_its_pages_print(out: Result) -> None:
              str(got))
     out.that(got.get("ford") == {"coins": 5} and "otters" not in got,
              "and what is printed overleaf from a fight is that fight's", str(got))
+    out.that(got.get("vault-2") == {"coins": 57} and "vault" not in got,
+             "money that lies there counts in a fight without a heading, but no wage does, and "
+             "in a talk only a heading counts", str(got))
     out.that(got.get("inn") == {"coins": 3} and "barn" not in got,
              "but not when that page is an encounter of its own", str(got))
     out.that(got.get("lane") == {"coins": 7}, "where nobody fights it lies in the scene, and a "
              "page scanned twice over gives it once", str(got))
     out.that(got.get("loft") == {"coins": 40, "finds": [{"level": 2}]},
              "a parcel by its number is the one in the book's own list", str(got))
-    out.that(set(got) == {"mill", "ford", "lane", "loft", "inn"},
+    out.that(set(got) == {"mill", "ford", "lane", "loft", "inn", "vault-2"},
              "rules for sharing it, that list, and mere talk of treasure give none", str(got))
     haul = made.scene("loft").treasure
-    out.that(haul is not None and haul.coins == 40 and len(said) == 5,
+    out.that(haul is not None and haul.coins == 40 and len(said) == 7,
              "the game takes it as it is, and the import says what it found", f"{haul} {said}")
 
 

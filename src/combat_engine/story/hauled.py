@@ -31,6 +31,7 @@ _MOST = 1500
 _NUMBER = {w: n for n, w in enumerate(
     ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
      "eleven", "twelve"], 1)} | {"a": 1, "an": 1, "the": 1, "single": 1, "his": 1, "her": 1}
+_COUNTED = "|".join(sorted(_NUMBER, key=len, reverse=True))
 _OLD = {"c": 0.01, "s": 0.1, "g": 1, "p": 100}
 _SUM = r"(?P<sum>\d[\d,]*(?:\.\d+)?)"
 _COINS = re.compile(rf"{_SUM}[ -]?(?P<sort>[gscp]p|(?:gold|silver|copper|platinum) pieces?)\b",
@@ -38,7 +39,20 @@ _COINS = re.compile(rf"{_SUM}[ -]?(?P<sort>[gscp]p|(?:gold|silver|copper|platinu
 #: What a thing that is no coin is worth, before it or after it.
 _WORTH = re.compile(rf"\(?(?:(?:also |each |total )?worth (?:about |a total of )?|\()"
                     rf"{_SUM} ?gp\b(?P<each> each| apiece)?(?! worth)\)?", re.I)
-_WORTH_OF = re.compile(rf"{_SUM} ?gp(?: worth of |-)(?P<what>[a-z][a-z -]{{2,30}})", re.I)
+#: "Six 100-gp turquoise gems", "three 200 gp gems", "500 gp worth of amber".
+_WORTH_OF = re.compile(
+    rf"(?:\b(?P<many>{_COUNTED}) )?{_SUM}(?: ?gp worth of |-gp | gp (?=(?:[a-z]+ )?(?:gem|jewel)))"
+    r"(?P<what>[a-z][a-z -]{1,28}?)"
+    r"(?=[^\w -]|$| (?:and|in|on|from|with|that|under|tucked|hidden)\b)",
+    re.I)
+#: A line that says something lies there or is carried, with no heading over it.
+_LIES = re.compile(r"\b(?:contain(?:s|ing)?|holds?|hidden|scattered|consists?|includes|totaling"
+                   r"|recovers?|discovers?|finds?|carr(?:y|ies)|(?:he|she|it|they) (?:has|have))\b",
+                   re.I)
+#: And is no wage, bribe, prize or line of somebody's sheet.
+_NOT_THERE = re.compile(r"\b(?:value|rewards?|offers?|pay\w*|paid|cost\w*|price|sell\w*|buy\w*"
+                        r"|bounty|fee|charges?|demands?|receives?|gives?|gift|bribe|wager|property"
+                        r"|renown|\d(?:st|nd|rd|th) level|provides?|up to|no more than)\b", re.I)
 #: A price and no treasure: what an item costs, or what somebody asks or offers for one.
 _PRICE = re.compile(r"\b(?:value|cost\w*|price\w*|sells?|buys?|pay\w*|offer\w*|for|reward\w*"
                     r"|bounty|up to|per)\W*(?:of |at |them |is |a |total )*$", re.I)
@@ -51,7 +65,6 @@ _LEVEL = re.compile(
     r"|(?:magic )?item of level (?P<of>\d+))\b", re.I)
 _OR = re.compile(r"\b(?:alternatively|or (?:has |have )?some other|replace|instead|another"
                  r"|or a? ?level)\b", re.I)
-_COUNTED = "|".join(sorted(_NUMBER, key=len, reverse=True))
 _EACH = re.compile(r" (?:per|for each|to each) (?:character|hero|PC)", re.I)
 _EACH_GETS = re.compile(r"\beach (?:character |hero |PC )?(?:receives|gets|finds)"
                         r"(?: an additional| another)? ?$", re.I)
@@ -83,6 +96,15 @@ def blocks(page: str) -> list[str]:
         out[_flat(rest[:end])] = None
     # A scan can have the same page twice over.
     return [b for b in out if b and not _RULES.search(b)]
+
+
+def loose(page: str) -> list[str]:
+    """Each sentence that has money lie there or be carried, under no such heading."""
+    text = _flat(page)
+    for block in blocks(page):
+        text = text.replace(block, ". ")
+    lines = dict.fromkeys(re.split(r"(?<=[.!?])\s+(?=[A-Z])", text))
+    return [s for s in lines if _COINS.search(s) and _LIES.search(s) and not _NOT_THERE.search(s)]
 
 
 def _money(text: str) -> bool:
@@ -163,7 +185,9 @@ def read(text: str, party: int = 5) -> dict[str, Any]:
         return float(hit["sum"].replace(",", "")) * (party if each else 1)
 
     for hit in _WORTH_OF.finditer(text):
-        finds.append({"what": hit["what"].strip(), "gp": much(hit)})
+        many = _NUMBER.get((hit["many"] or "").lower(), 1)
+        finds.append({"what": hit["what"].strip(), "gp": much(hit),
+                      **({"count": many} if many > 1 else {})})
         gone.append(hit.span())
     for hit in _SOLD.finditer(text):
         finds.append({"what": hit["what"].strip(), "gp": much(hit)})
@@ -245,9 +269,12 @@ def put_in(raw: dict[str, Any], page_text: Callable[[int], str], pages: Iterable
     listed = parcels(page_text(n) for n in pages)
     for page in pages:
         seen: list[dict[str, Any]] = []
-        for block in blocks(page_text(page)):
-            if (scene := whose(raw, page_text, page)) is None:
-                continue
+        text = page_text(page)
+        scene = whose(raw, page_text, page)
+        if scene is None:
+            continue
+        # A talk is full of sums nobody finds, so there only a heading counts.
+        for block in blocks(text) + (loose(text) if scene["kind"] == "combat" else []):
             got: dict[str, Any] = {}
             for n in _SUGGESTED.findall(block):
                 got = add(got, read(listed.get(int(n), "")))
