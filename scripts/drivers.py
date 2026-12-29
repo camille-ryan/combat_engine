@@ -44386,6 +44386,108 @@ def the_ai_knows_all_a_trap_does(out: Result) -> None:
     out.that(by["move"] > by["shift"], "and in a walk away more than in a shift", str(by))
 
 
+def the_ai_knows_a_door_with_a_trap_on_it(out: Result) -> None:
+    """Some traps go off when a door is opened, and some spare whoever picked its lock or
+    broke it. The AI opened them all as if nothing were there. #2416."""
+    import copy
+
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Health, Trap
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+
+    def board(ref: str, *, picked: bool = False, barred: bool = False, found: bool = True,
+              at: tuple[int, int] = (7, 5), fills: bool = False, seed: int = 5,
+              ) -> tuple[Any, ...]:
+        """One of the heroes' side at (6, 5), a shut door east of them, and the trap at `at`."""
+        D.forget()
+        grid = Grid(30, 30)
+        if fills:
+            door = grid.hang([(7, 5)], shut=True, barred=barred, breaks=16)
+        else:
+            door = grid.hang_between([((6, 5), (7, 5))], barred=barred, breaks=16)
+        door.picked = picked
+        world = World(bus=Bus(), grid=grid, rng=Rng(seed))
+        me = spawn(world, "m1007", (6, 5), team=Team.PC)
+        spawn(world, "m80", (12, 5))
+        row = must(terrain.named_trap(ref), ref)
+        eid = terrain.arm(world, at, level=int(row["level"] or 1), printed=row)
+        world.need(eid, Trap).found = found
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        D.forget()
+        act = next(a for a in legal(world, enc, me) if a.kind in ("door", "force_door"))
+        return world, enc, me, act
+
+    def cost(*args: Any, **kw: Any) -> float:
+        world, _, me, act = board(*args, **kw)
+        return D.sets_a_trap_off(world, me, act)
+
+    for ref in ("t:53", "t:138"):
+        got = cost(ref)
+        out.that(got > 1, f"**{ref}: to open the door on it costs what it does**", f"{got:.2f}")
+    out.that(cost("t:138", fills=True) > 1, "and so with a door that fills a square", "")
+    out.that(cost("t:138", found=False) == 0, "THE CONTROL: not if nobody has found it", "")
+    out.that(cost("t:53", at=(9, 5)) == 0 < cost("t:53", at=(8, 5)),
+             "THE CONTROL: nor with the trap two squares from the door, though it reaches", "")
+    # -- a hold that gets worse on a failed save. #2600
+    world, _, me, act = board("t:1067")
+    _, trap = next(iter(world.each(Trap)))
+    out.that(trap.on_a_hit == (("hold", "slowed", "save", {
+        "worse": ("hold", "unconscious", "save", {})}),), "premise: t:1067 slows, then puts"
+             " to sleep", str(trap.on_a_hit))
+    both = D.sets_a_trap_off(world, me, act)
+    trap.on_a_hit = (("hold", "slowed", "save", {}),)
+    D.forget()
+    mild = D.sets_a_trap_off(world, me, act)
+    trap.on_a_hit = (("hold", "unconscious", "save", {}),)
+    D.forget()
+    deep = D.sets_a_trap_off(world, me, act)
+    out.that(mild < both < mild + deep, "**what a failed save adds counts, for its chance**",
+             f"slowed {mild:.2f}, asleep {deep:.2f}, both {both:.2f}")
+
+    # -- the ways a card spares
+    out.that(cost("t:53", picked=True) == 0 < cost("t:138", picked=True),
+             "**picking the lock spares them on t:53's card, and not on t:138's**", "")
+    out.that(cost("t:56", barred=True) == 0 < cost("t:56"),
+             "**breaking the door does on t:56's, and opening it doesn't**", "")
+    whole, part = cost("t:138"), cost("t:138", barred=True)
+    out.that(0 < part < whole, "one that may not give way costs its share",
+             f"{part:.2f} of {whole:.2f}")
+
+    # -- asked as if the door stood open, and the door itself is left alone
+    for fills in (False, True):
+        world, _, me, act = board("t:138", barred=True, fills=fills)
+        grid = world.grid
+        names = ("doors", "blocking", "porous", "edges", "opaque", "locked")
+        was = {n: copy.copy(getattr(grid, n)) for n in names}
+        told = repr(grid.doors)
+        D.sets_a_trap_off(world, me, act)
+        out.that(was == {n: getattr(grid, n) for n in names} and told == repr(grid.doors)
+                 and grid.doors[0].shut and grid.doors[0].barred,
+                 "to ask leaves the door shut and barred", "")
+
+    # -- the choice asks it, and the trap does go off
+    seen = {}
+    for known in (True, False):
+        world, enc, me, act = board("t:138", found=known)
+        seen[known] = D.DoctrinePolicy().score(world, enc, me, act)
+    out.that(seen[True] < 0 < seen[False], "**the AI's score for the door goes below nothing**",
+             str(seen))
+    lost = []
+    for seed in range(12):
+        world, enc, me, act = board("t:138", seed=seed)
+        had = world.need(me, Health).hp
+        perform(world, enc, me, act)
+        lost.append(had - world.need(me, Health).hp)
+    out.that(sum(lost) > 12, "and whoever opens it is hurt", str(lost))
+
+
 def the_ai_knows_what_sets_a_trap_off(out: Result) -> None:
     """A trap may go off at a kind of power, a blow or a step away. The AI knew only of
     stepping on one, and threw fire where a trap was waiting for it. #2252."""
@@ -236533,6 +236635,10 @@ DRIVERS = {
     "all_a_trap_does": (
         the_ai_knows_all_a_trap_does,
         "the AI fears every attack of a trap it has found, each when it comes (#2110)",
+    ),
+    "a_door_with_a_trap": (
+        the_ai_knows_a_door_with_a_trap_on_it,
+        "the AI counts what a trap on a door does before it opens it (#2416)",
     ),
     "sets_a_trap_off": (
         the_ai_knows_what_sets_a_trap_off,

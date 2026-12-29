@@ -223,6 +223,8 @@ and is what `SHARE` below is.
 from __future__ import annotations
 
 import inspect
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
@@ -2020,6 +2022,19 @@ def _trap_does(steps: Any) -> tuple[float, list[T.Laid], bool]:
     return more, holds, dies
 
 
+def _worse(steps: Any) -> list[Any]:
+    """What the holds among these steps turn into on a failed save. #2600."""
+    out = []
+    for what, *how in steps:
+        if what in ("both", "crit"):
+            out += _worse(how if what == "both" else how[1:])
+            continue
+        extra = how[-1] if how and isinstance(how[-1], dict) else {}
+        if then := extra.get("worse"):
+            out.append(then)
+    return out
+
+
 _WORDS = frozenset(c.value for c in Condition)
 
 
@@ -2030,18 +2045,28 @@ def _trap_deals(world: Any, victim: int, eid: int) -> tuple[float, float]:
     from combat_engine.engine.rng import average, dice_or_flat
     from combat_engine.engine.traps import _already
 
-    trap = world.need(eid, Trap)
+    trap, all_of_it = world.need(eid, Trap), float(T.effective_hp(world, victim))
     # Some do something else to one who is on the floor already, or slowed. #2575.
     steps, hurt = _already(world, eid, victim, trap.on_a_hit)
-    more, holds, dies = _trap_does(steps)
+
+    def does(steps: Any) -> tuple[float, float]:
+        more, holds, dies = _trap_does(steps)
+        held = (T.potential(world, victim) * T.denial(world, victim, holds)
+                + T.enabled(world, victim, holds)) if holds else 0.0
+        if dies:
+            more = max(more, all_of_it)
+        # What it turns into on a failed save, for the chance that the save fails. #2600.
+        for then in _worse(steps):
+            hurts, holds_ = does((then,))
+            more += (1 - T.SAVE_CHANCE) * hurts
+            held += (1 - T.SAVE_CHANCE) * holds_
+        return more, held
+
+    more, held = does(steps)
     try:
         dmg = average(dice_or_flat(trap.damage)) if trap.damage and hurt else 0.0
     except ValueError:
         dmg = 0.0
-    if dies:
-        dmg = float(T.effective_hp(world, victim))
-    held = (T.potential(world, victim) * T.denial(world, victim, holds)
-            + T.enabled(world, victim, holds)) if holds else 0.0
     return max(0.0, dmg + more), held
 
 
@@ -2133,9 +2158,49 @@ def trap_answers(world: Any, actor: int, eid: int, lands: float, breaks: float) 
     return lost
 
 
+def _by_a_door(world: Any, actor: int, eid: int, spared: Any, action: Action) -> float:
+    """The chance that this opens a door the trap minds, in a way it doesn't spare. #2416."""
+    from combat_engine.engine.actions import BREAK_PURPOSE, _forcing, door_odds
+    from combat_engine.engine.traps import _doors
+
+    door = world.grid.door_at(action.dest, action.side) if action.dest is not None else None
+    if door is None or not door.shut or door not in _doors(world, eid):
+        return 0.0
+    broken = action.kind == "force_door" and _forcing(world, door)[1] == BREAK_PURPOSE
+    if ("broken" if broken else "picked" if door.picked else "") in spared:
+        return 0.0
+    return door_odds(world, actor, action)
+
+
+@contextmanager
+def _as_if_open(world: Any, action: Action) -> Iterator[None]:
+    """With the door this opens standing open. Shut, it shields whoever opens it from the
+    trap behind, and that shield is gone by the time it goes off. The board is lent copies:
+    to swing the door itself and back would lose its bar and its lock. #2416."""
+    door = None
+    if action.kind in ("door", "force_door") and action.dest is not None:
+        door = world.grid.door_at(action.dest, action.side)
+    if door is None or not door.shut:
+        yield
+        return
+    grid = world.grid
+    kept = {name: getattr(grid, name)
+            for name in ("blocking", "porous", "edges", "opaque", "aims")}
+    fills = frozenset() if door.sides else door.squares
+    grid.blocking = grid.blocking - fills
+    grid.porous = {sq: what for sq, what in grid.porous.items() if sq not in fills}
+    grid.edges = {pair: what for pair, what in grid.edges.items() if pair not in door.sides}
+    grid.opaque, grid.aims = grid.opaque - door.sides, {}
+    try:
+        yield
+    finally:
+        for name, was in kept.items():
+            setattr(grid, name, was)
+
+
 def sets_a_trap_off(world: Any, actor: int, action: Action) -> float:
     """What the traps this sets off take from `actor`'s side, less what they take from the
-    other: a fire power where one hears it, a blow over one that blows up. #2252.
+    other: a fire power where one hears it, a blow over one that blows up, a door. #2252.
 
     Only those that are found. A step onto one is `_hazard_at`'s.
     """
@@ -2181,16 +2246,19 @@ def sets_a_trap_off(world: Any, actor: int, action: Action) -> float:
                     lands, by = T.chance(world, actor, t, row), t
                     missed *= 1.0 - (1.0 if lands is None else lands)
             chance = 1.0 - missed
+        elif mine and "opens" in words and action.kind in ("door", "force_door"):
+            chance = _by_a_door(world, actor, eid, words["opens"][0], action)
         if not chance:
             continue
-        if trap.initiative is not None:
-            # It wakes, and from then on it has a turn.
-            for side in {s for _, s in _trap_reaches(world, eid)}:
-                got = _trap_rounds(world, eid, side)
-                lost += chance * (got if side is team else -got)
-            if "at once" not in words:
-                continue
-        lost += chance * _trap_fires(world, actor, eid, by)
+        with _as_if_open(world, action):
+            if trap.initiative is not None:
+                # It wakes, and from then on it has a turn.
+                for side in {s for _, s in _trap_reaches(world, eid)}:
+                    got = _trap_rounds(world, eid, side)
+                    lost += chance * (got if side is team else -got)
+                if "at once" not in words:
+                    continue
+            lost += chance * _trap_fires(world, actor, eid, by)
         # A patch that blows up sets off the others of its kind that it reaches.
         gone, left = {eid}, [eid] if "caught" in words and "again" not in words else []
         while left:
