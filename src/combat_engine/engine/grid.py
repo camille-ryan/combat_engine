@@ -364,11 +364,16 @@ class Door:
     what: str = ""
     #: The Thievery DC of one on a line. One that fills squares has it in `Grid.locked`.
     lock: int = 0
+    #: Its lock was picked. Some traps let whoever did that through. #2252.
+    picked: bool = False
 
 
 #: What can stand on the line between two squares, and whether it can be seen and shot
 #: through. #2416.
-LINES: dict[str, bool] = {"wall": False, "fence": True, "door": False, "portcullis": True}
+LINES: dict[str, bool] = {"wall": False, "fence": True, "railing": True, "door": False,
+                          "portcullis": True}
+#: Seen and shot over, so plain cover and no more, like the low wall of PHB 281.
+LOW = "railing"
 #: The ones that open, so `Grid.hang_between` lays them.
 HUNG = ("door", "portcullis")
 
@@ -613,7 +618,8 @@ class Grid:
         return max((self.locked.get(sq, 0) for sq in door.squares), default=0)
 
     def unlock(self, door: Door) -> None:
-        """Take its lock away. It stays shut."""
+        """Take its lock away, as a lockpick does. It stays shut."""
+        door.picked = True
         door.lock = 0
         if not door.sides:
             for sq in door.squares:
@@ -865,19 +871,27 @@ class Grid:
         two is cover, and three or four is superior cover. #2320.
 
         A wall gives no superior cover from `melee`: only a grate or an arrow slit does.
-        A fence between the two is such a grate. #2416.
+        A fence between the two is such a grate, and a railing is a low wall. #2416.
         """
         if src == dst:
             return Cover.NONE
         obstacles = (self.blocking | set(blockers)) - {src, dst}
-        lines = frozenset(self.edges) if self.edges else self.opaque
-        best = 0
-        for a in _corners(src):
-            clear = sum(1 for b in _corners(dst) if not _stopped(_trace(a, b), obstacles)
-                        and not (lines and _walled(a, b, src, dst, obstacles, lines)))
-            if clear == 4:
-                return Cover.NONE
-            best = max(best, clear)
+        lines = frozenset(self.edges)
+        high = frozenset(p for p, edge in self.edges.items() if edge.kind != LOW)
+
+        def clearest(lines: frozenset[tuple[Square, Square]]) -> int:
+            best = 0
+            for a in _corners(src):
+                clear = sum(1 for b in _corners(dst) if not _stopped(_trace(a, b), obstacles)
+                            and not (lines and _walled(a, b, src, dst, obstacles, lines)))
+                if clear == 4:
+                    return 4
+                best = max(best, clear)
+            return best
+
+        best = clearest(high)
+        if best == 4:
+            return Cover.NONE if high == lines or clearest(lines) == 4 else Cover.PARTIAL
         if best == 0 or (best == 1 and not melee):
             return Cover.SUPERIOR
         return Cover.PARTIAL

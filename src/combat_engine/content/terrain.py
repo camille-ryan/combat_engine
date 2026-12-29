@@ -149,6 +149,17 @@ _ENERGY = ("cold", "fire", "lightning", "necrotic", "radiant", "thunder")
 #: What sets off a card that waits for more than a step on its square, or for something
 #: else altogether, in the words of `traps.listen`. #2252.
 WOKEN_ON: dict[str, tuple[tuple[Any, ...], ...]] = {
+    "t:53": (("opens", ("picked",)),),
+    "t:56": (("opens", ("broken",)),),
+    "t:100": (("opens", ()),),
+    "t:138": (("opens", ()),),
+    "t:143": (("opens", ()),),
+    "t:364": (("opens", ()),),
+    "t:487": (("opens", ()),),
+    "t:1067": (("step",), ("opens", ()), ("again", "turn")),
+    "t:1076": (("opens", ()),),
+    "t:1078": (("step",), ("opens", ()), ("again", "turn")),
+    "t:1146": (("opens", ()),),
     "t:23": (("step",), ("uses", ("arcane",), 0), ("again", "turn")),
     "t:77": (("uses", _MAGIC, 0), ("caught", _MAGIC), ("again", "turn")),
     "t:91": (("uses", (*_ENERGY, "acid", "force", "poison", "psychic"), 0), ("again", "turn")),

@@ -5665,7 +5665,7 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
             door.broken = broken
         world.grid.swing(door, shut=shut)
         world.bus.emit(DoorMoved(actor=actor, squares=tuple(sorted(door.squares)),
-                                 shut=shut, broken=door.broken))
+                                 shut=shut, broken=door.broken, picked=door.picked))
         return True
 
     if action.kind == "escape":
