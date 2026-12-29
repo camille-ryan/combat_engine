@@ -43543,13 +43543,20 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
     from combat_engine.engine import REF, Bus, Grid, Rng, World
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Budget, Defenses, Movement, Position, Trap
+    from combat_engine.engine.components import (
+        Budget,
+        Defenses,
+        Movement,
+        Position,
+        Powers,
+        Trap,
+    )
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import Fell, OpportunityWindow
     from combat_engine.engine.movement import leaps, risk_along, walk
     from combat_engine.engine.query import is_, speed
     from combat_engine.engine.skills import modifier
-    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.turns import Encounter, arm_traits
     from combat_engine.engine.types import Condition
 
     def board(pit: int | None = 8, at: int = 5, *, found: bool = True, open_floor: bool = False,
@@ -43783,6 +43790,21 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
     walk(world, who, [(6, 6), (7, 6), (8, 6), (9, 6), (10, 6)], mode="fly")
     out.that(world.need(eid, Trap).sprung,
              "and one that goes off when somebody comes near still does", "")
+
+    # -- the items that help a jump
+    got = {}
+    for ref in ("i2743x1", "i748x1", "i3215x1", "i2858x1"):
+        world, enc, who, eid = board(at=7)
+        was = [modifier(world, who, "athletics", purpose=p) for p in ("jump", "")]
+        world.need(who, Powers).known.append(ref)
+        arm_traits(world, who)
+        now = [modifier(world, who, "athletics", purpose=p) for p in ("jump", "")]
+        got[ref] = (now[0] - was[0], now[1] - was[1],
+                    any(leap.per == 5 and len(leap.path) == leap.length
+                        for leap in leaps(world, who).values()))
+    out.that(got == {"i2743x1": (2, 0, False), "i748x1": (2, 0, False),
+                     "i3215x1": (2, 0, False), "i2858x1": (5, 0, True)},
+             "an item that helps you jump helps a jump, and no other Athletics check", str(got))
 
 
 def whoever_rules_from_inside_may_come_out(out: Result) -> None:
