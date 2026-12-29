@@ -94,7 +94,7 @@ _FAILS = re.compile(r"(?:use of|using) this skill (?:earns|counts as|is|causes|r
 _CANCELS = re.compile(r"cancels? (?:1|one|a) failure", re.I)
 #: "A PC can gain a success with ...": it counts, whichever list it stands in.
 _SCORES = re.compile(r"\bgains? (?:a|one) success\b", re.I)
-#: "On the first failure with this skill, the PCs can no longer use it."
+#: A skill that shuts for good once somebody misses with it.
 _ONE_MISS = re.compile(r"first failure with this skill", re.I)
 _ALIKE = 0.6
 #: "Moderate DC", in a challenge for any level: the row says nothing, and the party's counts.
