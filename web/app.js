@@ -1085,9 +1085,10 @@ function lightPicking() {
   each(picking.who, "hl-hit");
 }
 
-/** Where it goes. For a door that is all of the door, however wide it is. */
-function placesOf({ kind, dest }) {
-  const door = /door|open_lock/.test(kind) && (state.board.doors || []).find((d) => d.squares.some((sq) => key(sq) === key(dest)));
+/** Where it goes. For a door that fills squares that is all of them, however many. */
+function placesOf({ kind, dest, side }) {
+  if (side) return [dest];
+  const door = /door|open_lock/.test(kind) && (state.board.doors || []).find((d) => !d.sides?.length && d.squares.some((sq) => key(sq) === key(dest)));
   return door ? door.squares : [dest];
 }
 
@@ -1165,7 +1166,7 @@ function lightOptions(indices) {
   // A thing that is sent somewhere: the squares are the choice.
   if (spots.size && !(state.actors || []).some((a) => who.has(a.id))) who.clear();
   // Red is for what gets hurt, and these only say where one ends up. #2415.
-  const tone = options.every((o) => o.kind === "drag") ? "hl-place" : "hl-affected";
+  const tone = options.every((o) => /^(drag|door|force_door|open_lock)$/.test(o.kind)) ? "hl-place" : "hl-affected";
   if (!who.size) for (const sq of spots.values()) tint(el.highlights, `hl ${tone}`, sq);
   for (const id of who) for (const sq of onBoard(id)?.squares || []) tint(el.highlights, "hl hl-target", sq);
 }

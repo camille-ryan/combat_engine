@@ -16,7 +16,7 @@ from collections.abc import Collection, Iterable
 
 from combat_engine.engine import World
 from combat_engine.engine.components import Barrier, Side, Stats
-from combat_engine.engine.grid import Door, Edge, Square
+from combat_engine.engine.grid import LINES, Door, Edge, Square
 from combat_engine.engine.query import light_level
 from combat_engine.engine.types import Ability, Light, Team
 from combat_engine.engine.zones import Zone
@@ -28,6 +28,8 @@ ABILITIES = {"strength": Ability.STR, "constitution": Ability.CON, "dexterity": 
              "intelligence": Ability.INT, "wisdom": Ability.WIS, "charisma": Ability.CHA}
 MOVE, EFFECT, SIGHT = "Blocks movement", "Blocks line of effect", "Blocks line of sight"
 COVER = "Provides partial cover"
+#: Bars, right behind which the cover is the better sort: DMG 43.
+BARS = ("Can be seen and shot through", "Provides superior cover to whoever is behind it")
 ROUGH = "Difficult terrain"
 OBSCURED = {Light.DIM: "Lightly obscured", Light.DARK: "Totally obscured"}
 
@@ -46,8 +48,7 @@ def line(edge: Edge) -> list[str]:
         return [MOVE, EFFECT, COVER]
     if edge.kind == "railing":
         return [MOVE, "Can be seen and shot over", COVER]
-    return [MOVE, "Can be seen and shot through",
-            "Provides superior cover to whoever is behind it"]
+    return [MOVE, *BARS]
 
 
 def dark(world: World, squares: Iterable[Square]) -> list[str]:
@@ -104,9 +105,9 @@ def door(world: World, it: Door) -> list[str]:
     """How it stands, and the rolls that move it: `actions._doors`. #2300."""
     if not it.shut:
         return ["Open"]
-    lock = max((world.grid.locked.get(sq, 0) for sq in it.squares), default=0)
+    lock = world.grid.lock_on(it)
     held = it.barred or lock > 0
-    does = [MOVE, EFFECT, COVER]
+    does = [MOVE, *BARS] if LINES[it.kind] else [MOVE, EFFECT, COVER]
     if it.keys is Team.PC and held and not it.stuck:
         return ["Barred on your side" if it.barred else "Locked, and you have the key", *does,
                 "Open: minor action, next to it"]

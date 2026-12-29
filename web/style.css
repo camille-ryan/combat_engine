@@ -1419,6 +1419,8 @@ main {
 /* On the line between two squares. */
 .edge { position: absolute; background: #b8ae98; }
 .edge-fence { background: repeating-linear-gradient(45deg, #8d949e 0 4px, transparent 4px 7px); }
+.edge-door { background: #7a5230; opacity: 0.45; }
+.edge-door.shut { opacity: 1; }
 .edge-railing { background: repeating-linear-gradient(45deg, #b8ae98 0 6px, transparent 6px 9px); }
 .thing-conjuration {
   background: rgba(120, 170, 240, 0.2);

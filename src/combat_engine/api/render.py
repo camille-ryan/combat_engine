@@ -66,6 +66,7 @@ from combat_engine.engine.events import (
     TurnEnd,
     TurnStart,
 )
+from combat_engine.engine.grid import HUNG
 from combat_engine.engine.movement import leaps, risk_along, swim_dc
 from combat_engine.engine.query import (
     alive,
@@ -216,14 +217,15 @@ def board(session: Session) -> dto.BoardDTO:
         height=world.grid.height,
         blocking=sorted(world.grid.blocking),
         edges=[dto.EdgeDTO(squares=pair, kind=edge.kind, what=edge.what, does=terms.line(edge))
-               for pair, edge in sorted(world.grid.edges.items())],
+               for pair, edge in sorted(world.grid.edges.items()) if edge.kind not in HUNG],
         # A door has its own frame on the page, and a broken one is only a gap.
         doorways=[way for way in session.doorways if not any(
-            set(way) == door.squares for door in world.grid.doors)] + [
-            sorted(door.squares) for door in world.grid.doors if door.broken],
+            set(way) == door.squares for door in world.grid.doors if not door.sides)] + [
+            sorted(door.squares) for door in world.grid.doors if door.broken and not door.sides],
         doors=[dto.DoorDTO(
-            squares=sorted(door.squares), shut=door.shut, stuck=door.stuck > 0,
-            locked=any(sq in world.grid.locked for sq in door.squares), barred=door.barred,
+            squares=sorted(door.squares), sides=sorted(door.sides), kind=door.kind,
+            what=door.what, shut=door.shut, stuck=door.stuck > 0,
+            locked=world.grid.lock_on(door) > 0, barred=door.barred,
             does=terms.door(world, door),
         ) for door in world.grid.doors if not door.broken],
         difficult=_on(world, world.difficult()),
@@ -270,7 +272,8 @@ def board(session: Session) -> dto.BoardDTO:
         things=_things(session) + _land(session),
         ground=[dto.GroundDTO(label=what, does=says, squares=squares)
                 for what, says, squares in terms.ground(world, {
-                    sq for door in world.grid.doors if not door.broken for sq in door.squares
+                    sq for door in world.grid.doors if not (door.broken or door.sides)
+                    for sq in door.squares
                 } | {sq for _what, squares in land for sq in squares})],
         floors=[dto.FloorDTO(of=word, squares=sorted(squares))
                 for word, squares in (session.plan.floors if session.plan else ())],
@@ -812,6 +815,7 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         targets=_aimed_at(session, action),
         **_choice(session, action),
         dest=action.dest,
+        side=action.side,
         origin=action.origin,
         weapon=_weapon_word(session, actor, action.weapon) if action.weapon and actor else "",
         way=way,
@@ -1497,19 +1501,24 @@ def _no_door(session: Session, actor: int, kind: str) -> str:
     from combat_engine.engine.query import squares
 
     world = session.world
-    near = spread(squares(world, actor), 1)
-    beside = [d for d in world.grid.doors if not d.broken and near & d.squares]
+    mine = squares(world, actor)
+    near = spread(mine, 1)
+    # One on a line is worked by who stands right at it.
+    beside = [d for d in world.grid.doors if not d.broken and (
+        any(mine & {*pair} for pair in d.sides) if d.sides else near & d.squares)]
     if not beside:
         return "no door beside you"
     door = beside[0]
     if kind == "open_lock":
-        return "" if any(s in world.grid.locked for s in door.squares) else "it isn't locked"
+        return "" if world.grid.lock_on(door) else "it isn't locked"
     if kind == "force_door":
         return "" if door.shut and door_held(world, actor, door) else "it isn't held shut"
     if door.shut and door_held(world, actor, door):
         return "the door is " + (
             "stuck" if door.stuck else "barred" if door.barred else "locked")
-    if not door.shut and any(world.grid.bodies(s) for s in door.squares):
+    bodies = world.grid.bodies
+    if not door.shut and any(
+            {*bodies(a)} & {*bodies(b)} for a, b in door.sides or [(s, s) for s in door.squares]):
         return "somebody stands in it"
     return ""
 

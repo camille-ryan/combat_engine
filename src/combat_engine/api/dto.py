@@ -83,9 +83,16 @@ class ThingDTO(BaseModel):
 
 
 class DoorDTO(BaseModel):
-    """One door, one or more squares wide. A shut one is in `blocking` too. #2300."""
+    """One door, one or more squares wide. A shut one is in `blocking` too. #2300.
+
+    One on the line between squares has `sides`, and fills none of `squares`, which are
+    those on both sides of it. #2416."""
 
     squares: list[Square]
+    sides: list[tuple[Square, Square]] = Field(default_factory=list)
+    #: "door" or "portcullis", and the map's own word for it.
+    kind: str = "door"
+    what: str = ""
     shut: bool
     locked: bool = False
     stuck: bool = False
@@ -350,6 +357,8 @@ class OptionDTO(BaseModel):
     #: clicked square to an option had to parse prose or trust that a path's
     #: last square is its destination.
     dest: Square | None = None
+    #: The side that a door on a line is worked at. `dest` is the square beyond. #2416.
+    side: tuple[Square, Square] | None = None
     origin: Square | None = None
     #: "Up to `most` creatures": the player picks them out of `pool`. `beside` says who may
     #: be picked along with whom, and is empty where anybody may. #2461.

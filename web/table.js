@@ -39,7 +39,7 @@ import { hasDie, makeDie, paintDie } from "./dice.js";
 import { dressed } from "./looks.js";
 import { dice, MINI_ASPECT, MINI_HEIGHT, paintMini, seedOf } from "./minis.js";
 import { climbOf, isFloor, makeLand, paintFloors } from "./land.js";
-import { makeLines } from "./lines.js";
+import { lineOf, makeLines } from "./lines.js";
 import { makeProp } from "./props.js";
 
 const TILT = 0.66;
@@ -1024,13 +1024,17 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         mesh.position.set(-end * at, y, 0);
         mesh.castShadow = mesh.receiveShadow = true;
         // It turns to glass like a wall, and says what it is when pointed at.
-        Object.assign(mesh.userData, { wall: `door${door.squares.join(";")}`, thing: door });
+        Object.assign(mesh.userData, { ...(!door.bars && { wall: `door${door.squares.join(";")}` }), thing: door });
+        if (!mesh.material.visible) mesh.castShadow = false;
         hinge.add(mesh);
       };
-      const boards = Math.round(wide / 0.24);
+      const boards = Math.round(wide / (door.bars ? 0.17 : 0.24));
       for (let i = 0; i < boards; i++) {
-        part(wide / boards - 0.02, 1.1, 0.09, ((i + 0.5) * wide) / boards, 0.58, wood);
+        if (door.bars) part(0.05, 1.1, 0.05, ((i + 0.5) * wide) / boards, 0.58, iron);
+        else part(wide / boards - 0.02, 1.1, 0.09, ((i + 0.5) * wide) / boards, 0.58, wood);
       }
+      // Between the bars is still the portcullis, to whoever points at it.
+      if (door.bars) part(wide, 1.1, 0.05, wide / 2, 0.58, () => new THREE.MeshBasicMaterial({ visible: false }));
       for (const y of [0.28, 0.88]) part(wide * 0.92, 0.07, 0.12, wide / 2, y, iron);
       if (door.locked && end === -1) part(0.16, 0.2, 0.2, wide - 0.14, 0.58, () => new THREE.MeshStandardMaterial({ color: "#d9b24a", roughness: 0.4, metalness: 0.5 }));
       if (door.barred) part(wide, 0.15, 0.24, wide / 2, 0.6, () => new THREE.MeshStandardMaterial({ color: "#4a3018", roughness: 0.9 }));
@@ -1040,12 +1044,30 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     /** `wideOpen` goes from 0, shut, to 1. `flat` lays it on the floor. */
     const swing = (wideOpen, flat = 0) => {
       for (const { hinge, end } of hinges) {
-        hinge.rotation.set((flat * Math.PI) / 2, end * wideOpen * 1.75, 0);
+        // A portcullis goes up, and its foot stays in sight.
+        if (door.bars) hinge.position.y = wideOpen * 0.95;
+        hinge.scale.y = door.bars ? 1 - wideOpen * 0.7 : 1;
+        hinge.rotation.set((flat * Math.PI) / 2, door.bars ? 0 : end * wideOpen * 1.75, 0);
       }
     };
     swing(door.shut ? 0 : 1);
     leaves.set(door.squares.map(String).sort().join(" "), { swing, shut: door.shut });
     host.dataset.doors = [...leaves].map(([at, one]) => `${at.replace(/ /g, ";")}:${one.shut ? "shut" : "open"}`).join(" ");
+  }
+
+  /** A door on the line between squares, with a slim post at each end. #2416. */
+  function hangOnLine(door) {
+    const at = door.sides.map(lineOf);
+    const mid = (k) => at.reduce((sum, l) => sum + l[k], 0) / at.length;
+    const [x, z, long, deep] = [mid("x"), mid("y"), at.length, at[0].down];
+    hang(door, x, z, long, deep);
+    for (const end of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.3, 0.2), new THREE.MeshStandardMaterial({ color: "#9b9382", roughness: 0.9 }));
+      const off = (end * long) / 2;
+      post.position.set(deep ? x : x + off, 0.65, deep ? z + off : z);
+      post.castShadow = post.receiveShadow = true;
+      ground.add(post);
+    }
   }
 
   function buildGround(board) {
@@ -1064,6 +1086,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     size = { width, height };
     walls = board.blocking || [];
     doorways = 0;
+    leaves.clear();
     delete host.dataset.doors;
 
     const edge = new THREE.MeshStandardMaterial({ color: "#3a2c22", roughness: 0.9 });
@@ -1093,7 +1116,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       ground.add(mesh);
       return mesh;
     };
-    const wooden = new Set((board.doors || []).flatMap((d) => d.squares.map(String)));
+    const wooden = new Set((board.doors || []).filter((d) => !d.sides?.length).flatMap((d) => d.squares.map(String)));
     const solid = new Set((board.blocking || []).map(String).filter((k) => !wooden.has(k)));
     grown = [];
     const [unknown, lies, climbs] = [new Set(), new Set(), []];
@@ -1136,11 +1159,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     }
     const lines = makeLines(THREE, board.edges || [], brick);
     ground.add(lines);
+    for (const door of doorsOf(board).filter((d) => d.line)) hangOnLine(door);
     host.dataset.lines = (board.edges || []).map((e) => `${e.squares.map((sq) => sq.join()).join(";")}:${e.kind}`).join(" ");
     // A way through: a stone sill where the wall would run, and a post on each side. With
     // them the pieces read as one wall, and nothing stands in front of a mini. #2149.
-    leaves.clear();
-    for (const [gap, door] of [...(board.doorways || []).map((g) => [g]), ...doorsOf(board).map((d) => [d.squares, d])]) {
+    for (const [gap, door] of [...(board.doorways || []).map((g) => [g]), ...doorsOf(board).filter((d) => !d.line).map((d) => [d.squares, d])]) {
       const { x, z } = squaresToWorld(gap);
       // One square doesn't say which way the wall runs. What stands beside it does.
       const [gx, gy] = gap[0];
@@ -1874,7 +1897,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     if (actor) return pair ? figure : { actor };
     // The edge round a trap, whose tile is smaller than its square, still means the trap.
     const thing = [...overlay.children, ...doorLeaves(), ...grown.map((l) => l.model)].map((o) => o.userData.thing)
-      .find((o) => (o?.squares || []).some((sq) => sq.join() === key));
+      .find((o) => !o?.line && (o?.squares || []).some((sq) => sq.join() === key));
     // What stands in front is meant only where the square itself has nothing.
     if (figure && !thing && !clickable.has(key)) return figure;
     for (const hit of ray.intersectObjects([overlay], true)) {

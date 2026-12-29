@@ -50,7 +50,10 @@ function setOf(squares) {
 
 /** The doors as things on the board, so they have a card and can be pointed at. #2300. */
 export function doorsOf(board) {
-  return (board?.doors || []).map((d) => ({ ...d, kind: "door", label: d.shut ? "a shut door" : "an open door" }));
+  return (board?.doors || []).map((d) => ({
+    ...d, kind: "door", bars: d.kind === "portcullis", line: d.sides?.length > 0,
+    label: `${d.shut ? "a shut" : d.kind === "portcullis" ? "a raised" : "an open"} ${d.what || d.kind || "door"}`,
+  }));
 }
 
 /** The actors of the frame on screen, by wire id. */
@@ -211,15 +214,16 @@ export function renderBoard(s) {
     }
   }
 
-  for (const edge of board.edges || []) {
-    const line = div(`edge edge-${edge.kind}`);
+  const hung = doorsOf(board).filter((d) => d.line);
+  for (const edge of [...(board.edges || []), ...hung.flatMap((d) => d.sides.map((squares) => ({ squares, door: d })))]) {
+    const line = div(`edge edge-${edge.door ? `door${edge.door.shut ? " shut" : ""}` : edge.kind}`);
     const [a, b] = edge.squares.map(([x, y]) => squareRect(x, y));
     const down = a.top === b.top;
     const thick = 6;
     place(line, down
       ? { left: Math.max(a.left, b.left) - thick / 2, top: a.top, width: thick, height: a.height }
       : { left: a.left, top: Math.max(a.top, b.top) - thick / 2, width: a.width, height: thick });
-    hovers(line, () => thingCard(lineThing(edge)));
+    hovers(line, () => thingCard(edge.door || lineThing(edge)));
     boardLayer.appendChild(line);
   }
 
@@ -243,7 +247,7 @@ export function renderBoard(s) {
   });
 
   // Traps last: one may lie under a plant, and is what a player has to see.
-  const things = [...doorsOf(board), ...(board.things || [])].sort((a, b) => (a.kind === "trap") - (b.kind === "trap"));
+  const things = [...doorsOf(board).filter((d) => !d.line), ...(board.things || [])].sort((a, b) => (a.kind === "trap") - (b.kind === "trap"));
   for (const thing of things) {
     for (const sq of thing.squares || []) {
       const t = div(`thing thing-${thing.kind}${thing.over ? " over" : thing.sprung ? " sprung" : ""}${thing.shut ? " shut" : ""}`);

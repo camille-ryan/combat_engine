@@ -121150,6 +121150,58 @@ def the_board_sends_what_stands_on_its_lines(out: Result) -> None:
              "and no square is filled by it", "")
 
 
+def a_door_on_a_line_reaches_the_page(out: Result) -> None:
+    """One that hangs between two squares fills neither, is told once, and is worked from
+    right beside it, by a click on the square beyond. #2416."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.components import Position
+
+    session = Session.create(seed=7)
+    world, me = session.world, session.current
+    grid, (x, y) = world.grid, world.need(me, Position).square
+    told = render._no_door(session, me, "door")
+    beyond = next(sq for sq in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))
+                  if grid.inside(sq) and sq not in grid.blocking and not grid.occupants.get(sq))
+    grid.difficult[beyond] = ""
+    before = render.board(session)
+    door = grid.hang_between([((x, y), beyond)], what="zz hatch")
+    now = render.board(session)
+    out.that([(d.kind, d.what, d.shut, d.locked, d.sides) for d in now.doors]
+             == [("door", "zz hatch", True, False, sorted(door.sides))] and now.edges == [],
+             "it is told as a door on its line, and not as a wall besides", str(now.doors))
+    out.that((now.blocking, now.ground, now.doorways)
+             == (before.blocking, before.ground, before.doorways), "and it fills no square", "")
+    mine = [o for o in render.state(session).options if o.kind == "door"]
+    out.that([(o.dest, o.side) for o in mine] == [(beyond, *door.sides)],
+             "a click on the square beyond opens it", str(mine))
+    out.that(told == "no door beside you" and render._no_door(session, me, "door") == "",
+             "the button knows it is there", told)
+    out.that(render._no_door(session, me, "open_lock") == "it isn't locked",
+             "and that there is no lock on it", "")
+    door.lock = 20
+    held = render.board(session).doors[0]
+    out.that(held.locked and any("Thievery DC 20" in t for t in held.does)
+             and render._no_door(session, me, "open_lock") == ""
+             and "locked" in render._no_door(session, me, "door"),
+             "a lock on it is told, and what picks it", str(held))
+    door.lock = 0
+    grid.swing(door, shut=False)
+    out.that(not render.board(session).doors[0].shut and render._no_door(session, me, "door") == "",
+             "an open one is told open", "")
+    out.that([o.side for o in render.state(session).options if o.kind == "door"] == [*door.sides],
+             "and can be shut again", "")
+    out.that(not any("shot through" in t for t in held.does), "nobody sees through a door", "")
+    grid.doors.remove(door)
+    grid.hang_between(door.sides, kind="portcullis")
+    bars = render.board(session).doors[0]
+    pair = next(iter(door.sides))
+    out.that(bars.kind == "portcullis" and grid.line_of_effect(*pair)
+             and any("shot through" in t for t in bars.does)
+             and not any("line of effect" in t for t in bars.does),
+             "a portcullis is seen and shot through, and says so", str(bars.does))
+
+
 def the_page_is_told_who_rides_whom(out: Result) -> None:
     """A rider and its mount share a space, so the page draws one on the other's back. The
     mount's step brings the rider, and is told before the rider's own. #2392."""
@@ -235567,6 +235619,10 @@ DRIVERS = {
     "lines_sent": (
         the_board_sends_what_stands_on_its_lines,
         "a wall or a fence between two squares reaches the page, and its card is true (#2416)",
+    ),
+    "hung_on_lines": (
+        a_door_on_a_line_reaches_the_page,
+        "a door between two squares reaches the page, and is opened from beside it (#2416)",
     ),
     "who_rides": (
         the_page_is_told_who_rides_whom,
