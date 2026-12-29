@@ -117418,7 +117418,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     foe = loader.spawn(world, "m194", (5, 5))
     hero = chargen.spawn(world, chargen.Character("fighter", 3, []), (6, 5))
     wire = Wire.of(world)
-    page: Any = SimpleNamespace(world=world, wire=wire, dangers={})
+    page: Any = SimpleNamespace(world=world, wire=wire, dangers={}, ruled={})
     blow, answer, ruled = "m194a1", "p1395", "bmba"
     he, she = wire.label(foe), wire.label(hero)
 
