@@ -44458,13 +44458,19 @@ def a_board_has_heights(out: Result) -> None:
     # -- up
     for up in (1, 2):
         world, enc, one, _ = board(up=up, foe=(15, 15))
-        out.that(not any(x >= 7 for x, _ in offered(world, enc, one, "move")),
-                 f"**nobody walks up a sheer side of {up}**", "")
-        out.that(not step(world, one, (7, 5)) and at(world, one) == (6, 5),
-                 "nor by a path somebody else made", "")
+        ways = offered(world, enc, one, "move")
+        if up == 1:
+            out.that((10, 5) in ways and (11, 5) not in ways and ways[7, 5] is not None,
+                     "**one square up costs one more square**", str(max(ways)))
+            out.that(not offered(world, enc, one, "climb"), "and needs no check", "")
+        else:
+            out.that(not any(x >= 7 for x, _ in ways), "**nobody walks up two**", "")
+            out.that(not step(world, one, (7, 5)) and at(world, one) == (6, 5),
+                     "nor by a path somebody else made", "")
         out.that(forced(world, one, one, Forced.SLIDE, 1, to=(7, 5)) == 0
-                 and forced(world, 0, one, Forced.PUSH, 1, anchor=(5, 5)) in (0, 1)
-                 and at(world, one)[0] < 7, "nor is anybody pushed up one", "")
+                 and at(world, one)[0] < 7, f"nor is anybody pushed up {up}", "")
+    world, enc, one, _ = board(up=1, hero=(7, 5), foe=(15, 15))
+    out.that((2, 5) in offered(world, enc, one, "move"), "one square down costs nothing", "")
     world, enc, one, _ = board(stairs=True, hero=(5, 5), foe=(15, 15))
     out.that((9, 5) in offered(world, enc, one, "move"), "**stairs are only walking**", "")
     walk(world, one, [(6, 5), (7, 5), (8, 5)])

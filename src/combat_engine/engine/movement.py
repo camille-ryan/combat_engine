@@ -323,9 +323,9 @@ def sheer(world: World, eid: int, here: Iterable[Square], there: Iterable[Square
           shoved: bool = False) -> bool:
     """Is it too steep to step up from one to the other? #2360.
 
-    A slope or stairs takes a walker one square up. A climb speed or a card that steps
-    over things does it anywhere, and so does a jump that starts high enough. Nobody is
-    pushed up a side: *"unless the target flies or stands on a slope that holds it"*.
+    One square up is a step, and dearer without a slope (`World.crossing`). A climb speed
+    or a card that steps over things goes higher, and so does a jump that starts high enough.
+    Nobody is pushed up a side: *"unless the target flies or stands on a slope that holds it"*.
     """
     grid = world.grid
     if not grid.elevation:
@@ -335,7 +335,9 @@ def sheer(world: World, eid: int, here: Iterable[Square], there: Iterable[Square
     mv, pos = world.get(eid, Movement), world.get(eid, Position)
     if mv is not None and mv.leaping and pos is not None:
         level = max(level, pos.height)
-    if up <= level or (up == level + 1 and not grid.slopes.isdisjoint(here | there)):
+    if up <= level:
+        return False
+    if up == level + 1 and (not shoved or not grid.slopes.isdisjoint(here | there)):
         return False
     if mv is None:
         return True

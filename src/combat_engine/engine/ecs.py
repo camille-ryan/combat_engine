@@ -652,14 +652,25 @@ class World:
         nothing to pay extra, so the waiver carries through.
         """
         if self.grid.elevation:
-            from .components import Movement
+            from .components import Movement, Position
+            from .grid import footprint
 
-            mv = self.get(for_, Movement)
-            if mv is not None and mv.modes.get("climb"):
-                # A climb speed pays for the height too. #2360.
-                flat, floor = self._crossing(for_, kind, granted_by), self.grid.floor
-                return lambda frm, to: flat(frm, to) + max(
-                    0, abs(floor(to) - floor(frm)) - 1)
+            flat, grid = self._crossing(for_, kind, granted_by), self.grid
+            mv, at = self.get(for_, Movement), self.get(for_, Position)
+            if mv is None or at is None or mv.modes.get("fly"):
+                return flat
+            climbs, size = bool(mv.modes.get("climb")), at.size
+
+            def higher(frm: Any, to: Any) -> int:
+                """A climb speed pays for the height, up or down. Anybody else pays a
+                square more to step up one with no slope; that is Camille's rule. #2360."""
+                was, now = footprint(frm, size), footprint(to, size)
+                up = grid.stand(now) - grid.stand(was)
+                if climbs:
+                    return flat(frm, to) + max(0, abs(up) - 1)
+                return flat(frm, to) + (up == 1 and grid.slopes.isdisjoint(was | now))
+
+            return higher
         return self._crossing(for_, kind, granted_by)
 
     def _crossing(self, for_: int, kind: str, granted_by: int) -> Callable[[Any, Any], int]:
