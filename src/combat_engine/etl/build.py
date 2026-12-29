@@ -1099,7 +1099,14 @@ CREATE TABLE trap (
   -- **What sets it off.** `wakes` is how near somebody has to come, 0 for its own
   -- square. NULL on a trap with an initiative is one that acts from the start.
   -- `woken_by` is `heroes` where the card says a character or an enemy.
-  wakes INTEGER, woken_by TEXT);
+  wakes INTEGER, woken_by TEXT,
+  -- What it takes to break it, as JSON: `hp`, `ac`, `fort`, `ref`, `will`, `resist`,
+  -- `vulnerable` and `immune`. NULL where the card prints no hit points with an AC.
+  -- An older card says it in a sentence, often of one part: "attack the altar (AC 26,
+  -- other defenses 24; hp 125)". Which part ends the trap is not read here. #2076.
+  body TEXT,
+  -- 1 where the card says that anybody sees it: "No check is necessary". #2076.
+  plain INTEGER);
 CREATE INDEX trap_level ON trap(level);
 
 -- **Every (skill, DC) a trap block prints**, which is what a countermeasure
@@ -1905,6 +1912,7 @@ def _build() -> Report:
     ).fetchone()[0]
     report.disable_none, report.disable_many = _disable_split(out)
     report.trap_hp, report.trap_hp_level = _object_stat_lines(out)
+    _trap_bodies(out)
     report.poisons = _poisons(source, out, names)
     report.rituals, report.ritual_choices = _rituals(source, out, names)
     report.deities, report.deity_domains = _deities(source, out, names)
@@ -6528,6 +6536,73 @@ def _object_stat_lines(out: sqlite3.Connection) -> tuple[int, int]:
         if level is not None and int(head.group(2)) == level:
             agree += 1
     return stored, agree
+
+
+_HP_FIRST = re.compile(r"(?<![.\d])\b(?:HP|hit points)\s+(\d+)|\b(\d+)\s+(?:hp|hit points)", re.I)
+_TYPED = re.compile(
+    r"(\d+)\s+(?:to\s+)?(all\s+damage(?:\s+types)?\s+(?:but|except|other than)\s+[a-z]+"
+    r"(?:(?:,\s*|,?\s+and\s+)[a-z]+)*|(?:[a-z]+(?:,\s*|,?\s+and\s+)?)+)", re.I)
+_PLAIN = re.compile(r"Detect\s*:?\s*automatic|\bNo\s+(?:Perception\s+)?check\s+is\s+"
+                    r"(?:necessary|required|needed)", re.I)
+
+
+def _kinds_said(words: str) -> list[str]:
+    """The damage types some words name: "all but fire" is every one but fire."""
+    kinds = [k for k in _KIND.split("|") if k != "lighting"]
+    every, *spared = re.split(r"\b(?:but|except|other than)\b", words.lower())
+    if spared:
+        return [k for k in kinds if not re.search(rf"\b{k}\b", spared[0])]
+    return ["all"] if re.search(r"\ball\b", every) else [
+        k for k in kinds if re.search(rf"\b{k}\b", every)]
+
+
+def _trap_body(spec: str) -> dict | None:
+    """The first thing on a trap's card with an AC and hit points. #2076."""
+    text = " ".join(spec.split())
+    for ac in re.finditer(r"\bAC(\s*(?:/|and)\s*(?:Ref\w*|other defenses))?"
+                          r"(?:\s+defenses?)?(?:\s+of)?\s*(\d+)", text):
+        # Its own sentence, or in a stat block everything up to the actions. The `HP` is
+        # before the `AC` there, and after it in a sentence.
+        block = re.search(r"\bHP\s+\d+[^.]{0,60}$|\bHP 1; a missed attack never damages"
+                          r"[^.]*\.\s*$", text[max(0, ac.start() - 90):ac.start()])
+        rest = re.split(r"\bSpeed\b|\bTraits\b|\b(?:Standard|Minor|Move|Triggered) Actions\b"
+                        r"|\bCountermeasures\b|\bTrigger\b" if block else
+                        r"\)|\.(?:\s|$)", text[ac.end():])[0][:420]
+        hp = _HP_FIRST.search(block[0]) if block else _HP_FIRST.search(rest)
+        if hp is None:
+            continue
+        said: dict = {"hp": int(hp[1] or hp[2]), "ac": int(ac[2])}
+        both = ac[1] or ""
+        other = re.search(r"\b(?:other\s+defenses(?:\s+of)?|Defenses|Def)\s*:?\s*(\d+)", rest, re.I)
+        for key, word in (("fort", "Fort"), ("ref", "Ref"), ("will", "Will")):
+            one = re.search(rf"\b{word}\w*(?:\s+defense of)?\s*(\d+)", rest)
+            said[key] = (int(one[1]) if one else int(other[1]) if other else int(ac[2])
+                         if "other" in both or ("Ref" in both and key == "ref") else None)
+        for key in ("resist", "vulnerable"):
+            part = " ".join(re.findall(rf"\b{key}\s+(\d[^;()]*?)(?=;|$|\bimmune\b|"
+                                       r"\bvulnerable\b|\bresist\b|\bhp\b)", rest, re.I))
+            said[key] = {kind: int(n) for n, words in _TYPED.findall(part)
+                         for kind in _kinds_said(words)}
+        out = re.search(r"\bimmune\s+(?:to\s+)?([^;()]*?)(?=;|$|\bvulnerable\b|\bresist\b"
+                        r"|\bhp\b)", rest, re.I)
+        said["immune"] = [w for w in (re.sub(r"^and\s+", "", x.strip().lower())
+                                      for x in out[1].split(",")) if w] if out else []
+        # "all damage except force and radiant": the types it does leave out.
+        for w in [w for w in said["immune"]
+                  if re.match(r"all\b.*\b(?:but|except|other than)\b", w)]:
+            said["immune"] += _kinds_said(w)
+        # "a missed attack never damages" it.
+        said["no_miss"] = "missed attack never damages" in text[max(0, ac.start() - 90):ac.start()]
+        return said
+    return None
+
+
+def _trap_bodies(out: sqlite3.Connection) -> None:
+    for ref, spec in out.execute("SELECT ref, spec FROM trap WHERE spec IS NOT NULL").fetchall():
+        body = _trap_body(spec)
+        out.execute("UPDATE trap SET body = ?, plain = ? WHERE ref = ?",
+                    (json.dumps(body) if body else None,
+                     1 if _PLAIN.search(" ".join(spec.split())) else None, ref))
 
 
 def _disable_split(out: sqlite3.Connection) -> tuple[int, int]:
