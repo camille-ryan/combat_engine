@@ -178811,6 +178811,33 @@ def a_trap_stands_where_the_map_has_it(out: Result) -> None:
             refused = "'o'" in str(err)
         out.that(refused, f"a trap is refused with {bad}")
 
+    # One that is part of the stairs is hard going, as they are, and drawn with them.
+    flight = ["############", "#p...sosss.#", "#p...ssFss.#", "#p...sssss.#", "#p...ooooo.#",
+              "#p.........#", "############"]
+    steps = {"F": {"foe": "zz foe", "on": "s"}, "o": {"trap": turning, "on": "s"},
+             "s": {"is": "rough", "what": "stairs", "slow": "rubble", "up": "north"}}
+
+    def trodden(world: Any, seen: dict) -> None:
+        world.bus.emit(RoundStart(round=1)) if not list(world.each(Trap)) else None
+        hard = world.difficult()
+        seen["slow"] = [sq in hard for sq in ((5, 1), (6, 1), (7, 4), (10, 1))]
+        seen["traps"] = len(list(world.each(Trap)))
+    listed = [{"name": turning, "count": 6}]
+    seen, _ = fought(book(flight, steps, listed), trodden)
+    out.that(seen["slow"] == [True, True, True, False] and seen["traps"] == 6,
+             "a trap on the stairs is as hard going as the rest of them", str(seen))
+    plan = mod.parse(book(flight, steps, listed), Path("<driver>")).scenes["f"].map
+    out.that(dict(plan.things)["stairs"] >= {(5, 1), (6, 1), (7, 4)},
+             "and the picture has stairs there", str(plan.things))
+    for bad in ({"on": "z"}, {"on": "s", "wall": True}, {"on": "s", "slow": "ice"}):
+        try:
+            mod.parse(book(flight, {**steps, "o": {"trap": turning, **bad}}, listed),
+                      Path("<driver>"))
+            refused = False
+        except Exception as err:
+            refused = "'o'" in str(err)
+        out.that(refused, f"a trap is refused with {bad}")
+
     # A rider without a letter takes nobody's place, and one whose mount can't carry it
     # stands beside that.
     yard = ["############", "#p......A..#", "#p.........#", "#p...B..A..#", "#p.........#",
