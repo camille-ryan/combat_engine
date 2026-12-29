@@ -2326,7 +2326,7 @@ def f3769(c: Cast) -> None:
     the wild talent cantrips are inert in a fight the way every other
     cantrip in the tree is."""
     pool = c.world.get(c.me, PowerPoints)
-    if pool is None or pool.points >= pool.maximum:
+    if pool is None or pool.points >= pool.most:
         return
     if c.expend_row("p11739"):
         pool.points += 1

@@ -2675,8 +2675,8 @@ def f3174(c: Cast) -> None:
             return
         ev.amount = 0
         pool = c.world.get(me, PowerPoints)
-        if pool is not None and pool.points < pool.maximum:
-            pool.points += 1
+        if pool is not None:
+            pool.gain(1)
 
     c.watch(PowerUsed, arming, until=When.ENCOUNTER, on=me,
             label=f"{c.ref} arming")

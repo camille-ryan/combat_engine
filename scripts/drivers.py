@@ -126540,7 +126540,8 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
 
     from combat_engine.db import localisation
     from combat_engine.engine import Encounter, Ident, Side, Team
-    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.components import Health, Powers, Trap
+    from combat_engine.engine.events import TurnStart
     from combat_engine.engine.query import combatants, defence, is_
     from combat_engine.engine.types import Condition, Defense
     from combat_engine.story import PARTY, Party
@@ -126560,11 +126561,12 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
     quits = {"when": [{"hp": 44}], "how": "yields", "says": "It lowers its head.",
              "talk": talk}
 
-    def book(**over: Any) -> Any:
+    def book(*, traps: tuple[dict, ...] = (), **over: Any) -> Any:
         line = {"name": f"Zazz, {word}", "rank": "solo", "role": "brute",
                 "words": ["natural", "dragon"], "level": 2, "hp": 144, "quits": quits} | over
         return mod.parse({"id": "p", "party_level": 4, "party_size": 5, "start": "a", "scenes": [
-            {"id": "a", "kind": "combat", "exits": [], "xp": 800, "foes": [line]}]}, Path("p"))
+            {"id": "a", "kind": "combat", "exits": [], "xp": 800, "foes": [line],
+             "traps": list(traps)}]}, Path("p"))
 
     seen: dict[str, Any] = {}
 
@@ -126630,6 +126632,11 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
     out.that(not seen["yielded"] and made.outcome in ("won", "lost"),
              "with nobody who could, it is a fight to the end, and it does not give up "
              "by itself", f"{made.outcome}")
+    made = fight(book(traps=({"name": "t:20", "awake": True},)), wound=44, sure=-30)
+    out.that(made.outcome in ("won", "lost") and any(
+             isinstance(e, TurnStart) and seen["world"].get(e.actor, Trap)
+             for e in seen["world"].bus.log),
+             "a trap that takes turns has no part in it, and stops nothing", str(made.outcome))
     spent: list[str] = []
     real_spend = Encounter.spend
 
@@ -142738,10 +142745,14 @@ def two_power_points_with_strings_attached(out: Result) -> None:
     that no longer exists is the kind of stale state a later
     `temporary +=` would inherit.
     """
-    from combat_engine.engine import turns
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World, turns
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import PowerPoints
-    from combat_engine.engine.dsl import REGISTRY, affordable
+    from combat_engine.engine.components import PowerPoints, Powers
+    from combat_engine.engine.dsl import REGISTRY, affordable, use
+    from combat_engine.engine.events import PointsSpent
+    from combat_engine.engine.turns import Encounter
 
     MARK, LOCK = "i1793p1", "f3389"
 
@@ -142805,28 +142816,58 @@ def two_power_points_with_strings_attached(out: Result) -> None:
              " out of the pool",
              f"{affordable(w3, me3, helper)}")
 
-    # -- the lock -------------------------------------------------------------
-    w4, me4, _ = _board(LOCK, 1)
-    REGISTRY[LOCK].body(Cast(world=w4, me=me4, ref=LOCK))
-    pool4 = must(w4.get(me4, PowerPoints), "the character has a pool")
-    out.that(pool4.locked == 1,
-             f"{LOCK} records one point as locked -- how far short of"
-             " `maximum` a refresh must leave the pool",
-             f"{pool4.locked}")
-    pool4.maximum = 4
+    # -- the lock: a point that stays spent for the day, also from one fight to the next.
+    def psion(*feats: str, day: dict[str, int] | None = None, cls: str = "psion") -> Any:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        who = chargen.spawn(w, chargen.Character(cls, 7, [], race="r7", feats=[*feats]), (5, 6))
+        foe = spawn(w, "m80", (8, 6))
+        w.need(who, Powers).per_day.update(day or {})
+        Encounter(w).start()
+        return w, who, foe, must(w.get(who, PowerPoints), "a pool")
+
+    own = psion()[3].maximum
+    w4, me4, _, pool4 = psion(LOCK)
+    out.that((pool4.points, pool4.maximum) == (own + 1, own + 1),
+             f"**{LOCK} gives one more than the hero's own**", f"{pool4.points} for {own}")
+    cast = Cast(world=w4, me=me4, ref="zz")
+    cast.spend_points(own)
+    out.that(not pool4.locked and not w4.need(me4, Powers).per_day.get(LOCK),
+             "the hero's own go first", f"{pool4.points}")
+    turns.short_rest(w4)
+    out.that(pool4.points == own + 1, "so a short rest brings all of them back",
+             f"{pool4.points}")
+    cast.spend_points(own + 1)
+    cast.regain_points(own + 5)
+    out.that(pool4.points == own, "**the last one is not regained in the fight**",
+             f"{pool4.points}")
     pool4.points = 0
-    pool4.refresh()
-    out.that(pool4.points == 3,
-             "**and a new encounter refills to one short of the"
-             " maximum**, which `refresh` alone could not do: it refills"
-             " every fight, and the card says the point does not come"
-             " back until an extended rest",
-             f"{pool4.points} of {pool4.maximum}")
+    turns.short_rest(w4)
+    Encounter(w4).start()
+    out.that(pool4.points == own, "**nor by a short rest, and the hero's own all are**",
+             f"{pool4.points}")
+    day = dict(w4.need(me4, Powers).per_day)
+    later = psion(LOCK, day=day)[3]
+    out.that(day.get(LOCK) == 1 and (later.points, later.maximum) == (own, own + 1),
+             "**nor in the next fight of the day**", f"{day} {later.points}")
     turns.extended_rest(w4)
-    out.that(pool4.locked == 0 and pool4.points == pool4.maximum,
-             "and the rest gives it back -- the one place `locked`"
-             " clears, exactly as with `stored` beside it",
-             f"{pool4.points}/{pool4.maximum}, locked {pool4.locked}")
+    out.that(pool4.points == own + 1 and not pool4.locked, "a long rest brings it back",
+             f"{pool4.points}")
+    pool4.points = 1
+    cast.store_points(1, into="zz")
+    out.that(pool4.locked == 1, "putting it in an item is spending it", "")
+    lone = psion(LOCK, cls="fighter")[3]
+    out.that((lone.points, lone.maximum) == (1, 1), "one with no points of their own has it",
+             f"{lone.points}")
+
+    # -- and paying to make a power stronger is told, for who answers their last point
+    w5, me5, foe5, pool5 = psion()
+    known = w5.need(me5, Powers)
+    strong = next(r for r in known.all if (row := REGISTRY[r]).augment_costs
+                  and 1 in row.augment_costs and row.attack is not None)
+    pool5.points = 1
+    use(w5, me5, strong, targets=[foe5], augment=1)
+    told = [(e.amount, e.left) for e in w5.bus.log if isinstance(e, PointsSpent)]
+    out.that(told == [(1, 0)], "**points paid for a stronger power are announced**", f"{told}")
 
     for ref in (MARK, LOCK):
         out.that(not REGISTRY[ref].unfinished,
