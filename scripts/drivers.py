@@ -168116,15 +168116,25 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
     )
 
     # -- worn out ------------------------------------------------------------
+    # Only once they have fought: it is asked before a fight too, and heroes who went in
+    # worn out could lose it.
+    fought: list[str] = []
+    real_fight = run_mod._fight
+
+    def fights(*args: Any, **more: Any) -> Any:
+        fought.append("")
+        return real_fight(*args, **more)
+
     def wear(surges: int, most: int = 8, **more: Any) -> tuple[int, Any, Any]:
         """Fight twice with the first hero left at `surges`; times it is said."""
         m, c = start([fight(1, "f2", **more), fight(2, "f3", **more),
                       fight(3, "")])
         told = 0
         real = run_mod.worn_out
+        fought.clear()
 
         def spent(campaign: Any) -> int:
-            for k, sheet in enumerate(campaign.party.sheets):
+            for k, sheet in enumerate(campaign.party.sheets if fought else ()):
                 sheet.surges = surges if k == 0 else most
                 sheet.max_surges = most
                 sheet.hp = max(1, sheet.hp or 1)
@@ -168133,7 +168143,8 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         run_mod.worn_out = spent  # ty: ignore[invalid-assignment]
         try:
             for _ in range(2):
-                told += heard(run_mod.step(c, m, record=False), "worn out")
+                with patch.object(run_mod, "_fight", fights):
+                    told += heard(run_mod.step(c, m, record=False), "worn out")
         finally:
             run_mod.worn_out = real
         return told, c, m
@@ -168162,14 +168173,16 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
             c.dead.append(raising.Dead(
                 c.party.sheets[1], c.persona(1), "Oda", dead, 1))
         real = run_mod.worn_out
+        fought.clear()
 
         def spent(campaign: Any) -> int:
-            if not campaign.rests:
+            if fought and not campaign.rests:
                 for sheet in campaign.party.sheets:
                     sheet.surges, sheet.max_surges = surges, 8
                     sheet.hp = sheet.max_hp
             return real(campaign)
-        with patch.object(run_mod, "worn_out", spent):
+        with patch.object(run_mod, "worn_out", spent), patch.object(
+                run_mod, "_fight", fights):
             made = run_mod.step(c, m, record=False)
         left = c.party.sheets[0].surges
         return (c.rests, heard(made, "worn out") + heard(made, "Ask again"),
