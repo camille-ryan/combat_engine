@@ -981,13 +981,16 @@ function putDown() {
 /** Whether pointing at this square could mean this option. A join on what the server sent. */
 function reaches(o, square) {
   const at = key(square);
-  if (o.dest) return placesOf(o).some((sq) => key(sq) === at) || standsOn(o.targets, at);
+  if (o.dest) return placesOf(o).some((sq) => key(sq) === at) || (o.kind !== "drag" && standsOn(o.targets, at));
   if (o.origin) return key(o.origin) === at;
   return standsOn(usableOn(o), at);
 }
 
-/** Everybody an option may be used on. For "up to N creatures" that is more than it lists. */
-const usableOn = (o) => (o.pool?.length ? o.pool : o.targets || []);
+/**
+ * Everybody an option may be used on. For "up to N creatures" that is more than it lists.
+ * Whoever is dragged along is only taken there: the square is the choice. #2415.
+ */
+const usableOn = (o) => (o.kind === "drag" ? [] : o.pool?.length ? o.pool : o.targets || []);
 
 /**
  * Take an option. One on "up to N creatures" asks for them first, and a creature that was

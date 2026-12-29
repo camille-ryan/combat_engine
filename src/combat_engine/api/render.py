@@ -1068,6 +1068,8 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         return f"run to {tuple(action.dest)}"
     if action.kind == "jump":
         return f"jump to {tuple(action.dest)}"
+    if action.kind == "drag":
+        return f"drag {_name(session, action.targets[0])} along to {tuple(action.dest)}"
     if action.kind == "wield":
         # **Which weapon.** Every swap read "wield", so three of them on a
         # ranger's card were the same word three times.
@@ -1426,6 +1428,13 @@ _AT_A_DOOR = {
                   "The door still has to be opened after. Thievery."),
 }
 
+#: And for whoever has hold of somebody. #2415.
+_HOLDING = {
+    "drag": ("Drag along", ActionType.STANDARD,
+             "Walk up to half your speed and take somebody you hold with you. Strength "
+             "against Fortitude: if it fails, nobody moves."),
+}
+
 
 def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
     """The actions that are not powers, with a reason on the ones not offered.
@@ -1441,7 +1450,9 @@ def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
         dto.BasicDTO(kind=kind, label=label, cost=cost.value, text=text,
                      reason=None if kind in offered else _why_not(session, actor, kind, cost))
         for kind, (label, cost, text) in (
-            _BASICS | (_AT_A_DOOR if session.world.grid.doors else {})).items()
+            _BASICS | (_AT_A_DOOR if session.world.grid.doors else {})
+            | (_HOLDING if any(alive(session.world, e) for e in session.world.relations.targets(
+                Relation.GRABBED_BY, actor)) else {})).items()
     ]
 
 

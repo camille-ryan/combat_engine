@@ -116807,6 +116807,53 @@ _KINDRED = ("p4201", "p7639", "p11061", "p10191", "p4131", "p7636", "p10189", "p
             "p2894", "p4199")
 
 
+def the_board_offers_to_drag_whoever_is_held(out: Result) -> None:
+    """Somebody who holds a foe may walk and take them along. The board says so while
+    there is somebody to take, and gives each square its own option. #2415."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Position
+    from combat_engine.engine.query import creatures
+
+    session = Session.create(seed=7)
+    world, me = session.world, must(session.current, "whose turn it is")
+    foe = next(e for e in sorted(creatures(world))
+               if not (session.wire.id(e) or "").startswith("pc"))
+    x, y = world.need(me, Position).square
+    world.grid.lift(foe)
+    world.need(foe, Position).square = (x + 1, y)
+    world.grid.place(foe, frozenset({(x + 1, y)}))
+
+    def shown() -> tuple[list[Any], list[Any]]:
+        now = render.state(session)
+        return ([o for o in now.options if o.kind == "drag"],
+                [b for b in now.basics if b.kind == "drag"])
+
+    out.that(shown() == ([], []), "with nobody held, there is no such thing on the bar")
+    Cast(world=world, me=me, ref="zz").grab(on=foe)
+    ways, words = shown()
+    who = session.wire.id(foe)
+    out.that(bool(ways) and all(o.targets == [who] and o.dest and o.path[-1] == o.dest
+                                and "along to" in o.label for o in ways)
+             and len({o.label for o in ways}) == len(ways),
+             "each square one could go to is an option, and says who comes along",
+             str(ways[:1])[:300])
+    out.that([b.reason for b in words] == [None] and "Fortitude" in words[0].text,
+             "and the card says it takes a roll", str(words))
+    budget = world.need(me, Budget)
+    had, budget.standard = budget.standard, 0
+    ways, words = shown()
+    out.that(not ways and [b.reason for b in words] == ["no standard action left"],
+             "once the action is spent it is grey, and says why", str(words))
+    budget.standard = had
+    world.rng.loaded = 20
+    session.act(shown()[0][-1].index)
+    out.that(world.need(me, Position).square != (x, y)
+             and world.need(foe, Position).square != (x + 1, y),
+             "picking one takes both of them there", str(world.need(foe, Position).square))
+
+
 def the_board_says_what_a_danger_does(out: Result) -> None:
     """A crevasse on the map says what it does to whoever goes in, by the page's numbers.
     So does the zone of a power, by its card."""
@@ -233138,6 +233185,10 @@ DRIVERS = {
     "party_tricks": (
         the_hero_page_lights_what_goes_with_the_party,
         "the hero page marks what goes well with the party, and says whose it is (#1782)",
+    ),
+    "drag_offered": (
+        the_board_offers_to_drag_whoever_is_held,
+        "whoever holds a foe is offered to walk and take them along (#2415)",
     ),
     "danger_said": (
         the_board_says_what_a_danger_does,
