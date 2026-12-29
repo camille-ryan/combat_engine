@@ -126,7 +126,7 @@ class Plan:
     #: Those that are one trap over all their squares, and what makes them slow, if so.
     whole: tuple[tuple[str, str], ...] = ()
     #: Letter to what sort of cage, railing or grate it is. #2475.
-    fences: tuple[tuple[str, str], ...] = ()
+    fences: tuple[tuple[str, str, bool], ...] = ()
     #: Walls and fences between two squares.
     lines: lines.Lines | None = None
     #: Made up by `floors.py`, and none of it the page's. What the scene places by our
@@ -160,7 +160,7 @@ class Plan:
     @property
     def shut(self) -> set[Square]:
         """Every square nobody can stand on."""
-        return self.solid | {sq for letter, _ in self.fences for sq in self.at(letter)}
+        return self.solid | {sq for letter, *_ in self.fences for sq in self.at(letter)}
 
     @property
     def solid(self) -> set[Square]:
@@ -198,10 +198,10 @@ class Plan:
         grid.blocking |= self.solid
         if self.lines:
             self.lines.lay(world)
-        for letter, what in self.fences:
+        for letter, what, low in self.fences:
             for squares in _touching(self.at(letter)):
                 stands = bars.lay(
-                    world, bars.Bars(what, bars.FOES, 0, 0, 0, 0, "", ""),
+                    world, bars.Bars(what, bars.FOES, 0, 0, 0, 0, "", "", low=low),
                     sorted(squares), lambda: None, lambda _eid: "", alone=True)
                 world.add(stands, Scenery(kind=what))   # so that the page shows it
         for sq in self.at(ROUGH):
@@ -234,7 +234,8 @@ class Plan:
         while queue and len(starts) < many:     # more heroes than places drawn
             at = queue.pop(0)
             for sq in sorted(neighbours(at)):
-                if self.inside(sq) and sq not in seen | shut and not self.between(at, sq):
+                if (self.inside(sq) and sq not in seen | shut
+                        and not self.between(at, sq, doors=True)):
                     seen.add(sq)
                     queue.append(sq)
                     if self.rows[sq[1]][sq[0]] == FLOOR:
@@ -249,9 +250,9 @@ class Plan:
             out[slot] = sq
         return out
 
-    def between(self, a: Square, b: Square) -> bool:
-        """Does a wall or fence on a line stop the step between these two?"""
-        return self.lines is not None and self.lines.shuts(a, b)
+    def between(self, a: Square, b: Square, *, doors: bool = False) -> bool:
+        """Does a wall or fence on a line stop the step between these two? Or a door?"""
+        return self.lines is not None and self.lines.shuts(a, b, doors=doors)
 
     def inside(self, sq: Square) -> bool:
         return 0 <= sq[0] < self.width and 0 <= sq[1] < self.height
@@ -330,8 +331,9 @@ def _touching(squares: Iterable[Square]) -> list[frozenset[Square]]:
 
 
 def _fits(world: World, eid: int, at: Square) -> bool:
-    return all(world.grid.passable(sq) and not world.grid.bodies(sq)
-               for sq in standing_at(world.need(eid, Position), at))
+    body = standing_at(world.need(eid, Position), at)
+    return not world.grid.split(body) and all(
+        world.grid.passable(sq) and not world.grid.bodies(sq) for sq in body)
 
 
 def _covers(world: World, squares: frozenset[Square], how: str) -> None:
@@ -423,7 +425,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
     friends: list[tuple[str, str]] = []
     leaves: list[tuple[str, Leaf]] = [(DOOR, Leaf())]
     gate: list[str] = []
-    fences: list[tuple[str, str]] = []
+    fences: list[tuple[str, str, bool]] = []
     under: list[tuple[str, str]] = []
     harms: list[str] = []
     set_up: list[tuple[str, str]] = []
@@ -473,9 +475,11 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
         elif said == {"is": BARS}:
             gate.append(letter)
         elif isinstance(said, dict) and said.get("is") == FENCE:
-            fences.append((letter, str(said.get("what", "")).strip()))
-            if set(said) != {"is", "what"} or not fences[-1][1]:
-                wrong(f"{letter!r}: a {FENCE} has 'what' it is, and nothing more")
+            fences.append((letter, str(said.get("what", "")).strip(), "low" in said))
+            if (set(said) - {"low"} != {"is", "what"} or not fences[-1][1]
+                    or said.get("low", True) is not True):
+                wrong(f"{letter!r}: a {FENCE} has 'what' it is, 'low' (true) if one sees "
+                      "over it, and nothing more")
         elif said == {"is": HARM}:
             harms.append(letter)
         elif isinstance(said, dict) and said.get("is") == "door":
@@ -486,8 +490,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
             else:
                 leaves.append((letter, leaf))
         elif (not isinstance(said, dict)
-              or set(said) - {"is", "what", "cover", "dim", "hides", "up",
-                              *([HARM] * (said.get("is") == SOLID)),
+              or set(said) - {"is", "what", "cover", "dim", "hides", "up", HARM,
                               *(["slow"] * (said.get("is") == SLOW))}
               or said.get(HARM, True) is not True
               or said.get("is") not in KINDS or not str(said.get("what", "")).strip()
@@ -526,7 +529,7 @@ def read(raw: Any, where: str, foes: list[tuple[str, int, bool, str]],
                 frozenset((x, y) for y, row in enumerate(rows)
                           for x, one in enumerate(row) if one in gate), tuple(under),
                 tuple(harms), tuple(set_up), tuple(plates), tuple(walled),
-                tuple(whole), tuple(fences), lines.read(raw.get("lines"), rows, wrong))
+                tuple(whole), tuple(fences), lines.read(raw.get("lines"), rows, wrong, _leaf))
     for name, many in many_traps.items():
         if not (found := len(plan.trap_bodies(name))) or found % many:
             wrong(f"{many} of the trap {name!r} are here, and it has {found} "

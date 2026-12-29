@@ -191652,7 +191652,7 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
         def cover(a: tuple[int, int], b: tuple[int, int]) -> bool:
             w.need(hero, Position).square, w.need(foe, Position).square = a, b
             return cover_between(w, hero, foe, ctx={"attacker": hero, "target": foe}
-                                 ) is not Cover.NONE
+                                 ) is Cover.SUPERIOR
         saw["cover"] = [cover((3, 1), (9, 1)), cover((9, 1), (3, 1)), cover((3, 5), (9, 5)),
                         cover((3, 4), (10, 4)), cover((1, 1), (3, 1))]
         for e, sq in home.items():
@@ -191686,7 +191686,7 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
     out.that(drawn is not None and not G & set(drawn.near("zz foe")),
              "and nobody is ever put down in it")
     out.that(saw["cover"] == [True, True, False, False, False],
-             "whoever is shot at through it has cover, and nobody else does: not round it, "
+             "whoever is shot at through it has superior cover, nobody else does: not round it, "
              "and not two on one side", f"{saw['cover']}")
     out.that(saw["through"] == 0, "nobody walks through it while it stands")
     out.that(len(pulled) == 1 and pulled[0] <= 1
@@ -191784,8 +191784,28 @@ def a_gate_and_a_lever_on_the_pages_map(out: Result) -> None:
                     if post[y][x] not in "#o")
     out.that(ring == [(around, True)], "a pillar that hurts can't be walked through, and "
              "reaches the open squares round it", f"{ring} {around}")
+    # -- ground that is slow, hides and hurts: a thicket of thorns
+    thorns: list[Any] = []
+
+    def grows(self: Any, *a: Any, **k: Any) -> Any:
+        w = self.world
+        if not thorns:
+            by = {z.label: z for _, z in w.each(Zone)}
+            thorns.extend((sorted(by["the pillar"].squares), sorted(by["thicket"].squares),
+                           bool(by["the pillar"].hindering), bool(by["thicket"].difficult),
+                           by["thicket"].blocks_sight, (4, 4) in w.grid.blocking))
+        return was(self, *a, **k)
+    bush = hot({"is": "rough", "what": "thicket", "slow": "debris", "hides": True,
+                "danger": True}, beside=0, size=0, when=["enter"])
+    with patch.object(Encounter, "start", grows):
+        run.step(run.begin(mod.parse(bush, Path("<driver>")), seed=2),
+                 mod.parse(bush, Path("<driver>")), record=False)
+    both = [(4, 4), (5, 4)]
+    out.that(thorns == [both, both, True, True, True, False],
+             "**a thicket is slow, hides and hurts on the same squares**, and can be walked "
+             "into", f"{thorns}")
     out.that(all(refused(b) for b in (
-        hot(beside=0), hot({"is": "open", "what": "pillar", "danger": True}),
+        hot(beside=0), hot({"is": "open", "what": "grass", "danger": False}, beside=0),
         hot({"is": "solid", "what": "pillar", "danger": False}),
         hot({"is": "solid", "what": "pillar"}))),
              "and it needs a reach, to be solid, and to be marked")
@@ -192296,7 +192316,7 @@ def a_cage_on_the_pages_map(out: Result) -> None:
             "#p...RR....#",
             "############"]
     KEY = {"E": "zz foe", "F": {"is": "fence", "what": "cage bars"},
-           "R": {"is": "fence", "what": "a railing"}}
+           "R": {"is": "fence", "what": "a railing", "low": True}}
 
     def raw(rows: Any = None, **key: Any) -> dict:
         return {"id": "probeF", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
@@ -192363,9 +192383,10 @@ def a_cage_on_the_pages_map(out: Result) -> None:
     out.that(saw["shown"] == [("a railing", sorted(drawn[1]), cannot),
                               ("cage bars", sorted(drawn[0]), cannot)],
              "the page is sent each, by the map's own word", f"{saw['shown']}")
-    out.that([(line, how is Cover.PARTIAL) for line, how in saw["seen"]]
-             == [(True, True), (True, True), (True, False)],
-             "whoever is shot at through either has cover, and past both nobody has",
+    out.that(saw["seen"] == [(True, Cover.SUPERIOR), (True, Cover.PARTIAL),
+                             (True, Cover.NONE)],
+             "**whoever is shot at through bars has superior cover, over a railing plain "
+             "cover**, and past both none",
              f"{saw['seen']}")
     out.that(saw["through"] == [False, False, True] * 2, "neither side can step into one",
              f"{saw['through']}")
@@ -192380,7 +192401,8 @@ def a_cage_on_the_pages_map(out: Result) -> None:
     caged[2] = "#pp..FEF...#"
     out.that(not refused(raw()) and all(refused(b) for b in (
         raw(F={"is": "fence"}), raw(F={"is": "fence", "what": " "}),
-        raw(F={"is": "fence", "what": "bars", "dim": True}), raw(rows=caged))),
+        raw(F={"is": "fence", "what": "bars", "dim": True}),
+        raw(F={"is": "fence", "what": "bars", "low": False}), raw(rows=caged))),
         "it has to say what it is and nothing more, and a foe shut in one is refused")
 
 
@@ -192705,10 +192727,13 @@ def a_wall_between_two_squares_of_a_map(out: Result) -> None:
     import copy
     from pathlib import Path
 
-    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, Side, Team
     from combat_engine.engine.components import Position
+    from combat_engine.engine.types import Size
     from combat_engine.story import module as mod
     from combat_engine.story import run
+    from combat_engine.story.battlemap import _fits
+    from combat_engine.story.unaware import to_hear
 
     # Two places for the party, in a room whose way out is at the bottom.
     ROWS = ["############",
@@ -192778,6 +192803,42 @@ def a_wall_between_two_squares_of_a_map(out: Result) -> None:
                  and not drawn.between((1, 6), (2, 6)),
                  "nobody steps through one, nor past the end of it from corner to corner")
 
+    # -- a door in the wall, and what is behind it ---------------------------------
+    HALL = ["###########", "#pp...#..A#", "#pp......A#", "#p....#...#", "###########"]
+    SPLIT = {"from": [5, 1], "to": [5, 2], "is": "wall"}, {"from": [5, 3], "to": [5, 4],
+                                                          "is": "wall"}
+    WAY = {"from": [5, 2], "to": [5, 3], "is": "door"}
+
+    def grid(**door: Any) -> Any:
+        w = World(Grid(11, 5), Rng(1), Bus())
+        plan = mod.parse(raw(rows=HALL, lines=[*SPLIT, {**WAY, **door}]),
+                         Path("<driver>")).scene("f").map
+        assert plan is not None
+        plan.lay(w)
+        return w, plan
+    w, plan = grid(locked=17, breaks=22, theirs=True)
+    hung = w.grid.doors
+    out.that([(d.sides, d.shut, d.lock, d.breaks, d.keys, d.kind) for d in hung]
+             == [({((4, 2), (5, 2))}, True, 17, 22, Team.ENEMY, "door")],
+             "**a door hangs in a wall between squares, with its page's numbers**", f"{hung}")
+    out.that(plan.between((4, 2), (5, 2), doors=True) and not plan.between((4, 2), (5, 2)),
+             "a door is a way through, but nobody of the party is put down behind one")
+    A, B = {(1, 2)}, {(9, 2)}
+    shut = to_hear(w.grid, A, B)
+    opened = to_hear(grid(open=True)[0].grid, A, B)
+    bars = to_hear(grid(**{"is": "portcullis"})[0].grid, A, B)
+    walled = World(Grid(11, 5), Rng(1), Bus())
+    for y in range(5):
+        walled.grid.draw((4, y), (5, y), "wall")
+    beside = to_hear(w.grid, {(4, 2)}, {(1, 2)})
+    out.that((opened, bars, shut, to_hear(walled.grid, A, B), beside) == (0, 0, 5, 10, 0),
+             "**a fight is harder to hear through a wall or a shut door on a line**, but not "
+             "through bars, nor from right beside the door",
+             f"{opened} {bars} {shut} {to_hear(walled.grid, A, B)} {beside}")
+    big = w.spawn(Position(square=(7, 2), size=Size.LARGE))
+    out.that(_fits(w, big, (2, 1)) and not _fits(w, big, (4, 1)),
+             "a big foe isn't put down across a line")
+
     whole = {"from": [2, 1], "to": [2, 7], "is": "wall"}
     pillars = [*ROWS[:4], *("##" + r[2:] for r in ROWS[4:7]), ROWS[7]]
     for why, said, word in (
@@ -192794,9 +192855,13 @@ def a_wall_between_two_squares_of_a_map(out: Result) -> None:
              "no squares on both its sides"),
             ("one drawn twice", {"lines": [*LINES, {"from": [2, 4], "to": [2, 5],
                                                     "is": "wall"}]}, "two lines stand"),
-            ("a door, for now", {"lines": [{**whole, "is": "door"}]}, "wall or fence"),
+            ("a door with a wall's word", {"lines": [{**whole, "is": "door", "high": 1}]},
+             "door's words"),
+            ("an open door that is locked", {"lines": [{**whole, "is": "door", "open": True,
+                                                        "locked": 9}]}, "door's words"),
+            ("a wall that is locked", {"lines": [{**whole, "locked": 9}]}, "one corner"),
             ("a fence that says nothing", {"lines": [{**whole, "is": "fence"}]},
-             "'what' a fence is"),
+             "'what' it is"),
             ("a corner of one number", {"lines": [{**whole, "to": [2]}]}, "one corner"),
             ("a word it doesn't know", {"lines": [{**whole, "high": 2}]}, "one corner"),
             ("none at all", {"lines": []}, "a list of runs")):
