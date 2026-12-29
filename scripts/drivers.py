@@ -116552,6 +116552,43 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
         said = next(t.does for t in render._things(session) if t.id == session.wire.thing(prop))
         out.that(said == [want], f"scenery says so: {want.lower()}", str(said))
 
+    # -- those that wait for something other than a step. #2252
+    energy = "cold, fire, lightning, necrotic, radiant or thunder power"
+    wants = {
+        "t:409": ["walking off it, attacking on it, or being hit on it",
+                  "Can go off once each turn"],
+        "t:169": [f"using, or being hit by, a {energy} within 10 squares",
+                  "Then attacks at once, and every round"],
+        "t:199": ["anybody being bloodied", "Then moves beside them", "Then attacks every round"],
+        "t:310": ["attacking anywhere", "Then attacks every round"],
+        "t:357": ["any power whose area covers it"],
+        "t:468": ["anybody but a demon taking damage within 1 square",
+                  "Can go off once each round"],
+        "t:504": ["one of you using a magic power or an item on it", "Can go off once each turn"],
+        "t:416": ["one of you coming within 2 squares, or using an arcane power within 3 squares",
+                  "Can go off once each turn"]}
+    odd, steps, dark = [], [], []
+    for ref in terrain.WOKEN_ON:
+        for gone, _ in list(world.each(Trap)):
+            world.despawn(gone)
+        eid, trap = lay(ref)
+        one = shown(eid)
+        first = [f"Set off by {w}" if n == 0 else w for n, w in enumerate(wants.get(ref, ()))]
+        if one is None or one.does[:len(first)] != first:
+            odd.append((ref, one and one.does[:3]))
+        if one and ("step" in one.does[0] or "coming" in one.does[0]) != (
+                ("step",) in trap.woken_on):
+            steps.append((ref, one.does[0]))
+        if one and not one.covers and trap.aims != "bloodied":
+            dark.append(ref)
+        if one and any("one bloodied creature" in d for d in one.does) != (
+                trap.aims == "bloodied"):
+            odd.append((ref, one.does))
+    out.that(not odd, "a trap that waits for something else says what", str(odd[:3]))
+    out.that(not steps, "and says a step sets it off only where one does", str(steps[:3]))
+    out.that(not dark, "and each lights the squares it hits", str(dark))
+
+
 
 def the_board_says_what_a_danger_does(out: Result) -> None:
     """A crevasse on the map says what it does to whoever goes in, by the page's numbers.
@@ -117855,7 +117892,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
     foe = loader.spawn(world, "m194", (5, 5))
     hero = chargen.spawn(world, chargen.Character("fighter", 3, []), (6, 5))
     wire = Wire.of(world)
-    page: Any = SimpleNamespace(world=world, wire=wire, dangers={})
+    page: Any = SimpleNamespace(world=world, wire=wire, dangers={}, ruled={})
     blow, answer, ruled = "m194a1", "p1395", "bmba"
     he, she = wire.label(foe), wire.label(hero)
 
@@ -119446,7 +119483,11 @@ def the_player_plays_whom_they_like(out: Result) -> None:
     from combat_engine.api import app as wire_app
     from combat_engine.api import dto, render, session, whose
     from combat_engine.api import story as wire
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnStart
     from combat_engine.engine.resolve import deal_damage
 
     raw = {"id": "p", "party_level": 1, "party_size": 4, "start": "a", "scenes": [
@@ -119583,6 +119624,30 @@ def the_player_plays_whom_they_like(out: Result) -> None:
                  and refused(lambda: wire_app.hands_story(
                      story.id, wire_app.Whose(slot=9, plays=True))),
                  "nobody plays a foe, or somebody who is not there")
+        # Whoever dominates one decides its turn: the player for a foe, and nobody asks the
+        # player about their own hero. #2587.
+        held = begin("own")
+        bout = opened(held)
+        hero = held.seat.party[0]
+        on(bout, to=lambda who: who == hero and bout.gate.question is None)
+        foes = [e for e, side in bout.world.each(Side) if side.team is Team.ENEMY
+                and bout.world.need(e, Health).hp > 1]
+        for each in (hero, *foes):
+            bout.world.need(each, Health).hp = bout.world.need(each, Health).max_hp = 900
+        Cast(world=bout.world, me=hero, ref="p12196").dominate(on=foes[0], until=When.ENCOUNTER)
+        bout.end_turn()
+        whom = on(bout, until=60, to=lambda who: who == foes[0])
+        out.that(asked_for(bout) == foes[0] and len(bout.options()) > 1,
+                 "the player chooses for a foe their hero dominates",
+                 f"{whom} {asked_for(bout)} {foes[0]}")
+        Cast(world=bout.world, me=foes[-1], ref="p12196").dominate(on=hero, until=When.ENCOUNTER)
+        bout.end_turn()
+        since = len(bout.world.bus.log)
+        whom = on(bout, until=12, to=lambda who: who == hero and bout.gate.question is None)
+        turns = [e.actor for e in list(bout.world.bus.log)[since:] if isinstance(e, TurnStart)]
+        out.that(hero in turns and asked_for(bout) != hero,
+                 "and is not asked for their own hero while a foe dominates them",
+                 f"{turns} {whom} {asked_for(bout)}")
         # Somebody dies in the middle of a fight: they are off the lists, and asked nothing.
         # Struck down here, since who falls by themselves goes by how they were dealt.
         grim = begin("all", 7)
@@ -145151,6 +145216,93 @@ def a_number_in_the_log_lists_its_parts(out: Result) -> None:
              f"{rolled} rolled, {listed} listed, {wrong[:1]}")
 
 
+def whoever_dominates_plays_the_turn(out: Result) -> None:
+    """A dominated creature's turn is played by whoever plays its dominator. #2587."""
+    from unittest.mock import patch
+
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnStart
+
+    def board() -> tuple[Any, int, int, list[int]]:
+        """Two heroes and one foe, on the first hero's turn, and all of them hard to kill."""
+        fight = Session.create(seed=3, level=1, pcs=["fighter"] * 2)
+        world, me = fight.world, fight.current
+        assert me is not None
+        foes = [e for e, side in world.each(Side) if side.team is Team.ENEMY]
+        for gone in foes[1:]:
+            world.despawn(gone)
+        heroes = [e for e, side in world.each(Side) if side.team is Team.PC]
+        for one in (*heroes, foes[0]):
+            world.need(one, Health).hp = world.need(one, Health).max_hp = 500
+        return fight, me, foes[0], heroes
+
+    def told(fight: Any) -> list[str]:
+        telling = render.Telling()
+        spans = [telling.add(e) for e in fight.world.bus.log] + [telling.close()]
+        return [telling.tell(fight, span)[0] for span in spans if span[0]]
+
+    # -- a hero dominates a foe
+    fight, me, foe, heroes = board()
+    world, name = fight.world, fight.wire.label
+    Cast(world=world, me=me, ref="p12196").dominate(on=foe, until=When.ENCOUNTER)
+    with patch("combat_engine.api.session.recharge") as rolls:
+        for _ in heroes:
+            if fight.current != foe:
+                fight.end_turn()
+    out.that([c.args[1] for c in rolls.call_args_list] == [foe],
+             "it still rolls for its spent powers as its turn begins", f"{rolls.call_args_list}")
+    with patch.object(fight.gate, "decide", return_value="the player"):
+        asked = [world.decide(foe, kind, ["one", "two"], "") for kind in ("target", "trigger")]
+    out.that([a == "the player" for a in asked] == [True, False],
+             "a choice inside that action is the player's, and an answer of its own is not",
+             f"{asked}")
+    now = render.state(fight)
+    kinds = {o.kind for o in fight.options()}
+    out.that(fight.current == foe and now.awaiting_input and len(fight.options()) > 1,
+             "the player is asked what a foe their hero dominates does", f"{kinds}")
+    out.that(now.ruled_by == name(me) and any(
+        s.startswith(f"{fight.wire.possessive(foe)} turn, and {name(me)} decides what they do")
+        for s in told(fight)), "the page and the log say who decides",
+        f"{now.ruled_by!r} {told(fight)[-2:]}")
+    step = next(i for i, o in enumerate(fight.options()) if o.kind == "shift")
+    fight.act(step)
+    out.that({o.kind for o in fight.options()} == {"end"} and fight.current == foe,
+             "one action, and only the end of the turn is left",
+             f"{[o.kind for o in fight.options()][:5]}")
+    fight.end_turn()
+    out.that(fight.current in heroes and render.state(fight).ruled_by == "",
+             "then the heroes are their own again", f"{fight.current}")
+
+    # -- a foe dominates a hero
+    fight, me, foe, heroes = board()
+    world = fight.world
+    Cast(world=world, me=foe, ref="p12196").dominate(on=me, until=When.ENCOUNTER)
+    other = next(e for e in heroes if e != me)
+    seen, since = [], len(world.bus.log)
+    for _ in range(3):
+        fight.end_turn()
+        seen.append(fight.current)
+    turns = [e.actor for e in list(world.bus.log)[since:] if isinstance(e, TurnStart)]
+    out.that(turns.count(me) >= 2 and set(seen) == {other},
+             "nobody asks the player for a hero whom a foe dominates", f"{turns} {seen}")
+    out.that(any(s.startswith(f"{fight.wire.possessive(me)} turn, and "
+                              f"{fight.wire.label(foe)} decides") for s in told(fight)),
+             "and the log says whose will it was", f"{told(fight)[-6:]}")
+    # -- and as it ends
+    for eff in list(world.effects.of(me)):
+        world.effects.end(eff, "drivers")
+    for _ in heroes:
+        if fight.current != me:
+            fight.end_turn()
+    out.that(fight.current == me and fight.awaiting,
+             "once it ends the hero is the player's again", f"{fight.current}")
+
+
 def a_jump_is_offered_and_told(out: Result) -> None:
     """Where a jump lands, how likely, and what came of it, for the page. #2555."""
     from combat_engine.api import render
@@ -145212,6 +145364,12 @@ def a_jump_is_offered_and_told(out: Result) -> None:
         at = fight.world.need(me, Position).square
         out.that(f"jumps: {die}" in said and word in said and (at == far) == lands,
                  f"a {die} is told as a jump, and that {word}", f"{said} -> {at}")
+        steps = [render.event_dto(fight, e) for e in list(fight.world.bus.log)[since:]
+                 if e.kind == "Moved" and e.wire()["actor"] == me]
+        air = [bool(one.data.get("leapt")) for one in steps]
+        out.that(any(air) and air == sorted(air) and (not lands or sum(air) == key.length),
+                 "the page is told which steps are the jump, after the run-up",
+                 f"{air} of {key.length}")
     fight, me = board(pits=False)
     move = render.movement(fight, fight.options())
     out.that(move is not None and move.jumps == {},
@@ -232502,6 +232660,10 @@ DRIVERS = {
     "sums_told": (
         a_number_in_the_log_lists_its_parts,
         "a roll or damage in the log lists what it is made of (#2383)",
+    ),
+    "ruled_turn": (
+        whoever_dominates_plays_the_turn,
+        "a dominated creature's turn is played by whoever plays its dominator (#2587)",
     ),
     "jump_told": (
         a_jump_is_offered_and_told,
