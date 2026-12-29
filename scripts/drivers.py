@@ -151880,7 +151880,7 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              "and after two wrong ones the page's own news is still told", got)
     mum = Talk([good], retold="The weather is fine.")
     got = mum.says("Hm.")
-    out.that(got.strip().endswith('" He found a broken lantern under the wheel.'),
+    out.that('you." He found a broken lantern under the wheel.' in got,
              "news that comes back as something else is given as the page has it", got)
 
     # -- the companions
