@@ -9579,6 +9579,19 @@ def a_shot_that_spreads_sees_who_stands_there(out: Result) -> None:
     out.that(0 < one_more < two_more, "THE CONTROL: one that takes them all is paid for each",
              f"{one_more} {two_more}")
 
+    # One that goes off round the attacker, who stands at (5, 6) with the target at (6, 6).
+    for cls, ref, far in (("avenger", "p6989", 2), ("barbarian", "p4829", 1)):
+        got = {n: round(beside(cls, ref, (5 - n, 6)), 2) for n in (1, 2, 3)}
+        out.that(all((v > 0) is (n <= far) for n, v in got.items()),
+                 f"**{ref} hurts others up to {far} from its user, and is priced so**", f"{got}")
+        out.that(beside(cls, ref, (6 + far, 6)) == 0,
+                 "and nobody on the target's far side, who is as near to the target",
+                 f"{beside(cls, ref, (6 + far, 6)):.2f}")
+    one_more, two_more = (beside("fighter", "p992", *at)
+                          for at in ([(4, 6)], [(4, 6), (4, 5)]))
+    out.that(0 < one_more == two_more, "it takes one of them, and is paid for one",
+             f"{one_more} {two_more}")
+
     # A burst that goes off where the target lands. The friend has fallen.
     for gap, may in ((4, True), (6, False)):
         board, it = hero("sorcerer", "p5272", at=(2, 6))

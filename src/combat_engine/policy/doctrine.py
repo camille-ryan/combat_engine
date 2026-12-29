@@ -669,7 +669,8 @@ def splashed(world: Any, actor: int, action: Action,
                     or (gap := distance_between(world, who, t)) > T.SPLASH):
                 continue
             hurt = T.splash_at(world, actor, action.ref, _as_measured(world, actor, who),
-                               max(1, gap - shove), arm)
+                               max(1, gap - shove), arm,
+                               0 if shot else distance_between(world, who, actor))
             if hurt > 0:
                 found[who] = max(found.get(who, 0.0), hurt)
     return sorted(found.items())

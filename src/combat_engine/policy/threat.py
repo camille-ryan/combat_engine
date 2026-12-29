@@ -1568,7 +1568,7 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
 def spreads(world: Any, eid: int, ref: str, side: Team, arm: Arm = None,
             gap: int = 1, more: bool = False) -> float:
     """The hit points `ref` takes off one more of `side`, `gap` squares from its target,
-    or off two of them if `more`. #2430, #2518.
+    or off two of them if `more`. Under 0 is on the user's side of it. #2430, #2518.
 
     What *they* take, and not what the row does more of with them there: a friend across
     the target makes a flank, and that read as harm to the friend.
@@ -1581,8 +1581,9 @@ def spreads(world: Any, eid: int, ref: str, side: Team, arm: Arm = None,
 
 def takes_one(world: Any, eid: int, ref: str, side: Team, arm: Arm = None) -> bool:
     """With two of `side` there, does `ref` still hurt only one? #2518."""
-    return (spreads(world, eid, ref, side, arm, more=True)
-            < 1.5 * spreads(world, eid, ref, side, arm))
+    at = -2 if round_its_user(world, eid, ref, side, arm) else 1
+    return (spreads(world, eid, ref, side, arm, at, more=True)
+            < 1.5 * spreads(world, eid, ref, side, arm, at))
 
 
 @cache
@@ -1603,9 +1604,25 @@ def _may_reach_on(ref: str) -> bool:
 SPLASH = 5
 
 
-def splash_at(world: Any, eid: int, ref: str, side: Team, gap: int, arm: Arm = None) -> float:
-    """`spreads` for somebody `gap` squares from the target. One that hurts nobody beside
-    its target is not tried farther off."""
+def round_its_user(world: Any, eid: int, ref: str, side: Team, arm: Arm = None) -> bool:
+    """Does the rest of this blow go off round the one who strikes it? #2518.
+
+    It then hurts somebody at their back, two squares from the target, and nobody two
+    squares behind the target.
+    """
+    return (_may_reach_on(ref) and spreads(world, eid, ref, side, arm, -2) > 0
+            and not spreads(world, eid, ref, side, arm, 2))
+
+
+def splash_at(world: Any, eid: int, ref: str, side: Team, gap: int, arm: Arm = None,
+              mine: int = 0) -> float:
+    """`spreads` for somebody `gap` squares from the target, and `mine` from the user if it
+    may go off round them. One that hurts nobody beside its target is not tried farther
+    off."""
+    if mine and round_its_user(world, eid, ref, side, arm):
+        # Counted from the user, so tried at their back, one farther from the target.
+        at = 1 if gap <= 1 and mine == 1 else mine + 1
+        return spreads(world, eid, ref, side, arm, -at) if at <= HOME[1][0] else 0.0
     near = spreads(world, eid, ref, side, arm)
     if gap <= 1 or not near:
         return near
