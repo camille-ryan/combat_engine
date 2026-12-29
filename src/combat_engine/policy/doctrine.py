@@ -2260,6 +2260,9 @@ def sets_a_trap_off(world: Any, actor: int, action: Action) -> float:
                 if "at once" not in words:
                     continue
             lost += chance * _trap_fires(world, actor, eid, by)
+            for side in {s for _, s in _trap_reaches(world, eid)}:
+                got = _keeps_on(world, eid, side)
+                lost += chance * (got if side is team else -got)
         # A patch that blows up sets off the others of its kind that it reaches.
         gone, left = {eid}, [eid] if "caught" in words and "again" not in words else []
         while left:
@@ -2290,6 +2293,18 @@ def _trap_rounds(world: Any, eid: int, team: Team) -> float:
     if trap.shape in ("melee", "ranged") or trap.aims == "trigger":
         total /= max(1, len(near))
     return total
+
+
+def _keeps_on(world: Any, eid: int, team: Team) -> float:
+    """What a trap that goes on attacking once it is set off takes from `team` after its
+    first attack. #2599."""
+    from combat_engine.engine.components import Trap
+
+    turns = world.need(eid, Trap).goes_on
+    if turns is None:
+        return 0.0
+    share = min(1.0, turns[1] / T.ROUNDS) if turns[1] else 1.0
+    return share * _trap_rounds(world, eid, team)
 
 
 def trap_threat(world: Any, actor: int, eid: int) -> float:
@@ -2550,7 +2565,7 @@ def _hazard_at(world: Any, actor: int, dest: Any, path: Any = (), walks: bool = 
     Positive is a cost, and the weight is negative. Below 0 for getting out of reach.
     """
     from combat_engine.engine.components import Initiative, Position, Trap
-    from combat_engine.engine.traps import plate, sets_off
+    from combat_engine.engine.traps import covers, plate, sets_off
 
     side, here = world.get(actor, Side), _square_of(world, actor)
     body = [(x - here[0], y - here[1]) for x, y in squares(world, actor)] if here else [(0, 0)]
@@ -2582,7 +2597,13 @@ def _hazard_at(world: Any, actor: int, dest: Any, path: Any = (), walks: bool = 
             after, before = _on_its_turn(world, actor, eid, here, dest)
             there, now = there + after, now + before
         elif trap.aims != "nobody" and not trod.isdisjoint(reach):
-            worst = max(worst, _trap_costs(world, actor, eid))
+            cost = _trap_costs(world, actor, eid)
+            if trap.goes_on and side is not None:
+                # Whoever walks into its reach is there for its next turn as well.
+                area = covers(world, eid)
+                cost += _keeps_on(world, eid, side.team) + cost * (
+                    here not in area and dest in area)
+            worst = max(worst, cost)
     return worst + way + there - now
 
 

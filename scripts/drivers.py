@@ -44455,6 +44455,30 @@ def the_ai_knows_a_door_with_a_trap_on_it(out: Result) -> None:
     out.that(mild < both < mild + deep, "**what a failed save adds counts, for its chance**",
              f"slowed {mild:.2f}, asleep {deep:.2f}, both {both:.2f}")
 
+    # -- six go on attacking once they are set off. #2599
+    for ref, turns in (("t:53", None), ("t:67", None), ("t:189", 1)):
+        world, _, me, act = board(ref)
+        _, trap = next(iter(world.each(Trap)))
+        steps = "opens" not in [what for what, *_ in trap.woken_on]
+
+        def price(world: Any = world, me: int = me, act: Any = act, steps: bool = steps,
+                  ) -> float:
+            D.forget()
+            return D._hazard_at(world, me, (7, 5)) if steps else D.sets_a_trap_off(
+                world, me, act)
+
+        if steps:
+            world.grid.swing(world.grid.doors[0], shut=False)
+        goes, whole = trap.goes_on, price()
+        out.that(goes is not None, f"premise: {ref} goes on", str(goes))
+        trap.goes_on = None
+        once = price()
+        out.that(0 < once < whole, f"**{ref}: one that goes on costs more than its first"
+                 " attack**", f"{once:.2f}, {whole:.2f}")
+        if turns:
+            trap.goes_on = goes[0], turns
+            out.that(once < price() < whole, "and fewer turns cost less", f"{price():.2f}")
+
     # -- the ways a card spares
     out.that(cost("t:53", picked=True) == 0 < cost("t:138", picked=True),
              "**picking the lock spares them on t:53's card, and not on t:138's**", "")
