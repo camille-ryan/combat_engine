@@ -552,12 +552,11 @@ def m5493a2(c: Cast) -> None:
     action=ActionType.FREE,
     reach=PERSONAL,
     target=NO_TARGET,
-    no_provoke=True,
     trigger="it is missed by an attack",
     on=Trigger(Miss, targets_me, "it is missed by an attack"),
 )
 def m5493a3(c: Cast) -> None:
-    c.jump(3)
+    c.jump(3, no_provoke=True)
 
 
 # ==========================================================================

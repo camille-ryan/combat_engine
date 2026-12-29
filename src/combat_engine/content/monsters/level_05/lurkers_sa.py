@@ -487,10 +487,9 @@ def m115741a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=SELF,
-    no_provoke=True,
 )
 def m115741a1(c: Cast) -> None:
-    c.move(c.speed_of(), at="fly")
+    c.move(c.speed_of(), at="fly", no_provoke=True)
     c.use_on_a_foe("m115741a0")
 
 

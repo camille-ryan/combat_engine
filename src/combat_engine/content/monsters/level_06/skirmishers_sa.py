@@ -442,10 +442,9 @@ def m115887a2(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=NO_TARGET,
-    no_provoke=True,
 )
 def m115887a3(c: Cast) -> None:
-    c.move(4, at="fly")
+    c.move(4, at="fly", no_provoke=True)
 
 
 @power(

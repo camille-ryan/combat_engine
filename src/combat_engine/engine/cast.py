@@ -9535,8 +9535,12 @@ class Cast:
     def move(
         self, squares_: int, *, who: int | None = None, at: str = "",
         toward: int | None = None, away_from: int | None = None,
+        no_provoke: bool = False,
     ) -> int:
         """Walk. `at` names a movement mode to travel at instead.
+
+        `no_provoke` is "this movement does not provoke opportunity attacks": this move
+        and nothing after it. The header's own `no_provoke` is about a shot. #2503.
 
         `toward` names a creature to end up near, which is what "moves up to 6
         squares and makes a melee basic attack" needs: without it the
@@ -9581,14 +9585,27 @@ class Cast:
             # continuation's destination itself, and leaving that to
             # `sorted` is the mistake 13 rows were measured making --
             # walking away from the thing they were about to swing at.
-            return walk(
-                self.world, mover, paths[dest],
-                prefer=lambda options: self._nearest_first(
-                    options, toward, away_from, mover),
-            )
+            with self._not_provoking(mover, no_provoke):
+                return walk(
+                    self.world, mover, paths[dest],
+                    prefer=lambda options: self._nearest_first(
+                        options, toward, away_from, mover),
+                )
         finally:
             if lent is not None:
                 self.world.effects.end(lent, "the move ended")
+
+    @contextmanager
+    def _not_provoking(self, mover: int, yes: bool) -> Generator[None]:
+        """For the length of one move, moving gives nobody an opening."""
+        held = self.no_provoke(
+            on=mover, until=When.ENCOUNTER, when=lambda ctx: bool(ctx["move_kind"]),
+        ) if yes else None
+        try:
+            yield
+        finally:
+            if held is not None:
+                self.world.effects.end(held, "the move ended")
 
     def walk_toward(
         self,
@@ -16874,7 +16891,8 @@ class Cast:
         return True
 
     def charge_at(self, victim: int, ref: str = "", *, who: int | None = None,
-                  ignoring: Condition | None = None, ran: bool = False) -> bool:
+                  ignoring: Condition | None = None, ran: bool = False,
+                  no_provoke: bool = False) -> bool:
         """Charge somebody: the run, and the swing, marked as a charge.
 
         By the same rules as the menu's own, off the same function. **Nothing happens
@@ -16908,9 +16926,11 @@ class Cast:
                 runner, "choose", able, "which attack to make")
             with charging(self.world, runner, pick):
                 # The plain way, before one through a body.
-                if not ran and not go(
-                        self.world, runner, [r for r in found if r.ref == pick][-1]):
-                    return False
+                if not ran:
+                    with self._not_provoking(runner, no_provoke):
+                        there = go(self.world, runner, [r for r in found if r.ref == pick][-1])
+                    if not there:
+                        return False
                 with self._noting(runner, pick, victim):
                     return blow(self.world, runner, pick, [victim], spend=False,
                                 granted_by=self.me, granted_via=self.ref, ignoring=ignoring)
@@ -27570,6 +27590,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         on: int | None = None,
         toward: int | None = None,
         away_from: int | None = None,
+        no_provoke: bool = False,
     ) -> int:
         """A jump: ground crossed rather than walked over.
 
@@ -27603,7 +27624,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         over = self.phasing(until=When.EOT, on=who)
         rough = self.ignores_difficult(on=who, until=When.EOT)
         try:
-            return self.move(squares_, who=who, toward=toward, away_from=away_from)
+            return self.move(squares_, who=who, toward=toward, away_from=away_from,
+                             no_provoke=no_provoke)
         finally:
             for held in (over, rough):
                 if held is not None:

@@ -447,11 +447,10 @@ def m1167a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("1d12", 5),
-    no_provoke=True,
     moves_first=("move", 7),
 )
 def m1167a1(c: Cast) -> None:
-    c.move(7)
+    c.move(7, no_provoke=True)
     if c.strike():
         c.hit()
     c.shift(3)
@@ -1449,11 +1448,10 @@ def m3289a1(c: Cast) -> None:
     target=ONE_CREATURE,
     is_charge=True,
     keywords=[Keyword.WEAPON],
-    no_provoke=True,
 )
 def m3289a2(c: Cast) -> None:
     victim = c.target
-    if victim is not None and c.charge_at(victim) and c.landed:
+    if victim is not None and c.charge_at(victim, no_provoke=True) and c.landed:
         c.flat(c.roll("1d8"), on=victim)
 
 
@@ -2126,10 +2124,10 @@ def m4255a3(c: Cast) -> None:
 
 @power(
     "m4255a4", level=8, usage=Usage.RECHARGE, recharge=4, action=MOVE, reach=PERSONAL,
-    target=NO_TARGET, no_provoke=True,
+    target=NO_TARGET,
 )
 def m4255a4(c: Cast) -> None:
-    c.jump(6)
+    c.jump(6, no_provoke=True)
 
 
 @power(

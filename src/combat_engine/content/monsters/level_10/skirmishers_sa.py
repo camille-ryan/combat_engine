@@ -158,6 +158,7 @@ from combat_engine.engine.query import (
     squares,
     team,
 )
+from combat_engine.engine.skills import modifier
 from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me
 
 # --------------------------------------------------------------------------
@@ -420,6 +421,10 @@ def m1032a3(c: Cast) -> None:
 # ==========================================================================
 
 
+def _standing_jump(c: Cast, check: int) -> int:
+    return min(c.speed_of(), max(0, check) // 10)
+
+
 @power(
     "m1097a0",
     level=10,
@@ -429,12 +434,15 @@ def m1032a3(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=15),
     damage=Damage("1d6", 4),
-    dropped=("c.jump(before=)",),
+    moves_first=("move", lambda c: _standing_jump(
+        c, 1 + modifier(c.world, c.me, "athletics"))),
 )
 def m1097a0(c: Cast) -> None:
-    """The slam lands. The printed "standing long jump before the attack,
-    without provoking" names no distance and nothing ties a jump to one
-    specific attack's own timing -- `c.jump` exists but takes no such hook."""
+    """A standing jump is a tenth of the Athletics check, and never past its speed. It
+    slams only what even the worst roll reaches. #2503."""
+    if c.first and (c.must_close() or c.may("jump first", who=c.me, default=False)):
+        c.jump(_standing_jump(c, c.check("athletics").total), toward=c.target,
+               no_provoke=True)
     if c.strike():
         c.hit()
 

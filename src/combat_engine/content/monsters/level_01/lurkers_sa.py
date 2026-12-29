@@ -334,13 +334,12 @@ def m5752a1(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=NO_TARGET,
-    no_provoke=True,
 )
 def m5752a2(c: Cast) -> None:
     """`at="fly"` rather than a bare `c.move`: the pathfinder measures
     `query.speed`, which is the ground speed, and this creature's is slower
     than its wings."""
-    c.move(3, at="fly")
+    c.move(3, at="fly", no_provoke=True)
 
 
 @power(

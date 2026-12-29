@@ -1383,10 +1383,9 @@ def p11738(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=SELF,
-    no_provoke=True,
 )
 def p16547(c: Cast) -> None:
-    c.jump(c.speed_of())
+    c.jump(c.speed_of(), no_provoke=True)
 
 
 @power(
@@ -1397,7 +1396,6 @@ def p16547(c: Cast) -> None:
     action=INTERRUPT,
     reach=PERSONAL,
     target=SELF,
-    no_provoke=True,
     trigger="you take damage from an area or a ranged attack against AC or Reflex",
     on=Trigger(
         DamageRolled,
@@ -1413,7 +1411,7 @@ def p16550(c: Cast) -> None:
     declared predicate is handed an event and not a stash, so the power is
     the only thing it can ask."""
     c.halve()
-    c.jump(max(1, c.speed_of() // 2))
+    c.jump(max(1, c.speed_of() // 2), no_provoke=True)
 
 
 # -- r52 --------------------------------------------------------------------

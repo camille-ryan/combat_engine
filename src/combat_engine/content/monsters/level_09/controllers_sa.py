@@ -1241,7 +1241,10 @@ def m2063a3(c: Cast) -> None:
 def m2063a4(c: Cast) -> None:
     foe = getattr(c.trigger, "attacker", None)
     if foe is not None:
+        quiet = c.no_provoke(when=lambda ctx: ctx["by"] == "m2063a1")
         c.use_power("m2063a1", on=foe)
+        if quiet is not None:
+            c.end_effect(quiet)
 
 
 # ==========================================================================

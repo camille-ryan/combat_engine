@@ -215750,6 +215750,151 @@ def a_closed_shell_can_only_open(out: Result) -> None:
                  f"{sense('tremorsense')} {sense('damage')}")
 
 
+def a_move_that_gives_no_opening(out: Result) -> None:
+    """"This movement does not provoke opportunity attacks": the foe swung all the same. #2503."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.components import Gear, Health, Movement, Position, Powers, Team
+    from combat_engine.engine.events import (
+        AttackDeclared,
+        AttackRolled,
+        MoveStart,
+        OpportunityWindow,
+    )
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.skills import modifier
+
+    def scene(ref: str, cls: str = "", foe_at: tuple[int, int] = (9, 8)) -> tuple[
+            World, Encounter, int, int]:
+        w = World(bus=Bus(), grid=Grid(30, 18), rng=Rng(3))
+        if cls:
+            it = chargen.spawn(w, chargen.Character(cls=cls, level=9, powers=[ref]), (8, 8))
+            gear = w.need(it, Gear)
+            blade = next(x for x in chargen.PRINTED.values() if x.group == "light blade")
+            gear.weapons, gear.stowed = [replace(blade)], set()
+            if ref not in w.need(it, Powers).known:
+                Cast(world=w, me=it, ref="drivers:n").grant_row(ref, on=it)
+        else:
+            it = loader.spawn(w, ref.split("a")[0], (8, 8), team=Team.PC)
+        foe = loader.spawn(w, "m212", foe_at, team=Team.ENEMY)
+        for one in (it, foe):
+            hp = w.need(one, Health)
+            hp.max_hp = hp.hp = 500
+        enc = Encounter(w)
+        enc.start()
+        while w.turn != it:
+            enc.end_turn()
+            enc.advance()
+        return w, enc, it, foe
+
+    def openings(w: World, it: int, since: int) -> list[OpportunityWindow]:
+        return [e for e in w.bus.log[since:] if isinstance(e, OpportunityWindow)
+                and e.provoker == it and not e.cancelled]
+
+    def farthest(w: World, foe: int) -> None:
+        def pick(_who: int, kind: str, options: list[Any], _prompt: str = "") -> Any:
+            if kind == "move":
+                away = w.need(foe, Position).square
+                return max(options, key=lambda sq: distance(sq, away))
+            return options[0]
+        w.decider = pick
+
+    rows = [("m5732a5", ""), ("m5752a2", ""), ("m115887a3", ""), ("m5493a3", ""),
+            ("m4255a4", ""), ("m115741a1", ""), ("m5560a3", ""), ("i2734p2", "rogue"),
+            ("i3215p1", "rogue"), ("p16547", "rogue"), ("p16550", "rogue")]
+    for ref, cls in rows:
+        w, _enc, it, foe = scene(ref, cls)
+        farthest(w, foe)
+        since = len(w.bus.log)
+        row = must(dsl.get(ref), ref)
+        must(row.body, "body")(Cast(world=w, me=it, ref=ref, target=it, targets=[it]))
+        went = distance(w.need(it, Position).square, (8, 8))
+        out.that(went >= 2 and not openings(w, it, since),
+                 f"**{ref}: it leaves its foe, and gives no opening**",
+                 f"{went} {openings(w, it, since)}")
+        place(w, it, (8, 8))
+        since = len(w.bus.log)
+        Cast(world=w, me=it, ref="drivers:n").move(4)
+        out.that(bool(openings(w, it, since)), f"{ref}: a plain walk after it still does")
+
+    # Moves and then strikes: from one foe to another.
+    for ref in ("m1167a1", "m3289a2"):
+        w, _enc, it, foe = scene(ref)
+        goal = loader.spawn(w, "m212", (14, 8), team=Team.ENEMY)
+        w.need(goal, Health).hp = 500
+        place(w, foe, (7, 8))
+        since = len(w.bus.log)
+        dsl.use(w, it, ref, targets=[goal])
+        log = w.bus.log[since:]
+        out.that(any(isinstance(e, MoveStart) and e.actor == it for e in log)
+                 and any(isinstance(e, AttackDeclared) and e.attacker == it for e in log)
+                 and not openings(w, it, since),
+                 f"**{ref}: it runs from one foe to strike another, and gives no opening**",
+                 str(openings(w, it, since)))
+
+    # "This use of m2063a1 does not provoke".
+    w, _enc, it, foe = scene("m2063a4")
+    since = len(w.bus.log)
+    swung = AttackDeclared(attacker=foe, target=it, power="m212a0", vs="ac")
+    dsl.use(w, it, "m2063a4", trigger=swung, spend=False)
+    shot = any(isinstance(e, AttackDeclared) and e.attacker == it for e in w.bus.log[since:])
+    out.that(shot and not openings(w, it, since), "**m2063a4: the shot it answers with is safe**",
+             str(openings(w, it, since)))
+    since = len(w.bus.log)
+    dsl.use(w, it, "m2063a1", targets=[foe], spend=False)
+    out.that(bool(openings(w, it, since)), "m2063a1 of its own accord is not")
+
+    # A run and a jump: safe in the jump, and an edge for 3 squares of it.
+    def leaps(die: int, far: int, how: str, *others: tuple[int, int]) -> tuple[
+            World, int, int, list[OpportunityWindow], bool]:
+        w, _enc, it, foe = scene("p10771", "rogue", foe_at=(8 + far, 8))
+        for spot in others:
+            loader.spawn(w, "m212", spot, team=Team.ENEMY)
+        w.rng.loaded = die
+        w.decider = lambda _w, _k, opts, _p="": how if how in opts else opts[0]
+        since = len(w.bus.log)
+        dsl.use(w, it, "p10771", targets=[foe])
+        rolled = [e for e in w.bus.log[since:] if isinstance(e, AttackRolled)
+                  and e.attacker == it and e.target == foe]
+        return w, it, foe, openings(w, it, since), bool(rolled and rolled[0].advantage)
+
+    run, at_once = "run 2 squares, then jump", "jump at once"
+    *_, open_, edge = leaps(18, 7, run)
+    out.that(edge and not open_, "**p10771: runs 2 and jumps the rest: it has the edge**")
+    *_, open_, edge = leaps(18, 7, run, (7, 8))
+    out.that(bool(open_), "p10771: the run before the jump gives an opening")
+    *_, open_, edge = leaps(18, 7, run, (11, 6), (11, 9), (11, 12))
+    out.that(not open_, "**p10771: and what it jumps past gets none**",
+             str(open_))
+    *_, open_, edge = leaps(18, 4, at_once, (7, 8))
+    out.that(not open_, "**p10771: jumping at once gives none**", str(open_))
+    out.that(edge, "p10771: and 3 squares of it give the edge")
+    *_, edge = leaps(18, 3, at_once)
+    out.that(not edge, "p10771: 2 squares do not")
+
+    # A standing jump, and then the slam.
+    w, _enc, it, foe = scene("m1097a0", foe_at=(10, 8))
+    other = loader.spawn(w, "m212", (7, 8), team=Team.ENEMY)
+    row = must(dsl.get("m1097a0"), "row")
+    far = must(row.moves_first_of(0), "a first move")[1]
+    sure = far if isinstance(far, int) else far(Cast(world=w, me=it, ref="m1097a0"))
+    out.that(sure == (1 + modifier(w, it, "athletics")) // 10 >= 1,
+             "m1097a0: it counts on its worst roll",
+             str(sure))
+    w.rng.loaded = 15
+    since = len(w.bus.log)
+    dsl.use(w, it, "m1097a0", targets=[foe])
+    log = w.bus.log[since:]
+    out.that(any(isinstance(e, AttackDeclared) and e.attacker == it for e in log)
+             and not openings(w, it, since),
+             "**m1097a0: it jumps, gives no opening, and slams**",
+             f"{sure} {w.need(it, Position).square} {w.need(other, Movement).went}")
+
+
 def one_effect_ends_and_the_other_still_gives(out: Result) -> None:
     """Two effects gave the same thing, and the end of one took it from both. #2551."""
     from combat_engine.engine.durations import When
@@ -225346,6 +225491,10 @@ DRIVERS = {
     "closed_shell": (
         a_closed_shell_can_only_open,
         "a creature closed in its shell may only come out (#2543)",
+    ),
+    "moves_and_gives_no_opening": (
+        a_move_that_gives_no_opening,
+        "a move whose card says it provokes nothing gives no opening (#2503)",
     ),
     "two_give_the_same": (
         one_effect_ends_and_the_other_still_gives,

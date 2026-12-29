@@ -1148,10 +1148,9 @@ def m5732a4(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=NO_TARGET,
-    no_provoke=True,
 )
 def m5732a5(c: Cast) -> None:
-    c.jump(7)
+    c.jump(7, no_provoke=True)
 
 
 # ==========================================================================
