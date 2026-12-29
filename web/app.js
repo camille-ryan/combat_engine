@@ -1126,6 +1126,8 @@ function priced(s, i) {
 function askWhich(s) {
   if (offered.every((i) => priced(s, i) && s.options[i].label === s.options[offered[0]].label)) return "Which action pays for it?";
   if (offered.length === 1) return "Are you sure?";
+  const about = { drop: "End which?", sustain: "Keep up which?" }[state.options[offered[0]].kind];
+  if (about) return about;
   const arms = new Set(offered.map((i) => s.options[i].weapon));
   return arms.size > 1 ? "Which weapon?" : "Which way?";
 }

@@ -952,6 +952,23 @@ def _odds(session: Session, actor: int, action: Action) -> str:
     return f"{door_odds(session.world, actor, action):.0%}"
 
 
+def _ending(session: Session, action: Action, actor: int) -> str:
+    """Which effect is ended or kept up, and on whom where that is somebody else."""
+    effect = session.world.effects.live.get(action.subject or -1)
+    if effect is None:
+        return ""
+    # `Cast.dismissable` names its hold so: a creature its caster may send away. #2567.
+    if action.kind == "drop" and effect.label.endswith(" dismiss"):
+        return f"send away {session.wire.label(effect.owner)}"
+    known = condition_dto(session, effect)
+    does = ("keep up" if action.kind == "sustain"
+            else "try to shake off" if effect.drop_check is not None else "end")
+    said = f"{does} {known.name or known.text}"
+    if effect.owner != actor and session.wire.id(effect.owner):
+        said += f" on {_name(session, effect.owner)}"
+    return said
+
+
 def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  # noqa: ANN001
     """What this option says on its button.
 
@@ -1019,6 +1036,8 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         return f"put away {_weapon_word(session, actor, action.ref)}"
     if action.kind == "action_point":
         return f"spend an action point for a {action.ref} action"
+    if action.kind in ("drop", "sustain") and (said := _ending(session, action, actor)):
+        return said
     # A kind nobody has worded yet still loses its underscores.
     return _KIND_WORDS.get(action.kind, action.kind.replace("_", " "))
 

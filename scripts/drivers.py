@@ -142446,6 +142446,73 @@ def an_attack_comes_in_the_middle_of_a_move(out: Result) -> None:
                  f"{log} {said}")
 
 
+def an_ending_says_what_it_ends(out: Result) -> None:
+    """A button that ends an effect, or keeps one up, says which and on whom. #2572."""
+    from combat_engine.api import render
+    from combat_engine.api.session import SESSIONS, Session
+    from combat_engine.api.wire import printed_name
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Ident
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import ActionType
+
+    SPIRIT, OWN, THEIRS, ROLLED, KEPT = "p6515", "p12196", "p384", "p10170", "p14167"
+    old = set(SESSIONS)
+    fight = Session.create(seed=2, level=1, pcs=["shaman", "fighter"])
+    try:
+        world = fight.world
+        me = next(e for e, one in world.each(Ident) if "shaman" in one.ref.lower())
+        for _ in range(9):
+            if fight.current == me:
+                break
+            fight.end_turn()
+        if fight.current != me:
+            out.cannot("the shaman never had a turn")
+            return
+
+        def told(kind: str) -> list[str]:
+            return [o.label for o in render.state(fight).options if o.kind == kind]
+
+        out.that(told("drop") == [] and told("sustain") == [], "nothing to end, nothing said",
+                 f"{told('drop')} {told('sustain')}")
+        before = {e for e, _ in world.each(Side)}
+        must(get(SPIRIT), SPIRIT).body(Cast(world=world, me=me, ref=SPIRIT, origin=None))
+        spirit = next(iter({e for e, _ in world.each(Side)} - before), None)
+        world.need(me, Budget).minor = 1
+        out.that(spirit is not None
+                 and told("drop") == [f"send away {fight.wire.label(spirit)}"],
+                 "a spirit is sent away by its name", str(told("drop")))
+
+        foe = next(e for e, side in world.each(Side) if side.team is Team.ENEMY)
+
+        def lasting(ref: str, on: int, check: Any = None) -> None:
+            cast = Cast(world=world, me=me, ref=ref)
+            held = cast.effect(ref, until=When.ENCOUNTER, on=on)
+            cast.endable(held, ActionType.MINOR, by=me, on_check=check)
+        lasting(OWN, me)
+        lasting(THEIRS, foe)
+        lasting(ROLLED, me, lambda _w, _who: False)
+        said = told("drop")
+        out.that(f"end {printed_name(OWN)}" in said, "one's own effect is ended by its name",
+                 str(said))
+        out.that(f"end {printed_name(THEIRS)} on {render._name(fight, foe)}" in said,
+                 "one on somebody else says on whom", str(said))
+        out.that(f"try to shake off {printed_name(ROLLED)}" in said,
+                 "one that takes a roll doesn't promise to end", str(said))
+        out.that(len(set(said)) == len(said) == 4, "and no two read the same", str(said))
+        held = Cast(world=world, me=me, ref=KEPT).effect(KEPT, until=When.SUSTAIN, on=me)
+        held.sustain_cost, held.sustained = ActionType.MINOR, 0
+        out.that(told("sustain") == [f"keep up {printed_name(KEPT)}"],
+                 "and what is kept up is named", str(told("sustain")))
+        fight.wire.show_names = False
+        out.that(f"end {OWN}" in told("drop"), "with names off it is the ref", str(told("drop")))
+    finally:
+        for key in set(SESSIONS) - old:
+            SESSIONS.pop(key)
+
+
 def a_summoned_creature_can_be_sent_away(out: Result) -> None:
     """"It lasts until you dismiss it as a minor action": every summoning power, and the
     cards that say so without the word. #2567."""
@@ -226640,6 +226707,10 @@ DRIVERS = {
     "in_passing": (
         an_attack_comes_in_the_middle_of_a_move,
         "it moves, attacks at any point on the way, and moves on (#2501)",
+    ),
+    "ending_told": (
+        an_ending_says_what_it_ends,
+        "a button that ends or keeps up an effect says which (#2572)",
     ),
     "sent_away": (
         a_summoned_creature_can_be_sent_away,

@@ -309,6 +309,7 @@ def main() -> int:
         _check_beast(server.base, browser, check)
         _check_buying(server.base, browser, check)
         _check_full_bars(server.base, browser, check)
+        _check_endings(server.base, browser, check)
         _check_from_start(server.base, browser, check)
 
         _check_crowd(server.base, browser, check)
@@ -890,6 +891,56 @@ def _check_full_bars(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and sum(v > 0 for v in tight) == 2
                and all(v == 0 or v > 20 for v in bigger.values()),
                "and the icons are no smaller than that takes", f"{size} {bigger}")
+    page.close()
+
+
+def _check_endings(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """An icon that ends an effect says which, and with two of them asks. #2572."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    ends: list[str] = []
+    acts: list[dict] = []
+
+    def dealt(route) -> None:  # noqa: ANN001
+        """A fight in which the hero has these to end. What each says is the server's."""
+        if route.request.method != "POST":
+            return route.continue_()
+        answer = route.fetch(post_data=json.dumps({"seed": 3, "level": 1, "pcs": ["fighter"] * 3}))
+        now = answer.json()
+        plain = next(o for o in now["options"] if o["kind"] == "end")
+        for said in ends:
+            now["options"].append({**plain, "kind": "drop", "label": said, "cost": "minor",
+                                   "pays": "minor", "index": len(now["options"])})
+        return route.fulfill(response=answer, json=now)
+
+    def acted(route) -> None:  # noqa: ANN001
+        acts.append(route.request.post_data_json)
+        route.abort()
+
+    page.route("**/api/encounter", dealt)
+    page.route("**/act", acted)
+    icon = page.locator("#bar .bar-icon[aria-label^='End ']:not(.bar-end), "
+                        "#bar .bar-icon[aria-label^='Send ']")
+    names = {}
+    for many in (["send away zz spirit"], ["send away zz spirit", "end zz stance"]):
+        ends[:] = many
+        page.goto(base)
+        page.locator("#bar .bar-icon").first.wait_for()
+        tray = page.locator("#bar .bar-group", has_text="ACTIONS").locator(".bar-open")
+        for one in [None, *tray.all()]:
+            if one is not None:
+                one.click()
+            if icon.count():
+                break
+        names[len(many)] = icon.all_inner_texts() and icon.evaluate_all(
+            "all => all.map((e) => e.getAttribute('aria-label'))")
+    check.that(names == {1: ["Send away zz spirit"], 2: ["End something early"]},
+               "an icon that ends one thing says which", str(names))
+    if names.get(2):
+        icon.first.click()
+    seen = _became(page, lambda: page.get_by_text("End which?").count() > 0)
+    both = [page.get_by_role("button", name=said).count() for said in ends]
+    check.that(seen and not acts and all(both), "with two of them it asks which, and ends none",
+               f"{both} {acts}")
     page.close()
 
 
