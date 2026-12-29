@@ -295,6 +295,8 @@ class Attempt:
                 f"{self.beat_it} of {self.rolled_by} beat {self.dc} "
                 f"(needed {self.needed})"
             )
+        if not self.natural:
+            return f"{mark} {self.cls:<9} {self.skill:<13} (can't work here)"
         carry = f" +{self.carried} carried" if self.carried else ""
         if self.helped:
             carry += f" {self.aid:+d} from {len(self.helped)} helping"
@@ -512,6 +514,15 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
         return refuse("not a listed skill")
     if is_secondary and skill in run.spent and not run.scene.trying(skill).rises:
         return refuse("secondary already used")
+    if own_idea and skill in dict(run.scene.fails):
+        # The page says it can't work, so there is no die to show.
+        run.unlisted.add((slot, skill))
+        run.failures += 1
+        made = Attempt(slot=slot, cls=cls, skill=skill, band="-", dc=0, counted="failure")
+        run.attempts.append(made)
+        if run.over:
+            table.world.bus.emit(SkillChallengeEnded(scene=run.scene.id, won=run.won))
+        return made
     # **A group check may not come through here.** Rolled per character it
     # would score the challenge on *one* character's die, which is strictly
     # easier than the printed rule and indistinguishable in the output from

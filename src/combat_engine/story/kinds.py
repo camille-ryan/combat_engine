@@ -49,16 +49,38 @@ def _some(what: str, book: str) -> bool:
         re.search(rf"\ban?\s+(?:\w+\s+)?{re.escape(x)}\b", book, re.I) for x in {what, last})
 
 
+def _ends_in_a_kind(name: str, book: str) -> bool:
+    """"Harbor Watchmen": a heading's capitals, and a last word the book has for a thing.
+
+    A surname can be a word too, so it counts only where the book says "a watchman who" or
+    "the watchmen,", and writes it small one time in four.
+    """
+    last = head(name)
+    if len(name.split()) < 2:
+        return False
+    low = "|".join(re.escape(x.lower()) for x in (last, _more(last), re.sub(r"s$", "", last)))
+    small = len(re.findall(rf"\b(?:{low})\b", book))
+    every = len(re.findall(rf"\b(?:{low})\b", book, re.I))
+    return small * (SHARE + 1) >= every and bool(re.search(
+        rf"\b(?i:{_AHEAD})\s+(?:[\w-]+\s+)?(?:{low})(?:[.,;:'\u2019]|\s(?:who|is|are|was|were|has"
+        r"|have|and|of|in|to|with)\b)", book))
+
+
 def called(name: str, book: str) -> str:
     """The name as it is, or "the gatekeeper" where the book has it for a kind."""
     if re.match(r"(?:the|[Oo]ne|[Ss]ome|[Tt]wo|[Tt]hree|[Ff]our)\s", name):
+        # "The guards says" is no English either.
+        if (many := re.match(r"[Tt]he\s+(.+)", name)) and _some(many[1], book):
+            return f"one of the {many[1]}"
         return name
     what = re.sub(r"^(?:[Tt]he|[Aa]n?)\s+", "", name)
     if what == name and name[:1].isupper():
-        kind = _is_kind(name, book)
+        # "Asmiel, the keeper" is a name, and then what they are.
+        front = name.split(",")[0]
+        kind = _is_kind(front, book)
         if kind is None:
-            kind = _is_kind(head(name), book)
-        if not kind:
+            kind = _is_kind(head(front), book)
+        if not kind and not _ends_in_a_kind(front, book):
             return name
 
     def small(m: re.Match[str]) -> str:

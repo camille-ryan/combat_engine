@@ -62,16 +62,21 @@ class Apart:
     """On nobody's side: it fights the heroes and their other foes alike. #2393."""
 
 
+def foes_up(world: World) -> int:
+    """The heroes' foes still up, but for those on nobody's side."""
+    return sum(side.team is Team.ENEMY and world.get(eid, Apart) is None
+               and eid in combatants(world) and alive(world, eid)
+               and not is_(world, eid, Condition.SURRENDERED)
+               for eid, side in world.each(Side))
+
+
 def take_sides(world: World) -> None:
     """Those on nobody's side are the heroes' foes once no other foe is up.
 
     The rules ask only the heroes and their foes whether a fight is over, so it would
     end with one of these still coming for them.
     """
-    others = any(side.team is Team.ENEMY and world.get(eid, Apart) is None
-                 and eid in combatants(world) and alive(world, eid)
-                 and not is_(world, eid, Condition.SURRENDERED)
-                 for eid, side in world.each(Side))
+    others = foes_up(world)
     for eid, _ in world.each(Apart):
         world.need(eid, Side).team = Team.NEUTRAL if others else Team.ENEMY
 

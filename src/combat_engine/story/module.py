@@ -371,6 +371,9 @@ WHENS = {
     "hit_by": str,
     #: This many of their own kind are dead.
     "fallen": int,
+    #: No more than this many of the others are up, with everybody a round brings in, and
+    #: at least one is.
+    "left": int,
     #: This many heroes are bloodied at once.
     "bloodied_heroes": int,
     #: A d20 at the top of each round after the first comes up this or higher.
@@ -2080,6 +2083,8 @@ class Scene:
     #: A skill not named here takes the default -- see `Scene.cap_for`.
     #: #984.
     caps: tuple[tuple[str, int], ...] = ()
+    #: Skills the page says always fail here, each with what is told of it, or "".
+    fails: tuple[tuple[str, str], ...] = ()
     #: `"bonus"`, which is the only one left -- see `SECONDARY_GRANTS`.
     secondary_grants: str = "bonus"
     #: Where success and failure lead. Both fall back to `exits` when empty,
@@ -3877,6 +3882,21 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         problems.append(
             f"{where}: a {kind} scene caps a skill, but only a scene "
             "that rolls a challenge rolls them")
+    fails: list[tuple[str, str]] = []
+    doomed = raw.get("fails") or {}
+    if not isinstance(doomed, dict) or not all(isinstance(t, str) for t in doomed.values()):
+        problems.append(f"{where}: fails is a skill and what is told of it, for each")
+        doomed = {}
+    for skill, told in doomed.items():
+        name = str(skill).strip().lower()
+        if name not in SKILLS or name in (*primary, *secondary):
+            problems.append(f"{where}: fails names {name!r}, which must be a skill "
+                            "this challenge does not list")
+            continue
+        fails.append((name, told.strip()))
+    if fails and not rolls:
+        problems.append(f"{where}: a {kind} scene says what always fails, but only a "
+                        "scene that rolls a challenge reads it")
     # **A stated cap may not make the challenge unwinnable.** The default
     # withholds itself when it would (`Scene.capped`); a module's own
     # figure is trusted over the default, so it needs the same check or
@@ -4737,6 +4757,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         puzzle=puzzle,
         vignette=vignette,
         caps=tuple(caps),
+        fails=tuple(fails),
         secondary_grants=assists,
         on_success=str(raw.get("on_success", "")).strip(),
         on_failure=str(raw.get("on_failure", "")).strip(),
