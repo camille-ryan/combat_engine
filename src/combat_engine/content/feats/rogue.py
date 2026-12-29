@@ -288,7 +288,7 @@ def f370(c: Cast) -> None:
 @power("f750", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit a target that has not yet acted",
-       on=Trigger(Hit, lambda w, me, ev: ev.attacker == me, "you hit"))
+       on=Trigger(Hit, lambda w, me, ev: ev.attacker == me, "you hit", creature=True))
 def f750(c: Cast) -> None:
     """"Has not yet acted" is the surprised condition, which the surprise
     round lays and the creature's first turn clears."""

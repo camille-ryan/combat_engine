@@ -786,7 +786,7 @@ def _m2976_felled(world: World, me: int, ev: DamageApplied) -> bool:
     reach=PERSONAL,
     target=SELF,
     trigger=_M2976_FELLED,
-    on=Trigger(DamageApplied, when=_m2976_felled, text=_M2976_FELLED),
+    on=Trigger(DamageApplied, when=_m2976_felled, text=_M2976_FELLED, creature=True),
 )
 def m2976a5(c: Cast) -> None:
     """Off the damage, because the two events that name bloodying and

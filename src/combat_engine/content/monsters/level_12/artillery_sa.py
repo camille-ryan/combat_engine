@@ -2787,7 +2787,7 @@ def m5636a3(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.POISON],
     trigger=_M5636_SHOT_HOME,
-    on=Trigger(Hit, when=_m5636_shot_home, text=_M5636_SHOT_HOME),
+    on=Trigger(Hit, when=_m5636_shot_home, text=_M5636_SHOT_HOME, creature=True),
 )
 def m5636a4(c: Cast) -> None:
     """A burn that each failed save makes worse.

@@ -105,6 +105,7 @@ def p13047(c: Cast) -> None:
         Dropped,
         both(by_me, _on_my_turn),
         "you reduce an enemy to 0 hit points during your turn",
+        creature=True,
     ),
 )
 def p13049(c: Cast) -> None:

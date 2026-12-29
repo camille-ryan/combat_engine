@@ -361,7 +361,7 @@ def p11535(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.WEAPON],
     trigger=_MELEE_MISSED,
-    on=Trigger(Miss, both(by_me, by_melee), _MELEE_MISSED),
+    on=Trigger(Miss, both(by_me, by_melee), _MELEE_MISSED, creature=True),
 )
 def p13692(c: Cast) -> None:
     """The creature comes off the trigger and not off `c.target`: this row

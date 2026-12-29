@@ -120,6 +120,7 @@ def p11318(c: Cast) -> None:
             _unaugmented_at_will,
         ),
         "you hit an enemy with an unaugmented psionic force at-will",
+        creature=True,
     ),
 )
 def p13327(c: Cast) -> None:

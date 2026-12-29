@@ -143,7 +143,7 @@ def f779(c: Cast) -> None:
 @power("f796", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit an enemy with a bow attack",
-       on=Trigger(Hit, _bow_hit, "you hit with a bow"))
+       on=Trigger(Hit, _bow_hit, "you hit with a bow", creature=True))
 def f796(c: Cast) -> None:
     """Allies within 10 who can see and hear you, against that one
     target, until the start of your next turn.

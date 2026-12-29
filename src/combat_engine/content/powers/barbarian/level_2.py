@@ -250,7 +250,7 @@ def p4938(c: Cast) -> None:
     target=SELF,
     keywords=PRIMAL,
     trigger=_I_HIT_AND_IT_STANDS,
-    on=Trigger(DamageApplied, _hurt_a_foe_and_it_stands, _I_HIT_AND_IT_STANDS),
+    on=Trigger(DamageApplied, _hurt_a_foe_and_it_stands, _I_HIT_AND_IT_STANDS, creature=True),
 )
 def p5244(c: Cast) -> None:
     """"The enemy you hit" is read off the trigger: the printed range is
@@ -320,7 +320,7 @@ def p4827(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.PRIMAL, Keyword.HEALING],
     trigger=_I_DAMAGE_AN_ENEMY,
-    on=Trigger(DamageApplied, _my_damage_landed_on_a_foe, _I_DAMAGE_AN_ENEMY),
+    on=Trigger(DamageApplied, _my_damage_landed_on_a_foe, _I_DAMAGE_AN_ENEMY, creature=True),
 )
 def p4915(c: Cast) -> None:
     """The extra hit points ride on the surge rather than being a second

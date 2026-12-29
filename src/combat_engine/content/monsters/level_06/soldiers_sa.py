@@ -925,6 +925,7 @@ def m2043a2(c: Cast) -> None:
             and distance_between(w, m, ev.source) <= 5
         ),
         "an ally within 5 squares bloodies an enemy",
+        creature=True,
     ),
 )
 def m2043a3(c: Cast) -> None:
@@ -945,7 +946,8 @@ def m2043a3(c: Cast) -> None:
     keywords=[Keyword.HEALING],
     trigger="it reduces an enemy to 0 hit points",
     on=Trigger(
-        Dropped, lambda w, m, ev: ev.source == m, "it reduces an enemy to 0 hit points"
+        Dropped, lambda w, m, ev: ev.source == m, "it reduces an enemy to 0 hit points",
+        creature=True,
     ),
 )
 def m2043a4(c: Cast) -> None:

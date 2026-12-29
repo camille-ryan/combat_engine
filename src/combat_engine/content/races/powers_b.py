@@ -1170,7 +1170,7 @@ def p14076(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="you hit an enemy with an attack",
-    on=Trigger(Hit, by_me, "you hit an enemy", at_once=True),
+    on=Trigger(Hit, by_me, "you hit an enemy", at_once=True, creature=True),
 )
 def p6189(c: Cast) -> None:
     """Which die is rolled turns on the triggering power's keywords."""
@@ -1858,7 +1858,7 @@ def p15837(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.CHARM],
     trigger="you hit an enemy with an attack",
-    on=Trigger(Hit, by_me, "you hit an enemy"),
+    on=Trigger(Hit, by_me, "you hit an enemy", creature=True),
 )
 def p15842(c: Cast) -> None:
     foe = c.trigger.target

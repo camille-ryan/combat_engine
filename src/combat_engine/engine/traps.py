@@ -301,7 +301,7 @@ def _answers(world: World, eid: int) -> Callable[[PowerResolved], None]:
                     go_off(world, eid, ev.actor, why="struck")
             elif what == "hurts":
                 points, kind, far = how
-                here = spread(frozenset(world.need(eid, Position).squares), far)
+                here = world.grid.around(frozenset(world.need(eid, Position).squares), far)
                 for _ in (b for b in blows if b.hit):
                     for who in sorted(creatures(world)):
                         if alive(world, who) and not here.isdisjoint(squares(world, who)):
@@ -379,7 +379,7 @@ def covers(world: World, eid: int) -> frozenset[Square]:
     # A square behind a wall is out of it. A trap has no body in its own square, so
     # whoever stands there is hit too.
     return own | frozenset(
-        s for s in spread(own, far) if world.grid.inside(s)
+        s for s in world.grid.around(own, far) if world.grid.inside(s)
         and world.grid.line_of_effect(at.square, s))
 
 
@@ -394,7 +394,7 @@ def plate(world: World, eid: int) -> frozenset[Square]:
     if trap.wakes <= 0:
         return own
     return own | frozenset(
-        s for s in spread(own, trap.wakes) if world.grid.inside(s)
+        s for s in world.grid.around(own, trap.wakes) if world.grid.inside(s)
         and world.grid.line_of_effect(at.square, s))
 
 
@@ -459,7 +459,7 @@ def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None
         if far is None:
             return True
         own = frozenset(world.need(eid, Position).squares)
-        return not spread(own, far).isdisjoint(squares(world, who)) if far else \
+        return not world.grid.around(own, far).isdisjoint(squares(world, who)) if far else \
             not own.isdisjoint(squares(world, who))
 
     def counts(who: int) -> bool:
@@ -608,7 +608,7 @@ def also(world: World, eid: int) -> None:
                 continue
             far, often, over = how
             own = frozenset(world.need(eid, Position).squares)
-            if (spread(own, far) if far else own).isdisjoint(where) \
+            if (world.grid.around(own, far) if far else own).isdisjoint(where) \
                     or came.get(n) == turn or (often == "once" and n in came):
                 continue
             came[n] = turn

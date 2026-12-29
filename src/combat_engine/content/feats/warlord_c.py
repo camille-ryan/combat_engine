@@ -193,7 +193,7 @@ def _ranged_or_area(ctx: dict[str, Any]) -> bool:
 
 @power("f2357", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF, trigger="you hit an enemy",
-       on=Trigger(Hit, _i_hit, "you hit"))
+       on=Trigger(Hit, _i_hit, "you hit", creature=True))
 def f2357(c: Cast) -> None:
     """Both printed benefits pay out on a hit, so they are one trigger
     with two branches rather than a trait and a rider: a row declared
@@ -240,7 +240,7 @@ def f2365(c: Cast) -> None:
 
 @power("f2368", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF, trigger="you hit an enemy",
-       on=Trigger(Hit, _i_hit, "you hit"))
+       on=Trigger(Hit, _i_hit, "you hit", creature=True))
 def f2368(c: Cast) -> None:
     """The save penalty is narrowed to two conditions, which the saving
     throw's context carries -- a blanket penalty would be worth several

@@ -468,7 +468,7 @@ def p4120(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=ARCANE,
     trigger=_I_MISSED,
-    on=Trigger(Miss, when=by_me, text=_I_MISSED),
+    on=Trigger(Miss, when=by_me, text=_I_MISSED, creature=True),
 )
 def p4125(c: Cast) -> None:
     """The one that was missed, off the event -- the header's target line is

@@ -1065,6 +1065,7 @@ def m5748a0(c: Cast) -> None:
         AttackDeclared,
         both(by_melee, lambda w, me, ev: ev.attacker != me),
         "an ally attacks an enemy next to it",
+        creature=True,
     ),
     dropped=("etl.monster.kind_words()",),
 )

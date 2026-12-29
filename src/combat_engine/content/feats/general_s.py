@@ -496,7 +496,7 @@ f3690 = _grants("f3690", "f3690b")
        reach=CloseBurst(3), target=ONE_ALLY, keywords=DIVINE,
        group=CHANNEL_DIVINITY,
        trigger="an ally within 3 squares of you drops a creature",
-       on=Trigger(Dropped, _ally_dropped(3), "an ally drops a creature"))
+       on=Trigger(Dropped, _ally_dropped(3), "an ally drops a creature", creature=True))
 def f3690b(c: Cast) -> None:
     """"Charge or make a basic attack" is the ally's pick: a
     swing at whoever is in reach, or a charge when nobody is."""
@@ -573,7 +573,7 @@ def _melee_hit_adjacent(world, me: int, ev: Any) -> bool:  # noqa: ANN001
        reach=PERSONAL, target=NO_TARGET, keywords=DIVINE,
        group=CHANNEL_DIVINITY,
        trigger="you hit an adjacent enemy with a melee attack",
-       on=Trigger(Hit, _melee_hit_adjacent, "you hit an adjacent enemy"))
+       on=Trigger(Hit, _melee_hit_adjacent, "you hit an adjacent enemy", creature=True))
 def f3693b(c: Cast) -> None:
     """The escape clause is a hold the creature buys its way out of:
     `c.endable` puts the free action on the target's own menu, because
@@ -644,7 +644,7 @@ f3696 = _grants("f3696", "f3696b")
        reach=CloseBurst(5), target=ONE_ALLY, keywords=DIVINE,
        group=CHANNEL_DIVINITY,
        trigger="an ally within 5 squares of you drops a creature",
-       on=Trigger(Dropped, _ally_dropped(5), "an ally drops a creature"))
+       on=Trigger(Dropped, _ally_dropped(5), "an ally drops a creature", creature=True))
 def f3696b(c: Cast) -> None:
     """"A creature granting combat advantage to him or her" cannot be
     asked once it is down: `query.enemies` filters out the dead and the
@@ -2493,7 +2493,7 @@ def _divine_or_primal_hit(world, me: int, ev: Any) -> bool:  # noqa: ANN001
        reach=PERSONAL, target=NO_TARGET, keywords=DIVINE,
        group=CHANNEL_DIVINITY,
        trigger="you hit a creature with a divine or primal attack power",
-       on=Trigger(Hit, _divine_or_primal_hit, "you hit with a divine power"))
+       on=Trigger(Hit, _divine_or_primal_hit, "you hit with a divine power", creature=True))
 def f3776b(c: Cast) -> None:
     """The printed range is "Special" -- it reaches whatever the
     triggering attack reached -- so the row takes no target of its own and
@@ -3155,7 +3155,7 @@ def _a_drop_near_me(world, me: int, ev: Any) -> bool:  # noqa: ANN001
        action=ActionType.IMMEDIATE_REACTION, reach=PERSONAL, target=SELF,
        keywords=[Keyword.DIVINE, Keyword.NECROTIC], group=CHANNEL_DIVINITY,
        trigger="you drop an enemy, or an enemy adjacent to you drops",
-       on=Trigger(Dropped, _a_drop_near_me, "a creature near you drops"))
+       on=Trigger(Dropped, _a_drop_near_me, "a creature near you drops", creature=True))
 def f3795b(c: Cast) -> None:
     """"Only once per turn" is a set cleared at the start of each turn
     rather than a `once=True`, because the limit is per creature and per

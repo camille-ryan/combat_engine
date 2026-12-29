@@ -1109,8 +1109,8 @@ def p14022(c: Cast) -> None:
     target=SELF,
     trigger="you kill or bloody an enemy",
     on=(
-        Trigger(Dropped, _my_kill, "you drop an enemy"),
-        Trigger(Bloodied, _my_bloodying, "you bloody an enemy"),
+        Trigger(Dropped, _my_kill, "you drop an enemy", creature=True),
+        Trigger(Bloodied, _my_bloodying, "you bloody an enemy", creature=True),
     ),
 )
 def p14033(c: Cast) -> None:

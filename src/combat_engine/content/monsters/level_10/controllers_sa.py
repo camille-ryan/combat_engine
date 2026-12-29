@@ -1615,6 +1615,7 @@ def m2507a6(c: Cast) -> None:
         Dropped,
         lambda world, me, ev: ev.source == me,
         "m2507's attack drops an enemy to 0 hit points",
+        creature=True,
     ),
 )
 def m2507a7(c: Cast) -> None:
@@ -4124,6 +4125,7 @@ def m5980a3(c: Cast) -> None:
         Hit,
         when=lambda world, me, ev: _my_implement_hit(world, me, ev),
         text="it hits an enemy with an implement attack", at_once=True,
+        creature=True,
     ),
 )
 def m5980a4(c: Cast) -> None:

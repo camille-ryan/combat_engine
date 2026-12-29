@@ -44888,6 +44888,469 @@ def a_dominated_creature_does_as_it_is_told(out: Result) -> None:
                  f"{world.need(me, Position).square} {saves}")
 
 
+def a_wall_can_stand_on_a_line(out: Result) -> None:
+    """A page's map often has its wall or fence between two squares. Ours could only fill
+    one, so cages held nothing and rooms lost a row. #2416.
+    """
+    from itertools import pairwise
+
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Movement, Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import OpportunityWindow
+    from combat_engine.engine.movement import (
+        _nearest_room,
+        _retreat,
+        forced,
+        place,
+        step,
+        walk,
+    )
+    from combat_engine.engine.query import adjacent, distance_between, flanked_by, line_of_effect
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Cover, Forced, Size, Team
+
+    def grid(*lines: tuple[tuple[int, int], tuple[int, int]], kind: str = "wall",
+             solid: tuple[tuple[int, int], ...] = ()) -> Grid:
+        made = Grid(20, 20)
+        made.blocking |= set(solid)
+        for a, b in lines:
+            made.draw(a, b, kind)
+        return made
+
+    def upright(x: int, ys: range) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+        """A run between column x and the next."""
+        return [((x, y), (x + 1, y)) for y in ys]
+
+    # -- the lines themselves
+    for a, b, kind in (((1, 1), (2, 2), "wall"), ((1, 1), (3, 1), "wall"),
+                       ((1, 1), (1, 1), "wall"), ((1, 1), (2, 1), "hedge")):
+        try:
+            grid().draw(a, b, kind)
+            took = True
+        except ValueError:
+            took = False
+        out.that(not took, f"no {kind} between {a} and {b}", "")
+    one = grid(((2, 1), (1, 1)))
+    out.that(list(one.edges) == [((1, 1), (2, 1))], "the smaller square comes first", "")
+    try:
+        one.draw((1, 1), (2, 1), "fence")
+        out.that(False, "one line holds one thing", "")
+    except ValueError:
+        out.that(True, "one line holds one thing", "")
+
+    # -- sight. A run between columns 5 and 6, for rows 3 to 7.
+    run = upright(5, range(3, 8))
+    wall, fence = grid(*run), grid(*run, kind="fence")
+    for a, b, seen in (((5, 5), (6, 5), False), ((5, 5), (6, 6), False), ((2, 5), (9, 5), False),
+                       ((5, 5), (5, 9), True), ((5, 7), (6, 8), True), ((5, 2), (6, 2), True),
+                       ((5, 7), (6, 7), False), ((5, 3), (6, 3), False),
+                       ((4, 5), (5, 5), True), ((5, 8), (6, 8), True), ((3, 4), (9, 6), False)):
+        out.that(wall.line_of_effect(a, b) is seen and wall.line_of_effect(b, a) is seen,
+                 f"**{a} {'sees' if seen else 'does not see'} {b}**", "")
+        out.that(fence.line_of_effect(a, b), "and a fence stops nobody's eyes", "")
+    out.that(wall.cover((5, 1), (5, 9)) == Cover.NONE, "along a wall there is no cover", "")
+    out.that(wall.cover((5, 6), (6, 8)) == Cover.PARTIAL, "round the end of it there is", "")
+    out.that(fence.cover((5, 5), (6, 5), melee=True) == Cover.SUPERIOR,
+             "**between bars there is superior cover, in melee too**", "")
+    shut = grid(((5, 5), (6, 5)), ((5, 5), (4, 5)), ((5, 5), (5, 4)), ((5, 5), (5, 6)))
+    out.that(not any(shut.line_of_effect((5, 5), (x, y)) for x in range(20) for y in range(20)
+                     if (x, y) != (5, 5)), "**nobody sees into a closet of four lines**", "")
+    # a line that meets a wall filling its square leaves no gap
+    met = grid(((5, 5), (6, 5)), solid=((5, 4), (6, 4), (5, 6), (6, 6)))
+    out.that(not met.line_of_effect((5, 5), (6, 5)), "nor between a line and a filled square", "")
+    out.that(not met.line_of_effect((4, 5), (7, 5)), "nor from farther off", "")
+    met = grid(((5, 5), (6, 5)), solid=((5, 4), (5, 6)))
+    out.that(not met.line_of_effect((4, 5), (7, 5)), "nor when only one side is filled", "")
+    out.that(fence.flanks((5, 5), (7, 5), frozenset({(6, 5)}))
+             and not wall.flanks((5, 5), (7, 5), frozenset({(6, 5)})),
+             "nobody flanks from behind a wall", "")
+    also = grid()
+    also.aims["zz"] = ()
+    also.draw((1, 1), (2, 1), "wall")
+    out.that(not also.aims, "and what was worked out before a line is forgotten", "")
+    plain = [(a, b) for a in ((3, 3), (5, 5), (8, 2)) for x in range(12) for y in range(12)
+             if (b := (x, y)) != a]
+    rock, also = Grid(20, 20), Grid(20, 20)
+    rock.blocking = also.blocking = {(4, 4), (6, 3), (6, 4), (3, 7)}
+    also.draw((18, 18), (19, 18), "wall")
+    out.that(all(rock.line_of_effect(a, b) == also.line_of_effect(a, b)
+                 and rock.cover(a, b) == also.cover(a, b) for a, b in plain),
+             "a line far off changes nothing", "")
+
+    # -- a fight on it
+    def board(kind: str | None, foe: tuple[int, int] = (6, 5), ends: range = range(20),
+              size: Size | None = None) -> tuple[World, Encounter, int, int]:
+        world = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(3))
+        if kind:
+            for a, b in upright(5, ends):
+                world.grid.draw(a, b, kind)
+        me = chargen.spawn(world, chargen.Character("fighter", 1, []), (5, 5))
+        two = spawn(world, "m80", foe, team=Team.ENEMY)
+        for who in (me, two):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 500
+        if size:
+            place(world, me, (2, 5))
+            world.need(me, Position).size = size
+            place(world, me, (3, 5))
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        for _ in range(3):
+            if world.turn != me:
+                enc.advance()
+        return world, enc, me, two
+
+    for kind, next_to in ((None, True), ("fence", True), ("wall", False)):
+        world, enc, me, two = board(kind)
+        out.that(adjacent(world, me, two) is next_to
+                 and distance_between(world, me, two) == (1 if next_to else 2)
+                 and line_of_effect(world, me, two) is next_to,
+                 f"**across {kind or 'nothing'} they are {'' if next_to else 'not '}"
+                 "next to each other**", "")
+        out.that(any(a.ref == "mba" and two in a.targets for a in legal(world, enc, me))
+                 is next_to, "and a sword goes by that", "")
+        cast = Cast(world=world, me=me, ref="zz")
+        out.that((two in cast.within(1)) is next_to, "and a burst", "")
+        eid = world.zones.aura(me, "zz", 2, when=When.ENCOUNTER)
+        out.that((two in world.zones.inside.get(eid, ())) is next_to, "and an aura", "")
+        ally = spawn(world, "m80", (7, 5), team=Team.PC)
+        out.that(flanked_by(world, two, me) is next_to, "and a flank", "")
+        world.grid.lift(ally)
+        walk(world, me, [(4, 5), (3, 5)])
+        out.that(any(isinstance(e, OpportunityWindow) and e.actor == two for e in world.bus.log)
+                 is next_to, "and an opening", "")
+
+    # -- walking and being moved
+    for kind in ("wall", "fence"):
+        world, enc, me, _ = board(kind, foe=(15, 15), ends=range(3, 8))
+        ways = {a.dest: a.path for a in legal(world, enc, me) if a.kind == "move"}
+        far = {a.dest: a.path for a in legal(world, enc, me) if a.kind in ("move", "run")}
+        out.that((6, 5) not in ways, f"**nobody walks through a {kind}**", str(ways.get((6, 5))))
+        out.that(all(b[0] - a[0] == 0 or min(a[0], b[0]) != 5
+                     or not (3 <= a[1] < 8 or 3 <= b[1] < 8)
+                     for path in far.values() for a, b in pairwise([(5, 5), *path])),
+                 "and all go round, not diagonally past the end", "")
+        out.that(not step(world, me, (6, 5)) and not step(world, me, (6, 6)),
+                 "nor by a path of somebody else's", "")
+        out.that(forced(world, me, me, Forced.SLIDE, 1, to=(6, 5)) == 0
+                 and world.need(me, Position).square == (5, 5), "nor by a shove", "")
+        world.need(me, Movement).modes["fly"] = 6
+        out.that(not step(world, me, (6, 5), mode="fly"), "nor by flying", "")
+        world.need(me, Movement).modes = {"phasing": 6}
+        out.that(step(world, me, (6, 5)), "but whoever walks through walls does", "")
+    world, _, me, _ = board("fence", foe=(15, 15), ends=range(3, 8), size=Size.LARGE)
+    out.that(step(world, me, (4, 5)) and not step(world, me, (5, 5))
+             and not step(world, me, (5, 5), kind="teleport")
+             and step(world, me, (6, 5), kind="teleport"),
+             "**a big one doesn't stand with a fence through it**",
+             str(world.need(me, Position).square))
+
+    # -- whoever has to make room stays on this side. The far one comes first in a plain order.
+    for shuffle in (True, False):
+        world, _, me, _ = board("wall", foe=(15, 15))
+        place(world, me, (6, 5))
+        there = spawn(world, "m80", (12, 12))
+        world.grid.share(there, frozenset({(6, 5)}))
+        if shuffle:
+            _retreat(world, me)
+            to = world.need(me, Position).square
+        else:
+            to = _nearest_room(world, me)
+        out.that(to is not None and to[0] >= 6, "**making room doesn't take one through a wall**",
+                 str(to))
+
+    # -- next to a wall
+    out.that(wall.by_a_wall({(6, 5)}) and not wall.by_a_wall({(7, 5)})
+             and not fence.by_a_wall({(6, 5)}) and met.by_a_wall({(5, 5)}),
+             "a card that asks for a wall beside you finds one on a line", "")
+
+
+def a_blow_at_a_trap_is_no_blow_at_an_enemy(out: Result) -> None:
+    """*"You hit an enemy with a melee basic attack."* A trap can be attacked since #2076,
+    and is nobody's enemy, but the powers that wait for that were offered for it. #2583.
+    """
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import spawn
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Health, Powers, Trap
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Hit, PowerUsed
+    from combat_engine.engine.turns import Encounter
+
+    # -- every line that names somebody says so to the engine
+    does = r"(hits?|miss(es)?|attacks?|damages?|drops?|reduces?|bloody|bloodies|kills?)"
+    whom = r"(enem(y|ies)|creatures?|foes?|target)"
+    line = re.compile(rf"^(you|it|the m\d+|m\d+|an ally|you or an ally|your|its) "
+                      rf"([\w']+ )?{does} an? ([\w-]+ )*?{whom}\b", re.I)
+    blows = {"Hit", "Miss", "AttackRolled", "AttackDeclared", "DamageApplied", "DamageRolled",
+             "Dropped", "Bloodied"}
+    lines = [(ref, t) for ref, p in REGISTRY.items() for t in p.triggers
+             if blows & {e.__name__ for e in t.classes} and (
+                 line.search(t.text) or (len(p.triggers) == 1 and line.search(p.trigger or "")))]
+    out.that(len(lines) > 400, "the lines were found", str(len(lines)))
+    bare = sorted({ref for ref, t in lines if not t.creature})
+    out.that(not bare, "**each line that names an enemy or a creature is marked**", str(bare))
+    plain = sorted(ref for ref, p in REGISTRY.items() for t in p.triggers
+                   if t.creature and not re.search(whom, f"{t.text} {p.trigger}", re.I))
+    out.that(not plain, "and no line that names nobody is", str(plain))
+
+    # -- and in a fight
+    row = dict(game().execute(
+        f"SELECT {terrain._TRAP_COLUMNS} FROM trap WHERE ref = 't:20'").fetchone())
+    for ref, on_trap in (("p12668", False), ("p14318", False), ("p14377", True)):
+        for trap in (True, False):
+            world = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(3))
+            who = chargen.spawn(world, chargen.Character("fighter", 7, [], race="r7"), (9, 9))
+            foe = spawn(world, "m80", (19, 19) if trap else (10, 10))
+            mark = foe
+            if trap:
+                mark = terrain.arm(world, (10, 10), level=int(row["level"] or 1), printed=row)
+                world.need(mark, Trap).found = True
+            for one in list(world.having(Health)):
+                world.need(one, Health).max_hp = world.need(one, Health).hp = 500
+            world.need(who, Powers).known.append(ref)
+            enc = world.encounter = Encounter(world)
+            enc.start()
+            for _ in range(9):
+                if world.turn == who:
+                    break
+                enc.advance()
+            world.rng.loaded = 20
+            blow = next(a for a in legal(world, enc, who)
+                        if a.ref == "mba" and mark in a.targets)
+            perform(world, enc, who, blow)
+            out.that(any(isinstance(e, Hit) and e.target == mark for e in world.bus.log),
+                     "the blow lands", "")
+            used = any(isinstance(e, PowerUsed) and e.power == ref for e in world.bus.log)
+            out.that(used is (on_trap or not trap),
+                     f"**{ref} {'answers' if used else 'does not answer'} a hit on "
+                     f"{'a trap' if trap else 'a foe'}**", "")
+
+
+def a_board_has_heights(out: Result) -> None:
+    """Ledges, pits and stairs. Any step down was a fall that knocked the walker flat, any
+    step up was free, and a sword reached whoever stood on a balcony. #2360, #2200.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Health, Movement, Position, Skills
+    from combat_engine.engine.events import (
+        Fell,
+        OpportunityWindow,
+        SavingThrow,
+    )
+    from combat_engine.engine.movement import climb_offers, forced, place, step, walk
+    from combat_engine.engine.query import adjacent, distance_between, is_
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Forced, Size, Team
+
+    def board(*, up: int = 2, stairs: bool = False, climb: int | None = None,
+              hero: tuple[int, int] = (6, 5), foe: tuple[int, int] = (7, 5),
+              mon: str = "m80") -> tuple[World, Encounter, int, int]:
+        """Everything from column 7 on is `up` squares higher."""
+        world = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(3))
+        for x in range(7, 20):
+            for y in range(20):
+                world.grid.elevation[x, y] = up
+                if climb is not None:
+                    world.grid.climbs[x, y] = climb
+        if stairs:
+            world.grid.elevation[6, 5] = up // 2
+            world.grid.slopes.add((6, 5))
+        one = chargen.spawn(world, chargen.Character("fighter", 1, []), hero)
+        two = spawn(world, mon, foe, team=Team.ENEMY)
+        for who in (one, two):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 500
+            at = world.need(who, Position)
+            at.height = world.grid.stand(at.squares)
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        for _ in range(3):
+            if world.turn != one:
+                enc.advance()
+        return world, enc, one, two
+
+    def at(world: World, who: int) -> tuple[int, int]:
+        return world.need(who, Position).square
+
+    def offered(world: World, enc: Encounter, who: int, kind: str) -> dict[Any, Action]:
+        return {a.dest: a for a in legal(world, enc, who) if a.kind == kind}
+
+    def falls(world: World) -> int:
+        return sum(isinstance(e, Fell) for e in world.bus.log)
+
+    # -- how far apart
+    for up, far in ((0, 1), (1, 1), (2, 2), (4, 4)):
+        world, enc, one, two = board(up=up)
+        out.that(distance_between(world, one, two) == far
+                 and adjacent(world, one, two) is (far == 1),
+                 f"**side by side and {up} squares up is {far} away**", "")
+        hits = [a for a in legal(world, enc, one) if a.ref == "mba" and two in a.targets]
+        out.that(bool(hits) is (far == 1),
+                 f"and a sword {'reaches' if far == 1 else 'does not reach'}", str(hits[:2]))
+        out.that((two in Cast(world=world, me=one, ref="zz").within(1)) is (far == 1),
+                 "and so does a burst of 1", "")
+    for up, struck in ((0, True), (2, False)):
+        world, _, one, two = board(up=up)
+        walk(world, one, [(5, 5), (4, 5)])
+        out.that(any(isinstance(e, OpportunityWindow) and e.actor == two
+                     for e in world.bus.log) is struck,
+                 f"walking off, {up} squares below it: {'an opening' if struck else 'none'}", "")
+
+    # -- up
+    for up in (1, 2):
+        world, enc, one, _ = board(up=up, foe=(15, 15))
+        ways = offered(world, enc, one, "move")
+        if up == 1:
+            out.that((10, 5) in ways and (11, 5) not in ways and ways[7, 5] is not None,
+                     "**one square up costs one more square**", str(max(ways)))
+            out.that(not offered(world, enc, one, "climb"), "and needs no check", "")
+        else:
+            out.that(not any(x >= 7 for x, _ in ways), "**nobody walks up two**", "")
+            out.that(not step(world, one, (7, 5)) and at(world, one) == (6, 5),
+                     "nor by a path somebody else made", "")
+        out.that(forced(world, one, one, Forced.SLIDE, 1, to=(7, 5)) == 0
+                 and at(world, one)[0] < 7, f"nor is anybody pushed up {up}", "")
+    world, enc, one, _ = board(up=1, hero=(7, 5), foe=(15, 15))
+    out.that((2, 5) in offered(world, enc, one, "move"), "one square down costs nothing", "")
+    world, enc, one, _ = board(stairs=True, hero=(5, 5), foe=(15, 15))
+    out.that((9, 5) in offered(world, enc, one, "move"), "**stairs are only walking**", "")
+    walk(world, one, [(6, 5), (7, 5), (8, 5)])
+    out.that(at(world, one) == (8, 5) and world.need(one, Position).height == 2,
+             "up they go", "")
+    walk(world, one, [(7, 5), (6, 5), (5, 5)])
+    out.that(at(world, one) == (5, 5) and not falls(world)
+             and not is_(world, one, Condition.PRONE), "**and down again without a fall**", "")
+
+    # -- down
+    world, _, one, _ = board(up=1, hero=(7, 5), foe=(15, 15))
+    walk(world, one, [(6, 5), (5, 5)])
+    out.that(at(world, one) == (5, 5) and not falls(world)
+             and not is_(world, one, Condition.PRONE), "**one square down is only a step**", "")
+    world, enc, one, _ = board(up=4, hero=(7, 5), foe=(15, 15))
+    ways = offered(world, enc, one, "move")
+    out.that((6, 5) in ways and (5, 5) not in ways, "a walk off a ledge ends where it lands", "")
+    was = world.need(one, Health).hp
+    walk(world, one, [(6, 5)])
+    out.that(falls(world) == 1 and is_(world, one, Condition.PRONE)
+             and world.need(one, Health).hp < was, "**and hurts**", "")
+    for printed, hurt in (("0", 0), ("1d1+29", 30)):
+        world, _, one, _ = board(up=4, hero=(7, 5), foe=(15, 15))
+        world.grid.landings[6, 5] = printed
+        world.need(one, Skills).trained -= {"acrobatics"}
+        was = world.need(one, Health).hp
+        walk(world, one, [(6, 5)])
+        out.that(was - world.need(one, Health).hp == hurt
+                 and is_(world, one, Condition.PRONE) is (hurt > 0),
+                 f"a page's own number for landing, {printed}, is used", "")
+
+    # -- shoved
+    for stairs, saves in ((False, 1), (True, 0)):
+        world, _, one, _ = board(hero=(7, 5), foe=(15, 15), stairs=stairs)
+        forced(world, one, one, Forced.SLIDE, 1, to=(6, 5))
+        out.that(sum(isinstance(e, SavingThrow) and e.against == "falling"
+                     for e in world.bus.log) == saves,
+                 "shoved over an edge there is a save" if saves else "and none down stairs", "")
+    world, _, one, _ = board(hero=(12, 12), foe=(15, 15), up=4)
+    world.need(one, Position).size = Size.LARGE
+    place(world, one, (7, 5))
+    world.need(one, Position).height = 4
+    walk(world, one, [(6, 5)])
+    out.that(not falls(world), "a big one half over the edge doesn't fall", "")
+    walk(world, one, [(5, 5)])
+    out.that(falls(world) == 1, "until all of it is over", "")
+
+    # -- those who climb by nature
+    world, enc, one, _ = board(foe=(15, 15), up=3)
+    world.need(one, Movement).modes["climb"] = 6
+    ways = offered(world, enc, one, "move")
+    out.that((9, 5) in ways and (11, 5) not in ways,
+             "**a climb speed goes up, and pays for the height**", "")
+    out.that(not offered(world, enc, one, "climb"), "with no roll", "")
+    walk(world, one, [(7, 5), (6, 5)])
+    out.that(at(world, one) == (6, 5) and not falls(world), "and down", "")
+
+    # -- those who don't
+    for number, dc in ((None, 20), (15, 15), (0, 0)):
+        world, enc, one, _ = board(foe=(15, 15), climb=number)
+        got = climb_offers(world, one)
+        out.that({o.dc for o in got.values()} == {dc}, f"a side of {number} asks for {dc}", "")
+    world, enc, one, _ = board(foe=(15, 15), climb=15)
+    world.rng.loaded = 19
+    perform(world, enc, one, offered(world, enc, one, "climb")[7, 5])
+    out.that(at(world, one) == (7, 5) and world.need(one, Position).height == 2,
+             "**a climb that works ends on top**", "")
+    out.that(not is_(world, one, Condition.PRONE) and not falls(world), "on its feet", "")
+    world, enc, one, _ = board(foe=(15, 15), climb=15)
+    world.rng.loaded = 1
+    perform(world, enc, one, offered(world, enc, one, "climb")[7, 5])
+    out.that(at(world, one) == (6, 5), "one that fails stays at the foot", "")
+    world, enc, one, _ = board(hero=(7, 5), foe=(15, 15), climb=15)
+    world.rng.loaded = 19
+    perform(world, enc, one, offered(world, enc, one, "climb")[6, 5])
+    out.that(at(world, one) == (6, 5) and not falls(world), "one may climb down as well", "")
+
+    # -- a high one takes more than one go
+    def halfway() -> tuple[World, Encounter, int]:
+        world, enc, one, _ = board(up=5, foe=(15, 15), climb=15)
+        world.rng.loaded = 19
+        perform(world, enc, one, offered(world, enc, one, "climb")[7, 5])
+        world.need(one, Budget).refresh()
+        return world, enc, one
+
+    world, enc, one = halfway()
+    part = world.need(one, Position).height
+    out.that(at(world, one) == (6, 5) and 0 < part < 5, "**a high side takes several turns**",
+             str(part))
+    out.that(set(offered(world, enc, one, "climb")) == {(7, 5)}, "and it goes on from there", "")
+    for _ in range(2):
+        for go in offered(world, enc, one, "climb").values() if at(world, one) != (7, 5) else ():
+            perform(world, enc, one, go)
+            world.need(one, Budget).refresh()
+    out.that(at(world, one) == (7, 5) and not falls(world), "to the top", "")
+    world, enc, one = halfway()
+    world.rng.loaded = 1
+    perform(world, enc, one, offered(world, enc, one, "climb")[7, 5])
+    out.that(falls(world) == 1 and world.need(one, Position).height == 0,
+             "**five short of it is a fall from there**", "")
+    world, enc, one = halfway()
+    walk(world, one, [(5, 5)])
+    out.that(falls(world) == 1, "and so is letting go", "")
+    world, enc, one = halfway()
+    forced(world, one, one, Forced.SLIDE, 1, to=(5, 5))
+    out.that(falls(world) == 1 and world.need(one, Position).height == 0,
+             "and being dragged off", "")
+
+    # -- out of a pit
+    world = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(3))
+    world.grid.elevation[5, 5] = -2
+    one = chargen.spawn(world, chargen.Character("fighter", 1, []), (5, 5))
+    spawn(world, "m80", (15, 15), team=Team.ENEMY)
+    world.need(one, Position).height = -2
+    enc = world.encounter = Encounter(world)
+    enc.start()
+    for _ in range(3):
+        if world.turn != one:
+            enc.advance()
+    out.that(not offered(world, enc, one, "move") and offered(world, enc, one, "climb"),
+             "**the way out of a pit is a climb**", "")
+    # -- and nothing of this on flat ground
+    world, enc, one, two = board(up=0)
+    out.that(not offered(world, enc, one, "climb"), "a flat board has no climbs", "")
+
+
 def captives_come_along(out: Result) -> None:
     """*"When it moves, it pulls with it any creature grabbed by it."* 33 cards of the sort,
     and every one of them lost its captive on the way: the hold ended first. #2590.
@@ -184510,6 +184973,8 @@ def forced_over_an_edge(out: Result) -> None:
     world3, me3, _ = _board("m145a0", 1)
     world3.rng.loaded = 20
     p3, hole, _unused = _free_edge(world3, me3)
+    # It has a climb speed, and with that it would climb down. #2360.
+    world3.need(me3, Movement).modes.pop("climb", None)
     world3.grid.elevation[hole] = -4
     out.that(world3.grid.floor(hole) < world3.grid.floor(p3),
              "the third board's hole is a real drop too")
@@ -238394,6 +238859,18 @@ DRIVERS = {
     "dominated_turn": (
         a_dominated_creature_does_as_it_is_told,
         "whoever dominates a creature chooses its one action (#2587)",
+    ),
+    "thin_walls": (
+        a_wall_can_stand_on_a_line,
+        "a wall or a fence on the line between two squares (#2416)",
+    ),
+    "no_enemy_of_mine": (
+        a_blow_at_a_trap_is_no_blow_at_an_enemy,
+        "\"when you hit an enemy\" doesn't answer a blow at a trap (#2583)",
+    ),
+    "heights": (
+        a_board_has_heights,
+        "ledges, pits, stairs and climbing (#2360, #2200)",
     ),
     "captives": (
         captives_come_along,

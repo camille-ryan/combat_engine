@@ -63,8 +63,8 @@ def _same_on_each_die(world: World, me: int, ev: Any) -> bool:
     keywords=[Keyword.DIVINE, Keyword.TELEPORTATION],
     trigger=MATCHED,
     on=[
-        Trigger(Hit, _same_on_each_die, MATCHED, at_once=True),
-        Trigger(Miss, _same_on_each_die, MATCHED),
+        Trigger(Hit, _same_on_each_die, MATCHED, at_once=True, creature=True),
+        Trigger(Miss, _same_on_each_die, MATCHED, creature=True),
     ],
 )
 def p11673(c: Cast) -> None:

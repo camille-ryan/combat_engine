@@ -551,7 +551,7 @@ def f3054(c: Cast) -> None:
                       and ev.actor != me
                       and team(w, ev.actor) is not team(w, me)
                   ),
-                  "you drop an enemy"))
+                  "you drop an enemy", creature=True))
 def f3049(c: Cast) -> None:
     """"With a spirit attack power" was dropped because `Dropped` carries
     who struck the blow and not the row that struck it. It does not have

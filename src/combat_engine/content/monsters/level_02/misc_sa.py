@@ -251,7 +251,8 @@ def _hit_with_its_blade(world: World, me: int, ev: Event) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="m6007 hits an enemy with the blade it swings in m6007a0 or m6007a1",
-    on=Trigger(Hit, _hit_with_its_blade, "m6007 hits an enemy with its blade", at_once=True),
+    on=Trigger(Hit, _hit_with_its_blade, "m6007 hits an enemy with its blade", at_once=True,
+               creature=True),
 )
 def m6007a4(c: Cast) -> None:
     """Extra damage on the triggering attack, so it is dealt to that event's
@@ -743,7 +744,8 @@ def _hit_something_off_guard(world: World, me: int, ev: Event) -> bool:
     once_per_round=True,
     trigger="m6010 hits an enemy granting combat advantage to him",
     on=Trigger(
-        Hit, _hit_something_off_guard, "m6010 hits an enemy granting it advantage", at_once=True
+        Hit, _hit_something_off_guard, "m6010 hits an enemy granting it advantage", at_once=True,
+        creature=True,
     ),
 )
 def m6010a6(c: Cast) -> None:

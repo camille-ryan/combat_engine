@@ -531,7 +531,7 @@ def f2176(c: Cast) -> None:
        trigger="you hit with p1448",
        on=Trigger(Hit, lambda w, me, ev: (
            ev.attacker == me and ev.power == "p1448"
-       ), "you hit a creature with that power"))
+       ), "you hit a creature with that power", creature=True))
 def f2178(c: Cast) -> None:
     c.mark(on=c.trigger.target, until=When.EONT)
 
@@ -541,7 +541,7 @@ def f2178(c: Cast) -> None:
        trigger="you hit with p1448",
        on=Trigger(Hit, lambda w, me, ev: (
            ev.attacker == me and ev.power == "p1448"
-       ), "you hit a creature with that power"))
+       ), "you hit a creature with that power", creature=True))
 def f2208(c: Cast) -> None:
     c.grants_advantage(on=c.trigger.target, until=When.SONT)
 
@@ -665,7 +665,7 @@ def f2255(c: Cast) -> None:
 @power("f2287", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit a bloodied foe",
-       on=Trigger(Hit, both(by_me, struck_bloodied), "you hit a bloodied foe"))
+       on=Trigger(Hit, both(by_me, struck_bloodied), "you hit a bloodied foe", creature=True))
 def f2287(c: Cast) -> None:
     """The foe is bloodied when it is hit: the blow that bloodies does not count."""
     foe = c.trigger.target
@@ -1098,7 +1098,7 @@ def f2117(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        keywords=[Keyword.DIVINE, Keyword.RADIANT],
        trigger="you hit an enemy with an attack",
-       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True))
+       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True, creature=True))
 def f2117b(c: Cast) -> None:
     """"Cannot benefit from invisibility" is `c.truesight(of=)`, which is
     the one named-creature shape of the sense -- laid on everybody on my
@@ -1392,8 +1392,8 @@ _granted("f2138", "f2138b")
        reach=CloseBurst(3), target=SELF,
        keywords=[Keyword.DIVINE, Keyword.HEALING],
        trigger="you bloody an enemy or reduce one to 0 hit points",
-       on=(Trigger(Dropped, _by_my_hand, "you reduce an enemy to 0 hit points"),
-           Trigger(Bloodied, _by_my_hand, "you bloody an enemy")))
+       on=(Trigger(Dropped, _by_my_hand, "you reduce an enemy to 0 hit points", creature=True),
+           Trigger(Bloodied, _by_my_hand, "you bloody an enemy", creature=True)))
 def f2138b(c: Cast) -> None:
     """The surge is spent by the caster and the hit points land on whoever
     is chosen, which is what "gains hit points **as if** it spent the
@@ -1452,7 +1452,7 @@ def f2319(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        keywords=[Keyword.ACID, Keyword.COLD, Keyword.FIRE, Keyword.LIGHTNING],
        trigger="you hit an enemy with an attack",
-       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True))
+       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True, creature=True))
 def f2319b(c: Cast) -> None:
     """The type is chosen at use, which is what "acid, cold, fire **or**
     lightning" means on a card that carries all four keywords."""
@@ -1556,7 +1556,7 @@ def f2129b(c: Cast) -> None:
 @power("f2129c", level=1, cls="", usage=DAILY, action=FREE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an enemy with an attack",
-       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True))
+       on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True, creature=True))
 def f2129c(c: Cast) -> None:
     me = c.me
     foe = c.trigger.target
@@ -2224,7 +2224,7 @@ def f2102(c: Cast) -> None:
        trigger="you hit an enemy with a martial power",
        on=Trigger(Hit, lambda w, me, ev: (
            ev.attacker == me and Keyword.MARTIAL in _keywords(ev.power)
-       ), "you hit an enemy with a martial power", at_once=True))
+       ), "you hit an enemy with a martial power", at_once=True, creature=True))
 def f2408(c: Cast) -> None:
     """"Damage as if you had hit with p1448" **is** `c.as_though_hit_by`,
     which runs the named row's body against one creature with its attack
@@ -2574,7 +2574,7 @@ def f2206(c: Cast) -> None:
        trigger="you reduce an enemy to 0 hit points",
        on=Trigger(Dropped, lambda w, me, ev: (
            ev.source == me and ev.actor != me
-       ), "you drop an enemy"))
+       ), "you drop an enemy", creature=True))
 def f2203(c: Cast) -> None:
     """`ENCOUNTER` is the card's own "once per encounter", so spending the
     use on the first firing is the printed limit. `Dropped` carries

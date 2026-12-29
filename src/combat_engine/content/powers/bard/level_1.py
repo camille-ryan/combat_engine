@@ -153,7 +153,7 @@ def p12511(c: Cast) -> None:
     keywords=[Keyword.ARCANE, Keyword.TELEPORTATION],
     trigger="you hit an enemy within 5 squares of you with a basic attack using a weapon",
     on=Trigger(Hit, _my_basic_hit, "you hit an enemy with a basic attack",
-               at_once=True),
+               at_once=True, creature=True),
 )
 def p14451(c: Cast) -> None:
     """The extra dice are on the blow itself, so they are laid at once; the two who
@@ -194,7 +194,7 @@ def p14451(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.ARCANE],
     trigger="you hit an enemy with a basic attack using a weapon",
-    on=Trigger(Hit, _my_basic_hit, "you hit an enemy with a basic attack"),
+    on=Trigger(Hit, _my_basic_hit, "you hit an enemy with a basic attack", creature=True),
 )
 def p14452(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
@@ -212,7 +212,7 @@ def p14452(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.ARCANE, Keyword.THUNDER],
     trigger="you hit an enemy with a basic attack using a weapon",
-    on=Trigger(Hit, _my_basic_hit, "you hit an enemy with a basic attack"),
+    on=Trigger(Hit, _my_basic_hit, "you hit an enemy with a basic attack", creature=True),
 )
 def p14453(c: Cast) -> None:
     """**"Cannot benefit from partial concealment" is written now.** The old

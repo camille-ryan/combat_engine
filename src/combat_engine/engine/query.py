@@ -42,7 +42,8 @@ from .conditions import (
     rules_for,
 )
 from .conditions import rules_for as _rules_for
-from .grid import Square, between, footprint, linked_spread, spread
+from .grid import Square, footprint, linked_spread
+from .grid import spread as spread  # content asks for it here
 from .types import (
     DEFENCES,
     Ability,
@@ -1057,7 +1058,7 @@ def familiar_echoes(world: World, eid: int) -> bool:
 
 
 def distance_between(world: World, a: int, b: int) -> int:
-    return between(squares(world, a), squares(world, b))
+    return world.grid.apart(squares(world, a), squares(world, b))
 
 
 def adjacent(world: World, a: int, b: int) -> bool:
@@ -1071,7 +1072,7 @@ def adjacent(world: World, a: int, b: int) -> bool:
     """
     mine = squares(world, a)
     theirs = squares(world, b)
-    if spread(mine, 1) & theirs:
+    if world.grid.around(mine, 1) & theirs:
         return True
     return bool(world.grid.links and linked_spread(world.grid.links, mine, 1) & theirs)
 
@@ -1195,7 +1196,6 @@ def nearest_enemy(world: World, of: int, *, seen: bool = False) -> list[int]:
     and does not stand in the way of the next. #2457.
     """
     from .components import Mods
-    from .grid import distance
 
     foes = [e for e in enemies(world, of) if alive(world, e)
             and (not seen or (line_of_sight(world, of, e) and not unseen_by(world, of, e)))]
@@ -1206,7 +1206,7 @@ def nearest_enemy(world: World, of: int, *, seen: bool = False) -> list[int]:
         mine, theirs = squares(world, of), squares(world, foe)
         if not mine or not theirs:
             continue
-        away[foe] = min(distance(a, b) for a in mine for b in theirs)
+        away[foe] = world.grid.apart(mine, theirs)
     if not away:
         return []
     least = min(away.values())
@@ -1284,7 +1284,6 @@ def nearest_creature(world: World, of: int) -> list[int]:
     Excludes `of` itself, since a creature compelled to attack the
     nearest creature is not thereby compelled to attack itself.
     """
-    from .grid import distance
 
     others = [
         c for c in creatures(world)
@@ -1300,7 +1299,7 @@ def nearest_creature(world: World, of: int) -> list[int]:
         theirs = squares(world, who)
         if not theirs:
             continue
-        away[who] = min(distance(a, b) for a in mine for b in theirs)
+        away[who] = world.grid.apart(mine, theirs)
     if not away:
         return []
     least = min(away.values())
@@ -1341,7 +1340,6 @@ def _narrow(
     }
     if not visible:
         return set()
-    from .grid import distance
 
     mine = squares(world, actor)
     if not mine:
@@ -1350,7 +1348,7 @@ def _narrow(
     for who in visible:
         theirs = squares(world, who)
         if theirs:
-            away[who] = min(distance(a, b) for a in mine for b in theirs)
+            away[who] = world.grid.apart(mine, theirs)
     if not away:
         return set()
     least = min(away.values())
@@ -3627,7 +3625,7 @@ def threatened_by(world: World, eid: int) -> list[int]:
         foe
         for foe in enemies(world, eid)
         if alive(world, foe) and can_act(world, foe)
-        and spread(squares(world, foe), _threat(world, foe, eid))
+        and world.grid.around(squares(world, foe), _threat(world, foe, eid))
         & squares(world, eid)
     )
 
@@ -3815,7 +3813,7 @@ def _near_space(
     next to things its body is not -- see `_flank_stand_ins`. Everything
     `_near` did is here; that function is now one line over it.
     """
-    if spread(mine, 1) & space:
+    if world.grid.around(mine, 1) & space:
         return True
     return bool(
         world.grid.links and linked_spread(world.grid.links, mine, 1) & space
@@ -3863,7 +3861,7 @@ def _flank_stand_ins(
     grid = world.grid
     return frozenset(
         stand
-        for stand in spread(mine, gap) & spread(space, 1)
+        for stand in grid.around(mine, gap) & grid.around(space, 1)
         if stand not in mine
         and grid.passable(stand)
         and grid.occupant(stand) is None

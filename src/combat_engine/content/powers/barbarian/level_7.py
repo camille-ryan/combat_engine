@@ -57,7 +57,7 @@ from combat_engine.engine import (
     World,
     power,
 )
-from combat_engine.engine.grid import blast_placements, spread
+from combat_engine.engine.grid import blast_placements
 from combat_engine.engine.query import adjacent, team
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.types import ActionType
@@ -74,8 +74,7 @@ def _two_handed_reach(world: World, eid: int) -> bool:
 
 def _beside_blocking(c: Cast, who: int) -> bool:
     """Is that creature standing next to blocking terrain?"""
-    theirs = squares_of(c.world, who)
-    return any(sq in c.world.grid.blocking for sq in spread(theirs, 1) - theirs)
+    return c.world.grid.by_a_wall(squares_of(c.world, who))
 
 
 def _adjacent_enemy_swung_at_me(world: World, me: int, ev: Any) -> bool:

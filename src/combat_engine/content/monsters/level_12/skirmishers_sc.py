@@ -570,7 +570,7 @@ def m1593a1(c: Cast) -> None:
     reach=Melee(3),
     target=NO_TARGET,
     trigger=_M1593_BLOODIED_ONE,
-    on=Trigger(Bloodied, by_me, _M1593_BLOODIED_ONE),
+    on=Trigger(Bloodied, by_me, _M1593_BLOODIED_ONE, creature=True),
 )
 def m1593a2(c: Cast) -> None:
     """Either of its two attacks, and which one is legal depends on who is
@@ -4590,7 +4590,7 @@ def m6192a5(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6192_STRUCK,
-    on=Trigger(Hit, _hit_with_its_basic, _M6192_STRUCK),
+    on=Trigger(Hit, _hit_with_its_basic, _M6192_STRUCK, creature=True),
 )
 def m6192a6(c: Cast) -> None:
     """"With a melee basic attack" is answered against `Powers.basic`, which

@@ -477,7 +477,7 @@ def i1436p1(c: Cast) -> None:
 @power("i1313p1", level=4, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you hit with a light blade and have combat advantage",
-       on=Trigger(Hit, by_me, "you hit a creature", at_once=True))
+       on=Trigger(Hit, by_me, "you hit a creature", at_once=True, creature=True))
 def i1313p1(c: Cast) -> None:
     """"If the attack already deals ongoing damage of any type" is a
     question about the attack, not about the target, and it is asked
@@ -811,7 +811,7 @@ def i1432p1(c: Cast) -> None:
 @power("i1437p1", level=5, cls=ITEM, usage=DAILY, action=FREE,
        reach=PERSONAL, target=NO_TARGET,
        trigger="you miss an enemy with a melee attack power",
-       on=Trigger(Miss, both(by_me, by_melee), "you miss with a melee attack"))
+       on=Trigger(Miss, both(by_me, by_melee), "you miss with a melee attack", creature=True))
 def i1437p1(c: Cast) -> None:
     foe = _foe(c)
     if foe is not None:

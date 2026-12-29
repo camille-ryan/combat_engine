@@ -1590,7 +1590,7 @@ def m4639a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it damages an enemy",
-    on=Trigger(Hit, by_me, "it damages an enemy"),
+    on=Trigger(Hit, by_me, "it damages an enemy", creature=True),
 )
 def m4639a4(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
@@ -1674,7 +1674,7 @@ def m5084a2(c: Cast) -> None:
     target=NO_TARGET,
     is_charge=True,
     trigger="it hits an enemy",
-    on=Trigger(Hit, by_me, "it hits an enemy"),
+    on=Trigger(Hit, by_me, "it hits an enemy", creature=True),
 )
 def m5084a3(c: Cast) -> None:
     c.charge_one()

@@ -736,7 +736,7 @@ def _hit_with_m1798a1(world: World, me: int, ev: Hit) -> bool:
 @power(
     "m1798a2", level=7, usage=ENCOUNTER, action=FREE, reach=PERSONAL, target=NO_TARGET,
     trigger="it hits a target with its m1798a1 ability",
-    on=Trigger(Hit, _hit_with_m1798a1, "it hits with m1798a1"),
+    on=Trigger(Hit, _hit_with_m1798a1, "it hits with m1798a1", creature=True),
 )
 def m1798a2(c: Cast) -> None:
     """The extra two squares, on top of the two m1798a1 already moved -- the

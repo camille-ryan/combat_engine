@@ -3071,8 +3071,8 @@ def _my_critical(world: World, me: int, ev: Hit) -> bool:
     target=NO_TARGET,
     trigger=_M997_OPENING,
     on=(
-        Trigger(Hit, when=_my_critical, text=_M997_OPENING),
-        Trigger(Dropped, when=by_me, text=_M997_OPENING),
+        Trigger(Hit, when=_my_critical, text=_M997_OPENING, creature=True),
+        Trigger(Dropped, when=by_me, text=_M997_OPENING, creature=True),
     ),
 )
 def m997a4(c: Cast) -> None:

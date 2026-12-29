@@ -1009,8 +1009,8 @@ _M3082_FELLED = "the m3082 bloodies an enemy or drops one to 0 hit points or few
     target=NO_TARGET,
     trigger=_M3082_FELLED,
     on=[
-        Trigger(Bloodied, when=_felled_by_me, text="the m3082 bloodies an enemy"),
-        Trigger(Dropped, when=_felled_by_me, text="or drops one to 0 hit points"),
+        Trigger(Bloodied, when=_felled_by_me, text="the m3082 bloodies an enemy", creature=True),
+        Trigger(Dropped, when=_felled_by_me, text="or drops one to 0 hit points", creature=True),
     ],
 )
 def m3082a3(c: Cast) -> None:

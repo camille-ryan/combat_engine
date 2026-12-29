@@ -1787,7 +1787,7 @@ _M4724_FELLED = "the m4724 bloodies or drops an enemy to 0 hit points"
     keywords=[Keyword.FEAR],
     attack=Attack(vs=WILL, printed=9),
     on=[
-        Trigger(Bloodied, when=_felled_by_me, text="the m4724 bloodies an enemy"),
+        Trigger(Bloodied, when=_felled_by_me, text="the m4724 bloodies an enemy", creature=True),
         Trigger(Dropped, when=_felled_by_me, text="or drops one to 0 hit points"),
     ],
     trigger=_M4724_FELLED,
@@ -2460,7 +2460,8 @@ def m5405a6(c: Cast) -> None:
     action=FREE,
     reach=PERSONAL,
     target=NO_TARGET,
-    on=[Trigger(Dropped, when=_felled_by_me, text="the m5405 drops an enemy to 0 hit points")],
+    on=[Trigger(Dropped, when=_felled_by_me, text="the m5405 drops an enemy to 0 hit points",
+                creature=True)],
     trigger="the m5405 reduces an enemy to 0 hit points",
 )
 def m5405a7(c: Cast) -> None:

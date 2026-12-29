@@ -233,7 +233,7 @@ def _force_hit(world, me: int, ev: Any) -> bool:  # noqa: ANN001
 @power("f1382", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you hit an enemy with a force power",
-       on=Trigger(Hit, _force_hit, "you hit with a force power"))
+       on=Trigger(Hit, _force_hit, "you hit with a force power", creature=True))
 def f1382(c: Cast) -> None:
     """One ally, so the first adjacent one takes it and the row stops.
     A plain "+1 bonus to AC" with no type word, so untyped."""
