@@ -1714,6 +1714,30 @@ def _would_flank(world: Any, actor: int, dest: Any, target: int) -> bool:
     return False
 
 
+@cache
+def _trades_places(ref: str) -> bool:
+    """Does this power only swap its user with the one it names? Read off its code."""
+    from types import CodeType
+
+    p = get(ref) if ref else None
+    if p is None or p.body is None or p.attack is not None or p.on is not None:
+        return False
+    todo: list[Any] = [c for c in [getattr(p.body, "__code__", None)] if c]
+    while todo:
+        code = todo.pop()
+        if "swap" in code.co_names:
+            return True
+        todo += [c for c in code.co_consts if isinstance(c, CodeType)]
+    return False
+
+
+def _swaps_to(world: Any, actor: int, action: Action) -> Any:
+    """The square a swap would put the actor in, or None if this is no swap. #2061."""
+    if len(action.targets) != 1 or action.targets[0] == actor or not _trades_places(action.ref):
+        return None
+    return _square_of(world, action.targets[0])
+
+
 def _lets_it_act(world: Any, encounter: Encounter, actor: int, action: Action) -> bool:
     """Does ending this hold give back an attack this turn?
 
@@ -2362,6 +2386,7 @@ def doctrine_features(
     if action.kind == "charge" and not fights_in_melee(world, actor):
         f["charge_without_melee"] = 1.0
 
+    swapped = _swaps_to(world, actor, action)
     # -- threat removal, in rounds: hit points and control in one currency ----
     removed = 0.0
     worse_off = 0.0
@@ -2444,7 +2469,7 @@ def doctrine_features(
             # **A shove is the one thing here that is signed by geometry, not side.**
             # See `shove_value`: the same push is good or bad depending on where the
             # creature it wants is standing, and `denial` scores both at zero.
-            shoved = T.row_push(world, actor, action.ref, arm, sort)
+            shoved = 0 if swapped else T.row_push(world, actor, action.ref, arm, sort)
             if shoved and not fallen:
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
             got *= share
@@ -2482,7 +2507,7 @@ def doctrine_features(
             f["reserve_cost"] = f.get("reserve_cost", 0.0) + kept
 
     # -- position, at the square this action would leave us in ---------------
-    dest = action.dest if action.dest is not None else here
+    dest = swapped or (action.dest if action.dest is not None else here)
     if world.grid.doors and action.kind in ("door", "force_door", "open_lock"):
         # That `dest` is the door. Nobody goes anywhere. #2300.
         dest = here
@@ -2555,12 +2580,20 @@ def doctrine_features(
             # **What the move costs and what it buys, in one currency.** Both are
             # shares of a side's health, so they are directly comparable and the
             # trade is arithmetic rather than a pair of hand-set constants.
-            giving = provokers(world, actor, action)
+            # A swap walks past nobody.
+            giving = [] if swapped else provokers(world, actor, action)
             if giving:
                 f["threat_conceded"] = conceded(world, actor, giving)
             # Only while the attack is still to come. A charge is the attack, and a
             # second move is paid for with it. #2084.
             gained = best_from(world, actor, dest) - best_from(world, actor, here)
+            if swapped:
+                # A friend is moved as well. What it loses counts and what it gains does
+                # not: a wizard hits harder from the front and should not be put there.
+                mate = action.targets[0]
+                if mate not in foes(world, actor):
+                    gained += min(0.0, best_from(world, mate, here)
+                                  - best_from(world, mate, dest))
             if gained and not _uses_the_attack(world, encounter, actor, action):
                 f["reach_gained"] = gained
 
@@ -2945,6 +2978,37 @@ def _can_charge_from(world: Any, actor: int, dest: Any) -> bool:
     return False
 
 
+def _likeliest(world: Any, actor: int, moves: list[Action]) -> list[Action]:
+    """The same moves with the likeliest first, for a list about to be cut.
+
+    Taken in turn from two orders: nearest to where it stands, and nearest to all
+    its enemies together. The map's own order threw good squares away. #2060.
+
+    A run to a square a walk also reaches goes last: it is never the better one.
+    """
+    from combat_engine.engine.grid import distance
+
+    here = _square_of(world, actor)
+    them = [at for f in foes(world, actor) if (at := _square_of(world, f)) is not None]
+    walked = {a.dest for a in moves if a.kind != "run"}
+    steps: dict[Any, int] = {}
+    crowd: dict[Any, int] = {}
+    for a in moves:
+        to: Any = a.dest
+        if to not in steps:
+            steps[to] = distance(here, to) if here is not None else 0
+            crowd[to] = sum(distance(to, at) for at in them)
+
+    def order(first: dict[Any, int], then: dict[Any, int]) -> list[Action]:
+        return sorted(moves, key=lambda a: (a.kind == "run" and a.dest in walked,
+                                            first[a.dest], then[a.dest], str(a)))
+
+    out: dict[int, Action] = {}
+    for pair in zip(order(steps, crowd), order(crowd, steps), strict=True):
+        out.update((id(a), a) for a in pair)
+    return list(out.values())
+
+
 def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     """Camille's rule: only score destinations that could matter.
 
@@ -3063,10 +3127,12 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     if third:
         # Closest to the target it is walking at, not to whatever is nearest.
         third.sort(key=lambda a: (toward(a.dest), str(a)))
-    # The cut below keeps the front of the list, so the list is put in one order, the
-    # one `legal` offers. Otherwise the same squares in reverse chose differently. #2127.
-    # Which squares are best to keep is #2060.
-    keep = sorted(first or second, key=lambda a: (_STEPS.index(a.kind), a.dest, str(a))) or third
+    # In one order whichever way the squares came, and the likeliest first where the cut
+    # below will throw some away. #2127, #2060.
+    keep = sorted(first or second, key=lambda a: (_STEPS.index(a.kind), a.dest, str(a)))
+    if len(keep) > KEEP:
+        keep = _likeliest(world, actor, keep)
+    keep = keep or third
     # A shift gives nobody a swing, and it came last here, so the cut took it first.
     shifts = [a for a in keep[KEEP:] if a.kind == "shift"]
     if not keep:
@@ -3085,10 +3151,10 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
         safe = [a for a, _ in zip(free, range(SAFE), strict=False)]
     health = world.get(actor, Health)
     if health is not None and health.hp < health.max_hp * 0.35:
+        # The retreats go in before the cut, or a full list throws them away.
         ranked.sort(key=lambda t: (-t[0], t[1]))
-        for _, _, a in ranked[:3]:
-            if a not in keep:
-                keep.append(a)
+        away = [a for _, _, a in ranked[:3]]
+        keep = [a for a in keep if a not in away][:KEEP] + away
     chosen = keep[:KEEP + 3]
     had = set(map(id, chosen))
     for a in (*shifts, *safe):
@@ -3334,8 +3400,10 @@ class DoctrinePolicy:
         if (f.get("inert_wastes_action") or f.get("inert_costs_turn")) and freed(
                 world, actor, action) > 0:
             f["inert_wastes_action"] = f["inert_costs_turn"] = 0.0
-        if f.get("inert_wastes_action") and later_blows(world, actor, action) > 0:
-            f["inert_wastes_action"] = f["inert_costs_turn"] = 0.0
+        if f.get("stance_gain", 0.0) > 0 and f.get("inert_wastes_action"):
+            f["inert_wastes_action"] = 0.0      # It guards, or strikes back.
+            if later_blows(world, actor, action) > 0:
+                f["inert_costs_turn"] = 0.0
         if _lets_it_act(world, encounter, actor, action):
             # Shut in it can do nothing at all. The flats for dropping something outweighed
             # a weak creature's attacks, and it never came out. #2543.
@@ -3349,6 +3417,15 @@ class DoctrinePolicy:
                                  world.need(actor, Budget).standard > 0)
             f["is_power"], f["stance_gain"] = 0.0, worth
             f["inert_wastes_action"] = float(worth < WORTH_A_BOOST)
+        to = _swaps_to(world, actor, action)
+        near = foes(world, actor)
+        if to is not None and near and f.get("reach_gained", 0.0) > 0:
+            # A swap into a better square is a move, and paid like one. #2061.
+            from combat_engine.engine.grid import distance
+
+            f["inert_wastes_action"] = f["inert_costs_turn"] = f["allies_caught"] = 0.0
+            f["closes_distance"] = f.get("nearest_enemy", 0.0) - min(
+                distance(to, _square_of(world, e) or to) for e in near)
         if mindless(world, actor):
             # Last, so that nothing added above can slip past it. Flanking counts
             # for a blow struck now and never for a step.

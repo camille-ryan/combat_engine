@@ -889,6 +889,9 @@ def scrub(w: Any, me: int, foe: int) -> None:
 
 
 
+#: How often the enemy strikes to see what that brings back.
+BLOWS = 6
+
 #: Refs that reach these two readers and name no row with a body. Measured
 #: rather than guessed: instrumenting all four `except Exception` sites here
 #: and running the seven `replay` fixtures absorbed **125 exceptions, every
@@ -1807,35 +1810,59 @@ def guard(world: Any, eid: int, ref: str) -> tuple[dict[Any, int], dict[Any, int
     return store[key]
 
 
-def kept_off(world: Any, eid: int, ref: str) -> float:
-    """The hit points of its own output that `ref` saves its user by guarding. #2560."""
-    rounds = rounds_left(world, eid) if guard(world, eid, ref)[2] else 1.0
-    return risked(world, eid, kept_off_a_round(world, eid, ref) * rounds)
+def struck_back(world: Any, eid: int, ref: str) -> tuple[float, bool]:
+    """What an enemy beside the user of `ref` takes for one plain blow at it, and whether
+    that lasts the fight. #2564."""
+    from combat_engine.engine import Rng
+    from combat_engine.engine.dsl import use
+
+    store = memo(world, STANCES)
+    key = (eid, ref, "back")
+    if key in store:
+        return store[key]
+    made = _bench(world, eid) if _runnable(ref) else None
+    took, stays = 0, False
+    if made is not None:
+        w, me, foe = made
+        rng, health = w.rng, w.need(foe, Health)
+        try:
+            # Afresh for each, since many pay once a round.
+            for seed in range(BLOWS):
+                _afresh(w, me, foe)
+                w.rng, stood = Rng(seed), set(w.effects.live)
+                use(w, me, ref, spend=False)
+                stays = any(e.when in (When.ENCOUNTER, When.STANCE)
+                            for i, e in w.effects.live.items() if i not in stood)
+                left = health.hp
+                use(w, foe, "dummy:mba", targets=[me], spend=False)
+                took += left - health.hp
+        except Exception:
+            took = 0
+        w.rng = rng
+        _afresh(w, me, foe)
+    store[key] = max(0, took) / BLOWS, stays
+    return store[key]
 
 
-def kept_off_a_round(world: Any, eid: int, ref: str) -> float:
-    """The damage `ref` keeps off its user in one round.
-
-    For every enemy that can get at the user, its best attack: how much less often that
-    hits, and how much less it does. An enemy with others in reach may well go for them.
-    """
+def _blows_at(world: Any, eid: int) -> list[tuple[int, Any, float, float, int]]:
+    """For every enemy that can get at `eid`: who, its best attack, what that does on
+    average, how often it hits, and how many it could go for instead."""
     from combat_engine.engine.dsl import get
     from combat_engine.engine.grid import distance
 
-    up, off, _ = guard(world, eid, ref)
     side, at = world.get(eid, Side), world.get(eid, Position)
-    if not (up or off) or side is None or at is None:
-        return 0.0
+    if side is None or at is None:
+        return []
     ours = [world.need(e, Position).square for e in creatures(world)
             if alive(world, e) and (s := world.get(e, Side)) is not None
             and s.team is side.team and world.get(e, Position) is not None]
-    saved = 0.0
+    out = []
     for foe in creatures(world):
         them, stand, known = world.get(foe, Side), world.get(foe, Position), world.get(foe, Powers)
         if (them is None or them.team is side.team or stand is None or known is None
                 or not alive(world, foe)):
             continue
-        best = less = 0.0
+        best = None
         for blow in swings(world, foe):
             p = get(blow)
             if (p is None or p.attack is None or p.reach is None or not known.available(blow)
@@ -1843,15 +1870,42 @@ def kept_off_a_round(world: Any, eid: int, ref: str) -> float:
                     > (span := max(1, p.reach.size) + _speed_under(world, foe, None))):
                 continue
             does, odds = expected_vs(world, foe, blow, eid), chance(world, foe, eid, p)
-            if does <= best or not odds:
+            if not odds or does <= (best[2] if best else 0.0):
                 continue
-            best, hit = does, does / odds
-            now = max(0.05, odds - up.get(p.attack.vs, 0) / 20)
-            spares = min((off.get(t, 0) for t in row_types(blow)), default=0)
             others = 1 if p.target.everyone else sum(
                 distance(stand.square, square) <= span for square in ours)
-            less = (does - now * max(0.0, hit - spares)) / max(1, others)
-        saved += less
+            best = foe, p, does, odds, max(1, others)
+        if best is not None:
+            out.append(best)
+    return out
+
+
+def kept_off(world: Any, eid: int, ref: str) -> float:
+    """What guarding its user is worth: the hit points of its own output that `ref` saves,
+    and what whoever attacks it loses by that. #2560, #2564."""
+    rounds = rounds_left(world, eid) if guard(world, eid, ref)[2] else 1.0
+    saved = risked(world, eid, kept_off_a_round(world, eid, ref) * rounds)
+    back, stays = struck_back(world, eid, ref)
+    if not back:
+        return saved
+    rounds = rounds_left(world, eid) if stays else 1.0
+    return saved + sum(risked(world, foe, back * rounds / others)
+                       for foe, p, _, _, others in _blows_at(world, eid)
+                       if p.reach.kind == "melee")
+
+
+def kept_off_a_round(world: Any, eid: int, ref: str) -> float:
+    """The damage `ref` keeps off its user in one round: how much less often each enemy's
+    best attack hits, and how much less it does. An enemy with others in reach may well
+    go for them."""
+    up, off, _ = guard(world, eid, ref)
+    if not (up or off):
+        return 0.0
+    saved = 0.0
+    for _, p, does, odds, others in _blows_at(world, eid):
+        now = max(0.05, odds - up.get(p.attack.vs, 0) / 20)
+        spares = min((off.get(t, 0) for t in row_types(p.ref)), default=0)
+        saved += (does - now * max(0.0, does / odds - spares)) / others
     return saved
 
 
