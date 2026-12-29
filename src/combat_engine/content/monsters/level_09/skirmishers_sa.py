@@ -1579,7 +1579,7 @@ def m3821a4(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="a creature flanks it",
-    on=Trigger(MoveStart, _ended_flanking, "a creature's move leaves it flanked"),
+    on=Trigger(MoveEnd, _ended_flanking, "a creature's move leaves it flanked"),
 )
 def m3821a5(c: Cast) -> None:
     c.shift(2, share=True)

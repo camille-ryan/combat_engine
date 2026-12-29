@@ -104,6 +104,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.dsl import get
 from combat_engine.engine.events import (
     AttackDeclared,
     Bloodied,
@@ -111,6 +112,7 @@ from combat_engine.engine.events import (
     DamageApplied,
     DamageRolled,
     Dropped,
+    EffectApplied,
     Hit,
     Miss,
     Moved,
@@ -1991,10 +1993,11 @@ def m6049a1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="it is subjected to an effect that a save can end",
-    on=Trigger(ConditionApplied, _save_ends_on_me, "a save-ends effect lands on it"),
+    on=Trigger(EffectApplied, _save_ends_on_me, "a save-ends effect lands on it"),
 )
 def m6049a2(c: Cast) -> None:
-    c.save(on=c.me)
+    """Against the effect that set this off, which may not be the only one on it."""
+    c.save(on=c.me, against=c.trigger.label)
 
 
 # --------------------------------------------------------------------------
@@ -2004,6 +2007,13 @@ def m6049a2(c: Cast) -> None:
 #: The hold m6050a4 lays. Two other rows read it: the aura switches its damage
 #: type while it stands, and the blow that is halved is halved only then.
 _M6050_FLAME = "m6050a4 flame"
+
+
+def _reeling_from_an_attack(world: World, me: int, ev: ConditionApplied) -> bool:
+    """Dazed or stunned, by an attack."""
+    by = get(ev.power)
+    return (ev.target == me and ev.condition in (Condition.DAZED, Condition.STUNNED)
+            and (by is None or by.is_attack))
 
 
 def _in_flame(c: Cast) -> bool:
@@ -2101,7 +2111,7 @@ def m6050a3(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.FIRE, Keyword.POLYMORPH],
     trigger="it is dazed or stunned by an attack",
-    on=Trigger(ConditionApplied, _save_ends_on_me, "a hold lands on it"),
+    on=Trigger(ConditionApplied, _reeling_from_an_attack, "an attack dazes or stuns it"),
 )
 def m6050a4(c: Cast) -> None:
     """"Until he is no longer dazed or stunned" is not a `When`, so the hold is
