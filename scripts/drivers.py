@@ -44171,6 +44171,150 @@ def a_trap_waits_for_what_its_card_says(out: Result) -> None:
              f"{did} {went(world, eid)}")
 
 
+def a_dominated_creature_does_as_it_is_told(out: Result) -> None:
+    """*"The creature can't take actions voluntarily. Instead, the dominator chooses a single
+    action for the creature to take on the creature's turn ... The only powers and other game
+    features that the dominator can make the creature use are ones that can be used at will.
+    ... The creature can't flank. In spite of this condition, the creature's allies remain its
+    allies."* It was no more than dazed. #2587.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import AC, Bus, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Defenses, Health, Position
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import SavingThrow
+    from combat_engine.engine.movement import place, walk
+    from combat_engine.engine.query import (
+        allies,
+        enemies,
+        flanked_by,
+        has_combat_advantage,
+        mind,
+    )
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, Condition, Usage
+
+    burst = "p291"
+
+    def board(*, how: str = "verb", turn: bool = True,
+              ) -> tuple[World, Encounter, int, int, int, int]:
+        """A hero with a friend and a foe beside them, and who dominates them: far away."""
+        world = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character("fighter", 1, [burst], race="r7"), (5, 5))
+        pal = chargen.spawn(world, chargen.Character("cleric", 1, []), (6, 5))
+        foe = spawn(world, "m80", (4, 5))
+        boss = spawn(world, "m80", (15, 15))
+        for one in (me, pal, foe, boss):
+            world.need(one, Health).max_hp = world.need(one, Health).hp = 200
+            world.need(one, Defenses).values[AC] = 0
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        if how == "verb":
+            Cast(world=world, me=boss, ref="zz").dominate(on=me, until=When.ENCOUNTER)
+        elif how == "condition":
+            Cast(world=world, me=boss, ref="zz").condition(
+                Condition.DOMINATED, on=me, until=When.ENCOUNTER)
+        elif how == "daze":
+            Cast(world=world, me=boss, ref="zz").condition(
+                Condition.DAZED, on=me, until=When.ENCOUNTER)
+        for _ in range(12):
+            if (world.turn == me) is turn:
+                break
+            enc.advance()
+        return world, enc, me, pal, foe, boss
+
+    # -- who decides
+    for how in ("verb", "condition"):
+        world, _, me, _, _, boss = board(how=how)
+        out.that(mind(world, me) == boss and mind(world, boss) == boss,
+                 f"**on its turn, whoever dominates it decides** ({how})", str(mind(world, me)))
+    world, _, me, *_ = board(turn=False)
+    out.that(mind(world, me) == me, "off its turn it has nothing to be told", "")
+    world, _, me, *_ = board(how="daze")
+    out.that(mind(world, me) == me, "a dazed one decides for itself", "")
+
+    # -- what may be chosen
+    def aims(menu: list[Any]) -> set[int]:
+        return {t for a in menu if a.kind in ("power", "charge") for t in a.targets}
+
+    free = board(how="")
+    own = legal(free[0], free[1], free[2])
+    world, enc, me, pal, foe, boss = board()
+    menu = legal(world, enc, me)
+    hits = [a for a in menu if a.kind == "power" and a.targets == (pal,)
+            and must(get(a.ref), a.ref).attack]
+    out.that(bool(hits) and foe in aims(own) and not any(
+        a.ref == hits[0].ref and pal in a.targets for a in own),
+        "a hero left alone isn't offered a friend for it", "")
+    out.that(bool(hits) and foe in aims(menu), "**a dominated one may be made to hit a friend**",
+             str(hits)[:200])
+    kept = {must(get(a.ref), a.ref).usage for a in menu if a.kind == "power"}
+    had = {must(get(a.ref), a.ref).usage for a in own if a.kind == "power"}
+    out.that(kept == {Usage.AT_WILL} and Usage.ENCOUNTER in had, "**with at-will powers only**",
+             f"{kept} {had}")
+    barred = {"action_point", "second_wind", "delay", "ready"}
+    out.that(barred - {"delay"} <= {a.kind for a in own} and not barred & {a.kind for a in menu},
+             "no action point, no second wind, no waiting", str({a.kind for a in own}))
+    out.that(pal in allies(world, me) and pal not in enemies(world, me),
+             "its friends are still its friends", "")
+    bull = [a for a in menu if a.kind == "bull_rush" and a.targets == (pal,)]
+    out.that(bool(bull), "it may be made to shove one too", "")
+
+    # -- one action
+    was = world.need(pal, Health).hp
+    world.rng.loaded = 19
+    perform(world, enc, me, hits[0])
+    out.that(world.need(pal, Health).hp < was, "the blow lands", "")
+    out.that([a.kind for a in legal(world, enc, me)] == ["end"], "**and that was its one action**",
+             str(legal(world, enc, me))[:200])
+    world, enc, me, pal, foe, boss = board()
+    loose = [a for a in legal(world, enc, me) if a.cost is ActionType.FREE and a.kind != "end"]
+    if loose:
+        perform(world, enc, me, loose[0])
+    out.that(bool(loose) and [a.kind for a in legal(world, enc, me)] == ["end"],
+             "a free action counts as the one", str(loose[:1]))
+    kind = loose[0].kind if loose else ""
+    world, enc, me, pal, foe, boss = board(how="daze")
+    same = [a for a in legal(world, enc, me) if a.kind == kind and a.cost is ActionType.FREE]
+    spare = world.need(me, Budget).standard
+    out.that(bool(same) and perform(world, enc, me, same[0])
+             and world.need(me, Budget).standard == spare == 1,
+             "a dazed one's free action doesn't", f"{kind} {spare}")
+
+    # -- nobody to choose
+    world, enc, me, pal, foe, boss = board()
+    world.need(boss, Health).hp = 0
+    out.that([a.kind for a in legal(world, enc, me)] == ["end"],
+             "with the dominator out cold it does nothing", "")
+
+    # -- no flanking
+    world, enc, me, pal, foe, boss = board(how="")
+    place(world, pal, (3, 5))
+    flank = flanked_by(world, foe, me), flanked_by(world, foe, pal)
+    Cast(world=world, me=boss, ref="zz").dominate(on=me, until=When.ENCOUNTER)
+    out.that(flank == (True, True) and not flanked_by(world, foe, me)
+             and not flanked_by(world, foe, pal), "**nobody flanks with it, nor it with them**",
+             str(flank))
+    out.that(has_combat_advantage(world, foe, me), "it grants combat advantage", "")
+
+    # -- into the pit
+    for how, die, at in (("verb", 19, (5, 5)), ("verb", 2, (5, 7)), ("", 19, (5, 7))):
+        world, enc, me, *_ = board(how=how)
+        Cast(world=world, me=me, ref="zz").zone(
+            [(5, 6)], hindering="1d4", until=When.ENCOUNTER)
+        world.rng.loaded = die
+        walk(world, me, [(5, 6), (5, 7)])
+        saves = [e for e in world.bus.log if isinstance(e, SavingThrow) and e.actor == me]
+        out.that(world.need(me, Position).square == at and bool(saves) == bool(how),
+                 f"made to walk into a pit, a {die} on the save leaves it at {at}"
+                 if how else "one that chooses to walk there gets no save",
+                 f"{world.need(me, Position).square} {saves}")
+
+
 def breaking_a_trap_does_what_its_card_says(out: Result) -> None:
     """*"When reduced to 0 hit points, the stone explodes in a close burst 3, as above."*
     Traps that did something more as they broke couldn't be attacked at all. #2579.
@@ -232664,6 +232808,10 @@ DRIVERS = {
     "trap_waits_for": (
         a_trap_waits_for_what_its_card_says,
         "a trap wakes by what its card says, not only by a step (#2252)",
+    ),
+    "dominated_turn": (
+        a_dominated_creature_does_as_it_is_told,
+        "whoever dominates a creature chooses its one action (#2587)",
     ),
     "trap_last_act": (
         breaking_a_trap_does_what_its_card_says,

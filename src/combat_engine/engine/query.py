@@ -469,6 +469,35 @@ def allies(world: World, eid: int, *, companions: bool = False) -> list[int]:
     ]
 
 
+def mind(world: World, eid: int) -> int:
+    """Who decides what this creature does now: itself, or whoever dominates it. #2587.
+
+    *"The creature can't take actions voluntarily. Instead, the dominator chooses a single
+    action for the creature to take on the creature's turn."* Only on that turn: away from
+    it a dominated creature has nothing to choose. A trap has no mind to lend.
+    """
+    if world.turn != eid or Condition.DOMINATED not in active(world, eid):
+        return eid
+    for eff in reversed(world.effects.of(eid)):
+        if eff.suspended or not (Condition.DOMINATED in eff.conditions or any(
+                kind is Relation.DOMINATED_BY for kind, *_ in eff.relations)):
+            continue
+        master = next((s for kind, s, _ in eff.relations if kind is Relation.DOMINATED_BY),
+                      eff.source)
+        if master != eid and world.get(master, Side) is not None:
+            return master
+    return eid
+
+
+def quarry(world: World, eid: int) -> list[int]:
+    """Whom an attack on "one creature" may be aimed at: its foes, and its friends as well
+    if somebody else is choosing. *"The creature's allies remain its allies."* #2587."""
+    if mind(world, eid) == eid:
+        return enemies(world, eid)
+    return [*enemies(world, eid),
+            *(a for a in allies(world, eid, companions=True) if alive(world, a))]
+
+
 def enemies(world: World, eid: int) -> list[int]:
     mine = team(world, eid)
     if mine is None:
@@ -3760,6 +3789,8 @@ def _barred_from_flanking(world: World, eid: int) -> bool:
     # is empty, so this returned `[]` rather than `False` for every
     # creature carrying no modifiers -- falsy, so no caller was ever
     # wrong, and the annotation said `bool`.
+    if Condition.DOMINATED in active(world, eid):       # the third line of it. #2587
+        return True
     return bool(mods is not None and mods.items
                 and mods.total("cannot_flank", {}) > 0)
 
