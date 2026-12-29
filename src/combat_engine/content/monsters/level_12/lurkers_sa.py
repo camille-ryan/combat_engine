@@ -1158,7 +1158,8 @@ def m1975a4(c: Cast) -> None:
     if c.strike():
         c.hit()
     held = next(iter(c.grabbing(of=me)), None)
-    c.shift(2, share=True)
+    with c.hauling(only=held):
+        c.shift(2)
     if held is None:
         return
     if any(foe != held and c.adjacent(foe) for foe in c.enemies()):

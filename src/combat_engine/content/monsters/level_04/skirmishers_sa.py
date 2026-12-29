@@ -72,7 +72,6 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _reachable,
     _recharge_when_bloodied,
     _shift_up_to,
-    _step_beside,
     _while_bloodied,
 )
 from combat_engine.content.monsters.payback import pay_back
@@ -188,19 +187,6 @@ def _step_into_flank(c: Cast) -> bool:
             if any(c.world.grid.flanks(sq, b, space) for b in mine):
                 return c.shift(1, to=sq)
     return False
-
-
-def _hauls_the_grabbed(c: Cast, victim: int) -> None:
-    """Drag a grabbed creature along, and give it no opening for the trip.
-
-    The destination is named rather than the distance -- the card says the
-    creature ends adjacent -- so `_step_beside` picks the square and `c.slide`
-    puts it there. The grab survives because nothing here ends it.
-    """
-    sq = _step_beside(c, victim, c.me)
-    if sq is not None:
-        c.slide(99, on=victim, to=sq)
-    c.no_provoke(from_=victim, on=c.me, until=When.EOT)
 
 
 def _ridden_by_fourth_level(world: World, eid: int) -> bool:
@@ -2782,21 +2768,9 @@ def m5824a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5824a1(c: Cast) -> None:
-    """The card names a destination -- the creature ends adjacent -- rather
-    than a distance, so the square is picked and `c.slide` aims at it. Lifting
-    it off the ground is the same operation here: height is the mount's own and
-    the passenger arrives wherever the mount is."""
-    me = c.me
-
-    def haul(ev: Moved) -> None:
-        if ev.actor != me or c.turn_of() != me:
-            return
-        for victim in c.grabbing(of=me):
-            _hauls_the_grabbed(c, victim)
-
-    c.watch(Moved, haul, until=When.ENCOUNTER, on=me, label=f"{c.ref} carries")
-    c.no_provoke(until=When.ENCOUNTER, when=lambda ctx: bool(
-        ctx["to"] and ctx["actor"] in c.grabbing(of=me)))
+    """What it holds comes along when it moves on its own turn. Off the ground too: whoever
+    is held is set down beside it, wherever that is. #2590."""
+    c.hauls(when=lambda ctx: c.turn_of() == c.me)
 
 
 @power(
@@ -3150,10 +3124,10 @@ def m5938a2(c: Cast) -> None:
     requires_text="must have a Medium or smaller creature grabbed",
 )
 def m5938a3(c: Cast) -> None:
-    c.shift(max(1, c.speed_of() // 2))
-    for victim in c.grabbing(of=c.me):
-        if c.size_of(victim) in (Size.TINY, Size.SMALL, Size.MEDIUM):
-            _hauls_the_grabbed(c, victim)
+    held = [who for who in c.grabbing(of=c.me)
+            if c.size_of(who) in (Size.TINY, Size.SMALL, Size.MEDIUM)]
+    with c.hauling(only=held[0] if held else None):
+        c.shift(max(1, c.speed_of() // 2))
 
 
 # --------------------------------------------------------------------------

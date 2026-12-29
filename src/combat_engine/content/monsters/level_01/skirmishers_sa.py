@@ -84,6 +84,7 @@ from combat_engine.engine.events import (
     Hit,
     Miss,
     Moved,
+    MoveEnd,
     MoveStart,
     SurgeSpent,
     TurnEnd,
@@ -909,21 +910,13 @@ def m4591a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4591a1(c: Cast) -> None:
-    """It drags what it is holding along behind it.
-
-    The pull is taken *after* the move and aimed at the creature being held,
-    which is what "with it" means: pulling first would drag the victim to
-    where the beast already was. The waiver is laid on both of them, because
-    the printed line exempts both.
-    """
+    """It drags what it holds along, and neither gives anybody an opening. #2590."""
     held = c.grabbing()
-    half = max(1, c.speed_of() // 2)
     for victim in held:
         c.no_provoke(on=victim, until=When.EOT)
     c.no_provoke(on=c.me, until=When.EOT)
-    c.move(half)
-    for victim in held:
-        c.pull(half, on=victim)
+    with c.hauling():
+        c.move(max(1, c.speed_of() // 2))
 
 
 # --------------------------------------------------------------------------
@@ -2467,29 +2460,27 @@ def m6621a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("actions.move_grabbed()",),
 )
 def m6621a1(c: Cast) -> None:
-    """It can attempt to haul what it is holding as part of any action it
-    also moves in.
+    """As it sets out it may try to move whom it holds: the printed Strength attack
+    against Fortitude, and on a hit they come along for that move. On a miss it can
+    still go, and the hold ends as it does for anybody. #2590."""
+    me = c.me
+    along: list[Effect] = []
 
-    **Re-aimed, because `c.drags_grabbed()` was standing for two different
-    cards and the claim that nothing can be hung off a walk is false.**
-    `monsters.level_12.minions_sd._drags_its_captive` watches `Moved` for the
-    whole encounter and slides every captive into the square just vacated,
-    and `m5481a1` calls it -- but that card reads "when it moves, it pulls
-    with it any creature grabbed by it", unconditionally, and waives the
-    captive's opportunity attack as well.
+    def off(ev: MoveStart) -> None:
+        if ev.actor != me or ev.kind_ not in ("walk", "shift", "run", "charge"):
+            return
+        held = c.choose(sorted(c.grabbing(of=me)), f"{c.ref}: whom it drags")
+        if held is not None and c.move_grabbed(on=held):
+            along.extend(c.hauls(only=held, until=When.EOT, quiet=False))
 
-    This card says it *can attempt* to move a grabbed target, and says so
-    about any action it moves in -- a relaxation of the printed manoeuvre,
-    which is its own action and a Strength attack against the captive's
-    Fortitude. That manoeuvre is not in this engine: `actions.legal` offers
-    bull rush, grab and the two aids and nothing for a captive, and
-    `movement.py` never mentions a grab. So there is nothing here for the
-    permission to relax, and writing the automatic pull instead would be a
-    stronger rule than the card carrying a waiver the card never grants.
-    """
+    def there(ev: MoveEnd) -> None:
+        while ev.actor == me and along:
+            c.world.effects.end(along.pop(), "it has stopped")
+
+    c.watch(MoveStart, off, until=When.ENCOUNTER, on=me, label=f"{c.ref} sets out")
+    c.watch(MoveEnd, there, until=When.ENCOUNTER, on=me, label=f"{c.ref} arrives")
 
 
 @power(

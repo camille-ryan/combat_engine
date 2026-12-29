@@ -1328,35 +1328,14 @@ def m4939a3(c: Cast) -> None:
     target=SELF,
 )
 def m4939a4(c: Cast) -> None:
-    """It walks off with whoever it is holding.
+    """It walks off with whoever it is holding. #2590.
 
-    `movement.step` carries a rider and nothing else, so the prisoner is put
-    down beside the m4939 once the move is over -- which keeps the grab
-    inside its own reach, and a grab is broken by distance and nothing else.
-    The waiver is the printed "does not provoke an opportunity attack from
-    the grabbed creature", named rather than blanket.
-
-    "Opportunity attacks that miss the m4939 instead hit the grabbed
-    creature" has nowhere to go: a miss carries no damage to move and
-    `c.redirect` changes who is *rolled against*, which is a different
-    sentence. Noted. See the report.
+    "Opportunity attacks that miss the m4939 instead hit the grabbed creature" has
+    nowhere to go: a miss carries no damage to move and `c.redirect` changes who is
+    *rolled against*, which is a different sentence. Noted.
     """
-    me = c.me
-    held = sorted(c.world.relations.targets(Relation.GRABBED_BY, me))
-    prisoner = held[0] if held else None
-    waiver = c.no_provoke(from_=prisoner, until=When.EOT) if prisoner else None
-    try:
+    with c.hauling():
         c.move(c.speed_of())
-    finally:
-        if waiver is not None:
-            c.world.effects.end(waiver, "the march is over")
-    if prisoner is None or not alive(c.world, prisoner):
-        return
-    if not c.adjacent(prisoner):
-        beside = _free_square_within(c, me, 1, mover=prisoner)
-        if beside:
-            where = c.world.decide(me, "slide", beside, f"{c.ref}: dragged along")
-            c.slide(c.speed_of(), on=prisoner, to=where)
     c.note("m4939a4: an opportunity attack that misses it should hit the prisoner")
 
 

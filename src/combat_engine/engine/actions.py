@@ -198,6 +198,7 @@ def legal(
     out.extend(_spending(world, encounter, actor))
     out.extend(_action_points(world, encounter, actor))
     out.extend(_manoeuvres(world, encounter, actor))
+    out.extend(_drags(world, encounter, actor))
     out.extend(_stabilising(world, encounter, actor))
     out.extend(_first_aid(world, encounter, actor))
     out.extend(_ally_unlocks(world, encounter, actor))
@@ -2541,7 +2542,7 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
 _SHED = "shed light"
 
 GRANTABLE = frozenset({
-    "aid_attack", "aid_defence", "command", "dismount", "escape",
+    "aid_attack", "aid_defence", "command", "dismount", "drag", "escape",
     "instinctive", "mount", "move_zone", "pull_grabbed", "second_wind",
     "shift",
     # **`move_companion` arrived with its reader**, which is the rule
@@ -4306,6 +4307,28 @@ def _manoeuvres(world: World, encounter: Encounter, actor: int) -> list[Action]:
     return out
 
 
+def _drags(world: World, encounter: Encounter, actor: int) -> list[Action]:
+    """Walk up to half your speed and take somebody you hold with you. #2415."""
+    from .movement import reachable
+    from .query import can_move, can_walk, speed
+
+    held = [who for who in sorted(world.relations.targets(Relation.GRABBED_BY, actor))
+            if alive(world, who)]
+    pos = world.get(actor, Position)
+    if not held or pos is None or not (can_move(world, actor) and can_walk(world, actor)):
+        return []
+    # A card may make it cheaper, and the cheaper one stands in for the printed.
+    costs = [cost for what, cost in _granted(world, actor) if what == "drag"]
+    pay = next((cost for cost in (*costs, ActionType.STANDARD)
+                if encounter.can_spend(actor, cost)), None)
+    if pay is None:
+        return []
+    ways = reachable(world, actor, speed(world, actor) // 2, kind="walk")
+    return [Action(kind="drag", cost=pay, targets=(who,), dest=dest,
+                   path=tuple(way))
+            for who in held for dest, way in sorted(ways.items()) if dest != pos.square]
+
+
 # --------------------------------------------------------------------------
 # Doing it
 # --------------------------------------------------------------------------
@@ -5483,6 +5506,16 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         held.drop_cost = ActionType.FREE
         world.bus.emit(Note(text=f"{actor} sheds light {radius}"))
         return True
+
+    if action.kind == "drag":
+        from .cast import Cast
+
+        who = action.targets[0]
+        cast = Cast(world=world, me=actor, ref="manoeuvre:drag", targets=[who], target=who)
+        if not cast.move_grabbed(on=who):
+            return False
+        with cast.hauling(only=who):
+            return walk(world, actor, list(action.path)) > 0
 
     if action.kind == "pull_grabbed":
         # The grant says a square; `forced` is what moves anybody, so the

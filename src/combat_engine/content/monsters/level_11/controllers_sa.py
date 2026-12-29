@@ -70,7 +70,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from combat_engine.content.monsters.level_03.skirmishers import _free_square_beside
 from combat_engine.content.monsters.level_07.brutes import (
     _aura,
     _crowded,
@@ -2853,24 +2852,10 @@ def _holds_nobody(world: World, eid: int) -> bool:
     requires_text="usable only when nothing is engulfed",
 )
 def m4665a1(c: Cast) -> None:
-    """Swallowing somebody, as far as the engine holds it.
+    """Swallowing somebody, as far as the engine holds it: beside it rather than inside.
 
-    The grab, the daze and the burn are exact, and so is the automatic hit
-    against an immobilised creature. **The three clauses the old note
-    reserved for `c.engulf` are written, and none of them wanted a new
-    verb**: the victim is dragged along by a `Moved` watch, the opening it
-    would otherwise be given is taken away by `c.no_provoke(from_=)`, and
-    the shift out is hung on the grab's `on_end` -- which runs after
-    `Effects._lift`, so the creature is no longer immobilised by the time it
-    steps.
-
-    The drag lands the victim **beside** the m4665 rather than inside it,
-    for m2795a0's reason: the square a body this size has just left is the
-    wrong destination, and the pull that put the victim there in the first
-    place leaves it adjacent too. Each hold is ended with the grab rather
-    than left to the encounter clock, so a creature that gets away is not
-    still being dragged about.
-
+    The victim comes along and gets no swing for it, and everything ends with the grab.
+    The shift out is on the grab's `on_end`, which runs after the hold is lifted.
     No damage line at all: the hold is the whole of a hit.
     """
     victim = c.target
@@ -2889,21 +2874,12 @@ def m4665a1(c: Cast) -> None:
     if swallowed is None:
         return
 
-    def drag(ev: Moved) -> None:
-        if ev.actor != me or c.adjacent(victim):
-            return
-        landing = _free_square_beside(c, me)
-        if landing is not None:
-            c.pull(1, on=victim, to=landing)
-
-    carried = c.watch(Moved, drag, until=When.ENCOUNTER, on=me, label=c.ref)
-    opening = c.no_provoke(from_=victim, on=me, until=When.ENCOUNTER)
+    carried = c.hauls(only=victim)
 
     def released() -> None:
         c.world.effects.end(swallowed, "the grab ended")
-        c.world.effects.end(carried, "the grab ended")
-        if opening is not None:
-            c.world.effects.end(opening, "the grab ended")
+        for laid in carried:
+            c.world.effects.end(laid, "the grab ended")
         if alive(c.world, victim):
             c.shift(1, who=victim, toward=me)
 

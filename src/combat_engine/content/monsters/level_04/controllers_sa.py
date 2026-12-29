@@ -3644,22 +3644,8 @@ def m6563a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6563a1(c: Cast) -> None:
-    """`Moved` and not `MoveEnd`, because the captive has to be put down
-    relative to where the captor has arrived. The destination is named rather
-    than a distance given -- "a space of its choice adjacent to it" -- which
-    is what `to=` is for; a teleport, because the haul is not the captive's
-    own movement and must not provoke."""
-    me = c.me
-
-    def hauled(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for victim in c.grabbing(of=me):
-            sq = _free_square_beside(c, me)
-            if sq is not None:
-                c.teleport(99, who=victim, to=sq)
-
-    c.watch(Moved, hauled, until=When.ENCOUNTER, on=me, label=c.ref)
+    """What it holds comes along when it moves. #2590."""
+    c.hauls(quiet=False)
 
 
 @power(

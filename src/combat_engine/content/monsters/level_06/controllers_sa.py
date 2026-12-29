@@ -277,7 +277,8 @@ def m1007a3(c: Cast) -> None:
     victim = next(iter(c.grabbing()), None)
     if victim is None or not c.strike(on=victim):
         return
-    c.shift(c.speed_of(), who=c.me, share=True)
+    with c.hauling(only=victim, quiet=False):
+        c.move(c.speed_of())
 
 
 @power(
