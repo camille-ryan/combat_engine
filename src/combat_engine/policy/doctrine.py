@@ -259,6 +259,7 @@ from combat_engine.engine.query import (
     flankers,
     granted_actions,
     is_,
+    kinds_of,
     notices,
     speed,
     squares,
@@ -1792,8 +1793,8 @@ def _would_be_flanked(world: Any, actor: int, dest: Any) -> bool:
     return False
 
 
-def _hazard_at(world: Any, actor: int, dest: Any) -> float:
-    """What a found, armed trap in `dest` would cost this creature. `#981`.
+def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
+    """What found, armed traps in `dest` or on the way there would cost it. `#981`.
 
     **Hit points of its own output put at risk**, through `threat.risked`,
     which is the currency `conceded` and `threat_conceded` already work in.
@@ -1822,13 +1823,18 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
     room does not nail anybody to the spot. And one that takes a single creature by
     chance is shared by everybody it could take.
 
+    **One that is stepped on goes off on the way as well**, under any part of the body,
+    and one that leaves this creature alone costs it nothing. #2574.
+
     Positive is a cost, and the weight is negative. Below 0 for getting out of reach.
     """
     from combat_engine.engine.components import Initiative, Position, Trap
     from combat_engine.engine.rng import average, dice_or_flat
-    from combat_engine.engine.traps import covers, plate
+    from combat_engine.engine.traps import covers, plate, sets_off
 
-    here = _square_of(world, actor)
+    side, here = world.get(actor, Side), _square_of(world, actor)
+    body = [(x - here[0], y - here[1]) for x, y in squares(world, actor)] if here else [(0, 0)]
+    trod = {(x + dx, y + dy) for x, y in (*path, dest) for dx, dy in body}
     worst = there = now = 0.0
     for eid, trap in world.each(Trap):
         if not trap.found or trap.sprung or trap.disabled:
@@ -1840,11 +1846,17 @@ def _hazard_at(world: Any, actor: int, dest: Any) -> float:
             continue
         reach = plate(world, eid)
         ticks = world.get(eid, Initiative) is not None
+        if not ticks and not sets_off(world, eid, actor):
+            continue
+        if ticks and ((trap.spares and kinds_of(world, actor) & set(trap.spares)) or (
+                (trap.spares_foes or trap.aims == "enemies")
+                and side is not None and side.team is not Team.PC)):
+            continue
         if ticks:
             store = T.memo(world, TRAPS)
             if (reach := store.get((_round(world), eid))) is None:
                 reach = store[(_round(world), eid)] = covers(world, eid)
-        if dest not in reach and not (ticks and here in reach):
+        if (dest not in reach and here not in reach) if ticks else trod.isdisjoint(reach):
             continue
         try:
             hurts = average(dice_or_flat(trap.damage))
@@ -2350,7 +2362,7 @@ def doctrine_features(
             # bit `#1016`/`#959` added and without it this term would make
             # every creature dodge every trap on the board, armed or not,
             # seen or not.
-            hazard = _hazard_at(world, actor, dest) + _walk_burns(
+            hazard = _hazard_at(world, actor, dest, action.path) + _walk_burns(
                 world, actor, dest, action.path)
             if hazard:
                 f["into_hazard"] = hazard

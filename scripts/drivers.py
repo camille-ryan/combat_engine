@@ -175873,6 +175873,61 @@ def a_price_of_two_swings_minds_the_target(out: Result) -> None:
              f"{T.swings_with('m249a2')} {T.swings_with('m5910a3')}")
 
 
+def a_known_trap_counts_on_the_way(out: Result) -> None:
+    """It minded a found trap where a walk ended, and strolled across one. #2574."""
+    from random import Random
+
+    from combat_engine.content import loader
+    from combat_engine.content.terrain import arm
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Initiative, Position, Trap
+    from combat_engine.engine.types import Size, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def laid(team: Team = Team.PC, found: bool = True) -> tuple[Any, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(24, 16), Rng(3), Bus())
+        me = loader.spawn(w, "m1000", (2, 8), team=team)
+        loader.spawn(w, "m1000", (14, 8), team=Team.ENEMY if team is Team.PC else Team.PC)
+        trap = arm(w, (5, 8), level=3, pick=Random(11))
+        Encounter(w).start()
+        it = w.need(trap, Trap)
+        it.shape, it.found, it.damage, it.wakes = "", found, "2d6", 0
+        w.drop(trap, Initiative)
+        return w, me, trap
+
+    over = ((3, 8), (4, 8), (5, 8), (6, 8), (7, 8))
+    round_ = ((3, 7), (4, 7), (5, 7), (6, 7), (7, 8))
+    w, me, trap = laid()
+    on, by = (D._hazard_at(w, me, (7, 8), path) for path in (over, round_))
+    out.that(on == D._hazard_at(w, me, (5, 8)) > 0 == by,
+             "**across a found trap costs as much as onto it, and round it nothing**",
+             f"across {on:.2f}, round {by:.2f}")
+    w, me, _ = laid(found=False)
+    out.that(D._hazard_at(w, me, (7, 8), over) == 0, "control: not found, not feared")
+    w, me, trap = laid(Team.ENEMY)
+    seen = D._hazard_at(w, me, (7, 8), over)
+    w.need(trap, Trap).spares_foes = True
+    spared = D._hazard_at(w, me, (7, 8), over)
+    out.that(seen > 0 == spared, "**one that leaves the monsters alone costs a monster nothing**",
+             f"{seen:.2f} and {spared:.2f}")
+    w, me, trap = laid(Team.ENEMY)
+    w.add(trap, Initiative(bonus=5))
+    D.forget()
+    seen = D._hazard_at(w, me, (5, 8))
+    w.need(trap, Trap).spares_foes = True
+    out.that(seen > 0 == D._hazard_at(w, me, (5, 8)), "and so with one that has its own turn",
+             f"{seen:.2f}")
+    w, me, _ = laid()
+    w.need(me, Position).size = Size.LARGE
+    beside = tuple((x, 7) for x in range(3, 8))
+    out.that(D._hazard_at(w, me, (7, 7), beside) > 0 == D._hazard_at(
+        w, me, (7, 9), tuple((x, 9) for x in range(3, 8))),
+             "**a big one sets it off with any part of its body**")
+
+
 def a_save_handed_out_is_worth_what_it_ends(out: Result) -> None:
     """`p12651`: "The target makes a saving throw with a +2 power bonus". The AI gave it no
     worth, and left a friend burning or held with this in hand. #2561."""
@@ -229121,6 +229176,10 @@ DRIVERS = {
     "a_price_counts_extras": (
         a_price_counts_what_the_attack_sets_off,
         "the AI's price holds what an attack sets off (#1941, #2033, #2085, #2101)",
+    ),
+    "known_trap_on_the_way": (
+        a_known_trap_counts_on_the_way,
+        "the AI counts a found trap it walks across, and not one that spares it (#2574)",
     ),
     "save_worth": (
         a_save_handed_out_is_worth_what_it_ends,
