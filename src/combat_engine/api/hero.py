@@ -11,7 +11,7 @@ from __future__ import annotations
 import dis
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from functools import cache
 from itertools import pairwise
@@ -666,9 +666,9 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         label = _tongue(ref, wire)
         facts = f"{SPOKEN[ref]} kinds of foe up to level 10 speak it." if ref in SPOKEN else ""
     elif q.key == "knack":
-        label = _knack(ref)
+        label = _knack(ref, sheet.background)
         facts = ("You can pick it with your trained skills. It is not trained by itself."
-                 if ref not in SKILLS else "")
+                 if ref.startswith("learn:") else "")
     elif q.key == "skill":
         label = _title(ref)
         if ref in chargen.background_learned(sheet.background, sheet.choices):
@@ -677,9 +677,12 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         label = wire.power(ref).rpartition(" - ")[2]
         text, more["brief"] = _past(ref)
         learns = chargen.background_learnable(ref, sheet.cls, sheet.chassis)
-        facts = more["brief"] + (
-            f", or {_either([_title(s) for s in learns])} as a class skill"
-            if learns and more["brief"].startswith("+2") else "")
+        facts = more["brief"]
+        if chargen.background_skills(ref):
+            if learns:
+                facts += f", or {_either([_title(s) for s in learns])} as a class skill"
+            if ref in languages.TONGUES:
+                facts += f", or {_tongues(languages.TONGUES[ref])}"
         more["wants"] = _wants(ref)
         more["shelf"], *more["shelves"] = _past_shelves(ref)
     elif q.key == "fork":
@@ -782,8 +785,14 @@ def _past(ref: str) -> tuple[str, str]:
     if own.learns:
         gives.append(f"{_either([_title(s) for s in own.learns], 'and')} as "
                      + ("class skills" if len(own.learns) > 1 else "a class skill"))
+    if ref in languages.GIVES:
+        gives.append(_tongues(languages.GIVES[ref][1:]))
+    elif ref in languages.CHOICES:
+        gives.append(_tongues(languages.CHOICES[ref][0][2]))
     if skills := [_title(s) for s in chargen.background_skills(ref)]:
         gives.insert(0, f"+2 to {_either(skills)}")
+    elif ref in languages.TONGUES:
+        gives.append(_tongues(languages.TONGUES[ref]))
     said = "; ".join(gives)
     if own.owed or not gives:
         what = "The language" if own.owed == ("language",) else "The rest" if gives else "What"
@@ -791,8 +800,18 @@ def _past(ref: str) -> tuple[str, str]:
     return text, said
 
 
-def _knack(ref: str) -> str:
-    """What a background can leave a hero with: +2 to a skill, or a class skill."""
+def _tongues(words: Sequence[str]) -> str:
+    """What a page gives of languages: the one it names, or a choice."""
+    few = len(words) <= FEW_NAMES
+    return f"{_either([w.title() for w in words])} as a language" if few else (
+        "a language of your choice")
+
+
+def _knack(ref: str, past: str = "") -> str:
+    """What a background can leave a hero with: +2 to a skill, a class skill, a language."""
+    if ref == "language":
+        said = _tongues(languages.TONGUES[past]) if past else "a language"
+        return said[:1].upper() + said[1:]
     return f"+2 to {_title(ref)}" if ref in SKILLS else (
         f"{_title(ref.removeprefix('learn:'))} as a class skill")
 
@@ -1001,6 +1020,8 @@ def _giver(q: maker.Question) -> str:
     """What a choice comes with, in a word for the player."""
     if themes.asks(q.kind):
         return "theme"
+    if q.kind in chargen.background_picks():
+        return "background"
     if any(q.kind in line.granted() for line in chargen.RACES.values()):
         return "ancestry"
     return "item" if ITEMS_OWN.match(q.kind) else "feat"
@@ -1304,7 +1325,9 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
         # A feat or theme only suggested gives nothing yet.
         sure = set(settled.values())
         spoken = languages.given(sheet.race, sure & set(sheet.feats),
-                                 sheet.theme if sheet.theme in sure else "", level)[0]
+                                 sheet.theme if sheet.theme in sure else "", level,
+                                 sheet.background if sheet.background in sure else "",
+                                 sheet.choices)[0]
         asks = [slot for slot, q, _, _ in asked.slots
                 if q.key == "language" and (q.kind == "born" or q.kind in sure)]
         spoken += [settled[slot] for slot in asks if slot in settled]
@@ -1373,9 +1396,10 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
             groups=_groups(key, slots, questions, wire)))
         if key in opens:
             steps[-1].groups += _groups("opens", opens[key], questions, wire)
-        if key in ("race", "feat"):
+        if key in ("race", "background", "feat"):
             steps[-1].groups += _groups("language", [
-                s for s in tongues if (questions[s.id].kind == "born") == (key == "race")],
+                s for s in tongues if key == (
+                    "race" if questions[s.id].kind == "born" else _giver(questions[s.id]))],
                 questions, wire)
         if key == "theme":
             for kind, more in own.items():

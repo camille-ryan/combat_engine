@@ -6121,17 +6121,20 @@ def background_gift(ref: str, pinned: Iterable[str] = ()) -> tuple[str, str]:
       hero's other languages.
 
     Nobody asked is the +2, on the first skill printed: reproducible, and it
-    needs no scoring. `("", "")` for a page that lists no skill.
+    needs no scoring. A page with languages and no skill gives the language, and
+    `("", "")` is for one with neither.
     """
+    from .languages import TONGUES
+
     skills = background_skills(ref)
     for said in pinned:
-        if said == f"background:{ref}:language":
+        if said == f"background:{ref}:language" and ref in TONGUES:
             return "language", ""
         if said.startswith(f"background:{ref}:"):
             _, _, *how, skill = said.split(":")
             if skill in skills:
                 return "learn" if how == ["learn"] else "bonus", skill
-    return ("bonus", skills[0]) if skills else ("", "")
+    return ("bonus", skills[0]) if skills else ("language" if ref in TONGUES else "", "")
 
 
 def background_skill(ref: str, pinned: Iterable[str] = ()) -> str:

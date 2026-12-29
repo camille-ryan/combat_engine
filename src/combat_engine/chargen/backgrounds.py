@@ -16,7 +16,8 @@ class Benefit:
     learns: tuple[str, ...] = ()
     #: What it adds to: a skill, or "initiative".
     bonus: dict[str, int] = field(default_factory=dict)
-    #: What does not work yet: "language", or "other" for the rest of the page.
+    #: What does not work yet: "language", one no adventure here is written in, or "other"
+    #: for the rest of the page. The languages it does give are in `languages`.
     owed: tuple[str, ...] = ()
 
 
@@ -25,31 +26,30 @@ def _both(value: int, *skills: str, owed: tuple[str, ...] = ()) -> Benefit:
     return Benefit(skills, dict.fromkeys(skills, value), owed)
 
 
-_TONGUE = ("language",)
 _OTHER = ("other",)
 _ALL_OWED = Benefit(owed=_OTHER)
 
 BENEFITS: dict[str, Benefit] = {
-    "x6_1": _both(2, "diplomacy", owed=_TONGUE),
-    "x6_2": _both(1, "perception", owed=_TONGUE),
+    "x6_1": _both(2, "diplomacy"),
+    "x6_2": _both(1, "perception"),
     "x6_3": _ALL_OWED,
     "x6_4": _both(1, "streetwise", "thievery"),
-    "x6_5": _both(2, "streetwise", owed=_TONGUE),
+    "x6_5": _both(2, "streetwise"),
     "x6_6": _ALL_OWED,
     "x6_7": _ALL_OWED,
     "x6_8": _both(2, "thievery", owed=_OTHER),
     "x6_9": Benefit(bonus={"initiative": 1}, owed=_OTHER),
-    "x6_10": Benefit(owed=("language", "other")),
+    "x6_10": _ALL_OWED,
     "x6_11": Benefit(bonus={"perception": 2}),
-    "x6_12": _both(2, "dungeoneering", owed=_TONGUE),
+    "x6_12": _both(2, "dungeoneering"),
     "x6_13": _both(1, "athletics", "nature"),
-    "x6_14": _both(2, "nature", owed=_TONGUE),
+    "x6_14": _both(2, "nature"),
     "x6_15": _both(1, "arcana", "nature"),
-    "x6_16": Benefit(owed=("language", "other")),
+    "x6_16": _ALL_OWED,
     "x6_17": _ALL_OWED,
-    "x6_18": Benefit(owed=("language", "other")),
+    "x6_18": _ALL_OWED,
     "x6_19": _both(1, "stealth", "thievery"),
-    "x6_20": Benefit(owed=("language", "other")),
+    "x6_20": _ALL_OWED,
     "x6_21": _ALL_OWED,
     "x6_22": _both(3, "endurance"),
     "x6_23": _both(1, "acrobatics", "athletics"),
@@ -69,8 +69,8 @@ BENEFITS: dict[str, Benefit] = {
     "x6_38": _both(1, "bluff", "thievery"),
     "x6_39": _both(1, "stealth", "perception"),
     "x6_40": _both(1, "nature", "perception"),
-    "x6_41": _both(2, "nature", owed=_TONGUE),
-    "x6_42": _both(2, "insight", owed=_TONGUE),
+    "x6_41": _both(2, "nature"),
+    "x6_42": _both(2, "insight"),
     "x6_43": _both(1, "perception", "insight"),
     "x6_44": _ALL_OWED,
     "x6_45": _both(1, "bluff", "thievery"),
@@ -84,7 +84,7 @@ BENEFITS: dict[str, Benefit] = {
     "x6_52": _both(1, "arcana", "bluff"),
     "x6_53": _both(1, "intimidate", "thievery"),
     "x6_54": _ALL_OWED,
-    "x6_55": _both(2, "religion", owed=_TONGUE),
+    "x6_55": _both(2, "religion"),
     "x6_56": _ALL_OWED,
     "x6_57": _ALL_OWED,
     "x6_58": _ALL_OWED,
@@ -117,21 +117,21 @@ BENEFITS: dict[str, Benefit] = {
     "x6_169": _ALL_OWED,
     "x6_272": Benefit(bonus={"diplomacy": 2}, owed=_OTHER),
     # As x6_50, and a language.
-    "x6_276": Benefit(owed=("language", "other")),
+    "x6_276": _ALL_OWED,
     "x6_282": _ALL_OWED,
     "x6_523": Benefit(bonus={"arcana": 2, "dungeoneering": 2}, owed=_OTHER),
     "x6_570": _ALL_OWED,
     "x6_595": Benefit(bonus={"acrobatics": 2, "diplomacy": 2}),
-    "x6_747": _both(2, "history", owed=("language", "other")),
+    "x6_747": _both(2, "history", owed=_OTHER),
     # The bonuses of these are for some checks only, or while shifting.
     "x6_748": Benefit(("stealth", "nature"), owed=_OTHER),
     "x6_749": _ALL_OWED,
-    "x6_750": Benefit(owed=("language", "other")),
-    "x6_751": Benefit(owed=("language", "other")),
+    "x6_750": _ALL_OWED,
+    "x6_751": _ALL_OWED,
     "x6_752": Benefit(("intimidate",), owed=("language", "other")),
     "x6_753": Benefit(owed=("language", "other")),
     "x6_754": Benefit(("athletics",), owed=("language", "other")),
     "x6_755": Benefit(("nature",), owed=("language", "other")),
     "x6_756": Benefit(("bluff", "diplomacy"), owed=("language", "other")),
-    "x6_757": _both(2, "stealth", owed=_TONGUE),
+    "x6_757": _both(2, "stealth"),
 }

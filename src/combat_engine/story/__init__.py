@@ -652,7 +652,7 @@ class Sheet:
         from combat_engine.chargen import languages
 
         return languages.spoken(self.race, self.feats, self.theme, self.level,
-                                self.languages)
+                                self.languages, self.background, self.choices)
 
     @property
     def before(self) -> Sheet:
@@ -1076,7 +1076,8 @@ class Party:
                 background=history, theme=theme, worships=god,
                 race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
                 scores=scores, xp=xp.at(level),
-                languages=languages.deal(f"{seed}:{key}", race, taken, theme, level),
+                languages=languages.deal(f"{seed}:{key}", race, taken, theme, level,
+                                         history, picked),
             ))
             if due := themes.lessons(theme, kept):
                 from combat_engine.story import maker

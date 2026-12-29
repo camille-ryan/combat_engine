@@ -291,14 +291,18 @@ def ask_people(answer: Answerer, cls: str, build: chargen.Build,
 
 
 def ask_languages(answer: Answerer, key: str, race: str, feats: list[str],
-                  theme: str, level: int, have: Iterable[str] | None = None) -> list[str]:
+                  theme: str, level: int, have: Iterable[str] | None = None,
+                  background: str = "", pinned: Iterable[str] = ()) -> list[str]:
     """The languages a page leaves to the player. The usual ones are the dealer's. #2176.
 
     At a new level `have` is what was picked before, and only what is new is asked: a
-    hero from before there were languages keeps their ancestry's usual ones.
+    hero from before there were languages keeps their ancestry's usual ones, and their
+    background's.
     """
-    dealt = languages.deal(key, race, feats, theme, level) if have is None else []
-    known, slots = languages.given(race, feats, theme, level)
+    pinned = [*pinned]
+    dealt = languages.deal(key, race, feats, theme, level, background, pinned
+                           ) if have is None else []
+    known, slots = languages.given(race, feats, theme, level, background, pinned)
     out, left = [], list(have or ())
     for slot in slots:
         offer = languages.offers(slot, known)
@@ -311,7 +315,7 @@ def ask_languages(answer: Answerer, key: str, race: str, feats: list[str],
             continue
         if not offer:
             continue
-        if have is not None and slot[0] == "born":
+        if have is not None and slot[0] in ("born", background):
             known.append(offer[0])
             continue
         options = [Option(ref=w) for w in offer]
@@ -328,8 +332,8 @@ def ask_languages(answer: Answerer, key: str, race: str, feats: list[str],
 def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
                    show: int | None, chassis: str = "",
                    who: chargen.Character | None = None) -> str:
-    """Where a hero comes from, and what it gives: +2 to one of its skills, or one of them
-    on the class's list. #1762, #2419.
+    """Where a hero comes from, and what it gives: +2 to one of its skills, one of them on
+    the class's list, or a language its page names. #1762, #2419.
 
     `who` is the hero so far: what they may not have is told apart, never offered. #2421.
     """
@@ -348,6 +352,9 @@ def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
         default=_index_of(options, dealt), barred=barred))].ref
     options = [Option(ref=s) for s in pool[ref]] + [
         Option(ref=f"learn:{s}") for s in chargen.background_learnable(ref, cls, chassis)]
+    spoken = languages.given(who.race, (), "", 1)[0] if who is not None else []
+    if set(languages.TONGUES.get(ref, ())) - set(spoken):
+        options.append(Option(ref="language"))
     if len(options) > 1:
         question = Question(key="knack", prompt="What did it leave you with?",
                             options=options, default=0)
@@ -1071,7 +1078,8 @@ def interview(
         background=history, theme=theme, worships=god,
         race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
         scores=chose, arms=arms, race_up=race_up, xp=xp.at(level),
-        languages=ask_languages(answer, f"{seed}:{cls}", race, taken, theme, level),
+        languages=ask_languages(answer, f"{seed}:{cls}", race, taken, theme, level,
+                                background=history, pinned=picked),
     )
 
 
@@ -1297,4 +1305,5 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
     up = train(chargen.replace(up, choices_pinned=tuple(records)), answer, seed=seed)
     return chargen.replace(
         up, choices_pinned=tuple(sorted(up.choices_pinned)), languages=tuple(ask_languages(
-            answer, "", up.race, up.feats, up.theme, up.level, sheet.languages)))
+            answer, "", up.race, up.feats, up.theme, up.level, sheet.languages,
+            up.background, up.choices_pinned)))

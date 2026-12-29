@@ -103043,13 +103043,14 @@ def a_background_gives_one_of_three_things(out: Result) -> None:
 
     from combat_engine import chargen
     from combat_engine.chargen import Character, class_training, skill_pool, spawn
+    from combat_engine.chargen.languages import TONGUES
     from combat_engine.engine.components import Mods, Skills
 
     cls = "fighter"
     listed = set(skill_pool(cls)[0]) | set(chargen.given_skills(cls, ""))
     ref, new = next((r, chargen.background_learnable(r, cls)[0])
                     for r, _ in chargen._background_pool()
-                    if len(chargen.background_skills(r)) > 1
+                    if len(chargen.background_skills(r)) > 1 and r in TONGUES
                     and chargen.background_learnable(r, cls))
     first, last = chargen.background_skills(ref)[0], chargen.background_skills(ref)[-1]
     out.that(new not in listed and new in chargen.background_skills(ref)
@@ -103121,6 +103122,7 @@ def a_background_pays_its_own_benefit(out: Result) -> None:
     from combat_engine import chargen, db
     from combat_engine.chargen import Character, spawn
     from combat_engine.chargen.backgrounds import BENEFITS
+    from combat_engine.chargen.languages import CHOICES, GIVES, SPOKEN
     from combat_engine.engine.components import Initiative, Mods
     from combat_engine.engine.skills import SKILLS
 
@@ -103157,9 +103159,14 @@ def a_background_pays_its_own_benefit(out: Result) -> None:
                         for skill in _re.findall(word + "|initiative", got[2]):
                             bonus[skill] = int(got[1])
             have = BENEFITS[ref]
-            tongue = bool(_re.search(r"languages?\b", low))
-            if (learns, bonus, tongue) != (set(have.learns), have.bonus,
-                                           "language" in have.owed):
+            # What the page gives of languages: any, or those it names that are spoken here.
+            tongue: set[str] = set()
+            if _re.search(r"languages?\b", low):
+                tongue = set(SPOKEN) if "of your choice" in low else {
+                    w for w in SPOKEN if w in low.partition("when not")[0]} or {"owed"}
+            pay = set(CHOICES[ref][0][2]) if ref in CHOICES else set(GIVES.get(ref, ())[1:])
+            if (learns, bonus, tongue) != (set(have.learns), have.bonus, pay | (
+                    {"owed"} if "language" in have.owed else set())):
                 wrong.append((ref, learns, bonus, tongue))
         out.that(not wrong, "and what is written is what the page says", f"{wrong}")
 
@@ -103185,6 +103192,104 @@ def a_background_pays_its_own_benefit(out: Result) -> None:
     dealt = {r for r, _ in chargen._background_pool()}
     out.that(all(not BENEFITS[r].bonus and not BENEFITS[r].learns for r in dealt & set(BENEFITS)),
              "nobody dealt a background changes", f"{sorted(dealt & set(BENEFITS))}")
+
+
+def a_background_gives_a_language(out: Result) -> None:
+    """A page's own benefit may be a language, and one that lists languages offers one in
+    place of its +2. The hero page asks, and the hero speaks it. #2419."""
+    import re as _re
+    from dataclasses import replace
+
+    from combat_engine import chargen, db
+    from combat_engine.api import hero as page
+    from combat_engine.chargen.languages import SPOKEN, TONGUES
+    from combat_engine.story import Party, maker
+
+    # The lists read a second way, off the pages.
+    said = {k: m[1].lower() for k, v in db.localisation().items() if k.startswith("x6_")
+            and (m := _re.search(r"Associated Languages?:\s*(.*?)(?: benefit:|\n|$)",
+                                 v.get("rules_text", ""), _re.I))}
+    if said:
+        want = {}
+        for ref, line in said.items():
+            named = {w for w in SPOKEN if _re.search(rf"\b{w}\b", line)}
+            if line.startswith("any"):
+                named = set(SPOKEN) - named
+            elif _re.search(r"spoken by your|imitated", line):
+                named = set(SPOKEN)
+            if named:
+                want[ref] = named
+        got = {ref: set(words) for ref, words in TONGUES.items()}
+        out.that(want == got and len(got) > 70, "each page offers the languages it lists",
+                 str({r: (want.get(r), got.get(r)) for r in want.keys() | got.keys()
+                      if want.get(r) != got.get(r)}))
+        out.that(all(len(set(said[r].split())) <= 6 for r in said.keys() - got.keys()),
+                 "and those left out name none spoken here",
+                 str(sorted({said[r] for r in said.keys() - got.keys()})))
+
+    def draft(past: str, race: str = "r2", **more: str) -> tuple[Any, dict[str, Any], list[str]]:
+        made = page.draft(1, 3, "", {
+            "class:0": "warlord", "race:0": race, "background:0": past,
+            **{k.replace("__", ":"): v for k, v in more.items()}}, Party())
+        slots = {s.id: s for x in made.steps for g in x.groups for s in g.slots}
+        return made, slots, [s.key for s in made.steps for g in s.groups for x in g.slots
+                             if x.id.startswith("language:x6")]
+
+    def refs(slots: dict[str, Any], id_: str) -> list[str]:
+        return [o.ref for o in slots[id_].options] if id_ in slots else []
+
+    one, few, own, choice = "x6_150", "x6_301", "x6_2", "x6_1"
+    made, slots, asks = draft(one)
+    label = {o.ref: o.label for o in slots["knack:0"].options}.get("language")
+    out.that(label == "Draconic as a language" and made.hero.speaks == ["Common", "Dwarven"]
+             and slots["knack:0"].suggested != "language" and not asks,
+             "it is offered in place of the +2, and nobody has it unasked", f"{label}")
+    made, _, asks = draft(one, knack__0="language")
+    out.that(made.hero.speaks == ["Common", "Dwarven", "Draconic"] and not asks
+             and made.hero.unspoken == 0,
+             "one the page names is spoken once it is picked, with nothing more to ask",
+             f"{made.hero.speaks} {asks}")
+    made, slots, asks = draft(few, knack__0="language")
+    out.that(asks == ["background"] and refs(slots, f"language:{few}:0") == ["draconic", "goblin"]
+             and made.hero.unspoken == 1,
+             "where it names more, the background's step asks which", f"{asks}")
+    made, _, _ = draft(few, knack__0="language", **{f"language__{few}__0": "goblin"})
+    out.that(made.hero.speaks == ["Common", "Dwarven", "Goblin"], "and that one is spoken",
+             str(made.hero.speaks))
+    out.that("language" not in refs(draft(one, race="r1")[1], "knack:0"),
+             "one their people speak anyway is not offered")
+    given, slots, _ = draft(own)
+    facts = next(o for o in slots["background:0"].options if o.ref == own).facts
+    out.that(given.hero.speaks == ["Common", "Dwarven", "Elven"] and "Elven" in facts
+             and "not in the game" not in facts,
+             "a page's own benefit is given unasked, and its card says it", facts)
+    made, slots, asks = draft(choice, **{f"language__{choice}__0": "giant"})
+    out.that(asks == ["background"] and len(refs(slots, f"language:{choice}:0")) == len(SPOKEN) - 2
+             and made.hero.speaks == ["Common", "Dwarven", "Giant"],
+             "and one of the player's choice is asked for", f"{asks} {made.hero.speaks}")
+
+    want = {"class:0": "warlord", "race:0": "r2"}
+    heroes = [page.made(1, 3, Party(), {**want, **more}, "A")[0] for more in (
+        {"background:0": few, "knack:0": "language", f"language:{few}:0": "goblin"},
+        {"background:0": few}, {"background:0": choice, f"language:{choice}:0": "giant"})]
+    skill = [chargen.background_skill(s.background, s.choices) for s in heroes[:2]]
+    out.that([s.speaks[2:] for s in heroes] == [("goblin",), (), ("giant",)]
+             and skill[0] == "" and skill[1] != "",
+             "a hero who is made has the language or the +2, never both",
+             f"{[s.speaks for s in heroes]} {skill}")
+    # A hero from before this is asked nothing at a new level, and speaks the usual one.
+    old = replace(heroes[2], languages=[])
+    heard: list[str] = []
+
+    def answer(question: Any) -> int:
+        heard.append(f"{question.key}:{question.kind}")
+        return question.default
+
+    up = maker.level_up(old, answer, seed=1)
+    out.that(old.speaks[2:] == ("draconic",) and "language:x6_1" not in heard and heard != []
+             and up.background == choice,
+             "a hero from before speaks the one most foes do, and a new level asks nothing",
+             f"{old.speaks} {heard}")
 
 
 def a_background_asks_who_may_have_it(out: Result) -> None:
@@ -234536,6 +234641,10 @@ DRIVERS = {
         a_background_gives_one_of_three_things,
         "a background gives +2 to a skill, a skill on the class's list or a"
         " language, and only one of them (#2419)",
+    ),
+    "background_tongue": (
+        a_background_gives_a_language,
+        "a background gives a language, or offers one in place of its +2 (#2419)",
     ),
     "background_benefit": (
         a_background_pays_its_own_benefit,
