@@ -126560,7 +126560,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     # struck now, so that weight may move it; `showed` holds that no step sees it.
     planning = {"reach_gained", "takes_flank", "sets_up_flank", "becomes_flanked",
                 "cover_change", "leaves_melee", "reserve_cost", "shoved_from_prey",
-                "is_total_defence", "is_hide", "is_delay", "stance_gain"}
+                "is_total_defence", "is_hide", "is_delay", "stance_gain", "hold_lost"}
     later = planning - {"takes_flank"}
     wild = [DoctrinePolicy(weights={**pol.weights, **dict.fromkeys(later, x)})
             for x in (-1000.0, 1000.0)]
