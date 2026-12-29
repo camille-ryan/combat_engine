@@ -716,6 +716,11 @@ class Movement:
     #: carrying last turn's origin. `query.displaced_this_action` is the
     #: reader. #1250.
     went_from: Square | None = None
+    #: The square its last step left, for "it returns to the last square it occupied". #2522.
+    stepped_from: Square | None = None
+    #: In the middle of a step, and sent back to where that step began. #2522.
+    stepping: bool = False
+    sent_back: bool = False
     #: Who is granting this creature a **running start** it has not run up
     #: for, by ref. Truthy means it has one however little it moved.
     #:
@@ -991,6 +996,8 @@ class Trap:
     rider: tuple[int, str] = (0, "")
     #: The card says a miss does half damage. #2249.
     half_on_a_miss: bool = False
+    #: What else a miss does, in the words `traps._missed` reads. #2522.
+    on_a_miss: tuple[tuple[Any, ...], ...] = ()
     #: **The printed Secondary Attack the primary's hit causes**, as
     #: `(bonus, defence)`, or `(0, "")` for a block that prints none.
     #: `#1709`.
