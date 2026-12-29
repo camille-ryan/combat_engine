@@ -220935,6 +220935,71 @@ def an_adventure_opens_where_its_book_says(out: Result) -> None:
              "two scenes off one page have its talk once, after the first fight", f"{tams} {ids}")
 
 
+def a_page_with_fighting_numbers_has_somebody_on_it(out: Result) -> None:
+    """A page mostly about something else, with an ambush and its numbers at the end. #1871.
+
+    The model is canned: it calls every page empty, and names the porters when asked who is
+    there. They attack, by every answer it gives.
+    """
+    from unittest.mock import patch
+
+    from combat_engine.story import gist, llm
+
+    LINE = "Porters (10): AC 5 (chain mail); MV 12; HD 3; hp 17 each; #AT 1."
+
+    def reads(page: str, there: str = "porters", nature: str = "human",
+              stance: str = "none") -> tuple[gist.Gist, int]:
+        asked: list[str] = []
+
+        def answer(_role: object, _messages: list[dict], schema: dict,
+                   *, tag: str = "") -> dict:
+            have = schema["properties"]
+            asked.append(next(iter(have)))
+            inner = have.get("beings", {}).get("items", {}).get("properties", {})
+            if "starts" in inner:
+                return {"beings": [{"name": there, "does": "They fall on the party.",
+                                    "starts": "attacks"}] if there else []}
+            if inner:
+                return {"beings": [{"name": there, "count": 10, "side": "foe",
+                                    "role": "soldier", "rank": "standard", "nature": nature,
+                                    "theme": ""}], "danger": "easy", "arrives_later": "",
+                        "goal": "", "special": ""}
+            return {"stance": stance, "quote": "", "trigger": "", "wants": "a purse",
+                    "doing": "", "hides": "", "cause": "", "page": "now", "clue": "",
+                    "night": "no", "hard": "normal",
+                    "answer": have.get("answer", {"enum": [""]})["enum"][0]}
+
+        with patch.object(llm, "structured", answer):
+            got = gist.reader(llm.Role(), 5)("The Forge", page)
+        assert got is not None
+        return got, len(asked)
+
+    def who(rows: list[dict]) -> list[str]:
+        return [f["name"] for f in rows]
+
+    got, _ = reads(f"The smith is dead. They fall on the party.\n{LINE}")
+    out.that(who(got.wary) == ["porters"] and [p["name"] for p in got.people] == ["porters"],
+             "whoever has fighting numbers is there, though the page is about something else",
+             f"{got}")
+    out.that(not got.foes, "and never starts it: the page as a whole says no such thing",
+             f"{got.foes}")
+    out.that(got.difficulty == "standard", "nor does it make them the hardest there is")
+    got, _ = reads("Rats.\nRats (10): THAC0 20; hp 1 each; MV 12; AC 7.", "rats", "beast")
+    out.that(who(got.foes) == ["rats"], "a pack of beasts does, and the numbers stand "
+             "either way round", f"{got}")
+    for page, what in (("The smith is dead.", "a page without numbers"),
+                       ("\n".join([LINE] * 5), "a table of everybody in the book"),
+                       ("Porter\nHP 60; Bloodied 30; AC 18", "a card of the fourth edition"),
+                       ("The trap has a THAC0 of 15. Its AC is good.", "a trap")):
+        got, times = reads(page)
+        out.that(got.stance == "none" and not got.wary and times == 2,
+                 f"{what} stays empty, and costs no more questions", f"{got} {times}")
+    got, _ = reads(LINE, there="")
+    out.that(got.stance == "none", "so does one where nobody turns up after all", got.stance)
+    got, _ = reads(LINE, stance="fight")
+    out.that(who(got.foes) == ["porters"], "and a page read as a fight is one, as before")
+
+
 def a_name_a_book_misspells_is_one_person(out: Result) -> None:
     """Two spellings of one name, one of them a slip of the book's, make one person. #2586."""
     import tempfile
@@ -226012,6 +226077,10 @@ DRIVERS = {
     "import_size": (
         an_import_reads_how_big_a_foe_is,
         "a foe an import brings is as big as its card says (#2481)",
+    ),
+    "import_armed": (
+        a_page_with_fighting_numbers_has_somebody_on_it,
+        "a page that prints fighting numbers has somebody on it (#1871)",
     ),
     "import_spelling": (
         a_name_a_book_misspells_is_one_person,
