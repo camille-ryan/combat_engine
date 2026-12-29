@@ -1160,7 +1160,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const lines = makeLines(THREE, board.edges || [], brick);
     ground.add(lines);
     for (const door of doorsOf(board).filter((d) => d.line)) hangOnLine(door);
-    host.dataset.lines = (board.edges || []).map((e) => `${e.squares.map((sq) => sq.join()).join(";")}:${e.kind}`).join(" ");
+    // Read off the pieces, not off what was sent.
+    host.dataset.lines = [...new Set(lines.children.map((m) => m.userData.drawn))].join(" ");
     // A way through: a stone sill where the wall would run, and a post on each side. With
     // them the pieces read as one wall, and nothing stands in front of a mini. #2149.
     for (const [gap, door] of [...(board.doorways || []).map((g) => [g]), ...doorsOf(board).filter((d) => !d.line).map((d) => [d.squares, d])]) {

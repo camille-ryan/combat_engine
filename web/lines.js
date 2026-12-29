@@ -40,6 +40,7 @@ export function makeLines(THREE, edges, brick) {
     mesh.position.set(x, y, z);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData.thing = lineThing(edge);
+    mesh.userData.drawn = `${edge.squares.map((sq) => sq.join()).join(";")}:${edge.kind}`;
     // It turns to glass when it hides a mini, as any wall does.
     if (edge.kind === "wall") mesh.userData.wall = `line${edge.squares.join(";")}`;
     group.add(mesh);

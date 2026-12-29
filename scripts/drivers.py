@@ -118495,7 +118495,7 @@ def a_card_says_in_words_what_is_on_a_creature(out: Result) -> None:
              f"{forced} / {lever} / {twice}")
     hard = "Provides superior cover to whoever is behind it"
     free = ["Does not block line of effect", hard, "Can be attacked and broken"]
-    low, near = gate(replace(bars, low=True)), gate(replace(bars, clear_beside=True))
+    low, near = gate(replace(bars, plain=True)), gate(replace(bars, clear_beside=True))
     out.that(low[2] == "Provides partial cover to whoever is behind it"
              and near[2] == f"{hard}, unless the attacker is next to it",
              "and which cover it gives, and to whom not", f"{low} / {near}")

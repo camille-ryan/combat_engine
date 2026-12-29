@@ -1473,7 +1473,9 @@ def _check_lines(page, check: Checks) -> None:  # noqa: ANN001
             "##############"]
     runs = [((3, 1), (3, 3), "wall", ""), ((3, 3), (3, 4), "door", ""),
             ((5, 1), (5, 3), "fence", "zz bars"), ((5, 3), (5, 4), "portcullis", "zz grate"),
-            ((5, 4), (7, 4), "railing", "zz rail")]
+            ((5, 4), (7, 4), "railing", "zz rail"),
+            # Out in the open: a creature right behind bars is what is pointed at, not they.
+            ((8, 4), (10, 4), "fence", "zz bars")]
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "module.json"
         path.write_text(json.dumps({
@@ -1502,7 +1504,7 @@ def _check_lines(page, check: Checks) -> None:  # noqa: ANN001
         _became(page, lambda: edges.count() > 0)
         kinds = sorted(re.sub(r"edge-?| ", "", c) for c in edges.evaluate_all(
             "all => all.map(n => n.className)"))
-        check.that(kinds.count("wall") == 2 and kinds.count("fence") == 2
+        check.that(kinds.count("wall") == 2 and kinds.count("fence") == 4
                    and kinds.count("railing") == 2 and sum("door" in k for k in kinds) == 2,
                    "the flat board draws each wall, bar, railing and door on its line", str(kinds))
 
@@ -1510,7 +1512,7 @@ def _check_lines(page, check: Checks) -> None:  # noqa: ANN001
         _became(page, lambda: "lines" in _table(page), 30000)
         now = _table(page)
         want = {"2,1;3,1:wall", "2,2;3,2:wall", "4,1;5,1:fence", "4,2;5,2:fence",
-                "5,3;5,4:railing", "6,3;6,4:railing"}
+                "5,3;5,4:railing", "6,3;6,4:railing", "8,3;8,4:fence", "9,3;9,4:fence"}
         check.that(set(now["lines"].split()) == want, "and so does the table", now["lines"])
         hung = {one.rsplit(":", 1)[0] for one in now.get("doors", "").split()}
         check.that(hung == {"2,3;3,3", "4,3;5,3"}, "with the doors hung on theirs", str(hung))
