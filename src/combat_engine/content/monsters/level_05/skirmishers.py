@@ -523,17 +523,10 @@ def m272a2(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("move", lambda c: c.speed_of(at="fly")),
 )
 def m272a3(c: Cast) -> None:
-    """A pass on the wing: the swing is taken first, for the reason levels 1
-    and 4 give on their own rows of this shape -- the flight picks its own
-    destination and one taken first can leave the target out of reach.
-    Leaving provokes nothing from the creature it struck, which is the
-    printed exemption, and the claw is the row that prints it rather than a
-    copy."""
-    c.no_provoke(from_=c.target)
-    use(c.world, c.me, "m272a1", targets=[c.target], spend=False)
-    c.move(_fly_speed(c))
+    c.in_passing(c.speed_of(at="fly"), "m272a1", at="fly")
 
 
 # --------------------------------------------------------------------------
@@ -932,13 +925,10 @@ def m3024a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
+    moves_first=("shift", 4),
 )
 def m3024a2(c: Cast) -> None:
-    """The swing is taken before the step, for the reason the levels below
-    give: the shift picks its own destination and one taken first can leave
-    the target out of reach. The blade is the row that prints it."""
-    use(c.world, c.me, "m3024a0", targets=[c.target], spend=False)
-    c.shift(4)
+    c.in_passing(4, "m3024a0", shifting=True, quiet="")
 
 
 _M3024_SWUNG_AT = "an enemy attacks the m3024"

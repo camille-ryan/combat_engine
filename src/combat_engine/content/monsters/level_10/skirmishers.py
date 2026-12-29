@@ -59,7 +59,6 @@ from typing import Any
 
 from combat_engine.content.monsters.level_03.skirmishers import _free_square_beside
 from combat_engine.content.monsters.level_04.skirmishers import _struck
-from combat_engine.content.monsters.level_05.skirmishers import _fly_speed
 from combat_engine.content.monsters.level_06.skirmishers import _after_moving, _renew
 from combat_engine.content.monsters.level_07.soldiers import _recharge_on
 from combat_engine.content.monsters.level_08.skirmishers import _adjacent_foe
@@ -138,15 +137,6 @@ from combat_engine.engine.triggers import Trigger, ally_within, both, not_me
 #: The four defences, for a printed "a +2 bonus to all defenses".
 EVERY_DEFENCE: tuple[Defense, ...] = (AC, FORT, REF, WILL)
 
-
-def _fly(c: Cast, squares_: int) -> int:
-    """Cover ground at the fly speed rather than at the walk.
-
-    `c.move(at="fly")` is the whole of it now. This used to lend a speed
-    modifier for the length of the move and take it back, which is what
-    the engine does inside `move` -- three helpers had written that out.
-    """
-    return c.move(squares_, at="fly")
 
 def _in_the_saddle(
     c: Cast, mount_up: Any, label: str, *, level: int = 0
@@ -810,30 +800,11 @@ _M489_FLYBY = ("m489a1", "m489a2")
     target=NO_TARGET,
 )
 def m489a4(c: Cast) -> None:
-    """A pass: it comes down on somebody and keeps going.
+    def swing(foe: int) -> None:
+        near = [ref for ref in _M489_FLYBY if c.distance(foe) <= c.reach(ref)]
+        c.use_power(c.choose(near, "m489a4: which attack") or near[0], on=foe, spend=False)
 
-    The swing goes first where there is anything in reach, because the flight
-    picks its own destination and one taken first can leave the target
-    behind; with nobody in reach it flies and then swings, which is the same
-    printed sentence read the other way round. Either way the waiver names
-    the creature it struck and nobody else, which is what the printed line
-    exempts.
-    """
-    victim = _adjacent_foe(c, c.ref)
-    if victim is None:
-        _fly(c, _fly_speed(c))
-        later = _adjacent_foe(c, c.ref)
-        if later is not None:
-            use(c.world, c.me, _M489_FLYBY[0], targets=[later], spend=False)
-        return
-    ref = c.choose(list(_M489_FLYBY), "m489a4: which attack") or _M489_FLYBY[0]
-    use(c.world, c.me, ref, targets=[victim], spend=False)
-    waiver = c.no_provoke(from_=victim, until=When.EOT)
-    try:
-        _fly(c, _fly_speed(c))
-    finally:
-        if waiver is not None:
-            c.world.effects.end(waiver, "the pass is over")
+    c.in_passing(c.speed_of(at="fly"), swing, at="fly", reach=c.reach(_M489_FLYBY[0]))
 
 
 # ==========================================================================

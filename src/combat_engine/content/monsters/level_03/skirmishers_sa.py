@@ -2295,22 +2295,12 @@ def m5066a0(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=8),
 )
 def m5066a1(c: Cast) -> None:
-    """Five squares, one square at a time, and nobody caught twice.
+    def swing(foe: int) -> None:
+        if c.strike(on=foe):
+            c.slide(2, on=foe)
+            c.prone(on=foe)
 
-    The row declares no targets: the route decides whom it passes, which is
-    what "each enemy it moves adjacent to during the movement" means, and the
-    set of who has already been caught is the rest of that sentence.
-    """
-    struck: set[int] = set()
-    for _ in range(5):
-        c.shift(1)
-        for foe in _adjacent_foes(c):
-            if foe in struck:
-                continue
-            struck.add(foe)
-            if c.strike(on=foe):
-                c.slide(2, on=foe)
-                c.prone(on=foe)
+    c.in_passing(5, swing, shifting=True, times=99, beside=True, quiet="")
 
 
 # --------------------------------------------------------------------------

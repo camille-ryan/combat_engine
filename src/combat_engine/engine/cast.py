@@ -24389,7 +24389,7 @@ class Cast:
         self, far: int, swing: str | Callable[[int], object] = "", *,
         shifting: bool = False, at: str = "", times: int = 1, apart: bool = True,
         reach: int = 0, quiet: str = "leaving", only: Iterable[int] | None = None,
-        after: Callable[[int], object] | None = None,
+        after: Callable[[int], object] | None = None, beside: bool = False,
     ) -> list[int]:
         """*"It flies 8 squares and makes one melee basic attack at any point during that
         movement."* Goes to where it can strike, strikes, and goes on. #2501.
@@ -24398,6 +24398,9 @@ class Cast:
         `swing` is the row it attacks with, or a function handed the foe, or its melee
         basic. `reach` is that attack's, where neither names it. `after` is handed whoever
         that attack hit. `times` attacks, each at somebody else unless `apart=False`.
+
+        `beside` is for *"each enemy it moves adjacent to"*: whoever is in reach as it
+        sets out counts only once it has taken a step.
 
         `quiet` is who gets no opening from it: `"leaving"` for whoever it attacked, as it
         moves away; `"all"` for everybody, all the way; `""` for a card that says nothing.
@@ -24435,7 +24438,7 @@ class Cast:
             body = self.world.get(self.me, Position)
             if body is None:
                 return {}
-            cost = {body.square: 0}
+            cost = {} if beside and left == far else {body.square: 0}
             for n in range(1, left + 1):
                 for sq in self.world.reachable_paths(
                         self.me, n, kind=kind, by=self.ref, granted_by=self.me):
