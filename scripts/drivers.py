@@ -191070,8 +191070,9 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
 
     world, hero, eid = board()
     trap = world.need(eid, Trap)
-    # One that hits its own square only. `trap_reach` has the ones that reach. #2075.
-    trap.shape = ""
+    # One that hits its own square only, and once. `trap_reach` has the ones that reach,
+    # and other rules those that go on attacking. #2075, #2599.
+    trap.shape, trap.goes_on = "", None
 
     # -- the field that had to exist ---------------------------------------
     out.that(trap.damage != "",
