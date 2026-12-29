@@ -88,7 +88,6 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
-    adjacent,
     bloodied,
     cover_between,
     distance_between,
@@ -317,34 +316,9 @@ def m150a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2795a0(c: Cast) -> None:
-    """It keeps hold of what it is carrying while it walks.
-
-    There is no speed cost for grabbing in the engine -- `Condition.GRABBED`
-    stops the *victim* moving and asks nothing of the grabber -- so the
-    printed exemption has no penalty to lift. What the sentence plainly means
-    is that the creature moves and its prisoner comes with it, and that is
-    what is written: any step that would leave anything Medium or smaller it
-    has hold of behind drags that creature along instead.
-
-    The square it has just left is the wrong destination for a Large body --
-    it is still standing in part of it -- so the prisoner is put in a free
-    square beside wherever the step ended.
-    """
-    me = c.me
-
-    def drag(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for held in c.world.relations.targets(Relation.GRABBED_BY, me):
-            if c.size_of(on=held) not in _SMALL_ENOUGH:
-                continue
-            if adjacent(c.world, me, held):
-                continue
-            landing = _free_square_beside(c, me)
-            if landing is not None:
-                c.pull(1, on=held, to=landing)
-
-    c.watch(Moved, drag, until=When.ENCOUNTER, on=me, label="m2795a0")
+    """It keeps its hold while it walks, on anybody Medium or smaller, and they come along.
+    Grabbing costs nobody speed here, so there is no penalty to lift. #2590."""
+    c.hauls(quiet=False, when=lambda ctx: c.size_of(on=ctx["target"]) in _SMALL_ENOUGH)
 
 
 @power(

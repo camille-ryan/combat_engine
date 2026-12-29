@@ -3107,7 +3107,8 @@ def m6436a1(c: Cast) -> None:
     target=NO_TARGET, keywords=[Keyword.TELEPORTATION],
 )
 def m6436a2(c: Cast) -> None:
-    c.teleport(5, share=True)
+    with c.hauling(kinds=("teleport",)):
+        c.teleport(5, share=True)
 
 
 @power(

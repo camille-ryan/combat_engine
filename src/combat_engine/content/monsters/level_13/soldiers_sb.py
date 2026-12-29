@@ -3108,24 +3108,8 @@ def m5386a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5386a1(c: Cast) -> None:
-    """What it holds travels with it, and gets no parting swing.
-
-    `Moved` rather than `MoveEnd`, because the pull is toward the square it
-    has just arrived in and that is the field `Moved` carries. The grab is
-    not re-laid: the relation was never cleared, which is the printed "the
-    creature remains grabbed".
-    """
-    me = c.me
-
-    def dragged(ev: Moved) -> None:
-        if ev.actor != me:
-            return
-        for held in sorted(_holding(c.world, me)):
-            c.no_provoke(from_=held, on=me, until=When.EOT)
-            if distance_between(c.world, me, held) > 1:
-                c.pull(2, on=held, anchor=ev.to)
-
-    c.watch(Moved, dragged, until=When.ENCOUNTER, on=me, label=c.ref)
+    """What it holds comes along when it moves. #2590."""
+    c.hauls()
 
 
 @power(

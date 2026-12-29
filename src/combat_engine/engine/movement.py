@@ -1616,6 +1616,25 @@ def risk_along(world: World, eid: int, path: list[Square], *, leap: int = 0) -> 
     return ""
 
 
+def bring_along(world: World, hauler: int, held: int) -> bool:
+    """Whoever is held comes to the nearest free square beside its captor. #2590."""
+    from .query import squares
+
+    pos = world.need(held, Position)
+    here = squares(world, hauler)
+    ring = {sq for one in spread(frozenset(here), 1 + len(pos.squares)) for sq in [one]}
+    spots = [sq for sq in ring
+             if min(distance(a, b) for a in standing_at(pos, sq) for b in here) == 1
+             and _clear(world, held, standing_at(pos, sq))]
+    for to in sorted(spots, key=lambda sq: (distance(pos.square, sq), sq)):
+        for sq in _line(pos.square, to)[1:]:
+            if not step(world, held, sq, kind="pull"):
+                break
+        if world.need(held, Position).square == to or step(world, held, to, kind="pull"):
+            return True
+    return False
+
+
 def settle(world: World, eid: int) -> bool:
     """Put a creature down at the end of its turn.
 

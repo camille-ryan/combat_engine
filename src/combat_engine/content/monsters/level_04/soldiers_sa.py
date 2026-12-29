@@ -79,7 +79,6 @@ from combat_engine.content.monsters.level_03.soldiers_sa import (
     _mark_bites,
     _marked_adjacent_shifts,
 )
-from combat_engine.content.monsters.level_04.skirmishers_sa import _hauls_the_grabbed
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -2585,14 +2584,10 @@ def m6346a3(c: Cast) -> None:
     did its half damage and never let go. Driven: `carrying=` changes neither
     the relation nor the condition and emits 0 events; `c.cure` clears both and
     emits 2. #407."""
-    foe = c.target
     if c.strike():
         c.hit()
-        safe = c.no_provoke(from_=foe, until=When.EOT)
-        c.move(c.speed_of())
-        if safe is not None:
-            c.world.effects.end(safe, "the move ended")
-        _hauls_the_grabbed(c, foe)
+        with c.hauling(only=c.target):
+            c.move(c.speed_of())
     else:
         c.hit(half=True)
         c.cure(Condition.GRABBED)

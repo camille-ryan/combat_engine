@@ -44356,6 +44356,207 @@ def a_dominated_creature_does_as_it_is_told(out: Result) -> None:
                  f"{world.need(me, Position).square} {saves}")
 
 
+def captives_come_along(out: Result) -> None:
+    """*"When it moves, it pulls with it any creature grabbed by it."* 33 cards of the sort,
+    and every one of them lost its captive on the way: the hold ended first. #2590.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World, dsl
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import OpportunityWindow
+    from combat_engine.engine.movement import forced, walk
+    from combat_engine.engine.query import distance_between
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, Forced, Size, Team
+
+    # Those whose card gives the captive no swing at it, and the others.
+    TRAITS = (["m4780a1", "m5334a0", "m5386a1", "m5481a1", "m5482a1", "m5483a0", "m5824a1",
+         "m5825a1"],
+              ["m5813a0", "m5814a0", "m5815a0", "m6395a0", "m6563a1", "m2795a0"])
+    MOVES = (["m1936a3", "m1937a1", "m1938a1", "m1975a4", "m4591a1", "m4883a3", "m4939a4",
+         "m5219a2", "m5938a3", "m6346a3", "m115827a4", "m6436a2", "m5813a4"], ["m1007a3",
+         "m1023a1", "m1596a4"])
+    GRABS = (["m4665a1", "m5858a4"], ["m4338a2"])
+
+    def board(ref: str) -> tuple[World, Encounter, int, int]:
+        world = World(bus=Bus(), grid=Grid(40, 40), rng=Rng(1))
+        me = spawn(world, ref[:ref.index("a", 1)], (15, 15), team=Team.ENEMY)
+        edge = max(x for x, _ in world.need(me, Position).squares)
+        hero = chargen.spawn(world, chargen.Character("cleric", 1, []), (edge + 1, 15))
+        far = chargen.spawn(world, chargen.Character("fighter", 1, []), (30, 30))
+        for who in (me, hero, far):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 2000
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        for _ in range(4):
+            if world.turn != me:
+                enc.advance()
+        world.rng.loaded = 19
+        return world, enc, me, hero
+
+    def holds(world: World, me: int, hero: int) -> bool:
+        return hero in Cast(world=world, me=me, ref="zz").grabbing()
+
+    def off(world: World, me: int) -> None:
+        x, y = world.need(me, Position).square
+        walk(world, me, [(x - 1, y - 1), (x - 2, y - 2), (x - 3, y - 3), (x - 4, y - 3)])
+
+    for how, both in (("trait", TRAITS), ("move", MOVES), ("grab", GRABS)):
+        for quiet, refs in zip((True, False), both, strict=True):
+            for ref in refs:
+                world, _, me, hero = board(ref)
+                if how == "grab":
+                    use(world, me, ref, targets=[hero], spend=False)
+                else:
+                    Cast(world=world, me=me, ref="zz").grab(on=hero)
+                was, at = len(world.bus.log), world.need(me, Position).square
+                if how == "move":
+                    own = "SELF" in str(must(dsl.get(ref), ref).target)
+                    use(world, me, ref, targets=[me if own else hero], spend=False)
+                else:
+                    off(world, me)
+                out.that(world.need(me, Position).square != at and holds(world, me, hero),
+                         f"**`{ref}` goes and still has its captive**", "")
+                swung = any(isinstance(e, OpportunityWindow) and e.actor == hero
+                            and not e.cancelled for e in world.bus.log[was:])
+                if quiet:
+                    out.that(not swung, "which gets no swing at it", "")
+
+    # -- a plain creature lets go, and so does one after the move that dragged
+    world, _, me, hero = board("m80a0")
+    Cast(world=world, me=me, ref="zz").grab(on=hero)
+    off(world, me)
+    out.that(not holds(world, me, hero), "**any other creature lets go when it walks off**", "")
+    world, _, me, hero = board("m4883a3")
+    Cast(world=world, me=me, ref="zz").grab(on=hero)
+    use(world, me, "m4883a3", targets=[me], spend=False)
+    off(world, me)
+    out.that(not holds(world, me, hero), "`m4883a3` drags only on that move", "")
+
+    world, _, me, hero = board("m4780a1")
+    Cast(world=world, me=me, ref="zz").grab(on=hero)
+    off(world, me)
+    out.that(distance_between(world, me, hero) == 1, "a captive ends right beside it", "")
+
+    # -- shoved: only the card that says so
+    for ref, kept in (("m1023a2", True), ("m5334a0", False)):
+        world, _, me, hero = board(ref)
+        Cast(world=world, me=me, ref="zz").grab(on=hero)
+        forced(world, hero, me, Forced.PUSH, 3)
+        out.that(holds(world, me, hero) is kept,
+                 f"`{ref}` shoved away {'keeps' if kept else 'loses'} its captive", "")
+    # -- `m2795a0` is for the Medium and smaller
+    world, _, me, hero = board("m2795a0")
+    world.need(hero, Position).size = Size.LARGE
+    Cast(world=world, me=me, ref="zz").grab(on=hero)
+    off(world, me)
+    out.that(not holds(world, me, hero), "`m2795a0` can't take a Large one along", "")
+    # -- `m6621a1` has to win the roll
+    for roll, kept in ((19, True), (1, False)):
+        world, _, me, hero = board("m6621a1")
+        Cast(world=world, me=me, ref="zz").grab(on=hero)
+        world.rng.loaded = roll
+        off(world, me)
+        out.that(holds(world, me, hero) is kept,
+                 f"**`m6621a1` rolls a {roll} and {'keeps' if kept else 'loses'} it**", "")
+    # -- `m4012a1` makes the drag cheaper
+    world, enc, me, hero = board("m4012a1")
+    Cast(world=world, me=me, ref="zz").grab(on=hero)
+    paid = [{a.cost for a in legal(world, enc, me) if a.kind == "drag"}]
+    use(world, me, "m4012a1", targets=[hero], spend=False)
+    paid.append({a.cost for a in legal(world, enc, me) if a.kind == "drag"})
+    out.that(paid == [{ActionType.STANDARD}, {ActionType.MOVE}],
+             "`m4012a1` then drags for a move action", str(paid))
+
+
+def somebody_held_is_dragged_along(out: Result) -> None:
+    """*"Move up to half your speed and pull the grabbed target with you."* Any creature
+    may, with a hold on somebody. It was on nobody's menu. #2415.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.events import AttackDeclared, Moved, OpportunityWindow
+    from combat_engine.engine.query import speed
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType
+
+    def board(roll: int = 19, hero: bool = True) -> tuple[World, Encounter, int, int, int]:
+        world = World(bus=Bus(), grid=Grid(30, 30), rng=Rng(3))
+        one = chargen.spawn(world, chargen.Character("fighter", 1, []), (10, 10))
+        foe = spawn(world, "m80", (11, 10))
+        third = (spawn(world, "m80", (9, 9)) if hero else
+                 chargen.spawn(world, chargen.Character("fighter", 1, []), (12, 9)))
+        me, held = (one, foe) if hero else (foe, one)
+        for who in (one, foe, third):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 500
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        for _ in range(4):
+            if world.turn != me:
+                enc.advance()
+        world.rng.loaded = 19
+        Cast(world=world, me=me, ref="zz").grab(on=held)
+        world.rng.loaded = roll
+        return world, enc, me, held, third
+
+    def drags(world: World, enc: Encounter, me: int) -> list[Action]:
+        return [a for a in legal(world, enc, me) if a.kind == "drag"]
+
+    for hero in (True, False):
+        who = "a hero" if hero else "a monster"
+        world, enc, me, held, third = board(hero=hero)
+        offers = drags(world, enc, me)
+        far = speed(world, me) // 2
+        out.that(bool(offers) and max(len(a.path) for a in offers) == far
+                 and all(a.targets == (held,) and a.cost is ActionType.STANDARD for a in offers),
+                 f"**{who} may drag whom it holds, up to half its speed**",
+                 f"{len(offers)} offers, half is {far}")
+        out.that(not drags(world, enc, held), "whoever is held may not", "")
+        away = [a for a in offers if a.dest == ((10, 10 + far) if hero else (11, 10 + far))]
+        was = len(world.bus.log)
+        out.that(bool(away) and perform(world, enc, me, away[0]), "it works", "")
+        log = world.bus.log[was:]
+        rolls = [e for e in log if isinstance(e, AttackDeclared) and e.attacker == me]
+        out.that([(e.target, e.vs.value) for e in rolls] == [(held, "fort")],
+                 "it rolls against Fortitude", str(rolls))
+        out.that(world.need(me, Position).square == away[0].dest
+                 and held in Cast(world=world, me=me, ref="zz").grabbing(),
+                 "**and the one it holds is still held at the end**", "")
+        out.that(sum(isinstance(e, Moved) and e.actor == held for e in log) == far,
+                 "having come along each step", "")
+        opened = {e.actor for e in log if isinstance(e, OpportunityWindow) and not e.cancelled}
+        out.that(opened == {third}, "**others may strike at it, the held one may not**",
+                 str(opened))
+        out.that(not drags(world, enc, me), "and it was a standard action", "")
+        # Later, a plain walk leaves the held one behind.
+        for _ in range(3):
+            enc.advance()
+        spot = world.need(held, Position).square
+        walk_off = [a for a in legal(world, enc, me) if a.kind == "move"
+                    and max(abs(a.dest[0] - spot[0]), abs(a.dest[1] - spot[1])) > 2]
+        out.that(bool(walk_off) and perform(world, enc, me, walk_off[0])
+                 and world.need(held, Position).square == spot,
+                 "a plain walk after that takes nobody along", "")
+
+    world, enc, me, held, _ = board(roll=1)
+    spots = world.need(me, Position).square, world.need(held, Position).square
+    perform(world, enc, me, drags(world, enc, me)[0])
+    out.that((world.need(me, Position).square, world.need(held, Position).square) == spots,
+             "**on a miss nobody moves**", "")
+    out.that(not drags(world, enc, me), "and the action is spent", "")
+    world, enc, me, held, _ = board()
+    Cast(world=world, me=held, ref="zz").immobilized(on=me)
+    out.that(not drags(world, enc, me), "it can't while it can't walk itself", "")
+
+
 def a_trap_stays_where_it_is(out: Result) -> None:
     """A trap with a turn of its own ended it like a creature: it stepped off its square if
     somebody stood there, and otherwise filled it, so that nobody could walk on. #2589.
@@ -196505,6 +196706,8 @@ UNNAMED_KINDS_OWED = frozenset(
         # they are still unpriced -- all four planted. `#1065`.
         "slide_grabbed",
         "slide_subject",
+        # The printed drag, and so the same tactic as the pull. #2415.
+        "drag",
         "ready",
     }
 )
@@ -236542,6 +236745,14 @@ DRIVERS = {
     "dominated_turn": (
         a_dominated_creature_does_as_it_is_told,
         "whoever dominates a creature chooses its one action (#2587)",
+    ),
+    "captives": (
+        captives_come_along,
+        "a monster that takes its captive along still has it at the end (#2590)",
+    ),
+    "dragged_along": (
+        somebody_held_is_dragged_along,
+        "a creature may drag somebody it holds, up to half its speed (#2415)",
     ),
     "trap_stays": (
         a_trap_stays_where_it_is,
