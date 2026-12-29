@@ -953,7 +953,8 @@ def nearest(text: str, record: list[str]) -> list[str]:
 
 def sentence(text: str) -> str:
     text = text.strip()
-    return text[:1].upper() + text[1:] + ("" if text[-1:] in ".!?" else ".")
+    return text[:1].upper() + text[1:] + (
+        "" if text.rstrip("\"\u201d')")[-1:] in ".!?" else ".")
 
 
 _QUESTION = re.compile(

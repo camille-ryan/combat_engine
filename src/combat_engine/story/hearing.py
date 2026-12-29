@@ -185,3 +185,41 @@ def put_right(raw: dict[str, Any], ask: Ask,
             say(f"{scene['id']}: {len(held)} lines are the DM's")
         scenes.append(scene)
     return raw | {"scenes": scenes}
+
+
+#: A quote mark, and whether it opens a speech: nothing before it, or a space.
+_MARK = re.compile(r'(?P<opens>(?<![^\s(\u2014])["\u201c](?=\S))|["\u201c\u201d]')
+
+
+def quoted(lines: Sequence[str]) -> list[str]:
+    """Each line with the quote marks it lost when a speech was cut into sentences. #2585.
+
+    A line with none, between one that opens and one that closes, is part of the speech too.
+    """
+    out, begun = [], None
+    for n, line in enumerate(lines):
+        opens = [bool(m["opens"]) for m in _MARK.finditer(line)]
+        if opens and not opens[0]:
+            line = f'"{line}'
+            if begun is not None:
+                out[begun:] = [f'"{x}"' if i else x for i, x in enumerate(out[begun:])]
+        if opens:
+            begun = None
+        if opens and opens[-1]:
+            line, begun = f'{line}"', n
+        out.append(line)
+    return out
+
+
+def speeches(raw: dict[str, Any]) -> dict[str, Any]:
+    """The adventure with every speech somebody makes in its quote marks. #2585."""
+    for scene in raw["scenes"]:
+        now: dict[tuple[str, str], str] = {}
+        for person in scene.get("npcs", ()):
+            for key in ("knows", "hides"):
+                if was := person.get(key):
+                    person[key] = quoted(was)
+                    now |= {(person["name"], a): b for a, b in zip(was, person[key], strict=True)}
+        if "to_tell" in scene:
+            scene["to_tell"] = [[who, now.get((who, x), x)] for who, x in scene["to_tell"]]
+    return raw

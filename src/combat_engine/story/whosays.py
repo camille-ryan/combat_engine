@@ -403,9 +403,12 @@ def _name(who: str) -> str:
 
 
 def own_words(who: str, note: str) -> str:
-    """What the page prints as said by them: "Go home." of '"Go home," the man says.'. #2577."""
+    """What the page prints as said by them: "Go home." of '"Go home," the man says.', or of
+    '"Go home."'. #2577, #2585."""
     hit = re.match(r'["\u201c]([^"\u201c\u201d]+)["\u201d]\s+([^"\u201c\u201d]+?)'
                    r'((?:\s*["\u201c][^"\u201c\u201d]+["\u201d])*)\s*$', note)
+    if whole := re.fullmatch(r'\s*["\u201c]([^"\u201c\u201d]+)["\u201d]\s*', note):
+        return whole[1].strip()
     if not hit or not re.match(rf"(?:(?:the )?{_name(who)}|(?:he|she|they)\b)", hit[2], re.I):
         return ""
     more = re.findall(r'["\u201c]([^"\u201c\u201d]+)["\u201d]', hit[3])

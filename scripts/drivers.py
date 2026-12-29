@@ -167299,6 +167299,48 @@ def an_import_reads_how_big_a_foe_is(out: Result) -> None:
     out.that(read("Odra", odra, size="large") == "large", "a size somebody put in stays")
 
 
+def an_imported_speech_keeps_its_quote_marks(out: Result) -> None:
+    """A speech cut into sentences has its marks back on each, and is said as it stands. #2585.
+
+    Through `hearing.speeches`, which the import runs last, and a talk that tells one.
+    """
+    from combat_engine.story import beat, hearing, whosays
+
+    def read(*lines: str) -> list[str]:
+        raw = hearing.speeches({"scenes": [{"id": "a", "npcs": [
+            {"name": "Orsa", "knows": list(lines)}], "to_tell": [["Orsa", lines[-1]]]}]})
+        scene = raw["scenes"][0]
+        told = scene["npcs"][0]["knows"]
+        out.that(scene["to_tell"] == [["Orsa", told[-1]]],
+                 "what they must tell is written the same way", str(scene["to_tell"]))
+        return told
+
+    got = read("The mill burnt down.", '"I saw it burn.', "It was dark.", 'Then it fell."',
+               "Nobody was hurt.")
+    out.that(got == ["The mill burnt down.", '"I saw it burn."', '"It was dark."',
+                     '"Then it fell."', "Nobody was hurt."],
+             "every sentence of a speech is in quote marks, and none outside it", str(got))
+    whole = ['"Not I," says Orsa.', '"Go home."', 'The sign says, "Keep out."',
+             "\u201cGo home,\u201d she says.", '"A mill,".', "It's the miller's."]
+    out.that((got := read(*whole)) == whole, "one that has all its marks stays as it is", str(got))
+    got = read('Orsa says, "Go home.', '"Not I," says Orsa, "nor you.', 'I miss it," she says.',
+               'He said it. "Go home.', 'I miss it. "')
+    out.that(got == ['Orsa says, "Go home."', '"Not I," says Orsa, "nor you."',
+                     '"I miss it," she says.', 'He said it. "Go home."', '"I miss it. "'],
+             "a sentence that is half a speech gets the one mark it lacks", str(got))
+    got = read('"I saw it burn.', "It was dark.", '"Go home," she says.', 'It is late."')
+    out.that(got == ['"I saw it burn."', "It was dark.", '"Go home," she says.',
+                     '"It is late."'],
+             "where the end of a speech is missing, nobody is made to say what follows", str(got))
+    out.that([whosays.own_words("Orsa", x) for x in (
+        '"I saw it burn."', "\u201cGo home!\u201d", 'The sign says, "Keep out."', '"A" and "B"')]
+             == ["I saw it burn.", "Go home!", "", ""],
+             "a quote from end to end is said as it stands")
+    out.that([beat.sentence(x) for x in ('he said "go."', "he left", "\u201cGo!\u201d")]
+             == ['He said "go."', "He left.", "\u201cGo!\u201d"],
+             "and no second full stop comes after the mark")
+
+
 def an_import_finds_a_foes_own_card(out: Result) -> None:
     """A foe's card is found by an odd plural, and past one letter the scan misread. #2582.
 
@@ -225862,6 +225904,10 @@ DRIVERS = {
     "import_size": (
         an_import_reads_how_big_a_foe_is,
         "a foe an import brings is as big as its card says (#2481)",
+    ),
+    "import_quotes": (
+        an_imported_speech_keeps_its_quote_marks,
+        "a speech an import cuts up keeps its quote marks (#2585)",
     ),
     "import_card": (
         an_import_finds_a_foes_own_card,
