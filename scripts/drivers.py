@@ -192799,7 +192799,7 @@ def a_wall_between_two_squares_of_a_map(out: Result) -> None:
 
     from combat_engine.engine import Bus, Encounter, Grid, Rng, Side, Team, World
     from combat_engine.engine.components import Position
-    from combat_engine.engine.types import Size
+    from combat_engine.engine.types import Cover, Size
     from combat_engine.story import module as mod
     from combat_engine.story import run
     from combat_engine.story.battlemap import _fits
@@ -192905,6 +192905,19 @@ def a_wall_between_two_squares_of_a_map(out: Result) -> None:
              "**a fight is harder to hear through a wall or a shut door on a line**, but not "
              "through bars, nor from right beside the door",
              f"{opened} {bars} {shut} {to_hear(walled.grid, A, B)} {beside}")
+    # A cage and a rail in the same place, shot over from the same square.
+    behind = {}
+    for sort in ("fence", "railing"):
+        board = World(Grid(11, 5), Rng(1), Bus())
+        only = mod.parse(raw(rows=HALL, lines=[{**WAY, "is": sort, "what": "iron rail"}]),
+                         Path("<driver>"))
+        plan = only.scene("f").map
+        assert plan is not None
+        plan.lay(board)
+        behind[sort] = (board.grid.cover((4, 2), (5, 2)), plan.between((4, 2), (5, 2)))
+    out.that(behind == {"fence": (Cover.SUPERIOR, True), "railing": (Cover.PARTIAL, True)},
+             "**a railing gives plain cover where bars give the best**, and nobody walks "
+             "through either", f"{behind}")
     big = w.spawn(Position(square=(7, 2), size=Size.LARGE))
     out.that(_fits(w, big, (2, 1)) and not _fits(w, big, (4, 1)),
              "a big foe isn't put down across a line")

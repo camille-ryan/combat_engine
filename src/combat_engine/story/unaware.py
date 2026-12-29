@@ -41,7 +41,7 @@ def to_hear(grid: Grid, ear: Iterable[Square], noise: Iterable[Square]) -> int:
     it, and a shut door only when every way is through one.
     """
     ear, noise = set(ear), set(noise)
-    shut = {sq for door in grid.doors if not door.sides for sq in door.squares}
+    shut = {sq for door in grid.doors for sq in door.squares}
     # Walls on the lines between squares, and the doors in them.
     walls = grid.opaque - {pair for door in grid.doors for pair in door.sides}
     seen, edge, doors = set(ear), set(ear), 0
