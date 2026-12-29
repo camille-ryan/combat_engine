@@ -215200,6 +215200,95 @@ def extra_dice_are_on_the_blow(out: Result) -> None:
         out.that(big - plain >= 6, f"{ref}: a critical hit maxes the extra die", f"{big} {plain}")
 
 
+def three_rows_answer_what_their_cards_say(out: Result) -> None:
+    """Three rows whose trigger wasn't the card's: "at least half your speed" was asked of
+    each step, a thunder power's foe had to stand beside you, and "an ally moves into a
+    flank with it" waited for an enemy. #2540."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import turns
+    from combat_engine.engine.components import Gear, Health, Position, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.equipment import equip
+    from combat_engine.engine.events import Bus, PowerUsed
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import forced, walk
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Forced, Team
+
+    def hero(cls: str, item: str, *foes: tuple[int, int],
+             rows: tuple[str, ...] = ()) -> tuple[World, int, list[int]]:
+        w = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character(cls, 8, [], race="r7"), (8, 8))
+        them = [dummy.spawn(w, 8, at, team=Team.ENEMY) for at in foes]
+        w.need(me, Powers).known[:] = ["mba", *rows]
+        if cls == "bard":
+            w.need(me, Gear).weapons = [replace(chargen.PRINTED["w3611"])]
+        equip(w, me, must(chargen.magic_for(item, plus=1, powers=chargen._blocks_of(item)), item))
+        turns.arm_traits(w, me)
+        w.encounter = Encounter(w)
+        w.encounter.start()
+        while w.turn != me:
+            w.encounter.advance()
+        return w, me, them
+
+    def used(w: World, ref: str) -> int:
+        return sum(isinstance(e, PowerUsed) and e.power == ref for e in w.bus.log)
+
+    for far, want in ((2, 0), (3, 1), (6, 1)):
+        w, me, _ = hero("monk", "i724", (20, 15))
+        went = walk(w, me, [(8 + n, 8) for n in range(1, far + 1)])
+        out.that(went == far and used(w, "i724p1") == want,
+                 f"i724p1: a walk of {far} of 6 {'is' if want else 'is not'} half your speed",
+                 f"{went} walked, used {used(w, 'i724p1')}")
+    w, me, _ = hero("monk", "i724", (20, 15))
+    walk(w, me, [(9, 8), (10, 8)])
+    walk(w, me, [(11, 8)])
+    out.that(used(w, "i724p1") == 1, "**and two walks in one turn add up**")
+    w, me, (foe,) = hero("monk", "i724", (7, 8))
+    out.that(forced(w, foe, me, Forced.PUSH, 4) == 4, "the setup landed: pushed 4")
+    x, y = must(w.get(me, Position), "a square").square
+    out.that(walk(w, me, [(x, y + 1)]) == 1 and used(w, "i724p1") == 0,
+             "being pushed four squares counts for nothing, with one walked after it")
+
+    for at in (9, 13):
+        w, me, (hit, near, away) = hero("bard", "i1510", (at, 8), (at + 1, 8), (at + 5, 8),
+                                        rows=("p5676",))
+        w.need(hit, Health).hp = w.need(hit, Health).max_hp = 500
+        w.rng.loaded = 15
+        use(w, me, "p5676", targets=[hit], spend=False)
+        w.rng.loaded = None
+        out.that(is_(w, near, Condition.DAZED) and not is_(w, away, Condition.DAZED),
+                 f"i1510p1: thunder at {at - 8} squares dazes whoever is within 2 of the foe",
+                 f"used {used(w, 'i1510p1')}")
+
+    for side, across, want in ((Team.ENEMY, (10, 8), 1), (Team.ENEMY, (9, 7), 0),
+                               (Team.PC, (6, 8), 0)):
+        w = World(bus=Bus(), grid=Grid(24, 18), rng=Rng(3))
+        spawn(w, "m3592", (8, 8))
+        chargen.spawn(w, chargen.Character("fighter", 8, []), (9, 8))
+        start = (across[0], across[1] - 2)
+        mover = (dummy.spawn(w, 8, start, team=side) if side is Team.ENEMY
+                 else chargen.spawn(w, chargen.Character("rogue", 8, []), (6, 6)))
+        if side is Team.PC:
+            across = (7, 8)
+        w.encounter = Encounter(w)
+        w.encounter.start()
+        while w.turn != mover:
+            w.encounter.advance()
+        walk(w, mover, [(across[0], across[1] - 1), across])
+        out.that(used(w, "m3592a1") == want,
+                 "**m3592a1: a friend steps in across the foe, and it swings**" if want else
+                 f"and not for {'an enemy across from it' if side is Team.PC else 'one beside'}",
+                 f"used {used(w, 'm3592a1')}")
+
+
 def the_feats_of_an_extra_die_change_the_blow(out: Result) -> None:
     """Five feats and a feature change what `p12668` does. Its damage has been part of the
     blow since #2040, and they waited for a blow of its own, so they did nothing. #2539."""
@@ -224314,6 +224403,10 @@ DRIVERS = {
     "extra_dice": (
         extra_dice_are_on_the_blow,
         "extra damage from the attack is one blow with it (#2040)",
+    ),
+    "three_quiet_rows": (
+        three_rows_answer_what_their_cards_say,
+        "a long walk, a thunder power from afar and a friend in the flank are heard (#2540)",
     ),
     "strike_feats": (
         the_feats_of_an_extra_die_change_the_blow,
