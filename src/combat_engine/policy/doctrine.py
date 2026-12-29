@@ -2075,8 +2075,8 @@ def trap_answers(world: Any, actor: int, eid: int, lands: float, breaks: float) 
     from combat_engine.engine.components import Trap
     from combat_engine.engine.traps import suppressed
 
-    trap, lost = world.need(eid, Trap), 0.0
-    if suppressed(world, eid):
+    trap, lost = world.get(eid, Trap), 0.0
+    if trap is None or suppressed(world, eid):      # Other scenery can be hit as well.
         return 0.0
     for what, *how in trap.when_struck:
         if what == "attack":
