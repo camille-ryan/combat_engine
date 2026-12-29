@@ -130215,11 +130215,20 @@ def a_player_is_offered_every_power_and_chooses_the_weapon(out: Result) -> None:
     old = asdict(chosen)
     del old["arms"]
     one, other = saves._sheet(old), saves._sheet(old)
-    one.arms.append(axe)
-    out.that(
-        other.arms == [] and all(s.arms == [] for s in party.sheets[1:]),
-        "a save from before weapons were asked for loads with none chosen, and"
-        " no two heroes share a list", str(other.arms))
+    out.that(one.arms == other.arms == [],
+             "a save from before weapons were asked for loads with none chosen",
+             f"{one.arms} {other.arms}")
+    # Some are dealt weapons of their own (#1958), so what they had is compared.
+    dealt = story.Party.of(["cleric", "rogue", "wizard"], level=1, seed=3).sheets
+    crowd = [one, other, *party.sheets, *dealt]
+    mixed = []
+    for n, sheet in enumerate(crowd):
+        had = [list(s.arms) for s in crowd]
+        sheet.arms.append(axe)
+        mixed += [(n, k) for k, s in enumerate(crowd) if k != n and s.arms != had[k]]
+    out.that(not mixed and any(len(s.arms) > 1 for s in dealt),
+             "and no two heroes share a list, dealt or loaded, with weapons of their own"
+             " or without", f"{mixed} {[s.arms for s in crowd]}")
 
 
 def spare_arm(chargen) -> str:  # noqa: ANN001
