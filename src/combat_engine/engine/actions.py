@@ -77,7 +77,7 @@ RUN_PENALTY = 5
 
 @dataclass(frozen=True)
 class Action:
-    #: power | move | run | shift | charge | stand | escape | second_wind |
+    #: power | move | jump | run | shift | charge | stand | escape | second_wind |
     #: total_defence | coup_de_grace |
     #: bull_rush | grab | aid_attack | aid_defence |
     #: sustain | move_zone | drop | wield | item | instinctive | command |
@@ -2012,6 +2012,7 @@ def _shift_offers(world: World, encounter: Encounter, actor: int) -> list[Action
 
 def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
     from .conditions import rules_for
+    from .movement import leaps
     from .query import can_move, can_run, can_walk, speed
 
     out: list[Action] = []
@@ -2070,6 +2071,9 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
                     path=tuple(path),
                 )
             )
+        # Over a pit or a fire that a walk would have to go round or through. #2555.
+        out.extend(Action(kind="jump", cost=ActionType.MOVE, dest=dest, path=leap.path)
+                   for dest, leap in sorted(leaps(world, actor).items()))
     # **Running.** Speed + 2, and you grant combat advantage until the
     # start of your next turn. The engine built no run action at all, so
     # seven content gates reading `kind_ == "run"` -- in fighter, avenger,
@@ -4311,7 +4315,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
 
 
 #: The kinds of action that walk, for the roll to stay hidden.
-WALKS = frozenset({"move", "crawl", "run"})
+WALKS = frozenset({"move", "crawl", "run", "jump"})
 
 
 def still_hidden(world: World, walked: int | None = None) -> None:
@@ -4480,6 +4484,12 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
     if action.kind in ("move", "crawl"):
         walk(world, actor, list(action.path))
         return True
+
+    if action.kind == "jump":
+        from .movement import jump, leaps
+
+        leap = leaps(world, actor).get(action.dest) if action.dest else None
+        return leap is not None and jump(world, actor, leap)
 
     if action.kind == "delay":
         return encounter.delay_until(actor, action.subject or actor)

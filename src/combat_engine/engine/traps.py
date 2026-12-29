@@ -34,7 +34,18 @@ from __future__ import annotations
 from random import Random
 from typing import TYPE_CHECKING, Any
 
-from .components import Defences, Defenses, Health, Initiative, Mod, Mods, Position, Side, Trap
+from .components import (
+    Defences,
+    Defenses,
+    Health,
+    Initiative,
+    Mod,
+    Mods,
+    Movement,
+    Position,
+    Side,
+    Trap,
+)
 from .durations import When
 from .events import Dropped, EffectApplied, Note, TrapSprung
 from .grid import area_burst, blast_placements, distance, spread
@@ -282,6 +293,10 @@ def sets_off(world: World, eid: int, who: int) -> bool:
     trap, side = world.get(eid, Trap), world.get(who, Side)
     # Health is what tells a creature from the scenery and the zones.
     if trap is None or world.get(who, Health) is None or not alive(world, who):
+        return False
+    # Whoever flies or jumps over a plate doesn't step on it. #2555.
+    going = world.get(who, Movement)
+    if going is not None and going.passing and trap.wakes <= 0:
         return False
     if trap.woken_by != "heroes" and not trap.spares_foes:
         return True
