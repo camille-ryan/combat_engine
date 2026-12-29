@@ -3038,11 +3038,12 @@ class Power:
 
     def hit_chance(
         self, world: World, actor: int, target: int, branch: int = 0, augment: int = 0,
-        weapon: str = "",
+        weapon: str = "", how: str = "",
     ) -> float | None:
         """Probability this power hits, or **None** when there is no attack line.
 
-        `weapon` is the held one it would be shot or thrown with, by ref.
+        `weapon` is the held one it would be shot or thrown with, by ref. `how` is
+        "charge" or "opportunity" when it would be made as one. #2219.
 
         It used to return 0.5 for a row that declared none, described as an
         honest "no idea". It is not honest, because 0.5 is a *score*: the caller
@@ -3067,7 +3068,7 @@ class Power:
         gear = world.get(actor, Gear) if weapon else None
         if gear is not None and gear.aiming != weapon:
             with gear.taking(weapon):
-                return self.hit_chance(world, actor, target, branch, augment, weapon)
+                return self.hit_chance(world, actor, target, branch, augment, weapon, how)
         from combat_engine.engine.resolve import forecast_ctx, situational_attack
 
         row, flat = self, 0
@@ -3076,11 +3077,12 @@ class Power:
             line, branch, augment = row.attack_of(0) or line, 0, 0
         # The roll adds up the situation with the same call, so a mark, a prone
         # attacker and "+1 while you hold a staff" are in both. #2173.
-        ctx = forecast_ctx(world, actor, target, row, line.vs, branch, augment)
+        ctx = forecast_ctx(world, actor, target, row, line.vs, branch, augment, how)
         if row is not self:
             ctx |= {"granted_by": actor, "granted_via": self.ref}
         bonus = flat + line.bonus_for(world, actor, row.ref, branch) + situational_attack(
-            world, actor, target, row.ref, ctx, ca=ctx["advantage"], branch=branch)
+            world, actor, target, row.ref, ctx, ca=ctx["advantage"], charge=ctx["charge"],
+            branch=branch)
         need = defence(world, target, line.vs, ctx) - bonus
         got = min(0.95, max(0.05, (21 - need) / 20))
         return 1 - (1 - got) ** 2 if attack_rolls_twice(world, actor, ctx) else got
