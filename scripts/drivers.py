@@ -43587,7 +43587,7 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
     from combat_engine.engine.components import Budget, Defenses, Movement, Position, Trap
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import Fell, OpportunityWindow
-    from combat_engine.engine.movement import leaps, walk
+    from combat_engine.engine.movement import leaps, risk_along, walk
     from combat_engine.engine.query import is_, speed
     from combat_engine.engine.skills import modifier
     from combat_engine.engine.turns import Encounter
@@ -43687,6 +43687,45 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
     out.that(spot(world, who) == (10, 6) and not world.need(eid, Trap).sprung,
              "**a power that jumps goes over a pit as well**", str(spot(world, who)))
 
+    # -- what the page is told of the way there. #2584.
+    world, enc, who, eid = board()
+    way = list(leaps(world, who)[9, 6].path)
+    out.that("danger" in risk_along(world, who, way)
+             and not risk_along(world, who, way, leap=2)
+             and not risk_along(world, who, way[:2]),
+             "**walking into a pit they can see is told of, and jumping it is not**",
+             risk_along(world, who, way))
+    out.that("danger" in risk_along(world, who, way[:3], leap=2),
+             "nor is a jump that ends in it called safe", "")
+    world.need(eid, Trap).found = False
+    out.that(not risk_along(world, who, way), "**a pit they don't know of isn't given away**", "")
+    world, enc, who, eid = board()
+    world.need(who, Movement).modes["fly"] = 6
+    out.that(not leaps(world, who) and not risk_along(world, who, way),
+             "one who flies has nothing to jump and nothing to fear", risk_along(world, who, way))
+    world, enc, who, eid = board(at=6)
+    Cast(world=world, me=who, ref="zz").running_start(on=who)
+    world.need(eid, Trap).wakes = 1
+    way = [(7, 6), (8, 6), (9, 6), (10, 6)]
+    out.that(not jumps(world, enc, who) and "danger" in risk_along(world, who, way, leap=4),
+             "a trap that goes off when they come near isn't got round by jumping",
+             str(sorted(jumps(world, enc, who))))
+    world, enc, who, eid = board(at=9)
+    out.that(not risk_along(world, who, [(10, 6)]), "a pit behind them is no matter", "")
+    world, enc, who, eid = board(at=8)
+    out.that(not risk_along(world, who, [(9, 6)]) and not risk_along(world, who, [(8, 6)]),
+             "nor is leaving one", risk_along(world, who, [(9, 6)]))
+    for beast, told in (("m80", True), ("m2988", False)):
+        world, enc, who, eid = board(at=20, foe=beast, foe_at=(7, 6))
+        beast_eid = next(e for e, _ in world.each(Position) if spot(world, e) == (7, 6))
+        world.grid.blocking.discard((7, 5))
+        world.grid.lift(who)
+        world.need(who, Position).square = (7, 5)
+        world.grid.place(who, frozenset({(7, 5)}))
+        got = risk_along(world, beast_eid, [(8, 6), (9, 6)], leap=2)
+        out.that(("opportunity" in got) is told,
+                 f"{beast}: {'its jump gives an opening' if told else 'its jump gives none'}", got)
+
     # -- when it isn't offered
     def none(why: str, **how: Any) -> None:
         world, enc, who, _ = board(**how)
@@ -43717,6 +43756,16 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
     # -- a hollow in the floor
     world, enc, who, eid = board(pit=None)
     world.grid.elevation[8, 6] = -2
+    way = [(6, 6), (7, 6), (8, 6), (9, 6)]
+    out.that("drop" in risk_along(world, who, way) and not risk_along(world, who, way, leap=2)
+             and not risk_along(world, who, way[:2]),
+             "walking off a drop is told of, and jumping it is not",
+             risk_along(world, who, way))
+    world.need(who, Position).height = -2
+    out.that(not risk_along(world, who, [(8, 6), (9, 6)])
+             and "drop" in risk_along(world, who, [(9, 6), (8, 6)]),
+             "nor is climbing out of one, though walking back in is", "")
+    world.need(who, Position).height = 0
     on = jumps(world, enc, who)
     world.rng.loaded = 15
     if (9, 6) in on:
@@ -43775,6 +43824,91 @@ def anybody_can_jump_over_a_gap(out: Result) -> None:
     walk(world, who, [(6, 6), (7, 6), (8, 6), (9, 6), (10, 6)], mode="fly")
     out.that(world.need(eid, Trap).sprung,
              "and one that goes off when somebody comes near still does", "")
+
+
+def whoever_rules_from_inside_may_come_out(out: Result) -> None:
+    """*"When the target is no longer dominated, or when it chooses to end this effect (a
+    free action), it reappears in a square of its choice adjacent to the target."* #2566.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageRolled
+    from combat_engine.engine.query import distance_between, is_
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType, Condition
+
+    def ruled(beast: str, ref: str) -> tuple[World, Encounter, int, int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+        who = chargen.spawn(world, chargen.Character("fighter", 1, [], race="r7"), (5, 6))
+        foe = spawn(world, beast, (6, 6))
+        enc = Encounter(world)
+        enc.start()
+        turn(world, enc, foe)
+        world.rng.loaded = 20
+        use(world, foe, ref, targets=[who])
+        world.rng.loaded = 2
+        return world, enc, who, foe
+
+    def turn(world: World, enc: Encounter, eid: int) -> None:
+        for _ in range(9):
+            if world.turn == eid:
+                return
+            enc.advance()
+
+    for beast, ref in (("m727", "m727a3"), ("m3557", "m3557a1"), ("m5235", "m5235a1")):
+        world, enc, who, foe = ruled(beast, ref)
+        if not (is_(world, foe, Condition.REMOVED) and is_(world, who, Condition.DOMINATED)):
+            out.that(False, f"{ref}: it is inside and rules them", "")
+            continue
+        turn(world, enc, who)
+        out.that(not [a for a in legal(world, enc, who) if a.kind == "drop" and a.ref == ref],
+                 f"**{ref}: whoever is ruled isn't offered the way out**", "")
+        enc.advance()
+        turn(world, enc, foe)
+        menu = legal(world, enc, foe)
+        out.that([(a.kind, a.ref) for a in menu] == [("drop", ref), ("end", "")],
+                 f"**{ref}: off the board it may come out, and nothing else**",
+                 str([(a.kind, a.ref) for a in menu])[:200])
+        if len(menu) < 2:
+            continue
+        held = world.effects.apply(foe, who, When.ENCOUNTER, label="x",
+                                   conditions=(Condition.STUNNED,))
+        out.that([a.kind for a in legal(world, enc, foe)] == ["end"],
+                 f"{ref}: not while something else holds it as well", "")
+        world.effects.end(must(held, "an effect"), "done")
+        world.rng.loaded = 1    # one of them strikes as it comes out, and slides who it hits
+        perform(world, enc, foe, menu[0])
+        out.that(not is_(world, foe, Condition.REMOVED)
+                 and not is_(world, who, Condition.DOMINATED)
+                 and distance_between(world, foe, who) == 1
+                 and world.need(foe, Position).square != world.need(who, Position).square,
+                 f"**{ref}: it stands beside them, and they are free**",
+                 str(world.need(foe, Position).square))
+        out.that(len(legal(world, enc, foe)) > 5, f"{ref}: and it has its turn", "")
+
+    # -- the burn lasts as long as the hold
+    world, enc, who, foe = ruled("m3557", "m3557a1")
+    grip = [e for e in world.effects.of(foe) if "grip" in e.label]
+    out.that(len(grip) == 1 and grip[0].when is not When.SAVE_ENDS,
+             "**m3557a1: nobody saves against the burn alone**", str(grip))
+    enc.advance()
+    turn(world, enc, who)
+    burnt = [e.amount for e in world.bus.log
+             if isinstance(e, DamageRolled) and e.target == who and e.amount == 5]
+    out.that(len(burnt) >= 1, "m3557a1: it burns them on their turn", str(burnt))
+
+    # -- sent away by somebody else is another matter
+    world, enc, who, foe = ruled("m727", "zz")
+    world.effects.apply(foe, who, When.ENCOUNTER, label="x", conditions=(Condition.REMOVED,))
+    mine = world.effects.apply(foe, foe, When.ENCOUNTER, label="y")
+    must(mine, "an effect").drop_cost = ActionType.FREE
+    out.that([a.kind for a in legal(world, enc, foe)] == ["end"],
+             "one sent off the board can't end its other effects from there", "")
 
 
 def a_trap_with_hit_points_can_be_broken(out: Result) -> None:
@@ -233869,6 +234003,10 @@ DRIVERS = {
     "jump_a_gap": (
         anybody_can_jump_over_a_gap,
         "anybody can jump over a pit or a drop as part of a move (#2555)",
+    ),
+    "come_out_again": (
+        whoever_rules_from_inside_may_come_out,
+        "a monster that rules a hero from inside may come out by choice (#2566)",
     ),
     "break_a_trap": (
         a_trap_with_hit_points_can_be_broken,

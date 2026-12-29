@@ -168,7 +168,8 @@ def legal(
     """
     out: list[Action] = []
     if not can_act(world, actor):
-        return [Action(kind="end", cost=ActionType.NONE)]
+        return [*_coming_back(world, encounter, actor),
+                Action(kind="end", cost=ActionType.NONE)]
 
     out.extend(_powers(world, encounter, actor, include_blocked))
     out.extend(_recasts(world, encounter, actor))
@@ -3292,6 +3293,14 @@ def _sustaining(world: World, encounter: Encounter, actor: int) -> list[Action]:
     return out
 
 
+def _coming_back(world: World, encounter: Encounter, actor: int) -> list[Action]:
+    """What a creature off the board may end to come back, if nothing else holds it. #2566."""
+    if not can_act(world, actor, ignoring=Condition.REMOVED):
+        return []
+    return [a for a in _dropping(world, encounter, actor)
+            if a.kind == "drop" and world.effects.live[a.subject or 0].drop_while_gone]
+
+
 def _dropping(world: World, encounter: Encounter, actor: int) -> list[Action]:
     """Ending something deliberately, where the printed line allows it.
 
@@ -3363,6 +3372,10 @@ def _dropping(world: World, encounter: Encounter, actor: int) -> list[Action]:
         # and a minor to its victim.
         cost = seconds.get(eff.id, eff.drop_cost)
         if cost is None or not encounter.can_spend(actor, cost):
+            continue
+        # A card that names who may end it doesn't mean whoever it sits on. #2566.
+        if (eff.drop_by not in (-1, actor) and eff.id not in seconds
+                and not (eff.drop_any is not None and eff.drop_any(world, actor))):
             continue
         # **The condition gates the offer, not the payout.** `Effects.drop`
         # ends the effect before `drop_then` runs, so a payout that refused

@@ -2759,8 +2759,7 @@ def m5235a1(c: Cast) -> None:
     also where the reappearance and the free swing hang, because the end of
     the hold is the only moment that can be seen, however it ended.
 
-    The free action the card offers for ending it early is `c.endable` on the
-    victim's hold, which is the same door the save opens.
+    Ending it early is this creature's own choice, by the same door the save opens.
     """
     victim = c.target
     if victim is None or not c.strike(on=victim):
@@ -2779,7 +2778,7 @@ def m5235a1(c: Cast) -> None:
         c.use_power("m5235a0", on=victim, spend=False)
 
     hold.on_end.append(surfaces)
-    c.endable(hold, FREE)
+    c.endable(hold, FREE, by=c.me, while_gone=True)
 
 
 # ==========================================================================
