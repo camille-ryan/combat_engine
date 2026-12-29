@@ -167103,6 +167103,56 @@ def an_import_finds_the_treasure_its_pages_print(out: Result) -> None:
              "the game takes it as it is, and the import says what it found", f"{haul} {said}")
 
 
+def an_import_reads_how_big_a_foe_is(out: Result) -> None:
+    """A foe is as big as its own card says, where whoever stands in for it isn't. #2481.
+
+    Through `printed.put_right`, which the import runs, and `module.parse`, which reads what
+    it wrote. The page is our own; the creature known by name is any beast one square across.
+    """
+    import re
+    from pathlib import Path
+
+    from combat_engine.db import game
+    from combat_engine.story import cast_list, printed
+    from combat_engine.story import module as mod
+
+    known = next(name for name, ref in sorted(cast_list._by_name().items())
+                 if re.fullmatch(r"[a-z]{4,} [a-z]{4,}", name)
+                 and cast_list.find_by_name(name) == ref
+                 and (row := game().execute("SELECT size, keywords FROM monster WHERE ref = ?",
+                                            (ref,)).fetchone())
+                 and row[0] == "medium" and "beast" in row[1] and "humanoid" not in row[1])
+
+    def read(name: str, *pages: str, **more: str) -> str:
+        """The size the import gives them, and "" for none."""
+        scene = {"id": "a", "kind": "combat", "name": "a", "_pages": "3-3", "sets": "A barn.",
+                 "exits": [], "foes": [{"name": name, "count": 1, "role": "brute",
+                                        "rank": "standard", **more}]}
+        raw = printed.put_right({"id": "barn", "start": "a", "scenes": [scene], "party_level": 1,
+                                 "party_size": 5}, lambda n: dict(enumerate(pages, 3)).get(n, ""),
+                                lambda _line: None)
+        return mod.parse(raw, Path("x.json")).scene("a").foes[0].size
+
+    card = "{} (H) Level 2 Brute\n{} XP 125\nHP 40\n"
+    odra = card.format("Odra", "Huge natural humanoid (giant)")
+    got = [read("Odra", odra), read("Odra", "Barn.\n", odra), read("Ulla", odra)]
+    out.that(got == ["huge", "huge", ""],
+             "somebody we don't know by name is as big as their card, overleaf too", str(got))
+    got = [read(known, card.format(known.title(), f"{size} natural beast"))
+           for size in ("Huge", "Medium", "Small")]
+    out.that(got == ["huge", "", ""],
+             "one we know is told its size only when it fills other squares", str(got))
+    got = [read(known, card.format(known.title(), f"Huge natural {what}"))
+           for what in ("humanoid", "elemental magical beast (mount)")]
+    out.that(got == ["", "huge"], "and not off a line that is about another kind", str(got))
+    got = [read("Odra", "Odra Level 2 Brute\nHP 40\n" + card.format("Ulla", "Huge fey beast")),
+           read("Odra", "Odra Level 2 Brute\nHP 40\nThey guard a\nlarge natural cave.\n"),
+           read("Odra", "Odra Level 2 Brute\nHe rode a large natural beast once.\n")]
+    out.that(got == ["", "", ""], "the next card's size is not theirs, nor a word in a sentence",
+             str(got))
+    out.that(read("Odra", odra, size="large") == "large", "a size somebody put in stays")
+
+
 def an_import_reads_what_a_fight_is_worth(out: Result) -> None:
     """A fight whose page prints its price is worth that, and nobody in it is left out. #2552.
 
@@ -225619,6 +225669,10 @@ DRIVERS = {
     "import_comings": (
         an_imported_foe_comes_and_goes_as_its_page_says,
         "an imported foe comes late, runs or gives up as its page says (#2068)",
+    ),
+    "import_size": (
+        an_import_reads_how_big_a_foe_is,
+        "a foe an import brings is as big as its card says (#2481)",
     ),
     "import_price": (
         an_import_reads_what_a_fight_is_worth,

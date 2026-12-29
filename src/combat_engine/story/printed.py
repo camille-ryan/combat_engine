@@ -9,7 +9,11 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import takewhile
 from typing import Any
+
+from combat_engine.db import game
+from combat_engine.engine.types import Size
 
 from . import cast_list
 from .gist import _pages
@@ -32,6 +36,11 @@ _PAID = re.compile(r"\bXP (\d[\d,]*)")
 _TOTAL = re.compile(r"\bencounter level \d+ ?\((\d[\d,]*) ?XP\)", re.I)
 _LEVEL = re.compile(r"\blevel ?\d+ (?:(elite|solo|minion)\b)?(?=.*\b(?:artillery|brute|controller"
                     r"|lurker|minion|skirmisher|soldier)\b)", re.I)
+#: How big it is and what it is, on the line under its heading.
+_SIZE = re.compile(r"^\W*((?:tiny|small|medium|large|huge|gargantuan) "
+                   r"(?:(?:aberrant|elemental|fey|immortal|natural|shadow) ){1,2}"
+                   r"(?:magical )?(?:animate|beast|humanoid))\b", re.I | re.M)
+_KINDS = ("animate", "beast", "humanoid")
 
 
 @dataclass
@@ -106,8 +115,9 @@ def _words(name: str) -> set[str]:
     return {w[:5].rstrip("s") for w in re.findall(r"[a-z]{3,}", name.lower())}
 
 
-def _card(name: str, page: str) -> tuple[str, int]:
-    """The rank and the XP on the foe's own card, or `("", 0)` when no card is surely theirs."""
+def _card(name: str, page: str) -> tuple[str, int, str]:
+    """The rank, the XP and the size and kind on the foe's own card, or nothing of each when no
+    card is surely theirs."""
     mine, found, lines = _words(name), {}, page.splitlines()
     for n, line in enumerate(lines):
         if not (hit := _LEVEL.search(line)) or not mine:
@@ -118,17 +128,35 @@ def _card(name: str, page: str) -> tuple[str, int]:
             [named, *lines[n + 1:n + 2]]))), key=lambda w: len(w ^ mine))
         if mine <= theirs or (theirs <= mine and len(theirs) > 1):
             minion = re.search(r"\bminion\b", line[hit.start():], re.I)
+            under = list(takewhile(lambda x: not _LEVEL.search(x), lines[n + 1:n + 4]))
             paid = _PAID.search(" ".join(lines[n:n + 3]))
+            big = _SIZE.search("\n".join(under))
             found.setdefault(len(mine ^ theirs), set()).add((
                 "minion" if minion else (hit[1] or "standard").lower(),
-                int(paid[1].replace(",", "")) if paid else 0))
+                int(paid[1].replace(",", "")) if paid else 0, big[1].lower() if big else ""))
     best = found.get(min(found, default=0), set())
-    return next(iter(best)) if len(best) == 1 and min(found) < 2 else ("", 0)
+    return next(iter(best)) if len(best) == 1 and min(found) < 2 else ("", 0, "")
 
 
 def rank(name: str, page: str) -> str:
     """The rank in the foe's own heading, or `""` when no heading is surely theirs."""
     return _card(name, page)[0]
+
+
+def size(name: str, page: str) -> str:
+    """How big the foe's own card says it is, where whoever stands in for it by name is
+    another size or nobody does by name. `""` when no card is surely theirs, or when the card
+    has another kind of creature than we know by that name: then the book mixed up its lines.
+    #2481."""
+    said, ref = _card(name, page)[2].split(), cast_list.find_by_name(name)
+    if not said:
+        return ""
+    row = game().execute("SELECT keywords FROM monster WHERE ref = ?", (ref,)).fetchone()
+    ours = {w for w in _KINDS if row and w in row[0]}
+    if ref and (Size(said[0]).squares == cast_list.biggest([ref])
+                or (ours and said[-1] not in ours)):
+        return ""
+    return said[0]
 
 
 def worth(foes: list[dict[str, Any]], page: str, over: str = "",
@@ -262,8 +290,12 @@ def put_right(raw: dict[str, Any], page_text: Callable[[int], str],
             if (said := rank(foe["name"], text)) and said != foe.get("rank", "standard"):
                 say(f"{foe['name']} is {said} by the page, not {foe.get('rank', 'standard')}")
                 foe["rank"] = said
-        # With a price of its own a fight is fielded whole, and not cut to our budget.
         over = page_text(_pages(scene)[-1] + 1) if _pages(scene) else ""
+        for foe in scene.get("foes", ()):
+            if not foe.get("size") and (big := size(foe["name"], f"{text}\n{over}")):
+                say(f"{foe['name']} is {big} by the page")
+                foe["size"] = big
+        # With a price of its own a fight is fielded whole, and not cut to our budget.
         if scene["kind"] == "combat" and not scene.get("xp") and (
                 paid := worth(scene.get("foes") or [], text, over,
                               all(fights[n] == 1 for n in _pages(scene)))):
