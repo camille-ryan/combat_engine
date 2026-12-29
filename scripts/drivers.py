@@ -166572,6 +166572,56 @@ def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
     )
 
 
+def an_import_reads_what_level_the_book_is_for(out: Result) -> None:
+    """The heroes begin where the book says, and not at 1 whatever it says. #2550.
+
+    `as_module` is what the import calls, on pages of our own: the ways books put it, and
+    the levels a book prints for other reasons.
+    """
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import propose
+
+    other = ("Each player brings a 2nd-level hero of their own. The keeper is a 9th-level "
+             "mage. This is hard for characters of 3rd level.")
+    says = {
+        "for characters of": ("An adventure for characters of 4th to 6th level.", 4),
+        "for so many of a level": ("It is designed for five 3rd-level player characters.", 3),
+        "takes them from": ("This adventure takes a party of five player characters (PCs) "
+                            "from 7th level to 10th level.", 7),
+        "a label": ("**Number of PCs:** 4 to 6. **Levels:** 2nd to 4th.", 2),
+        "at the": ("*Our Book* is designed for a party of four to six characters at the 8th "
+                   "to 10th level.", 8),
+        "plain numbers": ("This adventure is meant for characters of levels 3-5.", 3),
+        "two on a page": ("Levels: 5th to 8th. The next adventure is for characters of 9th "
+                          "level.", 5),
+        "two digits": ("An adventure for characters of 11th to 13th level.", 11),
+        "nothing": ("The road is long and the inn is warm.", 0),
+    }
+    with tempfile.TemporaryDirectory() as tmp, patch.object(propose, "MODULES", Path(tmp)):
+        for at, (how, (line, want)) in enumerate(says.items()):
+            pages = Path(tmp) / f"book{at}" / "pages"
+            pages.mkdir(parents=True)
+            for n, text in enumerate((other, line, "Levels: 14th to 16th.")
+                                     if want else (other, line)):
+                (pages / f"{n:04d}.txt").write_text(text)
+            made = propose.as_module(f"book{at}", propose.Ruled(
+                scenes={1: "roleplay"}, kinds={1: "roleplay"},
+                rulings=[(1, "The Gate", "scene", "roleplay")]), [1, 2])
+            got = mod.parse(made, Path(tmp) / "x.json").party_level
+            out.that(got == (want or 1), f"{how}: the heroes begin at level {want or 1}",
+                     f"level {got}")
+            out.that(propose.begins_at(f"book{at}") == want,
+                     f"{how}: and the import can tell whether a page said so",
+                     str(propose.begins_at(f"book{at}")))
+        bare = propose.as_module("book0", propose.Ruled(), [1])
+        out.that(bare["party_level"] == 4, "a book with no scenes keeps its level",
+                 str(bare["party_level"]))
+
+
 def a_scanned_book_is_read_again_from_its_pictures(out: Result) -> None:
     """**A scan with poor text is read again, and what is read out is marked.** #1791.
 
@@ -224643,6 +224693,10 @@ DRIVERS = {
     "moment_shown": (
         the_page_says_whose_moment_it_is,
         "the page says which companion is about to speak, before the player is asked (#1776)",
+    ),
+    "import_level": (
+        an_import_reads_what_level_the_book_is_for,
+        "the heroes begin at the level the book is for (#2550)",
     ),
     "scan_reread": (
         a_scanned_book_is_read_again_from_its_pictures,
