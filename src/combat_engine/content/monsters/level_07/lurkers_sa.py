@@ -289,10 +289,11 @@ def m115772a1(c: Cast) -> None:
     damage=Damage("4d4", 5),
 )
 def m115772a2(c: Cast) -> None:
-    victim = c.target
+    # Asked before the blow, which gives it away. #2545.
+    unseen = c.target is not None and c.is_hidden(from_=c.target)
     if not c.strike():
         return
-    if victim is not None and c.is_hidden(from_=victim):
+    if unseen:
         c.damage("6d4", 15)
     else:
         c.hit()
