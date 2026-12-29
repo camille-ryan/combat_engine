@@ -246,6 +246,7 @@ from combat_engine.engine.dsl import (
     pick_targets,
     provokes_for,
 )
+from combat_engine.engine.durations import When
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.movement import _SAFE
@@ -1793,6 +1794,68 @@ def _would_be_flanked(world: Any, actor: int, dest: Any) -> bool:
     return False
 
 
+#: How long a trap's hold lasts, by the word its card is kept in.
+_TRAP_LASTS = {"save": When.SAVE_ENDS, "turn": When.EOTNT, "start": When.SOTNT,
+               "trap": When.EONT, "fight": When.ENCOUNTER}
+
+
+def _trap_does(steps: Any) -> tuple[float, list[tuple[tuple[Condition, ...], When]], bool]:
+    """What a trap's hit does beside its damage: more damage, what it holds with and for
+    how long, and whether it kills outright. Shoves and an ended walk aren't here. #2574."""
+    from combat_engine.engine.rng import average, dice_or_flat
+
+    more, holds, dies = 0.0, [], False
+    for what, *how in steps:
+        if what in ("both", "crit"):
+            # On a critical the first, and otherwise the second if it has one.
+            hurts, held, kills = _trap_does(how if what == "both" else how[1:])
+            more, holds, dies = more + hurts, holds + held, dies or kills
+        elif what == "dies":
+            dies = True
+        elif what == "damage":
+            more += average(dice_or_flat(how[0]))
+        elif what == "ongoing":
+            more += how[0] / T.SAVE_CHANCE
+        elif what == "fall":
+            more += average(f"{max(1, how[0] // 2)}d10")
+        elif what == "grab":
+            holds.append(((Condition.IMMOBILIZED,), When.SAVE_ENDS))
+            more += how[1] / T.SAVE_CHANCE if how[1:] else 0
+        elif what not in ("push", "pull", "slide", "back", "stop", "surge"):
+            words, lasts, extra = (
+                (how[0], how[1], how[2] if how[2:] else {}) if what == "hold"
+                else (what, how[0] if how else "start", {}))
+            if burn := extra.get("burn"):
+                more += burn[0] / T.SAVE_CHANCE
+            known = tuple(Condition(w) for w in words.split() if w in _WORDS)
+            if known:
+                holds.append((known, _TRAP_LASTS.get(lasts, When.EONT)))
+    return more, holds, dies
+
+
+_WORDS = frozenset(c.value for c in Condition)
+
+
+def _trap_costs(world: Any, actor: int, trap: Any) -> float:
+    """What being hit by this trap costs, in hit points of its own output. #981, #2574."""
+    from combat_engine.engine.conditions import RULES
+    from combat_engine.engine.rng import average, dice_or_flat
+
+    more, holds, dies = _trap_does(trap.on_a_hit)
+    try:
+        dmg = average(dice_or_flat(trap.damage)) if trap.damage else 0.0
+    except ValueError:
+        dmg = 0.0
+    if dies:
+        dmg = float(T.effective_hp(world, actor))
+    cost = T.risked(world, actor, dmg + more) if dmg + more else 0.0
+    if laid := tuple(T.Laid(when=when, conditions=words, grants_ca=any(
+            RULES[c].grants_ca for c in words if c in RULES)) for words, when in holds):
+        cost += T.potential(world, actor) * T.denial(world, actor, laid)
+        cost += T.enabled(world, actor, laid)
+    return cost
+
+
 def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     """What found, armed traps in `dest` or on the way there would cost it. `#981`.
 
@@ -1829,7 +1892,6 @@ def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     Positive is a cost, and the weight is negative. Below 0 for getting out of reach.
     """
     from combat_engine.engine.components import Initiative, Position, Trap
-    from combat_engine.engine.rng import average, dice_or_flat
     from combat_engine.engine.traps import covers, plate, sets_off
 
     side, here = world.get(actor, Side), _square_of(world, actor)
@@ -1839,7 +1901,7 @@ def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
     for eid, trap in world.each(Trap):
         if not trap.found or trap.sprung or trap.disabled:
             continue
-        if not trap.damage:
+        if not trap.damage and not trap.on_a_hit:
             continue
         spot = world.get(eid, Position)
         if spot is None:
@@ -1858,15 +1920,7 @@ def _hazard_at(world: Any, actor: int, dest: Any, path: Any = ()) -> float:
                 reach = store[(_round(world), eid)] = covers(world, eid)
         if (dest not in reach and here not in reach) if ticks else trod.isdisjoint(reach):
             continue
-        try:
-            hurts = average(dice_or_flat(trap.damage))
-        except ValueError:
-            # A column this reader cannot parse is not a reason to refuse an
-            # answer about the board. Skipped rather than priced at zero for
-            # the whole square, because another trap in the same square may
-            # still be readable.
-            continue
-        cost = T.risked(world, actor, hurts)
+        cost = _trap_costs(world, actor, trap)
         if not ticks:
             worst = max(worst, cost)
             continue

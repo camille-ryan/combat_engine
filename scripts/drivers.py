@@ -176177,6 +176177,26 @@ def a_known_trap_counts_on_the_way(out: Result) -> None:
         w, me, (7, 9), tuple((x, 9) for x in range(3, 8))),
              "**a big one sets it off with any part of its body**")
 
+    # What a hit does beside its damage, in the words the cards are kept in.
+    from combat_engine.engine.rng import average
+
+    w, me, trap = laid()
+    it = w.need(trap, Trap)
+
+    def costs(*steps: tuple[Any, ...], damage: str = "") -> float:
+        it.damage, it.on_a_hit = damage, steps
+        return D._hazard_at(w, me, (5, 8))
+
+    dazed, stunned = (costs(("hold", c, "save", {})) for c in ("dazed", "stunned"))
+    out.that(stunned > dazed > 0, "**one that only dazes or stuns isn't free**",
+             f"dazed {dazed:.2f}, stunned {stunned:.2f}")
+    plain, burns = costs(damage="2d6"), costs(("ongoing", 5, "fire"), damage="2d6")
+    out.that(plain == T.risked(w, me, average("2d6")) < burns,
+             "**what goes on burning is on top of the damage**", f"{plain:.2f}, {burns:.2f}")
+    out.that(costs(("dies",)) > costs(damage="4d6"), "and one that kills costs the most")
+    out.that(costs(("crit", ("dies",))) == 0 == costs(("push", 2)),
+             "control: what only a critical does, and a mere push, cost nothing")
+
 
 def a_save_handed_out_is_worth_what_it_ends(out: Result) -> None:
     """`p12651`: "The target makes a saving throw with a +2 power bonus". The AI gave it no
