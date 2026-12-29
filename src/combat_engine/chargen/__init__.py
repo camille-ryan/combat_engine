@@ -4577,7 +4577,7 @@ def loadout(
     who_chassis: str = "", trained: Iterable[str] = (),
     feats: Iterable[str] = (), race: str = "", theme: str = "",
     choose: Callable[[PowerSlot], str] | None = None,
-    arms: Iterable[str] = (),
+    arms: Iterable[str] = (), lean: str = "",
 ) -> list[str]:
     """What one character knows, drawn from the leg of the fork it took.
 
@@ -4620,6 +4620,9 @@ def loadout(
     **`choose` is asked for each power a player would pick**, after the dealer
     has drawn its own, so answering with `PowerSlot.dealt` every time is the
     dealt hand. Class features and what a feat buys are not asked about. #1960.
+
+    `lean` is a power dealt in the first slot that may hold it: what `odd_gear`
+    chose the arms for.
     """
     # Imported for the side effect: this is what registers the rows.
     import combat_engine.content
@@ -4841,6 +4844,8 @@ def loadout(
         pool = sorted(p.ref for p in (on_leg or here) if p.ref not in out)
         spare = sorted(p.ref for p in here if p.ref not in out and p.ref not in pool)
         chosen = _best_of(pool, count, cls, build, pick)
+        if chosen and lean in pool and lean not in chosen:
+            chosen[-1] = lean
         few, most = BEAST_SHARE.get((cls, chassis), (0, 0)) if usage is Usage.AT_WILL else (0, 0)
         beasts = {p.ref for p in here if _Kw.BEAST_FORM in (p.keywords or ())}
         if most:
@@ -4975,7 +4980,7 @@ def dealt_hand(seed: int | str, cls: str, level: int,
                feats: Iterable[str] = (), theme: str = "",
                pinned: tuple[str, ...] = (),
                choose: Callable[[PowerSlot], str] | None = None,
-               arms: Iterable[str] = ()) -> list[str]:
+               arms: Iterable[str] = (), lean: str = "") -> list[str]:
     """The hand a seed deals this class, **before** `power_swap` takes its
     card back. One derivation, for everybody who needs to predict it.
 
@@ -5027,12 +5032,81 @@ def dealt_hand(seed: int | str, cls: str, level: int,
     # addition behaviour-neutral for every existing draw. #1282.
     hand = loadout(cls, level, build, Random(f"{seed}:{cls}:{build.name}"),
                    who_chassis=who_chassis, trained=trained, feats=feats,
-                   race=race, theme=theme, choose=choose, arms=arms)
+                   race=race, theme=theme, choose=choose, arms=arms, lean=lean)
     # The same key `spawn` and `Party.of` record the options on, so the powers
     # kept are the ones the sheet says were chosen. #1923.
     return settle(hand, _build_options(
         hand, None, build.name, key=f"{seed}:{cls}:build-option",
         pinned=pinned))
+
+
+#: How often a dealt hero starts with other gear than their build's. Our number, not
+#: a page's: seldom enough that a class still looks like itself.
+ODD_GEAR = 0.1
+
+
+def odd_gear(seed: int | str, cls: str, level: int, build: Build, chassis: str = "",
+             race: str = "", trained: Iterable[str] = (), theme: str = "",
+             ) -> tuple[tuple[str, ...], str]:
+    """Now and then, other gear to start with, and the power it is for. #1958.
+
+    Some powers of a class ask for gear that none of its builds starts with, though its
+    page trains them in it. So this picks one such power that suits the build, and gear
+    that can make it: a weapon for far away beside the usual ones, else one beside the
+    main one, else another main one. `((), "")` nearly always, and where nothing is left
+    out or the hero would have no slot for it.
+    """
+    from combat_engine.engine.dsl import REGISTRY
+
+    rng = Random(f"{seed}:{cls}:odd-gear")
+    if rng.random() >= ODD_GEAR:
+        return (), ""
+    line = Character(cls=cls, level=level, build=build.name, chassis=chassis).line
+    usual = starting_arms(line, build, race)
+
+    def makes(ref: str, arms: list[Weapon]) -> bool:
+        return gear_cost(ref, arms, (), _shield_for(line, arms, build.free_hand),
+                         build.counts_as) < NEVER
+
+    left = sorted(p.ref for p in REGISTRY.values()
+                  if p.cls == cls and 0 < p.level <= level
+                  and not p.unfinished and p.ref not in NEVER_DRAWN
+                  and _fits(p, build) and not makes(p.ref, usual))
+    near = [w.ref for w in usual if not w.ranged and w.group != "implement"]
+    far = [w.ref for w in usual if w.ranged]
+    known = sorted(trained_arms(line, build, race), key=hurts)
+    shots = [w.ref for w in known if w.ranged and not w.natural]
+    blades = [w for w in known if not w.ranged and not w.natural]
+    ways = [(*near, s) for s in shots]
+    if len(near) == 1 and PRINTED[near[0]].hands == "one-handed":
+        ways += [(near[0], w.ref, *far) for w in blades if "off-hand" in w.properties]
+    if len(near) > 1:
+        ways += [(w.ref, near[1], *far) for w in blades if w.hands == "one-handed"]
+    ways += [(w.ref, *far) for w in blades]
+    rng.shuffle(left)
+    for ref in left:
+        for arms in ways:
+            if makes(ref, starting_arms(line, build, race, arms)):
+                hand = dealt_hand(seed, cls, level, build, chassis, race, trained,
+                                  theme=theme, arms=arms, lean=ref)
+                if ref in hand:
+                    return arms, ref
+                break
+    return (), ""
+
+
+def hurts(arm: Weapon) -> tuple[float, str]:
+    """Hits often, then hits hard. The best first."""
+    dice, _, sides = arm.damage.partition("d")
+    mean = int(dice) * (int(sides) + 1) / 2 if dice.isdigit() and sides.isdigit() else 0
+    return -(mean + arm.proficiency), arm.slug
+
+
+def armed_with(build: Build, arms: Iterable[str]) -> Build:
+    """The build as if it started with these, for whoever rates feats by its weapons."""
+    picked = [PRINTED[r] for r in arms if r in PRINTED]
+    return replace(build, weapons=(
+        *picked, *(w for w in build.weapons if w.group == "implement"))) if picked else build
 
 
 #: The prerequisite atoms a **power** draw can answer, and the shortest

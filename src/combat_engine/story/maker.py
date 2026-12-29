@@ -167,11 +167,7 @@ def _index_of(options: list[Option], ref: str) -> int:
 NONE = "none"
 
 
-def _best_weapon(arm: chargen.Weapon) -> tuple:
-    """Hits often, then hits hard."""
-    dice, _, sides = arm.damage.partition("d")
-    hurts = int(dice) * (int(sides) + 1) / 2 if dice.isdigit() and sides.isdigit() else 0
-    return (-(hurts + arm.proficiency), arm.slug)
+_best_weapon = chargen.hurts
 
 
 def job_of(ref: str) -> str:
@@ -181,15 +177,17 @@ def job_of(ref: str) -> str:
 
 
 def ask_arms(answer: Answerer, line: chargen.ClassLine, build: chargen.Build,
-             race: str, said: set[str]) -> list[str]:
+             race: str, said: set[str], odd: tuple[str, ...] = ()) -> list[str]:
     """Which weapons to start with, or `[]` for what the build starts with. #1950.
 
     Three questions: one to swing, one for the other hand, one for far away.
     A player who answers any of them has settled it, even on what was suggested.
-    `said` is told which they answered: `main`, `off` or `far`.
+    `said` is told which they answered: `main`, `off` or `far`. `odd` is what a dealt
+    hero starts with in place of the build's own. #1958.
     """
     meant = False
-    own = [w for w in chargen.starting_arms(line, build, race) if w.group != "implement"]
+    own = [w for w in chargen.starting_arms(line, build, race, odd)
+           if w.group != "implement"]
     near = [w for w in own if not w.ranged]
     known = sorted(chargen.trained_arms(line, build, race), key=_best_weapon)
 
@@ -232,7 +230,7 @@ def ask_arms(answer: Answerer, line: chargen.ClassLine, build: chargen.Build,
               [w for w in known if w.ranged], shot[0].ref if shot else "")
     took = [ref for ref in (main, off, far) if ref]
     same = sorted(took) == sorted(w.ref for w in own)
-    return [] if same and not meant else took
+    return [] if same and not meant and not odd else took
 
 
 #: The race's trait that borrows a power, and how often it can be used.
@@ -818,7 +816,11 @@ def interview(
     # dealer and that one produce the identical `Sheet`. #1162.
     line = chargen.Character(cls=cls, level=level, build=build.name, chassis=chassis).line
     said: set[str] = set()
-    arms = ask_arms(answer, line, build, race, said)
+    # Only somebody dealt: a player is shown what the build starts with. #1958.
+    odd, lean = chargen.odd_gear(seed, cls, level, build, chassis, race, before, theme
+                                 ) if show is not None else ((), "")
+    arms = ask_arms(answer, line, build, race, said, odd)
+    armed = chargen.armed_with(build, odd)
 
     def _pick_the_power(slot: chargen.PowerSlot) -> str:
         # All of them, best first, with what suits this build ahead of the rest.
@@ -845,7 +847,7 @@ def interview(
         return options[answer(question)].ref
 
     hand = chargen.dealt_hand(seed, cls, level, build, who_chassis=chassis,
-                              race=race, choose=_pick_the_power, arms=arms,
+                              race=race, choose=_pick_the_power, arms=arms, lean=lean,
                               theme=theme, trained=before, pinned=tuple(inside))
     hand = ask_first_card(answer, theme, hand)
 
@@ -903,7 +905,7 @@ def interview(
                                     skills=sorted(before), like=faithful)
         broke = chargen.cannot_pay(legal, hand, held[len(hand):], cls)
         legal = [f for f in legal if f not in broke]
-        found = ranking.feat_options(legal, cls, build, list(hand),
+        found = ranking.feat_options(legal, cls, armed, list(hand),
                                      chargen.learned_arms(race, held), held, chassis)
         ranked = _ranked(found, limit=show)
         fitting = frozenset(o.ref for o in ranked)
@@ -932,7 +934,7 @@ def interview(
         return took
 
     taken = chargen.feats_for(
-        cls, level, build, Random(f"{seed}:{cls}:{build.name}:feats"), list(hand),
+        cls, level, armed, Random(f"{seed}:{cls}:{build.name}:feats"), list(hand),
         race, skills=sorted(before), like=like, choose=pick_the_feat,
     )
 

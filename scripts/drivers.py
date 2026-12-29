@@ -216998,6 +216998,96 @@ def a_caster_starts_with_its_implement_in_hand(out: Result) -> None:
              "a shaman has a one-handed spear and a totem", str([w.slug for w in gear.held]))
 
 
+def a_dealt_hero_now_and_then_starts_with_other_gear(out: Result) -> None:
+    """Some powers of a class ask for gear none of its builds starts with. A few dealt
+    heroes start with it, and hold one. A player is shown the usual gear. #1958."""
+    from collections import Counter
+    from random import Random
+    from unittest.mock import patch
+
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.story import Party, maker
+
+    # Found by nobody before, and asked for by name on the issue.
+    LOST = {"warlord": {"p2328", "p4558", "p4559", "p4571", "p6007", "p6008", "p10891",
+                        "p10913", "p10925"},
+            "rogue": {"p1420", "p10739", "p10751"}, "wizard": {"p10071"},
+            "barbarian": {"p11560"}}
+
+    def leg(cls: str, seed: int) -> tuple[Any, str]:
+        kind = chargen.deal_chassis(Random(f"{seed}:{cls}:chassis"), cls)
+        return chargen.deal_build(Random(f"{seed}:{cls}:build"), cls, kind), kind
+
+    def odd(cls: str, seed: int, level: int = 10) -> tuple[Any, tuple[str, ...], str]:
+        build, kind = leg(cls, seed)
+        return (build, *chargen.odd_gear(seed, cls, level, build, kind, "r2"))
+
+    seen = [odd("warlord", n)[1] for n in range(400)]
+    share = sum(map(bool, seen)) / len(seen)
+    out.that(0.05 < share < 0.15, "about one dealt warlord in ten starts with other gear",
+             f"{share:.1%}")
+
+    found: dict[str, Counter[str]] = {}
+    wrong = []
+    with patch.object(chargen, "ODD_GEAR", 1.0):
+        for cls in LOST:
+            found[cls] = Counter()
+            for n in range(60):
+                build, arms, ref = odd(cls, n)
+                if not ref:
+                    continue
+                found[cls][ref] += 1
+                line = chargen.Character(cls=cls, level=10, build=build.name).line
+                usual = chargen.starting_arms(line, build, "r2")
+                known = {w.ref for w in chargen.trained_arms(line, build, "r2")}
+                cost = chargen.gear_cost(ref, usual, (), chargen._shield_for(
+                    line, usual, build.free_hand), build.counts_as)
+                if cost < chargen.NEVER or not set(arms) <= known:
+                    wrong.append((cls, n, arms, ref))
+        out.that(all(LOST[cls] <= found[cls].keys() for cls in LOST),
+                 "the powers nobody was dealt each come up",
+                 str({cls: sorted(LOST[cls] - found[cls].keys()) for cls in LOST}))
+        out.that(not wrong, "with gear their class is trained in, for a power the usual gear"
+                 " can't make", str(wrong[:3]))
+        out.that(not any(odd("psion", n)[2] for n in range(20)),
+                 "a class that leaves no power out never does")
+
+        bad, split, held = [], [], 0
+        for cls in ("warlord", "rogue", "ranger"):
+            for n in range(4):
+                sheet = Party.of([cls], 7, seed=n).sheets[0]
+                if sheet != maker.dealt(cls, level=7, seed=n):
+                    split.append((cls, n))
+                if not sheet.arms:
+                    continue
+                held += 1
+                world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(n))
+                eid = chargen.spawn(world, sheet.character, (4, 6))
+                Encounter(world).start()
+                gear = world.need(eid, Gear)
+                carried = Counter(w.ref for w in gear.weapons)
+                lame = [r for r in world.need(eid, Powers).known if chargen.gear_cost(
+                    r, gear.weapons, (), gear.shield, gear.counts_as) >= chargen.NEVER]
+                if Counter(sheet.arms) - carried or lame:
+                    bad.append((cls, n, sheet.arms, [*carried], lame))
+        out.that(held > 6 and not bad, "on the board they carry it, and can make all they know",
+                 f"{held} heroes, {bad[:2]}")
+        out.that(not split, "both dealers deal the same hero", str(split))
+
+        shown = []
+        for n in range(1, 4):
+            made = page.draft(1, n, "", {"class:0": "warlord", "race:0": "r2"}, Party())
+            slots = {s.id: s for x in made.steps for g in x.groups for s in g.slots}
+            shown.append((slots["arms:main:0"].suggested, slots["arms:far:0"].suggested))
+    plain = chargen.build_of("warlord", "")
+    out.that(set(shown) == {(plain.weapons[0].ref if plain.weapons
+                             else chargen.CLASSES["warlord"].weapons[0].ref, maker.NONE)},
+             "a player is shown what the build starts with", str(shown))
+
+
 def a_dealt_hero_can_make_its_powers(out: Result) -> None:
     """*"Requirement: You must be wielding"* -- and a dealt hero can. #1943.
 
@@ -233978,6 +234068,10 @@ DRIVERS = {
     "extra_dice": (
         extra_dice_are_on_the_blow,
         "extra damage from the attack is one blow with it (#2040)",
+    ),
+    "odd_gear": (
+        a_dealt_hero_now_and_then_starts_with_other_gear,
+        "a dealt hero now and then starts with other gear, and a power for it (#1958)",
     ),
     "kind_armour_feats": (
         feats_are_for_the_armour_the_kind_wears,
