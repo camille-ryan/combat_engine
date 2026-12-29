@@ -306,20 +306,20 @@ def choose_door(ways: tuple[doors_mod.Door, ...]) -> str:
         print(f"     a number from 0 to {len(ways) - 1}, or Enter.")
 
 
-def choose_advantage(run: challenge_mod.Running, skill: str) -> str:
+def choose_advantage(run: challenge_mod.Running, tried: challenge_mod.Attempt) -> str:
     """What a hard success is spent on. Only at a terminal, as above. #2375."""
     ways = [(challenge_mod.TWICE, "count it twice")]
     if run.failures:
         ways.append((challenge_mod.BACK, "take back a failure instead"))
     ways.append((challenge_mod.KEEP, "count it once, and keep the advantage"))
-    print(f"   {skill} was a hard one, and made. {run.tally}.")
+    print(f"   {tried}: a hard one, and made. {run.tally}.")
     for i, (_way, says) in enumerate(ways):
         print(f"      {i}  {says}")
     while True:
         try:
             said = input("     [0] ").strip() or "0"
         except EOFError:
-            return challenge_mod.sensible(run, skill)
+            return challenge_mod.sensible(run, tried)
         if said.isdigit() and int(said) < len(ways):
             return ways[int(said)][0]
         print(f"     a number from 0 to {len(ways) - 1}, or Enter.")

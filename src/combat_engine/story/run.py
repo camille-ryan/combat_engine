@@ -3321,6 +3321,22 @@ def _long_begins(campaign: Campaign, module: Module, scene: Scene, step: Step) -
                 if run.advantages else ""))
 
 
+def _in_the_way(campaign: Campaign, module: Module) -> long_mod.Due | None:
+    """What stands before the next scene, unless that has just burst in on the party."""
+    if campaign.called or campaign.put_off or campaign.bound:
+        return None
+    return long_mod.due(campaign, module, module.scene(campaign.scene))
+
+
+def facing(campaign: Campaign, module: Module) -> Scene:
+    """What the next `step` plays: the scene in line, or a thing in the way of it. #2374.
+
+    It stays the same until that step is over.
+    """
+    due = _in_the_way(campaign, module)
+    return long_mod.at(due) if due else module.scene(campaign.scene)
+
+
 def _hurdle(campaign: Campaign, module: Module, due: long_mod.Due, made: Step,
             choose: Chooser | None, director: beat_mod.Director | None,
             ask_human: beat_mod.AskHuman, owe: bool, picks: bool,
@@ -3380,7 +3396,7 @@ def _long_news(campaign: Campaign, module: Module, scene: Scene, made: Step,
         whole = module.scenes.get(sid)
         if whole is None or was["over"]:
             continue
-        good, bad = long_mod.news(whole, was, scene, won, away)
+        good, bad = long_mod.news(whole, was, long_mod.within(module, whole, scene), won, away)
         if not (good or bad):
             continue
         over = long_mod.ended(was)
@@ -6765,9 +6781,7 @@ def step(
         made.next_id = ""
     _breather(campaign, module, made, before=True)
 
-    # Not when something has just burst in on them: nobody is going anywhere.
-    if not (campaign.called or campaign.put_off or campaign.bound) and (
-            due := long_mod.due(campaign, module, scene)):
+    if due := _in_the_way(campaign, module):
         _hurdle(campaign, module, due, made, choose, director, ask_human, owe, picks,
                 spend)
         if not campaign.party.sheets:

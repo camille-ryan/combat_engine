@@ -240,8 +240,6 @@ def standing(run: Running, stake: str = "",
 #: failure instead of counting it, or stay unspent. #2375.
 TWICE, BACK, KEEP = "twice", "back", "keep"
 
-#: Who is asked what to do with one, given the tally and the skill that made it.
-Spend = Callable[["Running", str], str]
 
 
 @dataclass(frozen=True)
@@ -320,6 +318,11 @@ class Attempt:
             f"d20={self.natural:<2} total={self.total:<3} vs {self.dc}"
             f"{carry}{again}{self.bought}"
         )
+
+
+#: Who is asked what to do with an advantage, given the tally before the success is on it
+#: and the try that earned it: who, with what, the total and the number.
+Spend = Callable[["Running", Attempt], str]
 
 
 @dataclass
@@ -598,12 +601,15 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
         total = rolled.total + lift
         success = total >= target
 
+    tried = Attempt(slot=slot, cls=cls, skill=skill, band=band, dc=target,
+                    natural=rolled.natural, total=total, carried=carried, helped=helped,
+                    success=success, rerolled=rerolled, counted="success")
     if is_primary:
         run.primaries += 1
         run.pending_bonus = 0
         counted = "success" if success else "failure"
         if success:
-            spent = _scored(run, skill, target, run.scene.trying(skill).counts)
+            spent = _scored(run, tried, run.scene.trying(skill).counts)
             run.won_with[skill] = run.won_with.get(skill, 0) + 1
         else:
             run.failures += 1
@@ -611,7 +617,7 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
         run.unlisted.add((slot, skill))
         counted = "success" if success else "failure"
         if success:
-            spent = _scored(run, skill, target, 1)
+            spent = _scored(run, tried, 1)
         else:
             run.failures += 1
     elif success:
@@ -742,7 +748,9 @@ def group_attempt(run: Running, table: Table, skill: str) -> Attempt:
     run.pending_bonus = 0
     spent = ""
     if success:
-        spent = _scored(run, skill, target, 1)
+        spent = _scored(run, Attempt(
+            slot=-1, cls="the party", skill=skill, band=band, dc=target, rolled_by=len(rolling),
+            beat_it=beat, needed=need, success=True, counted="success"), 1)
         run.won_with[skill] = run.won_with.get(skill, 0) + 1
     else:
         run.failures += 1
@@ -899,20 +907,20 @@ def hard(run: Running, target: int) -> bool:
     return dc_for(run.level, "hard") - target < target - dc_for(run.level, "moderate")
 
 
-def sensible(run: Running, _skill: str) -> str:
+def sensible(run: Running, _tried: Attempt) -> str:
     """What a party nobody plays does with an advantage: not lose, then win sooner."""
     return BACK if run.failures == run.limit - 1 else TWICE
 
 
-def _scored(run: Running, skill: str, target: int, worth: int) -> str:
+def _scored(run: Running, tried: Attempt, worth: int) -> str:
     """Put a success on the tally, and what it was made of if it earned a choice. #2375.
 
     The Rules Compendium's: a success at a hard number may count as two, or take a
     failure away and not count itself. Nobody is asked where it is won already.
     """
     does = KEEP
-    if run.advantages and hard(run, target) and run.successes + worth < run.needs:
-        does = (run.asks or sensible)(run, skill)
+    if run.advantages and hard(run, tried.dc) and run.successes + worth < run.needs:
+        does = (run.asks or sensible)(run, tried)
     if does == BACK and run.failures:
         run.failures -= 1
     else:

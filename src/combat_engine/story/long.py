@@ -115,12 +115,19 @@ def ahead(campaign: Campaign, whole: Scene) -> list[str]:
     return [s for s in whole.spans if s not in campaign.visited]
 
 
+def within(module: Module, whole: Scene, here: Scene) -> bool:
+    """Does it cover this scene, or a fight that a choice in one it covers leads to?"""
+    return here.id in whole.spans or (here.kind == "combat" and any(
+        here.id not in scene.exits and any(a.leads_to == here.id for a in scene.affordances)
+        for s in whole.spans if (scene := module.scenes.get(s))))
+
+
 def roused(campaign: Campaign, module: Module, here: Scene) -> tuple[bool, Ambush | None]:
     """Are the foes here ready for the party, and lying in wait, by how it has gone?"""
     ready, waits = False, None
     for sid, was in campaign.long.items():
         whole = module.scenes.get(sid)
-        if whole is None or was["over"] == "won" or here.id not in whole.spans:
+        if whole is None or was["over"] == "won" or not within(module, whole, here):
             continue
         for bite in whole.steps:
             if bite.at <= was["bitten"]:
@@ -135,14 +142,15 @@ def bites(whole: Scene, was: dict[str, Any]) -> list[Bite]:
     return new
 
 
-def news(whole: Scene, was: dict[str, Any], here: Scene, won: Collection[str],
+def news(whole: Scene, was: dict[str, Any], covered: bool, won: Collection[str],
          got_away: Collection[str]) -> tuple[int, int]:
     """The successes and failures that a scene brings a challenge from outside it.
+    `covered`: is that scene one it runs through?
 
     Somebody who gets away is one failure however many run, and a choice counts once.
     """
     good = bad = 0
-    if here.id in whole.spans and any(not who or who in got_away for who in whole.escapes
+    if covered and any(not who or who in got_away for who in whole.escapes
                                       if got_away):
         bad += 1
     for choice, many in whole.feeds:

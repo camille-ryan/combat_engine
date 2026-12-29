@@ -131397,6 +131397,16 @@ def a_long_challenge_runs_between_the_scenes(out: Result) -> None:
              "never more than two, so with no scene left it is neither won nor lost",
              str([(w[0], w[1], w[2]) for w in last]))
 
+    camp, seen_as = run_mod.begin(built, seed=3), []
+    while not camp.finished:
+        faced = run_mod.facing(camp, built).id
+        seen_as.append((faced, run_mod.step(
+            camp, built, record=False, choose=lambda _r, _t: (0, "arcana")).scene.id))
+    out.that(all(a == b for a, b in seen_as) and len(seen_as) == 10,
+             "what the next step plays can be asked before it is played", str(seen_as))
+    out.that(all(one.title == built.scenes["a"].title for one in built.scenes["a"].hurdles),
+             "and is called what the challenge is called, never what is behind it")
+
     camp, order = run_mod.begin(built, seed=3), []
     for at in ("a", "b", "c", "b"):         # a party that turned back, and comes again
         camp.scene = at
@@ -131754,12 +131764,14 @@ def a_hard_success_can_buy_more(out: Result) -> None:
              str(tries(made)))
 
     asked: list[tuple[int, int, int, str]] = []
+    who: set[tuple[int, bool]] = set()
 
     def picks(answers: list[str]) -> Any:
         left = iter(answers)
 
-        def ask(run: Any, skill: str) -> str:
-            asked.append((run.successes, run.failures, run.advantages, skill))
+        def ask(run: Any, tried: Any) -> str:
+            who.add((tried.slot, tried.total >= tried.dc == high))
+            asked.append((run.successes, run.failures, run.advantages, tried.skill))
             return next(left, "keep")
         return ask
 
@@ -131768,6 +131780,7 @@ def a_hard_success_can_buy_more(out: Result) -> None:
                            (3, 0, 4, "arcana")],
              "a player is asked each time: a failure taken back is no success, one kept is "
              "not spent, and one counted twice is two", str(asked[:4]))
+    out.that(who == {(0, True)}, "and is told who made it, with what total", str(who))
     out.that(len(asked) == sum(c == "success" for c, _s in tries(made)) - 1,
              "nobody is asked about the one that wins it, nor about a miss",
              f"{len(asked)} of {len(tries(made))}")
@@ -131812,6 +131825,161 @@ def a_hard_success_can_buy_more(out: Result) -> None:
                      f"{want} left after one is spent, saved and shown", said[-200:])
     finally:
         ch.Table.check = real
+
+
+def a_page_can_print_a_long_challenge(out: Result) -> None:
+    """**A challenge the page runs through the adventure comes in as one.** #2374.
+
+    The page says it lasts, prints what gets in the way with numbers of its own, and says
+    what each failure does.
+    """
+    import copy
+    from dataclasses import replace
+    from pathlib import Path
+
+    from combat_engine.story import long as long_mod
+    from combat_engine.story import longer, printed_challenge
+    from combat_engine.story import module as mod
+
+    first = (
+        "THE LONG WATCH\n(SKILL CHALLENGE)\nThis challenge continues throughout their stay.\n"
+        "Level: 2\nComplexity: 3 (8 successes before 3 failures).\n"
+        "If foes escape a fight, the party gains 1 failure. Each is a group skill check, and at\n"
+        "least half must succeed.\n"
+        "Dogs: Three dogs run up the lane,barking. The characters smell of ham, and the\n"
+        "party's lamp is out. They could throw a\nTHE OLD MILL\nThe mill is old.\n")
+    second = (
+        "WATCH_05.indd 5\n"
+        "bone (DC 1l Nature check), climb a wall (DC 14 Athletics check), or shout\n"
+        "them down (DC 17 Bluff or Intimidate check).\n"
+        "Lock: The gate sticks. A hero could pick it (DC 20 Thievery check).\n"
+        f"Bread: {'It costs a penny. ' * 60}\n"
+        "Rain: It pours. The party is wet to the skin. They can also find a porch (DC 12\n"
+        "Perception check) or sing (DC 15 Endur\ufffe\nance check). Then they go on\n"
+        "BY THE RIVER\nAnybody could swim (DC 10 Athletics check).\n"
+        "WHAT FAILURE MEANS\n"
+        "1 Failure: The baker overhears them, and rumors go round.\n"
+        "2 Failures: The watch is on alert and gains a surprise round.\n"
+        "3 Failures: The mayor is aware of the characters, and has a guard at each gate. In\n"
+        "the later challenge they need 1 additional success.\n"
+        "4 Failures: The watch is on alert.\n")
+    pages = {4: first, 5: second}
+
+    def book() -> Any:
+        talk = {"kind": "roleplay", "sets": "A street."}
+        fight = {"kind": "combat", "sets": "A yard.", "foes": [{"name": "rat", "count": 2}]}
+        test = {"kind": "skill_challenge", "sets": "The town.",
+                "primary": [{"skill": s, "dc": 12} for s in ("stealth", "bluff", "insight")]}
+        return {"id": "probe", "party_level": 2, "party_size": 5, "start": "gate", "scenes": [
+            {"id": "gate", **talk, "_pages": "3-3", "exits": ["watch"]},
+            {"id": "watch", **test, "complexity": 3, "level": 2, "_pages": "4-4",
+             "exits": ["lane"]},
+            {"id": "lane", **talk, "_pages": "6-6", "exits": ["yard"], "affordances": [
+                {"id": "hit", "what": "hit them", "leads_to": "brawl"},
+                {"id": "wait", "what": "wait it out", "leads_to": "end"},
+                {"id": "go", "what": "walk on", "leads_to": "yard"}]},
+            {"id": "yard", **fight, "_pages": "7-7", "exits": ["shed"]},
+            {"id": "shed", **talk, "_pages": "7-7", "exits": ["nap"]},
+            {"id": "nap", "kind": "rest", "extended": True, "_pages": "8-8", "exits": ["trial"]},
+            {"id": "trial", **test, "complexity": 1, "_pages": "9-9", "exits": ["end"]},
+            {"id": "end", **talk, "_pages": "10-10", "exits": []},
+            {"id": "brawl", **fight, "_pages": "11-11", "exits": ["yard"]}]}
+
+    said: list[str] = []
+    raw = longer.put_in(book(), lambda n: pages.get(n, ""), said.append)
+    whole = next(s for s in raw["scenes"] if s["id"] == "watch")
+    out.that(whole.get("spans") == ["lane", "yard", "trial"],
+             "it runs through what comes after, one scene to a page, but not a rest, the end, "
+             "or a fight that only a choice leads to", str(whole.get("spans")))
+    out.that(any("ARE OURS" in s for s in said), "and the import says that part is ours", str(said))
+    every = whole.get("hurdles") or [{"sets": "", "primary": []}] * 2
+    hurdles = [h for h in every if "primary" in h]
+    blank = {"sets": "", "primary": [{"skill": "", "dc": 0, "what": ""}]}
+    hurdles += [blank] * (2 - len(hurdles))
+    out.that(len(every) == 6 and "primary" in every[0] and "primary" not in every[1],
+             "where the page prints too few to settle it there are some of ours between them, "
+             "two for each scene at most", str([h["sets"][:20] for h in every]))
+    out.that(len({h["sets"] for h in every}) == 6, "and no two are the same")
+    out.that({*longer.TROUBLE} == {*printed_challenge.TRY},
+             "there is trouble for every skill a page can list")
+    out.that([h["sets"] for h in hurdles] == [
+        "Three dogs run up the lane, barking. You smell of ham, and your lamp is out.",
+        "It pours. You are wet to the skin."],
+        "each thing in the way is told to the players, over the page's end and its scan, and "
+        "one with no choice of ways is none",
+        str([h["sets"] for h in hurdles]))
+    out.that([(r["skill"], r["dc"], r["what"]) for r in hurdles[0]["primary"]] == [
+        ("nature", 11, "throw a bone"), ("athletics", 14, "climb a wall"),
+        ("bluff", 17, "shout them down"), ("intimidate", 17, "shout them down")],
+        "with the page's own numbers, each its own skill and words", str(hurdles[0]["primary"]))
+    out.that([r["skill"] for r in hurdles[1]["primary"]] == ["perception", "endurance"],
+             "and none from the box beside it", str(hurdles[1]["primary"]))
+    out.that(all(r.get("group") == "half" for h in hurdles for r in h["primary"]),
+             "everybody rolls where the page says so")
+    steps = whole.get("steps") or []
+    out.that([(s["at"], bool(s.get("rouses")), "ambush" in s) for s in steps] == [
+        (1, False, False), (2, True, True), (3, True, False)] and "hunt" in steps[-1]["about"],
+        "and each failure does what the page says it does", str(steps))
+    out.that(not any(w in s["says"] for s in steps for w in ("baker", "mayor", "failure")),
+             "in words of our own")
+    out.that(whole.get("escapes") is True, "a foe who gets away is a failure")
+    out.that([(c["scene"], c["each"]) for c in whole.get("cost", ())] == [("trial", 1)],
+             "and losing it makes the next challenge longer", str(whole.get("cost")))
+    loaded = mod.parse(copy.deepcopy(raw), Path("<driver>"))
+    out.that(len(loaded.scenes["watch"].hurdles) == 6, "it loads")
+    out.that([s for s in loaded.scenes if long_mod.within(
+        loaded, loaded.scenes["watch"], loaded.scenes[s])] == ["lane", "yard", "trial", "brawl"],
+        "and a fight that a choice leads to is covered by the scene it is chosen in")
+    short = replace(loaded.scenes["watch"], spans=("lane",))
+    out.that([s for s in loaded.scenes if long_mod.within(loaded, short, loaded.scenes[s])]
+             == ["lane", "brawl"], "but not the scene that comes next anyway")
+
+    alone = longer.put_in(book(), lambda n: {
+        4: first.replace("a group skill check, and at\nleast half must succeed", "for one hero"),
+        5: second}.get(n, ""), said.append)
+    out.that(not any("group" in r for s in alone["scenes"] for h in s.get("hurdles", ())
+                     for r in h.get("primary", ())), "one hero rolls where it doesn't")
+    plain = longer.put_in(book(), lambda n: {
+        4: first.replace("continues throughout their stay", "is short"), 5: second}.get(n, ""),
+        said.append)
+    out.that(plain == book(), "a challenge that isn't long is left as it was")
+    unsaid = book()
+    for s in unsaid["scenes"]:
+        s.pop("_pages")
+    at = {s["id"]: (int(s["_pages"].split("-")[0]),) * 2 for s in book()["scenes"]}
+    unsaid = longer.put_in(unsaid, lambda n: pages.get(n, ""), said.append, at)
+    out.that([s["spans"] for s in unsaid["scenes"] if s.get("spans")] == [whole["spans"]],
+             "scenes that don't say their page are gone by where the book places them")
+    known = book()
+    known["scenes"][1]["cost"] = [{"what": "success", "scene": "trial", "each": 1, "says": "x"}]
+    known = longer.put_in(known, lambda n: pages.get(n, ""), said.append)
+    out.that(len(known["scenes"][1]["cost"]) == 1, "a price it already has is not asked twice")
+    said.clear()
+    bare = longer.put_in(book(), lambda n: first if n == 4 else "Bread is dear.", said.append)
+    out.that(bare == book() and any("IN ONE GO" in s for s in said),
+             "and a long one with nothing to read stays whole, and is said to", str(said))
+
+    # -- what the check says of a file ------------------------------------------
+    out.that(longer.lost(raw, pages) == [], "the check has nothing to say of one read whole",
+             str(longer.lost(raw, pages)))
+    out.that(longer.lost(book(), pages) == [
+        "p4: a challenge that runs through the adventure, in as one scene"],
+        "it names the page of one left in a single scene", str(longer.lost(book(), pages)))
+    gone = book()
+    gone["scenes"] = [s for s in gone["scenes"] if s["id"] != "watch"]
+    out.that(longer.lost(gone, pages) == [
+        "p4: a challenge that runs through the adventure, NOT IN AT ALL"],
+        "and of one that was dropped", str(longer.lost(gone, pages)))
+    staged = {4: "Complexity: 1\nHour 1, Nature (DC 9): They walk.\n", 5: "Hour 2: They rest.\n"}
+    out.that([longer.lost(b, staged) for b in (book(), gone)] == [
+        ["p4: a challenge told in stages, in without them"],
+        ["p4: a challenge told in stages, NOT IN AT ALL"]],
+        "and of stages it can't read", str(longer.lost(book(), staged)))
+    out.that(not longer.lost(book(), {4: "Hour 1: They walk.\nHour 2: They rest."})
+             and not longer.lost(book(), {4: "Complexity: 1\nHour 1: They walk."})
+             and len(longer.lost(book(), {4: "Complexity: 1\nBread is dear.", 5: "Complexity: "
+                                          "2\nHour 1: They walk.\nHour 2: They rest."})) == 1,
+             "but not of a page that only counts the hours, nor of the page before")
 
 
 def a_loss_can_ask_for_one_more_success_later(out: Result) -> None:
@@ -242493,6 +242661,10 @@ DRIVERS = {
     "challenge_advantages": (
         a_hard_success_can_buy_more,
         "a hard success in a big challenge counts twice, or takes a failure back",
+    ),
+    "import_long": (
+        a_page_can_print_a_long_challenge,
+        "a challenge a page runs through the adventure comes in as a long one (#2374)",
     ),
     "challenge_printed": (
         a_printed_challenge_is_a_scene,
