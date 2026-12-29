@@ -146,6 +146,16 @@ WHEN_STRUCK: dict[str, tuple[tuple[Any, ...], ...]] = {
 #: The powers that aren't plain skill at arms.
 _MAGIC = ("arcane", "divine", "primal", "psionic", "shadow", "elemental")
 _ENERGY = ("cold", "fire", "lightning", "necrotic", "radiant", "thunder")
+#: *"It then enters the initiative order directly after the creature that triggered it,
+#: attacking each round"*: where it comes and for how many turns, for `traps.keeps_on`.
+GOES_ON: dict[str, tuple[str, int]] = {
+    "t:53": ("after", 0),
+    "t:56": ("after", 0),
+    "t:67": ("after", 0),
+    "t:189": ("after", 5),
+    "t:194": ("after", 0),
+    "t:206": ("first", 0),
+}
 #: What sets off a card that waits for more than a step on its square, or for something
 #: else altogether, in the words of `traps.listen`. #2252.
 WOKEN_ON: dict[str, tuple[tuple[Any, ...], ...]] = {
@@ -1527,6 +1537,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             woken_on=WOKEN_ON.get(printed["ref"], ()) if printed else (),
             spares=tuple(json.loads((printed or {}).get("spares") or "[]")),
             initiative=(printed or {}).get("initiative"),
+            goes_on=GOES_ON.get(printed["ref"]) if printed else None,
             wakes=(printed or {}).get("wakes") or 0,
             woken_by=(printed or {}).get("woken_by") or "",
             # **The condition half, off the hand-checked table above**
@@ -1588,7 +1599,8 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     ticks = printed.get("initiative") if printed else None
     if ticks is None:
         def stepped(ev: EnterSquare) -> None:
-            if trap.sprung or ev.square not in traps.plate(world, eid):
+            if trap.sprung or world.get(eid, Initiative) is not None \
+                    or ev.square not in traps.plate(world, eid):
                 return
             # **A delayed or disabled trap effectively isn't there** -- DMG
             # p84's own words -- so the plate does not go off and `sprung`
@@ -1606,7 +1618,14 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
                 trap.sprung = True
             strike(ev.actor)
 
+        def goes_on(ev: TurnStart) -> None:
+            if ev.actor == eid and not ev.ghost and not trap.sprung:
+                traps.on_its_turn(world, eid, strike)
+                traps.tires(world, eid)
+
         world.bus.on(EnterSquare, stepped, owner=eid)
+        if trap.goes_on:
+            world.bus.on(TurnStart, goes_on, owner=eid)
         return eid
 
     # **The ongoing case.** An `Initiative` is what puts it in the order --
