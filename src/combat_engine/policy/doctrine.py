@@ -1378,8 +1378,6 @@ def watchers(world: Any, actor: int) -> list[int]:
     the scorer had charged it a flat -9 -- the same as it would have charged for one
     enemy, because `threat_conceded` was wired into the movement branch alone.
     """
-    from combat_engine.engine.grid import distance
-
     from . import _reach_of
 
     here = _square_of(world, actor)
@@ -1388,7 +1386,7 @@ def watchers(world: Any, actor: int) -> list[int]:
     out = []
     for foe in foes(world, actor):
         there = _square_of(world, foe)
-        if (there is not None and distance(here, there) <= _reach_of(world, foe)
+        if (there is not None and world.grid.apart({here}, {there}) <= _reach_of(world, foe)
                 and can_answer(world, foe)):
             out.append(foe)
     return out
@@ -1619,8 +1617,6 @@ def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
     question it answers is "would stepping here bring more of them under the
     blast" where a square or two of error does not change the answer.
     """
-    from combat_engine.engine.grid import distance
-
     p = get(ref)
     if p is None or p.attack is None or p.reach is None:
         return 0
@@ -1632,7 +1628,8 @@ def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
         there = _square_of(world, foe)
         if there is None:
             continue
-        if distance(origin, there) <= size and not walled_off(world, actor, origin, foe):
+        if world.grid.apart({origin}, {there}) <= size and not walled_off(
+                world, actor, origin, foe):
             caught += 1
     # A melee or ranged row hits one creature however many are in range; an area
     # one hits everything it covers, and that is the whole difference here.

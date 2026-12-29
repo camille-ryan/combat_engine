@@ -176757,6 +176757,121 @@ def a_power_that_hurts_one_sort_is_priced_by_who_it_hits(out: Result) -> None:
              f"{sorted(alive['posed'])} {sorted(alive['left'])}")
 
 
+def the_ai_walks_around_a_line(out: Result) -> None:
+    """A wall may stand on the line between two squares, and a floor may be two squares up.
+    The AI's search saw only squares that are solid. #2416, #2360."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import around
+    from combat_engine.policy import doctrine as D
+
+    def board(kind: str, long: int = 10, up: int = 2) -> tuple[Any, Any, int, int]:
+        """A hero at (6, 2) and a foe at (9, 2), and between them what `kind` says."""
+        grid = Grid(15, 12)
+        if kind == "ledge":
+            grid.elevation = {(x, y): up for x in range(8, 15) for y in range(long)}
+            grid.elevation |= {(x, y): 1 for x in range(8, 15) for y in range(long, 12)}
+        elif kind:
+            for y in range(long):
+                grid.draw((7, y), (8, y), kind)
+        w = World(bus=Bus(), grid=grid, rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character("fighter", 5, []), (6, 2))
+        foe = loader.spawn(w, "m1007", (9, 2), team=Team.ENEMY)
+        D.forget()
+        enc = Encounter(w)
+        enc.start()
+        return w, enc, hero, foe
+
+    # -- the search against the engine's own walking
+    for kind in ("wall", "fence"):
+        w, _, hero, foe = board(kind)
+        place(w, foe, (14, 11))          # nobody is in the way
+        said, wrong = around.detours(w, hero, foe), []
+        for goal_side in ((7, 2), (7, 8), (3, 3), (8, 2)):
+            place(w, hero, goal_side)
+            straight = distance(goal_side, (14, 11))
+            true = next(n for n in range(1, 40) if (14, 11) in
+                        w.reachable_squares(hero, n) or any(
+                            distance(s, (14, 11)) == 1 for s in w.reachable_squares(hero, n))) + 1
+            if straight + said.get(goal_side, 0) != true:
+                wrong.append((goal_side, straight, said.get(goal_side, 0), true))
+        out.that(not wrong and bool(said), f"**round a {kind} it counts the steps the engine"
+                 " takes**", str(wrong))
+    w, _, hero, foe = board("")
+    out.that(around.detours(w, hero, foe) == {}, "THE CONTROL: on open ground nothing is added")
+
+    # -- a blow goes over a fence and through no wall
+    w, _, hero, foe = board("wall")
+    place(w, foe, (8, 2))
+    out.that(around.walled_off(w, hero, (7, 2), foe), "beside a wall on a line it is walled off")
+    w, _, hero, foe = board("fence")
+    place(w, foe, (8, 2))
+    out.that(around.extra(w, hero, (7, 2), foe) == 0
+             and not around.walled_off(w, hero, (7, 2), foe),
+             "and beside a fence it isn't: it strikes over that")
+
+    # -- up a side
+    w, _, hero, foe = board("ledge")
+    high = around.extra(w, hero, (7, 2), foe)
+    w, _, hero, foe = board("ledge", up=1)
+    low = around.extra(w, hero, (7, 2), foe)
+    out.that(high > 4 and low == 0, "**two up is a way round, one up is a step**",
+             f"{high}, {low}")
+    # And down again: off the edge would be a fall that hurts, so the way is by the step.
+    fell = []
+    for up in (2, 1):
+        w, _, hero, foe = board("ledge", up=up)
+        place(w, foe, (5, 2))
+        place(w, hero, (9, 2))
+        D.forget()
+        fell.append(around.extra(w, hero, (8, 2), foe))
+    out.that(fell[0] > 4 and fell[1] == 0, "**nor does it plan to fall off the edge**", str(fell))
+
+    # -- who can be hit from there
+    for kind, up, want in (("ledge", 2, 0), ("ledge", 1, 1), ("wall", 0, 0), ("fence", 0, 1)):
+        w, _, hero, foe = board(kind, up=up)
+        place(w, foe, (8, 2))
+        place(w, hero, (7, 2))
+        D.forget()
+        got = [D._in_area(w, hero, (7, 2), "mba"), int(foe in D.watchers(w, hero))]
+        out.that(got == [want, want], f"beside a {kind}{f' {up} up' if up else ''} a blow "
+                 f"{'reaches' if want else 'reaches nobody'}, either way", str(got))
+
+    # -- and it gets there
+    def first(kind: str, monster: bool) -> int:
+        """The round it first attacks in, or 0 for never in eight."""
+        w, enc, hero, foe = board(kind)
+        one, pol = (foe if monster else hero), D.DoctrinePolicy()
+        for _ in range(40):
+            if w.round > 8:
+                break
+            if w.turn == one:
+                for _ in range(8):
+                    act = pol.act(w, enc, one, legal(w, enc, one))
+                    if act.targets and act.kind in ("power", "charge") and (
+                            hero if monster else foe) in act.targets:
+                        return w.round
+                    if act.kind == "end":
+                        break
+                    perform(w, enc, one, act)
+            enc.advance()
+        return 0
+
+    for kind in ("wall", "ledge"):
+        for monster in (False, True):
+            got = first(kind, monster)
+            out.that(0 < got <= 6, f"**a {'monster' if monster else 'hero'} gets round a {kind}"
+                     " and attacks**", f"round {got}")
+    w, _, hero, _ = board("ledge")
+    out.that(w.need(hero, Position).square == (6, 2), "premise: the hero starts below", "")
+
+
 def the_ai_walks_around_a_wall(out: Result) -> None:
     """With a wall between two sides, the AI takes the way round it. #2299.
 
@@ -176866,7 +176981,7 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
             w.need(hero, Position).size = size
             movement.place(w, hero, (6, 2))
             store: dict[Any, Any] = {}
-            said = around._steps(w, store, goal, size.squares)
+            said = around._steps(w, hero, store, goal, size.squares)
             walks = movement.reachable(w, hero, 40)
             for sq in [(6, 2), *walks]:
                 body = footprint(sq, size)
@@ -176886,9 +177001,10 @@ def the_ai_walks_around_a_wall(out: Result) -> None:
 
     door = frozenset({(7, 5), (7, 6)})
     line = {(7, y) for y in range(12)}
-    shut, _, _, _ = board(line, "m1007")
-    open_, _, _, _ = board(line - door, "m1007")
-    out.that(around._steps(shut, {}, (9, 7), 1, door) == around._steps(open_, {}, (9, 7), 1),
+    shut, _, one, _ = board(line, "m1007")
+    open_, _, two, _ = board(line - door, "m1007")
+    out.that(around._steps(shut, one, {}, (9, 7), 1, door)
+             == around._steps(open_, two, {}, (9, 7), 1),
              "a door it could open has no corner of its own", "")
 
     ends_at = []
@@ -233739,6 +233855,10 @@ DRIVERS = {
     "leaves_the_shape": (
         the_ai_leaves_a_shape_that_stops_it_acting,
         "the AI ends a shape that stops it acting, once it can attack after (#2291)",
+    ),
+    "around_a_line": (
+        the_ai_walks_around_a_line,
+        "the AI finds its way round a wall on a line and up a ledge (#2416, #2360)",
     ),
     "around_a_wall": (
         the_ai_walks_around_a_wall,

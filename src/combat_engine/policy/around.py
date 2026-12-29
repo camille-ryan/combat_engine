@@ -10,6 +10,9 @@ every sum made with it stays what it was.
 Creatures in the way are left out on purpose: they move. A gate is a creature to the
 engine and doesn't, so it counts as solid. #2349. What the ground costs
 is left out as well, as it has terms of its own.
+
+A wall or a fence on the line between two squares is in the way too, and so is a side too
+steep to step up, or a drop that hurts. #2416, #2360.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from typing import Any
 
 from combat_engine.engine.actions import door_held
 from combat_engine.engine.components import Barrier, Position
-from combat_engine.engine.movement import blocks_entry, phasing
+from combat_engine.engine.movement import blocks_entry, drops, phasing, sheer
 from combat_engine.engine.query import speed, squares
 
 from . import threat as T
@@ -39,13 +42,16 @@ def _store(world: Any) -> dict:
     """What is remembered, forgotten when something solid comes or goes."""
     store = T.memo(world, AROUND)
     solid, bridged = world.grid.blocking, world.grid.bridged
-    now = (len(world.bus.log), len(solid), len(bridged))
+    edges, floor = world.grid.edges, world.grid.elevation
+    now = (len(world.bus.log), len(solid), len(bridged), len(edges), len(floor))
     if store.get("asked") != now:
         doors: list = [(d.squares, d.shut, d.stuck, d.barred) for d in world.grid.doors]
         doors.append(set(world.grid.locked))
         if (store.get("solid") != solid or store.get("bridged") != bridged
-                or store.get("doors") != doors):
+                or store.get("doors") != doors or store.get("edges") != edges
+                or store.get("floor") != floor):
             store.clear()
+            store["edges"], store["floor"] = dict(edges), dict(floor)
             store["solid"], store["bridged"] = set(solid), set(bridged)
             store["doors"] = doors
         store["asked"] = now
@@ -82,7 +88,26 @@ def _cut(solid: set[Square], x: int, y: int, to_x: int, to_y: int, side: int) ->
             or (x if to_x > x else x + side - 1, y + side if to_y > y else to_y) in solid)
 
 
-def _steps(world: Any, store: dict, goal: Square, side: int,
+def _body(sq: Square, side: int) -> list[Square]:
+    return [(sq[0] + i, sq[1] + j) for i in range(side) for j in range(side)]
+
+
+def _barred(world: Any, actor: int, sq: Square, to: Square, side: int, blow: bool) -> bool:
+    """Does a line between two squares, or the height, stop this step? A blow goes over a
+    fence, and through no wall."""
+    grid, body = world.grid, _body(sq, side)
+    if grid.edges:
+        if blow:
+            if grid.opaque and not any(
+                    grid.line_of_effect(a, b) for a in body for b in _body(to, side)):
+                return True
+        elif grid.fenced(body, to[0] - sq[0], to[1] - sq[1]):
+            return True
+    return bool(grid.elevation) and (
+        sheer(world, actor, body, _body(to, side)) or drops(world, actor, body, _body(to, side)))
+
+
+def _steps(world: Any, actor: int, store: dict, goal: Square, side: int,
            ways: frozenset[Square] = NONE, gates: frozenset[Square] = NONE,
            ) -> dict[Square, int]:
     """Steps from every square a body `side` squares wide fits in, to covering `goal`.
@@ -90,7 +115,8 @@ def _steps(world: Any, store: dict, goal: Square, side: int,
     `ways` are solid squares to walk through all the same: doors it could open.
     `gates` are open ones not to.
     """
-    key = (goal, side, ways, gates)
+    # Who can climb or fly differs, and nothing else about them does.
+    key = (goal, side, ways, gates, actor if world.grid.elevation else 0)
     got = store.get(key)
     if got is not None:
         return got
@@ -103,6 +129,7 @@ def _steps(world: Any, store: dict, goal: Square, side: int,
             (x, y) for x, y in free
             if all((x + i, y + j) in free for i in range(side) for j in range(side))}
     solid = grid.blocking - grid.bridged - ways
+    lines = bool(grid.edges or grid.elevation)
     x, y = goal
     edge = [(x - i, y - j) for i in range(side) for j in range(side)]
     got = store[key] = dict.fromkeys(edge, 0)
@@ -118,6 +145,8 @@ def _steps(world: Any, store: dict, goal: Square, side: int,
                     # the last step is a blow and not a step: it goes past one.
                     if (solid and far > 1 and sq[0] != x and sq[1] != y
                             and _cut(solid, x, y, sq[0], sq[1], side)):
+                        continue
+                    if lines and _barred(world, actor, sq, (x, y), side, far == 1):
                         continue
                     got[sq] = far
                     after.append(sq)
@@ -136,7 +165,8 @@ def detours(world: Any, actor: int, foe: int,
     """
     if gates is None:
         gates = gates_against(world, actor)
-    if not world.grid.blocking and not gates:
+    grid = world.grid
+    if not (grid.blocking or gates or grid.edges or grid.elevation):
         return {}
     store = _store(world)
     who = store["who"]
@@ -150,18 +180,19 @@ def detours(world: Any, actor: int, foe: int,
         side, goal = mine.size.squares, theirs.square
         ways = _ways(world, actor, locked=False)
         every = _ways(world, actor, locked=True)
-        got = store.get(("far", goal, side, ways, gates))
+        whose = actor if grid.elevation else 0
+        got = store.get(("far", goal, side, ways, gates, whose))
         if got is None:
-            found = _steps(world, store, goal, side, ways, gates)
+            found = _steps(world, actor, store, goal, side, ways, gates)
             if every != ways or gates:
-                found = _steps(world, store, goal, side, every) | found
+                found = _steps(world, actor, store, goal, side, every) | found
             got = {
                 sq: more for sq, steps in found.items()
                 if (more := steps - max(_off(sq[0], goal[0], side),
                                         _off(sq[1], goal[1], side)))}
             if max(got.values(), default=0) <= PILLAR:
                 got = {}
-            store["far", goal, side, ways, gates] = got
+            store["far", goal, side, ways, gates, whose] = got
     who[actor, foe] = got
     return got
 
@@ -197,7 +228,7 @@ def opens_up(world: Any, actor: int, sq: Square | None, foes: list[int],
 
     def nearest(ways: frozenset[Square]) -> int | None:
         return min((got for foe in foes if (got := _steps(
-            world, store, world.need(foe, Position).square, side, ways, gates).get(sq))
+            world, actor, store, world.need(foe, Position).square, side, ways, gates).get(sq))
             is not None), default=None)
 
     through, round_ = nearest(others | door.squares), nearest(others)
@@ -220,7 +251,7 @@ def saved_by(world: Any, actor: int, gate: int, foes: list[int]) -> int | None:
 
     def nearest(through: frozenset[Square], shut: frozenset[Square]) -> int | None:
         return min((got for foe in foes if (got := _steps(
-            world, store, world.need(foe, Position).square, side, through, shut,
+            world, actor, store, world.need(foe, Position).square, side, through, shut,
         ).get(mine.square)) is not None), default=None)
 
     round_ = nearest(ways, gates)

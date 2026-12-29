@@ -627,12 +627,11 @@ def _reach_of(world: World, other: int) -> int:
 
 def _in_reach(world: World, actor: int, where) -> bool:  # noqa: ANN001
     """Is any living enemy able to reach `where`?"""
-    from combat_engine.engine.grid import distance
-
     for foe in enemies(world, actor):
         if not alive(world, foe):
             continue
-        if distance(where, _square(world, foe)) <= _reach_of(world, foe):
+        # `apart` and not `distance`: a ledge or a wall on a line keeps them off. #2360.
+        if world.grid.apart({where}, {_square(world, foe)}) <= _reach_of(world, foe):
             return True
     return False
 
