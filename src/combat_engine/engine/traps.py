@@ -51,7 +51,7 @@ from .events import Dropped, EffectApplied, Note, TrapSprung
 from .grid import area_burst, blast_placements, distance, spread
 from .resolve import attack
 from .rng import dice_or_flat
-from .types import Condition, DamageType, Defense, Forced, Relation, Team
+from .types import DEFENCES, Condition, DamageType, Defense, Forced, Relation, Team
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -402,7 +402,7 @@ def go_off(
 
 
 #: The eight ways a thing can be thrown.
-_ROUND = tuple((x, y) for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y)
+_ROUND = [(x, y) for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y]
 
 #: How long a card says a condition lasts. `trap` is the end of the trap's own next turn,
 #: `next` the start of it.
@@ -411,7 +411,7 @@ _LASTS = {"save": When.SAVE_ENDS, "turn": When.EOTNT, "start": When.SOTNT,
 
 #: The numbers a card's word for a penalty lowers.
 _LESS = {"attack": ("attack",), "saves": ("save",), "checks": ("skill", "ability_check"),
-         "will": (Defense.WILL.value,), "defences": tuple(d.value for d in Defense)}
+         "will": (Defense.WILL.value,), "defences": tuple(d.value for d in DEFENCES)}
 
 
 def _burning(points: int, kinds: str) -> dict[str, Any]:
@@ -529,7 +529,8 @@ def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: st
     if open_:
         mods.append(Mod(what="grants_ca_to", value=1, kind=trap.ref, label=trap.ref))
     defences = world.get(victim, Defences) or world.add(victim, Defences())
-    soft = weak and (DamageType(weak[1]) if weak[1] else None, weak[0], lambda _ctx: True)
+    kind = DamageType(weak[1]) if weak and weak[1] else None
+    soft = (kind, weak[0] if weak else 0, lambda _ctx: True)
 
     def weaken() -> None:
         defences.vulnerable_when.append(soft)
@@ -545,15 +546,15 @@ def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: st
 
     said = words or (f"ongoing {burn[0]}" if burn else f"-{less[0]} {less[1]}" if less
                      else f"vulnerable {weak[0]}" if weak else "advantage")
-    if soft:
+    if weak:
         weaken()
     world.effects.apply(
         victim, eid, _LASTS[lasts], label=f"{trap.ref} {said}",
         conditions=tuple(Condition(word) for word in words.split()),
         mods=[(victim, m) for m in mods],
         escalate=failed if worse or fails else None, on_end=[left] if after else (),
-        on_suspend=[lambda: defences.vulnerable_when.remove(soft)] if soft else (),
-        on_resume=[weaken] if soft else (),
+        on_suspend=[lambda: defences.vulnerable_when.remove(soft)] if weak else (),
+        on_resume=[weaken] if weak else (),
         save_mod=saves, escape_dc=escape, by=trap.ref,
         **(_burning(*burn) if burn else {}))
 
