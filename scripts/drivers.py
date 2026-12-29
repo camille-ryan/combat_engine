@@ -177340,6 +177340,89 @@ def a_shield_that_hurts_the_attacker_is_worth_that(out: Result) -> None:
              f"{charged}")
 
 
+def first_aid_is_worth_what_it_brings(out: Result) -> None:
+    """A Heal check of 10 lets a friend use their second wind, one of 15 gives a saving
+    throw. The AI had no price for either and never did them. #1065."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import FIRST_AID_WIND_DC, legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import ActionPoints, Budget, Health, Powers
+    from combat_engine.engine.types import DamageType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    pol = D.DoctrinePolicy()
+
+    def laid(who: str, share: float, burning: bool = False) -> tuple[Any, Any, int, int]:
+        T.clear()
+        D.forget()
+        w = World(Grid(30, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character(who, 5, []), (3, 5))
+        mate = chargen.spawn(w, chargen.Character("fighter", 5, []), (4, 5))
+        foe = loader.spawn(w, "m1007", (3, 6), team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        while w.turn != me:
+            enc.advance()
+        w.drop(me, ActionPoints)
+        w.need(me, Budget).standard = 1
+        h = w.need(mate, Health)
+        h.hp = int(h.max_hp * share)
+        if burning:
+            Cast(world=w, me=foe, ref="drivers:held", target=mate).ongoing(
+                5, DamageType.FIRE, on=mate)
+        T.clear()
+        D.forget()
+        return w, enc, me, mate
+
+    def offered(w: Any, enc: Any, me: int, kind: str) -> Any:
+        return next(a for a in legal(w, enc, me) if a.kind == kind)
+
+    def value(w: Any, enc: Any, me: int, kind: str) -> float:
+        return pol.score(w, enc, me, offered(w, enc, me, kind))
+
+    # -- the second wind ---------------------------------------------------
+    w, enc, me, mate = laid("fighter", 0.5)
+    got = pol.act(w, enc, me, legal(w, enc, me))
+    out.that(got.kind == "use_second_wind" and got.targets == (mate,),
+             "**a friend at half their hit points is helped to their second wind**", str(got))
+    f = pol.weighed(w, enc, me, got)
+    odds = D.passes(w, me, mate, FIRST_AID_WIND_DC, "second wind")
+    whole = T.risked(w, mate, float(D.surge_value(w, mate)))
+    out.that(0 < odds < 1 and abs(f["healing_given"] - odds * whole) < 1e-9
+             and f["heals_the_dying"] == odds, "worth the heal by the chance of the check",
+             f"{f['healing_given']:.2f} of {whole:.2f} at {odds:.2f}")
+    for share in (1.0, 0.9):
+        w, enc, me, mate = laid("fighter", share)
+        out.that(value(w, enc, me, "use_second_wind") < 0,
+                 f"control: not at {share:.0%}, that would waste it")
+    said = came = 0.0
+    for who in ("fighter", "cleric"):
+        w, enc, me, mate = laid(who, 0.5)
+        said = D.passes(w, me, mate, FIRST_AID_WIND_DC, "second wind")
+        aid, worked, h = offered(w, enc, me, "use_second_wind"), 0, w.need(mate, Health)
+        for seed in range(400):
+            w.rng, h.hp, w.need(me, Budget).standard = Rng(seed), h.max_hp // 2, 1
+            h.surges = 5
+            w.need(mate, Powers).used.pop("second-wind", None)
+            perform(w, enc, me, aid)
+            worked += h.hp > h.max_hp // 2
+        came = worked / 400
+        out.that(abs(said - came) < 0.08, f"the chance of a {who} is what the dice give",
+                 f"{said:.2f}, {came:.2f}")
+    # -- the saving throw --------------------------------------------------
+    w, enc, me, mate = laid("fighter", 1.0, burning=True)
+    odds = D.passes(w, me, mate, 15, "saving throw")
+    worth = value(w, enc, me, "grant_save")
+    out.that(0 < odds < 1 and T.a_save(w, mate) > 0
+             and abs(D.freed(w, me, offered(w, enc, me, "grant_save"))
+                     - odds * T.a_save(w, mate)) < 1e-9 and worth > 0,
+             "**a saving throw for a friend on fire is worth that throw, by the chance of the "
+             "check**", f"{worth:.2f} at {odds:.2f}")
+
+
 def a_save_handed_out_is_worth_what_it_ends(out: Result) -> None:
     """`p12651`: "The target makes a saving throw with a +2 power bonus". The AI gave it no
     worth, and left a friend burning or held with this in hand. #2561."""
@@ -194559,9 +194642,8 @@ UNPRICED_KINDS_OWED = frozenset(
         # ally is actually helped by today is `#1075`, the story-side
         # pass after the fight.
         "stabilise",
-        # `policy/__init__.py:115`, PHB Deluxe p186. The other two uses of
-        # First Aid, named on the day they were added -- which is what
-        # `kinds_named` exists to force -- with the same caveat.
+        # Done, and so on this list for the same reason as "run": `doctrine` scores the
+        # other two uses of First Aid by what they give, and `first_aid_worth` checks it.
         "use_second_wind",
         "grant_save",
         # `policy/__init__.py:169`, `#1233`. `doctrine.py` scores the
@@ -230676,6 +230758,10 @@ DRIVERS = {
     "strikes_back_worth": (
         a_shield_that_hurts_the_attacker_is_worth_that,
         "a power that hurts whoever attacks its user is worth that damage (#2564)",
+    ),
+    "first_aid_worth": (
+        first_aid_is_worth_what_it_brings,
+        "first aid is worth the second wind or the saving throw it gives (#1065)",
     ),
     "save_worth": (
         a_save_handed_out_is_worth_what_it_ends,

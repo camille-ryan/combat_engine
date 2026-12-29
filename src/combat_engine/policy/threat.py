@@ -3009,15 +3009,19 @@ def _answers_to(eff: Any, against: str) -> bool:
 
 
 def save_worth(world: Any, ref: str, who: int) -> float:
-    """Hit points of `who`'s own output that a saving throw from `ref` is worth. #2561.
+    """Hit points of `who`'s own output that a saving throw from `ref` is worth. #2561."""
+    given = hands_a_save(ref)
+    return 0.0 if given is None else a_save(world, who, given[1], given[2])
+
+
+def a_save(world: Any, who: int, plus: int = 0, against: str = "") -> float:
+    """The same for one saving throw now, with this bonus, against this or against anything.
 
     What an effect costs is counted over all the turns it may last, so ending it now saves
     all of that, as often as the save is made.
     """
-    given = hands_a_save(ref)
-    if given is None or not alive(world, who):
+    if not alive(world, who):
         return 0.0
-    _, plus, against = given
     # The first it finds is the one the throw is made against.
     eff = next((e for e in world.effects.of(who) if e.when is When.SAVE_ENDS
                 and _answers_to(e, against)), None)

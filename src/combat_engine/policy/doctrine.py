@@ -228,7 +228,7 @@ from functools import cache
 from itertools import pairwise
 from typing import Any
 
-from combat_engine.engine.actions import Action
+from combat_engine.engine.actions import FIRST_AID_SAVE_DC, FIRST_AID_WIND_DC, Action
 from combat_engine.engine.components import (
     Barrier,
     Budget,
@@ -1089,8 +1089,20 @@ def stance_value(world: Any, actor: int, ref: str) -> float:
     return worth
 
 
+def passes(world: Any, actor: int, target: int, dc: int, purpose: str) -> float:
+    """The chance that a Heal check on `target` comes off. A check has no automatic miss."""
+    from combat_engine.engine.skills import modifier
+
+    need = dc - modifier(world, actor, "heal", target=target, purpose=purpose)
+    return min(1.0, max(0.0, (21 - need) / 20))
+
+
 def freed(world: Any, actor: int, action: Action) -> float:
-    """What the saving throws this power hands out are worth. #2561."""
+    """What the saving throws this power hands out are worth. #2561. And the one that
+    first aid gives, by the chance that the check comes off. #1065."""
+    if action.kind == "grant_save":
+        return sum(T.a_save(world, t) * passes(world, actor, t, FIRST_AID_SAVE_DC, "saving throw")
+                   for t in action.targets)
     given = T.hands_a_save(action.ref) if action.ref and action.kind == "power" else None
     if given is None:
         return 0.0
@@ -2668,7 +2680,8 @@ def doctrine_features(
         f["already_on"] = 1.0
 
     # -- healing --------------------------------------------------------------
-    if action.ref and heals(action.ref):
+    helped = action.kind == "use_second_wind"
+    if helped or (action.ref and heals(action.ref)):
         given = 0.0
         wasted = 0.0
         dying = 0.0
@@ -2693,12 +2706,14 @@ def doctrine_features(
             if mine is not None and theirs is not None and theirs.team is not mine.team:
                 continue
             missing = max(0, health.max_hp - health.hp)
-            if missing == 0:
+            # A friend has one second wind a fight. Not for a scratch. #1065.
+            if missing == 0 or (helped and not health.bloodied and health.hp > 0):
                 wasted += 1.0
                 continue
-            given += T.risked(world, t, float(min(missing, surge_value(world, t))))
+            odds = passes(world, actor, t, FIRST_AID_WIND_DC, "second wind") if helped else 1.0
+            given += odds * T.risked(world, t, float(min(missing, surge_value(world, t))))
             if health.hp <= 0 or health.bloodied:
-                dying += 1.0
+                dying += odds
         if given:
             f["healing_given"] = given
         if wasted:
