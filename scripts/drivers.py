@@ -44452,7 +44452,18 @@ def a_wall_can_stand_on_a_line(out: Result) -> None:
                  is next_to, "and an opening", "")
 
     # -- walking and being moved
-    for kind in ("wall", "fence"):
+    # a railing is low: plain cover, near and far, and no more
+    low = grid(*run, kind="railing")
+    for melee in (False, True):
+        got = [low.cover(a, b, melee=melee) for a, b in (
+            ((5, 5), (6, 5)), ((6, 5), (5, 5)), ((2, 5), (9, 5)))]
+        out.that(got == [Cover.PARTIAL] * 3, "**a railing gives plain cover**", str(got))
+    out.that(low.cover((5, 1), (5, 9)) is Cover.NONE and low.line_of_effect((5, 5), (6, 5))
+             and low.fenced([(5, 5)], 1, 0), "it is seen over, and not walked over", "")
+    low = grid(*upright(5, (3, 4, 6, 7)), kind="railing")
+    low.draw((5, 5), (6, 5), "fence")
+    out.that(low.cover((5, 5), (6, 5)) is Cover.SUPERIOR, "a fence stays a fence beside one", "")
+    for kind in ("wall", "fence", "railing"):
         world, enc, me, _ = board(kind, foe=(15, 15), ends=range(3, 8))
         ways = {a.dest: a.path for a in legal(world, enc, me) if a.kind == "move"}
         far = {a.dest: a.path for a in legal(world, enc, me) if a.kind in ("move", "run")}
