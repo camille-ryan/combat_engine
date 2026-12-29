@@ -186033,11 +186033,11 @@ def a_power_asks_when_the_player_wants_it_to(out: Result) -> None:
     from combat_engine.api.session import SESSIONS, Session
     from combat_engine.engine.events import PowerUsed
 
-    # Seed 4: the fourth hero hits with their first blow, and has a power for a hit.
+    # Seed 26: the fourth hero hits with their first blow, and has a power for a hit.
     ref, line, pcs = "p12668", "attack.hit", ["ranger", "rogue", "cleric", "fighter"]
 
     def struck(said: str = "", where: str = line) -> tuple[Any, bool, int, Any]:
-        fight = Session.create(seed=4, level=3, pcs=pcs)
+        fight = Session.create(seed=26, level=3, pcs=pcs)
         hero = must(fight.current, "whose turn")
         if said:
             asks.choose(fight, hero, ref, where, said)

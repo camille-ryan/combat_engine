@@ -2195,7 +2195,9 @@ def deal_damage(
     # same entry twice for no change and one more chance to be wrong.
     types: tuple[DamageType, ...] = tuple(dict.fromkeys(dtypes)) or (dtype,)
     dtype = types[0]
-    made, amount = list(shares_of(amount, detail.partition(" (")[0])), int(amount)
+    made = list(shares_of(amount, detail.partition(" (")[0]))
+    if isinstance(amount, int):     # an average, in the AI's prices, is kept as it is
+        amount = int(amount)
 
     dmg_ctx = damage_ctx(
         world, source, target, types, detail,

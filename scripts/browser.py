@@ -650,7 +650,7 @@ def _check_own_fight(page, check: Checks) -> None:  # noqa: ANN001
     page.check("#opt-scripted")
     page.uncheck("#opt-god")
     page.select_option("#opt-fights", "own")
-    page.fill("#opt-seed", "7")
+    page.fill("#opt-seed", "9")          # a start where nobody is asked before the hero is up
     page.select_option("#opt-heroes", "ready")
     page.click("#start")
     offer = page.locator("#choices button", has_text="Play the fight")
