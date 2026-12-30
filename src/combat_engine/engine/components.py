@@ -9,7 +9,7 @@ never holds one.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -4335,6 +4335,20 @@ class Gear:
         return next((w for w in self.held
                      if w.as_implement and w is not idle), None)
 
+    def implement_for(self, words: Collection[str]) -> Weapon | None:
+        """The implement for one power: `words` are its class and its keywords.
+
+        "*Bards* can use this blade as an implement for *bard powers*" lends the blade
+        to no other power. #2388.
+        """
+        arm = self.implement
+        if arm is None or arm.group == "implement":
+            return arm
+        idle = self.in_shield_hand
+        return next((w for w in self.held
+                     if w.as_implement and w is not idle
+                     and (not w.implement_for or not w.implement_for.isdisjoint(words))), None)
+
     @property
     def off(self) -> Weapon | None:
         """The second melee weapon, for a creature fighting with two.
@@ -4576,6 +4590,9 @@ class Weapon:
     #: untouched. The ones asking "does this serve as an implement" read
     #: `group == "implement" or as_implement`. #1009.
     as_implement: bool = False
+    #: Whose powers it serves so: classes ("bard") and power sources ("arcane"), as the
+    #: card says it. Empty is everybody's. `Gear.implement_for` asks it. #2388.
+    implement_for: frozenset[str] = frozenset()
 
     @property
     def magic(self) -> bool:

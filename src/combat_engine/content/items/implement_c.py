@@ -3204,9 +3204,7 @@ def i2643p1(c: Cast) -> None:
     target=SELF,
 )
 def i2665x1(c: Cast) -> None:
-    """The class half is not enforced: the item was dealt to whoever holds
-    it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("arcane",), on=c.me)
 
 
 @power(
@@ -3358,9 +3356,7 @@ def i2806p1(c: Cast) -> None:
     target=SELF,
 )
 def i2812x1(c: Cast) -> None:
-    """The class half is not enforced: the item was dealt to whoever holds
-    it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("primal",), on=c.me)
 
 
 @power(

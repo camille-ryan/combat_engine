@@ -2209,7 +2209,7 @@ class Cast:
             return False
         declared = get(str(ctx.get("power") or ""))
         if declared is not None and Keyword.IMPLEMENT in declared.keywords:
-            arm = gear.implement
+            arm = gear.implement_for({declared.cls, *declared.keywords})
         elif ctx.get("ranged") and gear.aimed:
             arm = gear.aimed
         else:
@@ -4867,7 +4867,7 @@ class Cast:
             return 0
         keywords = self.keywords_of(p) if p is not None else frozenset()
         if Keyword.IMPLEMENT in keywords:
-            arm = gear.implement
+            arm = gear.implement_for({p.cls if p is not None else "", *keywords})
             if arm is None and gear.lends_enhancement:
                 # **A weapon standing in for an implement lends its
                 # enhancement**, which is a second printed fact and not a
@@ -22164,7 +22164,7 @@ class Cast:
                     return piece.plus
         return magic[0].enhancement if magic else 1
 
-    def as_implement(self, *, on: int | None = None) -> None:
+    def as_implement(self, *, only: Collection[str] = (), on: int | None = None) -> None:
         """This weapon counts as an implement for its wielder's powers.
 
         The commonest single property in the magic weapon slot -- 35 item
@@ -22180,17 +22180,22 @@ class Cast:
         this cannot leak into anybody else's sword -- which it would
         have done before that copy existed.
 
-        The **class** half of the printed line -- "*bards* can use this
-        weapon as an implement" -- is not enforced here. The character
-        holding it is the one the item was dealt to, and nothing deals a
-        bard's weapon to a fighter; enforcing it would mean a `requires=`
-        that is true for every creature that will ever hold the thing.
+        `only=` is the class half: "*bards* can use this weapon as an implement for
+        bard powers" is `only=("bard",)`, and "for arcane powers" is `("arcane",)`. It is
+        asked of each power, since magic weapons are dealt to every class. #2388.
+
+        An item's own row marks that item; any other marks the weapon in the main hand.
         """
         gear = self.world.get(self._who(on) or self.me, Gear)
         if gear is None:
             return
-        arm = gear.main
-        if arm is None or arm.group == "implement" or arm.as_implement:
+        arm = next((w for w in gear.weapons if w.item and w.item == self._my_item), gear.main)
+        if arm is None or arm.group == "implement":
+            return
+        if arm.as_implement and not arm.implement_for:
+            return
+        serves = arm.implement_for | set(only) if only else frozenset()
+        if arm.as_implement and serves == arm.implement_for:
             return
         # **A flag, not a rewrite of `group`.** This was
         # `replace(w, group="implement", properties=... | {arm.group})`, so
@@ -22203,7 +22208,7 @@ class Cast:
         # The printed grant **adds** a capability; it does not trade one for
         # the other. #1009.
         gear.weapons = [
-            replace(w, as_implement=True) if w is arm else w
+            replace(w, as_implement=True, implement_for=frozenset(serves)) if w is arm else w
             for w in gear.weapons
         ]
         # **The grant is read by `Gear.implement` and `_enhancement_of`,
@@ -30848,7 +30853,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         if implement and p is not None and Keyword.IMPLEMENT in self.keywords_of(p):
             # Before the reach test, deliberately: an implement power is
             # often ranged, and `gear.ranged` would answer "the bow".
-            through = gear.implement
+            through = gear.implement_for({p.cls, *self.keywords_of(p)})
             if through is not None:
                 return through
         # The *attacker's* reshape, not the caster's: this picks which

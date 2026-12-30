@@ -81113,6 +81113,88 @@ def feats_of_the_bull_rush(out: Result) -> None:
     out.that(not c._manoeuvrable(foe, "bull_rush"), "**nor once the form has ended**")
 
 
+def a_lent_implement_is_for_the_powers_it_names(out: Result) -> None:
+    """"Bards can use this blade as an implement for bard powers." Magic weapons are dealt
+    to every class, so the blade's own row can't take the holder for a bard. #2388."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Mods
+    from combat_engine.engine.dsl import REGISTRY, get
+    from combat_engine.engine.resolve import _implement_for
+
+    def holding(*items: str, race: str = "r7", also: tuple[str, ...] = ()) -> tuple[World, int]:
+        world = World(Grid(20, 12), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race=race), (4, 4))
+        gear = world.need(me, Gear)
+        gear.shield = 0
+        gear.stowed.clear()
+        gear.weapons = [replace(chargen.LONGSWORD, item=item, enhancement=2) for item in items]
+        gear.weapons += [replace(chargen.ROD) for _ in also]
+        for item in items:
+            row = f"{item}x1"
+            REGISTRY[row].body(Cast(world=world, me=me, ref=row, target=me, targets=[me]))
+        return world, me
+
+    def plus(world: World, me: int, power: str) -> int:
+        return int(Cast(world=world, me=me, ref=power)._enhancement_of(get(power)))
+
+    BARD, WIZARD, CLERIC, INVOKER = "p2365", "p1167", "p841", "p2847"
+    WARLOCK, SHAMAN, DRUID, SORCERER = "p1456", "p4783", "p2666", "p3005"
+    for item, mine, others in (
+        ("i1510", (BARD,), (WIZARD, CLERIC, SORCERER)),
+        ("i3055", (CLERIC, INVOKER), (BARD, DRUID)),
+        ("i2005", (WARLOCK,), (WIZARD, BARD)),
+        ("i2926", (SHAMAN,), (DRUID,)),
+        ("i478", (SHAMAN, DRUID), (CLERIC, WIZARD)),
+    ):
+        world, me = holding(item)
+        for power in mine:
+            out.that(_implement_for(world, me, power) == item and plus(world, me, power) == 2,
+                     f"{item} serves {power}, and lends it its +2")
+        for power in others:
+            out.that(not _implement_for(world, me, power) and not plus(world, me, power),
+                     f"**{item} doesn't serve {power}**", _implement_for(world, me, power))
+
+    for item, race in (("i2008", "r4"), ("i2009", "r2"), ("i2010", "r3")):
+        out.that(plus(*holding(item, race=race), WARLOCK) == 2, f"{item} serves an {race}")
+        out.that(plus(*holding(item), WARLOCK) == 0, f"**{item} doesn't serve an r7**")
+
+    # Its own row marks the item it is on, not whatever is in the main hand.
+    world, me = holding("i849", "i1510")
+    held = {w.item: w.as_implement for w in world.need(me, Gear).weapons}
+    out.that(held == {"i849": False, "i1510": True}, "**it is the item itself that serves**",
+             str(held))
+    # A feat that lends any weapon still does, over an item's narrower word.
+    world, me = holding("i1510")
+    Cast(world=world, me=me, ref="drivers").as_implement(on=me)
+    out.that(plus(world, me, WIZARD) == 2, "**a wider grant widens it**")
+    world, me = holding("i1510", also=("rod",))
+    out.that(_implement_for(world, me, WIZARD) == chargen.ROD.ref,
+             "and a rod serves everybody, as ever")
+
+    # i2954 and i612: which attacks crit on a 19.
+    world, me = holding("i2954")
+    crit = world.need(me, Mods)
+    here = {"weapon": "w3610", "reach": "melee"}
+    for said, ctx, want in (
+        ("a divine melee attack", {**here, "power": "p1580"}, 1),
+        ("a martial one", {**here, "power": "mba"}, 0),
+        ("a divine ranged one", {"implement": "i2954", "reach": "ranged", "power": CLERIC}, 0),
+        ("another weapon's", {**here, "weapon": "w3594", "power": "p1580"}, 0),
+    ):
+        out.that(crit.total("crit_range", ctx) == want, f"**i2954, {said}: {want}**",
+                 str(crit.total("crit_range", ctx)))
+    world, me = holding("i612")
+    crit = world.need(me, Mods)
+    out.that(crit.total("crit_range", {"weapon": "w3610"}) == 1
+             and crit.total("crit_range", {"implement": "i612", "power": WIZARD}) == 0,
+             "**i612 crits wider on weapon attacks only**")
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -243454,6 +243536,8 @@ DRIVERS = {
                     "three theme powers ask how the turn began, and for the form (#2388)"),
     "rush_feats": (feats_of_the_bull_rush,
                    "three feats change a bull rush, two only as a beast (#2388)"),
+    "lent_implement": (a_lent_implement_is_for_the_powers_it_names,
+                       "an item that serves as an implement serves its own class (#2388)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

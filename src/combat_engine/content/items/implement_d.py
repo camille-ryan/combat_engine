@@ -3341,7 +3341,7 @@ def i3553p3(c: Cast) -> None:
 def i3554x1(c: Cast) -> None:
     """The ritual half is out of combat. "Can also be used as a holy symbol
     implement" is `c.as_implement`."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("divine", "vampire"), on=c.me)
 
 
 @power(

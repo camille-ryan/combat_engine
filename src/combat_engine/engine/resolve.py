@@ -732,7 +732,8 @@ def _implement_for(world, attacker: int, power: str) -> str:  # noqa: ANN001
     if row is None or Keyword.IMPLEMENT not in keywords_of(world, attacker, row):
         return ""
     gear = world.get(attacker, Gear)
-    held = gear.implement if gear is not None else None
+    held = gear.implement_for(
+        {row.cls, *keywords_of(world, attacker, row)}) if gear is not None else None
     if held is None:
         return ""
     # **The magic item if there is one, else the implement's own ref.**

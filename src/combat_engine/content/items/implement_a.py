@@ -44,8 +44,8 @@ Three things shape the whole file.
   note said the damage side was thin and that `ranged` lived only on the
   attack side, and two rows in this file were written around a gate that
   is now perfectly readable.
-* **"Class X can use this as a Y implement"** is `c.as_implement`, and the
-  class half is not enforced: the item was dealt to whoever holds it.
+* **"Class X can use this as a Y implement"** is `c.as_implement`, and
+  `only=` is the class half.
 * **`c.enhancement`** is the item's own plus, which a great many of these
   lines are equal to.
 
@@ -655,9 +655,7 @@ def i1587p1(c: Cast) -> None:
     target=SELF,
 )
 def i1647x1(c: Cast) -> None:
-    """The class half is not enforced: the item was dealt to whoever holds
-    it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("arcane",), on=c.me)
 
 
 @power(
@@ -1188,8 +1186,7 @@ def i2407p1(c: Cast) -> None:
     target=SELF,
 )
 def i2601x1(c: Cast) -> None:
-    """The class half is not enforced."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("divine",), on=c.me)
 
 
 @power(
@@ -1714,8 +1711,7 @@ def i2793p1(c: Cast) -> None:
     target=SELF,
 )
 def i2809x1(c: Cast) -> None:
-    """The class half is not enforced."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("primal",), on=c.me)
 
 
 @power(
@@ -1954,8 +1950,7 @@ def i2962x1(c: Cast) -> None:
     target=SELF,
 )
 def i2982x1(c: Cast) -> None:
-    """The class half is not enforced."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("primal",), on=c.me)
 
 
 @power(

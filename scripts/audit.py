@@ -4424,6 +4424,10 @@ def _board(ref: str, seed: int, pose: bool = False,
         # reason `Character.race` gives; naming one the card asked for is
         # a different thing.
         race = worn_race or next(iter(_atoms(gate, "race")), "")
+        # An item asks in its body: "if you are an r4, this bow ...". #2388.
+        if not race and declared.cls == "item":
+            asked = re.search(r'c\.race_of\(on=c\.me\) == "(r\d+)"', _source_of(declared.body, ref))
+            race = asked[1] if asked else ""
         # **Not for a trait.** A trait is credited with whatever effect is
         # live on the caster after arming, and a granted sibling arms at
         # the same moment -- so a trait that installs nothing would pass

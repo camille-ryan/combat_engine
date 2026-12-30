@@ -426,10 +426,15 @@ def i2950p1(c: Cast) -> None:
     target=SELF,
 )
 def i2954x1(c: Cast) -> None:
-    """"Crit on a 19-20" is one step of `crit_range`. The class half of the
-    line is not enforced: the item was dealt to whoever is holding it."""
-    c.as_implement(on=c.me)
-    c.bonus("crit_range", 1, on=c.me, until=When.ENCOUNTER)
+    """The wider crit is for divine melee attack powers made with it, as a weapon or an
+    implement."""
+    def divine_melee(ctx: dict[str, Any]) -> bool:
+        row = get(str(ctx.get("power") or ""))
+        return (row is not None and ctx.get("reach") == "melee"
+                and Keyword.DIVINE in c.keywords_of(row))
+
+    c.as_implement(only=("divine",), on=c.me)
+    c.bonus("crit_range", 1, on=c.me, until=When.ENCOUNTER, when=with_this(c, divine_melee))
 
 
 @power(
@@ -1987,9 +1992,7 @@ def i2531p1(c: Cast) -> None:
     target=SELF,
 )
 def i2552x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power(
@@ -2492,7 +2495,7 @@ def i991x1(c: Cast) -> None:
 
     The holy-symbol half is `c.as_implement` and was already written."""
     c.deals(DamageType.RADIANT, half=True, on=c.me)
-    c.as_implement(on=c.me)
+    c.as_implement(only=("divine", "vampire"), on=c.me)
 
 
 @power(
@@ -3157,7 +3160,7 @@ def i3055x1(c: Cast) -> None:
     power boosts a skill check or a saving throw just as readily. What the
     item hands back is an attack bonus either way.
     """
-    c.as_implement(on=c.me)
+    c.as_implement(only=("divine",), on=c.me)
 
     def paid(ev: Boosted) -> None:
         # `actor` is the payer, which for this card is the wearer. See

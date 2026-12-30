@@ -104,6 +104,7 @@ from typing import Any
 
 from combat_engine.content.feats.paladin import _shaken_off
 from combat_engine.content.features.warlock import FELL, SPREAD
+from combat_engine.content.items.weapon import with_this
 from combat_engine.content.powers.druid.forms import in_beast_form
 from combat_engine.content.powers.monk.level_0 import FLURRIES
 from combat_engine.engine import (
@@ -4798,7 +4799,8 @@ def i563p1(c: Cast) -> None:
     target=SELF,
 )
 def i612x1(c: Cast) -> None:
-    c.bonus("crit_range", 1, on=c.me, until=When.ENCOUNTER)
+    c.bonus("crit_range", 1, on=c.me, until=When.ENCOUNTER,
+            when=with_this(c, lambda ctx: bool(ctx.get("weapon"))))
 
 
 @power(
