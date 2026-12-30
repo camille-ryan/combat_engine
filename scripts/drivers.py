@@ -81511,6 +81511,80 @@ def a_blow_of_two_types_is_both(out: Result) -> None:
              str(burning(world, foe)))
 
 
+def a_grab_that_is_over_costs_nothing_more(out: Result) -> None:
+    """Out of the grab, and its sustain and its harm are over too. #2675."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World, actions, escape
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import ActionType
+
+    def board(ref: str):  # noqa: ANN202
+        world = World(Grid(24, 14), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        me = chargen.spawn(world, chargen.Character("fighter", 6, [], race="r7"), (8, 7))
+        foe = loader.spawn(world, ref, (9, 7), team=Team.ENEMY)
+        world.encounter.start()
+        return world, me, foe
+
+    def rounds(world: World, foe: int, count: int) -> bool:
+        """Two rounds of turns nobody acts in. Was the grabber offered its sustain?"""
+        enc, offered = world.encounter, False
+        assert enc is not None
+        until = world.round + count
+        while world.round < until and enc.advance() is not None:
+            offered |= any(a.kind == "sustain" for a in actions._sustaining(world, enc, foe))
+        return offered
+
+    for ref in ("m4942a2", "m102a1", "m2844a2"):
+        for free in (False, True):
+            world, me, foe = board(ref.partition("a")[0])
+            world.rng.loaded = 19
+            REGISTRY[ref].body(Cast(world=world, me=foe, ref=ref, target=me, targets=[me]))
+            caught = escape.holders(world, me) == [foe]
+            if free:
+                escape.attempt(world, me, auto=True)
+            world.rng.loaded = 1
+            before = world.need(me, Health).hp
+            offered = rounds(world, foe, 2)
+            hurt = before - world.need(me, Health).hp
+            says = ("free, and it neither sustains nor hurts" if free
+                    else "held, and it sustains and hurts")
+            out.that(caught and offered is not free and (hurt > 0) is not free,
+                     f"{ref}: {says}",
+                     f"caught {caught}, offered {offered}, hurt {hurt}")
+
+    ways = {
+        "it escapes": lambda w, me, foe: escape.attempt(w, me, holder=foe, auto=True),
+        "it is let go": lambda w, me, foe: escape.let_go(w, foe),
+        "the grabber dies": lambda w, me, foe: Cast(world=w, me=me, ref="p1").kill(on=foe),
+    }
+    for how, free in ways.items():
+        world, me, foe = board("m75")
+        other = loader.spawn(world, "m75", (7, 7), team=Team.ENEMY)
+        grabs = [Cast(world=world, me=who, ref="m75a0").grab(
+            on=me, until=When.SUSTAIN, sustain=ActionType.MINOR) for who in (foe, other)]
+        free(world, me, foe)
+        assert grabs[0] is not None and grabs[1] is not None
+        out.that(grabs[0].ended and not grabs[1].ended
+                 and escape.holders(world, me) == [other],
+                 f"{how}: that grab is over, and the other one isn't")
+
+    world, me, foe = board("m75")
+    c = Cast(world=world, me=foe, ref="m75a0")
+    first, second = c.grab(on=me), c.grab(on=me)
+    assert first is not None and second is not None
+    world.effects.end(first)
+    out.that(not second.ended and escape.holders(world, me) == [foe],
+             "grabbed twice by one: the older one ending leaves the newer")
+    world.effects.suspend(second)
+    world.effects.resume(second)
+    out.that(not second.ended and escape.holders(world, me) == [foe],
+             "and a grab set aside for a while comes back")
+
+
 def a_printed_walk_crosses_its_ground(out: Result) -> None:
     """*"Speed 6 (forest walk)"*: trees and underbrush don't slow it. #2669.
 
@@ -245750,6 +245824,8 @@ DRIVERS = {
                   "a cloud blinds everybody in it but its maker (#2388)"),
     "mist": (a_mist_hides_whoever_stands_in_it,
              "an obscured zone hides who is in it, and is no wall (#2388)"),
+    "grab_over": (a_grab_that_is_over_costs_nothing_more,
+                  "a grab that was escaped is not sustained and does no harm"),
     "ground_walks": (a_printed_walk_crosses_its_ground,
                      "a printed ice, forest, swamp or earth walk (#2669)"),
     "no_good_unseen": (no_good_from_being_hard_to_see,

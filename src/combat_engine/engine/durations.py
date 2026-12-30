@@ -586,8 +586,12 @@ class Effects:
         """However the grab ended: let go of, pulled out, or the holder killed. It isn't
         held then, so what lasts "until it escapes" is over as well. #2607."""
         if ev.kind_ is Relation.GRABBED_BY:
+            pair = (ev.kind_, ev.source, ev.target)
             for eff in list(self.live.values()):
-                if eff.when is When.ESCAPE and (eff.owner, eff.source) == (ev.target, ev.source):
+                # The grab's own effect too, or it is sustained with nobody in it. #2675.
+                if (pair in eff.relations and not eff.suspended) or (
+                        eff.when is When.ESCAPE
+                        and (eff.owner, eff.source) == (ev.target, ev.source)):
                     self.end(eff, "the grab ended")
 
     def _on_escape(self, ev: Escaped) -> None:
