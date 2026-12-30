@@ -3475,23 +3475,22 @@ def m894a4(c: Cast) -> None:
     damage=Damage("1d10", 3),
 )
 def m894a5(c: Cast) -> None:
-    """The standard-action sustain-and-reattack is exact; the printed extra
-    "as a move action, move the zone" option is not wired in -- it would be
-    a second, independent action on a row that has only the one."""
-    area = c.area()
-
-    def attack_all() -> None:
-        for foe in c.in_squares(area, side="enemy"):
-            if c.strike(on=foe):
-                c.hit(on=foe)
-                c.condition(Condition.DAZED, until=When.SAVE_ENDS, on=foe)
+    """A standard action to sustain it makes the attack again, on whoever is in it then."""
+    def swing(who: int) -> None:
+        if c.strike(on=who):
+            c.hit(on=who)
+            c.condition(Condition.DAZED, until=When.SAVE_ENDS, on=who)
 
     if c.first:
-        zone = c.zone(area, until=When.SUSTAIN, sustain=STANDARD, label=c.ref)
+        zone = c.zone(c.area(), until=When.SUSTAIN, sustain=STANDARD, label=c.ref)
+        # "To a new space within range", and its range is 10.
+        c.grant_action("move_zone", MOVE, squares_=10, zone=zone)
         body = c.world.get(zone, Zone)
         if body is not None:
-            c.on_sustain(body.effect, attack_all)
-    attack_all()
+            c.on_sustain(body.effect, lambda: [
+                swing(who) for who in c.world.zones.occupants(zone) if who != c.me])
+    if c.target is not None:
+        swing(c.target)
 
 
 # ==========================================================================

@@ -3793,7 +3793,7 @@ def i1892p1(c: Cast) -> None:
 def i2136p1(c: Cast) -> None:
     """Sustain standard, revert free: `c.form` holds the shape and the
     two bars are separate holds on the same clock."""
-    c.form(until=When.SUSTAIN, revert=FREE)
+    c.form(until=When.SUSTAIN, sustain=STANDARD, revert=FREE)
     c.cannot_attack(on=c.me, until=When.SUSTAIN)
     c.bonus("skill:stealth", 5, on=c.me, until=When.SUSTAIN)
 

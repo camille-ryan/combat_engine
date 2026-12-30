@@ -14072,6 +14072,7 @@ class Cast:
         modes: dict[str, int] | None = None,
         until: When = When.ENCOUNTER,
         revert: ActionType | None = ActionType.MINOR,
+        sustain: ActionType | None = None,
         label: str = "",
         name: str = "",
         mimics: int | None = None,
@@ -14086,6 +14087,9 @@ class Cast:
         **`on=` is who takes the shape**, the caster unless named. "The target becomes a
         Tiny animal" is `on=victim, revert=None`: whoever is in a shape pays `revert` to
         leave it, so somebody shaped against its will must be given no price. #2368.
+
+        `sustain` is what a printed "Sustain Minor" costs, beside `until=When.SUSTAIN`:
+        without it the shape is lost after one round. #2388.
 
         `size` is the size the card gives the shape, and it goes when the shape does.
 
@@ -14116,6 +14120,7 @@ class Cast:
             label=label or self.ref,
             conditions=conditions,
             drop_cost=revert,
+            sustain_cost=sustain,
             # **What makes the hold findable from outside**, which is the
             # whole of `c.end_forms`. `drop_cost` was the obvious marker
             # and means only "you may end this deliberately" -- a

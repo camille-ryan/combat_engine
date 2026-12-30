@@ -1368,22 +1368,14 @@ def m4928a4(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m4928a5(c: Cast) -> None:
-    """Churned water that stays where it was made.
+    """Start of turn only, so not `c.burns`, which bites on entering too.
 
-    Not `c.burns`, which bites on entering as well and pays nothing but
-    damage: the printed toll is start-of-turn only and slides the creature
-    as well, so the watch is written out.
-
-    The m4928 is left out of its own churn. "Any creature" read literally
-    includes the thing standing in the middle of it, which would have it
-    paying itself five a round for the whole fight.
-
-    Not written: moving the zone up to 3 squares once a round as a minor
-    action. The card gives that no id of its own and nothing on `Cast`
-    relocates a zone. See the report.
+    The m4928 is left out of its own churn: "any creature" read literally would have it
+    pay five a round for standing in the middle.
     """
     me = c.me
     zid = c.zone(c.area(), until=When.ENCOUNTER, difficult=True)
+    c.grant_action("move_zone", MINOR, squares_=3, zone=zid)
 
     def churn(ev: TurnStart) -> None:
         if ev.ghost or ev.actor == me:
@@ -1394,7 +1386,6 @@ def m4928a5(c: Cast) -> None:
         c.slide(2, on=ev.actor)
 
     c.watch(TurnStart, churn, until=When.ENCOUNTER, on=me, label=c.ref)
-    c.note("m4928a5: once a round, a minor action moves the churn up to 3 squares")
 
 
 @power(

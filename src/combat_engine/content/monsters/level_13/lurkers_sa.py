@@ -1725,6 +1725,7 @@ def m4157a7(c: Cast) -> None:
     shape = c.form(
         modes={"climb": 6},
         until=When.SUSTAIN,
+        sustain=ActionType.MINOR,
         revert=ActionType.FREE,
         label=c.ref,
     )

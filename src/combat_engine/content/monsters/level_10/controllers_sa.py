@@ -2975,8 +2975,7 @@ def m5476a4(c: Cast) -> None:
     keywords=[Keyword.ILLUSION, Keyword.ZONE, Keyword.AREA],
 )
 def m5476a5(c: Cast) -> None:
-    area = frozenset(c.area())
-    zone = c.zone(area, until=When.ENCOUNTER, difficult=True, label=c.ref)
+    zone = c.zone(c.area(), until=When.ENCOUNTER, difficult=c.ref, label=c.ref)
     # "move the zone 4 squares as a minor action" -- a standing option on every later
     # turn, offered through the action menu now that
     # `move_zone` has a reader. #583
@@ -2985,13 +2984,13 @@ def m5476a5(c: Cast) -> None:
         c.ignores_difficult(c.ref, on=friend, until=When.ENCOUNTER)
 
     def tick(ev: TurnEnd) -> None:
-        if ev.actor in c.in_squares(area, side="enemy"):
+        if ev.actor in c.enemies() and ev.actor in c.world.zones.occupants(zone):
             c.slide(2, on=ev.actor)
 
     c.watch(
         TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone", action=ActionType.FREE,
     )
-    _ = zone
+
 
 
 @power(
@@ -3610,8 +3609,7 @@ def m5787a6(c: Cast) -> None:
     keywords=[Keyword.ILLUSION, Keyword.ZONE, Keyword.AREA],
 )
 def m5787a7(c: Cast) -> None:
-    area = frozenset(c.area())
-    zone = c.zone(area, until=When.ENCOUNTER, difficult=True, label=c.ref)
+    zone = c.zone(c.area(), until=When.ENCOUNTER, difficult=c.ref, label=c.ref)
     # "move the zone 4 squares as a minor action" -- a standing option on every later
     # turn, offered through the action menu now that
     # `move_zone` has a reader. #583
@@ -3620,13 +3618,13 @@ def m5787a7(c: Cast) -> None:
         c.ignores_difficult(c.ref, on=friend, until=When.ENCOUNTER)
 
     def tick(ev: TurnEnd) -> None:
-        if ev.actor in c.in_squares(area, side="enemy"):
+        if ev.actor in c.enemies() and ev.actor in c.world.zones.occupants(zone):
             c.slide(2, on=ev.actor)
 
     c.watch(
         TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone", action=ActionType.FREE,
     )
-    _ = zone
+
 
 
 @power(
@@ -3792,15 +3790,14 @@ def m5814a4(c: Cast) -> None:
     keywords=[Keyword.LIGHTNING, Keyword.THUNDER, Keyword.ZONE, Keyword.AREA],
 )
 def m5814a5(c: Cast) -> None:
-    area = frozenset(c.area())
-    zone = c.zone(area, until=When.SUSTAIN, sustain=MINOR, label=c.ref)
+    zone = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR, label=c.ref)
 
     def tick(ev: TurnEnd) -> None:
-        if ev.actor in c.in_squares(area, side="any"):
-            c.flat(10, dtype=DamageType.LIGHTNING, on=ev.actor)
+        if ev.actor in c.world.zones.occupants(zone):
+            c.flat(10, dtypes=(DamageType.LIGHTNING, DamageType.THUNDER), on=ev.actor)
 
     c.watch(TurnEnd, tick, until=When.SUSTAIN, on=c.me, label=f"{c.ref} zone")
-    _ = zone
+
 
 
 # ==========================================================================
@@ -4353,20 +4350,29 @@ def m6070a3(c: Cast) -> None:
 )
 def m6070a4(c: Cast) -> None:
     _recharge_on(c, Bloodied, lambda ev: ev.actor == c.me)
-    area = frozenset(c.area())
-    zone = c.zone(area, until=When.SUSTAIN, sustain=MINOR, difficult=True, label=c.ref)
+    zone = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR, difficult=c.ref, label=c.ref)
     for friend in {c.me, *c.allies()}:
         c.ignores_difficult(c.ref, on=friend, until=When.ENCOUNTER)
 
-    def tick(ev: Any) -> None:
-        if ev.actor in c.in_squares(area, side="enemy"):
-            c.flat(10, dtype=DamageType.NECROTIC, on=ev.actor)
+    def bite(who: int) -> None:
+        if who in c.enemies():
+            c.flat(10, dtype=DamageType.NECROTIC, on=who)
+
+    def entered(ev: Any) -> None:
+        if ev.zone == zone:
+            bite(ev.actor)
+
+    def ended(ev: TurnEnd) -> None:
+        if ev.actor in c.world.zones.occupants(zone):
+            bite(ev.actor)
 
     from combat_engine.engine.events import ZoneEntered as _ZE
 
-    c.watch(_ZE, tick, until=When.SUSTAIN, on=c.me, label=f"{c.ref} enter")
-    c.watch(TurnEnd, tick, until=When.SUSTAIN, on=c.me, label=f"{c.ref} end")
-    _ = zone
+    c.watch(_ZE, entered, until=When.SUSTAIN, on=c.me, label=f"{c.ref} enter")
+    c.watch(TurnEnd, ended, until=When.SUSTAIN, on=c.me, label=f"{c.ref} end")
+    body = c.world.get(zone, Zone)
+    if body is not None:
+        c.on_sustain(body.effect, lambda: c.move_zone(zone, 4))
 
 
 @power(

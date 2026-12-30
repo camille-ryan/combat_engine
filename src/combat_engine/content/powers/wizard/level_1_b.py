@@ -32,7 +32,10 @@ from combat_engine.engine import (
     FORT,
     INT,
     MINOR,
+    MOVE,
+    NO_TARGET,
     ONE_CREATURE,
+    PERSONAL,
     REF,
     STANDARD,
     WILL,
@@ -54,6 +57,7 @@ from combat_engine.engine import (
     UpTo,
     When,
     Window,
+    World,
     ZoneEntered,
     power,
     spread,
@@ -276,30 +280,53 @@ def p11030(c: Cast) -> None:
     attack=Attack(INT, vs=REF),
 )
 def p11031(c: Cast) -> None:
-    """Walking the zone six squares with a move action, and the free-standing
-    minor that slides without sustaining, both have no expression: a zone's
-    squares are fixed where they were laid, and only the sustain has a hook.
-    """
     if c.strike():
         c.damage("2d6", c.int_mod, dtype=DamageType.THUNDER)
         c.slide(1)
     else:
         c.half_damage("2d6", c.int_mod, dtype=DamageType.THUNDER)
-    if not c.first:
-        return
     area = c.area()
-    if not area:
+    if not c.first or not area:
         return
     zone = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR)
-
-    def gust() -> None:
-        inside = c.world.zones.occupants(zone)
-        who = c.choose(inside, f"{c.ref}: who the wind moves") if inside else None
-        if who is not None:
-            c.slide(2, on=who)
-
+    c.grant_action("move_zone", MOVE, squares_=6, zone=zone)
+    c.grant_row("p11031:gust", on=c.me)
     held = c.world.get(zone, Zone)
-    c.on_sustain(held.effect if held is not None else None, gust)
+    c.on_sustain(held.effect if held is not None else None, lambda: _gust(c))
+
+
+def _gust(c: Cast) -> None:
+    """Slide one creature within the zone 2 squares."""
+    inside = sorted({
+        who for zid in c.my_zones()
+        if (zone := c.world.get(zid, Zone)) is not None and zone.label == "p11031"
+        for who in c.world.zones.occupants(zid)
+    })
+    who = c.choose(inside, "p11031: who the wind moves") if inside else None
+    if who is not None:
+        c.slide(2, on=who)
+
+
+def _winds_blow(world: World, eid: int) -> bool:
+    return any(z.label == "p11031" and z.owner == eid and world.zones.occupants(zid)
+               for zid, z in world.zones.all())
+
+
+@power(
+    "p11031:gust",
+    level=1,
+    cls="",
+    usage=AT_WILL,
+    action=MINOR,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.ARCANE, Keyword.ZONE],
+    requires=_winds_blow,
+    requires_text="somebody must be standing in the zone",
+)
+def p11031_gust(c: Cast) -> None:
+    """The zone's own minor action, beside the slide that sustaining it gives."""
+    _gust(c)
 
 
 @power(

@@ -285,11 +285,7 @@ def p4076(c: Cast) -> None:
     attack=Attack(CON, vs=REF),
 )
 def p6858(c: Cast) -> None:
-    """`c.burns` is the once-a-turn bite the printed line asks for, and it
-    rolls its dice per bite rather than once when the zone was made.
-    Concealment is not denied -- nothing suppresses it.
-
-    **This row's pact boon is written now.** It was dropped as having "no
+    """**This row's pact boon is written now.** It was dropped as having "no
     leg to ask for", and the leg was always there -- `BUILDS` carries
     eight. The boon itself lives in `features.warlock._granted_boon`,
     with the other seven, because `cf:warlock-f1c12` is the card that
@@ -313,6 +309,8 @@ def p6858(c: Cast) -> None:
     if area:
         light = c.zone(area, label=c.ref, until=When.ENCOUNTER)
         c.burns(light, "1d10", DamageType.FIRE)
+        c._while_inside(light, lambda who: c.no_conceal(
+            on=who, total=True, until=When.ENCOUNTER), "any")
 
 
 @power(

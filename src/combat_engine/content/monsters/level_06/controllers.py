@@ -534,20 +534,12 @@ def m2996a2(c: Cast) -> None:
     damage=Damage("2d6", 5, kind=LIMITED),
 )
 def m2996a3(c: Cast) -> None:
-    """The swarm bites at the *start* of a turn only, where `c.hazard` also
-    bites on entering, so the teeth are a `TurnStart` watch instead.
-
-    `blocks_sight` is the nearest the engine has to the printed blindness:
-    it is read by `cover_between` for every attack, so a line traced through
-    the flies is obscured. The other half of that sentence -- a creature
-    *inside* the zone seeing only three squares out -- has no vocabulary,
-    and neither does the minor action that walks the zone about.
-    """
+    """It bites at the *start* of a turn only, so not `c.hazard`, which bites on entering too."""
     if c.first:
         me = c.me
-        swarm = c.zone(
-            c.area(), until=When.ENCOUNTER, blocks_sight=True, label=c.ref
-        )
+        swarm = c.zone(c.area(), until=When.ENCOUNTER, label=c.ref)
+        c.grants_in(swarm, "sight_range", 3, side="any", kind="sight_range")
+        c.grant_action("move_zone", MINOR, squares_=2, zone=swarm)
 
         def bite(ev: TurnStart) -> None:
             if ev.ghost or ev.actor == me:

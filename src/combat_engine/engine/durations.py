@@ -1455,6 +1455,12 @@ class Effects:
             self.world.bus.off(sub)
         for fn in eff.on_end:
             fn()
+        if eff.when is When.SUSTAIN and eff.sustain_cost is not None:
+            for other in list(self.live.values()):
+                if (other.when is When.SUSTAIN and other.sustain_cost is None and other.by
+                        and (other.source, other.by) == (eff.source, eff.by)
+                        and self._kept_by(other) is None):
+                    self.end(other, why)
         if eff.when is not When.INSTANT:
             self.world.bus.emit(EffectExpired(actor=eff.owner, what=str(eff), why=why))
 
@@ -1875,6 +1881,18 @@ class Effects:
                 if eff.sustained < self.world.round and not eff.ended:
                     self.end(eff, "not sustained")
 
+    def _kept_by(self, eff: Effect) -> Effect | None:
+        """The effect of the same use whose sustaining keeps this one going too.
+
+        "Sustain Minor: the effect persists" is all of it. A row lays the form, the bonus
+        and the listener as three effects, and only one of them has the cost. #2388.
+        """
+        if eff.when is not When.SUSTAIN or eff.sustain_cost is not None:
+            return None
+        return next((e for e in self.live.values()
+                     if e.when is When.SUSTAIN and e.sustain_cost is not None
+                     and e.source == eff.source and e.by and e.by == eff.by), None)
+
     def _warn_sustainless(self, eff: Effect) -> None:
         """A `When.SUSTAIN` effect nobody can sustain lapses after a round.
 
@@ -1885,7 +1903,8 @@ class Effects:
         looking exactly like a duration that was written wrong. Said out
         loud rather than left to be discovered.
         """
-        if eff.when is When.SUSTAIN and eff.sustain_cost is None:
+        if (eff.when is When.SUSTAIN and eff.sustain_cost is None
+                and self._kept_by(eff) is None):
             self.world.bus.emit(
                 Note(text=f"{eff.label or eff} is sustained but costs nothing "
                           "to sustain, so nothing can keep it going")
@@ -1934,7 +1953,7 @@ class Effects:
         """
         cost = eff.sustain_cost
         if cost is None:
-            return False
+            return self._kept_by(eff) is not None
         if eff.sustain_when is not None and not eff.sustain_when(self.world, eff.source):
             return False
         # The row that laid it, so two conjurations from one power share one

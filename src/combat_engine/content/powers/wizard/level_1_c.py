@@ -28,6 +28,7 @@ from combat_engine.engine import (
     FORT,
     INT,
     MINOR,
+    MOVE,
     NO_TARGET,
     ONE_CREATURE,
     REF,
@@ -491,9 +492,8 @@ def p16276(c: Cast) -> None:
     miss slides, and a slide can put a creature back into the zone, so the
     reaction latches itself out while it is resolving.
 
-    Two clauses have no expression and are left off: partial cover across the
-    zone, and walking the zone three squares with a move action, which a
-    zone's fixed squares cannot do.
+    Partial cover for creatures on opposite sides of the zone is left off, and so is
+    the slide of whoever it holds when it moves.
     """
     if c.target is not None:
         _p16276_attack(c, c.target)
@@ -505,6 +505,7 @@ def p16276(c: Cast) -> None:
     zone = c.zone(
         area, label=c.ref, until=When.SUSTAIN, sustain=MINOR, difficult=True
     )
+    c.grant_action("move_zone", MOVE, squares_=3, zone=zone)
     busy: set[int] = set()
 
     def again(who: int) -> None:
@@ -517,7 +518,6 @@ def p16276(c: Cast) -> None:
             busy.discard(who)
 
     _on_zone(c, zone, again, entering=True, starting=True)
-    c.note(f"{c.ref}: the zone should grant partial cover and be walkable 3 squares")
 
 
 def _p16276_attack(c: Cast, victim: int) -> None:

@@ -10,6 +10,7 @@ from __future__ import annotations
 from combat_engine.engine import (
     DAILY,
     MINOR,
+    MOVE,
     NO_TARGET,
     AreaBurst,
     Cast,
@@ -37,3 +38,4 @@ def p13597(c: Cast) -> None:
     leaving."""
     ground = c.zone(c.area(), until=When.ENCOUNTER)
     c.ignores_difficult_in(ground)
+    c.grant_action("move_zone", MOVE, squares_=5, zone=ground)

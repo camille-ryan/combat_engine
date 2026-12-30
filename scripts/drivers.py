@@ -81336,6 +81336,164 @@ def a_mist_hides_whoever_stands_in_it(out: Result) -> None:
              == [False], "m5930a3 lays its zone where it aims it")
 
 
+def a_zone_walks_and_bites_where_it_stands(out: Result) -> None:
+    """*"You can move the zone up to 5 squares as a move action."*
+
+    Rows laid the zone and left it there, or moved it and went on biting the squares it
+    had left. And a hold laid "while sustained" beside the zone lapsed after one round,
+    since only the zone had the cost. #2388.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Budget, Health, Mods, Position, Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import AttackDeclared, DamageApplied, TurnEnd, TurnStart
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import (
+        concealment_of,
+        concealment_waived,
+        granted_actions,
+        ignores_difficult,
+    )
+    from combat_engine.engine.types import ActionType, Defense
+
+    away = (20, 12)
+
+    def board(ref: str, cls: str = "wizard"):  # noqa: ANN202
+        """The owner, a friend out of the way, and a foe in the middle of the zone."""
+        world = World(Grid(24, 14), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character(cls, 10, [], race="r7"), (2, 6))
+        friend = chargen.spawn(world, chargen.Character("rogue", 10, [], race="r7"), away)
+        foe = loader.spawn(world, "m75", (10, 6), team=Team.ENEMY)
+        for who in (me, friend, foe):
+            hp = world.need(who, Health)
+            hp.max_hp = hp.hp = 500
+        enc = Encounter(world)
+        world.encounter = enc
+        enc.start()
+        world.turn = me
+        world.rng.loaded = 1
+        # Point-blank bursts are laid from beside the foe, the rest are aimed at it.
+        c = Cast(world=world, me=me, ref=ref, origin=(10, 6), target=foe, targets=[foe])
+        REGISTRY[ref].body(c)
+        world.zones.refresh()
+        return world, c, me, friend, foe, enc
+
+    def its_zone(world: World, me: int) -> int | None:
+        return next((zid for zid, z in world.zones.all() if z.owner == me), None)
+
+    def bitten(world: World, foe: int, ev: Any) -> bool:
+        before = len(world.bus.log)
+        world.bus.emit(ev)
+        return any(isinstance(e, DamageApplied) and e.target == foe
+                   for e in world.bus.log[before:])
+
+    def sees(world: World, who: int) -> int:
+        return world.need(who, Mods).total("sight_range", {})
+
+    def barred(world: World, me: int, foe: int) -> bool:
+        ev = AttackDeclared(attacker=me, target=foe, power="melee-basic", vs=Defense.AC)
+        world.bus.emit(ev)
+        return ev.cancelled
+
+    # -- which action moves it, and how far.
+    for ref, cls, cost, far in (
+        ("p11031", "wizard", ActionType.MOVE, 6), ("p3882", "shaman", ActionType.MOVE, 5),
+        ("p13597", "ranger", ActionType.MOVE, 5), ("p5404", "shaman", ActionType.MOVE, 5),
+        ("p16276", "wizard", ActionType.MOVE, 3), ("m894a5", "wizard", ActionType.MOVE, 10),
+        ("m2996a3", "wizard", ActionType.MINOR, 2), ("m4928a5", "wizard", ActionType.MINOR, 3),
+        ("m2294a3", "wizard", ActionType.STANDARD, 3),
+    ):
+        world, c, me, friend, foe, enc = board(ref, cls)
+        zone = its_zone(world, me)
+        got = [z.moves for _zid, z in world.zones.all() if z.owner == me]
+        out.that(got == [{cost: far}], f"{ref}: {far} squares for a {cost.value} action", str(got))
+        out.that(any(a.kind == "move_zone" and a.cost is cost and a.targets == (zone,)
+                     for a in legal(world, enc, me)), f"{ref}: and the menu offers it")
+
+    # -- it bites where it stands now, and not where it was laid.
+    for ref, when in (("m5833a4", TurnEnd), ("m6070a4", TurnEnd), ("m2294a3", TurnStart),
+                      ("m4928a5", TurnStart), ("m2996a3", TurnStart)):
+        world, c, me, friend, foe, enc = board(ref)
+        zone = its_zone(world, me)
+        inside = (3, 7) if ref == "m4928a5" else (10, 6)  # a close burst is round its maker
+        place(world, foe, inside)
+        world.zones.refresh()
+        world.rng.loaded = 19
+        out.that(bitten(world, foe, when(actor=foe, round=1)), f"{ref} bites who stands in it")
+        place(world, foe, inside)
+        c.move_zone(zone, 30, to=(18, 6))
+        world.zones.refresh()
+        out.that(not bitten(world, foe, when(actor=foe, round=1)),
+                 f"**{ref} lets go of the squares it has left**")
+
+    # -- "difficult terrain for enemies"
+    for ref in ("m5476a5", "m5787a7", "m5833a4", "m6070a4"):
+        world, c, me, friend, foe, enc = board(ref)
+        rough = world.zones.difficult_squares().get((10, 6), "")
+        out.that(rough == ref and ignores_difficult(world, friend, kind=rough)
+                 and not ignores_difficult(world, foe, kind=rough),
+                 f"{ref} is rough going for its enemies alone", repr(rough))
+
+    # -- the clause each zone gives whoever is inside, and takes back.
+    world, c, me, friend, foe, enc = board("p3882", "shaman")
+    place(world, friend, (11, 6))
+    world.zones.refresh()
+    shifts = granted_actions(world, friend).get(("shift", "move"), 0)
+    out.that(shifts == 4 and ignores_difficult(world, friend, when="shift"),
+             "p3882: an ally inside shifts 4 as a move action, rough ground or no", str(shifts))
+    place(world, friend, away)
+    world.zones.refresh()
+    out.that(not granted_actions(world, friend).get(("shift", "move")),
+             "p3882: and not once it is out")
+
+    world, c, me, friend, foe, enc = board("m2996a3")
+    out.that(sees(world, foe) == 3 and sees(world, friend) != 3,
+             "m2996a3: whoever is inside sees 3 squares", str(sees(world, foe)))
+
+    world, c, me, friend, foe, enc = board("p11031")
+    out.that(use(world, me, "p11031:gust"), "p11031: a minor action of its own")
+    out.that(tuple(world.need(foe, Position).square) != (10, 6),
+             "**p11031: slides whoever is in the zone**")
+    out.that("p11031:gust" in world.need(me, Powers).known, "p11031: and its caster has it")
+
+    world, c, me, friend, foe, enc = board("p6858", "warlock")
+    c.conceal(on=foe, total=True)
+    shown = concealment_of(world, foe, {"attacker": me, "target": foe})
+    waived = concealment_waived(world, me, foe, {"attacker": me, "target": foe})
+    out.that(waived >= int(shown) > 0, "p6858: nobody in the light is concealed",
+             f"{shown} {waived}")
+
+    # -- a wall that forest walk goes through.
+    for walker in (False, True):
+        world, c, me, friend, foe, enc = board("m5784a4")
+        if walker:
+            c.ignores_difficult("forest", on=foe)
+        out.that(bitten(world, foe, TurnEnd(actor=foe, round=1)) is not walker,
+                 f"m5784a4 {'spares' if walker else 'hurts'} a creature "
+                 f"{'with' if walker else 'without'} forest walk")
+
+    # -- what is laid "while sustained" goes on with the thing that is sustained.
+    world, c, me, friend, foe, enc = board("i2136p1", "rogue")
+    out.that(barred(world, me, foe), "i2136p1: a rat does not attack")
+    for rnd in (2, 3):
+        world.round = rnd
+        world.need(me, Budget).standard = 1
+        world.bus.emit(TurnEnd(actor=me, round=rnd))
+    out.that(barred(world, me, foe), "**i2136p1: nor two rounds later, still a rat**")
+    world.round = 4
+    budget = world.need(me, Budget)
+    budget.standard = budget.move = budget.minor = 0
+    world.bus.emit(TurnEnd(actor=me, round=4))
+    out.that(not barred(world, me, foe), "i2136p1: and it does once the shape is let go")
+    world, c, me, friend, foe, enc = board("i2136p1", "rogue")
+    shape = next(e for e in world.effects.of(me) if e.is_form)
+    world.effects.end(shape, "let go")
+    out.that(not barred(world, me, foe), "**i2136p1: at once, when it changes back mid-turn**")
+
+
 def _rod_in_hand(world: World, me: int, item: str) -> None:
     """Put this magic rod in the hero's hand: its property asks what a power went through."""
     from dataclasses import replace
@@ -244809,6 +244967,8 @@ DRIVERS = {
                   "a cloud blinds everybody in it but its maker (#2388)"),
     "mist": (a_mist_hides_whoever_stands_in_it,
              "an obscured zone hides who is in it, and is no wall (#2388)"),
+    "zones_walk": (a_zone_walks_and_bites_where_it_stands,
+                   "a zone moves for its printed action and bites where it stands (#2388)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (
