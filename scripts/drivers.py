@@ -207021,6 +207021,8 @@ def a_scene_says_which_foe_opens_doors(out: Result) -> None:
             name = w.need(who, Part).name
             if name not in got:
                 w.grid.lift(who)
+                for one in [*w.grid.bodies((6, 1))]:  # nobody can shut it on them
+                    w.grid.lift(one)
                 w.need(who, Position).square = (7, 1)
                 got[name] = any(one.kind == "door" for one in legal(w, self, who))
             if len(got) == 2:
