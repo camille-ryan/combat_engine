@@ -41,8 +41,9 @@ HERE = ("ruff", "types", "refs", "seams", "docs", "leaks", "specs", "cited",
 #: Mac too. #2142.
 HANDS = 2
 #: The rules are dealt into this many runs. A run keeps what its rules leave behind: a
-#: third of them in one run grew to 2.8 GB, by `top`; `ps` showed 0.5. #2651.
-PIECES = 24
+#: third of them in one run grew to 2.8 GB, by `top`; `ps` showed 0.5. In 24 runs each
+#: began at 0.9 and ended at up to 1.6. #2651.
+PIECES = 48
 #: Run side by side, a list for each process. `browser` goes last and alone: its
 #: clicks are timed.
 TOGETHER = (
