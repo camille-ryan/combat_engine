@@ -257,7 +257,7 @@ from combat_engine.engine.dsl import (
 from combat_engine.engine.durations import When
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance, spread
-from combat_engine.engine.movement import _SAFE
+from combat_engine.engine.movement import _SAFE, standing_at
 from combat_engine.engine.query import (
     alive,
     allies,
@@ -1145,6 +1145,78 @@ def steadied(world: Any, actor: int, action: Action) -> float:
         return 0.0
     return sum(T.near_death(world, t) * T.a_death(world, t)
                * passes(world, actor, t, STABILISE_DC, "") for t in action.targets)
+
+
+def helps(world: Any, encounter: Encounter, actor: int) -> list[tuple[int, int, bool, float]]:
+    """What it could do this turn for each friend who is down, from close enough: whom, from
+    how many squares, whether it costs the main action, and the hit points it is worth. #2627.
+
+    A Heal check from beside them, or a power that heals. A walk is weighed by it.
+    """
+    from combat_engine.engine.components import Build
+    from combat_engine.engine.dsl import usable
+
+    known, mine = world.get(actor, Powers), world.get(actor, Side)
+    if known is None or mine is None:
+        return []
+    out: list[tuple[int, int, bool, float]] = []
+    down = [e for e, side in world.each(Side) if side.team is mine.team and e != actor
+            and _is_down(world, e) and alive(world, e) and world.get(e, Position) is not None]
+    if not down:
+        return out
+    # What it has left to spend, and who lies where: a heal changes both.
+    store, key = T.memo(world, BEST), (
+        _round(world), actor, "helps", str(world.get(actor, Budget)),
+        tuple((e, world.need(e, Health).hp, is_(world, e, Condition.STABLE)) for e in down))
+    if key in store:
+        return store[key]
+    ways: list[tuple[int, Action]] = []
+    for ref in known.known:
+        p = get(ref)
+        if (p is None or p.attack is not None or p.triggers or p.reach is None
+                or p.target.side not in ("ally", "team", "any")
+                or p.action not in (ActionType.STANDARD, ActionType.MINOR)
+                or p.reach.kind not in ("melee", "ranged", "close_burst")
+                or not heals(ref) or not known.available(ref)
+                or not encounter.can_spend(actor, p.action) or not usable(world, actor, p)[0]):
+            continue
+        ways.append((max(1, T.how_far(world, actor, p)),
+                     Action(kind="power", ref=ref, cost=p.action)))
+    for who in down:
+        health, theirs, can = world.need(who, Health), world.get(who, Powers), list(ways)
+        if encounter.can_spend(actor, ActionType.STANDARD):
+            if (world.get(who, Build) is not None and health.surges > 0 and theirs is not None
+                    and theirs.times("second-wind") == 0):
+                can.append((1, Action(kind="use_second_wind", cost=ActionType.STANDARD)))
+            if is_(world, who, Condition.DYING) and not is_(world, who, Condition.STABLE):
+                can.append((1, Action(kind="stabilise", cost=ActionType.STANDARD)))
+        for far, way in can:
+            f = doctrine_features(world, encounter, actor, replace(way, targets=(who,)))
+            worth = f.get("healing_given", 0.0) + f.get("hp_swing", 0.0)
+            if worth > 0:
+                out.append((who, far, way.cost is ActionType.STANDARD, worth))
+    store[key] = out
+    return out
+
+
+def helped_from(world: Any, encounter: Encounter, actor: int, sq: Any,
+                blow: float = 0.0, main: bool = True) -> float:
+    """What a turn is worth from `sq`: the blow or a friend helped instead of it, and another
+    friend helped with the small action. One friend is raised once. #2627.
+
+    `main` False: the main action is gone."""
+    pos, near = world.get(actor, Position), []
+    for who, far, costs, worth in helps(world, encounter, actor):
+        body = squares(world, who)
+        if (world.grid.apart(standing_at(pos, sq), body) <= far
+                and any(world.grid.line_of_effect(sq, at) for at in body)):
+            near.append((who, costs, worth))
+    small = [(who, worth) for who, costs, worth in near if not costs]
+    best = blow + max((worth for _, worth in small), default=0.0)
+    for who, costs, worth in near if main else ():
+        if costs:
+            best = max(best, worth + max((w for t, w in small if t != who), default=0.0))
+    return best
 
 
 def freed(world: Any, actor: int, action: Action) -> float:
@@ -3296,10 +3368,15 @@ def doctrine_features(
                 f["threat_conceded"] = conceded(world, actor, giving)
             # Only while the attack is still to come. A charge is the attack, and a
             # second move is paid for with it. #2084.
-            gained = best_from(world, actor, dest) - best_from(world, actor, here)
-            if (blow := best_from(world, actor, dest, charge=False)) > 0:
-                # There it can strike this turn, and from here perhaps not. #2626.
-                gained = max(gained, blow - best_now(world, actor))
+            # A friend who is down can be helped instead of the blow, or besides. #2627.
+            gained = (helped_from(world, encounter, actor, dest, best_from(world, actor, dest))
+                      - helped_from(world, encounter, actor, here, best_from(world, actor, here)))
+            blow = helped_from(world, encounter, actor, dest,
+                               best_from(world, actor, dest, charge=False))
+            if blow > 0:
+                # There it can do that this turn, and from here perhaps not. #2626.
+                gained = max(gained, blow - helped_from(
+                    world, encounter, actor, here, best_now(world, actor)))
             if swapped:
                 # A friend is moved as well. What it loses counts and what it gains does
                 # not: a wizard hits harder from the front and should not be put there.
@@ -3307,7 +3384,11 @@ def doctrine_features(
                 if mate not in foes(world, actor):
                     gained += min(0.0, best_from(world, mate, here)
                                   - best_from(world, mate, dest))
-            if gained and not _uses_the_attack(world, encounter, actor, action):
+            if _uses_the_attack(world, encounter, actor, action):
+                # The small action is still there after it, and a friend may be too far off.
+                gained = (helped_from(world, encounter, actor, dest, main=False)
+                          - helped_from(world, encounter, actor, here, main=False))
+            if gained:
                 f["reach_gained"] = gained
 
     # **Running hands every enemy combat advantage, and -3.0 could not say how
@@ -3894,7 +3975,13 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
         keep = [a for a in keep if a not in away][:KEEP] + away
     chosen = keep[:KEEP + 3]
     had = set(map(id, chosen))
-    for a in (*shifts, *safe):
+    # The nearest squares to help a friend who is down from, where nobody gets a swing first.
+    here, fight = _square_of(world, actor), world.encounter
+    aid = [] if fight is None or not helps(world, fight, actor) else sorted(
+        (a for a in moves if helped_from(world, fight, actor, a.dest)),
+        key=lambda a: (len(provoked(world, actor, a)), a.kind == "run",
+                       distance(here, a.dest), str(a)))[:SAFE]
+    for a in (*shifts, *safe, *aid):
         if id(a) not in had:
             had.add(id(a))
             chosen.append(a)
@@ -4160,6 +4247,18 @@ class DoctrinePolicy:
             if second and not mindless(world, actor) and not best_from(world, actor, action.dest) \
                     and not _can_charge_from(world, actor, action.dest):
                 f["closes_distance"] = 0.0
+            if second and not mindless(world, actor) and helped_from(
+                    world, encounter, actor, _square_of(world, actor)):
+                f["closes_distance"] = 0.0      # It has something better to pay for. #2627.
+            gap, closer = f.get("nearest_enemy", 0.0), f.get("closes_distance", 0.0)
+            if closer > 0 and any(
+                    world.grid.apart(squares(world, actor), squares(world, who))
+                    <= far + speed(world, actor)
+                    for who, far, _, _ in helps(world, encounter, actor)):
+                # A flat for each square would outbid a friend's life for a foe it won't
+                # reach. So the walk is worth its share of the way to a round's blows.
+                f["closes_distance"] = min(closer, closer / max(gap, 1.0) * T.potential(
+                    world, actor) / self.weights["closes_distance"])
         if action.kind == "total_defence" and best_now(world, actor):
             # **Camille's rule: total defence is what you do when you have closed as
             # far as you can and still cannot reach anybody.** So it is worth nothing

@@ -130084,6 +130084,136 @@ def it_does_not_count_on_a_charge_it_cannot_make(out: Result) -> None:
              "and with its walk used up it can't charge any more")
 
 
+def it_walks_to_a_friend_who_is_down(out: Result) -> None:
+    """Walking to a dying friend is worth the help it can give once it is there. #2627.
+
+    Only a blow counted. So a hero with a heal in hand, or two free hands for a Heal check,
+    saw nothing in the walk and left the friend lying.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Health, Powers
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    pol = D.DoctrinePolicy()
+    HERE, BESIDE, NEARER = (5, 5), (8, 5), (6, 5)
+    HEAL = "p1455"      # a small action, five squares
+
+    def posed(cls: str, mate: tuple, *more: tuple, hurt: bool = True,
+              walls: tuple = ()) -> tuple:
+        """A hero's turn at (5, 5), with friends lying there and a foe far off."""
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(30, 12), rng=Rng(3))
+        w.grid.blocking |= set(walls)
+        me = chargen.spawn(w, chargen.Character(cls, 3, [], race="r7"), HERE)
+        pals = [chargen.spawn(w, chargen.Character("rogue", 3, [], race="r7"), at)
+                for at in (mate, *more)]
+        spawn(w, "m80", (28, 5))
+        known = w.need(me, Powers).known
+        known[:] = [r for r in known if r == HEAL or not D.heals(r)]
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(9):
+            if w.turn == me:
+                break
+            enc.advance()
+        for pal in pals if hurt else ():
+            Cast(world=w, me=pal, ref="mba").flat(w.need(pal, Health).hp + 3, on=pal)
+        threat.keep_up(w)
+        return w, enc, me, pals
+
+    def gain(pose: tuple, dest: tuple, kind: str = "move") -> float | None:
+        w, enc, me, _ = pose
+        got = [pol.weighed(w, enc, me, a).get("reach_gained", 0.0) for a in legal(w, enc, me)
+               if a.kind == kind and a.dest == dest]
+        return got[0] if got else None
+
+    def near(got: float | None, want: float) -> bool:
+        return got is not None and abs(got - want) < 1e-6
+
+    def best(pose: tuple) -> float:
+        return max((worth for *_, worth in D.helps(*pose[:3])), default=0.0)
+
+    # A fighter without a heal of its own: the Heal check, from beside the friend.
+    far = posed("fighter", (9, 5))
+    got, want = gain(far, BESIDE), best(far)
+    out.that(want > 0 and near(got, want),
+             "walking up to a dying friend is worth what the Heal check does", f"{got}, {want}")
+    got = gain(far, NEARER)
+    out.that(near(got, 0.0), "a step that doesn't get there is worth nothing", f"{got}")
+    fine = posed("fighter", (9, 5), hurt=False)
+    got = gain(fine, BESIDE)
+    out.that(near(got, 0.0) and not D.helps(*fine[:3]),
+             "nor is walking up to a friend who stands", f"{got}")
+    w, enc, me, _ = far
+    w.need(me, Budget).standard = 0
+    threat.keep_up(w)
+    D.forget()
+    got = gain(far, BESIDE)
+    out.that(near(got, 0.0), "nor with the main action gone", f"{got}")
+
+    # It does it, in its own turn.
+    w, enc, me, (pal,) = turn = posed("fighter", (9, 5))
+    did = []
+    for _ in range(4):
+        did.append(pol.act(w, enc, me, legal(w, enc, me)))
+        perform(w, enc, me, did[-1])
+        if w.need(pal, Health).hp > 0 or did[-1].kind == "end":
+            break
+    out.that([a.kind for a in did[:2]] == ["move", "use_second_wind"],
+             "so it walks there and helps", ", ".join(map(str, did)))
+    out.that(w.need(pal, Health).hp <= 0 or not D.helps(*turn[:3]),
+             "and a friend who is up again needs no more help")
+
+    # A cleric's heal reaches five squares and leaves the main action.
+    off = posed("cleric", (12, 5))
+    w, enc, me, _ = off
+    heal = [worth for _, _, main, worth in D.helps(w, enc, me) if not main]
+    got = gain(off, (7, 5))
+    out.that(len(heal) == 1 and near(got, heal[0]),
+             "a heal from five squares off is worth walking into its range for",
+             f"{got}, {heal}")
+    got = gain(off, (6, 5))
+    out.that(near(got, 0.0), "one square short of it is worth nothing", f"{got}")
+    w.need(me, Budget).standard = 0
+    threat.keep_up(w)
+    D.forget()
+    got = gain(off, (7, 5))
+    out.that(near(got, heal[0]), "with the main action gone the heal is still there", f"{got}")
+    w, enc, me, _ = off = posed("cleric", (12, 5))
+    w.need(me, Budget).move = 0
+    threat.keep_up(w)
+    D.forget()
+    got = gain(off, (7, 5))
+    out.that(near(got, heal[0]), "and so it is when the walk itself takes the main action",
+             f"{got}")
+
+    # One friend is raised once, and two are worth two.
+    w, enc, me, _ = one = posed("cleric", (9, 5))
+    all_, top = D.helped_from(w, enc, me, BESIDE), best(one)
+    out.that(near(all_, top), "a heal and a Heal check on one friend count once",
+             f"{all_}, {top}")
+    w, enc, me, _ = two = posed("cleric", (9, 5), (9, 6))
+    all_ = D.helped_from(w, enc, me, BESIDE)
+    out.that(all_ > best(two) + 1, "and on two friends they count twice",
+             f"{all_}, {best(two)}")
+    perform(w, enc, me, next(a for a in legal(w, enc, me) if a.ref == HEAL and a.targets))
+    left = D.helps(w, enc, me)
+    out.that(bool(left) and all(main for _, _, main, _ in left),
+             "with the heal spent only the main action is left to help the other", f"{left}")
+
+    # Not through a wall.
+    w, enc, me, _ = posed("cleric", (9, 5), walls=tuple((8, y) for y in range(12)))
+    got = D.helped_from(w, enc, me, (7, 5))
+    out.that(bool(D.helps(w, enc, me)) and near(got, 0.0),
+             "and no help goes through a wall", f"{got}")
+
+
 def mending_by_turns_is_worth_something(out: Result) -> None:
     """Regeneration is worth the hit points it gives back, to one who can still use them. #2617.
 
@@ -238943,6 +239073,10 @@ DRIVERS = {
         the_ai_takes_a_stance_worth_having,
         "the AI takes a stance for what it adds to its blows, stays in it, and does"
         " not spend a daily just to be in one (#1923)",
+    ),
+    "walks_to_help": (
+        it_walks_to_a_friend_who_is_down,
+        "walking to a friend who is down is worth the help it can give from there (#2627)",
     ),
     "no_charge_there": (
         it_does_not_count_on_a_charge_it_cannot_make,
