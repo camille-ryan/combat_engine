@@ -240,6 +240,11 @@ SOMETIMES: dict[str, tuple[str, str]] = {
 
 
 KNOWN_SILENT = {
+    # The speed line prints the same walk, so the creature has it before its trait is read.
+    # Proved by `drivers.ground_walks`. #2669.
+    "m2821a3": "its speed line already gives it the walk this trait spells out",
+    "m2823a3": "its speed line already gives it the walk this trait spells out",
+    "m5544a0": "its speed line already gives it the walk this trait spells out",
     # The board arms all nine of a cleric's domains at once.
     "p14277": "steps 1 square and strikes, and a domain carries this hero 4 squares "
               "off, where the blow is rightly refused. Proved by `drivers.effect_on_a_miss`",

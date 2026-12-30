@@ -81511,6 +81511,53 @@ def a_blow_of_two_types_is_both(out: Result) -> None:
              str(burning(world, foe)))
 
 
+def a_printed_walk_crosses_its_ground(out: Result) -> None:
+    """*"Speed 6 (forest walk)"*: trees and underbrush don't slow it. #2669.
+
+    The import dropped the words, so 181 monsters were slowed on ground they
+    are at home in.
+    """
+    import json
+    from collections import Counter
+
+    from combat_engine.content import loader
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Grid, Rng, Team, World
+
+    printed = {r["ref"]: json.loads(r["walks"]) for r in game().execute(
+        "SELECT ref, walks FROM monster WHERE walks != '[]'")}
+    kinds = Counter(walk for walks in printed.values() for walk in walks)
+    out.that(min(kinds[k] for k in ("ice", "forest", "earth", "swamp")) > 30,
+             "the import keeps the four walks", str(dict(kinds)))
+    out.that("m1565" not in printed, "a walk named only in an attack isn't its own")
+    crosses = {"ice": ("snow", "mud"), "forest": ("underbrush", "ice"),
+               "swamp": ("shallow water", "trees"), "earth": ("rubble", "mud")}
+    for ref, walk in (("m47", "ice"), ("m165", "forest"), ("m85", "swamp"), ("m215", "earth")):
+        out.that(walk in printed.get(ref, ()), f"{ref} prints {walk} walk")
+        world = World(Grid(24, 14), Rng(3), Bus())
+        me = loader.spawn(world, ref, (4, 6), team=Team.ENEMY)
+        plain = loader.spawn(world, "m75", (4, 10), team=Team.ENEMY)
+        at_home, elsewhere = crosses[walk]
+        world.grid.difficult[(12, 6)] = at_home
+        world.grid.difficult[(12, 9)] = elsewhere
+        got = [sq in world.difficult(who) for who in (me, plain)
+               for sq in ((12, 6), (12, 9))]
+        out.that(got == [False, True, True, True],
+                 f"{ref}: {at_home} is open ground to it, {elsewhere} isn't,"
+                 " and neither is to another", str(got))
+
+    # These print the walk once more, as a trait of their own. The audit sees it do nothing.
+    for ref, grounds in (("m2821", ("mud", "shallow water")),
+                         ("m2823", ("mud", "shallow water")),
+                         ("m5544", ("rubble", "uneven stone", "earthen construction"))):
+        world = World(Grid(24, 14), Rng(3), Bus())
+        me = loader.spawn(world, ref, (4, 6), team=Team.ENEMY)
+        spots = {(12, 2 + n): ground for n, ground in enumerate((*grounds, "ice"))}
+        world.grid.difficult.update(spots)
+        slow = [spots[sq] for sq in world.difficult(me) if sq in spots]
+        out.that(slow == ["ice"], f"{ref} crosses {', '.join(grounds)}, and not ice", str(slow))
+
+
 def no_good_from_being_hard_to_see(out: Result) -> None:
     """*"The target cannot benefit from invisibility or concealment"*, and mists.
 
@@ -245703,6 +245750,8 @@ DRIVERS = {
                   "a cloud blinds everybody in it but its maker (#2388)"),
     "mist": (a_mist_hides_whoever_stands_in_it,
              "an obscured zone hides who is in it, and is no wall (#2388)"),
+    "ground_walks": (a_printed_walk_crosses_its_ground,
+                     "a printed ice, forest, swamp or earth walk (#2669)"),
     "no_good_unseen": (no_good_from_being_hard_to_see,
                        "a target that gains nothing from being hard to see (#2388)"),
     "hides_from": (hiding_works_on_those_it_can,

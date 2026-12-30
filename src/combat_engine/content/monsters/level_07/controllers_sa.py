@@ -3820,9 +3820,7 @@ def _m5784_form(world: World, eid: int) -> str:
     target=NO_TARGET,
 )
 def m5784a0(c: Cast) -> None:
-    """Its speed line prints forest walk as well, which is woodland's rough ground."""
     c.ignores_difficult(on=c.me, when="shift", until=When.ENCOUNTER)
-    c.ignores_difficult("forest", on=c.me, until=When.ENCOUNTER)
 
 
 @power(

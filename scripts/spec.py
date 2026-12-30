@@ -996,7 +996,8 @@ def _stat_block(row) -> str:  # noqa: ANN001
         f"HP {row['hp']}   AC {row['ac']}  Fort {row['fort']}  "
         f"Ref {row['ref_def']}  Will {row['will']}   Init {row['initiative']:+d}",
         f"Speed {row['speed']}"
-        + (f" ({', '.join(f'{k} {v}' for k, v in modes.items())})" if modes else ""),
+        + (f" ({', '.join(f'{k} {v}' for k, v in modes.items())})" if modes else "")
+        + "".join(f" ({walk} walk)" for walk in json.loads(dict(row).get("walks") or "[]")),
         "  ".join(f"{k.title()} {v}" for k, v in scores.items()),
     ]
     for label, key in (("Resist", "resist"), ("Vulnerable", "vulnerable")):

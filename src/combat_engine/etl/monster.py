@@ -128,6 +128,8 @@ class Monster:
     initiative: int = 0
     speed: int = 6
     modes: dict[str, int] = field(default_factory=dict)
+    #: "Speed 6 (forest walk)": the ground that doesn't slow it. #2669.
+    walks: list[str] = field(default_factory=list)
     scores: dict[str, int] = field(default_factory=dict)
     resist: dict[str, int] = field(default_factory=dict)
     vulnerable: dict[str, int] = field(default_factory=dict)
@@ -760,6 +762,8 @@ def _numbers(m: Monster, blob: str) -> None:
         m.speed = first_int(line, m.speed)
         for mode, value in re.findall(r"(fly|climb|swim|burrow|teleport)\s*(\d*)", line, re.I):
             m.modes[mode.lower()] = int(value) if value else m.speed
+        m.walks = sorted({w.lower() for w in re.findall(
+            r"\b(ice|forest|swamp|earth|jungle)[ -]?walk\b", line, re.I)})
 
     for label, into in (("Resist", m.resist), ("Vulnerable", m.vulnerable)):
         # **Bounded at the next stat label.** `#1684`: a bare `(.+)` gave
