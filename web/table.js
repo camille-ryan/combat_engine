@@ -900,7 +900,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         up.spot.scale.copy(s.spot.scale);
       }
     }
-    host.dataset.apart = apart.join(" ");
+    host.dataset.sharing = apart.join(" ");
   }
 
   function dress(s, actor) {

@@ -8746,7 +8746,7 @@ def _check_shared_square(page, check: Checks, served: list[dict]) -> None:  # no
 
     seen_from = []
     for _ in range(4 if who else 0):
-        stood = dict(p.split(":") for p in _table(page).get("apart", "").split())
+        stood = dict(p.split(":") for p in _table(page).get("sharing", "").split())
         seen_from.append((stood.keys() == who.keys() and len(set(stood.values())) == 2,
                           len(spots())))
         page.locator("button", has_text="\u21bb").first.click()
