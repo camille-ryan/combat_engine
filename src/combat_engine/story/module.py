@@ -163,9 +163,8 @@ ROLES = ("soldier", "brute", "artillery", "skirmisher", "controller", "lurker")
 
 #: The three columns this reads, **by name**, and the order the callers
 #: unpack. Named rather than `SELECT *` for the reason `dc.py` gives: a
-#: positional read goes wrong silently the day the importer adds a column,
-#: and `rules_complexity` already carries a fourth (`advantages`) that
-#: nothing here wants.
+#: positional read goes wrong silently the day the importer adds a column.
+#: A fourth, `advantages`, is read on its own below.
 _COLUMNS = ("successes", "moderate", "hard")
 
 #: How many rows the glossary prints. A short table is the failure that
@@ -216,6 +215,17 @@ def complexity_table() -> dict[int, tuple[int, int, int]]:
             f" (`scripts/build.py`). See #1001 for the import."
         )
     return rows
+
+
+@cache
+def advantages(complexity: int) -> int:
+    """How many advantages the table gives a challenge of this complexity. #2375."""
+    from combat_engine.db import game
+
+    row = game().execute("SELECT advantages FROM rules_complexity WHERE complexity = ?",
+                         (complexity,)).fetchone()
+    return int(row["advantages"]) if row else 0
+
 
 #: What a successful secondary skill check is worth. Both readings are printed
 #: and a module says which it means; this is the default when it does not.
@@ -789,6 +799,25 @@ class Warned:
         """Did word get here, given who ran from where and which talks failed?"""
         return bool(set(self.by) & set(lost)) or any(
             self.brings(name) for one in self.by for name in fled.get(one, ()))
+
+
+@dataclass(frozen=True)
+class Bite:
+    """What a failure in a long challenge does, when it happens. #2374.
+
+    A page may print one for each: talk of the party, then guards who are ready for
+    it. It holds in every fight the challenge covers, unless the party wins it.
+    """
+
+    #: How many failures bring it on.
+    at: int
+    #: Read to the players then, and kept, under this name.
+    says: str
+    about: str
+    #: Nobody there is asleep, idle or crept up on any more.
+    rouses: bool = False
+    #: And they lie in wait, where the page has none waiting already.
+    ambush: Ambush | None = None
 
 
 @dataclass(frozen=True)
@@ -2077,6 +2106,18 @@ class Scene:
     #: eligible comes from here; how many the budget affords stays the
     #: party's, because a fight is sized for the people in it. `#1836`.
     level: int = 0
+    #: The scenes this challenge runs through, a check or two before each, and what
+    #: stands in the way there: each a small challenge scene. `long.py`. #2374.
+    spans: tuple[str, ...] = ()
+    hurdles: tuple[Scene, ...] = ()
+    #: At most this many of the hurdles where everybody rolls, spread out by `long._next`.
+    #: Without it all of them come, in the order they are written.
+    surprises: int | None = None
+    #: What each failure does as it comes, and what else moves the tally: a foe who gets
+    #: away from a fight it covers (by name, or `("",)` for any), and choices won.
+    steps: tuple[Bite, ...] = ()
+    escapes: tuple[str, ...] = ()
+    feeds: tuple[tuple[str, int], ...] = ()
     primary: tuple[str, ...] = ()
     secondary: tuple[str, ...] = ()
     #: How many successes one primary skill may contribute, by skill.
@@ -3450,6 +3491,94 @@ def _as_affordance(raw: Any, where: str, problems: list[str]) -> Affordance | No
     )
 
 
+def _as_spans(raw: dict, where: str, kind: str, index: int,
+              problems: list[str]) -> tuple[tuple[str, ...], tuple[Scene, ...]]:
+    """What a challenge runs through, and each thing in the way there. #2374.
+
+    A hurdle is read as a challenge scene of its own, so all the checks on one hold.
+    A skill it names bare has the whole challenge's own row, and one that names no
+    skills can be passed with any of them.
+    """
+    spans, given = raw.get("spans") or [], raw.get("hurdles") or []
+    if not spans and not given:
+        return (), ()
+    if kind != "skill_challenge" or not isinstance(spans, list) or not (
+            spans and isinstance(given, list) and given):
+        problems.append(f"{where}: spans is a list of scenes and hurdles a list of what is "
+                        "in the way there, on a skill challenge, and it takes both")
+        return (), ()
+    for name in ("on_success", "on_failure", "attack", "gift"):
+        if raw.get(name):
+            problems.append(f"{where}: {name} needs the challenge over where it began, and "
+                            "one with spans is not")
+    rows = {str(r.get("skill", "")).strip().lower(): r
+            for key in ("primary", "secondary") for r in raw.get(key) or ()
+            if isinstance(r, dict)}
+    made = []
+    for n, one in enumerate(given):
+        if not isinstance(one, dict) or not str(one.get("sets", "")).strip():
+            problems.append(f"{where}: hurdle {n + 1} needs a 'sets', what the party sees")
+            continue
+        ways = [rows.get(w.strip().lower(), w) if isinstance(w, str) else w
+                for w in one.get("primary") or raw.get("primary") or ()]
+        named = {str(w.get("skill", "") if isinstance(w, dict) else w).strip().lower()
+                 for w in ways}
+
+        def spare(row: Any, taken: set[str] = named) -> bool:
+            return str(row.get("skill", "") if isinstance(row, dict) else row
+                       ).strip().lower() not in taken
+
+        scene = _as_scene({
+            "id": f"{raw.get('id')}~{n + 1}", "kind": kind, "name": raw.get("name", ""),
+            "sets": one["sets"], "brief": one.get("brief") or raw.get("brief", ""),
+            "complexity": raw.get("complexity"), "level": raw.get("level", 0),
+            "primary": ways,
+            "secondary": [r for r in raw.get("secondary") or () if spare(r)],
+            "fails": {s: t for s, t in dict(raw.get("fails") or {}).items() if spare(s)},
+        }, index, problems)
+        if scene is not None:
+            made.append(scene)
+    return tuple(str(s).strip() for s in spans), tuple(made)
+
+
+def _as_moves(raw: dict, where: str, long: bool, problems: list[str],
+              ) -> tuple[tuple[Bite, ...], tuple[str, ...], tuple[tuple[str, int], ...]]:
+    """What a long challenge's failures do, and what else moves its tally. #2374."""
+    steps, runs, feeds = raw.get("steps") or [], raw.get("escapes"), raw.get("feeds") or {}
+    if (steps or runs or feeds or "surprises" in raw) and not long:
+        problems.append(f"{where}: steps, escapes, feeds and surprises are for a challenge "
+                        "with spans")
+        return (), (), ()
+    if type(raw.get("surprises", 0)) is not int or raw.get("surprises", 0) < 0:
+        problems.append(f"{where}: surprises is how many at most, 0 or more")
+    names = {f.name for f in fields(Bite)}
+    bites = []
+    for one in steps if isinstance(steps, list) else [steps]:
+        if (not isinstance(one, dict) or set(one) - names
+                or not isinstance(one.get("at"), int) or one["at"] < 1
+                or not str(one.get("says", "")).strip()
+                or not str(one.get("about", "")).strip()
+                or not isinstance(one.get("rouses", False), bool)):
+            problems.append(f"{where}: a step takes at (how many failures), says, about, and "
+                            f"may take rouses and ambush, got {one!r}")
+            continue
+        bites.append(Bite(one["at"], one["says"].strip(), one["about"].strip(),
+                          one.get("rouses", False),
+                          _as_ambush(one.get("ambush"), where, problems)))
+    if runs is not None and runs is not True and not (
+            isinstance(runs, list) and runs and all(isinstance(x, str) and x for x in runs)):
+        problems.append(f"{where}: escapes is true, or the names of who would tell")
+        runs = None
+    if not isinstance(feeds, dict) or not all(
+            isinstance(n, int) and not isinstance(n, bool) and n for n in feeds.values()):
+        problems.append(f"{where}: feeds is a choice and the successes it brings, for each, "
+                        "or the failures, below 0")
+        feeds = {}
+    return (tuple(sorted(bites, key=lambda b: b.at)),
+            ("",) if runs is True else tuple(runs or ()),
+            tuple((str(k), n) for k, n in feeds.items()))
+
+
 def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     where = f"scene {index}"
     if not isinstance(raw, dict):
@@ -3934,6 +4063,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             f"{where}: {', '.join(sorted(overlap))} listed as both primary and "
             "secondary -- it would roll at two DCs"
         )
+
+    spans, hurdles = _as_spans(raw, where, kind, index, problems)
+    bites, escapes, feeds = _as_moves(raw, where, bool(spans), problems)
 
     foes = tuple(
         _as_foe(f, where, problems) for f in raw.get("foes", ())
@@ -4751,6 +4883,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         objective=objective,
         complexity=complexity,
         level=int(raw.get("level", 0) or 0),
+        spans=spans, hurdles=hurdles, steps=bites, escapes=escapes, feeds=feeds,
+        surprises=raw.get("surprises"),
         primary=primary,
         secondary=secondary,
         tries=tries,
@@ -4831,7 +4965,16 @@ def parse(raw: dict, path: Path) -> Module:
                 f"and which lore was rolled. Name a place that is not a "
                 f"scene")
 
+    choices = {a.id for s in scenes.values() for a in s.affordances}
     for scene in scenes.values():
+        for named, _n in scene.feeds:
+            if named not in choices:
+                problems.append(f"scene {scene.id!r}: feeds on {named!r}, which is no choice "
+                                "in this module")
+        for to in scene.spans:
+            if to not in scenes or to == scene.id:
+                problems.append(f"scene {scene.id!r}: spans {to!r}, which is not another "
+                                "scene of this module")
         if scene.attack and (to := scenes.get(scene.on_failure)) and to.kind != "combat":
             problems.append(f"scene {scene.id!r}: attack starts the fight that "
                             f"on_failure names, and {to.id!r} is not a fight")

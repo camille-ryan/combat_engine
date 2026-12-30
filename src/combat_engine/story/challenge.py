@@ -74,7 +74,7 @@ from combat_engine.dc import dc as dc_for
 from combat_engine.engine.events import SkillChallengeEnded
 
 from . import tension
-from .module import FAILURES, SECONDARY_BONUS, Scene
+from .module import FAILURES, SECONDARY_BONUS, Scene, advantages
 from .table import Table
 
 #: What `Attempt.band` reads when the page printed the DC, so the output
@@ -236,6 +236,12 @@ def standing(run: Running, stake: str = "",
     return " ".join(said)
 
 
+#: What an advantage does with a success at a hard number: count it twice, take back a
+#: failure instead of counting it, or stay unspent. #2375.
+TWICE, BACK, KEEP = "twice", "back", "keep"
+
+
+
 @dataclass(frozen=True)
 class Attempt:
     """One roll, and what it did to the tally."""
@@ -274,10 +280,16 @@ class Attempt:
     #: `bonus`), or why it counted for nothing -- `"not a listed skill"`,
     #: `"secondary already used"`, `"over"`.
     counted: str = ""
+    #: The advantage spent on it: `TWICE`, `BACK` or neither. #2375.
+    spent: str = ""
 
     @property
     def rolled(self) -> bool:
         return self.counted in ("success", "failure", "assist", "missed")
+
+    @property
+    def bought(self) -> str:
+        return {TWICE: " (counts twice)", BACK: " (a failure taken back)"}.get(self.spent, "")
 
     @property
     def aid(self) -> int:
@@ -293,7 +305,7 @@ class Attempt:
             return (
                 f"{mark} {'the party':<9} {self.skill:<13} {self.band:<8} "
                 f"{self.beat_it} of {self.rolled_by} beat {self.dc} "
-                f"(needed {self.needed})"
+                f"(needed {self.needed}){self.bought}"
             )
         if not self.natural:
             return f"{mark} {self.cls:<9} {self.skill:<13} (can't work here)"
@@ -304,8 +316,13 @@ class Attempt:
         return (
             f"{mark} {self.cls:<9} {self.skill:<13} {self.band:<8} "
             f"d20={self.natural:<2} total={self.total:<3} vs {self.dc}"
-            f"{carry}{again}"
+            f"{carry}{again}{self.bought}"
         )
+
+
+#: Who is asked what to do with an advantage, given the tally before the success is on it
+#: and the try that earned it: who, with what, the total and the number.
+Spend = Callable[["Running", Attempt], str]
 
 
 @dataclass
@@ -353,11 +370,25 @@ class Running:
     attacked: bool = False
     #: Skills the page does not list that somebody was let try, by slot. #2365.
     unlisted: set[tuple[int, str]] = field(default_factory=set)
+    #: What a roll meant, once told: true once, however long the challenge lasts. #932.
+    said: set[str] = field(default_factory=set)
+    #: Stop for now once this many checks have counted. None is played to the end. #2374.
+    pause: int | None = None
+    #: Advantages left, and who is asked what to do with one. #2375.
+    advantages: int = 0
+    asks: Spend | None = None
+
+    @property
+    def done(self) -> bool:
+        """Won, lost or broken off."""
+        return (self.attacked or self.successes >= self.needs
+                or self.failures >= self.limit)
 
     @property
     def over(self) -> bool:
-        return (self.attacked or self.successes >= self.needs
-                or self.failures >= self.limit)
+        """Is there nothing more to roll, for good or for now?"""
+        return self.done or (self.pause is not None and self.pause <= sum(
+            a.counted in ("success", "failure") for a in self.attempts))
 
     @property
     def won(self) -> bool:
@@ -375,6 +406,7 @@ class Running:
         return (
             f"{self.successes}/{self.needs} successes, "
             f"{self.failures}/{self.limit} failures"
+            + (f", {self.advantages} advantages left" if self.advantages else "")
         )
 
 
@@ -394,6 +426,7 @@ def open_challenge(scene: Scene, *, party_level: int = 1,
         needs=scene.needs + (extra if scene.most is None else max(
             0, min(extra, scene.most - scene.needs))),
         limit=scene.allowed,
+        advantages=advantages(scene.complexity),
         bands=scene.bands,
         record=list(record or []),
         # Never enough to win or lose before a roll. #1931.
@@ -520,7 +553,7 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
         run.failures += 1
         made = Attempt(slot=slot, cls=cls, skill=skill, band="-", dc=0, counted="failure")
         run.attempts.append(made)
-        if run.over:
+        if run.done:
             table.world.bus.emit(SkillChallengeEnded(scene=run.scene.id, won=run.won))
         return made
     # **A group check may not come through here.** Rolled per character it
@@ -562,7 +595,7 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
     # roll, because a reroll is a new die: the carry is already inside
     # `target` and the band has not moved, so the second attempt faces
     # exactly the same number as the first.
-    rerolled = False
+    rerolled, spent = False, ""
     if is_primary and not success and run.rerolls:
         run.rerolls -= 1
         rerolled = True
@@ -570,20 +603,25 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
         total = rolled.total + lift
         success = total >= target
 
+    tried = Attempt(slot=slot, cls=cls, skill=skill, band=band, dc=target,
+                    natural=rolled.natural, total=total, carried=carried, helped=helped,
+                    success=success, rerolled=rerolled, counted="success")
     if is_primary:
         run.primaries += 1
         run.pending_bonus = 0
         counted = "success" if success else "failure"
         if success:
-            run.successes += run.scene.trying(skill).counts
+            spent = _scored(run, tried, run.scene.trying(skill).counts)
             run.won_with[skill] = run.won_with.get(skill, 0) + 1
         else:
             run.failures += 1
     elif own_idea:
         run.unlisted.add((slot, skill))
         counted = "success" if success else "failure"
-        run.successes += success
-        run.failures += not success
+        if success:
+            spent = _scored(run, tried, 1)
+        else:
+            run.failures += 1
     elif success:
         # **A secondary assists and never scores.** The `success` reading
         # was retired on Camille's call -- see `module.SECONDARY_GRANTS`
@@ -623,7 +661,7 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
     made = Attempt(
         slot=slot, cls=cls, skill=skill, band=band, dc=target,
         natural=rolled.natural, total=total, carried=carried, helped=helped,
-        success=success, rerolled=rerolled, counted=counted,
+        success=success, rerolled=rerolled, counted=counted, spent=spent,
     )
     run.attempts.append(made)
     # **Announced here rather than in `play`, because `play` is not the only
@@ -635,7 +673,7 @@ def attempt(run: Running, table: Table, slot: int, skill: str,
     # The transition needs no `was_over`: this function refuses outright
     # when `run.over` is already true, so reaching the tally above means it
     # was live, and `run.over` now means it ended on *this* attempt.
-    if run.over:
+    if run.done:
         table.world.bus.emit(
             SkillChallengeEnded(scene=run.scene.id, won=run.won)
         )
@@ -710,8 +748,11 @@ def group_attempt(run: Running, table: Table, skill: str) -> Attempt:
 
     run.primaries += 1
     run.pending_bonus = 0
+    spent = ""
     if success:
-        run.successes += 1
+        spent = _scored(run, Attempt(
+            slot=-1, cls="the party", skill=skill, band=band, dc=target, rolled_by=len(rolling),
+            beat_it=beat, needed=need, success=True, counted="success"), 1)
         run.won_with[skill] = run.won_with.get(skill, 0) + 1
     else:
         run.failures += 1
@@ -719,11 +760,11 @@ def group_attempt(run: Running, table: Table, skill: str) -> Attempt:
     made = Attempt(
         slot=-1, cls="the party", skill=skill, band=band, dc=target,
         carried=carried, success=success,
-        rolled_by=len(rolling), beat_it=beat, needed=need,
+        rolled_by=len(rolling), beat_it=beat, needed=need, spent=spent,
         counted="success" if success else "failure",
     )
     run.attempts.append(made)
-    if run.over:
+    if run.done:
         table.world.bus.emit(
             SkillChallengeEnded(scene=run.scene.id, won=run.won)
         )
@@ -858,6 +899,38 @@ def _safe_enough(run: Running, skill: str) -> int:
     if effect == "cancel":
         return -10 if run.failures else 99
     return -3 if effect == "bonus" else -6
+
+
+def hard(run: Running, target: int) -> bool:
+    """Is this number nearer the hard one for the level than the moderate one? #2375.
+
+    Pages print their own, and of the ten in one long challenge none reaches the hard
+    number. Read strictly, its six advantages could never be used.
+    """
+    return dc_for(run.level, "hard") - target < target - dc_for(run.level, "moderate")
+
+
+def sensible(run: Running, _tried: Attempt) -> str:
+    """What a party nobody plays does with an advantage: not lose, then win sooner."""
+    return BACK if run.failures == run.limit - 1 else TWICE
+
+
+def _scored(run: Running, tried: Attempt, worth: int) -> str:
+    """Put a success on the tally, and what it was made of if it earned a choice. #2375.
+
+    The Rules Compendium's: a success at a hard number may count as two, or take a
+    failure away and not count itself. Nobody is asked where it is won already.
+    """
+    does = KEEP
+    if run.advantages and hard(run, tried.dc) and run.successes + worth < run.needs:
+        does = (run.asks or sensible)(run, tried)
+    if does == BACK and run.failures:
+        run.failures -= 1
+    else:
+        run.successes += worth * (2 if does == TWICE else 1)
+        does = TWICE if does == TWICE else ""
+    run.advantages -= bool(does)
+    return does
 
 
 def target_of(run: Running, skill: str, band: str) -> int:
