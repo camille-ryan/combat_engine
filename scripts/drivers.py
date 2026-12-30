@@ -136692,7 +136692,8 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
     class Quiet(bt.Director):
         picks = "none"
 
-        def match(self, _playing: Any, intents: list[bt.Intent], **_k: Any) -> dict:
+        def match(self, playing: Any, intents: list[bt.Intent]) -> dict[int, str]:
+            del playing
             deeds.extend(i.doing for i in intents)
             return {0: self.picks}
 
@@ -163863,7 +163864,12 @@ def everybody_speaks_for_themselves(out: Result) -> None:
         if sorts is not None:
             talk.director.sorts = sorts
         heard_of = threading.Event()
-        talk.director.wanting = lambda _slot, what: (told.append(what), heard_of.set())
+
+        def wanting(_slot: int, what: str) -> None:
+            told.append(what)
+            heard_of.set()
+
+        talk.director.wanting = wanting
         talk.typing = lambda: heard_of.wait(0.5) if talk.playing.beats else None
         return talk.says("Hello."), talk.says("A fine mill you have."), talk
 
@@ -249310,7 +249316,7 @@ def main() -> int:
         _chargen.SCORED_CHOICES = name not in UNSCORED_DRAW
         # Whom a typed line is for is asked of a model. A rule that is about that says what
         # it answers; in every other one nobody answers, and the plain rules decide. #2638.
-        _llm.odds = lambda *_a, **_k: {}
+        _llm.odds = untyped(lambda *_a, **_k: {})
         began = time.perf_counter()
         # **A raising rule is a finding, not the end of the run.** This was
         # a bare `try/finally`, so an exception anywhere in a rule body
