@@ -553,17 +553,12 @@ def m2921a1(c: Cast) -> None:
     at can be noted; any attack roll it makes, which is where "against the
     m2921" is answered; and the turn ending, which is when both halves are
     judged.
-
-    Cover and concealment are computed between two positions at the moment
-    of the attack, and `ignore_cover` is an argument to one roll rather
-    than a state a creature can be put into, so "gains no benefit from any
-    concealment" is noted. See the report.
     """
     me, victim = c.me, c.target
     if victim is None:
         return
     c.mark(until=When.EONT, on=victim)
-    c.note("m2921a1: the target gains no benefit from concealment")
+    c.no_conceal(on=victim, until=When.EONT, total=True)
     watched: dict[str, Any] = {"at": 0, "armed": False, "swung": False}
 
     def opened(ev: TurnStart) -> None:

@@ -1096,15 +1096,10 @@ def f2117(c: Cast) -> None:
        trigger="you hit an enemy with an attack",
        on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True, creature=True))
 def f2117b(c: Cast) -> None:
-    """"Cannot benefit from invisibility" is `c.truesight(of=)`, which is
-    the one named-creature shape of the sense -- laid on everybody on my
-    side, because the printed line takes the invisibility away rather
-    than granting me one pair of eyes."""
     foe = c.trigger.target
     c.damage("1d6", dtype=DamageType.RADIANT, on=foe)
     c.grants_advantage(on=foe, to="team", until=When.EONT)
-    for who in [c.me, *(a for a in allies(c.world, c.me) if a != c.me)]:
-        c.truesight(of=foe, on=who, until=When.EONT)
+    c.no_invisibility(on=foe, until=When.EONT)
 
 
 _granted("f2151", "f2151b", swap=Swap(6, utility=True))

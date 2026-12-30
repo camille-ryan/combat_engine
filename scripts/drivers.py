@@ -81511,6 +81511,83 @@ def a_blow_of_two_types_is_both(out: Result) -> None:
              str(burning(world, foe)))
 
 
+def no_good_from_being_hard_to_see(out: Result) -> None:
+    """*"The target cannot benefit from invisibility or concealment"*, and mists.
+
+    Five cards left it as a note or gave each friend true sight, and three clouds hid
+    nobody. #2388.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Hit
+    from combat_engine.engine.query import light_concealment, unseen_by
+    from combat_engine.engine.resolve import situational_attack
+    from combat_engine.engine.types import Cover
+
+    def board(ref: str, cls: str):  # noqa: ANN202
+        world = World(Grid(24, 14), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        me = chargen.spawn(world, chargen.Character(cls, 10, [], race="r7"), (8, 6))
+        pal = chargen.spawn(world, chargen.Character("rogue", 10, [], race="r7"), (10, 8))
+        foe = loader.spawn(world, "m75", (9, 6), team=Team.ENEMY)
+        world.rng.loaded = 19
+        c = Cast(world=world, me=me, ref=ref, origin=(8, 6), target=foe, targets=[foe],
+                 trigger=Hit(attacker=me, target=foe, power="mba", critical=False))
+        return world, c, me, pal, foe
+
+    def price(world: World, who: int, foe: int) -> int:
+        return situational_attack(world, who, foe, "mba", {
+            "attacker": who, "target": foe, "reach": "melee", "power": "mba"})
+
+    for ref, cls, for_pal in (("m164a2", "rogue", True), ("m2921a1", "rogue", True),
+                              ("p3599", "avenger", False)):
+        for total in (False, True):
+            world, c, me, pal, foe = board(ref, cls)
+            clear = price(world, pal, foe), price(world, me, foe)
+            Cast(world=world, me=foe, ref="p1").conceal(
+                on=foe, total=total, until=When.ENCOUNTER)
+            veiled = price(world, pal, foe), price(world, me, foe)
+            cost = 5 if total else 2
+            out.that((clear[0] - veiled[0], clear[1] - veiled[1]) == (cost, cost),
+                     f"(the board: concealment costs {cost})", f"{clear} {veiled}")
+            world, c, me, pal, foe = board(ref, cls)
+            REGISTRY[ref].body(c)
+            open_ = price(world, pal, foe), price(world, me, foe)
+            Cast(world=world, me=foe, ref="p1").conceal(
+                on=foe, total=total, until=When.ENCOUNTER)
+            after = price(world, pal, foe), price(world, me, foe)
+            mine = cost if ref == "p3599" and total else 0
+            theirs = 0 if for_pal else cost
+            out.that((open_[0] - after[0], open_[1] - after[1]) == (theirs, mine),
+                     f"{ref}: {'total ' if total else ''}concealment costs its maker"
+                     f" {mine} and a friend {theirs}", f"{open_} {after}")
+
+    for ref in ("m164a2", "f2117b", "i551x1"):
+        world, c, me, pal, foe = board(ref, "rogue")
+        Cast(world=world, me=foe, ref="p1").invisible(until=When.ENCOUNTER)
+        hid = unseen_by(world, me, foe) and unseen_by(world, pal, foe)
+        if ref == "i551x1":
+            c.ammunition = lambda *_a, **_k: True
+        REGISTRY[ref].body(c)
+        out.that(hid and not unseen_by(world, me, foe) and not unseen_by(world, pal, foe),
+                 f"{ref}: invisible, and everybody sees it")
+
+    for ref, cls in (("p1430", "wizard"), ("p14502", "druid"), ("p2726", "druid")):
+        world, c, me, pal, foe = board(ref, cls)
+        c = Cast(world=world, me=me, ref=ref, origin=(9, 6), target=foe, targets=[foe])
+        REGISTRY[ref].body(c)
+        mist = [zone for _z, zone in world.zones.all() if zone.obscured]
+        out.that(len(mist) == 1, f"{ref}: one obscured zone", str(len(mist)))
+        for zone in mist:
+            world.need(foe, Position).square = min(zone.squares)
+            out.that(light_concealment(world, pal, foe) == Cover.PARTIAL,
+                     f"{ref} hides who stands in it")
+
+
 def hiding_works_on_those_it_can(out: Result) -> None:
     """A Stealth check hides you from an enemy you have superior cover or total
     concealment from, one roll against each one's own passive Perception. #2671.
@@ -245626,6 +245703,8 @@ DRIVERS = {
                   "a cloud blinds everybody in it but its maker (#2388)"),
     "mist": (a_mist_hides_whoever_stands_in_it,
              "an obscured zone hides who is in it, and is no wall (#2388)"),
+    "no_good_unseen": (no_good_from_being_hard_to_see,
+                       "a target that gains nothing from being hard to see (#2388)"),
     "hides_from": (hiding_works_on_those_it_can,
                    "a Stealth check works on those you have cover from (#2671)"),
     "immediates": (an_immediate_action_comes_back_on_your_turn,

@@ -63,6 +63,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.query import types_of
+from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
 
 from .forms import current_form, ends_with, in_beast_form, out_of_beast_form, take_beast_form
@@ -306,13 +307,12 @@ def p2724(c: Cast) -> None:
 def p2726(c: Cast) -> None:
     """The sustain has a payout as well as a clock -- the zone grows -- and
     without `c.on_sustain` that half of the printed line goes nowhere.
-
-    The obscuring itself is concealment, which nothing here reads.
     """
     area = c.area()
     if not area:
         return
-    zone = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    zone = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR,
+                  obscured=Light.DIM)
     held = c.world.get(zone, Zone)
     if held is None:
         return
@@ -326,7 +326,6 @@ def p2726(c: Cast) -> None:
         c.world.zones.refresh()
 
     c.on_sustain(held.effect, spread_out)
-    c.note(f"{c.ref}: the zone is lightly obscured, and there is no concealment here")
 
 
 @power(

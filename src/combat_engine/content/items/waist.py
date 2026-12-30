@@ -2465,17 +2465,12 @@ def i1341x1(c: Cast) -> None:
        trigger="you hit an enemy with an attack using this ammunition",
        on=Trigger(Hit, _ammo_hit, "you hit with this ammunition", creature=True))
 def i551x1(c: Cast) -> None:
-    """Not benefiting from invisibility is written as truesight of that one
-    creature, laid on the wearer and each ally -- `c.truesight` sits on
-    whoever is looking, so the printed "against anybody" is paid out to the
-    side that can use it."""
     if not c.ammunition():
         return
     foe = c.target
     if foe is None:
         return
-    for who in [c.me, *c.allies()]:
-        c.truesight(of=foe, on=who, until=When.EONT)
+    c.no_invisibility(on=foe, until=When.EONT)
 
 
 @power("i1136x1", level=10, cls=ITEM, action=ActionType.NONE,

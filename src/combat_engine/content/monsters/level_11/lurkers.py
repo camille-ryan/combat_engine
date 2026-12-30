@@ -254,14 +254,11 @@ def m164a2(c: Cast) -> None:
     can say -- it names one beneficiary at a time -- and `to="team"` is the
     whole of the m164's side, which is every attacker the printed line will
     ever be asked about.
-
-    The second half is left as a note, the way m2947a4 left the same
-    sentence: cover and concealment are computed between two positions at the
-    moment of the attack, so there is no state to put a creature into.
     """
     if c.strike():
         c.grants_advantage(until=When.EONT, to="team")
-        c.note("m164a2: the target cannot benefit from invisibility or concealment")
+        c.no_invisibility(on=c.target, until=When.EONT)
+        c.no_conceal(on=c.target, until=When.EONT, total=True)
 
 
 @power(
