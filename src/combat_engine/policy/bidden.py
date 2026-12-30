@@ -17,9 +17,7 @@ from combat_engine.engine.components import Side
 from combat_engine.engine.query import mind
 
 from . import threat as T
-
-#: The store that says who is counted as whose, while it is.
-TURNED = "turned"
+from .threat import TURNED
 
 #: Who plays each creature on this board, as `install` was told.
 OWNERS: WeakKeyDictionary[Any, Callable[[int], Any]] = WeakKeyDictionary()

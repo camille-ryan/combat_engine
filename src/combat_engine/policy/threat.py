@@ -247,6 +247,8 @@ LIFTED = "lifted"
 #: What a creature was worth in each state it has left.
 STATES = "states"
 SEEN = "seen"
+#: Who is counted as whose, while it is. No price, so it is never forgotten. #2587.
+TURNED = "turned"
 VS = "vs"
 CHANCE = "chance"
 ROUND_OF = "round_of"
@@ -367,7 +369,7 @@ def keep_up(world: Any) -> None:
         # Asked before the fight began, a price knows of no trait, and there's nothing yet
         # to compare a creature with. #2657.
         for which, store in _MEMOS.get(world, {}).items():
-            if which != SEEN:
+            if which not in (SEEN, TURNED):
                 store.clear()
     seen["log"] = told
     standing = tuple(
