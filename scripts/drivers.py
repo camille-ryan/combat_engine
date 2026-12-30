@@ -122796,7 +122796,7 @@ def the_fight_page_has_a_way_to_run(out: Result) -> None:
     from combat_engine.engine.components import Health, Side, Team
     from combat_engine.engine.events import TurnStart
     from combat_engine.engine.resolve import deal_damage
-    from combat_engine.story import away, table
+    from combat_engine.story import away, run, table
 
     with (tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES),
           patch.dict(SESSIONS), patch.object(wire, "KEPT", Path(tmp) / "open")):
@@ -122922,20 +122922,18 @@ def the_fight_page_has_a_way_to_run(out: Result) -> None:
             return story, fight, party
 
         story, fight, party = asked_again("prisoner")
+        # The others let their turns go by, so nobody helps their friend up or finishes them
+        # off, and no death save fails.
         rounds = []
-        for _ in range(3):
-            if fight.gate.question is None and not fight.over:
-                # A friend got them up within the round, so they had a turn. Down again.
-                falls(fight, party[0])
-                fight.end_turn()
-            q = fight.gate.question
-            if q is None or q.kind != "run":
-                break
-            rounds.append(fight.world.round)
-            # Still on the floor, whoever helped.
-            falls(fight, party[0])
-            fight.answer(0)
-        out.that(len(rounds) > 1 and len(set(rounds)) == len(rounds),
+        fight.world.rng.loaded = 15
+        with patch.object(run, "take_turn", lambda *_a: None):
+            for _ in range(3):
+                q = fight.gate.question
+                if q is None or q.kind != "run":
+                    break
+                rounds.append(fight.world.round)
+                fight.answer(0)
+        out.that(len(rounds) == 3 == len(set(rounds)),
                  "with no hero of theirs standing the player is asked, once a round",
                  str(rounds))
 
@@ -124541,9 +124539,15 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
 
     mill = "scripts/fixtures/modules/sunken-mill.json"
 
+    def hale(world: Any) -> None:
+        """Four times the hit points, or the party may lose, and the story ends there."""
+        for eid in table.characters(world):
+            health = world.need(eid, Health)
+            health.hp, health.max_hp = 4 * health.hp, 4 * health.max_hp
+
     class Watches:
-        """Sees the fight and touches nothing, but for saying who may use up an oil: the
-        companions, and never a player's own hero unasked. #1102."""
+        """Sees the fight and touches nothing, but for the party's hit points and for saying
+        who may use up an oil: the companions, and never a player's own hero unasked. #1102."""
 
         world = None
 
@@ -124553,6 +124557,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
         def sit(self, world, encounter, policy):  # noqa: ANN001, ANN202
             del encounter
             self.world = world
+            hale(world)
             spending.let(world, [eid for slot, eid in enumerate(table.characters(world))
                                  if slot not in self.humans])
             return policy
@@ -124588,7 +124593,14 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
         """A scene with the stand-in player, who says "play it for me" after `stop`."""
         story = begun(scene, humans, seed)
         story.fights = "own"
-        wire.advance(story)
+        sit = seat_mod.Seat.sit
+
+        def hardy(self: Any, world: Any, *a: Any) -> Any:
+            hale(world)
+            return sit(self, world, *a)
+
+        with patch.object(seat_mod.Seat, "sit", hardy):
+            wire.advance(story)
         asked, turns, kinds, waits = story.gate.question, [], [], 0
         fight = SESSIONS[asked.options[0]["id"]] if asked and asked.kind == "fight" else None
         assert fight is None or isinstance(fight, StoryFight)
