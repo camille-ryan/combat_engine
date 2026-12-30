@@ -822,14 +822,12 @@ def m115863a1(c: Cast) -> None:
     keywords=[Keyword.DISEASE, Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("2d12", 6, dtype=DamageType.NECROTIC),
-    dropped=("x5_26",),
 )
 def m115863a2(c: Cast) -> None:
-    """The disease contraction at the encounter's end has no track to land
-    on; the damage and burn play."""
     if c.strike():
         c.hit()
         c.ongoing(5, DamageType.NECROTIC)
+        c.expose("x5_26")
 
 
 @power(

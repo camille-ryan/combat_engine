@@ -571,11 +571,7 @@ def m4940a1(c: Cast) -> None:
 def m4940a2(c: Cast) -> None:
     """The victim's swing is its own basic attack, at a creature the m4940
     picks -- which is `c.grant_attack`, the only thing that rolls for
-    somebody other than the caster.
-
-    The disease is a track that runs between fights and the engine holds no
-    such thing, so it is noted rather than invented.
-    """
+    somebody other than the caster."""
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
@@ -586,7 +582,7 @@ def m4940a2(c: Cast) -> None:
     )
     if prey is not None:
         c.grant_attack(victim, on=prey)
-    c.note("m4940a2: the target is exposed to the m4940's corruption")
+    c.expose("x5_31", on=victim)
 
 
 @power(

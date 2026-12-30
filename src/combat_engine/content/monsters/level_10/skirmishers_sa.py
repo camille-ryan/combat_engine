@@ -2620,15 +2620,12 @@ def _m4325_in_humanoid_form(world: World, eid: int) -> bool:
     damage=Damage("2d4", 5),
     requires=_m4325_in_beast_form,
     requires_text="usable only while in its other form",
-    narrative=("skill:endurance",),
 )
 def m4325a0(c: Cast) -> None:
-    """"Exposed to" a disease is a narrative consequence --
-    nothing on a board rolls an Endurance check against an ongoing disease
-    days after the fight."""
     if c.strike():
         c.hit()
         c.ongoing(3)
+        c.expose("x5_23")
 
 
 @power(

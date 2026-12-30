@@ -61220,47 +61220,8 @@ def every_held_gate_is_credited(out: Result) -> None:
              f" {sum(len(v) for v in UNCREDITED_GATE.values())} listed)")
 
 
-#: Rows printing a contraction that the walk below cannot satisfy, keyed
-#: `ref` -> why in one line. Shrink-only, and a listed entry that is no
-#: longer a finding is **red**, the same per-ref semantics
-#: `UNCREDITED_GATE` and `keywords.py` use.
-#:
-#: **Every entry here has one reason: the printed disease has no declared
-#: row**, so a correct call would record a stage nothing ever reads --
-#: `#948`'s refused set rather than a fault in the row. Checked per ref
-#: rather than assumed; two of the ten diseases named below are in
-#: `affliction.refused()` for a `dc_shape` nothing can resolve, so those
-#: will never get a row at all.
-#:
-#: The seven `wrong ref` entries are the sharper judgement and it is
-#: deliberately **not** made here. Each contracts a declared substitute
-#: for an undeclared printed disease, so correcting the ref trades a row
-#: that plays the wrong rules for one that plays incomplete ones. That is
-#: the better trade by this repo's own ordering -- the printed row wins --
-#: but it leaves seven calls recording a stage nothing reads, which is the
-#: shape `#948` refuses. It wants deciding once, on `#1180`, not seven
-#: times by whoever touches the file next.
-CONTRACTION_OWED: dict[str, str] = {
-    # Prints a contraction, calls neither verb. The disease has no row.
-    "m145a0": "x5_19 has no declared row (#948)",
-    "m364a2": "x5_29 has no declared row (#948)",
-    "m3615a0": "x5_56 has no declared row, and is refused outright --"
-               " dc_shape='source_level', so it can never get one",
-    "m259a0": "x5_38 has no declared row, and is refused outright --"
-              " dc_shape='source_level', so it can never get one",
-    "m4981a2": "x5_41 has no declared row (#948)",
-    "m4755a1": "x5_30 has no declared row (#948)",
-    # Contracts a declared substitute for an undeclared printed disease.
-    # Also collapses a printed throw in six of the seven. #1180.
-    "m115824a2": "x5_11 has no declared row, substitute removed, marked"
-                 " (#1180)",
-    "m5952a2": "x5_11 has no declared row, substitute removed, marked (#1180)",
-    "m5599a2": "x5_21 has no declared row, substitute removed, marked (#1180)",
-    "m5591a2": "x5_52 has no declared row, substitute removed, marked (#1180)",
-    "m6550a2": "x5_52 has no declared row, substitute removed, marked (#1180)",
-    "m115863a2": "x5_26 has no declared row, substitute removed, marked (#1180)",
-    "m115864a3": "x5_26 has no declared row, substitute removed, marked (#1180)",
-}
+#: Rows that name a disease and do not hand it on, and why. Shrinks only; #2631 emptied it.
+CONTRACTION_OWED: dict[str, str] = {}
 
 
 def _contraction_census() -> tuple[dict[str, list], list[str]]:
@@ -61375,14 +61336,20 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
     for table in tables:
         rows = con.execute(
             f"select ref, spec from {table}"
-            r" where spec like '%contracts x5\_%' escape '\'")
+            r" where spec like '%contracts x5\_%' escape '\'"
+            r" or spec like '%exposed to x5\_%' escape '\'")
         for row in rows:
             text = re.sub(r"\s+", " ", row["spec"] or "")
             wants: dict[str, int] = {}
             for found in re.finditer(r"contracts (x5_\d+)(?: \(stage (\d+)\))?", text):
                 wants[found.group(1)] = int(found.group(2) or 1)
+            # The older way to print the throw at the end of the fight. #2631.
+            for old in re.finditer(r"exposed to (x5_\d+)", text):
+                wants[old.group(1)] = 1
+                clocks["exposed"] += 1
             printed[row["ref"]] = (
-                wants, bool(throw.search(text)), bool(later.search(text)))
+                wants, bool(throw.search(text)) or "exposed to x5_" in text,
+                bool(later.search(text)) and "exposed to x5_" not in text)
             if later.search(text):
                 clocks["later"] += 1
             if throw.search(text):
@@ -61558,7 +61525,7 @@ def every_printed_contraction_matches_the_card(out: Result) -> None:
     # gate stop catching a row regressed to the wrong moment and report
     # CLEAN. A clock that matches nothing cannot tell "no row prints it"
     # from "this regex stopped reading".
-    for clock, least in (("throw", 10), ("later", 3)):
+    for clock, least in (("throw", 10), ("later", 3), ("exposed", 10)):
         out.that(clocks[clock] >= least,
                  f"the `{clock}` clock still matches at least {least}"
                  f" printed spec(s) -- a pattern that matches none is a"
@@ -79888,6 +79855,134 @@ def a_blow_can_end_a_move(out: Result) -> None:
             far = at.square[0]
             good = far >= 5         # pushed one square, and no step of its own
         out.that(good and not REGISTRY[ref].unfinished, f"**{ref} ends the move**", str(far))
+
+
+def a_disease_a_bite_gives_does_something(out: Result) -> None:
+    """A hero who caught one of these carried it and felt nothing: no row. #2631."""
+    import re
+
+    from combat_engine import chargen, db
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Afflictions, Health
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import defence, has_combat_advantage, is_
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.turns import Encounter, arm_afflictions
+    from combat_engine.engine.types import Condition, DamageType, Defense, Team
+
+    named = {d for ref, spec in db.game().execute("select ref, spec from monster_power")
+             if ref in REGISTRY
+             for d in re.findall(r"(?:contracts|exposed to) (x5_\d+)", spec or "")}
+    none = sorted(d for d in named if d not in REGISTRY)
+    out.that(len(named) > 30 and none == ["x5_17"],
+             "every disease a creature hands on has a row, but x5_17, which nothing "
+             "fielded gives", f"{len(named)} {none}")
+
+    def board(ref: str, stage: int, arm: bool = True) -> tuple[Any, int, int]:
+        world = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(world, "m75", (12, 5), team=Team.ENEMY)
+        world.encounter = Encounter(world)
+        if stage:
+            world.add(me, Afflictions()).contracted[ref] = stage
+            if arm:                 # the start of a fight does it too
+                arm_afflictions(world, me)
+        return world, me, foe
+
+    def felt(ref: str, stage: int) -> tuple[int, ...]:
+        world, me, foe = board(ref, stage)
+        hp = world.need(me, Health)
+        surges, ac, will, ref_ = (hp.surges, defence(world, me, Defense.AC),
+                                  defence(world, me, Defense.WILL), defence(world, me, Defense.REF))
+        deal_damage(world, foe, me, 20, DamageType.NECROTIC, from_attack=False)
+        lost = hp.max_hp - hp.hp
+        Cast(world=world, me=me, ref="x5_0").heal(10, on=me)
+        return surges, ac, will, ref_, lost, hp.hp - (hp.max_hp - lost)
+
+    well = felt("", 0)
+    for ref, stage, want in (
+        *((r, n, w) for r in ("x5_11", "x5_19", "x5_21", "x5_26", "x5_29")
+          for n, w in ((1, (-1, 0, 0, 0, 0, 0)), (2, (-1, -2, 0, -2, 0, 0)),
+                       (3, (0, -2, 0, -2, 0, -10)))),
+        ("x5_41", 1, (-1, 0, 0, 0, 5, 0)), ("x5_41", 2, (-2, 0, 0, 0, 0, 0)),
+        ("x5_30", 1, (0, 0, 0, -2, 0, 0)), ("x5_30", 3, (0, 0, 0, -4, 0, 0)),
+        ("x5_31", 1, (0, 0, -4, 0, 0, 0)),
+        ("x5_38", 1, (0, 0, 0, 0, 0, -5)), ("x5_56", 1, (0, 0, 0, 0, 0, -5)),
+    ):
+        got = tuple(a - b for a, b in zip(felt(ref, stage), well, strict=True))
+        out.that(got == want, f"**{ref} at stage {stage}: surges, AC, Will, Reflex, harm and "
+                 f"healing move by {want}**", str(got))
+
+    world, me, foe = board("x5_31", 2)
+    out.that(has_combat_advantage(world, foe, me), "**x5_31 at stage 2 gives everybody an edge**")
+    world, me, _ = board("x5_31", 3)
+    out.that(is_(world, me, Condition.DOMINATED), "**and at stage 3 it takes the hero over**")
+
+    # x5_52: throws, not numbers.
+    world, me, foe = board("x5_52", 2, arm=False)
+    world.encounter.start()
+    c = Cast(world=world, me=foe, ref="m75a1", target=me, targets=[me])
+    for what in (Condition.SLOWED, Condition.PRONE):
+        c.condition(what, until=When.SAVE_ENDS, on=me)
+    c.dazed(on=me, until=When.SAVE_ENDS)
+    while world.turn != me:
+        world.encounter.advance()
+    world.rng.loaded = 19
+    held = [is_(world, me, x) for x in (Condition.SLOWED, Condition.PRONE, Condition.DAZED)]
+    world.encounter.advance()
+    left = [is_(world, me, x) for x in (Condition.SLOWED, Condition.PRONE, Condition.DAZED)]
+    out.that(sum(held) - sum(left) == 1, "**x5_52 at stage 2 leaves one saving throw a turn**",
+             f"{held} {left}")
+
+    # x5_35: the first it strikes at is the only one, until that one is dead.
+    from combat_engine.engine.dsl import candidates, get
+    from combat_engine.engine.resolve import attack
+    world, me, _ = board("x5_35", 3)
+    other = loader.spawn(world, "m75", (6, 5), team=Team.ENEMY)
+    near = loader.spawn(world, "m75", (6, 6), team=Team.ENEMY)
+    basic = must(get("mba"), "mba")
+    before = set(candidates(world, me, basic))
+    attack(world, me, near, 5, Defense.AC, power="mba")
+    after = set(candidates(world, me, basic))
+    out.that({other, near} <= before and after == {near},
+             "**x5_35 at stage 3: it hunts the first it struck at**", f"{before} {after}")
+    hp = world.need(near, Health)
+    deal_damage(world, me, near, hp.hp * 3, DamageType.UNTYPED, from_attack=False)
+    out.that(other in candidates(world, me, basic), "and with that one dead, anybody again")
+
+    # The two that aren't only a verb.
+    def bitten(ref: str, natural: int, hp: int = 0) -> tuple[Any, int, int]:
+        world, me, _ = board("", 0)
+        it = loader.spawn(world, ref.split("a")[0], (6, 5), team=Team.ENEMY)
+        if hp:
+            world.need(me, Health).hp = hp
+        world.rng.loaded = natural
+        c = Cast(world=world, me=it, ref=ref, target=me, targets=[me])
+        REGISTRY[ref].body(c)
+        return world, me, it
+
+    def owed(world: Any, me: int, ref: str) -> bool:
+        return Cast(world=world, me=me, ref="x5_0").exposed(ref, on=me, pending=True)
+
+    world, me, _ = bitten("m4981a2", 2, hp=5)
+    out.that(owed(world, me, "x5_41"), "**m4981a2 exposes one who is bloodied, on a miss too**")
+    world, me, _ = bitten("m4981a2", 2)
+    out.that(not owed(world, me, "x5_41"), "and nobody who isn't")
+    world, me, _ = bitten("m3033a1", 19)
+    was = owed(world, me, "x5_35")
+    hold = next(e for e in world.effects.of(me) if e.label == "m3033a1 exposed")
+    world.effects.end(hold, "saved")
+    out.that(was and not owed(world, me, "x5_35"), "**m3033a1: a save shakes it off**")
+    world, me, _ = bitten("m3033a1", 19)
+    world.rng.loaded = 2
+    world.effects.end_encounter()
+    got = world.get(me, Afflictions)
+    out.that(got is not None and got.contracted.get("x5_35") == 1 and not got.pending,
+             "**and one who still has it at the end throws, and can catch it**", str(got))
 
 
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
@@ -113732,7 +113827,7 @@ def a_carried_disease_arms_its_stage_on_the_next_board(out: Result) -> None:
     from combat_engine.story import table as _tbl
 
     ran: list[tuple[int, int]] = []
-    ref = "x5_11"
+    ref = "x5_0"         # no real disease, so this one can be declared
 
     @power(ref=ref, cls="disease", level=3, usage=_U.AT_WILL,
            action=ActionType.NONE, target=NO_TARGET, reach=Melee(0))
@@ -241735,6 +241830,8 @@ DRIVERS = {
                    "a monster bow reaches its long range, at -2 (#2628)"),
     "stops_moving": (a_blow_can_end_a_move,
                    "a hit ends the move it answers, where the card says so (#2630)"),
+    "bites_that_sicken": (a_disease_a_bite_gives_does_something,
+                   "a disease a bite hands on has its effect (#2631)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

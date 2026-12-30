@@ -1351,24 +1351,15 @@ def m3379a3(c: Cast) -> None:
     "m3615a0", level=7, usage=Usage.RECHARGE, recharge=5, action=STANDARD,
     reach=Melee(1), target=ONE_CREATURE, keywords=[Keyword.DISEASE, Keyword.NECROTIC],
     attack=Attack(vs=FORT, printed=10), damage=Damage("2d6", 2, kind=LIMITED),
-    dropped=("x5_56",),
 )
 def m3615a0(c: Cast) -> None:
-    """"Contracts worms" is a disease track outside combat; noted on the
-    first failed save rather than invented."""
     if not c.strike():
         return
     c.hit()
     victim = c.target
     held = c.ongoing(10, DamageType.NECROTIC, on=victim, until=When.SAVE_ENDS)
-    if held is None or victim is None:
-        return
-
-    def failed(ev: SavingThrow) -> None:
-        if ev.actor == victim and ev.against == held.label and not ev.saved:
-            c.note(f"{c.ref}: it contracts worms")
-
-    c.watch(SavingThrow, failed, until=When.SAVE_ENDS, on=c.me, once=True, label=f"{c.ref} worms")
+    if held is not None:
+        c.contract("x5_56", onto=held)
 
 
 # ==========================================================================

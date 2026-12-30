@@ -420,11 +420,9 @@ def m3034a0(c: Cast) -> None:
     requires_text="the m3034 must be in its beast form",
 )
 def m3034a1(c: Cast) -> None:
-    """The engine holds no diseases and no track to move along, so being
-    exposed to one is noted rather than invented."""
     if c.strike():
         c.hit()
-        c.note("m3034a1: the target is exposed to the m3034's frenzy")
+        c.expose("x5_25")
 
 
 @power(

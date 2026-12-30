@@ -1839,10 +1839,8 @@ def m5404a1(c: Cast) -> None:
     attack=Attack(vs=REF, printed=8),
 )
 def m5404a2(c: Cast) -> None:
-    """The whole of the Hit line is the exposure, so the hit has to be
-    checked for its own sake -- `c.strike()` bare threw the result away."""
     if c.strike():
-        c.contract("x5_23")
+        c.expose("x5_23")
 
 
 @power(
@@ -2110,7 +2108,6 @@ def m5599a1(c: Cast) -> None:
     damage=Damage("1d6", 5),
     requires=_shapes("rat", "hybrid"),
     requires_text="it must be in its beast or hybrid form",
-    dropped=("x5_21",),
 )
 def m5599a2(c: Cast) -> None:
     if c.strike():
@@ -2118,6 +2115,7 @@ def m5599a2(c: Cast) -> None:
         victim = c.target
         if victim is not None and has_combat_advantage(c.world, c.me, victim):
             c.ongoing(5, on=victim)
+        c.expose("x5_21")
 
 
 @power(

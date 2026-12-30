@@ -1240,7 +1240,6 @@ def m115824a1(c: Cast) -> None:
     damage=Damage("1d4", 4),
     requires=_shapes("beast", "hybrid"),
     requires_text="it must be in beast or hybrid form",
-    dropped=("x5_11",),
 )
 def m115824a2(c: Cast) -> None:
     """The burn is gated on the target granting the drop, which is read off
@@ -1251,6 +1250,7 @@ def m115824a2(c: Cast) -> None:
         c.hit()
         if result.advantage:
             c.ongoing(5)
+        c.expose("x5_11")
 
 
 @power(
@@ -2007,12 +2007,10 @@ def m4616a1(c: Cast) -> None:
     requires_text="it must be in beast or hybrid form",
 )
 def m4616a2(c: Cast) -> None:
-    """The burn lands. The Requirement names a shape nothing records, and
-    exposure to a disease has no verb to carry it."""
     if c.strike():
         c.hit()
         c.ongoing(2)
-        c.contract("x5_23")
+        c.expose("x5_23")
 
 
 @power(

@@ -1800,22 +1800,18 @@ def m5952a1(c: Cast) -> None:
     damage=Damage("2d6", 4),
     requires=_shapes("rat", "hybrid"),
     requires_text="it must be in one of two of its forms",
-    dropped=("x5_11",),
 )
 def m5952a2(c: Cast) -> None:
     """"Save ends both" is one effect carrying the condition and the burn, which
-    is what `ongoing=` on `c.condition` is for; two calls would be two saves.
-    The disease the first failed save hands over is written now.
-    `c.contract` records it and #389 built the table the ref
-    resolves to. **The stage never advances in a fight**, which is the card:
-    every disease page checks at the end of an extended rest, and this
-    engine has none."""
+    is what `ongoing=` on `c.condition` is for; two calls would be two saves."""
     if c.strike():
         c.hit()
-        c.condition(
+        hold = c.condition(
             Condition.SLOWED, until=When.SAVE_ENDS,
             ongoing=(5, DamageType.UNTYPED),
         )
+        if hold is not None:
+            c.contract("x5_11", onto=hold)
 
 
 @power(

@@ -1928,19 +1928,15 @@ def m4755a0(c: Cast) -> None:
     target=ONE_CREATURE, keywords=[Keyword.DISEASE],
     attack=Attack(vs=FORT, printed=13), damage=Damage("2d6", 5),
     requires=_hands_free, requires_text="it must not be grabbing a creature",
-    dropped=("x5_30",),
 )
 def m4755a1(c: Cast) -> None:
-    """The disease itself is out of combat's reach -- nothing here tracks
-    a progression outside the fight -- so only the grab and the secondary
-    attack play."""
     if not c.strike():
         return
     c.hit()
     c.grab()
     victim = c.target
-    if victim is not None:
-        _secondary(c, 19, WILL, victim)
+    if victim is not None and _secondary(c, 19, WILL, victim):
+        c.contract("x5_30", on=victim)
 
 
 @power(

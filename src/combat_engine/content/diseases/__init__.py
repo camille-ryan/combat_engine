@@ -39,34 +39,13 @@ target recovers"* paragraph needs no branch.
 
 ## Scope: reachability, and the level band is a consequence of it
 
-21 of the 69 printed diseases are written here, and the test is whether a
-character can actually catch one:
+A disease is written here if a character can catch it: something in this tree calls
+`c.contract` or `c.expose` with the ref. A row nothing can give would be inert, and the
+audit cannot tell that from a wrong one. Rule `bites_that_sicken` names any that is handed
+on and has no row.
 
-* **tickable** -- `affliction.printed()`, a fixed DC pair and a single
-  check skill. 53 of 69 pass; `affliction.refused()` names each of the
-  other 16 with a reason, and they group as 8 wanting a level to resolve a
-  banded DC against, 4 naming no check skill at all, 3 keyed on a source
-  or encounter level, and 1 offering a choice of skills.
-* **inflicted** -- something in this tree calls `c.contract` or
-  `c.expose` with the ref, *and* `loader.pick` offers that creature at its
-  own level. Both halves, because a clause on a creature nobody fields is
-  a disease nobody catches.
-
-Anything failing either test would be a row nothing can give a character,
-which is the shape `#948` twice refused to ship -- and the audit cannot
-tell a wrong row from an unreachable one, so it is worse than a gap.
-
-**This used to say "at heroic level" and that was standing in for the test
-rather than being it.** `etl/build.py` caps *powers* at level 10 and
-*monsters* at 13, so level 11-13 stat blocks are in `game.db`, are
-written, and are fielded -- and six of the rows here are the diseases
-those creatures inflict, at printed levels 12 to 16. They are in scope
-because the creatures are, not because of a band.
-
-Reading the band off the `disease` table instead cost a measurement: 17
-rows looked writable by level and **not one of them is inflicted by
-anything**, so all 17 would have been inert. #948 has the arithmetic for
-all 69.
+Whether a rest can then move it is `affliction.printed()`'s to say; `refused()` names the
+ones it can't, with the reason. Those stay at the stage they were caught at. #948, #2631.
 """
 
 from __future__ import annotations

@@ -1534,12 +1534,10 @@ def m3988a0(c: Cast) -> None:
     attack=Attack(vs=REF, printed=13), damage=Damage("1d6", 4),
 )
 def m3988a1(c: Cast) -> None:
-    """There is no disease track in this engine at all -- the whole
-    exposure clause has nowhere to go."""
     if c.strike():
         c.hit()
         c.ongoing(5)
-        c.contract("x5_23")
+        c.expose("x5_23")
 
 
 @power("m3988a2", level=9, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)
@@ -1562,7 +1560,7 @@ def m3988a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.ongoing(10)
-        c.contract("x5_23")
+        c.expose("x5_23")
 
 
 @power("m3988a4", level=9, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
