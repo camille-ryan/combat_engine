@@ -302,6 +302,7 @@ def p13824(c: Cast) -> None:
         for sq in sorted(c.area())
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     ]
+    empty = c.seen(empty)
     if empty:
         dest = c.choose(empty, "where the dark puts you")
         if dest is not None:

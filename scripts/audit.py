@@ -428,17 +428,6 @@ KNOWN_SILENT = {
                "creature with or without this armour. "
                "drivers.tremorsense_does_not_see_through_a_hide is the "
                "proof, with truesight as the control. #1501",
-    # **A row whose printed benefit this engine already grants every creature, so its
-    # body is deliberately empty.** There is no clause to write: the restriction the card
-    # waives does not exist here, and a driver proves that it doesn't, so the day it does
-    # the rule reds and names the row. #1499. `f2417` was the other until #2390.
-    "i3469x1": "both printed clauses already hold -- nothing in "
-               "`movement.py` consults `line_of_sight` for a "
-               "destination, and an occupied square is refused twice "
-               "over while `dsl.use` spends the use regardless. "
-               "drivers.a_teleport_asks_nothing_about_sight is the "
-               "proof. Whether a teleport SHOULD need sight is #1439, "
-               "open, 528 calling rows, and not this row's gap. #1499",
     # **Two cards printed inside another item's card, which this board
     # cannot pose.** `i3569p1:slide` and `i3569p1:pull` are the minor
     # actions two of that egg's seven printed varieties grant, declared

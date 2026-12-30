@@ -602,6 +602,7 @@ def m115704a3(c: Cast) -> None:
         sq for sq in candidates
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     ]
+    free = c.seen(free)
     if not free:
         return
     dest = min(free, key=lambda sq: distance(c.here, sq))

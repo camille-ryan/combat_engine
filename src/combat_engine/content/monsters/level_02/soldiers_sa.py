@@ -136,7 +136,7 @@ def _free_square_beside(c: Cast, who: int) -> Square | None:
     here = _square_of(c, who)
     if here is None:
         return None
-    for sq in neighbours(here):
+    for sq in c.seen(neighbours(here), rest=True):
         if (
             c.world.grid.inside(sq)
             and c.world.grid.passable(sq)

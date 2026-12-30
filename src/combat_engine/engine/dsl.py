@@ -6844,9 +6844,12 @@ def _steps_first(world: World, actor: int, p: Power, augment: int) -> frozenset[
     if far <= 0:
         return frozenset()
     if how == "teleport":
+        from .query import sees_square
+
         return frozenset(
             sq for sq in spread(squares(world, actor), far)
-            if all(world.grid.passable(s) and world.grid.occupant(s) in (None, actor)
+            if sees_square(world, actor, sq)
+            and all(world.grid.passable(s) and world.grid.occupant(s) in (None, actor)
                    for s in footprint(sq, stood.size)))
     from .query import can_shift, can_walk
 

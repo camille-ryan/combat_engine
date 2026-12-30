@@ -1106,6 +1106,7 @@ def m1176a4(c: Cast) -> None:
             if c.distance(plant) <= 8
         }
     )
+    beside = c.seen(beside)
     if not beside:
         return
     where = c.world.decide(me, "teleport", beside, f"{c.ref}: which plant it steps to")
@@ -1469,6 +1470,7 @@ def m1570a5(c: Cast) -> None:
     for who in caught:
         free = [sq for sq in was if c.world.grid.occupant(sq) is None]
         landing = [sq for sq in free if sq in _free_square_within(c, c.me, 20, mover=who)]
+        landing = c.seen(landing)
         if not landing:
             continue
         c.teleport(20, who=who, to=landing[0])
@@ -2599,6 +2601,7 @@ def m2329a4(c: Cast) -> None:
         return
     c.hit()
     landing = _free_square_within(c, c.me, 5, mover=victim)
+    landing = c.seen(landing)
     if not landing:
         return
     where = c.world.decide(c.me, "teleport", landing, f"{c.ref}: where it puts them")

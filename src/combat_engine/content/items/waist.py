@@ -123,7 +123,7 @@ def _free_near(c: Cast, of: int) -> Square | None:
     pos = c.world.get(of, Position)
     if pos is None:
         return None
-    for sq in sorted(spread({pos.square}, 1)):
+    for sq in c.seen(sorted(spread({pos.square}, 1)), rest=True):
         if sq != pos.square and c.world.grid.occupant(sq) is None:
             return sq
     return None
@@ -2085,90 +2085,9 @@ def i2208p2(c: Cast) -> None:
 @power("i3469x1", level=8, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i3469x1(c: Cast) -> None:
-    """No sight needed to a space you have seen, and a teleport aimed at an
-    occupied space fails and spends the power. **Both clauses already hold,
-    so the body is deliberately empty.**
-
-    **Re-pointed, because the old marker named a restriction that is not
-    there.** It was `c.teleport(no_sight=)`, off a note reading
-    "`c.teleport` picks its destination through the decider and asks no
-    question about sight" -- and that second clause is the measurement,
-    which refutes the first. `c.teleport`'s `fits` tests `Grid.passable`
-    and occupancy and nothing else; `movement.teleport` emits `MoveStart`
-    and calls `step`; neither path asks about sight, and `MoveStart`
-    carries no destination for a listener to judge. Line of sight is not
-    modelled at all -- `feats/warlord_b` records the same, and
-    `query.line_of_effect` is the nearest thing to it. So the permission
-    this card grants is already every creature's default and there is no
-    waiver to write.
-
-    What is genuinely unwritable is the **cost**. An occupied square is
-    refused, so the attempt the penalty is about cannot be made:
-    `share=True` is the only way into one and it belongs to the
-    teleporting row, not to a property its wearer carries. A gate written
-    on it would be a gate that can never be true.
-
-    **Refused twice, and this paragraph used to name only the first.** It
-    said "filtered out of `options` before the decider sees one", which
-    is true and is not what carries it: loosening that filter alone left
-    `drivers.a_teleport_asks_nothing_about_sight` entirely green, because
-    `c.teleport` then calls `movement.teleport`, whose
-    `step(..., through=share)` refuses the square again at `_clear`. Two
-    independent guards, so breaking either is invisible -- found by the
-    plant passing, which is the only way that shape shows up.
-
-    So the wait is for `c.teleport` to consult a standing hold when it
-    decides what counts as a destination. That is the same machinery
-    `i1341x1`'s `c.no_teleport_within()` wants from the other side, and a
-    separate symbol deliberately: a bar on where anybody may land and a
-    permission that expends the power on failure are not one gap, and one
-    symbol could not go green correctly for both.
-
-    `todo=` rather than `dropped=`, because nothing is written here.
-
-    ## Re-pointed a third time, and both halves of the old note were wrong
-
-    `#1439` holds this. Measured rather than read:
-
-    **The penalty already holds.** On a board, `c.teleport(to=<occupied>)`
-    returns False and nobody moves, because `to in options` is False --
-    and `dsl.use` spends the usage **after** the body whatever it
-    returned, which the comment there states outright: *"the card spends
-    the action and the use whether the check lands or not"*. So *"fails
-    and spends the power"* is the behaviour today, and the claim above
-    that the item is *"stronger than its card by the one clause it cannot
-    pay"* is refuted -- the clause is paid.
-
-    **And "line of sight is not modelled at all" is stale.**
-    `query.line_of_sight` exists. What is true is narrower and is the real
-    gap: **nothing in `movement.py` consults it for a destination** -- no
-    reference to `line_of_sight` or `sight_squares` in that module -- so a
-    teleport needs no sight to where it is going and the card's waiver
-    grants every creature what it already has.
-
-    ## Unmarked on the fourth pass, which is what the three before it
-    ## were each circling
-
-    Every previous marker named *the layer that would enforce the
-    requirement* -- and that is not this row's gap. **528 rows call
-    `c.teleport`**, so requiring sight is a behaviour change reaching
-    every one of them and a balance decision as much as a rules one, with
-    two more things to settle beside it: sight to a **square** rather than
-    to a creature, and *"a space you have seen"* being a **memory** that
-    nothing records. That is `#1439`, which is open and owns it.
-
-    What the marker was doing meanwhile is the fault. `todo=` means
-    refused in play, so an item whose two printed clauses **both already
-    hold** was the one thing its wearer could not have, waiting on an
-    engine-wide decision the row does not own and would not need to read
-    the result of -- if sight ever is required, this card is the waiver
-    and its body is written then, from print, with nothing lost by its
-    being empty now.
-
-    `drivers.a_teleport_asks_nothing_about_sight` is the guarantee and
-    the condition for the `KNOWN_SILENT` entry: it asserts both printed
-    clauses as properties of the engine, so the day either moves the rule
-    reds and names this row. #1499."""
+    """A space the wearer "has seen before" is any in range: nothing keeps what a hero has
+    seen. A teleport to an occupied space fails and spends the power for everybody."""
+    c.bonus("teleports_unseen", 1, on=c.me, until=When.ENCOUNTER)
 
 
 @power("i3469p1", level=8, cls=ITEM, usage=DAILY, action=MOVE,

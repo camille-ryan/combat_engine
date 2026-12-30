@@ -63,5 +63,6 @@ def p13315(c: Cast) -> None:
         and c.world.grid.passable(sq)
         and c.world.grid.occupant(sq) is None
     )
+    landing = c.seen(landing)
     if landing:
         c.teleport(1, who=friend, to=landing[0])

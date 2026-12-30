@@ -218,6 +218,7 @@ def _f3290_teleport(using: Cast) -> None:
         using.shift(1)
         return
     free = [sq for sq in neighbours(pos.square) if not using.in_squares([sq])]
+    free = using.seen(free)
     spot = using.choose(free, "where to land")
     if spot is not None:
         using.teleport(20, to=spot)

@@ -716,6 +716,7 @@ def m5028a3(c: Cast) -> None:
         for sq in spread(squares(c.world, enemy), 1)
         if grid.passable(sq) and grid.occupant(sq) is None
     )
+    spots = c.seen(spots)
     dest = c.choose(spots, "teleport beside the attacker")
     if dest is not None:
         c.teleport(2, to=dest)

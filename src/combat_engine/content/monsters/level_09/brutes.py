@@ -203,6 +203,7 @@ def _put_beside(c: Cast, who: int, anchor: int) -> bool:
             for part in footprint(sq, size)
         )
     )
+    free = c.seen(free)
     if not free:
         return False
     where = c.world.decide(c.me, "teleport", free, f"{c.ref}: where it reappears")

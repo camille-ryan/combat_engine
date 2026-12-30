@@ -103,6 +103,7 @@ def p10253(c: Cast) -> None:
         for sq in _beside(c, foe)
         if distance(c.here, sq) <= reach
     )
+    spots = c.seen(spots)
     if spots:
         dest = c.choose(spots, "where the light puts you")
         if dest is not None:

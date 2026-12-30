@@ -754,6 +754,7 @@ def m2937a2(c: Cast) -> None:
         return
     area = c.area()
     outside = sorted(spread(area, 1) - area)
+    outside = c.seen(outside)
     landing = c.choose(outside, f"{c.ref}: where it reappears") if outside else None
     if landing is not None:
         c.teleport(3, to=landing)
@@ -1435,6 +1436,7 @@ def m4878a2(c: Cast) -> None:
         for sq in spread(squares(c.world, victim), 1) - squares(c.world, victim)
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     )
+    free = c.seen(free)
     if free:
         c.teleport(10, who=who, to=free[0])
 

@@ -2409,6 +2409,7 @@ def _f3771_move(c: Cast, who: int) -> None:
     move *ends*; `c.teleport` then refuses a square it cannot stand in.
     """
     arrivals = _beside_a_big_plant(c, who)
+    arrivals = c.seen(arrivals)
     if arrivals and c.may("teleport instead of shifting", who=who):
         where = c.choose(arrivals, f"{c.ref}: where to arrive")
         if where is not None and c.teleport(5, who=who, to=where):

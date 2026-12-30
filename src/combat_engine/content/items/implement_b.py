@@ -4756,6 +4756,7 @@ def i442p1(c: Cast) -> None:
         return
     c.teleport(5)
     beside = [sq for sq in spread({c.here}, 1) if sq != c.here and not c.in_squares([sq])]
+    beside = c.seen(beside)
     to = c.choose(beside, f"{c.ref}: where it lands")
     if to is not None:
         c.teleport(5, who=foe, to=to)

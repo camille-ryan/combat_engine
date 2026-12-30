@@ -777,6 +777,7 @@ def m1565a4(c: Cast) -> None:
             for part in footprint(sq, size)
         )
     ]
+    pool = c.seen(pool)
     where = c.choose(pool, f"{c.ref}: where it comes up") if pool else None
     if where is not None:
         c.teleport(max((_step(sq, where) for sq in mine), default=1), to=where)
@@ -2458,6 +2459,7 @@ def m4460a1(c: Cast) -> None:
 
     def flows_out() -> None:
         free = _free_near(c, victim, 3)
+        free = c.seen(free)
         if free:
             c.teleport(_step(c.here, free[0]), to=free[0])
 

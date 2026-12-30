@@ -97,9 +97,7 @@ def p13808(c: Cast) -> None:
     keywords=[Keyword.SHADOW, Keyword.TELEPORTATION],
 )
 def p13809(c: Cast) -> None:
-    """Line of sight is not required and an illegal destination negates the
-    teleport; `c.teleport` already refuses squares the mover cannot stand in."""
-    c.teleport(5)
+    c.teleport(5, unseen=True)
 
 
 @power(

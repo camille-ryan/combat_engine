@@ -158,7 +158,8 @@ NOTHING = Rules()
 RULES: dict[Condition, Rules] = {
     # The third printed bullet, which had nowhere to go until `#1440`:
     # *"you take a -10 penalty to Perception checks"*.
-    Condition.BLINDED: Rules(grants_ca=True, attack=-2, blind=True,
+    # Its -5 to hit is for not seeing the target: `resolve.situational_attack`. #2644.
+    Condition.BLINDED: Rules(grants_ca=True, blind=True,
                              skills={"perception": -10}),
     Condition.DAZED: Rules(grants_ca=True, one_action=True, no_reactions=True),
     # **Was a bare `Rules()`, so an entirely inert condition** -- 70

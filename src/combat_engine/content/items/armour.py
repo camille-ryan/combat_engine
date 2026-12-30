@@ -1984,9 +1984,8 @@ def i664p1(c: Cast) -> None:
 @power("i805p1", level=3, cls=ITEM, usage=DAILY, action=MOVE,
        reach=PERSONAL, target=SELF, keywords=[Keyword.TELEPORTATION])
 def i805p1(c: Cast) -> None:
-    """The wall is the fiction; three squares of sightless teleport is the
-    rule, and `c.teleport` already needs no line of sight."""
-    c.teleport(3)
+    """The wall is the fiction; three squares of sightless teleport is the rule."""
+    c.teleport(3, unseen=True)
 
 
 # -- level 4 ----------------------------------------------------------------

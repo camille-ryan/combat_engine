@@ -164,7 +164,7 @@ def _beside(c: Cast, thing: int) -> Any:
     theirs = squares_of(c.world, thing)
     if not theirs:
         return None
-    for sq in sorted(spread(theirs, 1) - theirs):
+    for sq in c.seen(sorted(spread(theirs, 1) - theirs), rest=True):
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None:
             return sq
     return None

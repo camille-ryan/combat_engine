@@ -152,6 +152,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - What this creature can reach with: melee, ranged, hybrid, or none.
 - `query.sealed(world: 'World', eid: 'int', other: 'int | None' = None) -> 'bool'`
   - Is this creature inside something, out of reach in both directions?
+- `query.sees_square(world: 'World', eid: 'int', to: 'Square') -> 'bool'`
+  - Can this creature see that square? *"You have to be able to see your
 - `query.sight_squares(world: 'World', eid: 'int') -> 'frozenset[Square]'`
   - Where this creature's line of sight is traced **from**.
 - `query.spared_count(world: 'World', actor: 'int', p: 'Power', origin: 'Square | None' = None, branch: 'int' = 0, augment: 'int' = 0) -> 'int'`

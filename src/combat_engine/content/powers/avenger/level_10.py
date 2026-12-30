@@ -292,6 +292,7 @@ def p7020(c: Cast) -> None:
         and c.world.grid.passable(sq)
         and c.world.grid.occupant(sq) is None
     )
+    spots = c.seen(spots)
     if not spots:
         return
     there = squares_of(c.world, victim)

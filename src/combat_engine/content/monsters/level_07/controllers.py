@@ -1681,6 +1681,7 @@ def m4903a2(c: Cast) -> None:
         for sq in spread(beside, 1) - beside
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) in (None, spirit)
     )
+    free = c.seen(free)
     if free:
         c.teleport(20, who=spirit, to=free[0])
 

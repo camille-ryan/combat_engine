@@ -250,6 +250,7 @@ def p3523(c: Cast) -> None:
     spots = sorted(
         {sq for foe in c.enemies() for sq in _beside(c, foe) if distance(c.here, sq) <= 10}
     )
+    spots = c.seen(spots)
     dest = c.choose(spots, "where you appear") if spots else None
     if dest is not None:
         c.teleport(distance(c.here, dest), to=dest)
@@ -398,6 +399,7 @@ def p7012(c: Cast) -> None:
     if c.strike():
         c.damage("2d8", c.wis_mod, dtype=DamageType.RADIANT)
         spots = _beside(c, c.me)
+        spots = c.seen(spots)
         dest = c.choose(spots, f"{c.ref}: where it lands")
         if dest is not None:
             c.teleport(distance(c.here, dest), who=victim, to=dest)

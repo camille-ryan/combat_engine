@@ -1278,6 +1278,7 @@ def m2105a2(c: Cast) -> None:
         if picked is not None
         else []
     )
+    free = c.seen(free)
     where = (
         c.world.decide(c.me, "teleport", free, f"{c.ref}: beside it") if free else None
     )

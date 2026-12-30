@@ -10185,97 +10185,109 @@ def a_shift_is_priced_as_safe(out: Result) -> None:
              " are, when some of them cost a swing", f"{away}")
 
 
-def a_teleport_asks_nothing_about_sight(out: Result) -> None:
-    """`i3469x1` is an empty body, and these are the two clauses it prints.
+def a_teleport_needs_sight_of_where_it_ends(out: Result) -> None:
+    """PHB 287: *"You have to be able to see your destination."* #2625.
 
-    *"You do not need line of sight to a space you have seen"* and a
-    teleport into an occupied space *"fails and spends the power"*. Both
-    already hold for every creature, so the row has nothing to write --
-    and it carried `todo=` for it, refusing the item's property in play.
-    #1499.
-
-    The engine-wide question of whether a teleport **should** require
-    sight is `#1439`: open, 528 calling rows, and a balance decision. This
-    rule asserts only what is true today, which is what an empty body
-    rests on.
-
-    Two arms, and the second is the one that could silently stop meaning
-    anything: a teleport onto an occupied square must fail **and** the use
-    must still be gone. `dsl.use` spends after the body whatever it
-    returned, so the second half is about `use` and not about `c.teleport`.
-
-    **The occupancy refusal is enforced TWICE, which a passing plant is
-    what found.** Removing `Cast.teleport`'s own
-    `grid.occupant(s) in (None, mover)` test from `fits` left all five
-    assertions green: with the square back in `options`, `c.teleport`
-    goes on to call `movement.teleport`, whose `step(..., through=share)`
-    reaches `_clear` and refuses it there. So the row's clause holds on
-    two independent guards and breaking either one alone is invisible,
-    which also means this rule's first draft attributed the refusal to
-    the wrong one of them.
-
-    Both arms do red with **both** off (`fits` loosened and `through=True`
-    forced), which is the honest plant for a doubly-guarded property: the
-    assertion moves when the behaviour moves, and not when one of two
-    redundant gates is removed.
+    A wall stops it where there is no seeing past, though nothing else between does. A
+    card that says no sight is needed is let off, and so is whoever wears `i3469x1`.
     """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import _teleports
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
-    from combat_engine.engine.movement import reachable
-    from combat_engine.engine.query import sight_squares
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.query import sees_square
+    from combat_engine.engine.types import ActionType, Condition, Team
 
-    # ---- sight is not consulted for a destination
-    world, me, _ = _board("i3469x1", 1)
-    c = Cast(world=world, me=me, ref="drivers")
-    here = world.need(me, Position).square
-    # A wall three squares long, two squares off: there is a way round, and no view past it.
-    for dy in (-1, 0, 1):
-        for dx in (-2, 2):
-            wall = (here[0] + dx, here[1] + dy)
-            if wall not in world.grid.occupants:
-                world.grid.blocking.add(wall)
-    blind = [sq for sq in sorted(reachable(world, me, 6))
-             if sq != here and not any(world.grid.line_of_effect(src, sq)
-                                       for src in sight_squares(world, me))]
-    out.that(bool(blind),
-             "the board offers a square this creature cannot see -- the"
-             " premise, because an arm that teleports somewhere visible"
-             " asserts nothing about sight",
-             f"{len(blind)} unseen reachable square(s), e.g. {blind[:3]}")
-    if blind:
-        reach = max(abs(blind[0][0] - here[0]), abs(blind[0][1] - here[1]))
-        went = c.teleport(reach, who=me, to=blind[0])
-        out.that(bool(went) and world.need(me, Position).square == blind[0],
-                 "and a teleport lands there anyway: nothing in"
-                 " `movement.py` consults `line_of_sight` for a"
-                 " destination, so i3469x1's waiver grants what every"
-                 " creature already has",
-                 f"teleported={went}, now at"
-                 f" {world.need(me, Position).square}")
+    behind, open_ = (9, 5), (5, 9)
 
-    # ---- an occupied square fails, and the use is gone regardless
-    world, me, _ = _board("i3469x1", 1)
-    c = Cast(world=world, me=me, ref="drivers")
-    foes = c.enemies()
-    out.that(bool(foes), "somebody else is standing somewhere -- the premise")
-    if foes:
-        taken = world.need(sorted(foes)[0], Position).square
-        before = world.need(me, Position).square
-        reach = max(abs(taken[0] - before[0]), abs(taken[1] - before[1]))
-        went = c.teleport(reach, who=me, to=taken)
-        out.that(not went and world.need(me, Position).square == before,
-                 "a teleport aimed at an occupied space fails and nobody"
-                 " moves, which is the half of i3469x1's card that reads"
-                 " as a penalty. Refused TWICE -- `fits` keeps the square"
-                 " out of `options`, and `step`'s `_clear` refuses it"
-                 " again -- so this reds only with both guards off",
-                 f"teleported={went}, still at"
-                 f" {world.need(me, Position).square}")
-        out.that(world.need(me, Position).square == before,
-                 "and the mover is where it started rather than somewhere"
-                 " else the decider liked, so the refusal is a refusal and"
-                 " not a redirect",
-                 f"{before} -> {world.need(me, Position).square}")
+    def yard(cut: bool = True) -> tuple[World, int, int, Cast]:
+        """A wall across the board, and one hero to its left."""
+        world = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(world, "m75", (12, 5), team=Team.ENEMY)
+        if cut:
+            world.grid.blocking |= {(7, y) for y in range(12)}
+        return world, me, foe, Cast(world=world, me=me, ref="drivers", target=me, targets=[me])
+
+    def at(world: World, who: int) -> tuple[int, int]:
+        return world.need(who, Position).square
+
+    world, me, foe, c = yard()
+    out.that(not c.teleport(6, to=behind) and at(world, me) == (5, 5),
+             "**nobody teleports to a square behind a wall**", str(at(world, me)))
+    out.that(c.teleport(6, to=open_), "and an open square is no trouble")
+    world, me, foe, c = yard(cut=False)
+    out.that(c.teleport(6, to=behind), "nor is the same square with no wall")
+
+    asked: list[Any] = []
+
+    def pick(_actor: int, kind: Any, options: Any, prompt: str = "") -> Any:
+        if kind == "teleport":
+            asked.extend(options)
+        return options[0]
+
+    world, me, foe, c = yard()
+    world.decider = pick
+    c.teleport(6)
+    out.that(bool(asked) and all(x < 7 for x, _ in asked),
+             "**the squares offered are those in sight**", str(sorted(asked)[-3:]))
+
+    world, me, foe, c = yard()
+    enc = Encounter(world)
+    c.grant_action("teleport", ActionType.FREE, squares_=6, on=me, until=When.ENCOUNTER)
+    enc.start()
+    offers = {a.dest for a in _teleports(world, enc, me)}
+    out.that(bool(offers) and all(d is not None and d[0] < 7 for d in offers),
+             "**and so are those on the page's list of actions**", str(len(offers)))
+
+    # The wall with a hole in it, and what else sight stops at.
+    world, me, foe, c = yard()
+    world.grid.blocking -= {(7, 5)}
+    out.that(c.teleport(6, to=behind), "through a gap one sees past the wall")
+    world, me, foe, c = yard(cut=False)
+    c.zone({(7, y) for y in range(12)}, blocks_sight=True, until=When.ENCOUNTER,
+           seen_through="darkvision")
+    out.that(not c.teleport(6, to=behind), "**a dark cloud between them stops it**")
+    c.darkvision(on=me)
+    out.that(c.teleport(6, to=behind), "and not for whoever sees through it")
+    world, me, foe, c = yard(cut=False)
+    c.condition(Condition.BLINDED, on=me)
+    out.that(not c.teleport(6, to=open_), "**the blind teleport nowhere**")
+    world, me, foe, c = yard(cut=False)
+    Cast(world=world, me=foe, ref="drivers", target=me, targets=[me]).sight_range(
+        3, until=When.ENCOUNTER)
+    out.that(not sees_square(world, me, behind) and sees_square(world, me, (7, 5)),
+             "sight cut to three squares is cut for squares too")
+
+    # One that the mover sees and the caster doesn't, and one that neither does.
+    world, me, foe, c = yard()
+    out.that(c.teleport(3, who=foe, to=(10, 5)),
+             "whoever is teleported may be the one who sees the square")
+
+    # A row that picks its own square looks for one in sight.
+    world, me, foe, c = yard()
+    out.that(c.seen([behind, open_]) == [open_] and c.seen([behind, open_], rest=True)
+             == [open_, behind], "`c.seen` keeps those in sight, or puts them first")
+
+    # The cards that say no sight is needed.
+    for ref in ("p662", "p13809", "p16477", "i805p1", "m1405a13", "m6408a6"):
+        world, me, foe, _ = yard()
+        world.decider = lambda _a, kind, options, prompt="": (
+            max(options) if kind == "teleport" else options[0])
+        REGISTRY[ref].body(Cast(world=world, me=me, ref=ref, target=me, targets=[me]))
+        out.that(at(world, me)[0] > 7, f"**{ref}: no sight needed**", str(at(world, me)))
+    world, me, foe, c = yard()
+    REGISTRY["i3469x1"].body(Cast(world=world, me=me, ref="i3469x1"))
+    out.that(c.teleport(6, to=behind), "**i3469x1: nor for whoever wears it**")
+
+    # What a teleport never does.
+    world, me, foe, c = yard(cut=False)
+    out.that(not c.teleport(9, to=(12, 5)) and at(world, me) == (5, 5),
+             "an occupied square is refused, and the mover stays put")
 
 
 def the_last_two_target_lines_of_that_census(out: Result) -> None:
@@ -11418,10 +11430,12 @@ def narrowed_cover(out: Result) -> None:
     from combat_engine.engine.durations import When
     from combat_engine.engine.query import allies, enemies
     from combat_engine.engine.resolve import _reach_kind, situational_attack
-    from combat_engine.engine.types import Defense
+    from combat_engine.engine.types import Defense, Relation
 
     world, me, _ = _board()
     foe = sorted(enemies(world, me))[0]
+    # The board hides somebody, and total concealment would swallow the cover. #2644.
+    world.relations.clear(Relation.HIDDEN_FROM, me, foe, "the board's own")
 
     shapes = {}
     for kind in ("melee", "ranged", "close_burst", "area_burst"):
@@ -80328,6 +80342,83 @@ def what_a_first_roll_starts(out: Result) -> None:
     out.that(went == [True, False], "**m5668a1: it moves as its rider rolls**", str(went))
 
 
+def an_attack_on_the_unseen_takes_minus_five(out: Result) -> None:
+    """PHB 281: *"You can't see the target"* is total concealment, -5 to a melee or ranged
+    attack and nothing to a close or an area one. The blind can't see anybody. #2644."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.made import Share
+    from combat_engine.engine.resolve import situational_attack
+    from combat_engine.engine.types import Condition, Team
+
+    def pair() -> tuple[World, int, int, Cast, Cast]:
+        world = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(world, "m75", (6, 5), team=Team.ENEMY)
+        return (world, me, foe,
+                Cast(world=world, me=me, ref="drivers", target=foe, targets=[foe]),
+                Cast(world=world, me=foe, ref="drivers", target=me, targets=[me]))
+
+    def cost(world: World, me: int, foe: int, reach: str = "melee") -> tuple[int, str]:
+        parts: list[Share] = []
+        n = situational_attack(
+            world, me, foe, "", {"attacker": me, "target": foe, "reach": reach},
+            ca=False, charge=False, ignore_cover=False, into=parts)
+        return n, " ".join(p.what for p in parts if p.amount)
+
+    world, me, foe, mine, theirs = pair()
+    out.that(cost(world, me, foe) == (0, ""), "in plain sight there is nothing to pay",
+             str(cost(world, me, foe)))
+    theirs.hide()
+    for reach, want in (("melee", -5), ("ranged", -5), ("close_burst", 0), ("close_blast", 0),
+                        ("area_burst", 0)):
+        got = cost(world, me, foe, reach)
+        out.that(got[0] == want, f"**{reach} at one who is hidden: {want}**", str(got))
+    out.that(cost(world, me, foe)[1] == "unseen", "and the part is named `unseen`",
+             cost(world, me, foe)[1])
+    out.that(cost(world, foe, me)[0] == 0, "the hidden one pays nothing to hit back")
+    mine.see_invisible(on=me)
+    out.that(cost(world, me, foe)[0] == 0, "**nor does whoever sees the invisible**",
+             str(cost(world, me, foe)))
+
+    # The blind, who used to take -2 with every attack.
+    world, me, foe, mine, theirs = pair()
+    mine.condition(Condition.BLINDED, on=me)
+    out.that(cost(world, me, foe)[0] == -5, "**the blind take -5, and once**",
+             str(cost(world, me, foe)))
+    out.that(cost(world, me, foe, "close_burst")[0] == 0, "**and nothing in a close burst**",
+             str(cost(world, me, foe, "close_burst")))
+    theirs.hide()
+    theirs.conceal(on=foe, total=True)
+    theirs.cover(on=foe, superior=True)
+    out.that(cost(world, me, foe)[0] == -5,
+             "blind, at one hidden in fog and behind a wall: still -5", str(cost(world, me, foe)))
+
+    # What takes concealment away takes this away.
+    world, me, foe, mine, theirs = pair()
+    theirs.hide()
+    mine.ignore_cover(on=me, concealment_only=True)
+    out.that(cost(world, me, foe)[0] == 0, "a card that ignores total concealment ignores this",
+             str(cost(world, me, foe)))
+
+    # And in a real swing, with the odds told beforehand.
+    totals = []
+    for hidden in (False, True):
+        world, me, foe, mine, theirs = pair()
+        if hidden:
+            theirs.hide()
+        rolled: list[AttackRolled] = []
+        world.bus.on(AttackRolled, rolled.append)
+        world.rng.loaded = 10
+        mine.basic(who=me, on=foe)
+        totals.append(rolled[0].total if rolled else None)
+    out.that(None not in totals and totals[0] - totals[1] == 5,
+             "**a basic attack rolls 5 less at one it can't see**", str(totals))
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -130484,7 +130575,8 @@ def a_hero_with_only_basic_attacks_still_counts(out: Result) -> None:
         return {"melee": D.fights_in_melee(w, me), "reach": D.melee_reach(w, me),
                 "charge": D.charge_reach(w, me), "far": D.best_reach(w, me),
                 "round": threat.per_round(w, me, anywhere=True),
-                "fight": threat.raw(w, me), "hit": threat._best_hit(w, me, foe) or 0,
+                "fight": threat.raw(w, me),
+                "hit": max((odds for _, odds in threat._hits(w, me, foe)), default=0),
                 "beside": beside,
                 "provokes": _attacks_would_provoke(w, me)}
 
@@ -131405,6 +131497,171 @@ def it_does_not_count_on_a_charge_it_cannot_make(out: Result) -> None:
     open_[0].need(open_[2], Budget).move = 0
     out.that(D.best_now(open_[0], open_[2]) == 0.0,
              "and with its walk used up it can't charge any more")
+
+
+def it_counts_what_blinding_spoils(out: Result) -> None:
+    """Going blind costs -5 with a melee or ranged attack, and nothing with an area. #2649.
+
+    The AI read a flat penalty off the condition, and the condition has none any more:
+    the -5 is for a target one can't see. #2644. Now it asks the engine for the chance to
+    hit as if blind.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.query import cover_between, is_
+    from combat_engine.engine.types import Condition, Cover
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    def lost(ref: str, wall: bool = False, hidden: bool = False, **laid: Any) -> float:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(3))
+        cls = "swordmage" if ref == BURST else "fighter"
+        me = chargen.spawn(w, chargen.Character(cls, 15, [], race="r7"), (6, 6))
+        foe = spawn(w, "m80", (9, 7) if wall else (7, 7))
+        if wall:
+            w.grid.blocking.add((8, 7))
+            out.that(cover_between(w, me, foe, melee=True) == Cover.PARTIAL,
+                     "the corner is cover")
+        w.need(me, Powers).known = [ref]
+        Encounter(w).start()
+        if hidden:
+            Cast(w, foe, "driver:hides").condition(
+                Condition.BLINDED, on=me, until=When.ENCOUNTER)
+        threat.keep_up(w)
+        was = is_(w, me, Condition.BLINDED)
+        got = threat.denial(w, me, [threat.Laid(when=When.EONT, **laid)])
+        out.that(is_(w, me, Condition.BLINDED) == was == hidden,
+                 "asking blinds nobody, and gives nobody their sight back")
+        return got
+
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mod
+    from combat_engine.engine.dsl import get
+
+    blind = {"conditions": (Condition.BLINDED,)}
+    SWING, BURST = "mba", "p1710"
+    def minus(n: int) -> dict[str, Any]:
+        return {"mods": (Mod("attack", -n),)}
+
+    three, eight = (lost(SWING, **minus(n)) for n in (3, 8))
+    out.that(0 < three < eight, "each point still counts: the hero hits often enough",
+             f"{three:.3f}, {eight:.3f}")
+    out.that(get(BURST).reach.kind == "close_burst", "the area attack is a close burst")
+
+    got, five = lost(SWING, **blind), lost(SWING, **minus(5))
+    out.that(got > 0 and abs(got - five) < 1e-6,
+             "blind, a swing loses what -5 to hit takes", f"{got:.3f}, {five:.3f}")
+    got = lost(BURST, **blind)
+    out.that(got == 0 and lost(BURST, **minus(5)) > 0, "a close burst loses nothing", f"{got}")
+    got, three = lost(SWING, wall=True, **blind), lost(SWING, wall=True, **minus(3))
+    out.that(got > 0 and abs(got - three) < 1e-6,
+             "round a corner it already pays 2, so only 3 more", f"{got:.3f}, {three:.3f}")
+    got = lost(SWING, hidden=True, **blind)
+    out.that(got == 0, "and who is blind already loses nothing more", f"{got}")
+
+
+def it_counts_a_lowered_defence(out: Result) -> None:
+    """An attack that lowers a defence helps the friends who aim at that defence. #2634.
+
+    The AI looked for the defence itself where the engine writes its word, so it never
+    found one. And it would have given a sword the good of a lower Will.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Defense
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    AC, WILL = Defense.AC, Defense.WILL
+    threat.clear()
+    D.forget()
+    w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(3))
+    pal = chargen.spawn(w, chargen.Character("fighter", 10, [], race="r7"), (6, 6))
+    foe = spawn(w, "m1039", (7, 6))
+    w.need(pal, Powers).known = ["mba"]
+    Encounter(w).start()
+    threat.keep_up(w)
+
+    laid = threat.row_effects(w, foe, "m1039a1")
+    out.that([dict(one.defences) for one in laid if one.defences] == [{WILL: -3}],
+             "the row prints -3 to Will, and the AI finds it", f"{laid}")
+
+    def worth(**what: Any) -> float:
+        return threat.enabled(w, foe, [threat.Laid(when=When.EONT, **what)])
+
+    two, four = (worth(defences=((AC, -n),)) for n in (2, 4))
+    out.that(four > two > 0, "a foe at -2 to AC is worth something, and at -4 more",
+             f"{two:.2f}, {four:.2f}")
+    got = worth(defences=((WILL, -4),))
+    out.that(got == 0, "a lower Will is worth nothing to one who only swings at AC", f"{got}")
+    ca = worth(grants_ca=True)
+    out.that(abs(ca - two) < 1e-6, "combat advantage is worth the same as -2 to AC",
+             f"{ca:.2f}, {two:.2f}")
+    got = worth(defences=((AC, 2),))
+    out.that(got == 0, "and a bonus to its AC is worth nothing to them", f"{got}")
+
+
+def it_sees_what_an_area_does_for_those_inside(out: Result) -> None:
+    """An aura that guards friends, or hinders enemies, is worth something. #2629.
+
+    The AI asked who stood in the power's own reach, and for an aura that is only its user.
+    So the friends beside it counted for nothing, and enemies inside never did.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import Action
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.zones import Zone
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    #: +2 to every defence of allies beside it; -2 to hit for enemies within 2, but not
+    #: against its user; +2 to its AC and its friends', for one round.
+    SHIELD, HERD, CLOSE = "p16068", "p14181", "p14148"
+
+    def posed(mate: tuple, foe: tuple) -> tuple:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(24, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), mate)
+        spawn(w, "m80", foe)
+        Encounter(w).start()
+        threat.keep_up(w)
+        return w, me
+
+    def worth(pose: tuple, ref: str) -> float:
+        return D.guarded_inside(*pose, Action(kind="power", ref=ref, cost=get(ref).action))
+
+    near, far = posed((5, 6), (6, 6)), posed((5, 9), (6, 9))
+    got = threat.inside(*near, SHIELD)
+    out.that(got is not None and got.around == 1 and set(got.up.values()) == {2}
+             and len(got.up) == 4, "the aura gives a friend beside it 2 on every defence",
+             f"{got}")
+    here, there = worth(near, SHIELD), worth(far, SHIELD)
+    out.that(here > 0, "with a friend beside it and a foe at that friend, it is worth hit points",
+             f"{here}")
+    out.that(there == 0, "and with the friend four squares off it is worth nothing", f"{there}")
+    here, there = worth(near, HERD), worth(far, HERD)
+    out.that(here > 0 and there == 0,
+             "one that hinders enemies inside counts those inside, and no others",
+             f"{here}, {there}")
+    long, short = threat.inside(*near, SHIELD), threat.inside(*near, CLOSE)
+    out.that(long is not None and short is not None and long.rounds > short.rounds == 1,
+             "and it counts for as long as the area lasts, not the bonus in it",
+             f"{long and long.rounds}, {short and short.rounds}")
+    w, _, _ = threat._bench(*near)
+    out.that(not list(w.each(Zone)), "trying it leaves no area behind on the practice board")
+    out.that(threat.inside(*near, "mba") is None, "a plain blow makes no area")
 
 
 def it_walks_to_a_friend_who_is_down(out: Result) -> None:
@@ -240437,6 +240694,18 @@ DRIVERS = {
         "the AI takes a stance for what it adds to its blows, stays in it, and does"
         " not spend a daily just to be in one (#1923)",
     ),
+    "blinding_spoils_aim": (
+        it_counts_what_blinding_spoils,
+        "blinding a foe costs its melee and ranged attacks 5, in the AI's price (#2649)",
+    ),
+    "lowered_defence": (
+        it_counts_a_lowered_defence,
+        "a penalty to a defence is worth something to those who aim at it (#2634)",
+    ),
+    "worth_inside": (
+        it_sees_what_an_area_does_for_those_inside,
+        "a power that helps friends or hinders enemies inside its area is worth it (#2629)",
+    ),
     "walks_to_help": (
         it_walks_to_a_friend_who_is_down,
         "walking to a friend who is down is worth the help it can give from there (#2627)",
@@ -242682,6 +242951,8 @@ DRIVERS = {
                    "monster clauses a note called impossible are played (#2388)"),
     "first_roll": (what_a_first_roll_starts,
                    "what a first initiative roll starts is done (#2637)"),
+    "unseen_costs_five": (an_attack_on_the_unseen_takes_minus_five,
+                          "an attack on somebody unseen takes -5 (#2644)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (
@@ -245189,11 +245460,8 @@ DRIVERS = {
         "the AI charges a shift for no free swing, and weighs it and the nearest safe"
         " squares beside the rest",
     ),
-    "a_teleport_asks_nothing_about_sight": (
-        a_teleport_asks_nothing_about_sight,
-        "i3469x1's empty body: no sight is needed to a destination, and an"
-        " occupied one fails",
-    ),
+    "teleport_in_sight": (a_teleport_needs_sight_of_where_it_ends,
+                          "a teleport ends where somebody can see (#2625)"),
     "an_instinctive_swing_is_told_from_a_commanded_one": (
         an_instinctive_swing_is_told_from_a_commanded_one,
         "f1876's +1 reaches a summon's instinctive attack and not a"
