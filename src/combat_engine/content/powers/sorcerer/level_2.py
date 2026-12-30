@@ -42,6 +42,7 @@ from combat_engine.engine import (
     Keyword,
     Trigger,
     TurnEnd,
+    TurnStart,
     When,
     World,
     ally_within,
@@ -112,9 +113,6 @@ def p11831(c: Cast) -> None:
     """`Miss` carries the live `AttackResult` and is emitted before the body
     that rolled it reads the answer, so a reroll here still changes what
     that body does.
-
-    "You regain the use of this power at the start of your next turn" is not
-    written: nothing refreshes a spent daily.
     """
     if not c.reroll_attack():
         return
@@ -126,6 +124,12 @@ def p11831(c: Cast) -> None:
             on=c.me,
             from_attack=False,
         )
+
+        def again(ev: TurnStart) -> None:
+            if ev.actor == c.me and not ev.ghost:
+                c.restore_use(c.ref)
+
+        c.watch(TurnStart, again, until=When.ENCOUNTER, on=c.me, once=True)
 
 
 @power(

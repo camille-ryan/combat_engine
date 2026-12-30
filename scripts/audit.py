@@ -7685,6 +7685,9 @@ def _pose_state(world, caster: int, declared) -> None:  # noqa: ANN001
         x for x in (
             getattr(declared, "requires_text", "") or "",
             getattr(declared, "trigger", "") or "",
+            # "Target: One bloodied creature", which the header holds as a flag.
+            "bloodied creature" if declared.target.bloodied and declared.target.side == "enemy"
+            else "",
         ) if x
     )
     if not req:

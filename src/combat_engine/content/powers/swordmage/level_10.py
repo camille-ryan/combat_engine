@@ -25,11 +25,13 @@ from combat_engine.engine import (
     Cast,
     Condition,
     ConditionApplied,
+    Fell,
     Hit,
     Keyword,
     Trigger,
     When,
     World,
+    about_me,
     both,
     by_melee,
     by_ranged,
@@ -165,12 +167,18 @@ def p3958(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.ARCANE],
     trigger="you are knocked prone or fall",
-    on=Trigger(ConditionApplied, _prone_on_me, "you are knocked prone"),
+    on=(
+        Trigger(ConditionApplied, _prone_on_me, "you are knocked prone"),
+        Trigger(Fell, about_me, "you fall"),
+    ),
 )
 def p5753(c: Cast) -> None:
     """A free action answers after the fact, so the prone has landed by the
-    time this runs and has to be taken off again. Falling damage is not
-    modelled, so the other half of the printed line has nothing to stop."""
+    time this runs and has to be taken off again. A fall is answered before
+    the landing."""
+    if isinstance(c.trigger, Fell):
+        c.cushion()
+        return
     for eff in list(c.world.effects.of(c.me)):
         if Condition.PRONE in eff.conditions:
             c.world.effects.end(eff, c.ref)

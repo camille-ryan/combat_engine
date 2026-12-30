@@ -48,6 +48,7 @@ from combat_engine.engine import (
     World,
     power,
 )
+from combat_engine.engine.events import WeaponHeld
 from combat_engine.engine.grid import spread
 from combat_engine.engine.query import squares
 
@@ -370,9 +371,8 @@ def p13970(c: Cast) -> None:
     requires_text="one-handed melee weapon, other hand empty",
 )
 def p14285(c: Cast) -> None:
-    """"The effect ends if you stop fulfilling the requirement" is not
-    written: a modifier cannot watch what is in a hand, and nothing puts a
-    weapon down mid-fight.
+    """"The effect ends if you stop fulfilling this requirement" is a watch on what is in
+    the hand.
 
     **The bare hold is what makes "while this is active" askable.** Three
     bladesinger rows gate on it -- `cf:wizard-bladesinger-f13`, `-f16` and
@@ -382,11 +382,21 @@ def p14285(c: Cast) -> None:
     `p12660` already uses for its aura, and it costs nothing: it carries no
     modifier and expires on the same clock.
     """
-    c.effect(c.ref, until=When.EONT, on=c.me)
-    c.bonus("attack", 2, on=c.me, until=When.EONT, kind="power")
-    c.bonus("damage", 5, on=c.me, until=When.EONT, kind="power")
-    for defence in (AC, FORT, REF, WILL):
-        c.bonus(defence, 2, on=c.me, until=When.EONT, kind="power")
+    laid = [
+        c.effect(c.ref, until=When.EONT, on=c.me),
+        c.bonus("attack", 2, on=c.me, until=When.EONT, kind="power"),
+        c.bonus("damage", 5, on=c.me, until=When.EONT, kind="power"),
+        *(c.bonus(defence, 2, on=c.me, until=When.EONT, kind="power")
+          for defence in (AC, FORT, REF, WILL)),
+    ]
+
+    def changed(ev: WeaponHeld) -> None:
+        if ev.actor == c.me and not _sword_hand(c.world, c.me):
+            for eff in laid:
+                if eff is not None:
+                    c.end_effect(eff)
+
+    c.watch(WeaponHeld, changed, until=When.EONT, on=c.me)
 
 
 # -- the bladespells ---------------------------------------------------------

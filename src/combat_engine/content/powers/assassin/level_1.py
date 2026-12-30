@@ -33,11 +33,14 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Ranged,
+    Target,
     TurnStart,
     When,
+    World,
     power,
 )
 from combat_engine.engine.events import PowerUsed
+from combat_engine.engine.query import distance_between
 from combat_engine.engine.types import ActionType
 
 SHADOW_WEAPON = [Keyword.SHADOW, Keyword.WEAPON]
@@ -391,6 +394,10 @@ def p9413(c: Cast) -> None:
             label=f"{c.ref} doubles")
 
 
+def _beside_me(world: World, me: int, who: int) -> bool:
+    return distance_between(world, me, who) == 1
+
+
 @power(
     "p9414",
     level=1,
@@ -398,15 +405,14 @@ def p9413(c: Cast) -> None:
     usage=DAILY,
     action=STANDARD,
     reach=CloseBlast(5),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one creature adjacent to you in the blast", fits=_beside_me),
     keywords=[Keyword.FEAR, Keyword.IMPLEMENT, Keyword.PSYCHIC, Keyword.SHADOW],
     attack=Attack(DEX, vs=WILL),
 )
 def p9414(c: Cast) -> None:
     """One header target, so the primary is the declared one and the secondary
     attacks are rolled in the body with `c.strike(on=...)` -- the same attack
-    line, which is what the printed secondary is. The primary's "adjacent to
-    you" restriction has no header field and is not enforced."""
+    line, which is what the printed secondary is."""
     victim = c.target
     if victim is None:
         return

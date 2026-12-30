@@ -80407,8 +80407,8 @@ def an_attack_on_the_unseen_takes_minus_five(out: Result) -> None:
         world.bus.on(AttackRolled, rolled.append)
         world.rng.loaded = 10
         mine.basic(who=me, on=foe)
-        totals.append(rolled[0].total if rolled else None)
-    out.that(None not in totals and totals[0] - totals[1] == 5,
+        totals.append(must(rolled, "a roll")[0].total)
+    out.that(totals[0] - totals[1] == 5,
              "**a basic attack rolls 5 less at one it can't see**", str(totals))
 
 
@@ -80548,7 +80548,11 @@ def a_heal_does_nothing_for_the_dead(out: Result) -> None:
 
     # Healed in answer to the blow, before the death is settled.
     world, enc, me, mate, c = pair()
-    world.bus.on(Dropped, lambda ev: c.heal(9, on=ev.actor) if ev.actor == mate else None)
+    def answered(ev: Dropped) -> None:
+        if ev.actor == mate:
+            c.heal(9, on=mate)
+
+    world.bus.on(Dropped, answered)
     hp = world.need(mate, Health)
     c.flat(hp.max_hp * 3, on=mate)
     out.that(alive(world, mate) and hp.hp == 9 and not c.is_(Condition.DEAD, on=mate),
@@ -80613,6 +80617,199 @@ def the_dying_with_no_surges_get_one_hit_point(out: Result) -> None:
     c, mate, hp, _ = hurt(hp.max_hp * 3, 0)
     was = hp.hp
     out.that(c.surge(on=mate) == 0 and hp.hp == was, "and the dead stay dead")
+
+
+def what_the_notes_said_was_missing_is_there(out: Result) -> None:
+    """Hero rows whose notes said a clause had no verb. Each has one now. #2388."""
+    from types import SimpleNamespace
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import Action, _burst_origins, _perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Health, Mods, Position, Powers, Weapon
+    from combat_engine.engine.dsl import REGISTRY, candidates
+    from combat_engine.engine.events import (
+        DamageRolled,
+        Dropped,
+        Fell,
+        Moved,
+        SurgeSpent,
+        TurnStart,
+    )
+    from combat_engine.engine.query import concealment_waived, granted_actions, revealed
+    from combat_engine.engine.types import DamageType, Relation, Team
+
+    def board(cls: str, ref: str, at: Square = (5, 5), build: str = "") -> tuple[Any, ...]:
+        world = World(Grid(24, 16), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        me = chargen.spawn(
+            world, chargen.Character(cls, 5, [], race="r7", build=build), at)
+        mate = chargen.spawn(
+            world, chargen.Character("fighter", 5, [], race="r7"), (at[0], at[1] + 1))
+        foe = loader.spawn(world, "m75", (at[0] + 1, at[1]), team=Team.ENEMY)
+        far = loader.spawn(world, "m75", (at[0] + 3, at[1]), team=Team.ENEMY)
+        world.need(foe, Health).hp = world.need(foe, Health).max_hp = 200
+        return world, me, mate, foe, far, Cast(world=world, me=me, ref=ref, target=foe,
+                                               targets=[foe])
+
+    def aims(world: World, me: int, ref: str) -> set[int]:
+        return set(candidates(world, me, REGISTRY[ref]))
+
+    # -- who may be aimed at
+    world, me, mate, foe, far, c = board("warlord", "p4554")
+    out.that(not aims(world, me, "p4554"), "p4554: nobody is bloodied, so nobody is offered")
+    world.need(mate, Health).hp = 5
+    out.that(aims(world, me, "p4554") == {mate}, "**p4554 is for the bloodied**")
+    out.that(not aims(world, me, "p2329"), "p2329: a healthy foe can't be aimed at")
+    world.need(foe, Health).hp = 50
+    out.that(aims(world, me, "p2329") == {foe}, "**p2329 is for a bloodied foe**")
+    out.that(not aims(world, me, "p4551"), "p4551: no foe grants combat advantage")
+    world.relations.set(Relation.GRANTS_CA_TO, far, mate)
+    out.that(aims(world, me, "p4551") == {far}, "**p4551: one granting it to an ally will do**")
+    world, me, mate, foe, far, c = board("assassin", "p9414")
+    near = {t for sq in _burst_origins(world, me, REGISTRY["p9414"])
+            for t in candidates(world, me, REGISTRY["p9414"], sq)}
+    out.that(near == {foe}, "**p9414's first target stands next to you**", str(near))
+
+    # -- the shaman's two
+    world, me, mate, foe, far, c = board("shaman", "p5395", build="stalker")
+    world.encounter.start()
+    spirit = c.companion() or c.call_companion("", kind="spirit")
+    if spirit:
+        world.need(must(spirit, "spirit"), Position).square = (4, 6)
+        world.rng.loaded = 19
+        REGISTRY["p5395"].body(c)
+        out.that(granted_actions(world, mate).get(("shift", "minor")) == 1,
+                 "**p5395: an ally beside the spirit shifts as a minor action**")
+        world.need(must(spirit, "spirit"), Position).square = (15, 12)
+        out.that(("shift", "minor") not in granted_actions(world, mate),
+                 "and not once it has gone")
+    world, me, mate, foe, far, c = board("shaman", "p9747")
+    REGISTRY["p9747"].body(c)
+    hold = next(e for e in world.effects.of(me) if e.label == "p9747")
+    out.that(world.need(mate, Mods).total("attack", {"ranged": True, "target": far}) == 0,
+             "p9747: the foe isn't beside the spirit")
+    _perform(world, world.encounter, me, Action(kind="drop", cost=must(hold.drop_cost, "its cost"),
+                               subject=hold.id, ref=hold.label))
+    out.that(any(m.what == "attack" and m.value == 2 for who in (mate,)
+                 for m in world.need(who, Mods).items), "**p9747 is traded for +2 for one ally**")
+    out.that(not [e for e in world.effects.of(mate) if e.label.startswith("p9747 attack+1")],
+             "**ending p9747 ends what it gave**")
+
+    # -- p12934, one point spent
+    world, me, mate, foe, far, c = board("ardent", "p12934")
+    c.augment_spend = 1
+    world.rng.loaded = 19
+    REGISTRY["p12934"].body(c)
+    out.that(revealed(world, foe) and concealment_waived(world, me, foe) >= 5,
+             "**p12934, augment 1: no concealment and no invisibility**")
+
+    # -- p11831 comes back
+    world, me, mate, foe, far, c = board("sorcerer", "p11831")
+    known = world.need(me, Powers)
+    known.used["p11831"] = 1
+    c.reroll_attack = lambda **_: True
+    c.trigger = SimpleNamespace(result=SimpleNamespace(hit=False))
+    REGISTRY["p11831"].body(c)
+    out.that(bool(known.used.get("p11831")), "p11831 is spent for now")
+    world.bus.emit(TurnStart(actor=me, round=1))
+    out.that(not known.used.get("p11831"), "**a second miss gives p11831 back next turn**")
+
+    # -- the fall, both halves of p5753
+    world, me, mate, foe, far, c = board("swordmage", "p5753")
+    fell = Fell(actor=me, squares=4)
+    c.trigger = fell
+    REGISTRY["p5753"].body(c)
+    out.that(fell.soften >= 40 and not fell.prone, "**p5753: a fall does nothing**")
+    answers = REGISTRY["p5753"].on
+    out.that(isinstance(answers, tuple) and any(t.event is Fell for t in answers),
+             "and a fall is what it answers")
+
+    # -- p12309's second swing
+    world, me, mate, foe, far, c = board("warlock", "p12309")
+
+    def blow() -> int:
+        """What 20 damage from the second target comes to."""
+        ev = DamageRolled(source=far, target=foe, amount=20,
+                          dtype=DamageType.UNTYPED, detail="mba")
+        world.bus.emit(ev)
+        return ev.amount
+
+    swings: list[int] = []
+    c.grant_attack = lambda *_, **__: bool(swings.append(blow()))
+    c.strike = lambda **_: None  # the first attack misses
+    world.rng.loaded = 19
+    REGISTRY["p12309"].body(c)
+    out.that(swings == [10], "**p12309: the second target's swing does half**", str(swings))
+    out.that(blow() == 20, "and only that swing")
+
+    # -- brutal
+    world, me, mate, foe, far, c = board("battlemind", "p13060")
+    REGISTRY["p13060"].body(c)
+    out.that("brutal 1" in must(world.need(me, Gear).main, "weapon").properties,
+             "**p13060: the weapon in hand is brutal 1**")
+
+    # -- p3635
+    world, me, mate, foe, far, c = board("cleric", "p3635")
+    REGISTRY["p3635"].body(c)
+    out.that(world.need(foe, Mods).total("no_hide") == 1, "**p3635: it can't become hidden**")
+    c.end_effect(next(e for e in world.effects.of(foe) if e.ongoing))
+    out.that(world.need(foe, Mods).total("no_hide") == 0, "and one save ends both")
+
+    # -- p13744
+    world, me, mate, foe, far, c = board("paladin", "p13744")
+    before = set(world.having(Health))
+    REGISTRY["p13744"].body(c)
+    steed = next(iter(set(world.having(Health)) - before), 0)
+    had = world.need(me, Health).surges
+    world.bus.emit(Dropped(actor=foe))
+    out.that(world.need(me, Health).surges == had, "p13744: a foe that falls costs nothing")
+    world.bus.emit(Dropped(actor=steed))
+    out.that(bool(steed) and world.need(me, Health).surges == had - 1,
+             "**p13744: the steed falls, and it costs a surge**")
+
+    # -- p14285
+    world, me, mate, foe, far, c = board("wizard", "p14285")
+    held = world.need(me, Gear)
+    held.weapons, held.shield = [Weapon(ref="w3611", group="light blade")], 0
+    REGISTRY["p14285"].body(c)
+    out.that(world.need(me, Mods).total("damage") == 5, "p14285 stands while the sword is out")
+    c.stow()
+    out.that(world.need(me, Mods).total("damage") == 0, "**and ends when it's put away**")
+
+    # -- the two that add to a heal
+    def heal(cls: str, trait: str, by: str) -> int:
+        world, me, mate, _, _, c = board(cls, trait)
+        REGISTRY[trait].body(c)
+        world.need(mate, Health).hp = 1
+        world.bus.emit(SurgeSpent(actor=mate, left=1, source=me))
+        return Cast(world=world, me=me, ref=by, target=mate, targets=[mate]).heal(4)
+
+    out.that(heal("cleric", "f1547", "p1455") > 4, "**f1547 pays on p1455, which it names**")
+    out.that(heal("cleric", "f1547", "i601x1") == 4, "and not on an item")
+    out.that(heal("cleric", "cf:cleric-templar-f1", "p1455") > 4, "the cleric's own healing power")
+    out.that(heal("cleric", "cf:cleric-templar-f1", "p1112") == 4,
+             "**but not a power of another class**")
+
+    # -- p15911
+    def edge(how: str) -> bool:
+        world, me, _, _, _, c = board("assassin", "p15911")
+        world.bus.emit(TurnStart(actor=me, round=1))
+        if how == "fell":
+            world.bus.emit(Fell(actor=me, squares=2))
+        elif how:
+            world.bus.emit(Moved(actor=me, from_=(4, 5), to=(5, 5), kind_="walk",
+                                 leapt_=how == "jumped"))
+        got: list[bool] = []
+        real = c.strike
+        c.strike = lambda **kw: got.append(bool(kw.get("advantage"))) or real(**kw)
+        REGISTRY["p15911"].body(c)
+        return got[0]
+
+    out.that([edge(h) for h in ("", "walked", "jumped", "fell")] == [False, False, True, True],
+             "**p15911: a jump or a fall this turn gives combat advantage, a walk doesn't**")
 
 
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
@@ -242944,6 +243141,8 @@ DRIVERS = {
                      "a heal does nothing for the dead (#2656)"),
     "no_surges_left": (the_dying_with_no_surges_get_one_hit_point,
                        "the dying with no surges left get 1 hit point (#2661)"),
+    "notes_now_written": (what_the_notes_said_was_missing_is_there,
+                          "hero rows do what their notes said they could not (#2388)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

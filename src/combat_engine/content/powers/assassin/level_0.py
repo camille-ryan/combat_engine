@@ -65,7 +65,15 @@ from combat_engine.engine import (
     get,
     power,
 )
-from combat_engine.engine.query import adjacent, creatures, distance_between, hidden_from
+from combat_engine.engine.events import Fell, Moved
+from combat_engine.engine.movement import mode_of
+from combat_engine.engine.query import (
+    adjacent,
+    creatures,
+    distance_between,
+    hidden_from,
+    since_turn_began,
+)
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 
@@ -687,6 +695,17 @@ def p13806(c: Cast) -> None:
         hold.subs.append(c.world.bus.on(Miss, missed))
 
 
+def _leapt_fell_or_flew(world: World, me: int) -> bool:
+    """"If you have jumped, fallen, or flown this turn"."""
+    flies = mode_of(world, me, None) == "fly"
+    return any(
+        (isinstance(e, Fell) and e.actor == me)
+        or (isinstance(e, Moved) and e.actor == me
+            and (e.leapt_ or (flies and e.kind_ in ("walk", "shift"))))
+        for e in since_turn_began(world, me)
+    )
+
+
 @power(
     "p15911",
     level=0,
@@ -702,10 +721,7 @@ def p13806(c: Cast) -> None:
     instead_of_basic="charge",
 )
 def p15911(c: Cast) -> None:
-    """"If you have jumped, fallen, or flown this turn" has nothing to ask --
-    none of the three is kept -- so the conditional combat advantage is
-    dropped."""
-    if c.strike():
+    if c.strike(advantage=_leapt_fell_or_flew(c.world, c.me) or None):
         c.damage(c.w(), c.dex_mod)
 
 

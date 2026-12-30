@@ -48,6 +48,7 @@ from combat_engine.engine import (
     PowerUsed,
     Ranged,
     Relation,
+    Target,
     Trigger,
     Usage,
     When,
@@ -488,13 +489,11 @@ def p2327(c: Cast) -> None:
     usage=ENCOUNTER,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one bloodied creature", bloodied=True),
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
 )
 def p2329(c: Cast) -> None:
-    """The printed target is a bloodied creature; a header filters by side
-    and not by state, so that much of the line is not enforced."""
     if c.strike():
         c.damage(c.w(2), c.str_mod + c.int_mod)
 

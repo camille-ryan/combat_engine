@@ -252,12 +252,6 @@ def f1547(c: Cast) -> None:
     """Two standing clauses, so a trait with two watchers rather than a
     declared trigger -- a row with `on=` lays nothing until it fires.
 
-    The healing half is dropped down to "anything you heal": the
-    printed line is healing word *or a divine power that lets a target
-    spend a surge*, and `Healed` names no power. `SurgeSpent` is no
-    help either -- its actor is whoever spent it, with nothing saying
-    whose power asked.
-
     The stun half reads "hit **or miss** ... and deal damage to it",
     which is one event rather than two: damage landing on a creature
     already bloodied.
@@ -266,9 +260,9 @@ def f1547(c: Cast) -> None:
 
     def more(ev: Any) -> None:
         # "p1455 or a divine power that allows a target to spend a healing
-        # surge" -- the divine keyword is the narrowing the card prints and
-        # `p1455` carries it too, so one test serves both halves.
-        if ev.source == c.me and _healed_by(ev, keyword=Keyword.DIVINE):
+        # surge". `p1455` prints no divine keyword, so it's asked for by name.
+        if ev.source == c.me and (
+                ev.power == "p1455" or _healed_by(ev, keyword=Keyword.DIVINE)):
             ev.amount += c.roll(extra) + c.cha_mod
 
     def stun(ev: Any) -> None:
