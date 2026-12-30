@@ -112,7 +112,7 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Cross something that hurts, and take none of it.
 - `c.immovable(self, *, until: 'When' = <When.EONT: "end of source's next turn">, on: 'int | None' = None) -> 'Effect | None'`
   - Cannot be pushed, pulled or slid. The counterpart of `c.no_provoke`.
-- `c.may_enter(self, *, sizes: 'Sequence[Size]' = (), side: 'str' = '', when: 'Callable[[dict[str, Any]], bool] | None' = None, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+- `c.may_enter(self, *, sizes: 'Sequence[Size]' = (), side: 'str' = '', stay: 'bool' = False, when: 'Callable[[dict[str, Any]], bool] | None' = None, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - "Can enter enemies' spaces during its movement" -- the mover's
 - `c.most_trampled(self, ends: 'Iterable[Square]') -> 'list[Square]'`
   - These places to end a trample, the line over the most enemies first.
