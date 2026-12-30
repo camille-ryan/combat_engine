@@ -32,7 +32,7 @@ def tries_to_hide(
     if always < dc if always else not c.check("stealth", dc, bonus=bonus):
         return False
     for foe in blocked:
-        c.hide(from_=foe, until=When.ENCOUNTER)
+        c.hide(from_=foe, until=When.ENCOUNTER, checked=True)
     return True
 
 

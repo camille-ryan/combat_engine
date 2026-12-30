@@ -80257,6 +80257,19 @@ def what_a_first_roll_starts(out: Result) -> None:
                  f"**{ref}: hidden at the start, behind a wall and with a good roll only**",
                  f"wall and 20, wall and 1, open and 20: {got}")
 
+    # A hide won by a check is lost to whoever walks round the wall.
+    from combat_engine.engine.actions import still_hidden
+    from combat_engine.engine.movement import place
+
+    world, me, it = fight("m5923", wall=True, die=20)
+    still_hidden(world)
+    kept = me in hidden_from(world, it)
+    place(world, me, (14, 5))
+    still_hidden(world)
+    out.that(kept and me not in hidden_from(world, it),
+             "**hidden while the wall is between them, and seen from round it**",
+             f"kept {kept}")
+
     # What gives no roll, or needs more to hide behind.
     world, me, it = fight("m5366", wall=True, die=1)
     before = me in hidden_from(world, it)
