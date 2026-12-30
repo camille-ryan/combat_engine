@@ -41,6 +41,7 @@ from combat_engine.story import (
     intake,
     kinds,
     llm,
+    longer,
     meet,
     perils,
     printed,
@@ -282,6 +283,11 @@ def main() -> int:
         raw, book,
         json.loads((importer.MODULES / args.module / "outline.json").read_text()),
         lambda line: print("  " + line, flush=True))
+    # Last, since the scenes it runs through are settled only now.
+    raw = longer.put_in(raw, lambda n: book.get(n, ""),
+                        lambda line: print("  " + line, flush=True))
+    if any(s.get("hurdles") for s in raw["scenes"]):
+        raw = unscan.scenes(raw, importer.MODULES)
     raw["_arm"] = ARM
     view = into / "module.view.json"
     made = module_mod.parse(raw, view)
@@ -293,6 +299,8 @@ def main() -> int:
     book_pages = {int(p.stem): p.read_text(errors="replace") for p in whole if p.stem.isdigit()}
     if not any(printed.fights(p) for p in book_pages.values()):
         print(f"  {reached.UNTOLD}")
+    for said in longer.lost(raw, {n: x for n, x in book_pages.items() if n in wanted}):
+        print(f"  LONG CHALLENGE: {said}")
     for n, xp in reached.fights_lost(made, {n: book_pages.get(n, "") for n in wanted}):
         print(f"  FIGHT LOST: page {n} prints one worth {xp} XP, and no scene has it")
     print(f"{len(raw['scenes'])} scenes, {len(fights)} fights, "

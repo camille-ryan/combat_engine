@@ -8592,6 +8592,25 @@ def _check_aim_hint(page, check: Checks, served: list[dict], calls: list[str]) -
                            and hint.locator("span").inner_text() == words),
                    f"a picked attack says: {ends}", hint.inner_text())
         page.keyboard.press("Escape")
+    # Pointed at, a foe is told with the server's own odds. #2659.
+    odds = {(p["name"], t): o["forecast"]["summary"] for p in kit if not p["footprints"]
+            for i in p["option_indices"] if (o := seen["options"][i])["forecast"]
+            and o["affordable"] for t in o["targets"] if sides.get(t) == "npc"}
+    (name, foe), told = next(iter(odds.items()), (("", ""), ""))
+    check.that(bool(told), "somebody here has an attack with odds to it", str([*odds]))
+    if told:
+        _press_icon(page, name)
+        _became(page, hint.is_visible)
+        rest = hint.locator("span").inner_text()
+        body = next(a for a in seen["actors"] if a["id"] == foe)
+        on = _point_until(page, {f"{x},{y}" for x, y in body["squares"]})
+        check.that(bool(on) and "to hit" not in rest and _became(
+                       page, lambda: hint.inner_text().startswith(f"{name}: {told}.")),
+                   "pointing at a foe says the odds of the attack", f"{told} {hint.inner_text()}")
+        page.mouse.move(2, 2)
+        check.that(_became(page, lambda: hint.locator("span").inner_text() == rest),
+                   "and away from everybody it says what to click", hint.inner_text())
+        page.keyboard.press("Escape")
     calls.clear()
     _press_icon(page, undo)
     lit = _became(page, lambda: "hl-target:1" in _table(page).get("lit", "").split())

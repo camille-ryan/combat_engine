@@ -46,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from combat_engine.story import (
     importer,
     intake,
+    longer,
     meet,
     printed,
     reached,
@@ -100,6 +101,8 @@ def against_the_book(module: module_mod.Module, raw: dict, name: str) -> Found:
     if hooks and not any(mine for mine, _, _ in hooks):
         out.append(("quest lost", f"p{hooks[0][1]}: a hook's, {hooks[0][2]} XP"))
     out += [("fight lost", f"p{n}: {xp} XP") for n, xp in reached.fights_lost(module, pages, read)]
+    out += [("long lost", said) for said in longer.lost(
+        raw, {n: page for n, page in pages.items() if n <= read}, reached.place(module))]
     for scene in raw["scenes"]:
         on = reached.spanned(str(scene.get("_pages", f"0-{max(pages)}")))
         text = "\n".join(pages.get(n, "") for n in on)

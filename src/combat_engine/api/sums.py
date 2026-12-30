@@ -25,6 +25,7 @@ _WORD = {
     "mark": "marked by somebody else",
     "miss": "takes nothing from a miss",
     "range": "long range",
+    "unseen": "can't see the target",
     "water": "under water",
     "zone": "what it was aimed through",
 }
@@ -64,6 +65,14 @@ def _says(wire: Wire, one: Share, of: str) -> str:
             said = f"{name}, {_WORD[one.what]}"
     kinds = " and ".join(t.value for t in one.dtypes)
     return f"{said} ({kinds})" if kinds else said
+
+
+def because(wire: Wire, each: list[list[Share]]) -> str:
+    """What the situation does to the odds, where it does it against every target. A
+    hero's own feats and lasting bonuses have a ref, and are left out."""
+    same = [s for s in (each[0] if each else [])
+            if s.amount and not s.ref and all(s in other for other in each)]
+    return ", ".join(f"{s.amount:+d} {_says(wire, s, 'attack')}" for s in same)
 
 
 def _sum(wire: Wire, event: Event) -> dto.SumDTO | None:

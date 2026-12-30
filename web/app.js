@@ -115,6 +115,9 @@ let freeform = readFreeform();
 // party's fighter across the room and spent the move (#139). Moving is a thing
 // you choose, exactly like attacking is.
 let aiming = null;
+// The square under the pointer. What the hint says when nobody is there, and what is picked.
+let pointed = null;
+let [hint, inHand] = ["", ""];
 // Options that all fit the last thing pressed or clicked, waiting for a choice between them.
 let offered = null;
 // A power on "up to N creatures" while they are picked: `{ index, who }`, an option and ids. #2461.
@@ -1178,9 +1181,8 @@ function lightOptions(indices) {
 
 /** What is picked, and what to click for it. The names of the lit are the server's options. */
 function aimWords(s, entries) {
-  const picked = entries.find(isPicked)?.name;
-  if (!picked) return "";
-  const name = aiming.doing ? `${picked}, ${aiming.doing}` : picked;
+  const name = pickedName(entries);
+  if (!name) return "";
   let who = [];
   if (typeof aiming === "number") {
     const power = s.roster[aiming];
@@ -1199,6 +1201,33 @@ function aimWords(s, entries) {
   if (foes === lit.length) return `${name}: click a lit enemy.${cost && ` It ${cost}.`}`;
   if (foes) return `${name}: click anybody lit.`;
   return `${name}: click a lit ally${ids.has(me.id) ? ", or yourself" : ""}.`;
+}
+
+function pickedName(entries) {
+  const picked = entries.find(isPicked)?.name;
+  return picked && aiming.doing ? `${picked}, ${aiming.doing}` : picked || "";
+}
+
+/** The ways a click on this square would use what is picked. */
+function waysAt(square) {
+  if (typeof aiming === "object") return (aiming?.options || []).filter((i) => reaches(state.options[i], square));
+  const power = isMoveMode(aiming) ? null : state.roster?.[aiming];
+  if (!power) return [];
+  // One click can fit several ways of using it: with more power points, or on a pair.
+  const fits = distinct(power.option_indices.filter((i) => reaches(state.options[i], square)));
+  // Up close if that will do. From afar has to be asked for, where it costs something.
+  const close = fits.filter((i) => state.options[i].way === "melee");
+  return close.length ? close : fits;
+}
+
+/** The hint over the table: the odds of a click where the pointer is, or what to click. #2659 */
+function sayHint() {
+  const ways = hint && pointed ? distinct(waysAt(pointed)).map((i) => state.options[i]) : [];
+  const odds = new Set(ways.map((o) => o.forecast?.summary || ""));
+  const cost = warned(ways).slice(2);
+  const [first] = odds;
+  el.aimHint.firstElementChild.textContent = odds.size === 1 && first
+    ? `${inHand}: ${first}.${cost && ` It ${cost}.`}` : hint;
 }
 
 /**
@@ -1318,7 +1347,8 @@ function renderBar(s) {
   const entries = mine ? entriesOf(s, moves) : [];
   const words = aiming === null || choices ? "" : aimWords(s, entries);
   el.aimHint.hidden = !words;
-  el.aimHint.firstElementChild.textContent = words;
+  [hint, inHand] = [words, words && pickedName(entries)];
+  sayHint();
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
   const stopped = mine && !choices && ending && s.options.length === 1 && whyStopped(s);
   if (stopped) choices = { prompt: stopped, answers: [] };
@@ -2423,7 +2453,7 @@ function pick([x, y]) {
     return;
   }
   if (typeof aiming === "object") {
-    settle(aiming.options.filter((i) => reaches(state.options[i], square)), "Nothing to do there.", square);
+    settle(waysAt(square), "Nothing to do there.", square);
     return;
   }
   const power = (state.roster || [])[aiming];
@@ -2431,11 +2461,7 @@ function pick([x, y]) {
   if (targets.length && here(power.squares) && !here(targets)) {
     say("There is nobody there to aim at. Click a brightly lit creature.", "warn");
   } else if (power && here(power.squares)) {
-    // One click can fit several ways of using it: with more power points, or on a pair.
-    const fits = distinct(power.option_indices.filter((i) => reaches(state.options[i], square)));
-    // Up close if that will do. From afar has to be asked for, where it costs something.
-    const close = fits.filter((i) => state.options[i].way === "melee");
-    const ways = close.length ? close : fits;
+    const ways = waysAt(square);
     if (ways.length > 1) settle(ways, "", square);
     else if (ways.length && power.two_ways && warned([state.options[ways[0]]])) {
       offered = Object.assign(ways, { at: square });
@@ -2449,6 +2475,10 @@ function pick([x, y]) {
 
 /** The pointer is on this square, or on none. */
 function point(square) {
+  if (String(square) !== String(pointed)) {
+    pointed = square;
+    sayHint();
+  }
   if (!square) {
     el.hover.textContent = "";
     previewFootprint(null);

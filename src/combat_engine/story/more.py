@@ -390,6 +390,25 @@ EXTRAS = (
     Extra("challenge", "It pays its XP to a party that loses, too.", {"xp_if_lost": True}),
     Extra("challenge", "What a won talk costs in gold, and which skill brings it down.",
           {"gift": {"gp": 400, "skill": "arcana", "less": [{"at": 2, "gp": 250}]}}),
+    Extra("challenge", "It goes on all through a part of the adventure, a check or two before "
+          "each scene. `spans` is those scenes, and `hurdles` what is in the way: what the "
+          "party sees, and the skills that get past it, or any if it lists none. `group` "
+          "makes everybody roll, and `surprises` is how many of those come up at most.",
+          {"on_failure": "", "spans": ["next-room", "cellar"], "surprises": 1, "hurdles": [
+              {"sets": "A guard sits on the stairs with his boots off."},
+              {"sets": "A patrol comes round the corner.",
+               "primary": [{"skill": "stealth", "dc": 12, "what": "get out of sight",
+                            "group": "half"}]}]}),
+    Extra("challenge", "What each failure of one that runs on does as it comes: `rouses` and "
+          "the foes are ready, `ambush` and they lie in wait. `escapes`: a foe who gets away "
+          "and would tell is a failure, by name or `true`. `feeds`: a choice that brings "
+          "successes.",
+          {"on_failure": "", "spans": ["guard-room", "cellar"],
+           "hurdles": [{"sets": "A guard sits on the stairs with his boots off."}],
+           "steps": [{"at": 1, "says": "People talk of strangers.", "about": "the talk"},
+                     {"at": 2, "says": "The guards are doubled.", "about": "the guards",
+                      "rouses": True, "ambush": {"dc": 15}}],
+           "escapes": ["the miller"], "feeds": {"stir": 1}}),
     Extra("skill", "A good roll here counts for more than one, and a bad one too.",
           {"counts": 2, "misses": 2}),
     Extra("challenge", "What a lost challenge takes for the rest of the adventure.",
