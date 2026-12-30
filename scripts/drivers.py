@@ -129161,7 +129161,8 @@ def a_hero_with_only_basic_attacks_still_counts(out: Result) -> None:
         return {"melee": D.fights_in_melee(w, me), "reach": D.melee_reach(w, me),
                 "charge": D.charge_reach(w, me), "far": D.best_reach(w, me),
                 "round": threat.per_round(w, me, anywhere=True),
-                "fight": threat.raw(w, me), "hit": threat._best_hit(w, me, foe) or 0,
+                "fight": threat.raw(w, me),
+                "hit": max((odds for _, odds in threat._hits(w, me, foe)), default=0),
                 "beside": beside,
                 "provokes": _attacks_would_provoke(w, me)}
 
@@ -130082,6 +130083,50 @@ def it_does_not_count_on_a_charge_it_cannot_make(out: Result) -> None:
     open_[0].need(open_[2], Budget).move = 0
     out.that(D.best_now(open_[0], open_[2]) == 0.0,
              "and with its walk used up it can't charge any more")
+
+
+def it_counts_a_lowered_defence(out: Result) -> None:
+    """An attack that lowers a defence helps the friends who aim at that defence. #2634.
+
+    The AI looked for the defence itself where the engine writes its word, so it never
+    found one. And it would have given a sword the good of a lower Will.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Defense
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    AC, WILL = Defense.AC, Defense.WILL
+    threat.clear()
+    D.forget()
+    w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(3))
+    pal = chargen.spawn(w, chargen.Character("fighter", 10, [], race="r7"), (6, 6))
+    foe = spawn(w, "m1039", (7, 6))
+    w.need(pal, Powers).known = ["mba"]
+    Encounter(w).start()
+    threat.keep_up(w)
+
+    laid = threat.row_effects(w, foe, "m1039a1")
+    out.that([dict(one.defences) for one in laid if one.defences] == [{WILL: -3}],
+             "the row prints -3 to Will, and the AI finds it", f"{laid}")
+
+    def worth(**what: Any) -> float:
+        return threat.enabled(w, foe, [threat.Laid(when=When.EONT, **what)])
+
+    two, four = (worth(defences=((AC, -n),)) for n in (2, 4))
+    out.that(four > two > 0, "a foe at -2 to AC is worth something, and at -4 more",
+             f"{two:.2f}, {four:.2f}")
+    got = worth(defences=((WILL, -4),))
+    out.that(got == 0, "a lower Will is worth nothing to one who only swings at AC", f"{got}")
+    ca = worth(grants_ca=True)
+    out.that(abs(ca - two) < 1e-6, "combat advantage is worth the same as -2 to AC",
+             f"{ca:.2f}, {two:.2f}")
+    got = worth(defences=((AC, 2),))
+    out.that(got == 0, "and a bonus to its AC is worth nothing to them", f"{got}")
 
 
 def it_sees_what_an_area_does_for_those_inside(out: Result) -> None:
@@ -239128,6 +239173,10 @@ DRIVERS = {
         the_ai_takes_a_stance_worth_having,
         "the AI takes a stance for what it adds to its blows, stays in it, and does"
         " not spend a daily just to be in one (#1923)",
+    ),
+    "lowered_defence": (
+        it_counts_a_lowered_defence,
+        "a penalty to a defence is worth something to those who aim at it (#2634)",
     ),
     "worth_inside": (
         it_sees_what_an_area_does_for_those_inside,

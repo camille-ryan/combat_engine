@@ -87,7 +87,6 @@ from combat_engine.engine.types import (
     ActionType,
     Condition,
     DamageType,
-    Defense,
     Keyword,
     Relation,
     Team,
@@ -2392,7 +2391,8 @@ def row_effects(world: Any, eid: int, ref: str, arm: Arm = None,
                 defs[d] = defs.get(d, 0) + v
         for m in mods:
             what = getattr(m, "what", "")
-            if isinstance(what, Defense):
+            # A modifier says "ac", and never `Defense.AC`: none of these was found. #2634.
+            if what in DEFENCES:
                 defs[what] = defs.get(what, 0) + m.value
         laid = Laid(when=_shortened(eff.when, conds), conditions=conds, mods=mods,
                     grants_ca=ca, defences=tuple(sorted(defs.items())),
@@ -3579,26 +3579,28 @@ def enabled(world: Any, target: int, laid: Sequence[Laid]) -> float:
         turns = _turns(world, target, one, ENABLE_ROUNDS)
         if not turns:
             continue
-        # Combat advantage is +2, and a defence penalty is its own size. Both are
-        # a number of faces on the die, so both convert the same way.
-        faces = 2.0 if one.grants_ca else 0.0
-        faces += float(-min((v for _, v in one.defences), default=0))
-        if faces <= 0:
+        # Combat advantage is +2, and a defence penalty is its own size, for a blow at
+        # that defence. Both are a number of faces on the die, so both convert the same way.
+        open_ = 2.0 if one.grants_ca else 0.0
+        lower = {d: -v for d, v in one.defences}
+        if not (open_ or lower):
             continue
         for ally in ours:
             out = per_round(world, ally)
             if out <= 0:
                 continue
-            hit = _best_hit(world, ally, target)
-            if hit is None or hit <= 0:
+            hits = _hits(world, ally, target)
+            hit = max((odds for _, odds in hits), default=0.0)
+            if hit <= 0:
                 continue
-            after = min(0.95, hit + faces / 20)
+            after = max(min(0.95, odds + (open_ + lower.get(vs, 0)) / 20)
+                        for vs, odds in hits)
             best = max(best, min(float(ROUNDS), turns) * out * (after - hit) / hit)
     return best
 
 
-def _best_hit(world: Any, eid: int, target: int) -> float | None:
-    """This creature's best chance to hit that one, over the rows it has."""
+def _hits(world: Any, eid: int, target: int) -> tuple[tuple[Any, float], ...]:
+    """The defences this creature's rows aim at, and its best chance to hit that one there."""
     from combat_engine.engine.dsl import get
 
     store = memo(world, BEST_HIT)
@@ -3607,17 +3609,18 @@ def _best_hit(world: Any, eid: int, target: int) -> float | None:
         return store[key]
     known = world.get(eid, Powers)
     if known is None:
-        return None
-    best: float | None = None
+        return ()
+    best: dict[Any, float] = {}
     for ref in swings(world, eid):
         p = get(ref)
         if p is None or not known.available(ref):
             continue
         got = chance(world, eid, target, p)
-        if got is not None and (best is None or got > best):
-            best = got
-    store[key] = best
-    return best
+        if got is not None:
+            vs = p.attack.vs if p.attack is not None else None
+            best[vs] = max(got, best.get(vs, 0.0))
+    store[key] = tuple(best.items())
+    return store[key]
 
 
 def pool(world: Any, of: Team) -> int:
