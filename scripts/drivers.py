@@ -39671,6 +39671,12 @@ def every_granted_word_has_a_reader(out: Result) -> None:
     read = set(re.findall(r'what\s*[=!]=\s*"([a-z_]+)"', src))
     for group in re.findall(r'what\s+in\s+\(([^)]*)\)', src):
         read |= set(re.findall(r'"([a-z_]+)"', group))
+    # One grant sits on a zone and not on a creature: `c.grant_action(zone=)` lays
+    # `Zone.moves`, and the menu makes an offer for each cost in it. The word is the
+    # one that offer is made under. #2388.
+    read |= set(re.findall(
+        r'for cost in held\.moves:\n +if encounter\.can_spend\(actor, cost\):\n'
+        r' +out\.append\(Action\(kind="([a-z_]+)", cost=cost', src))
 
     missing = sorted(GRANTABLE - read)
     out.that(not missing,
