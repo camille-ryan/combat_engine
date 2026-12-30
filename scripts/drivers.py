@@ -129921,7 +129921,8 @@ def a_foe_stops_when_the_page_says_it_does(out: Result) -> None:
     def fight(foes: list[dict], seed: int = 5) -> tuple:
         module = book(foes)
         campaign = run_mod.begin(module, seed=seed)
-        made = run_mod.step(campaign, module, record=False)
+        with _blunt():
+            made = run_mod.step(campaign, module, record=False)
         return made, campaign, [line.shown for line in made.lines]
 
     def foe(name: str, count: int = 1, **more: object) -> dict:
@@ -130266,14 +130267,12 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
              "one that could not be played is refused", f"{bad}")
 
 
-def one_that_got_away_warns_the_next_room(out: Result) -> None:
-    """Somebody ran from an earlier fight, so a later one is ready. #2098.
+@contextlib.contextmanager
+def _blunt() -> Iterator[None]:
+    """Story fights where whoever can strike an enemy does, and only the others think.
 
-    Real fights, one after the other, through `run.step`. The second is played
-    twice from the same moment: once with somebody away, once with nobody.
-
-    Nothing here rests on how well anybody fights, and thinking was nine tenths of seven
-    minutes. So whoever can strike an enemy does, and only the others think. #2618.
+    For a rule about what happens around a fight. Never for one about what anybody
+    chooses in it, since this chooses badly. #2618.
     """
     from unittest.mock import patch
 
@@ -130292,6 +130291,19 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
             return super().act(world, encounter, actor, options)
 
     with patch.object(run_mod, "DoctrinePolicy", Blunt):
+        yield
+
+
+def one_that_got_away_warns_the_next_room(out: Result) -> None:
+    """Somebody ran from an earlier fight, so a later one is ready. #2098.
+
+    Real fights, one after the other, through `run.step`. The second is played
+    twice from the same moment: once with somebody away, once with nobody.
+
+    Nothing here rests on how well anybody fights, and thinking was nine tenths of seven
+    minutes. #2618.
+    """
+    with _blunt():
         _who_got_away(out)
 
 
@@ -164811,7 +164823,8 @@ def reinforcements_arrive_on_their_round_and_not_at_the_start(out: Result) -> No
         campaign = run_mod.begin(built, seed=seed)
         for sheet in campaign.party.sheets if hp else ():
             sheet.hp, sheet.surges = hp, 0
-        made = run_mod.step(campaign, built, record=False)
+        with _blunt():
+            made = run_mod.step(campaign, built, record=False)
         return campaign, made
 
     WORTHY = {"count": 1, "role": "brute", "rank": "standard", "at": 2,
