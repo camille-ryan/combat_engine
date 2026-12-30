@@ -134008,6 +134008,7 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
                               ["Tolly"])
     even = {"F": .3, "S": .3, "N": .3}
     for line, who in {"Halvard, do you like it here?": meant.THEM,
+                      "wait halvard sit down a bit": meant.THEM,
                       "stay behind me, all of you two, and let's be quick": meant.FRIENDS,
                       "I sniff at the pot. is it burnt?": meant.NOBODY}.items():
         out.that(sorted_as(line, **even) == who,

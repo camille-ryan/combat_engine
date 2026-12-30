@@ -135,13 +135,13 @@ def signs(line: str, people: Collection[str], friends: Collection[str]) -> dict[
         s *= 3 if about else 6
     elif about and len(people) < 3:
         s *= .3
-    if any(re.search(rf"(?:^\W*|, ?|\bask |\bto )(?:\w+ )?{w}\b", line) for w in there):
+    if any(re.search(rf"(?:^\W*|, ?|\bask |\bto )(?:\w+ )?{w}\b", line, re.I) for w in there):
         s *= 4
     if _LOOKS.match(line):
         n *= 4
     elif not asking:
         n *= .1
-    if _LOW.search(line) and not any(re.search(w, line) for w in there):
+    if _LOW.search(line) and not any(re.search(w, line, re.I) for w in there):
         f *= 3
     if _US.search(line) and "?" not in line:
         f *= 2
