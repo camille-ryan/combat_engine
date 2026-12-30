@@ -1605,19 +1605,12 @@ def harvest(world: World, party: Party) -> None:
         # first -- three of `run._fight`'s four exits never finished the
         # encounter, so nothing was ever contracted for this to carry.)
         #
-        # **Merged rather than assigned**, because a sheet carries diseases
-        # between fights: a character who caught one in scene two and
-        # another in scene five holds both, and `tick()` advances each on
-        # its own track. Assignment would make the newest fight the whole
-        # history.
+        # **The board is right**, because `_wear` put every disease on the sheet
+        # onto it: one that is gone was cured in the fight, and one that is milder
+        # was eased. Catching the same one twice keeps the worse, in `c.contract`.
         afflictions = world.get(eid, Afflictions)
-        if afflictions is not None and afflictions.contracted:
-            for ref, stage in afflictions.contracted.items():
-                # The worse of the two, so re-catching something already
-                # advanced does not reset it to stage 1 -- which is what
-                # every card's stage 1 would do on a second exposure.
-                sheet.afflictions[ref] = max(
-                    stage, sheet.afflictions.get(ref, 0))
+        if afflictions is not None:
+            sheet.afflictions = {r: int(n) for r, n in afflictions.contracted.items() if n}
 
 
 def mixed(pool: list[str]) -> list[str]:

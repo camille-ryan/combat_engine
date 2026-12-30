@@ -180040,7 +180040,76 @@ def a_disease_moves_at_an_extended_rest(out: Result) -> None:
         ("x5_91", 3, 1), ("x5_91", 3, 12))}
     out.that(list(fates.values()) == ["2", "dead", "3", "dead", "2", "dead", "3", "3",
                                       "dead", "3", "dead", "3"],
-             "five cards kill, each where it says so", f"{fates}")
+             "these cards kill, each where it says so", f"{fates}")
+    # Read off the pages, so a card that kills can't be left out again. #2678.
+    says = {r: int(m[1]) for r, spec in game().execute("SELECT ref, spec FROM disease")
+            if r in known and (m := _re2.search(
+                r"Stage (\d)\s*:\s*(?:Final State:\s*)?(?:When affected by stage \d, )?"
+                r"the target dies", spec, _re2.I))}
+    ends = {r: (after(r, n - 1, 99), after(r, n - 1, 1)) for r, n in says.items()}
+    out.that(len(says) == 8 and all(b == "dead" and a != "dead" for a, b in ends.values()),
+             "every card with a stage where the target dies kills there, and a good roll "
+             "still saves them", f"{ends}")
+
+    # -- a disease that takes the action points. #2679 ---------------------
+    def points(stage: int, total: int, fights: int = 0) -> tuple[list[int], bool, bool]:
+        """Everybody's points after a night, then after that many won fights."""
+        def fixed(_t: Any, _i: int, skill: str, dc: int, **_k: Any) -> CheckResult:
+            return CheckResult(skill, total=total, dc=dc, success=total >= dc)
+
+        fight = {"kind": "combat", "name": "F", "brief": "b",
+                 "foes": [{"role": "soldier"}, {"role": "brute"}]}
+        last = fights + 1
+        built = mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 4, "start": "r1",
+             "scenes": [scene(1, "r2" if fights else "", extended=True),
+                        *({**fight, "id": f"r{n}", "exits": [f"r{n + 1}"] if n < last else []}
+                          for n in range(2, last + 1))]}, Path("<driver>"))
+        camp = run_mod.begin(built, seed=3)
+        camp.party.sheets[0].afflictions["x5_16"] = stage
+        table_mod.Table.check = fixed   # ty: ignore[invalid-assignment]
+        said = ""
+        try:
+            for _ in range(last):
+                made = run_mod.step(camp, built, record=False, god=True)
+                said += " ".join(str(getattr(x, "shown", x)) for x in made.lines)
+        finally:
+            table_mod.Table.check = was
+        return ([s.action_points for s in camp.party.sheets],
+                "too ill to have an action point" in said,
+                "too ill to gain an action point" in said)
+
+    got_points = {k: points(*k)[:2] for k in ((1, 18), (1, 99), (2, 18))}
+    out.that(got_points == {(1, 18): ([0, 1, 1, 1], True), (1, 99): ([1] * 4, False),
+                            (2, 18): ([0, 1, 1, 1], True)},
+             "whoever has it begins the day without an action point and is told, and "
+             "gets one again once cured", f"{got_points}")
+    earned = {n: points(n, 18, fights=2)[::2] for n in (1, 2)}
+    out.that(earned == {1: ([1, 2, 2, 2], False), 2: ([0, 2, 2, 2], True)},
+             "a milestone still gives them one at the first stage; from the second on it "
+             "gives none, and says so", f"{earned}")
+
+    # -- what a fight does for a disease lasts. #2680 ----------------------
+    from combat_engine.engine.cast import Cast
+    from combat_engine.story import harvest
+
+    def fought(by: int, *, fresh: str = "") -> dict[str, int]:
+        ill = _Party.of(["cleric", "fighter", "rogue", "wizard"], 2, seed=7)
+        ill.sheets[1].afflictions[ref] = 2
+        board = table_mod.lay(ill, seed=1)
+        c = Cast(world=board.world, me=board.eids[0], ref="p12608")
+        if by:
+            c.improve_disease(by, on=board.eids[1])
+        if fresh:
+            c.contract(fresh, on=board.eids[1])
+        harvest(board.world, ill)
+        return dict(ill.sheets[1].afflictions)
+
+    other = sorted(known)[1]
+    fared = [fought(0), fought(1), fought(2), fought(0, fresh=ref), fought(2, fresh=other)]
+    out.that(fared == [{ref: 2}, {ref: 1}, {}, {ref: 2}, {other: 1}],
+             "a disease eased or cured in a fight stays so, and catching it twice "
+             "doesn't make it milder", f"{fared}")
 
     # -- the control: a SHORT rest is not what a disease responds to -------
     got, said = walk(False, ref, 3, improve=-99, worsen=-99)
