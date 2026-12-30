@@ -153,17 +153,16 @@ def m2980a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage(bonus=5, kind=MINION),
 )
 def m2980a1(c: Cast) -> None:
-    """Range 10/20: the header carries the short range, which is the only
-    one `Range` holds. Two numbers on one damage line and the header holds
-    one, so the printed five stays there -- which is what rescales -- and
-    the heavier number for having run is dealt flat in its place."""
+    """Two numbers on one damage line and the header holds one, so the printed five stays
+    there -- which is what rescales -- and the heavier number for having run is dealt
+    flat in its place."""
     if not c.strike():
         return
     if _squares_moved_this_turn(c) >= 3:

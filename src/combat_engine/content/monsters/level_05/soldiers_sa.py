@@ -465,7 +465,7 @@ def m1024a1(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
@@ -1459,15 +1459,14 @@ def m3236a1(c: Cast) -> None:
     on=Trigger(MoveStart, _adjacent_enemy_moves, "an adjacent enemy moves or shifts"),
 )
 def m3236a2(c: Cast) -> None:
-    """The printed Requirement naming its own shield is not a gate (#366).
-    "Ends its move action" has no verb yet -- `c.halt(on=)` is the gap one
-    other row already waits on."""
+    """The printed Requirement naming its own shield is not a gate (#366)."""
     foe = _triggering_enemy(c)
     if foe is None:
         return
     if c.strike(on=foe):
         c.hit(on=foe)
         c.push(1, on=foe)
+        c.stops_moving(on=foe)
 
 
 @power(
@@ -1608,7 +1607,7 @@ def m3316a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
@@ -2263,7 +2262,7 @@ def m5083a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),

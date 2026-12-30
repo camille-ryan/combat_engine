@@ -90,6 +90,7 @@ def p9424(c: Cast) -> None:
         if not c.can_see(victim):
             return
         free = [s for s in spread(squares(c.world, victim), 1) if not c.in_squares([s])]
+        free = c.seen(free)
         if free:
             c.teleport(20, to=sorted(free)[0])
 

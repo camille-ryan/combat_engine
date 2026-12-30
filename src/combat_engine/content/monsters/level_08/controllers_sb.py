@@ -3102,19 +3102,14 @@ def m959a4(c: Cast) -> None:
 )
 def m959a5(c: Cast) -> None:
     """"The m959 is immune to this effect" is the `TurnStart` gate skipping
-    its own actor. "As a move action, it can move this zone 4 squares" is a
-    standing option on every future turn and not part of this power's own
-    resolution -- there is no second ref to carry it and no recognised word
-    for `c.grant_action` to offer it through, so it is marked rather than
-    silently left out."""
+    its own actor."""
     if c.first:
         me = c.me
         zone = c.zone(c.area(), until=When.ENCOUNTER, label=c.ref)
         # "move the zone 4 squares as a move action" -- a standing option on every later
         # turn, offered through the action menu now that
         # `move_zone` has a reader. #583
-        c.grant_action("move_zone", ActionType.MOVE, squares_=4,
-                       on=c.me, until=When.ENCOUNTER)
+        c.grant_action("move_zone", ActionType.MOVE, squares_=4, zone=zone)
 
         def tick(ev: TurnStart) -> None:
             if ev.ghost or ev.actor == me:

@@ -66,6 +66,7 @@ def beside(c: Cast, thing: int, mover: int) -> Square | None:
         and c.world.grid.passable(sq)
         and c.world.grid.occupant(sq) is None
     ]
+    open_ = c.seen(open_) or open_
     if not open_:
         return None
     from_ = squares(c.world, mover)

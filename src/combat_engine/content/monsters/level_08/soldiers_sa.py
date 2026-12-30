@@ -820,7 +820,7 @@ def m1584a2(c: Cast) -> None:
 
 
 @power(
-    "m1584a3", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(10),
+    "m1584a3", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(10, long=20),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14), damage=Damage("1d6", 5),
 )
@@ -887,9 +887,6 @@ def m1768a2(c: Cast) -> None:
     attack=Attack(vs=AC, printed=15), damage=Damage("2d6", 3),
 )
 def m1779a0(c: Cast) -> None:
-    """"Until another creature marks it" is not modelled -- marks from two
-    sources are left to coexist rather than one silently replacing the
-    other."""
     if c.strike():
         c.hit()
         c.mark(until=When.ENCOUNTER)
@@ -1058,14 +1055,14 @@ def m1994a0(c: Cast) -> None:
     on=Trigger(Bloodied, about_me, "it is first bloodied"),
 )
 def m1994a1(c: Cast) -> None:
-    """The darkvision exemption on the zone is not modelled -- nothing in
-    this tree tracks who has it. The flag this lays is read by m1994a0,
-    which is the half of the sentence that upgrades its own burn."""
+    """The flag this lays is read by m1994a0, which is the half of the sentence that
+    upgrades its own burn."""
     me = c.me
     if c.first:
         for eff in list(c.world.effects.of(me)):
             c.world.effects.end(eff, "the darkness rose")
-        c.zone(spread({c.here}, 2), until=When.ENCOUNTER, blocks_sight=True, label=f"{c.ref} dark")
+        c.zone(spread({c.here}, 2), until=When.ENCOUNTER, blocks_sight=True, label=f"{c.ref} dark",
+               seen_through="darkvision")
         c.effect("m1994a1 used", until=When.ENCOUNTER, on=me)
     c.flat(c.roll("2d6") + 4, dtype=DamageType.NECROTIC, on=c.target)
 
@@ -1833,7 +1830,7 @@ def m4749a0(c: Cast) -> None:
 
 
 @power(
-    "m4749a1", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(10),
+    "m4749a1", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(10, long=20),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11), damage=Damage("1d8", 8),
 )
@@ -1871,7 +1868,7 @@ def m4749a3(c: Cast) -> None:
 
 @power(
     "m4749a4", level=8, usage=Usage.RECHARGE, recharge=5, action=STANDARD,
-    reach=Ranged(10), target=ONE_CREATURE, keywords=[Keyword.WEAPON],
+    reach=Ranged(10, long=20), target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=11), damage=Damage("2d8", 8, kind=LIMITED),
 )
 def m4749a4(c: Cast) -> None:
@@ -1928,19 +1925,15 @@ def m4755a0(c: Cast) -> None:
     target=ONE_CREATURE, keywords=[Keyword.DISEASE],
     attack=Attack(vs=FORT, printed=13), damage=Damage("2d6", 5),
     requires=_hands_free, requires_text="it must not be grabbing a creature",
-    dropped=("x5_30",),
 )
 def m4755a1(c: Cast) -> None:
-    """The disease itself is out of combat's reach -- nothing here tracks
-    a progression outside the fight -- so only the grab and the secondary
-    attack play."""
     if not c.strike():
         return
     c.hit()
     c.grab()
     victim = c.target
-    if victim is not None:
-        _secondary(c, 19, WILL, victim)
+    if victim is not None and _secondary(c, 19, WILL, victim):
+        c.contract("x5_30", on=victim)
 
 
 @power(
@@ -3829,7 +3822,7 @@ def m6546a0(c: Cast) -> None:
 
 
 @power(
-    "m6546a1", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(5),
+    "m6546a1", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(5, long=10),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13), damage=Damage("2d6", 9),
 )
@@ -4100,7 +4093,7 @@ def m954a2(c: Cast) -> None:
 
 
 @power(
-    "m954a3", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(15),
+    "m954a3", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(15, long=30),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13), damage=Damage("2d8", 7),
 )

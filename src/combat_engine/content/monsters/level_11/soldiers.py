@@ -843,15 +843,13 @@ def m2947a2(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d8", 5),
 )
 def m2947a3(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is the only one
-    `Range` holds and the one this can shoot at without a penalty."""
     if c.strike():
         c.hit()
         c.prone()
@@ -869,17 +867,11 @@ def m2947a3(c: Cast) -> None:
     attack=Attack(vs=WILL, printed=16),
 )
 def m2947a4(c: Cast) -> None:
-    """No damage line: the mark is the whole of the hit.
-
-    The second half is left as a note. Cover and concealment are computed
-    between two positions at the moment of the attack, and `ignore_cover` is
-    an argument to one roll rather than a state a creature can be put into,
-    so there is nothing to hang "cannot benefit from cover or concealment"
-    on. See the report.
-    """
+    """No damage line: the mark is the whole of the hit."""
     if c.strike():
         c.mark(until=When.EONT)
-        c.note("m2947a4: the target cannot benefit from cover or concealment")
+        c.no_invisibility(on=c.target, until=When.EONT)
+        c.no_conceal(on=c.target, total=True, until=When.EONT)
 
 
 @power(

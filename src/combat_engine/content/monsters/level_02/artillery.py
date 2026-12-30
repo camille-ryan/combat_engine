@@ -300,7 +300,7 @@ def m242a2(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=9),
@@ -555,6 +555,7 @@ def m5031a4(c: Cast) -> None:
         for sq in spread(squares(c.world, enemy), 1)
         if grid.passable(sq) and grid.occupant(sq) is None
     )
+    spots = c.seen(spots)
     dest = c.choose(spots, "teleport beside the attacker")
     if dest is not None:
         c.teleport(1, to=dest)

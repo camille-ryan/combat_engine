@@ -57,7 +57,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from combat_engine.content.monsters.level_02.skirmishers import _conceal, _shed
+from combat_engine.content.monsters.level_02.skirmishers import _shed
 from combat_engine.content.monsters.level_03.skirmishers import _recharge_on
 from combat_engine.content.monsters.level_04.skirmishers import _guarded_move
 from combat_engine.content.monsters.level_05.skirmishers import _reach_kind
@@ -65,6 +65,7 @@ from combat_engine.content.monsters.level_06.skirmishers import _after_moving
 from combat_engine.content.monsters.level_07.controllers import _vanish
 from combat_engine.content.monsters.level_07.skirmishers import _hurt_by_an_attack
 from combat_engine.content.monsters.level_08.skirmishers import _adjacent_foe
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -629,6 +630,7 @@ def m165a2(c: Cast) -> None:
             if sq in reachable
         }
     )
+    spots = c.seen(spots)
     if spots:
         c.teleport(8, to=c.world.decide(c.me, "teleport", spots, f"{c.ref}: to which thicket"))
 
@@ -760,15 +762,7 @@ def m2976a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2976a4(c: Cast) -> None:
-    """It is already out of sight when the fight starts, if there is anything
-    to be out of sight behind.
-
-    Judged at `RoundStart` rather than while the trait arms: arming happens
-    inside `Encounter.start`, which is still walking the initiative order,
-    and the printed line is about the moment initiative is rolled. There is
-    no Stealth check to roll, so having the cover is the whole of it.
-    """
-    _at_the_off(c, lambda: _conceal(c))
+    hides_at_the_start(c)
 
 
 _M2976_FELLED = "the m2976 bloodies an enemy or drops one"
@@ -1614,15 +1608,13 @@ def m5018a3(c: Cast) -> None:
     target=SELF,
 )
 def m5018a4(c: Cast) -> None:
-    """It shrugs off whoever claimed it and steps away.
-
-    Both halves of a mark go -- the effect and the relation -- since either
-    one left behind keeps half of it alive. Not written: moving through
-    enemy-occupied squares during the shift, which is the grid's business
-    and no `Cast` method reaches it. See the report.
-    """
+    """Both halves of a mark go -- the effect and the relation -- since either
+    one left behind keeps half of it alive."""
     _shed(c, Relation.MARKED_BY)
+    through = c.may_enter(side="enemy", on=c.me)
     c.shift(3)
+    if through is not None:
+        c.world.effects.end(through, "the shift is over")
 
 
 @power(

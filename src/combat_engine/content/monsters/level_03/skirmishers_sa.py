@@ -34,10 +34,9 @@ from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.content.monsters.level_02.skirmishers import (
     _advantage_rider,
-    _conceal,
-    _hides_with_cover,
 )
 from combat_engine.content.monsters.level_02.skirmishers_sa import _melee_only
+from combat_engine.content.monsters.opening import hides_at_the_start, tries_to_hide
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -108,6 +107,7 @@ from combat_engine.engine.query import (
     team,
 )
 from combat_engine.engine.triggers import Trigger, about_me, both, by_me, by_melee, targets_me
+from combat_engine.engine.types import Cover
 
 #: The five conditions that stop a creature taking a free action.
 _SILENCING = (
@@ -606,7 +606,6 @@ def m1054a0(c: Cast) -> None:
     damage=Damage("1d4", 2),
 )
 def m1054a1(c: Cast) -> None:
-    """As m1053a1: the burn lands, the disease has no verb to carry it."""
     if c.strike():
         c.hit()
         c.ongoing(2)
@@ -675,7 +674,6 @@ def m1055a0(c: Cast) -> None:
     damage=Damage("1d4", 2),
 )
 def m1055a1(c: Cast) -> None:
-    """As m1053a1: the burn lands, the disease has no verb to carry it."""
     if c.strike():
         c.hit()
         c.ongoing(2)
@@ -737,7 +735,7 @@ def m1124a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
@@ -753,7 +751,7 @@ def m1124a1(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
@@ -779,7 +777,7 @@ def m1124a2(c: Cast) -> None:
     level=3,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
@@ -885,7 +883,7 @@ def m1126a0(c: Cast) -> None:
     level=3,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d4", 3, kind=LIMITED),
@@ -900,7 +898,7 @@ def m1126a1(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=MeleeOrRanged(1, 5),
+    reach=MeleeOrRanged(1, 5, long=10),
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d4", 6),
@@ -979,7 +977,7 @@ def m1126a5(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1126a6(c: Cast) -> None:
-    _hides_with_cover(c)
+    hides_at_the_start(c)
 
 
 @power(
@@ -991,11 +989,10 @@ def m1126a6(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1126a7(c: Cast) -> None:
-    """Walk and vanish. There is no Stealth roll on a board and no movement
-    penalty to be exempt from, so what is left that can be said is the
-    consequence: wherever he could try, he has."""
+    """The card names nothing to hide behind, so it's the usual superior cover or total
+    concealment. `c.check` counts no penalty for having moved."""
     c.move(c.speed_of(c.me))
-    _conceal(c)
+    tries_to_hide(c, need=Cover.SUPERIOR)
 
 
 # --------------------------------------------------------------------------
@@ -1029,7 +1026,7 @@ def m1136a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),
@@ -1072,14 +1069,10 @@ def m1136a2(c: Cast) -> None:
 
 )
 def m1136a3(c: Cast) -> None:
-    """The charge is written, and "with a ranged attack" is written too.
-
-    `Dropped` carries who struck the blow but not what struck it, so the
-    narrowing cannot be asked. `charges=True` is what makes the engine
+    """`charges=True` is what makes the engine
     measure reach the way a charge needs -- without it the row is refused
     whenever the target is further off than a sword, which is every
-    situation a charge is for.
-    """
+    situation a charge is for."""
     # "With a ranged attack" -- `Dropped.power` names the row that struck
     # and `c.struck_by(kind=)` reads its range line. Before it the charge
     # answered any killing blow, ongoing damage included.
@@ -1240,7 +1233,6 @@ def m115824a1(c: Cast) -> None:
     damage=Damage("1d4", 4),
     requires=_shapes("beast", "hybrid"),
     requires_text="it must be in beast or hybrid form",
-    dropped=("x5_11",),
 )
 def m115824a2(c: Cast) -> None:
     """The burn is gated on the target granting the drop, which is read off
@@ -1251,6 +1243,7 @@ def m115824a2(c: Cast) -> None:
         c.hit()
         if result.advantage:
             c.ongoing(5)
+        c.expose("x5_11")
 
 
 @power(
@@ -1755,7 +1748,7 @@ def m3271a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
@@ -1832,7 +1825,7 @@ def m3542a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=7),
     damage=Damage("1d6", 3),
@@ -2007,12 +2000,10 @@ def m4616a1(c: Cast) -> None:
     requires_text="it must be in beast or hybrid form",
 )
 def m4616a2(c: Cast) -> None:
-    """The burn lands. The Requirement names a shape nothing records, and
-    exposure to a disease has no verb to carry it."""
     if c.strike():
         c.hit()
         c.ongoing(2)
-        c.contract("x5_23")
+        c.expose("x5_23")
 
 
 @power(

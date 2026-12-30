@@ -478,7 +478,20 @@ def p9641(c: Cast) -> None:
         if ev.actor in c.world.zones.occupants(zone):
             c.slowed(on=ev.actor, until=When.EOTNT)
 
-    c.watch(TurnStart, dawn, until=When.EONT, on=c.me, label=f"{c.ref} roots")
+    def draw_in() -> None:
+        roots = c.zone_area(zone)
+        near = c.in_squares(spread(roots, 2), side="enemy")
+        foe = c.choose(near, f"{c.ref}: who the roots pull in", optional=True) if near else None
+        if foe is None:
+            return
+        ends = sorted(roots & spread(squares(c.world, foe), 2))
+        at = c.choose(ends, f"{c.ref}: where it is pulled to")
+        if at is not None:
+            c.slide(2, on=foe, to=at)
+
+    c.sustained(
+        zone, c.watch(TurnStart, dawn, until=When.EONT, on=c.me, label=f"{c.ref} roots"),
+        then=draw_in)
 
 
 @power(

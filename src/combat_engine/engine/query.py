@@ -972,6 +972,17 @@ def conscious(world: World, eid: int) -> bool:
     return alive(world, eid) and not is_(world, eid, Condition.UNCONSCIOUS)
 
 
+def provoked_by_moving(world: World, taker: int, who: int) -> bool:
+    """"If a move provoked the attack": is `taker` answering a step of `who`'s right now?
+
+    Leaving a square gives the opening, and so does shooting or an area power beside
+    somebody. #2630.
+    """
+    window = world.provocation
+    return (window is not None and window.actor == taker and window.provoker == who
+            and getattr(window, "step", None) is not None)
+
+
 def is_(world: World, eid: int, c: Condition) -> bool:
     conds = world.get(eid, Conditions)
     return conds is not None and conds.has(c)
@@ -5191,6 +5202,31 @@ def has_sense(world: World, eid: int, sense: str) -> bool:
     return mods.total(sense, {}) > 0
 
 
+def sees_square(world: World, eid: int, to: Square) -> bool:
+    """Can this creature see that square? *"You have to be able to see your
+    destination"*, PHB 287, is what asks. #2625.
+
+    Walls hide it, and a cloud between the two, and being blind, and a limit on how far
+    one sees. Bodies don't. Nor does the dark: a card may send somebody into it.
+    """
+    eyes = sight_squares(world, eid)
+    if to in eyes:
+        return True
+    if blinded(world, eid):
+        return False
+    from .grid import distance
+
+    mods = world.get(eid, Mods)
+    cap = mods.total("sight_range", {}) if mods is not None and mods.items else 0
+    if cap > 0 and min(distance(eye, to) for eye in eyes) > cap:
+        return False
+    grid = world.grid
+    fog = _fog(world, eid) - eyes - {to}
+    if not (grid.blocking or grid.opaque or fog):
+        return True
+    return any(grid.unobstructed(eye, to, grid.blocking | fog, grid.opaque) for eye in eyes)
+
+
 def light_concealment(
     world: World, attacker: int, target: int, *,
     target_at: Square | None = None,
@@ -5735,19 +5771,24 @@ def _blinding_squares(world: World, attacker: int, target: int) -> set[Square]:
     A creature inside the fog is not sheltered from the rest of it, and the
     one standing in it cannot use it as cover against the world outside.
     """
+    return _fog(world, attacker) - squares(world, attacker) - squares(world, target)
+
+
+def _fog(world: World, attacker: int) -> set[Square]:
+    """Every square this creature's sight stops at."""
     zones = getattr(world, "zones", None)
-    if zones is None:
-        return set()
-    here = squares(world, attacker) | squares(world, target)
     out: set[Square] = set()
+    if zones is None:
+        return out
     for _eid, zone in zones.all():
         # **`exempt` is about the looker, not the target.** "Blocks line of
         # sight for every creature except this one" means the exempt
         # creature sees through its own cloud; it does not mean everybody
         # else can see *it*. So the attacker is the one asked, and a zone
         # exempting only the target still blinds the attacker. #Zone.exempt.
-        if zone.blocks_sight and attacker not in zone.exempt:
-            out |= set(zone.squares) - here
+        if zone.blocks_sight and attacker not in zone.exempt and not (
+                zone.seen_through and has_sense(world, attacker, zone.seen_through)):
+            out |= set(zone.squares)
     return out
 
 

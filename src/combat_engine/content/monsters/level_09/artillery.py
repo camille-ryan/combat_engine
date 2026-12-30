@@ -257,16 +257,14 @@ def m3004a0(c: Cast) -> None:
     level=9,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16),
     damage=Damage("2d8", 3),
 )
 def m3004a1(c: Cast) -> None:
-    """15/30 is a normal range and a long one, and the normal range is what
-    gets written: the band it shoots in at no penalty, rather than a distance
-    at a -2 the engine has no way to apply. Only the burn is poison."""
+    """Only the burn is poison."""
     if c.strike():
         c.hit()
         c.ongoing(5, DamageType.POISON)
@@ -456,14 +454,9 @@ def m5054a1(c: Cast) -> None:
     damage=Damage("2d6", 5, dtype=DamageType.NECROTIC),
 )
 def m5054a2(c: Cast) -> None:
-    """The rider narrows the victim's sight to three squares, and there is
-    nothing on `Cast` that narrows sight: vision is asked of the board, and
-    `c.blinded` is the whole of what the engine holds about not seeing. The
-    damage is written and the limit is noted rather than approximated with a
-    condition twice as harsh. See the report."""
     if c.strike():
         c.hit()
-        c.note("m5054a2: the target cannot see past 3 squares until the m5054's next turn")
+        c.sight_range(3, until=When.EONT)
 
 
 @power(

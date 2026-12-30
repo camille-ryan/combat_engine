@@ -935,15 +935,13 @@ def m1908a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),
     damage=Damage("1d4", 5),
 )
 def m1908a1(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is the only one
-    `Range` holds and the one it can throw at without a penalty."""
     if c.strike():
         c.hit()
         c.ongoing(5, DamageType.POISON)
@@ -1111,7 +1109,7 @@ def m2053a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
@@ -1280,6 +1278,7 @@ def m2105a2(c: Cast) -> None:
         if picked is not None
         else []
     )
+    free = c.seen(free)
     where = (
         c.world.decide(c.me, "teleport", free, f"{c.ref}: beside it") if free else None
     )
@@ -1807,17 +1806,16 @@ def m2341a1(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=NO_TARGET,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d4", 5),
 )
 def m2341a2(c: Cast) -> None:
-    """The brief runs two cards together -- "makes two melee attacks" and a
-    ranged line with its own numbers. The numbers are the ranged ones, so
-    that is the row: two shots at the printed range, damage per hit. Range
-    5/10 takes the short number."""
+    """The brief runs two cards together -- "makes two melee attacks" and a ranged line
+    with its own numbers. The numbers are the ranged ones, so that is the row: two shots
+    at the printed range, damage per hit."""
     for _ in range(2):
         foe = _foe_within(c, 5, c.ref)
         if foe is None:
@@ -2679,7 +2677,7 @@ def m3936a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
@@ -4237,13 +4235,7 @@ def m5895a1(c: Cast) -> None:
 )
 def m5895a2(c: Cast) -> None:
     """Declared with no target: the blink comes before the swing and changes
-    who is in reach.
-
-    The dark is a sight-blocking zone, which is what "totally obscured"
-    comes to on a board, and the blindness is laid on whoever is standing in
-    it. Who is exempt -- a creature that can see in the dark -- is the
-    dropped clause: nothing holds that sense, so the zone cannot ask.
-    """
+    who is in reach."""
     c.teleport(7)
     foe = _foe_within(c, 2, c.ref)
     if foe is None:
@@ -4252,7 +4244,7 @@ def m5895a2(c: Cast) -> None:
         c.hit(on=foe)
     dark = squares(c.world, foe)
     c.zone(dark, label=c.ref, until=When.EONT, blocks_sight=True,
-           obscured="dark")
+           obscured="dark", seen_through="darkvision")
     for who in sorted(c.in_squares(dark)):
         if not c.has_sense("darkvision", on=who):
             c.blinded(until=When.EONT, on=who)

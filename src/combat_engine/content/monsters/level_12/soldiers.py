@@ -551,15 +551,13 @@ def m4960a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("2d6", 4),
 )
 def m4960a1(c: Cast) -> None:
-    """Range 10/20: the header carries the short range, which is the only
-    one `Range` holds and the one this can shoot at without a penalty."""
     if c.strike():
         c.hit()
         c.mark(until=When.EONT)

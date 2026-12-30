@@ -808,7 +808,7 @@ def m5801a2(c: Cast) -> None:
     level=1,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=6),

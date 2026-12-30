@@ -194,6 +194,7 @@ def _teleport_beside(c: Cast, anchor: int, span: int) -> bool:
     which is useless for a printed line that says where the jump ends.
     """
     beside = _free_square_within(c, anchor, 1)
+    beside = c.seen(beside)
     if not beside:
         return False
     where = c.world.decide(c.me, "teleport", beside, f"{c.ref}: where it arrives")
@@ -323,6 +324,7 @@ def m166a4(c: Cast) -> None:
             if distance_between(c.world, me, plant) <= 8 or c.distance(plant) <= 8
         }
     )
+    beside = c.seen(beside)
     if not beside:
         return
     where = c.world.decide(me, "teleport", beside, f"{c.ref}: which plant it steps to")
@@ -376,6 +378,7 @@ def m229a1(c: Cast) -> None:
     if victim is None:
         return
     where = _free_square_within(c, victim, 5, mover=victim)
+    where = c.seen(where)
     if where:
         c.teleport(
             5,

@@ -807,6 +807,8 @@ def how_far(world: Any, eid: int, p: Any) -> int:
             arm = gear.aimed if gear is not None else None
             band = (arm.ranged or arm.thrown) if arm is not None else None
             far -= band[1] - band[0] if band is not None else 0
+        elif p.reach.kind == "ranged" and p.reach.long:
+            far -= p.reach.long - p.reach.size
         store[key] = far
     return store[key]
 

@@ -1939,15 +1939,13 @@ def m2595a1(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d4", 7),
 )
 def m2595a2(c: Cast) -> None:
-    """A printed "Ranged 5/10" is a normal range and a long one, and the
-    normal one is what `Range` holds."""
     if c.strike():
         c.hit()
         _coated_secondary(c)

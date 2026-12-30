@@ -39,7 +39,7 @@ from combat_engine.content.monsters.level_02.lurkers_sa import (
     _reach_kind,
     _triggering_enemy,
 )
-from combat_engine.content.monsters.level_02.skirmishers import _conceal, _had_advantage
+from combat_engine.content.monsters.level_02.skirmishers import _had_advantage
 from combat_engine.content.monsters.level_03.skirmishers import (
     _free_square_beside,
     _is_bloodied,
@@ -49,6 +49,7 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _vanish_until_it_swings,
 )
 from combat_engine.content.monsters.level_03.skirmishers_sa import _while_bloodied
+from combat_engine.content.monsters.opening import tries_to_hide
 from combat_engine.content.powers.fighter.holds import release
 from combat_engine.engine import (
     AC,
@@ -163,7 +164,7 @@ def _watch_its_turn(
 def _slip_out_of_sight(c: Cast, until: When) -> None:
     """Hide from every enemy whose line to the creature is broken.
 
-    `_conceal` is the same walk but holds until the end of the encounter;
+    Not for the whole fight:
     these two cards both name a duration, so the relation is set here with it.
     """
     for foe in c.enemies():
@@ -325,9 +326,6 @@ def m115799a2(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m115799a3(c: Cast) -> None:
-    """The zone is laid; what is dropped is the *level* of obscurity. "Lightly
-    obscured" is concealment for whoever is inside, and `c.zone` has terrain
-    that blocks sight outright or terrain that does nothing in between."""
     c.zone(c.area(), label=c.ref, until=When.EONT, obscured="dim")
 
 
@@ -417,9 +415,6 @@ def m1418a3(c: Cast) -> None:
     damage=Damage("2d8", 2, kind=LIMITED),
 )
 def m1418a4(c: Cast) -> None:
-    """What is dropped is the exemption: the cloud blocks line of sight for
-    every creature **except this one**, and `c.zone(blocks_sight=)` is terrain
-    that blinds both sides with nothing to carve out."""
     if c.first:
         _lingering_field(c, 5, until=When.EONT)
     if c.strike():
@@ -800,15 +795,13 @@ def m4680a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
     damage=Damage("1d6", 3),
 )
 def m4680a1(c: Cast) -> None:
-    """A printed "5/10" takes the **normal** range, so the creature throws
-    inside the band where it has no penalty."""
     if c.strike():
         c.hit()
 
@@ -1036,11 +1029,8 @@ def m4736a0(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m4736a1(c: Cast) -> None:
-    """The darkness is laid and blocks sight, which is most of the card. What
-    is dropped is "for all enemies": the creature is blind in this and the
-    whole point is that it is not."""
     c.zone(c.area(), label=c.ref, until=When.EONT, blocks_sight=True,
-           exempt={c.me})
+           exempt={c.me, *c.allies()})
 
 
 @power(
@@ -1319,7 +1309,7 @@ def m5366a2(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
@@ -1339,11 +1329,8 @@ def m5366a3(c: Cast) -> None:
     target=SELF,
 )
 def m5366a4(c: Cast) -> None:
-    """"An automatic check result of 25" is a check that cannot fail against
-    anything at this level, so what is left to say is the outcome: wherever it
-    could try, it has."""
     c.move(2)
-    _conceal(c)
+    tries_to_hide(c, always=25)
 
 
 # --------------------------------------------------------------------------

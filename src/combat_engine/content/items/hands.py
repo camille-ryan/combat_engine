@@ -531,7 +531,7 @@ def i1379x1(c: Cast) -> None:
 
 
 @power("i1407p1", level=4, cls=ITEM, usage=AT_WILL, action=STANDARD,
-       reach=Ranged(6), target=ONE_CREATURE, attack=Attack(STR, vs=AC, plus=2))
+       reach=Ranged(6, long=12), target=ONE_CREATURE, attack=Attack(STR, vs=AC, plus=2))
 def i1407p1(c: Cast) -> None:
     """The thrown object is flavour; what it does is the attack line."""
     if c.strike():
@@ -2071,7 +2071,7 @@ def i1481p1(c: Cast) -> None:
             Condition.RESTRAINED, on=ev.actor, until=When.EONT, escape_dc=20,
         )
 
-    c.watch(ZoneEntered, thorns, until=When.EONT)
+    c.sustained(zone, c.watch(ZoneEntered, thorns, until=When.EONT))
 
 
 @power("i1597x1", level=9, cls=ITEM, action=ActionType.NONE,

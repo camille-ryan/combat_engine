@@ -451,6 +451,7 @@ def p7018(c: Cast) -> None:
     if victim is None:
         return
     spots = beside(c, c.me)
+    spots = c.seen(spots)
     if spots:
         dest = nearest(c, spots)
         c.teleport(distance(c.here, dest), who=victim, to=dest)

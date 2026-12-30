@@ -126,7 +126,6 @@ from combat_engine.engine.events import (
     Dropped,
     ForcedMove,
     Hit,
-    InitiativeRolled,
     Miss,
     Moved,
     SkillCheck,
@@ -321,7 +320,7 @@ def m1117a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
@@ -337,7 +336,7 @@ def m1117a1(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=NO_TARGET,
     keywords=[Keyword.WEAPON],
 )
@@ -616,7 +615,7 @@ def m1737a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
@@ -632,7 +631,7 @@ def m1737a1(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
@@ -650,7 +649,7 @@ def m1737a2(c: Cast) -> None:
     level=6,
     usage=ENCOUNTER,
     action=INTERRUPT,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=NO_TARGET,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
@@ -670,7 +669,7 @@ def m1737a3(c: Cast) -> None:
     level=6,
     usage=DAILY,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
@@ -1187,7 +1186,7 @@ def m3284a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
@@ -1387,7 +1386,7 @@ def m3641a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
@@ -1874,6 +1873,7 @@ def m4246a3(c: Cast) -> None:
             for sq in spread({here}, 5)
             if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
         )
+        options = c.seen(options)
         if options:
             dest = c.world.decide(c.me, "teleport", options, f"{c.ref}: return")
             c.teleport(5, to=dest)
@@ -1923,7 +1923,7 @@ def m4260a1(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
@@ -2679,15 +2679,15 @@ def m5837a0(c: Cast) -> None:
     me = c.me
     c.aura(5, until=When.ENCOUNTER)
 
-    def boost_init(ev: InitiativeRolled) -> None:
-        if ev.actor != me and ev.actor in c.allies() and c.in_my_aura(ev.actor):
-            c.initiative(4, on=ev.actor, kind="power")
+    # The rolls are made before a trait comes on. #2637.
+    for ally in c.within(5, side="ally"):
+        if ally != me:
+            c.initiative(4, on=ally, kind="power")
 
     def boost_stealth(ev: SkillCheck) -> None:
         if ev.skill == "stealth" and ev.actor in c.allies() and c.in_my_aura(ev.actor):
             ev.bonus += 4
 
-    c.watch(InitiativeRolled, boost_init, until=When.ENCOUNTER, on=me, label=f"{c.ref} init")
     c.watch(
         SkillCheck,
         boost_stealth,

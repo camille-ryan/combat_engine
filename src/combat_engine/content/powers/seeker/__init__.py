@@ -124,7 +124,7 @@ def free_near(c: Cast, at: Square | None, count: int = 1) -> list[Square]:
         for sq in sorted(spread({at}, 1) - {at})
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     ]
-    return out[:count]
+    return c.seen(out, rest=True)[:count]
 
 
 def foes_around(c: Cast, who: int | None, radius: int = 1) -> list[int]:

@@ -311,48 +311,15 @@ def p10147(c: Cast) -> None:
     attack=Attack(INT, vs=FORT),
 )
 def p10422(c: Cast) -> None:
-    """The resistance is a property of standing in the zone, so it is given on
-    the way in and taken back on the way out rather than handed a duration.
-
-    Two clauses have no number to put them in: enemies paying two extra
-    squares to enter (a zone's difficult terrain is a fixed one extra), and
-    the refusal to push a creature into harm, which would need the shove to
-    know what it was about to cross.
-    """
+    """The refusal to push a creature into harm isn't written: the shove would need to know
+    what it was about to cross."""
     heart = c.origin or c.here
     if c.first:
         area = c.area()
         if area:
-            zone = c.zone(area, label=c.ref, until=When.EONT, difficult=True)
-            sheltered: dict[int, Effect] = {}
-
-            def enter(who: int) -> None:
-                if who in sheltered or who in c.enemies():
-                    return
-                held = c.resist(c.int_mod, until=When.ENCOUNTER, on=who)
-                if held is not None:
-                    sheltered[who] = held
-
-            def walked_in(ev: ZoneEntered) -> None:
-                if ev.zone == zone:
-                    enter(ev.actor)
-
-            def walked_out(ev: ZoneExited) -> None:
-                held = sheltered.pop(ev.actor, None)
-                if ev.zone == zone and held is not None:
-                    c.world.effects.end(held, "left the shelter")
-
-            standing = c.world.get(zone, Zone)
-            if standing is not None and standing.effect is not None:
-                standing.effect.subs.extend(
-                    [
-                        c.world.bus.on(ZoneEntered, walked_in),
-                        c.world.bus.on(ZoneExited, walked_out),
-                    ]
-                )
-            for who in c.world.zones.occupants(zone):
-                enter(who)
-            c.note(f"{c.ref}: enemies should pay 2 extra squares, and difficult ground is 1")
+            zone = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR,
+                          extra_cost=2, extra_cost_for="enemies")
+            c.resist_in(zone, c.int_mod)
 
     victim = c.target
     if victim is None or not c.strike():
@@ -486,7 +453,7 @@ def p13992(c: Cast) -> None:
     )
     where = c.choose(room, f"{c.ref}: which shadow to step into") if room else None
     if where is not None:
-        c.teleport(10, to=where)
+        c.teleport(10, to=where, unseen=True)
 
 
 @power(

@@ -302,11 +302,19 @@ def p5545(c: Cast) -> None:
     keywords=[Keyword.PRIMAL, Keyword.HEALING],
 )
 def p9757(c: Cast) -> None:
-    """"Can use second winds as a minor action" changes what an action
-    costs, and there is no verb for that, so the healing is the row."""
     mate = c.target
     if mate is not None and mate != c.companion():
         c.heal("1d6", on=mate)
+    if not c.first:
+        return
+
+    def beside(who: int) -> bool:
+        spirit = c.companion()
+        return spirit is not None and c.adjacent_to(spirit, who)
+
+    for who in (c.me, *c.allies()):
+        c.bonus("second_wind as minor", 1, on=who, until=When.EONT, kind=c.ref,
+                when=lambda _ctx, who=who: beside(who))
 
 
 @power(

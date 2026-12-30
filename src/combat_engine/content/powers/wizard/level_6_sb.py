@@ -38,6 +38,7 @@ from combat_engine.engine import (
 )
 def p32(c: Cast) -> None:
     hold = c.hover(4, until=When.SUSTAIN, sustain=MOVE)
-    c.penalty(AC, 2, on=c.me, until=When.EONT)
-    c.penalty(REF, 2, on=c.me, until=When.EONT)
-    c.on_sustain(hold, lambda: c.rise(min(4, c.height() + 3)))
+    c.sustained(
+        hold, c.penalty(AC, 2, on=c.me, until=When.EONT),
+        c.penalty(REF, 2, on=c.me, until=When.EONT),
+        cost=MOVE, then=lambda: c.rise(min(4, c.height() + 3)))

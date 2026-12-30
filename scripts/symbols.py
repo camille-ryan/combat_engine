@@ -200,7 +200,7 @@ CATEGORIES: dict[str, dict] = {
                 # across a removal from play, and falls back to the
                 # nearest unoccupied one. #1322.
                 "reappear",
-                "shift_as", "teleport", "teleport_as", "walk_toward",
+                "seen", "shift_as", "teleport", "teleport_as", "walk_toward",
                 # **Here rather than under "forced", and the distinction is
                 # load-bearing.** `c.steer` moves nobody: it constrains
                 # where a creature may move *itself*, by filtering what
@@ -565,7 +565,7 @@ CATEGORIES: dict[str, dict] = {
             ("ending, suspending, watching", [
                 "aftereffect", "arm_trigger", "cancel", "dispel", "end_effect",
                 "extend_effect",
-                "dismissable", "endable", "lingers_label", "on_attack", "on_sustain",
+                "dismissable", "endable", "lingers_label", "on_attack", "on_sustain", "sustained",
                 "suspend_when", "watch", "suspend_trait",
             ]),
         ],
@@ -776,7 +776,7 @@ CATEGORIES: dict[str, dict] = {
                 # opens a named row whose printed Requirement is not met.
                 # Both are per-ref and neither is a blanket. #1424.
                 "ignore_requirement",
-                "no_run",
+                "no_run", "stops_moving",
                 "gains_property", "loses_property",
                 "no_basic", "no_coup_de_grace",
                 "no_healing", "no_hide", "no_recharge", "no_immediate", "no_provoke",
@@ -1381,6 +1381,7 @@ CTX_KEYS: dict[str, str] = {
     "ranged": "was it a ranged attack.",
     "reach": "the shape of the attack -- `Range.kind` verbatim.",
     "reroll_by": "the ref of whatever asked for the reroll.",
+    "holder": "who holds the creature trying to get out of a grab: `escape.attempt`.",
     "skill": "the skill being checked, lowercased.",
     "by": (
         "the **ref that opened the opportunity window**, on the ctx "
@@ -1686,7 +1687,7 @@ READERS: dict[str, list[str]] = {
         # all". `p13701` has to ask the second **before** granting the
         # exemption itself, which is why the reader is public. #1341.
         "ignores_difficult", "kept_away_from", "leash_of", "line_of_effect",
-        "line_of_sight", "sight_squares",
+        "line_of_sight", "sees_square", "sight_squares",
         # Beside `sight_squares` because they are the pair and the same
         # sentence -- "its own squares, unless something lent it one" --
         # asked of two different things. That one answers where sight is
@@ -1696,7 +1697,7 @@ READERS: dict[str, list[str]] = {
         # actions done with your hands read it -- `actions._disabling`
         # and `actions._touching`. #1597.
         "hand_squares",
-        "moved_this_action", "moving_as", "openings_drawn", "on_the_ground",
+        "moved_this_action", "provoked_by_moving", "moving_as", "openings_drawn", "on_the_ground",
         "is_gone",
         # **A question about a ROW, not a creature**, and it sits here
         # because the thing it is about is movement: "does using this

@@ -266,15 +266,13 @@ def m2948a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d8", 7),
 )
 def m2948a1(c: Cast) -> None:
-    """Range 10/20: the header carries the short range, which is the only
-    one `Range` holds and the one this can throw at without a penalty."""
     if c.strike():
         c.hit()
 
@@ -359,19 +357,12 @@ def m2948a3(c: Cast) -> None:
     attack=Attack(vs=WILL, printed=15),
 )
 def m2948a4(c: Cast) -> None:
-    """No damage line: the mark it puts on somebody is what the hit is.
+    """No damage line: the edge it gets on somebody is what the hit is.
 
     The extra die is a rider on its own hits rather than a damage modifier:
     a modifier would add to whatever packet was already being dealt and
     would be paid on everybody, and the printed line is about this creature's
-    attacks against this one victim.
-
-    The second half is left as a note. Cover and concealment are computed
-    between two positions at the moment of the attack, and `ignore_cover` is
-    an argument to one roll rather than a state a creature can be put into,
-    so there is nothing to hang "cannot benefit from cover or concealment"
-    on. The same sentence m2947a4 left a level down; see the report.
-    """
+    attacks against this one victim."""
     me, victim = c.me, c.target
     if victim is None or not c.strike():
         return
@@ -380,8 +371,9 @@ def m2948a4(c: Cast) -> None:
         if ev.attacker == me and ev.target == victim:
             c.damage("1d6", on=victim, detail=c.ref, hit=ev)
 
+    c.no_invisibility(on=victim, until=When.EONT)
+    c.no_conceal(on=victim, total=True, until=When.EONT)
     c.watch(Hit, sharper, until=When.EONT, on=me, label=c.ref)
-    c.note("m2948a4: the target cannot benefit from cover or concealment")
 
 
 @power(
@@ -698,15 +690,13 @@ def m76a1(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d4", 6),
 )
 def m76a2(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is the only one
-    `Range` holds."""
     if c.strike():
         c.hit()
 

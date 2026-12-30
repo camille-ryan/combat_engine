@@ -338,6 +338,7 @@ def p3683(c: Cast) -> None:
         for sq in spread(mine, 1) - mine
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     )
+    landing = c.seen(landing)
     dest = c.choose(landing, f"{c.ref}: where the ally arrives")
     if dest is not None:
         c.teleport(c.distance(friend), who=friend, to=dest)

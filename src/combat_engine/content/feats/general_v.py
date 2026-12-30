@@ -286,11 +286,10 @@ def _free_beside(c: Cast, who: int) -> tuple[int, int] | None:
     """An empty square next to that creature, for a teleport that names one."""
     grid = c.world.grid
     x, y = _at(c.world, who)
-    for dx in (-1, 0, 1):
-        for dy in (-1, 0, 1):
-            sq = (x + dx, y + dy)
-            if (dx or dy) and grid.passable(sq) and grid.occupant(sq) is None:
-                return sq
+    ring = [(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
+    for sq in c.seen(ring, rest=True):
+        if grid.passable(sq) and grid.occupant(sq) is None:
+            return sq
     return None
 
 

@@ -605,15 +605,13 @@ def m1122a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=4),
     damage=Damage("1d10", 1),
 )
 def m1122a1(c: Cast) -> None:
-    """"Ranged 20/40" takes the normal range; the long one is a penalty the
-    engine applies from the same number."""
     if c.strike():
         c.hit()
 
@@ -2069,7 +2067,7 @@ def m4248a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
@@ -3627,7 +3625,7 @@ def m6043a1(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
@@ -4057,7 +4055,7 @@ def m861a1(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),

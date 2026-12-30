@@ -75,7 +75,12 @@ def p11476(c: Cast) -> None:
                 c.damage("2d6", on=ev.target, hit=ev)
                 return
 
-    c.watch(Hit, flanked, until=When.EONT)
+    def howl() -> None:
+        den = square_of(c, wolf)
+        for foe in c.in_squares(spread({den}, 1), side="enemy") if den is not None else []:
+            c.penalty("attack", 2, on=foe, until=When.EONT)
+
+    c.sustained(wolf, c.watch(Hit, flanked, until=When.EONT), then=howl)
 
 
 @power(
@@ -219,4 +224,4 @@ def p9515(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(), c.wis_mod)
         c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS)
-    c.zone(spread({c.there}, 1), until=When.EONT, difficult=True)
+    c.sustained(c.zone(spread({c.there}, 1), until=When.EONT, difficult=True))

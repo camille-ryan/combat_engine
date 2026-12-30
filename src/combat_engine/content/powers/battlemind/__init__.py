@@ -45,7 +45,7 @@ def beside(c: Cast, who: int) -> Square | None:
     at = square_of(c, who)
     if at is None:
         return None
-    for sq in sorted(spread({at}, 1)):
+    for sq in c.seen(sorted(spread({at}, 1)), rest=True):
         if sq != at and c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None:
             return sq
     return None

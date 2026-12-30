@@ -2777,15 +2777,13 @@ def m3283a1(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=19),
     damage=Damage("2d6", 7),
 )
 def m3283a2(c: Cast) -> None:
-    """Range 10/20: the header carries the short range, which is the only one
-    `Range` holds and the one this shoots at without a penalty."""
     if c.strike(plus=_plus_while_bloodied(c)):
         c.hit()
 
@@ -3532,8 +3530,6 @@ def m4251a2(c: Cast) -> None:
     damage=Damage("2d10", 3, dtype=[DamageType.RADIANT, DamageType.THUNDER], kind=LIMITED),
 )
 def m4251a3(c: Cast) -> None:
-    """A blow of two types has nowhere to go in the header -- `Damage` holds
-    one `dtype` -- so it is rolled in the body and the gap is named."""
     if not c.strike():
         return
     c.damage("2d10", 3, dtypes=(DamageType.RADIANT, DamageType.THUNDER))

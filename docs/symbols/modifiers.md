@@ -114,7 +114,7 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - The target grants combat advantage -- to you, an ally, or your side.
 - `c.had_advantage(self, ev: 'Any' = None) -> 'bool'`
   - Did *that* attack have combat advantage? Reads the event.
-- `c.hide(self, *, from_: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, check: 'bool' = False, skill: 'str' = 'stealth') -> 'Effect | None'`
+- `c.hide(self, *, from_: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, check: 'bool' = False, skill: 'str' = 'stealth', checked: 'bool' = False) -> 'Effect | None'`
   - Go unseen, and stay that way until something gives you away.
 - `c.hides_with_cover(self, *, after_moving: 'int' = 0, ally: 'bool' = False, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - Hide with any cover, if you moved far enough from where you were.
@@ -232,6 +232,8 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - Select arena weapons: a feat bonus for one reaches the others.
 - `c.split_weapon(self, ref: 'str' = '', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - *"Split the weapon into two identical weapons, one in your
+- `c.stops_moving(self, *, on: 'int | None' = None) -> 'bool'`
+  - "The target stops moving", in the middle of its move. #2630.
 - `c.untargetable(self, *, keyword: 'Keyword', on: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>) -> 'Effect | None'`
   - *"The enemy cannot ... be the target of teleportation powers
 - `c.waive(self, condition: 'Condition', *what: 'str', on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`

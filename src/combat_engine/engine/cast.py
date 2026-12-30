@@ -65,6 +65,7 @@ from .query import (
     enemies,
     is_,
     line_of_sight,
+    sees_square,
     set_items_on,
     set_of,
     squares,
@@ -2974,6 +2975,7 @@ class Cast:
         until: When = When.ENCOUNTER,
         check: bool = False,
         skill: str = "stealth",
+        checked: bool = False,
     ) -> Effect | None:
         """Go unseen, and stay that way until something gives you away.
 
@@ -3021,6 +3023,9 @@ class Cast:
         turn" does, and there are **85 such call sites in 60 files** -- so
         rolling for all of them would make every lurker in the game able to
         fail at its own printed trait. #784.
+
+        `checked=True` is a row that has made the check itself: no second roll, and the
+        hide is lost out in the open like any other won by a check. #2637.
         """
         # **Refused for a creature under a "cannot become hidden" clause**,
         # and asked here rather than in the row for the reason
@@ -3037,7 +3042,8 @@ class Cast:
         # `how="hidden"`, which is what keeps a row watching for *"whenever
         # you become invisible"* from answering a hide -- and from
         # answering the hide it makes in reply. See `c.invisible`.
-        return self.invisible(to=from_, until=until, how="hidden")
+        return self.invisible(to=from_, until=until,
+                              how=HIDDEN_BY_CHECK if checked else "hidden")
 
     def _stealth_hide(
         self, *, from_: int | None, until: When, skill: str = "stealth"
@@ -8701,6 +8707,7 @@ class Cast:
         toward: int | None = None,
         beside: int | None = None,
         in_zone: int | None = None,
+        zone: int | None = None,
         bloodied_ally: bool = False,
         once_a_round: bool = False,
         once_a_turn: bool = False,
@@ -8708,6 +8715,9 @@ class Cast:
         until: When = When.STANCE,
     ) -> Effect | None:
         """Let a creature do an ordinary thing for a different action.
+
+        `"move_zone"` needs `zone=`, the one its card lets its owner move, and lasts as
+        long as that does: a grant to the creature moved every zone it had. #2388.
 
         "Allies within 3 squares of you can stand up as a minor action" is
         not a bonus, a condition or a power -- it is a line in the action
@@ -8762,6 +8772,18 @@ class Cast:
                 f"nothing. Pick one of {sorted(GRANTABLE)}, or add the "
                 f"reader and the word together -- see `actions.GRANTABLE`."
             )
+        if zone is not None and what != "move_zone":
+            raise ValueError(f"{self.ref}: `zone=` is for `move_zone` alone")
+        if what == "move_zone":
+            from .zones import Zone as _Zone
+
+            if zone is None:
+                raise ValueError(f"{self.ref}: say which zone moves, with `zone=`")
+            it = self.world.get(zone, _Zone)
+            if it is None:
+                return None
+            it.moves[cost] = max(it.moves.get(cost, 0), squares_)
+            return it.effect
         who = self._who(on)
         if who is None:
             return None
@@ -10471,6 +10493,16 @@ class Cast:
         except (TypeError, ValueError):
             return 0
 
+    def seen(self, squares_: Iterable[Square], *, rest: bool = False) -> list[Square]:
+        """Those of `squares_` this creature can see, in the order given. #2625.
+
+        For a row that picks where a teleport ends. `rest=True` puts the others after
+        them, for a helper whose square isn't always teleported to.
+        """
+        spots = list(squares_)
+        inside = [sq for sq in spots if sees_square(self.world, self.me, sq)]
+        return inside + [sq for sq in spots if sq not in inside] if rest else inside
+
     def teleport(
         self,
         squares_: int,
@@ -10481,6 +10513,7 @@ class Cast:
         away_from: int | None = None,
         into: Callable[[Square], bool] | None = None,
         share: bool = False,
+        unseen: bool = False,
     ) -> bool:
         """Blink somewhere. `to` names the square, as `c.shift` already allowed.
 
@@ -10510,6 +10543,10 @@ class Cast:
         does: `query.light_level` reads `Grid.light` and any darkening
         zone, and its own docstring counts 13 rows waiting on it. The
         predicate is theirs to write; this is the door. #685.
+
+        **Whoever teleports has to see where they go**, PHB 287, though a wall or a
+        gap between is no matter. `unseen=True` is a card that says they needn't. A row
+        that picks its own square picks from `c.seen(squares)`. #2625.
         """
         from .grid import distance as _apart
 
@@ -10517,7 +10554,8 @@ class Cast:
         # See `c.shift`: the print before anything lengthens it, so the
         # arrival can say how much of the extra was actually used.
         origin = squares(self.world, mover)
-        if to is not None and squares_ == 0:
+        named = to is not None and squares_ == 0
+        if named and to is not None:
             squares_ = min((_apart(at, to) for at in origin), default=0)
         printed = squares_
         # **The reach is asked per candidate square, not once.** An
@@ -10560,8 +10598,15 @@ class Cast:
             return far <= printed + self._extra_every(
                 mover, "teleport", dest=sq)
 
+        from .resolve import _mods
+
+        # Whoever uses the power sees where it goes, or the one who goes does. A row
+        # that names the very square, at no distance, has said otherwise.
+        asks = not (unseen or named or _mods(self.world, mover, "teleports_unseen", {}) > 0)
         options = [sq for sq in spread(origin, max(squares_, reach))
-                   if fits(sq) and allowed(sq)]
+                   if fits(sq) and allowed(sq) and not (
+                       asks and not sees_square(self.world, self.me, sq)
+                       and not (mover != self.me and sees_square(self.world, mover, sq)))]
         if into is not None:
             options = [sq for sq in options if into(sq)]
         if to is not None:
@@ -11373,6 +11418,10 @@ class Cast:
         # with the victim as a positional.
         if who is None or who not in self.grabbing():
             return False
+        # "You can move the target without making a Strength attack": p12835. #2622.
+        mods = self.world.get(self.me, Mods)
+        if mods is not None and mods.total("drag unopposed", {"target": who}) > 0:
+            return True
         # `bool(...)` and not the result itself: `self.attack` answers an
         # `AttackResult` and this signature promises a `bool`. It read
         # correctly only through `AttackResult.__bool__`, which returns
@@ -16597,6 +16646,60 @@ class Cast:
             "forcing", squares_, on=on if on is not None else self.me,
             until=until, kind="untyped", when=when,
         )
+
+    def sustained(
+        self,
+        *parts: Effect | int | None,
+        cost: ActionType = ActionType.MINOR,
+        then: Callable[[], None] | None = None,
+        needs: Callable[[Any, int], bool] | None = None,
+    ) -> Effect | None:
+        """"Sustain Minor: the effect persists", of everything one card laid.
+
+        `parts` are the effects, or the zones and conjurations by id, laid until the end of
+        your next turn. One action keeps them all, and they end together. `then` is what
+        else sustaining does, and `needs` is asked `(world, who)` where the card says who
+        can: "you must be within 10 squares of the zone". With no parts there is only the
+        sustaining. #2622.
+        """
+        from .components import Conjuration
+        from .zones import Zone as _Zone
+
+        effects = self.world.effects
+
+        def hold_of(thing: int) -> Effect | None:
+            zone, conj = self.world.get(thing, _Zone), self.world.get(thing, Conjuration)
+            if zone is not None:
+                return zone.effect
+            return effects.live.get(conj.effect or -1) if conj is not None else None
+
+        laid = [hold_of(p) if isinstance(p, int) else p for p in parts]
+        held = [e for e in laid if e is not None and not e.ended]
+        if parts and not held:
+            return None
+        zones = [e for e, p in zip(laid, parts, strict=True) if isinstance(p, int) and e in held]
+        if zones or len(held) == 1:
+            keep = (zones or held)[0]
+            keep.when, keep.sustain_cost = When.SUSTAIN, cost
+            keep.sustain_when, keep.latch = needs, False
+        else:
+            keep = effects.apply(self.me, self.me, When.SUSTAIN, label=self.ref,
+                                 sustain_cost=cost, sustain_when=needs, by=self.ref)
+        assert keep is not None
+        others = [e for e in held if e is not keep]
+        whole = keep in held
+
+        def one_gone() -> None:
+            if not whole and all(e.ended for e in others):
+                effects.end(keep, "nothing left of it")
+
+        for e in others:
+            e.when, e.latch, e.sustain_cost = When.ENCOUNTER, False, None
+            keep.on_end.append(lambda e=e: effects.end(e, "no longer sustained"))
+            e.on_end.append(one_gone)
+        if then is not None:
+            keep.on_sustain.append(then)
+        return keep
 
     def on_sustain(self, effect: Effect | None, fn: Callable[[], None]) -> bool:
         """What happens each time this effect is sustained.
@@ -22900,6 +23003,7 @@ class Cast:
         no_light: bool = False,
         lit: bool = False,
         exempt: frozenset[int] | set[int] | None = None,
+        seen_through: str = "",
         sustain: ActionType | None = None,
         sustain_inside: bool = False,
         hindering: str = "",
@@ -22942,9 +23046,9 @@ class Cast:
         inverts the ability -- the point of the card is that its owner sees
         and nobody else does.
 
-        A set of ids, not a predicate. An exemption by *sense* or by
-        *movement mode* is a different gap and those rows still carry a
-        marker; see `Zone.exempt`.
+        A set of ids, not a predicate. *"Creatures with darkvision ignore this
+        effect"* is `seen_through="darkvision"`; one by *movement mode* is a
+        gap still, see `Zone.exempt`.
 
         **`obscured_for` gives the obscurity a side**, which four cards
         print and a plain grade cannot say:
@@ -23031,7 +23135,8 @@ class Cast:
             difficult=difficult, blocks_sight=blocks_sight,
             silences=silences,
             obscured=obscured, obscured_for=obscured_for,
-            no_light=no_light, lit=lit, exempt=exempt, sustain=sustain,
+            no_light=no_light, lit=lit, exempt=exempt, seen_through=seen_through,
+            sustain=sustain,
             sustain_inside=sustain_inside,
             hindering=hindering, hindering_type=hindering_type.value,
             burn=burn if hindering else None,
@@ -23097,6 +23202,7 @@ class Cast:
             obscured_for=obscured_for,
             closed_to=closed_to,
             closed_to_for=closed_to_for,
+            source=self.me,
         )
 
     def my_aura(self, label: str = "") -> int:
@@ -27433,6 +27539,24 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         """
         return self.bonus("no_walk", 1, on=on, until=until, kind="untyped")
 
+    def stops_moving(self, *, on: int | None = None) -> bool:
+        """"The target stops moving", in the middle of its move. #2630.
+
+        It stays in the square it is in, and what it has left it may still use: "it can use
+        a different action to resume moving". Asked while the move goes on, as when it
+        leaves a square or provokes. `c.cancel()` on a `MoveStart` keeps it from starting.
+        """
+        from .events import Refused
+        from .movement import halt
+
+        who = on if on is not None else self.target
+        if who is None:
+            return False
+        halt(self.world, who)
+        self.world.bus.emit(Refused(actor=self.me, what="Moved", power=self.ref))
+        self.world.bus.emit(Note(text=f"{who} stops moving"))
+        return True
+
     def no_run(self, *, until: When = When.EONT, on: int | None = None) -> Effect | None:
         """"It cannot run." The walk is left alone.
 
@@ -27800,7 +27924,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         spot = self.world.get(zone, Position)
         if spot is not None:
             spot.square = (spot.square[0] + dx, spot.square[1] + dy)
-        self.world.zones.refresh()
+        self.world.zones.refresh(zone)
         self.note(f"{self.ref}: zone {zone} moves to {min(z.squares)}")
         return True
 

@@ -182,15 +182,13 @@ def m2242a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("", 6, kind=MINION),
 )
 def m2242a1(c: Cast) -> None:
-    """"15/30" takes the normal range; the long one is a penalty the engine works
-    out from the same number."""
     if c.strike():
         c.hit()
 
@@ -337,7 +335,7 @@ def m5403a0(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=0,
     action=MINOR,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
@@ -531,9 +529,6 @@ def m5589a1(c: Cast) -> None:
     requires_text="must be in its humanoid or hybrid shape",
 )
 def m5590a0(c: Cast) -> None:
-    """The shape Requirement is the named gap: `c.form` holds one but nothing
-    asks which one is standing, so the gate cannot be written in the header or in
-    the body. The blow is exact."""
     if c.strike():
         c.hit()
         _extra_with_advantage(c, 1)

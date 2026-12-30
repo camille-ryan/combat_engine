@@ -182,15 +182,13 @@ def m1298a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
     damage=Damage(bonus=8, kind=MINION),
 )
 def m1298a1(c: Cast) -> None:
-    """Range 20/40: the header carries the normal range, which is the only
-    one `Range` holds."""
     if c.strike():
         c.hit()
 
@@ -352,7 +350,7 @@ def m2644a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),
@@ -447,7 +445,7 @@ def m3842a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
@@ -546,7 +544,7 @@ def m3900a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(8),
+    reach=Ranged(8, long=16),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED],
     attack=Attack(vs=AC, printed=15),
@@ -643,7 +641,7 @@ def m4216a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),

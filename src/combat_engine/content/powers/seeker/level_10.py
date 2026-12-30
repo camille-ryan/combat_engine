@@ -95,6 +95,7 @@ def p11487(c: Cast) -> None:
             for sq in sorted(spread({left}, reach))
             if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
         ]
+        spots = c.seen(spots)
         if spots:
             c.teleport(reach, who=c.me, to=c.choose(spots) or spots[0])
 

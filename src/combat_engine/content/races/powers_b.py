@@ -2061,7 +2061,7 @@ def p16474(c: Cast) -> None:
 def p16477(c: Cast) -> None:
     """The stone Requirement is left as it reads -- `c.terrain` is a property
     of the whole encounter, not of the square underfoot."""
-    c.teleport(10)
+    c.teleport(10, unseen=True)
 
 
 # -- r68 --------------------------------------------------------------------

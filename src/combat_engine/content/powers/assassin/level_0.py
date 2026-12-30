@@ -126,7 +126,8 @@ def _struck_with_a_weapon(squares: int) -> Callable[[World, int, Event], bool]:
     return check
 
 
-def _ends_on_my_attack(c: Cast, effects: list[Effect | None]) -> None:
+def _ends_on_my_attack(c: Cast, effects: list[Effect | None],
+                       until: When = When.EONT) -> None:
     """"The form lasts until you make an attack roll", which no duration
     says: the effects are ended by hand off my own next roll."""
 
@@ -137,7 +138,7 @@ def _ends_on_my_attack(c: Cast, effects: list[Effect | None]) -> None:
             if eff is not None:
                 c.world.effects.end(eff)
 
-    c.watch(AttackRolled, stop, until=When.EONT, on=c.me, label=f"{c.ref} ends")
+    c.watch(AttackRolled, stop, until=until, on=c.me, label=f"{c.ref} ends")
 
 
 def _killed_beside_me(world: World, me: int, ev: Event) -> bool:
@@ -402,7 +403,8 @@ def p14399(c: Cast) -> None:
         )
 
     watcher = c.watch(Hit, retaliate, until=When.EONT, on=c.me)
-    _ends_on_my_attack(c, [armour, watcher])
+    form = c.sustained(armour, watcher)
+    _ends_on_my_attack(c, [form], until=When.ENCOUNTER)
 
 
 # -- the weapon at-wills ----------------------------------------------------
@@ -426,9 +428,7 @@ def p14399(c: Cast) -> None:
     moves_first=("shift", 2),
 )
 def p13793(c: Cast) -> None:
-    """The grab is held on a named effect rather than on `c.grab`, because
-    only an effect can carry the printed Sustain Standard and its payout.
-    **"You cannot make other attacks" is written now**, and "has no
+    """**"You cannot make other attacks" is written now**, and "has no
     `Cast` method" was false: `c.forbid(attacks_only=True)` is that
     sentence, and its own docstring calls `attacks_only` "that second
     card's narrowing". #1341.
@@ -449,16 +449,14 @@ def p13793(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.damage(c.w(2), c.dex_mod)
-    c.grab(on=victim)
-    c.penalty(
+    held = c.grab(on=victim)
+    wary = c.penalty(
         "attack",
         -2,
         until=When.EONT,
         on=victim,
         when=lambda ctx: ctx.get("target") == c.me,
     )
-    hold = c.effect(f"{c.ref} garrote", until=When.SUSTAIN, on=victim, sustain=STANDARD)
-    c.on_sustain(hold, lambda: c.damage(c.w(2), c.dex_mod, on=victim))
     # **`usage=` is required and `attacks_only=` alone bars nothing.**
     # That flag narrows a usage list rather than standing on its own --
     # measured, the first draft left the assassin's basic attack usable --
@@ -468,10 +466,14 @@ def p13793(c: Cast) -> None:
         usage=(Usage.AT_WILL, Usage.ENCOUNTER, Usage.DAILY, Usage.RECHARGE),
         attacks_only=True,
         on=c.me,
-        until=When.SUSTAIN,
+        until=When.EONT,
     )
-    if hold is not None and busy is not None:
-        hold.on_end.append(lambda: c.world.effects.end(busy, "grab ended"))
+    c.sustained(held, wary, busy, cost=STANDARD,
+                then=lambda: c.damage(c.w(2), c.dex_mod, on=victim))
+    # However the grab ends, the rest of it does.
+    if held is not None:
+        held.on_end.extend(lambda e=e: c.end_effect(e, why="grab ended")
+                           for e in (wary, busy) if e is not None)
 
 
 @power(
@@ -609,8 +611,8 @@ def p13806(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.damage(c.w())
-    c.grab(on=victim)
-    c.grants_advantage(until=When.EONT, on=victim, to="team")
+    held = c.grab(on=victim)
+    open_ = c.grants_advantage(until=When.EONT, on=victim, to="team")
     first = c.penalty("escape", 2, on=victim, until=When.EONT)
     if first is not None:
 
@@ -619,8 +621,10 @@ def p13806(c: Cast) -> None:
                 c.world.effects.end(first, "the first escape attempt is past")
 
         first.subs.append(c.world.bus.on(Escaped, spent))
-    hold = c.effect(f"{c.ref} hold", until=When.SUSTAIN, on=victim, sustain=MINOR)
-    c.on_sustain(hold, lambda: c.grab(on=victim))
+    c.sustained(held, open_, first)
+    hold = held
+    if held is not None and open_ is not None:
+        held.on_end.append(lambda: c.end_effect(open_, why="grab ended"))
 
     # *"If you make a melee weapon attack against the target before the
     # grab ends and your `p13799` is not expended, you can use that power

@@ -319,20 +319,15 @@ def m2981a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d6", 4, dtype=DamageType.POISON),
 )
 def m2981a1(c: Cast) -> None:
-    """"Ranged 6/12" is a thrown weapon's range increment. `Range` carries
-    one number and the long increment costs an attack penalty nothing here
-    applies, so the short one is the reach.
-
-    Whether the target was already slowed is asked before the hold goes on,
-    or the hold this row applies would satisfy its own condition.
-    """
+    """Whether the target was already slowed is asked before the hold goes on,
+    or the hold this row applies would satisfy its own condition."""
     if not c.strike():
         return
     c.hit()

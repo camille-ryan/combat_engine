@@ -87,6 +87,7 @@ from combat_engine.content.monsters.level_09.skirmishers import _free_square_wit
 from combat_engine.content.monsters.level_10.brutes import _same_stock
 from combat_engine.content.monsters.level_10.skirmishers import _in_the_saddle
 from combat_engine.content.monsters.level_11.lurkers import _breathe_again
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -380,15 +381,13 @@ def m1093a1(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),
     damage=Damage("1d12", 5),
 )
 def m1093a2(c: Cast) -> None:
-    """The long range is the card's second number and the engine keeps one:
-    the short range is what a monster shoots at."""
     if c.strike():
         c.hit()
 
@@ -1710,7 +1709,7 @@ def m3258a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),
@@ -1901,7 +1900,7 @@ def m3841a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),
@@ -2017,7 +2016,7 @@ def m3843a1(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=_POISON_WEAPON,
     attack=Attack(vs=AC, printed=18),
@@ -2215,7 +2214,7 @@ def m4031a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),
@@ -2232,7 +2231,7 @@ def m4031a1(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=5,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),
@@ -2413,35 +2412,7 @@ def m4464a5(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4464a6(c: Cast) -> None:
-    """A Stealth check at the opening roll, and `InitiativeRolled` is the
-    event that announces one.
-
-    "Cover or concealment" is asked of the board: concealment is a modifier
-    on the creature, and cover is computed between two positions, so the
-    question is whether any enemy's line to it is blocked. The DC is the best
-    passive Perception on the other side, which is what a hidden creature has
-    to beat.
-    """
-    me = c.me
-
-    def opening(ev: Any) -> None:
-        if ev.actor != me:
-            return
-        from combat_engine.engine.query import cover_between
-
-        foes = sorted(enemies(c.world, me))
-        hidden = c.total("concealment", on=me) > 0 or any(
-            cover_between(c.world, foe, me) for foe in foes
-        )
-        if not hidden or not foes:
-            return
-        dc = max(c.passive("perception", of=foe) for foe in foes)
-        if c.check("stealth", dc):
-            c.hide(until=When.ENCOUNTER)
-
-    from combat_engine.engine.events import InitiativeRolled
-
-    c.watch(InitiativeRolled, opening, until=When.ENCOUNTER, on=me, label=c.ref)
+    hides_at_the_start(c)
 
 
 @power(
@@ -2646,7 +2617,7 @@ def m4600a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=22),

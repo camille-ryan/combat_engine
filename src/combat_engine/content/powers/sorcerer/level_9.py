@@ -381,14 +381,14 @@ def p5856(c: Cast) -> None:
     if not area:
         return
     swirl = c.zone(area, label=c.ref, until=When.EONT)
-    c.grant_action("move_zone", MOVE, squares_=6, on=c.me,
-                   until=When.ENCOUNTER)
+    c.grant_action("move_zone", MOVE, squares_=6, zone=swirl)
 
     def whirl(ev: TurnStart) -> None:
         if not ev.ghost and ev.actor in c.world.zones.occupants(swirl):
             c.slide(2, on=ev.actor)
 
-    c.watch(TurnStart, whirl, until=When.EONT, on=c.me, label=f"{c.ref} whirls")
+    c.sustained(
+        swirl, c.watch(TurnStart, whirl, until=When.EONT, on=c.me, label=f"{c.ref} whirls"))
 
 
 @power(
@@ -455,10 +455,7 @@ def p5857(c: Cast) -> None:
 )
 def p12473(c: Cast) -> None:
     """"One creature adjacent to your familiar" has no header spelling -- target
-    lines are sides, not relations -- so it is checked here.
-
-    Dropped: the hit rider and the whole Sustain Minor, both of which are the
-    familiar flanking with you; nothing sets who a creature flanks with."""
+    lines are sides, not relations -- so it is checked here."""
     fam = c.companion()
     if fam is None:
         return
@@ -470,3 +467,5 @@ def p12473(c: Cast) -> None:
         return
     if c.strike():
         c.damage("2d10", c.cha_mod)
+        c.can_flank(on=fam)
+    c.sustained(then=lambda: c.can_flank(on=fam))

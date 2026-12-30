@@ -88,6 +88,7 @@ from combat_engine.engine import (
     power,
     use,
 )
+from combat_engine.engine.cast import MANOEUVRE_AID
 from combat_engine.engine.events import AdjacencyGained, AttackDeclared
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import (
@@ -428,7 +429,7 @@ def m2923a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=10),
@@ -442,9 +443,6 @@ def m2923a1(c: Cast) -> None:
     print it. The fire die is a second damage type on the same hit, which
     `Damage` cannot say either -- it holds one type -- so the weapon die is
     `c.hit()` and the fire is its own small roll.
-
-    The printed range is 20/40; `Range` holds one number and the engine has
-    no long-range penalty to apply, so the normal band is what is written.
     """
     bonus = c.world.scaling.trim(10, c.level)
     for _ in range(2):
@@ -572,22 +570,16 @@ def m3023a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3023a4(c: Cast) -> None:
-    """One point better than everybody else at flanking.
-
-    Flanking is combat advantage and combat advantage is +2, so "a +3 bonus
+    """Flanking is combat advantage and combat advantage is +2, so "a +3 bonus
     instead of +2" is one extra point gated on actually flanking -- asked as
-    the roll is assembled, from the attack context's own `target`.
-
-    The second printed clause, aiding another, is a skill-check rule and the
-    engine has no aid-another to improve; it is left alone rather than
-    approximated with a combat bonus the page does not grant.
-    """
+    the roll is assembled, from the attack context's own `target`."""
     me = c.me
 
     def outflanking(ctx: dict[str, Any]) -> bool:
         foe = ctx.get("target")
         return foe is not None and flanked_by(c.world, foe, me)
 
+    c.change_amount(MANOEUVRE_AID, 3, on=me, until=When.ENCOUNTER)
     c.bonus("attack", 1, until=When.ENCOUNTER, on=me, when=outflanking)
 
 
@@ -646,7 +638,7 @@ def m4793a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=12),
@@ -693,7 +685,7 @@ def m4793a2(c: Cast) -> None:
     level=5,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=FORT, printed=10),
@@ -829,7 +821,7 @@ def m4803a2(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=FORT, printed=10),

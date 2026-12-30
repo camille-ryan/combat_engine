@@ -450,7 +450,7 @@ def m1097a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -1136,7 +1136,7 @@ def m1405a12(c: Cast) -> None:
     keywords=[Keyword.TELEPORTATION],
 )
 def m1405a13(c: Cast) -> None:
-    c.teleport(6)
+    c.teleport(6, unseen=True)
 
 
 # ==========================================================================
@@ -1472,7 +1472,7 @@ def m2083a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -1850,7 +1850,7 @@ def m3235a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -1984,7 +1984,7 @@ def m3586a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=15),
     damage=Damage("1d6", 5),
@@ -2532,7 +2532,7 @@ def m4264a1(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -2620,15 +2620,12 @@ def _m4325_in_humanoid_form(world: World, eid: int) -> bool:
     damage=Damage("2d4", 5),
     requires=_m4325_in_beast_form,
     requires_text="usable only while in its other form",
-    narrative=("skill:endurance",),
 )
 def m4325a0(c: Cast) -> None:
-    """"Exposed to" a disease is a narrative consequence --
-    nothing on a board rolls an Endurance check against an ongoing disease
-    days after the fight."""
     if c.strike():
         c.hit()
         c.ongoing(3)
+        c.expose("x5_23")
 
 
 @power(
@@ -2655,7 +2652,7 @@ def m4325a1(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -2814,7 +2811,7 @@ def m4471a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),

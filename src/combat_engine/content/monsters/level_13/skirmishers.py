@@ -1428,6 +1428,7 @@ def m4807a4(c: Cast) -> None:
         return
     c.teleport(7, who=victim)
     beside = _free_square_within(c, victim, 1)
+    beside = c.seen(beside)
     if beside:
         where = c.world.decide(me, "teleport", beside, f"{c.ref}: where it lands")
         c.teleport(max(1, distance(c.here, where)), to=where)

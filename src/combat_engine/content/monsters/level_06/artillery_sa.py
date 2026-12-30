@@ -51,6 +51,7 @@ from combat_engine.content.monsters.level_05.lurkers_sa import (
     _DISLIKED_ROLL,
     _disliked_my_roll,
 )
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
@@ -81,7 +82,6 @@ from combat_engine.engine import (
     CloseBlast,
     CloseBurst,
     Condition,
-    Cover,
     Damage,
     DamageType,
     Effect,
@@ -104,25 +104,16 @@ from combat_engine.engine.events import (
     Died,
     Dropped,
     Hit,
-    InitiativeRolled,
     TurnEnd,
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import cover_between, distance_between
+from combat_engine.engine.query import distance_between
 from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, targets_me
 
 # --------------------------------------------------------------------------
 # Shared shapes
 # --------------------------------------------------------------------------
-
-
-def _hides_if_it_can(c: Cast) -> None:
-    """Checked, not rolled -- the engine has no opposed Stealth check, so
-    cover or concealment decides it outright."""
-    foes = c.enemies()
-    if not foes or any(cover_between(c.world, foe, c.me) is not Cover.NONE for foe in foes):
-        c.hide()
 
 
 def _physical(ctx: dict[str, Any]) -> bool:
@@ -871,16 +862,7 @@ def m3238a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3238a5(c: Cast) -> None:
-    me = c.me
-
-    def rolled(ev: InitiativeRolled) -> None:
-        if ev.actor == me:
-            _hides_if_it_can(c)
-
-    c.watch(
-        InitiativeRolled, rolled, until=When.ENCOUNTER, on=me, once=True,
-        label=f"{c.ref} open",
-    )
+    hides_at_the_start(c)
 
 
 # ==========================================================================
@@ -1006,7 +988,7 @@ def m3314a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
@@ -1551,7 +1533,7 @@ def m4771a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
@@ -2011,7 +1993,7 @@ def m5840a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),

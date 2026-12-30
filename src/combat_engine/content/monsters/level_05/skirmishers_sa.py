@@ -66,6 +66,7 @@ from combat_engine.content.monsters.level_03.artillery_sa import _death_throe
 from combat_engine.content.monsters.level_04.brutes import _is_bloodied
 from combat_engine.content.monsters.level_05.artillery_sa import _bloodied_edge
 from combat_engine.content.monsters.level_05.brutes_sa import _i_charged
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -114,7 +115,6 @@ from combat_engine.engine.events import (
     Dropped,
     EffectApplied,
     Hit,
-    InitiativeRolled,
     Miss,
     TurnStart,
 )
@@ -366,7 +366,7 @@ def m1165a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -450,7 +450,7 @@ def m1498a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
@@ -1260,7 +1260,7 @@ def m4249a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
@@ -1415,7 +1415,7 @@ def m4418a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
@@ -1839,10 +1839,8 @@ def m5404a1(c: Cast) -> None:
     attack=Attack(vs=REF, printed=8),
 )
 def m5404a2(c: Cast) -> None:
-    """The whole of the Hit line is the exposure, so the hit has to be
-    checked for its own sake -- `c.strike()` bare threw the result away."""
     if c.strike():
-        c.contract("x5_23")
+        c.expose("x5_23")
 
 
 @power(
@@ -2110,7 +2108,6 @@ def m5599a1(c: Cast) -> None:
     damage=Damage("1d6", 5),
     requires=_shapes("rat", "hybrid"),
     requires_text="it must be in its beast or hybrid form",
-    dropped=("x5_21",),
 )
 def m5599a2(c: Cast) -> None:
     if c.strike():
@@ -2118,6 +2115,7 @@ def m5599a2(c: Cast) -> None:
         victim = c.target
         if victim is not None and has_combat_advantage(c.world, c.me, victim):
             c.ongoing(5, on=victim)
+        c.expose("x5_21")
 
 
 @power(
@@ -2518,20 +2516,7 @@ def m5892a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5923a0(c: Cast) -> None:
-    """The cover-or-concealment half is not asked -- there is no reliable
-    "does it have cover right now" query at the moment initiative rolls --
-    so the Stealth check is offered unconditionally, which is the generous
-    side of the same judgement call."""
-    me = c.me
-
-    def opener(ev: InitiativeRolled) -> None:
-        if getattr(ev, "actor", None) != me:
-            return
-        c.hide(until=When.ENCOUNTER)
-
-    c.watch(
-        InitiativeRolled, opener, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} opener"
-    )
+    hides_at_the_start(c)
 
 
 @power(

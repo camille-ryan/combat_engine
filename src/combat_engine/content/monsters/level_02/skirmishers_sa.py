@@ -60,9 +60,9 @@ from combat_engine.content.monsters.level_01.skirmishers_sa import (
 )
 from combat_engine.content.monsters.level_02.skirmishers import (
     _advantage_rider,
-    _conceal,
     _had_advantage,
 )
+from combat_engine.content.monsters.opening import hides_at_the_start, tries_to_hide
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1079,15 +1079,13 @@ def m1508a0(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=6),
     damage=Damage("1d4", 3),
 )
 def m1508a1(c: Cast) -> None:
-    """"5/10" takes the normal range: the band beyond it costs the creature
-    two to hit, which is a penalty and not a reach."""
     if c.strike():
         c.hit()
 
@@ -1156,7 +1154,7 @@ def m1523a0(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),
@@ -1374,7 +1372,7 @@ def m3211a1(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=6),
@@ -1541,7 +1539,7 @@ def m3325a0(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=6),
@@ -1741,7 +1739,7 @@ def m3538a0(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),
@@ -2244,20 +2242,9 @@ def m4691a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    narrative=("skill:stealth",),
 )
 def m4691a4(c: Cast) -> None:
-    """Out of sight before the fight starts, wherever the ground allows it.
-
-    The printed line lowers what hiding *requires* -- any cover or any
-    concealment rather than superior cover -- at one moment, the initiative
-    check. There is no requirement in the engine to lower and no stealth check
-    rolled on a board, so the narrowing has no combat meaning and what is left
-    that can be said is the consequence: as the fight opens it is unseen by
-    everybody whose line to it is blocked. A trait rather than a repeated
-    action, because the printed moment happens once.
-    """
-    _conceal(c)
+    hides_at_the_start(c)
 
 
 # --------------------------------------------------------------------------
@@ -2287,7 +2274,7 @@ def m4693a0(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),
@@ -2719,21 +2706,13 @@ def m5393a1(c: Cast) -> None:
     keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),
     damage=Damage("1d8", 6, kind=LIMITED),
-    narrative=("skill:stealth",),
 )
 def m5393a2(c: Cast) -> None:
-    """Strike, withdraw, and vanish wherever the ground allows it.
-
-    The stealth check is the narrative clause: no check is rolled on a board
-    and there is no hiding requirement to lower, so what is written is the
-    consequence the printed line is after -- unseen by everybody whose line to
-    it the retreat has broken.
-    """
     if c.strike():
         c.hit()
         c.ongoing(5, DamageType.POISON)
     c.shift(5)
-    _conceal(c)
+    tries_to_hide(c)
 
 
 # --------------------------------------------------------------------------
@@ -2837,7 +2816,7 @@ def m6027a1(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),
@@ -2961,14 +2940,8 @@ def m6396a2(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m6396a3(c: Cast) -> None:
-    """A cloud that blinds whoever is inside it.
-
-    What is dropped is the exemption the card prints: the zone blocks line of
-    sight for every creature **except this one**, and `c.zone(blocks_sight=)`
-    is terrain that blinds both sides with nothing to carve out. The blind the
-    occupants take is written per creature and lifted as they leave, which is
-    what "while entirely in the cloud" means.
-    """
+    """The blind the occupants take is written per creature and lifted as they leave,
+    which is what "while entirely in the cloud" means."""
     _blinding_cloud(c, 1)
 
 
@@ -3567,7 +3540,7 @@ def m862a0(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),

@@ -1429,7 +1429,7 @@ def i2100x1(c: Cast) -> None:
     cls=ITEM,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, by_weapon=True, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.AUGMENTABLE],
     attack=Attack(STR, vs=AC),

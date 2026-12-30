@@ -1923,7 +1923,7 @@ def f1713b(c: Cast) -> None:
             c.slide(3, on=ev.actor)
             c.slowed(on=ev.actor, until=When.EOT)
 
-    c.watch(TurnStart, herd, on=c.me, until=When.EONT)
+    c.sustained(barrier, c.watch(TurnStart, herd, on=c.me, until=When.EONT))
 
 
 # -- the divine multiclass family -------------------------------------------

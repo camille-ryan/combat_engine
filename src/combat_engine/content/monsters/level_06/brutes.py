@@ -675,16 +675,12 @@ def m3032a0(c: Cast) -> None:
 def m3032a1(c: Cast) -> None:
     """The bloodied half of m3032a3 lives here rather than there: it changes
     the number *this* row deals, and a trait cannot reach into another row's
-    ongoing damage without reproducing the line in two places.
-
-    The contagion is a disease track the engine has no model of, so it is
-    noted rather than invented.
-    """
+    ongoing damage without reproducing the line in two places."""
     if not c.strike():
         return
     c.hit()
     c.ongoing(10 if c.bloodied(c.me) else 5)
-    c.note("m3032a1: the target is exposed to this stat block's disease")
+    c.expose("x5_36")
 
 
 _M3032_DOWN = "the m3032 drops to 0 hit points"
@@ -1966,15 +1962,14 @@ def m4988a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d8", 5),
 )
 def m4988a1(c: Cast) -> None:
-    """Range 15/30: the header carries the short range, which is the only one
-    the engine measures. An Effect line, so the mark is laid on a miss too."""
+    """An Effect line, so the mark is laid on a miss too."""
     if c.strike():
         c.hit()
     c.mark()

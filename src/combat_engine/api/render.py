@@ -628,6 +628,21 @@ _STATES = {
 }
 
 
+#: How the engine's own notes open: whoever it is about by number, and what they do.
+_DOER = re.compile(r"^(\d+) (?=(?:sheds|takes|picks|spends|lets|fail(?:s|ed)|stops|regains|gains"
+                   r"|prepares|draws|stows|drops|calls|carries|is|descends|catches|placed"
+                   r"|stands|cannot|stays) )|^(\d+) (?=stands$)")
+
+
+def _noted(session: Session, text: str) -> str:
+    """A note of the engine's, with a name where it has a number."""
+    who = _DOER.match(text)
+    if who is None:
+        return session.wire.in_text(text)
+    return (f"{_name(session, int(who[1] or who[2]))} "
+            f"{session.wire.in_text(text[who.end():])}")
+
+
 def _state(word: str, *, over: bool = False) -> str:
     """What to say of whoever a condition comes on, or leaves."""
     if word in _STATES:
@@ -2459,6 +2474,8 @@ def narrate_span(session: Session, events: list[Event],
         elif kind == "ConditionApplied" and not (
                 d["target"] in {*built, *fell} and d["condition"] in _FALLEN):
             lines.append(f"{_name(session, d['target'])} {_state(d['condition'])}")
+        elif kind == "Note" and d["text"].endswith(" stops moving"):
+            lines.append(_noted(session, d["text"]))
         elif kind == "ForcedMove":
             floor = d["power"] if d["power"] in session.dangers else ""
             this = (d["target"], _FORCED[d["how"]], floor)
@@ -2632,7 +2649,7 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "EffectExpired":
         return f"{who('actor')}: {_effect_name(session, d['what'])} ends ({wire.in_text(d['why'])})"
     if kind == "Note":
-        return wire.in_text(d.get("text", ""))
+        return _noted(session, d.get("text", ""))
     return ""
 
 

@@ -799,15 +799,13 @@ def m1586a3(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d8", 5),
 )
 def m1586a4(c: Cast) -> None:
-    """Range 10/20: the header carries the short range, which is the only one
-    `Range` holds and the one this can throw at without a penalty."""
     if c.strike():
         c.hit()
 
@@ -1863,8 +1861,7 @@ def m2634a5(c: Cast) -> None:
 
     The +5 and the automatic critical are m227a4's arrangement narrowed to
     this creature's own swings -- "the next melee attack m2634 makes" rather
-    than anybody's. There is still no `Cast` method for writing a critical
-    onto an attack that has not happened; see the report.
+    than anybody's.
     """
     victim = c.target
     if victim is None:
@@ -1963,14 +1960,13 @@ def m2635a2(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=16),
     damage=Damage("2d8", 2),
 )
 def m2635a3(c: Cast) -> None:
-    """Range 15/30: the header carries the short range."""
     if c.strike():
         c.hit()
 
@@ -2007,15 +2003,13 @@ def m2714a0(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=18),
     damage=Damage("2d6", 5),
 )
 def m2714a1(c: Cast) -> None:
-    """Range 10/20 takes the short range, and the bloodied differential is
-    m2714a4's."""
     if c.strike():
         c.hit()
 

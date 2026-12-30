@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from combat_engine.content.sight import sees_badly
 from combat_engine.engine import (
     AC,
@@ -25,6 +27,7 @@ from combat_engine.engine import (
     Melee,
     TurnStart,
     When,
+    get,
     power,
     spread,
 )
@@ -68,7 +71,7 @@ def p10283(c: Cast) -> None:
         if who is not None:
             c.save(on=who, bonus=c.wis_mod)
 
-    c.watch(DamageApplied, payout, until=When.EONT)
+    c.sustained(zone, c.watch(DamageApplied, payout, until=When.EONT))
 
 
 @power(
@@ -123,6 +126,11 @@ def p10284(c: Cast) -> None:
         c.restore_use(c.ref)
 
 
+def _in_melee(ctx: dict[str, Any]) -> bool:
+    row = get(ctx.get("power") or "")
+    return row is not None and row.reach is not None and row.reach.kind == "melee"
+
+
 @power(
     "p11099",
     level=5,
@@ -135,17 +143,16 @@ def p10284(c: Cast) -> None:
     attack=Attack(CHA, vs=AC),
 )
 def p11099(c: Cast) -> None:
-    """A zone that stays centred on you is an aura. The insubstantial clause is
-    dropped: nothing lets an attack ignore that quality."""
+    """A zone that stays centred on you is an aura."""
     if c.strike():
         c.damage(c.w(2), c.cha_mod)
-    if not c.last or not c.con_mod:
+    if not c.last:
         return
-    c.aura(1, until=When.EONT)
-    for ally in c.allies():
-        c.bonus(
-            "damage", c.con_mod, on=ally, until=When.EONT,
-            when=lambda _ctx, a=ally: c.distance(to=a) <= 1, kind="power")
+    ring = c.aura(1, until=When.EONT)
+    c.sustained(ring)
+    c.grants_in(ring, "damage", c.con_mod, side="ally", kind="power")
+    c.grants_in(ring, "ignore insubstantial", 1, side="ally", kind="untyped",
+                when=_in_melee)
 
 
 @power(
@@ -231,9 +238,6 @@ def p12948(c: Cast) -> None:
     attack=Attack(CHA, vs=WILL),
 )
 def p12949(c: Cast) -> None:
-    """"Enemies are weakened while adjacent to you" has no continuous form -- a
-    condition cannot be gated on a distance -- so it is laid on whoever is
-    adjacent now and re-laid on any enemy starting its turn adjacent."""
     if c.strike():
         c.pull(5)
         if c.adjacent():
@@ -241,29 +245,20 @@ def p12949(c: Cast) -> None:
     if not c.last:
         return
 
-    def weaken(who: int) -> None:
-        c.weakened(on=who, until=When.EONT)
-
-    for foe in c.within(1, side="enemy"):
-        weaken(foe)
-
-    def tick(ev: TurnStart) -> None:
-        if ev.actor in c.within(1, side="enemy"):
-            weaken(ev.actor)
-
-    c.watch(TurnStart, tick, until=When.EONT)
-
-    struck: dict[int, int] = {}
+    ring = c.aura(1, until=When.EONT)
+    c.zone_condition(ring, Condition.WEAKENED)
+    struck: dict[int, tuple[int, int | None]] = {}
 
     def lash(ev: DamageApplied) -> None:
         if ev.target not in c.within(1, side="enemy"):
             return
-        if struck.get(ev.target) == c.world.round:
+        now = c.world.round, c.world.turn
+        if struck.get(ev.target) == now:
             return
-        struck[ev.target] = c.world.round
+        struck[ev.target] = now
         c.flat(c.cha_mod, dtype=DamageType.PSYCHIC, on=ev.target, from_attack=False)
 
-    c.watch(DamageApplied, lash, until=When.EONT)
+    c.sustained(ring, c.watch(DamageApplied, lash, until=When.EONT))
 
 
 @power(

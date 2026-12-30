@@ -144,12 +144,16 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Does using this row let its **user** move? #1093's technique.
 - `query.prefers_range(world: 'World', eid: 'int') -> 'bool'`
   - Does this creature want to be *out* of melee?
+- `query.provoked_by_moving(world: 'World', taker: 'int', who: 'int') -> 'bool'`
+  - "If a move provoked the attack": is `taker` answering a step of `who`'s right now?
 - `query.ran_this_action(world: 'World', eid: 'int') -> 'bool'`
   - Was this creature's current move action a **run**?
 - `query.range_profile(world: 'World', eid: 'int') -> 'str'`
   - What this creature can reach with: melee, ranged, hybrid, or none.
 - `query.sealed(world: 'World', eid: 'int', other: 'int | None' = None) -> 'bool'`
   - Is this creature inside something, out of reach in both directions?
+- `query.sees_square(world: 'World', eid: 'int', to: 'Square') -> 'bool'`
+  - Can this creature see that square? *"You have to be able to see your
 - `query.sight_squares(world: 'World', eid: 'int') -> 'frozenset[Square]'`
   - Where this creature's line of sight is traced **from**.
 - `query.spared_count(world: 'World', actor: 'int', p: 'Power', origin: 'Square | None' = None, branch: 'int' = 0, augment: 'int' = 0) -> 'int'`

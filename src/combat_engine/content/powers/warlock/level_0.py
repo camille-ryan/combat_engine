@@ -112,7 +112,7 @@ ADJACENT_SWING = Trigger(
 
 def _beside(c: Cast) -> Square | None:
     """A free square next to the caster, for a row that names the destination."""
-    for sq in sorted(spread({c.here}, 1) - {c.here}):
+    for sq in c.seen(sorted(spread({c.here}, 1) - {c.here}), rest=True):
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None:
             return sq
     return None

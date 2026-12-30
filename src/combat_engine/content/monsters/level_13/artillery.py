@@ -876,15 +876,13 @@ def m4817a2(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=MINOR,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
     damage=Damage("1d8", 5),
 )
 def m4817a3(c: Cast) -> None:
-    """10/20 is a normal range and a long one, and `Range` holds one
-    number."""
     if c.strike():
         c.hit()
 

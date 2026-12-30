@@ -29,6 +29,7 @@ from typing import Any
 
 from combat_engine.content.monsters.forms import _shapechange, _shapes
 from combat_engine.content.monsters.level_01 import aquatic_edge
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -54,7 +55,6 @@ from combat_engine.engine import (
     Cast,
     CloseBlast,
     CloseBurst,
-    Cover,
     Damage,
     DamageType,
     Ident,
@@ -81,7 +81,7 @@ from combat_engine.engine.events import (
     SurgeSpent,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import cover_between, distance_between, flanked_by, team
+from combat_engine.engine.query import distance_between, flanked_by, team
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
@@ -90,18 +90,6 @@ from combat_engine.engine.triggers import (
     by_ranged,
     targets_me,
 )
-
-
-def _conceal(c: Cast) -> None:
-    """Unseen by every enemy whose line to the creature is blocked.
-
-    There are no skill checks in the engine, so the printed Stealth check is
-    taken as made; the cover is testable and is asked of each enemy
-    separately, because one may have a clear line where another does not.
-    """
-    for foe in c.enemies():
-        if not c.is_hidden(from_=foe) and cover_between(c.world, foe, c.me) is not Cover.NONE:
-            c.hide(from_=foe)
 
 
 def _vanish(c: Cast) -> None:
@@ -268,9 +256,7 @@ def m235a5(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m235a6(c: Cast) -> None:
-    """Filed as a standard action and plainly a trait: the moment it names
-    is the initiative check, which is when a trait is armed anyway."""
-    _conceal(c)
+    hides_at_the_start(c)
 
 
 # --------------------------------------------------------------------------

@@ -227,15 +227,13 @@ def m164a0(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14),
     damage=Damage("1d6", 4),
 )
 def m164a1(c: Cast) -> None:
-    """10/20 is a normal range and a long one, and `Range` holds one number,
-    so the normal range is written."""
     if c.strike():
         c.hit()
         _coated(c, c.target)
@@ -1170,8 +1168,7 @@ def m4941a1(c: Cast) -> None:
     -- `c.damage` sources everything to the caster, which is the compromise
     every rider of this shape in the tree makes.
 
-    The disease itself has nowhere to go: the engine holds no diseases and no
-    track to move along, so being exposed is noted. The saving throw the
+    The saving throw the
     second paragraph offers is `Effects.save` called outright, because
     `c.save` answers only a `When.SAVE_ENDS` effect and this hold has been
     taken off that clock by the sentence above it.
@@ -1182,7 +1179,7 @@ def m4941a1(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.note("m4941a1: the target is exposed to the m4941's corruption")
+    c.expose("x5_31", on=victim)
 
     def rides(hold: Effect) -> None:
         veil = c.invisible(to=victim, until=When.ENCOUNTER)

@@ -67,6 +67,7 @@ from .query import (
     light_concealment,
     power_conditions,
     takes_half,
+    unseen_by,
 )
 from .query import squares as _squares
 from .query import team as _side_of
@@ -342,6 +343,7 @@ def situational_attack(
         #
         # Only a melee or a ranged attack pays for it. An area or a close one pays when
         # the card that conceals says so. #2321.
+        unseen = False
         if ctx.get("reach") in _BY_AREA:
             from_concealment = int(concealment_of(
                 world, target, ctx, what=CONCEALED_FROM_AREA))
@@ -350,6 +352,11 @@ def situational_attack(
                 int(concealment_of(world, target, ctx)),
                 int(light_concealment(world, attacker, target)),
             )
+            # *"You can't see the target"* is total concealment, PHB 281. The blind see
+            # nobody, so this is their -5 as well. #2644.
+            unseen = unseen_by(world, attacker, target)
+            if unseen:
+                from_concealment = int(Cover.SUPERIOR)
         if from_cover <= max(cover_waived(world, attacker, target, ctx),
                              _mods(world, attacker, "ignore_cover_alone", ctx)):
             from_cover = 0
@@ -383,7 +390,8 @@ def situational_attack(
         if cap and worst > cap:
             worst = cap
         situational -= worst
-        told.append(Share(-worst, "concealment" if from_concealment > from_cover else "cover"))
+        told.append(Share(-worst, "cover" if from_concealment <= from_cover
+                          else "unseen" if unseen else "concealment"))
     for what, n in (
         ("range", -_long_range(world, attacker, target, power, branch, ctx)),
         ("mark", _mark_penalty(world, attacker, among or (target,))),
@@ -1593,9 +1601,9 @@ def _long_range(
 ) -> int:
     """-2 for shooting past a ranged weapon's normal range.
 
-    Only a **weapon** prints two numbers. A power whose range line reads
-    "Ranged 10" has one, and no penalty anywhere in it, so this asks the
-    weapon in hand rather than the row. Beyond the long range the shot is
+    A stat block's own line prints both, "Ranged 20/40", and `Range.long` holds the
+    second. #2628. A hero's says "Ranged weapon", so this asks the weapon in hand; one that
+    reads "Ranged 10" has no penalty anywhere in it. Beyond the long range the shot is
     simply impossible, and nothing here enforces that -- the board is
     smaller than any long range in the table, so the cap has never had a
     situation to be wrong in, and charging a penalty for a distance that
@@ -1616,16 +1624,19 @@ def _long_range(
     from combat_engine.engine.dsl import _stretched, get
 
     p = get(power)
-    from combat_engine.engine.dsl import keywords_of
+    from combat_engine.engine.dsl import keywords_of, reach_of
 
-    if p is None or Keyword.WEAPON not in keywords_of(world, attacker, p):
+    if p is None or p.reach_of(branch).kind != "ranged":
         return 0
-    if p.reach_of(branch).kind != "ranged":
-        return 0
-    gear = world.get(attacker, Gear)
-    weapon = gear.aimed if gear is not None else None
-    # What fires, or else what is thrown: the same order `dsl` takes the range in.
-    band = (weapon.ranged or weapon.thrown) if weapon is not None else None
+    line = reach_of(world, attacker, p, branch)
+    band: tuple[int, int] | None = None
+    if Keyword.WEAPON in keywords_of(world, attacker, p):
+        gear = world.get(attacker, Gear)
+        weapon = gear.aimed if gear is not None else None
+        # What fires, or else what is thrown: the same order `dsl` takes the range in.
+        band = (weapon.ranged or weapon.thrown) if weapon is not None else None
+    if band is None and line.long:
+        band = line.size, line.long
     if band is None:
         return 0
     normal = band[0] + _stretched(

@@ -410,6 +410,7 @@ def p13956(c: Cast) -> None:
         for sq in spread({c.here}, 5)
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     )
+    room = c.seen(room)
     if not room:
         return
     where = room[0]

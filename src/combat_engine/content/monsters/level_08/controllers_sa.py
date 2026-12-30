@@ -602,6 +602,7 @@ def m115704a3(c: Cast) -> None:
         sq for sq in candidates
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     ]
+    free = c.seen(free)
     if not free:
         return
     dest = min(free, key=lambda sq: distance(c.here, sq))
@@ -906,13 +907,12 @@ def m1812a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=13),
 )
 def m1812a1(c: Cast) -> None:
-    """Printed band "5/10" -- the shorter number."""
     if not c.strike():
         return
     bonus = 7 if c.bloodied(on=c.me) else 5
@@ -1897,14 +1897,13 @@ def m3290a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("1d8", 7),
 )
 def m3290a1(c: Cast) -> None:
-    """Printed band "15/30" -- the shorter number."""
     if c.strike():
         c.hit()
         c.slowed(until=When.EONT)
@@ -3607,14 +3606,13 @@ def m4326a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.ILLUSION, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("2d6", 3),
 )
 def m4326a1(c: Cast) -> None:
-    """Printed band "15/30" -- the shorter number."""
     if not c.strike():
         return
     c.hit()
@@ -3684,7 +3682,6 @@ def m4326a4(c: Cast) -> None:
         return
     if c.first:
         ring = c.zone(c.area(), until=When.EONT, label=c.ref, sustain=MINOR)
-        squares_ = frozenset(c.area())
 
         def apply_zone_effects(who: int) -> None:
             c.condition(Condition.DEAFENED, Condition.SLOWED, until=When.EONT, on=who)
@@ -3698,13 +3695,15 @@ def m4326a4(c: Cast) -> None:
             if (
                 not ev.ghost
                 and ev.actor in c.enemies()
-                and ev.actor in c.in_squares(squares_, side="any")
+                and ev.actor in c.world.zones.occupants(ring)
             ):
                 c.flat(5, dtype=DamageType.PSYCHIC, on=ev.actor)
                 apply_zone_effects(ev.actor)
 
-        c.watch(ZoneEntered, entered, until=When.EONT, on=me, label=f"{c.ref} zone")
-        c.watch(TurnStart, started, until=When.EONT, on=me, label=f"{c.ref} zone")
+        c.sustained(
+            ring,
+            c.watch(ZoneEntered, entered, until=When.EONT, on=me, label=f"{c.ref} zone"),
+            c.watch(TurnStart, started, until=When.EONT, on=me, label=f"{c.ref} zone"))
     if c.strike():
         c.hit()
 

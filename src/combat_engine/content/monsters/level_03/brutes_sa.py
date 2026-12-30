@@ -1154,7 +1154,7 @@ def m4247a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=5),
@@ -1436,15 +1436,10 @@ def m4738a1(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=6),
 )
 def m4738a2(c: Cast) -> None:
-    """The header's attack line is the *secondary* one, because that is the
-    only roll this row makes itself: the two primaries are the other two rows,
-    used in turn.
-
-    What a landed secondary does is written now -- `x5_23` is a row since
-    #389, and `c.strike()` has to be *tested* rather than called for its own
-    sake, which is what hid the clause here."""
+    """The header's attack line is the *secondary* one, the only roll this row makes
+    itself: the two primaries are the other two rows, used in turn."""
     if _both_hit(c, "m4738a0", "m4738a1") and c.strike():
-        c.contract("x5_23")
+        c.expose("x5_23")
 
 
 @power(
@@ -1452,7 +1447,7 @@ def m4738a2(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=6),

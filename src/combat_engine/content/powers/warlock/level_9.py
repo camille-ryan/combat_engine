@@ -57,6 +57,7 @@ def _yank(c: Cast, victim: int) -> bool:
         for sq in spread({c.here}, 3)
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     )
+    room = c.seen(room)
     where = c.choose(room, "where it lands")
     if where is None:
         return False

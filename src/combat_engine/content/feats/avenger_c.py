@@ -228,6 +228,7 @@ def f2747(c: Cast) -> None:
             and c.world.grid.occupant(sq) is None
             and distance(sq, c.here) <= 5
         ]
+        spots = c.seen(spots)
         spots.sort(key=lambda sq: distance(sq, c.here))
         to = c.choose(spots, f"{c.ref}: where to teleport", optional=True)
         if to is not None:

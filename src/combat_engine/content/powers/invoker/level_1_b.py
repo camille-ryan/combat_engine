@@ -175,8 +175,7 @@ def p11283(c: Cast) -> None:
     monster rows grant it this way. #1342."""
     if c.first:
         light = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR)
-        c.grant_action("move_zone", MOVE, squares_=6, on=c.me,
-                       until=When.ENCOUNTER)
+        c.grant_action("move_zone", MOVE, squares_=6, zone=light)
         for foe in c.enemies():
             for what in ("attack", "save", *DEFENCES):
                 c.penalty(
@@ -329,20 +328,20 @@ def p7159(c: Cast) -> None:
     attack=Attack(WIS, vs=REF),
 )
 def p7160(c: Cast) -> None:
-    """"Cold and fire" is one number of two types and damage carries one
-    type, so it is dealt as fire throughout. The zone bites on starting a
+    """The zone bites on starting a
     turn inside it and not on entering, which is what is printed --
     `c.hazard` would add the entry half."""
+    both_ = (DamageType.COLD, DamageType.FIRE)
     if c.first:
         hail = c.zone(c.area(), until=When.EONT)
 
         def chill(ev: TurnStart, z: int = hail) -> None:
             if not ev.ghost and ev.actor in c.world.zones.occupants(z):
-                c.flat(5, dtype=DamageType.FIRE, on=ev.actor)
+                c.flat(5, dtypes=both_, on=ev.actor)
 
-        c.watch(TurnStart, chill, until=When.EONT)
+        c.sustained(hail, c.watch(TurnStart, chill, until=When.EONT))
     if c.strike():
-        c.damage("2d6", c.wis_mod, dtype=DamageType.FIRE)
+        c.damage("2d6", c.wis_mod, dtypes=both_)
 
 
 @power(

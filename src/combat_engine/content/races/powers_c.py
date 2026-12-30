@@ -778,9 +778,19 @@ def p16032(c: Cast) -> None:
             c.world.zones.end(eid, "this power used again")
     spots = [sq for sq in sorted(c.area())
              if c.world.grid.occupant(sq) is None][:4]
-    for sq in spots:
-        c.zone(spread({sq}, 2), label=c.ref, until=When.EONT,
-               obscured=Light.DIM)
+    forms = [c.zone(spread({sq}, 2), label=c.ref, until=When.EONT, obscured=Light.DIM)
+             for sq in spots]
+
+    def drift() -> None:
+        left = list(forms)
+        for _ in range(2):
+            form = c.choose(left, f"{c.ref}: which form moves", optional=True) if left else None
+            if form is None:
+                return
+            left.remove(form)
+            c.move_zone(form, 5)
+
+    c.sustained(*forms, then=drift)
 
 
 @power(

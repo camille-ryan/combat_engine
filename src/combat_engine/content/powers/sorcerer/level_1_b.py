@@ -369,7 +369,8 @@ def p5266(c: Cast) -> None:
                     from_attack=False,
                 )
 
-    c.watch(Hit, shove, until=When.EONT, on=me, label=f"{c.ref} recoil", waits=True)
+    c.sustained(
+        c.watch(Hit, shove, until=When.EONT, on=me, label=f"{c.ref} recoil", waits=True))
 
 
 @power(

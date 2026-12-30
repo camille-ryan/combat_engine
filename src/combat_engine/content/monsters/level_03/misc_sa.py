@@ -17,8 +17,8 @@ Two conventions earn their keep here:
 
 from __future__ import annotations
 
-from combat_engine.content.monsters.level_02.skirmishers import _conceal
 from combat_engine.content.monsters.level_03.skirmishers import _vanish_until_it_swings
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -56,10 +56,7 @@ from combat_engine.engine.triggers import Trigger, targets_me
     target=NO_TARGET,
 )
 def m6394a0(c: Cast) -> None:
-    """"When he rolls initiative" is the moment a trait is armed, so the hiding
-    is simply done here. There is no check to roll: the printed line lowers
-    what hiding *requires*, and what is left to say is the consequence."""
-    _conceal(c)
+    hides_at_the_start(c)
 
 
 @power(

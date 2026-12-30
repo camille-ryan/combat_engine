@@ -363,7 +363,7 @@ def m1146a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
@@ -741,7 +741,7 @@ def m1819a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
@@ -1146,7 +1146,7 @@ def m2077a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=MeleeOrRanged(1, 5),
+    reach=MeleeOrRanged(1, 5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
@@ -1419,7 +1419,7 @@ def m3289a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
@@ -1586,7 +1586,7 @@ def m3310a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
@@ -1964,7 +1964,7 @@ def m3675a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
@@ -2486,9 +2486,6 @@ _M5293_DMG = "the m5293 takes damage"
     on=Trigger(DamageApplied, targets_me, _M5293_DMG),
 )
 def m5293a5(c: Cast) -> None:
-    """The early end -- "until after it hits or misses" -- is not asked;
-    the fixed end of its next turn is the safe upper bound that is
-    written."""
     c.invisible(until=When.EONT, until_it_attacks=True)
 
 

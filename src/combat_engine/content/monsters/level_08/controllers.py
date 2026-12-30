@@ -1525,16 +1525,13 @@ def m5010a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=UpTo(2),
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("2d4", 4),
 )
 def m5010a1(c: Cast) -> None:
-    """"Ranged 10/20" is a normal and a long range; `Range` carries one
-    number, so the row is written at the normal one and a shot past it takes
-    no penalty because there is nowhere to record that it should."""
     if c.strike():
         c.hit()
 

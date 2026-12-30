@@ -543,7 +543,7 @@ def p7076(c: Cast) -> None:
     """The penalty is an Effect line, so it lands whether or not the bolt did."""
     if c.strike():
         c.damage("3d6", c.wis_mod, dtype=DamageType.RADIANT)
-    c.penalty("damage", 5 + c.cha_mod, until=When.EONT)
+    c.sustained(c.penalty("damage", 5 + c.cha_mod, until=When.EONT))
 
 
 @power(
@@ -572,7 +572,7 @@ def p7077(c: Cast) -> None:
         if ev.actor in c.world.zones.occupants(zone):
             c.penalty("attack", 2, on=ev.actor, until=When.EOTNT)
 
-    c.watch(TurnStart, began, until=When.EONT, label=f"{c.ref} glare")
+    c.sustained(zone, c.watch(TurnStart, began, until=When.EONT, label=f"{c.ref} glare"))
 
 
 @power(
@@ -593,8 +593,8 @@ def p7078(c: Cast) -> None:
     if c.first:
         # A blast does not cover the caster's own square, and the printed
         # line names the caster anyway.
-        for friend in {c.me, *c.in_squares(c.area(), side="ally")}:
-            c.resist(5, until=When.EONT, on=friend)
+        c.sustained(*(c.resist(5, until=When.EONT, on=friend)
+                      for friend in sorted({c.me, *c.in_squares(c.area(), side="ally")})))
 
 
 @power(

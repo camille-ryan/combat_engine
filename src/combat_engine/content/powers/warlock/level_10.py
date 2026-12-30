@@ -151,11 +151,7 @@ def p1328(c: Cast) -> None:
     keywords=[Keyword.ARCANE, Keyword.TELEPORTATION],
 )
 def p662(c: Cast) -> None:
-    """"You do not need line of sight" needs no saying: `c.teleport` offers
-    every square within range that the warlock would fit in, and checks
-    nothing about seeing it. "If you attempt to teleport to a space you
-    can't occupy, you don't move" is the same filter from the other side."""
-    c.teleport(6)
+    c.teleport(6, unseen=True)
 
 
 @power(

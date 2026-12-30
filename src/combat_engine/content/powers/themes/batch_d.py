@@ -1194,18 +1194,19 @@ def p14142(c: Cast) -> None:
     choose"* needs no code, and is why the pool below is unfiltered:
     nothing is traced **to** the spot, it is added to the set sight is
     traced **from**."""
-    c.darkvision(until=When.EONT)
+    dark = c.darkvision(until=When.EONT)
     # "Choose any spot within 20 squares of you."
     mine = c.world.get(c.me, Position)
     if mine is None:
+        c.sustained(dark, cost=STANDARD)
         return
     spots = sorted(
         sq for sq in spread(mine.squares, 20)
         if c.world.grid.inside(sq) and sq not in mine.squares
     )
     spot = c.choose(spots, f"{c.ref}: where the second eye looks from")
-    if spot is not None:
-        c.see_from_as_well(spot, until=When.EONT)
+    eye = c.see_from_as_well(spot, until=When.EONT) if spot is not None else None
+    c.sustained(dark, eye, cost=STANDARD)
 
 
 @power(

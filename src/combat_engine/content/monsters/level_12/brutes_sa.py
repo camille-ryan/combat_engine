@@ -2854,16 +2854,13 @@ def m6522a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("2d4", 10),
 )
 def m6522a1(c: Cast) -> None:
-    """The printed range is a short one and a long one; `Ranged` carries the
-    short, which is the number every reader of this row uses, and the long
-    range is a penalty the engine applies to a distance it is not given."""
     if c.strike():
         c.hit()
         c.ongoing(10, DamageType.POISON)

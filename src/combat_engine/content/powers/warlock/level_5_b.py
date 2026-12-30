@@ -355,6 +355,7 @@ def p13955(c: Cast) -> None:
         for sq in c.area()
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     )
+    room = c.seen(room)
     if room:
         where = c.choose(room, f"{c.ref}: where the dark puts you")
         if where is not None:

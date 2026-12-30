@@ -111,7 +111,7 @@ def m273a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=10),
@@ -120,11 +120,9 @@ def m273a0(c: Cast) -> None:
 def m273a1(c: Cast) -> None:
     """Marks a target for one friend's next shot.
 
-    "Its next ranged attack roll against the same target" is the `once`
-    flag and the gate together: `once` spends the bonus on the first roll
-    that could use it, and the gate keeps it to shots at this creature.
-    The printed range of 20/40 is written as its normal band -- `Range`
-    holds one number and the engine has no -2 to apply.
+    "Its next ranged attack roll against the same target" is the `once` flag and the
+    gate together: `once` spends the bonus on the first roll that could use it, and the
+    gate keeps it to shots at this creature.
     """
     if not c.strike():
         return

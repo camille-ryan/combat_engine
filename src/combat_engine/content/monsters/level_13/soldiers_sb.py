@@ -80,6 +80,7 @@ from combat_engine.content.monsters.level_08.brutes import _has_hold, _holding
 from combat_engine.content.monsters.level_09.brutes import _put_beside, _volley
 from combat_engine.content.monsters.level_11.skirmishers import _release_earlier
 from combat_engine.content.monsters.level_13.soldiers import _burn_and_hold
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -774,15 +775,13 @@ def m2032a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=REF, printed=17),
     damage=Damage("2d10", 7),
 )
 def m2032a1(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is the only one
-    `Range` holds and the one this shoots at without a penalty."""
     if c.strike():
         c.hit()
         if c.crit:
@@ -1775,14 +1774,13 @@ def m2643a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=19),
     damage=Damage("2d4", 4),
 )
 def m2643a1(c: Cast) -> None:
-    """Range 6/12: the header carries the short range."""
     if c.strike():
         c.hit()
 
@@ -2029,14 +2027,13 @@ def m3838a1(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
     damage=Damage("1d8", 8, dtype=DamageType.COLD),
 )
 def m3838a2(c: Cast) -> None:
-    """Range 15/30: the header carries the short range."""
     if c.strike():
         c.hit()
         c.slowed(until=When.SAVE_ENDS)
@@ -2460,20 +2457,7 @@ def m4463a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4463a5(c: Cast) -> None:
-    """A trait armed at the start of the fight, which is the printed moment
-    -- "when it makes an initiative check at the start of an encounter".
-
-    The check is rolled against the best passive Perception on the other
-    side, which is what an opposed Stealth check comes to on a board. Cover
-    and concealment are not asked: a trait whose Requirement is false at the
-    moment of arming is refused once and never armed again, so the condition
-    is read here, where it is re-read if it is ever re-armed.
-    """
-    watchers = [c.passive("perception", of=foe) for foe in c.enemies()]
-    if not watchers:
-        return
-    if c.check("stealth", max(watchers)):
-        c.hide()
+    hides_at_the_start(c)
 
 
 # ==========================================================================
@@ -2588,15 +2572,14 @@ def m4529a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
     damage=Damage("1d8", 8),
 )
 def m4529a1(c: Cast) -> None:
-    """Range 15/30: the header carries the short range. The mark is an
-    Effect line and lands on a miss."""
+    """The mark is an Effect line and lands on a miss."""
     if c.strike():
         c.hit()
     c.mark(until=When.EONT)

@@ -41,7 +41,6 @@ from typing import Any
 
 from combat_engine.content.monsters.level_02.skirmishers import (
     _advantage_rider,
-    _conceal,
     _hides_with_cover,
     _still_hidden_on_a_miss,
     _unseen,
@@ -52,6 +51,7 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _vanish_until_it_swings,
 )
 from combat_engine.content.monsters.level_04.skirmishers import _MIND_HELD
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -807,7 +807,7 @@ def m2995a1(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=10),
@@ -906,7 +906,7 @@ def m3024a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=10),
@@ -1121,7 +1121,7 @@ def m4852a3(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=10),
@@ -1617,25 +1617,7 @@ def m1279a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1279a4(c: Cast) -> None:
-    """One Stealth check, at the top of the fight and nowhere else.
-
-    There are no skill checks in the engine, so what is left that can be
-    said is the consequence: wherever it had cover or concealment when the
-    fight began, it is unseen. Tried again on its own first turn and never
-    after -- a trait is armed before initiative is rolled, and this printed
-    line is about that moment rather than about getting back out of sight,
-    which is what m4901a0 prints instead.
-    """
-    me = c.me
-    done: list[int] = []
-
-    def first_turn(ev: TurnStart) -> None:
-        if ev.actor == me and not ev.ghost and not done:
-            done.append(1)
-            _conceal(c)
-
-    _conceal(c)
-    c.watch(TurnStart, first_turn, until=When.ENCOUNTER, on=me, label="m1279a4")
+    hides_at_the_start(c)
 
 
 _M1279_HIT = "an enemy hits the m1279"
@@ -1966,7 +1948,7 @@ def m4901a2(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=10),

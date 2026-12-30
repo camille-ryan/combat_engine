@@ -1211,15 +1211,12 @@ def m2063a3(c: Cast) -> None:
         return
     zone = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR, difficult=True, label=c.ref)
     c.ignores_difficult_in(zone, side="team")
-    area = frozenset(c.area())
-
     def tick(ev: TurnStart) -> None:
-        if ev.actor in c.in_squares(area, side="enemy"):
+        if ev.actor in c.in_squares(c.zone_area(zone), side="enemy"):
             c.flat(5, dtype=DamageType.FORCE, on=ev.actor)
 
-    c.watch(TurnStart, tick, until=When.EONT, on=c.me, label=f"{c.ref} zone")
-    zc = c.world.get(zone, Zone)
-    hold = zc.effect if zc is not None else None
+    hold = c.sustained(
+        zone, c.watch(TurnStart, tick, until=When.EONT, on=c.me, label=f"{c.ref} zone"))
     if hold is not None:
         c.endable(hold, cost=MINOR)
 

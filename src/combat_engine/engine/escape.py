@@ -121,6 +121,13 @@ def grabbed(world: World, eid: int) -> bool:
     return bool(holders(world, eid))
 
 
+def held_tight(world: World, eid: int) -> bool:
+    """*"The target cannot attempt to escape the grab"*, by every hold on it: p10481. #2388."""
+    held = holders(world, eid)
+    return bool(held) and all(
+        _mods(world, eid, "no_escape", {"actor": eid, "holder": who}) > 0 for who in held)
+
+
 def fastened(world: World, eid: int):  # noqa: ANN201
     """The hold this creature could escape from that **nobody is holding**.
 

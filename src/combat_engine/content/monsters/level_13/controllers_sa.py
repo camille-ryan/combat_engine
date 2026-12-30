@@ -1106,6 +1106,7 @@ def m1176a4(c: Cast) -> None:
             if c.distance(plant) <= 8
         }
     )
+    beside = c.seen(beside)
     if not beside:
         return
     where = c.world.decide(me, "teleport", beside, f"{c.ref}: which plant it steps to")
@@ -1469,6 +1470,7 @@ def m1570a5(c: Cast) -> None:
     for who in caught:
         free = [sq for sq in was if c.world.grid.occupant(sq) is None]
         landing = [sq for sq in free if sq in _free_square_within(c, c.me, 20, mover=who)]
+        landing = c.seen(landing)
         if not landing:
             continue
         c.teleport(20, who=who, to=landing[0])
@@ -2469,17 +2471,16 @@ def m2329a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.ACID, Keyword.POISON],
     attack=Attack(vs=REF, printed=17),
     damage=Damage("1d6", 5, dtype=DamageType.ACID),
 )
 def m2329a1(c: Cast) -> None:
-    """A printed band of "5/10" takes the short number. The cost to itself is
-    paid whether or not the throw lands, which is why it is outside the hit
-    branch, and the splash is read off the squares beside the target rather
-    than off a second target line."""
+    """The cost to itself is paid whether or not the throw lands, which is why it is
+    outside the hit branch, and the splash is read off the squares beside the target
+    rather than off a second target line."""
     c.flat(5, on=c.me)
     victim = c.target
     if victim is None:
@@ -2537,8 +2538,7 @@ def m2329a2(c: Cast) -> None:
     # "move the zone 3 squares as a move action" -- a standing option on every later
     # turn, offered through the action menu now that
     # `move_zone` has a reader. #583
-    c.grant_action("move_zone", ActionType.MOVE, squares_=3,
-                   on=c.me, until=When.ENCOUNTER)
+    c.grant_action("move_zone", ActionType.MOVE, squares_=3, zone=zone)
 
     def again(ev: TurnStart) -> None:
         if ev.ghost or ev.actor == me or ev.actor not in c.enemies():
@@ -2601,6 +2601,7 @@ def m2329a4(c: Cast) -> None:
         return
     c.hit()
     landing = _free_square_within(c, c.me, 5, mover=victim)
+    landing = c.seen(landing)
     if not landing:
         return
     where = c.world.decide(c.me, "teleport", landing, f"{c.ref}: where it puts them")
@@ -2812,26 +2813,17 @@ def m2350a0(c: Cast) -> None:
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d8", 4, dtype=DamageType.ACID),
     trigger=_M2350_PASSED,
-    on=Trigger(MoveEnd, _anyone_moves_within(2), _M2350_PASSED),
-    dropped=("c.halt()",),
+    on=Trigger(Moved, _anyone_moves_within(2), _M2350_PASSED),
 )
 def m2350a1(c: Cast) -> None:
-    """Asked on `MoveEnd`, where the creature has arrived: on `MoveStart`
-    nothing has happened yet and the distance would be measured from where it
-    set off.
-
-    "And the target stops moving" is the dropped clause. Nothing cuts a move
-    short -- `c.immobilized` stops the *next* one and `c.no_walk` takes the
-    action away rather than the remaining squares -- and a reaction has in any
-    case already let the move finish, so the two halves that do work are the
-    bite and the burn.
-    """
+    """Asked at each step, so it bites as the creature comes near."""
     who = getattr(c.trigger, "actor", None)
     if who is None or who == c.me or c.distance(who) > 2:
         return
     if c.strike(on=who):
         c.hit(on=who)
         c.ongoing(10, DamageType.ACID, on=who)
+        c.stops_moving(on=who)
 
 
 @power(
@@ -3909,12 +3901,9 @@ _M4329_CLOSED_IN = "an enemy moves adjacent to it"
     damage=Damage("2d8", 5),
 )
 def m4329a0(c: Cast) -> None:
-    """The blow is exact. There is no contraction mechanism for the disease,
-    so that clause waits; the row plays."""
     if c.strike():
         c.hit()
-        c.note(f"{c.ref}: the target would be exposed to this stat block's disease")
-        c.contract("x5_18")
+        c.expose("x5_18")
 
 
 @power(

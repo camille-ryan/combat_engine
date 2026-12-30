@@ -531,14 +531,11 @@ def m231a4(c: Cast) -> None:
     keywords=[Keyword.DISEASE, Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("2d8", 3, dtype=DamageType.NECROTIC),
-    dropped=("x5_38",),
 )
 def m259a0(c: Cast) -> None:
-    """The contagion is a disease track the engine has no model of, so it is
-    noted rather than invented."""
     if c.strike():
         c.hit()
-        c.note("m259a0: the target contracts this stat block's disease")
+        c.contract("x5_38")
 
 
 # -- m2908 ------------------------------------------------------------------

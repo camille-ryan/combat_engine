@@ -71,6 +71,7 @@ def p9431(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(2), c.dex_mod)
         free = [s for s in spread({c.here}, 1) if not c.in_squares([s])]
+        free = c.seen(free)
         if free:
             c.teleport(5, who=victim, to=sorted(free)[0])
 

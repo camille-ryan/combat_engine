@@ -112,7 +112,7 @@ def _free_square_beside(c: Cast, who: int) -> Square | None:
     op will pick the square, and an occupied one is simply refused.
     """
     taken = squares(c.world, who)
-    for sq in sorted(spread(taken, 1) - taken):
+    for sq in c.seen(sorted(spread(taken, 1) - taken), rest=True):
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None:
             return sq
     return None
@@ -525,7 +525,7 @@ def m3020a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=8),
@@ -811,7 +811,7 @@ def m360a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=7),
@@ -1415,7 +1415,7 @@ def m4992a3(c: Cast) -> None:
     level=3,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=8),

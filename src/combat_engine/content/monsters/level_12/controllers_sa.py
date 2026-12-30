@@ -84,6 +84,7 @@ from combat_engine.content.monsters.level_11.controllers import (
     _held_and_softened,
 )
 from combat_engine.content.monsters.level_12.controllers import _is_charm, _stood_still
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -166,6 +167,7 @@ from combat_engine.engine.query import (
     bloodied,
     distance_between,
     flanked_by,
+    line_of_sight,
     squares,
     team,
 )
@@ -2095,7 +2097,7 @@ def m1599a1(c: Cast) -> None:
     if any(z.label == c.ref and z.owner == c.me for _zid, z in c.world.zones.all()):
         return
     zone = c.zone(c.area(), label=c.ref, until=When.ENCOUNTER, difficult=True)
-    c.grant_action("move_zone", MINOR, squares_=3, on=c.me, until=When.ENCOUNTER)
+    c.grant_action("move_zone", MINOR, squares_=3, zone=zone)
     me, ref = c.me, c.ref
 
     def sting(who: int) -> None:
@@ -2973,7 +2975,8 @@ def _ally_killed_in_sight(world: World, me: int, ev: Any) -> bool:
     if team(world, who) is not team(world, me):
         return False
     killer = getattr(ev, "source", None)
-    return killer is not None and team(world, killer) is not team(world, me)
+    return (killer is not None and team(world, killer) is not team(world, me)
+            and line_of_sight(world, me, who))
 
 
 @power(
@@ -2990,10 +2993,6 @@ def _ally_killed_in_sight(world: World, me: int, ev: Any) -> bool:
     on=Trigger(Dropped, when=_ally_killed_in_sight, text=_M2323_BEREFT),
 )
 def m2323a2(c: Cast) -> None:
-    """"Killed by an enemy" is `Dropped.source`, which is who crossed the line
-    and is None when nothing did -- a burn or a failed death save is not a
-    kill. Line of sight is not asked: `Dropped` carries no position and the
-    burst is measured from the m2323 anyway."""
     if c.strike():
         c.hit()
 
@@ -4101,12 +4100,9 @@ def m3313a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m3313a5(c: Cast) -> None:
-    """Narrative only: a Stealth check taken at the moment initiative is
-    rolled, which is before there is a board to hide on."""
-    c.note(f"{c.ref}: with cover or concealment it starts the fight hidden")
+    hides_at_the_start(c)
 
 
 # ==========================================================================
@@ -5012,15 +5008,13 @@ def m4374a1(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(3),
+    reach=Ranged(3, long=6),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("2d4", 6),
 )
 def m4374a2(c: Cast) -> None:
-    """A printed band of "3/6" takes the normal range, which is the reading
-    every level below has used."""
     if c.strike():
         c.hit()
 

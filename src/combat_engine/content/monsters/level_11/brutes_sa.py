@@ -431,9 +431,6 @@ def m115827a2(c: Cast) -> None:
     governing another: the burn is laid for the encounter and torn down from
     the grab's own `on_end`, so letting go stops it and no saving throw the
     card never printed is rolled.
-
-    The escape DC has nowhere to go -- a grab is a relation here and the
-    engine has no contest to put a number in.
     """
     victim = c.target
     if victim is None or not c.strike():
