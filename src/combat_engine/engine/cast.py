@@ -7263,6 +7263,7 @@ class Cast:
         until: When = When.SONT,
         kinds: tuple[str, ...] = ("melee", "ranged"),
         unless_attacker: bool = True,
+        when: Callable[[Any], bool] | None = None,
     ) -> Effect | None:
         """"Any melee or ranged attack that misses you hits the target
         instead, unless the target is the attacker." -- `p9433`, while the
@@ -7300,6 +7301,8 @@ class Cast:
         `on` is who they land on instead and is required, because a hold
         with nobody to take the blow is the one shape this must not be
         allowed to lay silently.
+
+        `when` is asked of the miss: "any **opportunity** attack that misses".
         """
         from .events import Miss as _Miss
 
@@ -7322,6 +7325,8 @@ class Cast:
 
         def landed(ev: _Miss) -> None:
             if getattr(ev, "target", None) != mine or hold.ended:
+                return
+            if when is not None and not when(ev):
                 return
             attacker = getattr(ev, "attacker", None)
             if unless_attacker and attacker == on:

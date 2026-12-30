@@ -107,7 +107,7 @@ from combat_engine.content.monsters.level_11.controllers import (
     _ends_its_turn_in,
     _held_and_softened,
 )
-from combat_engine.content.monsters.level_13.controllers import _reach_of
+from combat_engine.content.monsters.level_13.controllers import _reach_of, caged
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -957,25 +957,9 @@ def m1176a0(c: Cast) -> None:
     damage=Damage("1d6", 4),
 )
 def m1176a1(c: Cast) -> None:
-    """The cage, which holds and bleeds under one saving throw.
-
-    "Save ends both" is one effect carrying the hold and the burn; applied
-    separately the victim would get two throws against a thing the card says
-    it saves against once. The cage itself has hit points and gives cover,
-    and there is no destructible terrain -- `c.zone` has no hit points and a
-    conjuration cannot be attacked -- so both are noted rather than
-    invented.
-    """
-    if not c.strike():
-        return
-    c.hit()
-    victim = c.target
-    if victim is None:
-        return
-    _held_and_softened(
-        c, victim, conditions=(Condition.RESTRAINED,), ongoing=(5, DamageType.UNTYPED)
-    )
-    c.note(f"{c.ref}: the cage gives cover and can be cut down (25 hit points, resist 10)")
+    if c.strike():
+        c.hit()
+        caged(c, 5)
 
 
 @power(

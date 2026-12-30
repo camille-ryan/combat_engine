@@ -618,8 +618,7 @@ def m3115a2(c: Cast) -> None:
     `save_mod`, which is exactly "a penalty to saving throws **against this
     effect**" -- the -2 above it is the general one and both are paid.
 
-    The Nature check that lifts the -5 is a skill check, which the engine
-    does not have, so it is noted rather than invented.
+    The Nature check that lifts the -5 is a minor action the victim is offered.
     """
     victim = c.target
     if victim is None:
@@ -641,7 +640,12 @@ def m3115a2(c: Cast) -> None:
         c.penalty("save", 2, on=victim, onto=hold)
         for defended in EVERY_DEFENCE:
             c.penalty(defended, 2, on=victim, onto=hold)
-    c.note("m3115a2: a DC 20 Nature check as a minor action lifts the -5 to saves")
+        # Its own small hold, so that passing the check ends the -5 and nothing else.
+        doubt = c.effect(f"{c.ref} doubt", on=victim, until=When.ENCOUNTER)
+        if doubt is not None:
+            c.endable(doubt, MINOR, then=lambda: setattr(hold, "save_mod", 0),
+                      on_check=lambda _w, who: bool(c.check("nature", 20, who=who)))
+            hold.on_end.append(lambda: c.end_effect(doubt, why="it is over"))
 
 
 # ==========================================================================

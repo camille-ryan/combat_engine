@@ -140,6 +140,7 @@ from combat_engine.engine.query import (
     alive,
     distance_between,
     flanked_by,
+    lingers,
     squares,
     team,
     types_of,
@@ -3061,10 +3062,10 @@ def m3932a1(c: Cast) -> None:
     attack=Attack(vs=REF, printed=17),
     damage=Damage("2d6", 5, kind=LIMITED),
     dropped=("c.carries(leave=)",),
+    recharge_while=lambda world, eid: not lingers(world, "m3932a2", by=eid),
 )
 def m3932a2(c: Cast) -> None:
-    """Grabbed, restrained and inside it, all until it escapes. It has the use back when
-    nobody is.
+    """Grabbed, restrained and inside it, all until it escapes.
 
     Killing the m3932 lets the victim out at once, where the card has it spend a move
     action on that.
@@ -3078,8 +3079,6 @@ def m3932a2(c: Cast) -> None:
     hold = c.grab(on=victim)
     c.condition(Condition.RESTRAINED, until=When.ESCAPE, on=victim)
     c.shut_in(c.carries(hold, on=victim), on=victim, but=me)
-    if hold is not None:
-        hold.on_end.append(lambda: c.restore_use(c.ref, on=me))
 
 
 @power(

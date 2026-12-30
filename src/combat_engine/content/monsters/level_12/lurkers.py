@@ -319,11 +319,6 @@ def m4797a2(c: Cast) -> None:
     and they all run until the grab ends rather than on a clock of their
     own.
 
-    "A square within the m4797's space" is a square the grid will not give:
-    the m4797 is standing in all of them and `movement.forced` stops dead at
-    the first square it cannot enter. A pull of one is as close as the board
-    allows and is noted.
-
     The shared damage is `DamageRolled` in the interrupt window, where the
     amount is still negotiable and is read back. Whether the grab is still
     live is asked of the relation each time rather than remembered.
@@ -331,9 +326,8 @@ def m4797a2(c: Cast) -> None:
     me, victim = c.me, c.target
     if victim is None or not c.strike():
         return
-    c.pull(1, on=victim)
-    c.note("m4797a2: the target is drawn into the m4797's own space")
     grip = c.grab(on=victim)
+    c.carries(grip, on=victim)
     hold = c.condition(
         Condition.BLINDED,
         Condition.DAZED,

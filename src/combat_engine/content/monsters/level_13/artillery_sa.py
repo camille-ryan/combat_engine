@@ -82,6 +82,7 @@ from combat_engine.content.monsters.level_13.artillery import EVERY_DEFENCE
 from combat_engine.content.monsters.level_13.soldiers import _burn_and_hold
 from combat_engine.content.monsters.payback import pay_back
 from combat_engine.content.monsters.rising import gets_back_up
+from combat_engine.content.monsters.thrown import thrown_down
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -132,10 +133,11 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.dsl import get
+from combat_engine.engine.events import ObjectTaken
 from combat_engine.engine.grid import neighbours
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import alive, distance_between, scenery, squares, team
-from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, targets_me
+from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, targets_me, took_back
 
 #: The three kinds of movement somebody else makes happen. "Willingly moves"
 #: is every other kind, which is what `Forced` spells its steps with.
@@ -965,20 +967,19 @@ def m4126a0(c: Cast) -> None:
 @power(
     "m4126a1",
     level=13,
-    usage=AT_WILL,
+    usage=Usage.RECHARGE,
+    recharge=0,
     action=STANDARD,
     reach=Ranged(3, long=6),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
     damage=Damage("2d8", 6),
-    dropped=("c.retrieve()",),
+    recharge_when=Trigger(ObjectTaken, took_back("m4126a1"), "m4126 retrieves it"),
 )
 def m4126a1(c: Cast) -> None:
-    """The printed Effect names a row belonging to another stat block and is plainly about
-    this one; having to pick the thrown weapon up again is the dropped half, because a
-    stat block carries no gear, nothing lands on the ground and `c.forbid` would need a
-    duration the card does not print."""
+    """Thrown, it lies where its target stood until it is picked up again, hit or miss."""
+    thrown_down(c)
     if c.strike():
         c.hit()
 

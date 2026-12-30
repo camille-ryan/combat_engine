@@ -1527,13 +1527,9 @@ def m4884a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m4884a1(c: Cast) -> None:
-    """A skill bonus against a passive check and nothing else, which is
-    narrative rather than a failure to write: the engine rolls no Stealth
-    and holds no passive Perception."""
-    c.note("m4884a1: +10 to Stealth against an enemy's passive Perception")
+    c.bonus("skill:stealth", 10, on=c.me, until=When.ENCOUNTER, kind="untyped")
 
 
 @power(

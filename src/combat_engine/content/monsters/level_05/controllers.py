@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.level_03.controllers_sa import _hold_while_inside
 from combat_engine.content.monsters.level_05.artillery import _mobbed, _reach_of
 from combat_engine.content.monsters.pack import hive_falls, of_the_hive
 from combat_engine.engine import (
@@ -795,10 +796,11 @@ def m359a5(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m4904a0(c: Cast) -> None:
-    c.note("m4904a0: aura 5; enemies inside take -5 to skill checks")
+    _hold_while_inside(
+        c, c.aura(5, until=When.ENCOUNTER, label=c.ref), lambda who: who in c.enemies(),
+        lambda who: [c.penalty("skill", 5, on=who, until=When.ENCOUNTER)])
 
 
 @power(

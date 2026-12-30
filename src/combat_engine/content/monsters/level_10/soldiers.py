@@ -323,15 +323,8 @@ def m112a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m112a3(c: Cast) -> None:
-    """Rough ground costs it nothing.
-
-    The other half -- crossing any solid or liquid surface -- is about what
-    a square is made of, and the grid records passable or not and nothing
-    else, so there is no water to walk on. Noted rather than approximated as
-    a flight speed, which is a different thing.
-    """
     c.ignores_difficult()
-    c.note("m112a3: it can also move across any solid or liquid surface")
+    c.crosses_liquid()
 
 
 # ==========================================================================
@@ -1490,22 +1483,28 @@ def m4964a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4964a1(c: Cast) -> None:
-    """The tree the other four rows are about.
+    """The tree the other four rows are about: a conjuration that stands for the whole fight.
 
-    A conjuration rather than a zone, because the printed line gives it a
-    square it occupies -- which is what m4964a3 teleports a creature *into*
-    and what m4964a5 teleports beside. It lasts the fight and costs nothing
-    to keep, so no sustain.
-
-    Not written: the m4964 having superior cover while inside it, and the
-    tree counting as an ally for flanking. Cover is computed from two
-    positions at the moment of the attack and nothing grants it; flanking
-    counts creatures, and a conjuration deliberately is not one. See the
-    report.
+    It holds the other side of a foe for the m4964 alone, and not for its friends.
     """
-    if _tree_of(c.world, c.me) is None:
+    world, me = c.world, c.me
+    if _tree_of(world, me) is None:
         c.conjure(label=_M4964_TREE, until=When.ENCOUNTER, sustain=None)
-    c.note("m4964a1: it has superior cover in the tree and flanks with it")
+
+    def rooted() -> frozenset[Square]:
+        tree = _tree_of(world, me)
+        return frozenset() if tree is None else squares(world, tree)
+
+    def between(ctx: dict[str, Any]) -> bool:
+        foe, at = ctx.get("target"), rooted()
+        if foe is None or not at or not c.adjacent(foe):
+            return False
+        there = squares(world, foe)
+        return any(world.grid.flanks(a, b, there) for a in squares(world, me) for b in at)
+
+    c.cover(superior=True, on=me, until=When.ENCOUNTER,
+            when=lambda _ctx: bool(rooted() & squares(world, me)))
+    c.gains_advantage(between, on=me)
 
 
 @power(

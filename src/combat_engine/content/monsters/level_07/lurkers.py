@@ -52,6 +52,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.level_03.controllers_sa import _hold_while_inside
 from combat_engine.content.monsters.level_03.skirmishers import _not_grabbing
 from combat_engine.content.monsters.level_04.skirmishers import (
     _until_the_grab_ends,
@@ -202,13 +203,11 @@ def m451a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m4905a0(c: Cast) -> None:
-    """There are no skill checks in the engine, so the whole of this aura is
-    a penalty to a roll that is never made -- declared inert rather than
-    given an invented mechanic."""
-    c.note("m4905a0: aura 5; enemies inside take -5 to skill checks")
+    _hold_while_inside(
+        c, c.aura(5, until=When.ENCOUNTER, label=c.ref), lambda who: who in c.enemies(),
+        lambda who: [c.penalty("skill", 5, on=who, until=When.ENCOUNTER)])
 
 
 @power(

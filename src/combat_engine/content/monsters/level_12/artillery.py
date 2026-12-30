@@ -421,9 +421,6 @@ def m2552a5(c: Cast) -> None:
     four squares of daylight. The step is taken first so the square it leaves
     is free for the thing that appears in it.
 
-    The printed line also puts the newcomer directly after the m2552 in the
-    order. `Encounter` splices a creature in by its own initiative and has no
-    way to place one at a named count, so that half is noted. See the report.
     """
     ev = c.trigger
     attacker = getattr(ev, "attacker", None)
@@ -440,10 +437,9 @@ def m2552a5(c: Cast) -> None:
     ]
     if out:
         c.shift(1, to=min(out, key=lambda sq: (distance(sq, was), sq)))
-    made = c.summon("m315", at=was)
+    made = c.summon("m315", at=was, after=c.me)
     if made:
         c.redirect(to=made)
-        c.note(f"{c.ref}: it acts immediately after the m2552 in the order")
 
 
 # ==========================================================================

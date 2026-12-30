@@ -284,16 +284,9 @@ def m3004a1(c: Cast) -> None:
     requires_text="needs the weapon its stat block carries",
 )
 def m3004a2(c: Cast) -> None:
-    """No damage line at all: being tangled is the whole of the hit.
-
-    The printed Requirement is a piece of equipment, and a monster's gear is
-    not something the engine holds -- `c.wielding` reads a character's hands.
-    Left off the header rather than declared as a gate that would be true
-    always or false always, and noted instead.
-    """
+    """No damage line at all: being tangled is the whole of the hit."""
     if c.strike():
         c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS)
-    c.note("m3004a2: requires a net")
 
 
 # ==========================================================================

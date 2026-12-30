@@ -51,6 +51,7 @@ from typing import Any
 
 from combat_engine.content.monsters.level_05.skirmishers import _fly_speed
 from combat_engine.content.monsters.level_07.soldiers import _recharge_on
+from combat_engine.content.monsters.shapes import wears_block
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -99,8 +100,6 @@ _M173_SHELL = "m173a2 shell"
 _M428_MIST = "m428a4 mist"
 
 #: The rows the m419 borrows while it is wearing another shape.
-_M419_BORROWED = ("m122a0", "m122a1")
-_M419_SHAPE = "m419a2 shape"
 
 
 def _wearing(label: str):  # noqa: ANN202
@@ -420,31 +419,7 @@ def m419a1(c: Cast) -> None:
     keywords=[Keyword.POLYMORPH],
 )
 def m419a2(c: Cast) -> None:
-    """Wearing another creature's shape, as far as the engine can hold it.
-
-    What it can hold is the other stat block's *rows*, which is `c.grant_row`
-    -- the opposite number of `c.forbid`, and the reason this row is written
-    at all rather than left out. They go when the shape goes.
-
-    What it cannot hold is the rest: defences, speed and ability scores are
-    components on the entity and there is no method that swaps one creature's
-    for another's. That half is noted. See the report.
-
-    `revert=MINOR` is the printed way back, and the shape is not a stance, so
-    an earlier one is ended by hand before a new one is taken.
-    """
-    me = c.me
-    for eff in list(c.world.effects.of(me)):
-        if eff.label == _M419_SHAPE:
-            c.world.effects.end(eff, "it changed shape again")
-    shape = c.form(until=When.ENCOUNTER, revert=MINOR, label=_M419_SHAPE)
-    for ref in _M419_BORROWED:
-        borrowed = c.grant_row(ref, on=me, until=When.ENCOUNTER)
-        if borrowed is not None:
-            shape.on_end.append(
-                lambda g=borrowed: c.world.effects.end(g, "it changed back")
-            )
-    c.note("m419a2: it keeps its own hit points and borrows the m122's rows")
+    wears_block(c, "m122", revert=MINOR)
 
 
 # ==========================================================================
@@ -558,18 +533,17 @@ def m428a4(c: Cast) -> None:
     is what `query.deals_half` reads, so "deals only half damage with its
     attacks" is that condition and not a second halving laid beside it.
 
-    `revert=FREE` is the printed way out. The Stealth bonus is a skill and
-    the engine rolls none, so it is noted.
+    `revert=FREE` is the printed way out.
     """
     me = c.me
     if is_(c.world, me, Condition.INSUBSTANTIAL) and any(
         eff.label == _M428_MIST for eff in c.world.effects.of(me)
     ):
         return
-    c.form(
+    mist = c.form(
         conditions=(Condition.INSUBSTANTIAL, Condition.WEAKENED),
         until=When.ENCOUNTER,
         revert=FREE,
         label=_M428_MIST,
     )
-    c.note("m428a4: +5 to Stealth while it is mist")
+    c.bonus("skill:stealth", 5, on=me, onto=mist, kind="power")
