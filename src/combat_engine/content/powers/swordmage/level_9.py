@@ -179,12 +179,7 @@ def p3952(c: Cast) -> None:
     tick = 2 + c.con_mod
     if c.strike(plus=1 if c.charge and c.build("ensnarement") else 0):
         c.damage(c.w(2), c.int_mod)
-
-        def mend(ev: TurnStart) -> None:
-            if ev.actor == me and not ev.ghost and c.bloodied(on=me):
-                c.heal(tick, on=me)
-
-        c.watch(TurnStart, mend, until=When.ENCOUNTER, on=me, label=c.ref)
+        c.regeneration(tick, on=me, until=When.ENCOUNTER, while_bloodied=True)
     else:
         c.half_damage(c.w(2), c.int_mod)
         c.heal(tick, on=me)

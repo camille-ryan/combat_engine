@@ -1174,27 +1174,17 @@ def m2246a0(c: Cast) -> None:
     attack=Attack(vs=REF, printed=11),
 )
 def m2246a1(c: Cast) -> None:
-    """"Automatically hits an immobilized creature" substitutes for the
-    roll only then; the acid keeps burning until the grab itself ends
-    rather than on a save -- there is no `When` for that, so the ongoing
-    is ended by hand when the creature escapes."""
+    """"Automatically hits an immobilized creature" is asked before the roll. The acid and
+    the daze last as long as the grab, so they end with it."""
     victim = c.target
-    if victim is None:
+    if victim is None or not (c.is_(Condition.IMMOBILIZED, on=victim) or c.strike()):
         return
-    landed = c.is_(Condition.IMMOBILIZED, on=victim) or bool(c.strike())
-    if not landed:
-        return
-    c.grab(on=victim)
-    c.shares_space(on=victim, until=When.ENCOUNTER)
-    c.dazed(until=When.EONT)
-    burn = c.ongoing(11, DamageType.ACID, on=victim, until=When.ENCOUNTER)
-    me = c.me
-
-    def freed(ev: Escaped) -> None:
-        if ev.holder == me and ev.actor == victim and ev.success and burn is not None:
-            c.world.effects.end(burn, "the grab ends")
-
-    c.watch(Escaped, freed, until=When.ENCOUNTER, on=me, label=f"{c.ref} {victim}")
+    hold = c.grab(on=victim)
+    c.carries(hold, on=victim)
+    bite = c.condition(Condition.DAZED, on=victim, until=When.ENCOUNTER,
+                       ongoing=(11, DamageType.ACID))
+    if hold is not None and bite is not None:
+        hold.on_end.append(lambda: c.world.effects.end(bite, "the grab ended"))
 
 
 @power(

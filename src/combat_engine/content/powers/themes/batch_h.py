@@ -1466,7 +1466,8 @@ def p16062(c: Cast) -> None:
         "damage", 2, on=c.me, until=When.ENCOUNTER, kind="power",
         when=lambda ctx: not ctx.get("ranged") and not c.moving_as("fly"),
     )
-    c.bonus("ability:str", 2, on=c.me, until=When.ENCOUNTER, kind="power")
+    c.bonus("ability:str", 2, on=c.me, until=When.ENCOUNTER, kind="power",
+            when=lambda ctx: not c.moving_as("fly"))
 
 
 @power(

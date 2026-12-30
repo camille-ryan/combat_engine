@@ -2429,20 +2429,11 @@ def m5654a3(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    me = c.me
     held_eff = c.condition(
         Condition.RESTRAINED, on=victim, until=When.SAVE_ENDS,
         label=f"{c.ref} swallow", ongoing=(10, DamageType.UNTYPED),
     )
-    if held_eff is None:
-        return
-
-    def freed() -> None:
-        spot = _free_square_beside(c, me)
-        if spot is not None:
-            c.teleport(1, who=victim, to=spot)
-
-    held_eff.on_end.append(freed)
+    c.carries(held_eff, on=victim)
 
 
 @power(

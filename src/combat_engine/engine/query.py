@@ -5944,22 +5944,31 @@ def can_hear(world: World, listener: int, speaker: int) -> bool:
     mine = world.get(speaker, Mods)
     if mine is not None and mine.items and mine.total("cannot_speak") > 0:
         return False
-    return not sealed(world, listener) and not sealed(world, speaker)
+    return not sealed(world, listener, speaker) and not sealed(world, speaker, listener)
 
 
-def sealed(world: World, eid: int) -> bool:
+def sealed(world: World, eid: int, other: int | None = None) -> bool:
     """Is this creature inside something, out of reach in both directions?
 
     A property of the creature rather than of its square: the square it
-    stepped into is solid and already stops everybody else's line. Only
-    `c.merge` sets it.
+    stepped into is solid and already stops everybody else's line. `c.merge`
+    sets it, and `c.shut_in`, which can leave a line to one `other`.
     """
     mods = world.get(eid, Mods)
-    return mods is not None and bool(mods.items) and mods.total("sealed") > 0
+    return mods is not None and bool(mods.items) and mods.total("sealed", {"other": other}) > 0
+
+
+def cut_off(world: World, a: int, b: int) -> bool:
+    """Has `a` no line to `b`, wherever they stand? One of them is sealed in, or `a` has
+    shut itself up and can still be reached. #2388."""
+    if sealed(world, a, b) or sealed(world, b, a):
+        return True
+    mods = world.get(a, Mods)
+    return mods is not None and bool(mods.items) and mods.total("shut_up", {"other": b}) > 0
 
 
 def line_of_effect(world: World, a: int, b: int) -> bool:
-    if sealed(world, a) or sealed(world, b):
+    if cut_off(world, a, b):
         return False
     return any(
         world.grid.line_of_effect(src, dst)
@@ -5986,7 +5995,7 @@ def line_of_sight(world: World, watcher: int, who: int) -> bool:
     something, so this stays where it was rather than guessing: see
     `root CLAUDE.md` on never deriving what the page does not print. #1283.
     """
-    if sealed(world, watcher) or sealed(world, who):
+    if cut_off(world, watcher, who):
         return False
     return any(
         world.grid.line_of_effect(src, dst)

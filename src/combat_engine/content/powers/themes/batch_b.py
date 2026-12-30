@@ -103,6 +103,7 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.components import Defences
+from combat_engine.engine.dsl import candidates, usable
 from combat_engine.engine.grid import Square, spread
 from combat_engine.engine.query import bloodied, holding, light_level
 from combat_engine.engine.skills import SKILLS
@@ -1706,31 +1707,35 @@ def p15931(c: Cast) -> None:
     instead_of_basic="charge",
 )
 def p15932(c: Cast) -> None:
-    """"You can draw a weapon before making the attack."
+    """The draw costs nothing: the standard action is bought by using this row.
 
-    The draw costs nothing here: the standard action is already bought by
-    using this row, which is exactly the case `c.draw` exists for -- the
-    taking-up on its own, with `actions._wielding` charging the minor at
-    the other door.
-
-    **The printed Special is `instead_of_basic="charge"`, and the old reason
-    was wrong twice.** `c.as_basic` *can* narrow to one window --
-    `window="charge"` has always been one of the four it lists -- and the
-    parameter was never the gap. What was wrong was the **door**: that verb
-    files the substitution from a *body*, which runs when the row is used,
-    after `Cast.charge_at` has already built the menu off
-    `dsl.basic_options`. A clause the row's own card prints about itself is
-    header data, the same shape `basic=` is in. #677.
-
-    The second half of the Special -- "if you have actions remaining, you
-    can use your flurry power after the charge" -- is a different clause
-    and is not written; it needs the flurry row, which this theme does not
-    declare.
+    The Special is `instead_of_basic="charge"`, header data so that the charge menu reads
+    it (#677), and its second half is `_flurry_after`.
     """
     c.draw()
     c.attack(_best(c), vs=AC)
     if c.landed:
         c.damage(c.w(2), _best_mod(c))
+    if c.charge:
+        _flurry_after(c)
+
+
+def _flurry_after(c: Cast) -> None:
+    """*"If you have actions remaining, you can use your flurry power after the charge, but
+    if you do, you grant combat advantage until the end of your next turn."*
+
+    Asked here, since a charge takes the rest of the turn with it once it is over.
+    """
+    flurry, fight = get("p15928"), c.world.encounter
+    if (flurry is None or fight is None or not fight.can_spend(c.me, MINOR)
+            or not usable(c.world, c.me, flurry)[0]
+            or not candidates(c.world, c.me, flurry)):
+        return
+    if c.may("use p15928 after the charge", who=c.me) and c.spend_action(MINOR, on=c.me):
+        _grant_ca_to_all(c, When.EONT)
+        c.use_power(flurry.ref)
+
+
 # ==========================================================================
 # x7_923 -- a shadow bargainer
 # ==========================================================================

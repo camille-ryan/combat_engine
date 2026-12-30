@@ -264,6 +264,22 @@ def saddle(world: World, rider: int, mount: int) -> None:
         seat.square = under.square
 
 
+def step_out(world: World, who: int, host: int) -> bool:
+    """Out of its host's space, to a free square beside it that it chooses. #2607."""
+    from .query import squares
+
+    pos, inside = world.need(who, Position), squares(world, host)
+    if not in_play(world, who) or pos.square not in inside:
+        return False
+    free = [sq for sq in sorted(world.grid.around(inside, 1) - inside)
+            if _clear(world, who, standing_at(pos, sq))]
+    if not free:
+        world.grid.share(who, pos.squares)
+        return False
+    return step(world, who, world.decide(who, "square", free, "where to come out"),
+                kind="place")
+
+
 def _left_the_saddle(world: World, eid: int, was: frozenset[Square]) -> None:
     """Whoever goes, or is thrown, out of its mount's space no longer rides it. #2598."""
     from .query import squares
@@ -274,6 +290,12 @@ def _left_the_saddle(world: World, eid: int, was: frozenset[Square]) -> None:
         if pos is not None and pos.square not in under and not was.isdisjoint(under) \
                 and not world.effects.carries(Relation.RIDDEN_BY, mount, eid):
             world.relations.clear(Relation.RIDDEN_BY, mount, eid, "off its mount")
+    for host in list(world.relations.sources(Relation.SWALLOWED_BY, eid)):
+        body = squares(world, host)
+        if pos is not None and pos.square not in body and not was.isdisjoint(body):
+            for held in list(world.effects.live.values()):
+                if (Relation.SWALLOWED_BY, host, eid) in held.relations:
+                    world.effects.end(held, "it was taken out")
 
 
 def step_back(world: World, eid: int) -> None:
@@ -545,7 +567,16 @@ def step(
     # given. #572, #1278.
     moved.stretched_ = stretched
     _left_the_saddle(world, eid, was_at)
+    # Whoever is inside goes along, and first: a grab asks how far off they are. #2607.
+    inside = [who for who in world.relations.targets(Relation.SWALLOWED_BY, eid)
+              if (seat := world.get(who, Position)) is not None and seat.square in was_at]
+    for who in inside:
+        world.need(who, Position).square = to
     world.bus.emit(moved)
+    for who in inside:
+        carried = Moved(actor=who, from_=from_, to=to, leapt_=moved.leapt_)
+        carried.kind_, carried.stretched_ = kind, 0
+        world.bus.emit(carried)
 
     # A mount carries its rider. Set after the mount has arrived, so the
     # rider is put down in the square the mount is actually standing in --
@@ -765,7 +796,9 @@ def _clear(
             return False
         if not all(_lets_in(world, eid, who, overhead=overhead or ghost,
                             move=move, room=room)
-                   for who in world.grid.bodies(sq) if who != eid):
+                   for who in world.grid.bodies(sq) if who != eid
+                   # Out through the rest of whatever it is inside. #2607.
+                   and not world.relations.holds(Relation.SWALLOWED_BY, who, eid)):
             return False
     return True
 

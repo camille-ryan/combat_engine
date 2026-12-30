@@ -42,6 +42,7 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _recharge_on,
     _vanish_until_it_swings,
 )
+from combat_engine.content.monsters.pack import hive_falls
 from combat_engine.content.monsters.veil import until_its_attack_is_over
 from combat_engine.engine import (
     AC,
@@ -120,7 +121,6 @@ from combat_engine.engine.query import (
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
-    ally_within,
     both,
     by_melee,
     by_ranged,
@@ -513,7 +513,7 @@ def m2800a0(c: Cast) -> None:
         c.ongoing(5, DamageType.ACID)
 
 
-_M2800_KIN_DROPS = "an ally within 10 squares drops to 0 hit points"
+_M2800_KIN_DROPS = "another of the hive within 10 squares drops to 0 hit points"
 
 
 @power(
@@ -524,15 +524,11 @@ _M2800_KIN_DROPS = "an ally within 10 squares drops to 0 hit points"
     reach=PERSONAL,
     target=SELF,
     trigger=_M2800_KIN_DROPS,
-    on=Trigger(Dropped, when=ally_within(10), text=_M2800_KIN_DROPS),
+    on=Trigger(Dropped, when=hive_falls(), text=_M2800_KIN_DROPS),
 )
 def m2800a1(c: Cast) -> None:
-    """The printed trigger names the kind of creature as well as the side,
-    and the type line of this stat block has no word for that kind -- it
-    reads beast and natural and nothing narrower -- so an ally within 10 is
-    the half that can be said. The bite picks its own target, because the
-    shift comes first and is the whole point of it.
-    """
+    """The bite picks its own target, because the shift comes first and is the whole point
+    of it."""
     c.shift(2)
     use(c.world, c.me, "m2800a0", spend=False)
 
