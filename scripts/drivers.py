@@ -160970,6 +160970,25 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              and [i.name for i in talk.playing.beats[-1].intents] == ["Sten"],
              "a friend with nothing to put to anybody stays quiet", second)
 
+    # Each sentence held against the record is most of a second of waiting. #2666
+    def held(says: str) -> list[str]:
+        talk, asked = Talk([("Halvard", "", says), good]), []
+        with patch.object(bt.Director, "_compare",
+                          lambda _s, line, _r: asked.append(line.strip()) or bt._COMPARED[2]):
+            talk.says("Hello there.")
+        return asked
+
+    worth = ("The mill stands idle most days.", "Old Tam rowed me over yesterday, he did.",
+             "There are seven mills up the road.", "You will find it to the north.",
+             "Nobody goes out there after dark.")
+    for says in worth:
+        out.that(says in held(says), f"held against the record: {says}", str(held(says)))
+    for says in ("Aye, that.", "No, not me.", "Make yourselves at home by the fire."):
+        out.that(says not in held(says), f"not held, for nothing in it can clash: {says}",
+                 str(held(says)))
+    out.that(worth[0] in held(f"Aye, that. {worth[0]}"),
+             "one that can clash is still held when it comes after one that can't")
+
     # Of several who answer, each is written from their own aims. #2653
     both = scene(npcs=[
         {"name": "Halvard", "wants": "the mill wheel mended", "looks": "a tall miller",

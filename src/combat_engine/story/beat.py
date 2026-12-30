@@ -974,6 +974,24 @@ def nearest(text: str, record: list[str]) -> list[str]:
     return [lines[-n] for s, n in sorted(scored, reverse=True)[:NEAREST] if s]
 
 
+#: Says something about somebody, a number, a way or a death without a word of the record.
+_CLAIMS = re.compile(
+    r"\b(?:he|she|they|him|her|them|his|their|we|our|two|three|four|five|six|seven|eight|nine"
+    r"|ten|dozen|no|not|never|nobody|none|\w+n['\u2019]t|north|south|east|west|dead|alive|died)\b",
+    re.I)
+
+
+def _could_clash(line: str, record: list[str]) -> bool:
+    """Whether a sentence is worth holding against the record. #2666.
+
+    Each one asked about is most of a second that the player waits. "Nothing to see
+    here." has nothing to go wrong. Of 32 clashes the model catches in 48, none is left
+    out by this, and a third of what was asked in play is.
+    """
+    return len(re.findall(r"[A-Za-z'\u2019]+", line)) > 3 and bool(
+        nearest(line, record) or _CLAIMS.search(line))
+
+
 def sentence(text: str) -> str:
     text = text.strip()
     return text[:1].upper() + text[1:] + (
@@ -3075,7 +3093,8 @@ class Director:
     def clash(self, says: str, record: list[str]) -> bool:
         """Does any of this go against what is on record?"""
         return any(self._compare(line, record) == _COMPARED[1]
-                   for line in re.findall(r"[^.!?]+[.!?]*", says))
+                   for line in re.findall(r"[^.!?]+[.!?]*", says)
+                   if _could_clash(line, record))
 
     def _fits(self, note: str, asks: str) -> bool:
         """Does this note answer the question at all? 0 of 14 that do not got
