@@ -78209,6 +78209,104 @@ def nobody_sees_who_is_inside(out: Result) -> None:
     out.that(p.requires(world, beast), "and does again after", "")
 
 
+def a_flurry_follows_the_charge(out: Result) -> None:
+    """Two clauses that waited on something: p15932's flurry after a charge, and *"a swallowed
+    creature can make only melee or close attacks"*, m2237a2. #2388."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Budget, Health
+    from combat_engine.engine.events import AttackRolled, PowerUsed
+    from combat_engine.engine.query import has_combat_advantage, squares
+    from combat_engine.engine.types import Relation, Team
+
+    def charge(*, minor: int = 1, knows: bool = True, yes: bool = True,
+               roll: int = 19) -> tuple[list[str], bool, int, int]:
+        """What was used, whether the foe has combat advantage, the minors left, and how
+        often the player was asked."""
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(cls="fighter", level=5, powers=[]), (4, 5))
+        foe = loader.spawn(world, "m80", (10, 5), team=Team.ENEMY)
+        for eid in (me, foe):
+            world.need(eid, Health).max_hp = world.need(eid, Health).hp = 500
+        enc = Encounter(world)
+        enc.start()
+        while world.turn != me:
+            enc.advance()
+        hand = Cast(world=world, me=me, ref="drivers:g")
+        for ref in ("p15932", *(["p15928"] if knows else [])):
+            hand.grant_row(ref, on=me)
+        world.need(me, Budget).minor, world.rng.loaded = minor, roll
+        asked: list[str] = []
+
+        def decide(_who: int, _kind: str, options: list[Any], prompt: str = "") -> Any:
+            if "p15928" not in prompt:
+                return options[0]
+            asked.append(prompt)
+            return next(o for o in options if o.startswith("yes" if yes else "no"))
+
+        world.decider = decide
+        used: list[str] = []
+        world.bus.on(PowerUsed, lambda ev: used.append(ev.power) if ev.actor == me else None)
+        left: list[int] = []
+        world.bus.on(AttackRolled, lambda _ev: left.append(world.need(me, Budget).minor))
+        act = next(a for a in legal(world, enc, me)
+                   if a.kind == "charge" and a.ref == "p15932" and foe in a.targets)
+        perform(world, enc, me, act)
+        return used, has_combat_advantage(world, foe, me), left[-1], len(asked)
+
+    used, open_, minors, _ = charge()
+    out.that(used == ["p15932", "p15928"], "**the flurry follows p15932's charge**", str(used))
+    out.that(open_ and minors == 0, "**for a minor action, and combat advantage given away**",
+             f"{open_}, {minors}")
+    for what, how in (("with no minor action left", {"minor": 0}),
+                      ("by somebody who doesn't know it", {"knows": False}),
+                      ("by somebody who says no", {"yes": False}),
+                      ("after a miss, as it asks for a hit", {"roll": 1})):
+        used, open_, _, asked = charge(**how)
+        out.that(used == ["p15932"] and not open_, f"but not {what}, and nothing is given",
+                 f"{used}, {open_}")
+        out.that(asked == ("yes" in how), "and is asked only if it could be done", f"{asked}")
+
+    world = World(bus=Bus(), grid=Grid(24, 16), rng=Rng(5))
+    beast = loader.spawn(world, "m2237", (8, 6), team=Team.ENEMY)
+    edge = max(x for x, _ in squares(world, beast)) + 1
+    man = chargen.spawn(world, chargen.Character(cls="wizard", level=9, race="r7"), (edge, 6))
+    for eid in (beast, man):
+        world.need(eid, Health).max_hp = world.need(eid, Health).hp = 900
+    Encounter(world).start()
+    world.turn, world.rng.loaded = beast, 19
+    world.decider = lambda _who, _kind, options, prompt="": options[0]
+    hand = Cast(world=world, me=man, ref="drivers:g")
+    # Ranged, an area, a blast, a blow, and a ranged one that is no attack.
+    rows = {"p463": "", "p1166": "", "rba": "", "mba": "", "p1181": ""}
+    for ref in list(rows):
+        if dsl.get(ref) is None:
+            del rows[ref]
+        else:
+            hand.grant_row(ref, on=man)
+
+    def can() -> dict[str, bool]:
+        world.turn = man
+        return {r: "melee or close" not in dsl.usable(world, man, must(dsl.get(r), r))[1]
+                for r in rows}
+
+    far = {r for r in rows if {must(dsl.get(r), r).reach.kind} <= {"ranged", "area_burst"}}
+    out.that(all(can().values()) and len(far) > 1 and far != set(rows),
+             "THE CONTROL: before it is swallowed all are allowed", f"{can()}, far {far}")
+    Cast(world=world, me=beast, ref="drivers:g", target=man, targets=[man]).grab(on=man)
+    world.turn = beast
+    dsl.use(world, beast, "m2237a2", targets=[man], spend=False)
+    out.that(world.relations.holds(Relation.SWALLOWED_BY, beast, man), "it is swallowed")
+    out.that({r for r, ok in can().items() if not ok} == far,
+             "**inside m2237 there are only melee and close attacks**", str(can()))
+    for eff in list(world.effects.of(man)):
+        if (Relation.SWALLOWED_BY, beast, man) in eff.relations:
+            world.effects.end(eff, "out")
+    out.that(all(can().values()), "and all of them again once out", str(can()))
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -107304,10 +107402,10 @@ def being_inside_a_creature_is_a_relation(out: Result) -> None:
              f"{REGISTRY['i3578p1'].unfinished}")
     still = {r: REGISTRY[r].unfinished
              for r in ("m3511a0", "m2237a2", "m3932a2")}
-    out.that(still == {"m3511a0": (), "m2237a2": ("c.forbid(reach=)",),
+    out.that(still == {"m3511a0": (), "m2237a2": (),
                        "m3932a2": ("c.carries(leave=)",)},
-             "and the three that waited for the sight half have it: one is done, and the"
-             " others each name the clause that is still missing", f"{still}")
+             "and the three that waited for the sight half have it: two are done, and the"
+             " third names the clause that is still missing", f"{still}")
     del _audit
 
 
@@ -233859,6 +233957,8 @@ DRIVERS = {
         the_hive_answers_for_its_own,
         "a card that names a family of monsters means that family (#2388)",
     ),
+    "after_the_charge": (a_flurry_follows_the_charge,
+                         "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (
         a_clause_with_no_verb_is_there,
         "a clause its row said nothing could do is done (#2388)",

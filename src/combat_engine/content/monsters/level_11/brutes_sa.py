@@ -1278,14 +1278,9 @@ def m2237a1(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=12),
     requires=_has_hold,
     requires_text="the m2237 must be grabbing a Medium or smaller creature",
-    dropped=("c.forbid(reach=)",),
 )
 def m2237a2(c: Cast) -> None:
-    """Restrained and inside it until it escapes the grab, which is five harder.
-
-    "Only melee or close attacks" isn't written: `c.forbid` goes by ref, keyword or usage
-    and not by reach.
-    """
+    """Restrained and inside it until it escapes the grab, which is five harder."""
     held = sorted(
         who for who in _holding(c.world, c.me) if c.size_of(on=who) in SMALL_ENOUGH
     )
@@ -1298,7 +1293,10 @@ def m2237a2(c: Cast) -> None:
         on=victim,
         ongoing=(10, DamageType.NECROTIC),
     )
-    c.shut_in(c.carries(hold, on=victim), on=victim, but=c.me)
+    inside = c.carries(hold, on=victim)
+    c.shut_in(inside, on=victim, but=c.me)
+    if inside is not None:
+        c.bonus("near_only", 1, on=victim, onto=inside)
     stuck = c.penalty("escape", 5, on=victim, until=When.ENCOUNTER)
     if hold is not None and stuck is not None:
         hold.on_end.append(lambda: c.world.effects.end(stuck, "no longer swallowed"))
