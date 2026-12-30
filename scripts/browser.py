@@ -4566,7 +4566,8 @@ def _check_skills(page, check: Checks) -> None:  # noqa: ANN001
 def _check_waking(page, check: Checks) -> None:  # noqa: ANN001
     """The page asks for the model on opening, and says when an answer waits for it. #2369."""
     where, asks = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/wake$")
-    now, sent = {"waking": True, "working": True}, []
+    now: dict = {"waking": True, "working": True}
+    sent: list = []
 
     def answer(route) -> None:  # noqa: ANN001
         route.fulfill(json={**route.fetch().json(), "asking": None, "over": False, **now})

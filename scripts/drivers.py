@@ -132412,7 +132412,7 @@ def it_thinks_twice_before_a_fighter(out: Result) -> None:
              "it knows who can end a walk, and who only strikes well at a walker")
     held, free = posed(True), posed(False)
     w, _, guard, _, it = held
-    lands = threat.chance(w, guard, it, get("mba"), how="opportunity")
+    lands = must(threat.chance(w, guard, it, get("mba"), how="opportunity"), "his chance")
     by = D.gets_by(w, it, walk())
     out.that(0 < lands < 1 and abs(by - (1 - lands)) < 1e-9,
              "it gets by when the blow misses", f"{by:.2f}, hit {lands:.2f}")
