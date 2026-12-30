@@ -168761,6 +168761,34 @@ def a_typed_challenge_ends_by_its_tally(out: Result) -> None:
              "nor is it tried again on their behalf",
              f"{[str(x) for x in dry.lines][-6:]}")
 
+    # -- the die is on the page before the words are written. #2652 -----------
+    page: list[tuple[str, str]] = []
+    at_words: list[list[tuple[str, str]]] = []
+
+    class Slow(Typed):
+        """Notes what the reader has in front of them when the telling starts."""
+
+        def react(self, *_a: Any, **_k: Any) -> str:
+            at_words.append(list(page))
+            return "The wall is wet."
+
+    for line, rolls in (("climb", 1), ("look about", 0)):
+        page.clear()
+        at_words.clear()
+        made = mod.parse(scene(1, 2), Path("<driver>"))
+        camp = run_mod.begin(made, seed=5)
+        camp.control = ["human"] + ["ai"] * (len(camp.party.sheets) - 1)
+        run_mod.step(camp, made, record=False, director=Slow(roles=llm.ROLES),
+                     ask_human=lambda _a, _s, line=line: ("", line),
+                     narrate=lambda x: page.append((x.kind, str(x))))
+        kinds = [k for k, x in at_words[0] if k == "roll" or line in x]
+        out.that(kinds == ["mine"] + ["roll"] * rolls,
+                 f"what the player does{' and the die are' if rolls else ' is'} there "
+                 "before the words are written", f"{at_words[0][-4:]}")
+        out.that(sum(k == "mine" for k, _ in page) == len(at_words)
+                 and (not rolls or sum(k == "roll" for k, _ in page) == len(at_words)),
+                 "and each once", f"{page[-8:]}")
+
     # -- a try that can give nothing is not spent -----------------------------
     def two(dc: int, other: int, complexity: int = 1) -> dict:
         raw = scene(complexity, dc)

@@ -2844,6 +2844,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         playing.standing_now = ch.standing(run, stake, beat_from)
         if not held:
             held.append(playing)
+        # The die at once, and not after the words that tell what came of it. #2652.
+        show()
         return beat_mod.Ruling(
             slot=intent.slot, name=intent.name, affordance=chosen.id,
             skill=made.skill, dc=made.dc,
@@ -2894,6 +2896,12 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
                      f"{who} would be best at that ({skill.capitalize()}).")
         return True
 
+    def tried(intents: list[Any]) -> None:
+        """Print what a player does, before any roll of the beat."""
+        for intent in intents:
+            if not intent.played:
+                step.say(f"  {intent}", "mine")
+
     def show() -> None:
         """Print every try that has not been printed yet."""
         nonlocal shown
@@ -2932,12 +2940,10 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         # fight immediately before -- and that is **DM context the
         # roleplay path deliberately keeps out of the transcript**. A
         # de-dupe would have left it printed here and nowhere else.
-        for intent in made.intents:
-            if not intent.played:
-                step.say(f"  {intent}", "mine")
         if made.reaction:
             step.say(f"  {made.reaction}", "dm")
-        # **The roll beside the beat that caused it.** #1146. `_challenge`
+        # **The roll beside the beat that caused it.** #1146. `resolve` has printed
+        # it already, before the words; this is for one it did not see. `_challenge`
         # ends with a loop over `run.attempts`, which is the whole of the
         # automatic path's output and is right there -- but on this path
         # the rolls have already happened inside the beats, so printing
@@ -3028,7 +3034,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         rests=_hears_rest(campaign, module, scene, step),
         party=_what_they_are(campaign), way=way,
         shut=lambda skill: run.over or ch.shut(run, skill),
-        takes=takes if typed else None, tells=tells, hints=hints if typed else None,
+        takes=takes if typed else None, tells=tells, hints=hints if typed else None, tried=tried,
     )
     step.played = playing
     campaign.recalled = sorted(playing.asked)

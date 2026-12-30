@@ -556,6 +556,8 @@ class Playing:
     tells: Callable[[Intent, str], None] | None = None
     #: Says what could be tried if that is what a line asks. It is free. #2363.
     hints: Callable[[Intent], bool] | None = None
+    #: Hears what everybody is about to try, before the first roll. #2652.
+    tried: Callable[[list[Intent]], None] | None = None
     #: Tries nobody listed that the DM allows, by id.
     allowed_too: dict[str, Affordance] = field(default_factory=dict)
     #: A companion the player asked, and the words they were asked with. Theirs is the
@@ -4338,6 +4340,8 @@ def one_beat(
             # What the player has just taken up is the player's. They help.
             picks[slot] = "none" if way.id in mine else way.id
     playing.trying = {slot for slot, wanted in picks.items() if wanted != "none"}
+    if playing.tried is not None:
+        playing.tried(beat.intents)
     for intent in (beat.intents if playing.way is None
                    else sorted(beat.intents, key=lambda i: i.played)):
         wanted = picks.get(intent.slot, "none")
@@ -4659,6 +4663,7 @@ def play_scene(
     tells: Callable[[Intent, str], None] | None = None,
     met: set[str] | None = None,
     hints: Callable[[Intent], bool] | None = None,
+    tried: Callable[[list[Intent]], None] | None = None,
 ) -> Playing:
     """Run a roleplay scene to its end.
 
@@ -4672,7 +4677,7 @@ def play_scene(
     playing = Playing(scene=scene, asked=set(asked or ()), carried=carried,
                       canon=canon, told=told, options=options, rests=rests,
                       may_say=may_say, party=party or {}, way=way, shut=shut,
-                      takes=takes, tells=tells, met=met, hints=hints)
+                      takes=takes, tells=tells, met=met, hints=hints, tried=tried)
     # Nobody else is here to talk to, so whoever comes later is here already.
     if not playing.cast() and (first := playing.next_in()) is not None:
         playing.came.add(first.name)
