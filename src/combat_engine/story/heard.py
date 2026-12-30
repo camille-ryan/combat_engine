@@ -40,6 +40,9 @@ _SAYS = (rf"(?:(?i:and|then|but|while|as)\s+)*(?:(?i:I|we|he|she|they)\s+|[A-Z][
          r"everyone|everybody|the \w+|[A-Z]\w+))?(?:\s+\w+ly)?")
 _LEAD = re.compile(rf"[\s,;:.-]*{_SAYS}[\s,;:.-]*$|^[\s,;:.-]*{_SAYS}\s*[,.;]")
 
+_FOR_NAME = re.compile(r"\b(?:ask|tell|(?:whisper|say|call|turn|nod|mutter|murmur|speak|lean over)"
+                       r" (?:\w+ly )?to) ([A-Z][\w'-]+)\W*$")
+
 #: "I think", "we came": what somebody says about themselves, not a thing they do.
 _STATES = frozenset((  # noqa: SIM905
     "am was were are is will would can could cannot can't cant won't wont shall should may "
@@ -72,7 +75,7 @@ _TO_THEM = re.compile(
     r"going|your)|start (?:talking|from)|let (?:me|us|go)|stand (?:back|down|aside)|"
     r"drop (?:it|the act)|shut up|sit down|move)[.!]*$", re.I)
 _ASKS = re.compile(
-    r"^(?:who|whose|what|which|where|when|why|how|is|are|was|were|has|have|do|does|did|"
+    r"^(?:who|whose|whats?|wats|which|where|when|why|how|is|are|was|were|has|have|do|does|did|"
     r"can|could|will|would|should|may|any\w*)\b", re.I)
 _US = re.compile(r"\b(?:me|us|you|your|yours|ya|u)\b", re.I)
 #: A name at the end, or in the middle, that the line is spoken to.
@@ -135,9 +138,13 @@ def read_line(line: str) -> Heard:
     if inside := [m.strip() for m in marked.findall(line) if m.strip()]:
         outside = [x for x in marked.sub("\n", line).split("\n")]
         if rule:
+            # 'I whisper to Asel, "can you ...?"' is for Asel, and the words don't say so. #2638.
+            to = next((m[1] for x in outside if (m := _FOR_NAME.search(x))), "")
             outside = [_LEAD.sub("", x) for x in outside]
         left = _FIRST.sub("", _tidy([x for x in outside if re.search(r"\w", x)]))
         within = _tidy(inside)
+        if rule and to and not re.search(rf"\b{re.escape(to)}\b", within, re.I):
+            within = f"{to}, {within}"
         return Heard(within, left) if rule else Heard(left, within)
     parts = _parts(line)
     done = [_is_done(p) for p in parts]
@@ -248,14 +255,24 @@ class Asked:
     one: bool = False
 
 
-_ANYBODY = (r"(?:(?:any|some)(?:one|body)(?: else)?(?: here)?|(?:any|some|either|one|both|all)"
-            r"(?: two| three)? of (?:you|us|them)(?: two| three| all| lot| guys)?|"
-            r"(?:the |you )(?:others|rest(?: of you)?)|you (?:two|three|guys|lot)|"
-            r"(?:(?:one|any|some) of )?my (?:friends|companions)|the party)(?! and I\b)")
+_ANYBODY = (
+    # "whoever's best with magic in our group", "the strongest of us". #2638.
+    r"(?:(?:who(?:m)?ever(?:'s| is| of us is)?|(?:one|any|some)(?:one|body)?|who|"
+    r"the (?:one|person)(?: who's| who is)?|the (?=\w+est\b|best\b|most\b))"
+    r"(?: the)?(?: ?\w+){0,5}? (?:(?:in|of|from|among) (?:our|my|the) "
+    r"(?:group|party|team|company|crew)\b(?! of)|(?:of|among) us\b)|"
+    r"(?:any|some)(?:one|body)(?: else)?(?: here)?|(?:any|some|either|one|both|all)"
+    r"(?: two| three)? of (?:you|us|them)(?: two| three| all| lot| guys)?|"
+    r"(?:the |you )(?:others|rest(?: of you)?)|you (?:two|three|guys|lot)|"
+    r"(?:(?:one|any|some) of )?my (?:friends|companions)|the party)(?! and I\b)")
 #: One of the party, and nobody else who is listening.
 _ONE_OF_OURS = re.compile(
-    r"(?:one|any|some|either)(?:one|body)? of (?:us|(?P<you>you)|my (?:friends|companions))\b",
-    re.I)
+    r"(?:one|any|some|either)(?:one|body)? of (?:us|(?P<you>you)|my (?:friends|companions))\b"
+    r"|.* (?:in|of|from|among) (?:our|my|the) (?:group|party|team|company|crew)\b"
+    r"|the \w+ of us\b", re.I)
+#: Says outright that it is the party, whoever else is in the room. #2638.
+_OURS = re.compile(r".*\b(?:us|my (?:friends|companions)|(?:in|of|from|among) (?:our|my|the) "
+                   r"(?:group|party|team|company|crew))\b", re.I)
 _PLEASE = (r"(?:(?:please|maybe|perhaps|try|tries|trying|attempt|go|goes|and|to|quickly|quietly|"
            r"just|also|\w+ly,?|ahead and|a go at|be so kind as to|be able to)\s+)*")
 _MODAL = r"(?:can|could|would|will|might|may|should)"
@@ -369,6 +386,158 @@ def _each(line: str, one: str, lead: str) -> list[str]:
     return [*out, line[at:]]
 
 
+#: Looking, listening and the like: the hero's own eyes are asked, and nobody there. #2638.
+_LOOKS = re.compile(
+    r"\b(?:look(?:s|ing)?(?! (?:for|like|as)\b)|peer|stud(?:y|ies)|examin|inspect|search|squint|"
+    r"glanc|scan|observ|read|listen|sniff|smell|feel|touch|crouch|kneel|lean|check|"
+    r"take a (?:\w+ )?(?:look|peek|sniff)|peek|gaz|star(?=e|ing)|scrutin|watch|eye(?!s)|heft|weigh|"
+    r"tast|pok|prod|rap|knock|tap|rub|scratch|trac|press|run (?:my|a) (?:hand|finger|thumb))"
+    r"\w*\b", re.I)
+#: A question only the one who tells the story can answer.
+_TO_THE_TABLE = re.compile(
+    r"\b(?:do|can|could|did|would) (?:I|we) (?:\w+ly )?(?:hear|smell|make out|spot|notice|tell|"
+    r"feel|recogni[sz]e|see (?:any|some|what|how|if|whether|where|who|the \w+ from|out|through|"
+    r"in|into|past|over|under|behind|inside))\w*\b"
+    r"|\bwhat (?:else )?(?:do|can|did) (?:I|we) (?:\w+ly )?(?:see|hear|smell|feel|notice|find|"
+    r"make out)\b"
+    r"|\b(?:does|do) (?:he|she|it|they|(?:the|that|this|any of) [\w ]+?) (?:look|seem|sound|smell|"
+    r"appear|feel)\b"
+    r"|\bhow (?:does|do|is|are) (?:he|she|it|they|the [\w ]+?) (?:look|seem|react)\w*\b"
+    r"|\bwhat (?:does|do) (?:it|they|he|she|(?:the|that|this) [\w ]+?) (?:look|sound|smell|feel)"
+    r"\b", re.I)
+_YOU = re.compile(r"\b(?:you|your|yours|ya|u|ur|you\w*'\w+)\b", re.I)
+_SPEAKS = re.compile(r"\b(?:ask|asks|asking|tell|tells|telling|say|says|saying|call(?: out)?|"
+                     r"shout|whisper|speak|talk)\b", re.I)
+
+
+_NO_LOOK = re.compile(r"\b(?:not|never|don't|without) (?:\w+ )?(?:look|glanc|star|watch)", re.I)
+_DO_NOT = re.compile(r"\W*(?:do not|don't|do it|will not|can not)\b", re.I)
+
+
+def wonders(speech: str, doing: str, here: Collection[str] = ()) -> bool:
+    """Is the question in a typed line put to nobody? "I look at the dog. Any marks on it?"
+
+    `here` is who is in the scene. Their name with a comma, or a "you", makes it theirs. #2638.
+    """
+    speech, doing = (" ".join(x.replace("\u2019", "'").split()) for x in (speech, doing))
+    asks = [x for x in re.findall(r"[^.!?]+[.!?]*", speech) if re.search(r"\w", x)]
+    if "?" not in speech:       # typed without one
+        asks = [f"{x}?" if _ASKS.match(x.strip()) and not _DO_NOT.match(x) else x for x in asks]
+        speech = " ".join(asks)
+    whole = f"{speech} {doing}"
+    names = "|".join(re.escape(w) for n in here for w in n.split() if len(w) > 2)
+    if (not any("?" in x for x in asks) or _YOU.search(whole) or _SPEAKS.search(whole)
+            or _NO_LOOK.search(whole)
+            or (names and re.search(rf"(?:^|,\s*)(?:{names})\s*(?:[,.?!]|$)", whole, re.I))):
+        return False
+    # "I look round. Who runs this place?" is said aloud. What a look can answer is about the
+    # thing looked at: "any marks", "is it locked".
+    put = " ".join(x for x in asks if "?" in x)
+    return bool(_TO_THE_TABLE.search(put) or (_LOOKS.search(whole.replace(put, " ")) and re.match(
+        r"\W*(?:(?:so|and|ok|hmm|well)\W+)*(?:any\b|is|are|what(?:'s|s)?\b|which|does|do|has|"
+        r"how (?:many|big|old|deep|high|far|heavy|long(?! (?:before|until|till)))|"
+        r"some|was|were|anything|wh?ats?|why|real|"
+        r"still|where(?:'s| is| does)|"
+        r"who(?:'s|se| is)? (?:in|on|under|behind|there|inside|outside))", put, re.I)))
+
+
+def to_nobody_named(speech: str, doing: str, here: Collection[str] = ()) -> bool:
+    """May it be put to nobody: no "you", no name called, and nobody told or asked? #2638."""
+    whole = " ".join(f"{speech} {doing}".replace("\u2019", "'").split())
+    names = "|".join(re.escape(w) for n in here for w in n.split() if len(w) > 3) or "(?!)"
+    return bool(whole) and not (_YOU.search(whole) or _SPEAKS.search(doing) or re.search(
+        rf"^\W*(?:{names})\b(?!')|,\s*(?:{names})\W*$", whole, re.I))
+
+
+#: "I murmur to ...", "I lean over to ...": whichever verb it is. #2638.
+_TOWARD = r"(?:to|at|with|beside)"
+
+
+#: What somebody does with themselves to get a better look.
+_BENDS = re.compile(r"(?:tilt|cock|turn|lift|raise|stoop|bend|crouch|kneel|squat|lean|pause|stop|"
+                    r"stand|close|narrow|hold|hush|wait)\w*\b", re.I)
+
+
+def only_looks(doing: str) -> bool:
+    """Is looking all they do? "I look up", and not "I climb up and look"."""
+    line = re.sub(r"^\W*(?:I|we)\s+", "", doing, flags=re.I)
+    parts = [re.sub(r"^\W*(?:\w+ly\s+)?", "", x) for x in re.split(
+        r"\b(?:and|then)\b|,", line, flags=re.I) if re.search(r"\w", x)]
+    return any(_LOOKS.match(x) for x in parts) and all(
+        _LOOKS.match(x) or _BENDS.match(x) for x in parts)
+
+
+def about_looking(what: str) -> bool:
+    """Is this one of the things a look can be? "search the desk", "watch him"."""
+    return bool(_LOOKS.search(what) or re.search(
+        r"\b(?:watch|find|spot|notice|track|recogni|work out|sense|hear|see|look for)", what, re.I))
+
+
+def in_order(speech: str, doing: str) -> str:
+    """The typed line put together again: whom it is put to goes before the words. #2638."""
+    to = re.match(rf"\W*(?:I |we )?(?:\w+ly )?{_PUT_TO}\b", doing, re.I) or re.search(
+        rf"\b{_TOWARD} {_ANYBODY}\W*$", doing, re.I)
+    return f"{doing.rstrip(' ,:.')}. {speech}" if to and speech else f"{speech} {doing}"
+
+
+#: How somebody turns to a friend. "I point at Asel" is about them, not to them.
+_TURNS_TO = (r"(?:whisper|murmur|mutter|mumble|hiss|say|ask|tell|lean|nudg|kick|elbow|tug|pok|prod|"
+             r"glanc|look|turn|sidl|catch|pull|grab|call|shout|wink|smil|grin|nod|sign|mouth|"
+             r"tap|pat|whistl|shoot|give|cough|breath|aside|under|quietly|softly)\w*")
+_GROUP = (r"(?:(?:my|our|the) (?:\w+ )?(?:friends|companions|comrades|party|group|team|crew|"
+          r"others|lot|two|gang))")
+_HAIL = r"^\W*(?:(?:hey|psst|ok|okay|so|oi|um|uh|well|yo|right|alright|now|and|but)\b\W*)*"
+#: "Asel is good at this", "Asel and I": talk about them, to somebody else.
+_ABOUT = re.compile(r"[\s']*(?:and|or|here|is|isn't|says?|said|told|has|had|was|will|does|thinks?|"
+                    r"wants?|needs?|knows?|can|could|would|likes?|'s|'ll)\b", re.I)
+
+
+def aside(speech: str, doing: str, party: Mapping[int, Collection[str]],
+          here: Collection[str] = ()) -> Asked | None:
+    """A line for the party's own ears that asks for no deed, or `None`. #2638.
+
+    Three plain signs: they turn to a companion as they say it, they call one by name, or
+    they say it is for the group. One of those spoken to answers it.
+    """
+    speech, doing = (" ".join(x.replace("\u2019", "'").split()) for x in (speech, doing))
+    called = {w.lower(): {s for s, ws in party.items() if w.lower() in {x.lower() for x in ws}}
+              for ws in party.values() for w in ws if len(w) > 2}
+    if not speech or not called:
+        return None
+    one = "|".join(re.escape(w) for w in sorted(called, key=len, reverse=True))
+    folk = "|".join(re.escape(w) for n in here for w in n.split() if len(w) > 3) or "(?!)"
+    if re.search(rf"^\W*(?:{folk})\s*[,.!?:]|,\s*(?:{folk})\W*$", speech, re.I):
+        return None
+
+    def put(who: str) -> Asked:
+        slots = {s for w, ss in called.items() if re.search(rf"\b{re.escape(w)}", who, re.I)
+                 for s in ss}
+        return Asked(tuple(sorted(slots or set(party))), speech.strip(" ,.!?"), True)
+
+    if doing and (to := re.search(
+            rf"\b(?P<how>{_TURNS_TO})\b[^.!?]{{0,30}}?\b(?P<who>(?:{one})(?:'?s)?|{_GROUP}|"
+            rf"{_ANYBODY})\b(?P<then>.*)", doing, re.I)) and not re.search(
+            r"\bfrom $", doing[:to.start("who")], re.I):
+        away = re.search(rf"\b(?:to|ask|tell)\b.*\b(?:{folk}|the (?!{one}|party|group)\w+)",
+                         to["then"], re.I)
+        theirs = re.match(r"(?:any|some)(?:one|body)|you\b|.*\bof (?:you|them)\b", to["who"], re.I)
+        of_them = re.match(r"look|glanc", to["how"], re.I) and re.search(
+            r"\b(?:he|she|they)\b", speech, re.I) and not _YOU.search(speech)
+        if not (away or theirs or of_them):
+            return put(to["who"])
+    if (name := re.match(rf"{_HAIL}(?P<who>{one})\b(?P<then>.*)", speech, re.I)) and not (
+            _ABOUT.match(name["then"]) or re.search(r"^[^.!?]*\band I\b", name["then"])) and (
+            re.match(r"\s*(?:[,.!?:\u2026-]|$)", name["then"]) or _YOU.search(name["then"])):
+        return put(name["who"])
+    if name := re.search(rf",\s*(?P<who>{one})\W*$", speech, re.I):
+        return put(name["who"])
+    if re.match(rf"{_HAIL}(?:guys|friends|lads|folks|team|gang|huddle)\b", speech, re.I) or (
+            re.search(rf"\b(?:to|ask|asking|tell|telling|for|between) {_GROUP}"
+                      r"(?:\s+if\b|\W*$|\s*[:,])", speech, re.I)):
+        return put("")
+    return None
+
+
 def asked_of(line: str, party: Mapping[int, Collection[str]], *,
              crowd: bool = False) -> Asked | None:
     """The first request in a line, or `None`. See `requests`."""
@@ -386,6 +555,8 @@ def requests(line: str, party: Mapping[int, Collection[str]], *,
     not the party can hear it too, so a question put to anybody is a question to them.
     """
     line = re.sub(r"[)\]]\s*(?=\S)", ". ", line.replace("\u2019", "'"))
+    # 'I whisper to Asel, "can you ...?"': whom it is put to, and then the words. #2638.
+    line = re.sub(r"[,:]\s*[\"\u201c]", ". ", line)
     line = " ".join(_SHORT.get(w.lower(), w) for w in
                     re.sub(r"[()\[\]*\"\u201c\u201d]", " ", line).split())
     party = {s: {w for x in words for w in (x, _LIKE_THEM.get(x.lower(), x))}
@@ -439,10 +610,19 @@ def requests(line: str, party: Mapping[int, Collection[str]], *,
         said = part.strip()
         # "I turn to Asel." and then "Can you make sense of it?", or a name by itself.
         if len(parts) > n + 1 and (to := re.fullmatch(
-                rf"(?:{lead}|(?:I )?{_PUT_TO} |to ){group}[\s.,!?]*", said, re.I)):
+                rf"(?:{lead}|(?:I )?{_PUT_TO} |(?:I |we )?(?:\w+ ){{0,5}}?{_TOWARD} ){group}"
+                r"[\s.,!?]*", said, re.I)):
             turned = to["who"]
             continue
         if turned:
+            if said.endswith("?") and _OURS.match(turned) and not re.search(
+                    rf"\b(?:{names})\b", turned, re.I) and not re.match(
+                    rf"{_MODAL} |who |which ", said, re.I):
+                # Any question at all, once it is put to the party and to nobody else. #2638.
+                out.append(Asked(tuple(sorted(party)), said.strip(" ,.!?"),
+                                 _ONE_OF_OURS.match(turned) is not None))
+                turned = ""
+                continue
             said = f"{turned}, {said}"
         # Spoken to first, and asked in the sentence after.
         spoken = re.match(rf"{lead}{group}(?=[\s,.:!?-])", said, re.I)
@@ -486,7 +666,8 @@ def requests(line: str, party: Mapping[int, Collection[str]], *,
                     or (loose and not part and not order and not to_them and not bare & _ORDERS
                         and not skill_named(deed) and not re.search(
                         r"\btr(?:y|ies|ying)(?: to)?\s+$", said[:found.start("deed")], re.I))
-                    or (not named and crowd and _FOR_THE_ROOM.match(deed))):
+                    or (not named and crowd and _FOR_THE_ROOM.match(deed)
+                        and not _OURS.match(who))):
                 continue
             slots = {s for w in named for s in called[w]} if named else set(party)
             ours = _ONE_OF_OURS.match(who)

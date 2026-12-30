@@ -2386,7 +2386,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         # the documented stream shape and so needs the campaign's seed.
     )
     campaign.met = sorted(met)
-    _still_to_tell(scene, playing, step)
+    _still_to_tell(scene, playing, step, speaks)
     # Back onto the campaign, so a `once` row stays rolled across a revisit
     # and across a save. `Playing` does not survive the scene.
     campaign.recalled = sorted(playing.asked)
@@ -2397,20 +2397,22 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         step.next_id = playing.leads_to
 
 
-def _still_to_tell(scene: Scene, playing: beat_mod.Playing, step: Step) -> None:
+def _still_to_tell(scene: Scene, playing: beat_mod.Playing, step: Step,
+                   speaks: beat_mod.Director) -> None:
     """Say what the scene's text had somebody tell and the talk never reached. #2353.
 
     The page has them hear it, and later scenes count on that. Not once it has come to
-    blows: nobody explains then.
+    blows: nobody explains then. Said by whoever knows it, and a sentence that only tells
+    the DM that there is something to tell is not read out. #2640.
     """
     if any(r.affordance == beat_mod.START_FIGHT and (r.won or not r.rolled)
            for b in playing.beats for r in b.rulings):
         return
     said = " ".join(b.reaction for b in playing.beats)
-    left = [x for who, x in scene.to_tell
+    left = [(who, sight.as_note(x, who)) for who, x in scene.to_tell
             if not beat_mod.has_told(said, sight.as_note(x, who))]
-    if left:
-        step.say("  Before you part: " + " ".join(left), "dm")
+    if lines := [x for who, note in left if (x := speaks.parting(scene, who, note))]:
+        step.say("  Before you part: " + " ".join(lines), "dm")
 
 
 def ground(world: World, scene: Scene) -> str:

@@ -133560,6 +133560,7 @@ def a_note_told_again_is_no_worse(out: Result) -> None:
                 patch.object(bt.Director, "_fits", lambda *_a: bool(note)), \
                 patch.object(bt.Director, "_which", lambda *_a: 0), \
                 patch.object(bt.Director, "own", lambda *_a: False), \
+                patch.object(bt.Director, "small_talk", lambda *_a: False), \
                 patch.object(bt.Director, "_compare", lambda *_a: verdict):
             return dm.answer(playing, intent, [], ()).says, len(times)
 
@@ -133676,6 +133677,7 @@ def what_was_settled_in_play_is_found_by_what_it_says(out: Result) -> None:
     with patch.object(bt.Director, "_which", lambda *_a: 0), \
             patch.object(bt.Director, "_fits", lambda *_a: False), \
             patch.object(bt.Director, "own", lambda *_a: False), \
+            patch.object(bt.Director, "small_talk", lambda *_a: False), \
             patch.object(bt.Director, "_compare", compare), \
             patch.object(llm, "chat", lambda *_a, **_k: "Nobody here gives honey away."):
         said = bt.Director(roles=llm.ROLES).answer(
@@ -133688,6 +133690,333 @@ def what_was_settled_in_play_is_found_by_what_it_says(out: Result) -> None:
     out.that(lake.note == "", "a page's line is left to the rules for pages", f"{lake.note!r}")
     out.that(ask(honey, told=None).note == "", "with nothing settled yet there is nothing to find",
              "")
+
+
+def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
+    """A question to nobody is told, and an answer nobody wrote goes somewhere.
+
+    From one scene played five ways: the player looked at a thing and the one beside it
+    answered, whispered to a friend and the same one answered, and 15 of 25 answers were
+    "I do not know". #2638, #2639, #2640, #2641, #2642.
+    """
+    from dataclasses import replace
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import graph as gr
+    from combat_engine.story import heard, llm, whosays
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as tbl
+
+    here = ["Halvard", "the old cook"]
+    for line, want in {
+            "I crouch and look at the statue. Any marks on the base?": True,
+            "I listen at the door. how many voices do I hear?": True,
+            "what about the tall one, does he look like he believes it?": True,
+            "I search the desk. is there a key?": True,
+            "I study the lock. is it old?": True,
+            "I look at him. Halvard, is this lock old?": False,
+            "I look you in the eye. what are you hiding?": False,
+            "I look around. Who runs this place?": False,
+            "is there an inn here?": False, "what is good to eat?": False,
+            "I look at the statue and ask the room. is it old?": False,
+            "I do not look away. where is he?": False,
+            "I kneel at the lock. Quietly. Do not force it.": False,
+            "I watch the doorway. how long before they notice?": False,
+            "I peek under the lid. whats in it": True,
+            "I look at the statue.": False}.items():
+        got = heard.read_line(line)
+        out.that(heard.wonders(got.speech, got.doing, here) is want,
+                 f"{'a look, and for nobody there' if want else 'for whoever is there'}: {line}",
+                 f"{got}")
+    party = {1: ("Mira", "wizard"), 2: ("Tolly", "rogue")}
+    for line, want in {
+            'I whisper to whoever\'s best with magic in our group, "can you tell if it works?"':
+                ((1, 2), "tell if it works"),
+            "can the smartest of us read this?": ((1, 2), "read this"),
+            "does anyone in the party know what this is?": ((1, 2), "know what this is"),
+            'I whisper to Tolly, "can you open it?"': ((2,), "open it"),
+            "can anybody tell us the way?": None,
+            "whoever is in charge of the town, can you help?": None,
+            "I ask the best smith in the town to fix it": None}.items():
+        typed = heard.read_line(line)
+        got = heard.requests(heard.in_order(typed.speech, typed.doing), party, crowd=True)
+        out.that((got[0].who, got[0].deed) == want if want and got else not got and not want,
+                 f"{'for a friend' if want else 'not for a friend'}: {line}", f"{got}")
+
+    def scene(knows: tuple[str, ...] = (), tells: str = "", hides: tuple[str, ...] = (),
+              voice: str = "") -> mod.Module:
+        return mod.parse({
+            "id": "probeL", "party_level": 1, "party_size": 2, "start": "t",
+            "scenes": [{"id": "t", "kind": "roleplay", "name": "The kitchen",
+                        "sets": "A hot kitchen with a stone statue in it." + tells,
+                        "exits": [], "max_beats": 6, "npcs": [{
+                            "name": "Halvard", "wants": "peace", "looks": "a cook",
+                            "voice": voice, "knows": list(knows),
+                            "hides": list(hides)}]}]}, Path("<driver>"))
+
+    class Quiet(bt.Director):
+        picks = "none"
+
+        def match(self, *_a: Any, **_k: Any) -> dict:
+            return {0: self.picks}
+
+    class Talk:
+        """One scene with a canned model. `small`: how it takes a question."""
+
+        def __init__(self, module: mod.Module, *, match: str = "none",
+                     small: bool = False, fits: bool = False,
+                     clash: bool = False, notices: bool = False) -> None:
+            self.notices, self.asked_it = notices, 0
+            self.playing = bt.Playing(scene=module.scene("t"), canon=gr.Graph(),
+                                      told=gr.Graph(), party={"Sten": "a human fighter"})
+            self.small, self.fits, self.clash = small, fits, clash
+            self.match, self.rolled = match, 0
+            self.sent: list[str] = []
+            self.board = tbl.lay(run_mod.Party.of(["fighter", "cleric"], 1, seed=3), seed=23)
+
+        def say(self, line: str, *replies: str, friends: tuple[Any, ...] = ()) -> str:
+            left = list(replies)
+
+            def next_one() -> str:
+                return left.pop(0) if len(left) > 1 else left[0]
+
+            def form(_role: Any, messages: list[dict], shape: dict, **_k: Any) -> dict:
+                has = shape["properties"]
+                text = "\n".join(m["content"] for m in messages)
+                if "happens" in has:
+                    self.sent.append(text)
+                    return {"happens": next_one()}
+                if "lines" in has:
+                    self.sent.append(text)
+                    return {"lines": [{"who": "Halvard", "does": "", "says": next_one()}]}
+                if "is" in has:
+                    self.asked_it += 1
+                    return {"is": bt._NOTICES[0 if self.notices else 1]}
+                if "kind" in has:
+                    return {"kind": bt._KINDS[0 if self.small else 1]}
+                if "note" in has:
+                    return {"note": "1" if self.fits else "none"}
+                if "wants" in has:
+                    return {"verdict": bt._FIT[0 if self.fits else 1]}
+                if "about" in has:
+                    return {"about": bt._OWNS[1]}
+                return {"record_line": "", "verdict": bt._COMPARED[1 if self.clash else 2]}
+
+            def chat(_role: Any, messages: list[dict], *_a: Any, **_k: Any) -> str:
+                text = "\n".join(m["content"] for m in messages)
+                self.sent.append(text)
+                if messages[0]["content"] == bt._RETELL:
+                    return text.rpartition("THE FACT: ")[2]
+                return next_one()
+            typed = heard.read_line(line)
+            with patch.object(Quiet, "picks", self.match), \
+                    patch.object(llm, "structured", form), patch.object(llm, "chat", chat):
+                beat = bt.one_beat(
+                    self.playing, self.board, [
+                        bt.Actor(0, "Sten", "fighter", "human"), *friends],
+                    Quiet(roles=llm.ROLES), ask_human=lambda *_a: (typed.speech, typed.doing),
+                    party_level=1)
+            self.rolled = sum(r.affordance != "none" for r in beat.rulings)
+            return beat.reaction
+
+    LOOK = "I look at the statue. any marks on it?"
+    talk = Talk(scene())
+    seen = talk.say(LOOK, "You see a long scratch across the base.")
+    out.that(seen == "You see a long scratch across the base.",
+             "a look is told as what is seen, and nobody there answers it", seen)
+    kept = [f.text for e in talk.playing.told.entities.values() for f in e.facts]
+    out.that(kept == [seen], "and what was made up is written down", f"{kept}")
+    again = talk.say("I look at the statue again. is the scratch deep?", "It is shallow.")
+    out.that(any("long scratch" in x for x in talk.sent[1:]),
+             "so the next look is told of it", f"{again!r}")
+    for bad in ("You find a hidden switch in the base.", "You see gold under the base.",
+                "You count nine marks on it.", "The wear suggests long use.",
+                "You see a scratch, as if somebody had been in a hurry.",
+                "You see small prints in the dust, off to the north.",
+                "You hear a faint cry from the far side.",
+                "You and your companions come to the base.",
+                "You follow the wall round to the far side."):
+        talk = Talk(scene())
+        got = talk.say(LOOK, bad, "You see a long scratch across the base.")
+        out.that(got == "You see a long scratch across the base." and len(talk.sent) == 2,
+                 f"asked for again, not told: {bad}", got)
+        got = Talk(scene()).say(LOOK, bad)
+        out.that(bad not in got and "nothing about it stands out" in got,
+                 "and after the second time nothing is made up", got)
+    got = Talk(scene(), clash=True).say(LOOK, "You see that the statue is made of wood.")
+    out.that("wood" not in got, "nor what goes against what is known", got)
+    held = Talk(scene(hides=("the statue is marked with his own sign",)), fits=True)
+    got = held.say(LOOK, "You see his sign.")
+    out.that("can't tell" in got and not held.sent,
+             "where the page has an answer they must find, the model isn't asked", got)
+
+    ASKS = "what do you put in the soup?"
+    talk = Talk(scene(), small=True)
+    got = talk.say(ASKS, "Onions, mostly, and whatever is left over.")
+    out.that("Onions" in got and "do not know" not in got,
+             "a small thing nobody wrote down gets a small answer", got)
+    mine = talk.playing.told.find("Halvard")
+    out.that(mine is not None and [f.text for f in mine.facts]
+             == ["Onions, mostly, and whatever is left over."], "which is kept", "")
+    for bad in ("The captain brings me fish.", "I hide the key in it.".replace("key", "map"),
+                "Fish, sent down by old Gerrit.", "Whatever I stole last."):
+        got = Talk(scene(), small=True).say(ASKS, bad)
+        out.that("something else" in got, "they pass on to something else", got)
+        out.that(bad not in got, f"but it may not bring in: {bad}", got)
+    talk = Talk(scene(("The mill burned down in spring.", "The ferry sank.")))
+    first = talk.say("who built the old bridge?", "I do not know.")
+    out.that("do not know" in first and "The mill burned down in spring." in first,
+             "one who can't answer tells the next thing the page has them tell", first)
+    second = talk.say("where did he go?", "I do not know.")
+    out.that("The ferry sank." in second and "I do not know" not in second
+             and "mill" not in second, "another thing the next time, in other words", second)
+    sold = Talk(scene(("The way over is by the ford. Price: five silver pieces.",)))
+    got = sold.say("who built the old bridge?", "I do not know.")
+    out.that("ford" not in got, "but nothing the page has them sell is given away", got)
+    talk = Talk(scene())
+    one = talk.say("who built the old bridge?", "I do not know.")
+    two = talk.say("where did he go?", "I do not know.", "The heat gets into everything I own.")
+    out.that(one == 'Halvard says, "I do not know."' and "The heat gets" in two,
+             "with nothing left to tell, never two dead ends running", f"{one!r}, {two!r}")
+
+    talk = Talk(scene())
+    got = talk.say("is this ladle yours?", "Halvard has had it for years.",
+                   "I have had it since I was a boy.")
+    out.that("asking about" not in got and "Halvard has had" not in got,
+             "\"that is me\" is no answer to a question about a ladle", got)
+    got = Talk(scene()).say("is this ladle yours?", "It is Halvard and his mother who own it.")
+    out.that("asking about" not in got, "nor when he does it twice", got)
+    got = Talk(scene()).say("is this ladle yours?", "Halvard has the other one too.")
+    out.that(got == 'Halvard says, "I have the other one too."',
+             "and said twice of himself by name, it is put right", got)
+    talk = Talk(scene())
+    friend = bt.Actor(1, "Tolly", "rogue", "ai", calls=("Tolly",))
+    talk.say('I whisper to whoever\'s best with locks in our group, "can you open it?"',
+             "Hm.", friends=(friend,))
+    out.that(list(talk.playing.asked_to) == [1], "played, a whisper reaches the friend",
+             f"{talk.playing.asked_to}")
+    party = {1: ("Tolly", "rogue"), 2: ("Wren", "cleric")}
+    for line, one in (("I whisper to the wisest of us, \"what do you make of this?\"", True),
+                      ("I murmur to the sharpest of us, \"why is he so quiet?\"", True),
+                      ("I lean over to one of my friends and say, \"is this usual?\"", True),
+                      ("I nudge my friends. \"why is it so quiet?\"", False)):
+        typed = heard.read_line(line)
+        asked = heard.requests(heard.in_order(typed.speech, typed.doing), party, crowd=True)
+        out.that([(a.who, a.one) for a in asked] == [((1, 2), one)],
+                 f"any question put to the party is for the party: {line}", f"{asked}")
+    for line, who in {
+            "*nudges Tolly* thoughts?": (1,), "I catch Wren's eye. \"well?\"": (2,),
+            "tolly, was that you just now?": (1,), "is it me or is it cold, Wren": (2,),
+            "I mutter to my companions \"what a day\"": (1, 2),
+            "quietly, to my friends: are we doing this?": (1, 2), "guys, really?": (1, 2),
+            "I turn from Tolly to the cook. \"and you?\"": None,
+            "Tolly and I would like a bed for the night?": None,
+            "I point at Wren. \"she is ill, can you help?\"": None,
+            "I glance at Wren. does she look ill?": None,
+            "my friends and I need a bed": None, "Halvard, is Tolly here?": None,
+            "I lean past Tolly to the old cook. \"what is in the pot?\"": None,
+            "Tolly is good with locks, do you have work for us?": None,
+            "I nod to the old cook. \"what is there to eat?\"": None}.items():
+        typed = heard.read_line(line)
+        got = heard.aside(typed.speech, typed.doing, party, here)
+        out.that((got.who if got else None) == who and (not got or got.one),
+                 f"{'for a friend' if who else 'not for a friend'}: {line}", f"{got} {typed}")
+    for doing, want in {"I tilt my head and listen": True, "I look up": True,
+                        "I climb up and look": False, "I stop": False}.items():
+        out.that(heard.only_looks(doing) is want,
+                 f"{'only a look' if want else 'more than a look'}: {doing}")
+    for tells, want in {"": [1], " A tall rogue stands by the fire.": []}.items():
+        talk = Talk(scene(tells=tells))
+        talk.say("I nod to the rogue. \"we will take it\"", "Hm.", friends=(
+            replace(friend, calls=("Tolly", "rogue")),))
+        out.that(list(talk.playing.asked_to) == want,
+                 f"'the rogue' is {'a friend' if want else 'the one who stands there'}",
+                 f"{talk.playing.asked_to}")
+    secret = "The cook is a spy for the miller's brother."
+    with patch.object(bt, "printed", lambda _p: ([secret, "The pot is black."], [])):
+        talk = Talk(scene(hides=(secret,)))
+        talk.say("I look at the pot. is it black? is the cook in the pot?", "You see a pot.")
+        out.that("pot is black" in talk.sent[0] and "spy" not in talk.sent[0],
+                 "what somebody hides isn't shown to it, on an open page too", talk.sent[0][-300:])
+    out.that(not heard.to_nobody_named("", "I ask the old cook about the fire"),
+             "and somebody asked in so many words is somebody")
+    for line, put in {"why is the fire so green": True,
+                      "I touch the rope to see if it holds": True,
+                      "why are you so quiet?": False,
+                      "Halvard, why is the fire green?": False}.items():
+        for notices in (True, False):
+            talk = Talk(scene(), notices=notices)
+            got = talk.say(line, "The flames burn green at the edge.")
+            out.that(bool(talk.asked_it) is put and bool(
+                [i for i in talk.playing.beats[-1].intents if i.looks]) is (put and notices),
+                f"{'asked whether it is a look' if put else 'never asked'}, and the answer "
+                f"{notices} is kept to: {line}", got)
+    talk = Talk(scene())
+    talk.say("*nudges Tolly* thoughts?", "Hm.", friends=(friend,))
+    out.that(list(talk.playing.asked_to) == [1], "and played, it is the friend who answers",
+             f"{talk.playing.asked_to}")
+    for line, says in {"I listen. can I hear anything?": "You listen, and hear nothing",
+                       "I sniff the air. does it smell of anything?": "You smell nothing"}.items():
+        got = Talk(scene()).say(line, "You see gold under the base.")
+        out.that(says in got, f"with nothing to tell, it is about that sense: {line}", got)
+    got = Talk(scene(), small=True).say("what do you do for fun?", "I play \u4e50\u8da3.")
+    out.that("\u4e50" not in got, "nobody answers in an alphabet the table can't read", got)
+    got = Talk(scene()).say("who runs this place?", "I do. \u4e50\u8da3.")
+    out.that("\u4e50" not in got, "nor to a question that matters", got)
+    talk = Talk(scene(voice="gruff, sells what he knows for ten gold"), small=True)
+    talk.say("what do you do for fun?", "I play cards.")
+    out.that("gruff" in talk.sent[0] and "ten gold" not in talk.sent[0],
+             "small talk isn't told what they charge for", talk.sent[0][-300:])
+    got = Talk(scene(("The mill burned down.",)), fits=True).say(
+        "what became of the mill?", *["It burned. \u4e50\u8da3\u3002"] * 2)
+    out.that("\u4e50" not in got and "burned" in got, "and what they said in ours stays", got)
+    climb = mod.Affordance(id="up", what="climb the wall", skill="athletics", win="You are up.")
+    watch = replace(climb, id="see", what="watch the wall", skill="perception")
+    for way, line, stays in ((climb, "I look up at the wall. how high is it?", False),
+                             (watch, "I look up at the wall. how high is it?", True),
+                             (climb, "I climb the wall. how high is it?", True)):
+        talk = Talk(scene(), match=way.id)
+        talk.playing.scene = replace(talk.playing.scene, affordances=(way,))
+        talk.say(line, "It is as high as a house.")
+        out.that(bool(talk.rolled) == stays, f"{'a try' if stays else 'no try'} at "
+                 f"\"{way.what}\": {line}", f"{talk.rolled}")
+    typed = heard.read_line("I turn to the cook and ask, \"why is it so quiet?\"")
+    asked = heard.requests(heard.in_order(typed.speech, typed.doing), party, crowd=True)
+    out.that(not asked, "and one put to somebody else is not", f"{asked}")
+    out.that(whosays.asks_after("Halvard", "and where is he, then?")
+             and whosays.asks_after("Halvard", "have you seen Halvard?")
+             and not whosays.asks_after("Halvard", "Halvard, is this your ladle?"),
+             "it is for one who is asked after", "")
+
+    NOTE = "The mill burned down in spring."
+    talk = Talk(scene((NOTE,)))
+    got = talk.say("Good evening to you.", "The mill burned down in spring, they say.")
+    out.that(got.count("mill") == 1, "a thing just said is not said again behind it", got)
+    talk = Talk(scene((NOTE,)))
+    got = talk.say("Good evening to you.", "I don't know about any mill. Sit down.")
+    out.that("burned" in got and "I don't know" not in got, "nor denied and then told", got)
+    both = [Quiet(roles=llm.ROLES)._and_tells(x, NOTE, NOTE) for x in (
+        "Nobody can say what became of the mill. I couldn't tell you about the mill. Sit down.",)]
+    out.that(both == [f"Nobody can say what became of the mill. Sit down. {NOTE}"]
+             or both == [f"Sit down. {NOTE}"], "and the rest of what they said stays", f"{both}")
+
+    dm = Quiet(roles=llm.ROLES)
+    place = scene().scene("t")
+    with patch.object(llm, "chat", lambda _r, m, *_a, **_k: "I have heard that the stones broke."):
+        told = dm.parting(place, "Halvard", "He's heard that the stones broke.")
+    out.that(told == 'Halvard says, "I have heard that the stones broke."',
+             "what is still to tell as they part is said by whoever knows it", told)
+    plain = bt.Director(scripted=True)
+    out.that(plain.parting(place, "Halvard", "He's heard that the stones broke.")
+             == "Halvard has heard that the stones broke.",
+             "or is told under their name", "")
+    out.that(plain.parting(place, "Halvard", "He can describe the vault to you.") == ""
+             and plain.parting(place, "Halvard", "He knows the smith from encounter 7.") == ""
+             and plain.parting(place, "Halvard", "He can tell you that the gate is shut.") != "",
+             "a line that only says there is something to tell is the DM's, and stays there", "")
 
 
 def a_question_gets_the_note_that_answers_it(out: Result) -> None:
@@ -240115,6 +240444,11 @@ DRIVERS = {
     "settled_by_meaning": (
         what_was_settled_in_play_is_found_by_what_it_says,
         "what this table made up is found by what it says, not only by its name (#1934)",
+    ),
+    "look_or_whisper": (
+        a_look_or_a_whisper_is_not_for_whoever_stands_there,
+        "a look or a whisper is not answered by whoever stands there, and an answer nobody "
+        "wrote goes somewhere (#2638, #2639)",
     ),
     "question_answered": (
         a_question_gets_the_note_that_answers_it,
