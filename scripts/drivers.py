@@ -133823,6 +133823,7 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
             return beat.reaction
 
     LOOK = "I look at the statue. any marks on it?"
+    STATUE = "A hot kitchen with a stone statue in it."
     talk = Talk(scene())
     seen = talk.say(LOOK, "You see a long scratch across the base.")
     out.that(seen == "You see a long scratch across the base.",
@@ -133843,15 +133844,26 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
         got = talk.say(LOOK, bad, "You see a long scratch across the base.")
         out.that(got == "You see a long scratch across the base." and len(talk.sent) == 2,
                  f"asked for again, not told: {bad}", got)
-        got = Talk(scene()).say(LOOK, bad)
-        out.that(bad not in got and "nothing about it stands out" in got,
-                 "and after the second time nothing is made up", got)
+        talk = Talk(scene())
+        got = talk.say(LOOK, bad)
+        out.that(got == STATUE and len(talk.sent) == 3,
+                 "and after the third time it is the place's own line, and nothing made up", got)
+        got = Talk(scene()).say("I look at the ladle. any marks on it?", bad)
+        out.that("nothing about it stands out" in got, "or nothing stands out, with none", got)
+    talk = Talk(scene())
+    got = talk.say(LOOK, "You see a long scratch across the base. You find gold.")
+    out.that(got == "You see a long scratch across the base." and len(talk.sent) == 1,
+             "one bad sentence behind a good one costs only itself", got)
     got = Talk(scene(), clash=True).say(LOOK, "You see that the statue is made of wood.")
     out.that("wood" not in got, "nor what goes against what is known", got)
     held = Talk(scene(hides=("the statue is marked with his own sign",)), fits=True)
     got = held.say(LOOK, "You see his sign.")
-    out.that("can't tell" in got and not held.sent,
+    out.that(got == STATUE and not held.sent,
              "where the page has an answer they must find, the model isn't asked", got)
+    held = Talk(scene(hides=("the ladle is marked with his own sign",)), fits=True)
+    got = held.say("I look at the ladle. any marks on it?", "You see his sign.")
+    out.that("can't tell" in got and not held.sent, "and with no line for it, they can't tell",
+             got)
 
     ASKS = "what do you put in the soup?"
     talk = Talk(scene(), small=True)
@@ -133941,6 +133953,16 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
         talk.say("I look at the pot. is it black? is the cook in the pot?", "You see a pot.")
         out.that("pot is black" in talk.sent[0] and "spy" not in talk.sent[0],
                  "what somebody hides isn't shown to it, on an open page too", talk.sent[0][-300:])
+    canon, told = gr.Graph(), gr.Graph()
+    for says in ("Halvard plans to rob them.", "Halvard bakes on market days."):
+        canon.remember("Halvard", says, where="t")
+    open_, shut = bt.printed(bt.Playing(scene=scene().scene("t"), canon=canon, told=told,
+                                        party={"Sten": "a human fighter"}))
+    out.that(any("rob" in x for x in shut) and not any("rob" in x for x in open_)
+             and any("bakes" in x for x in open_),
+             "what somebody there is up to is never theirs to say, and the rest is",
+             f"{open_} / {shut}")
+
     out.that(not heard.to_nobody_named("", "I ask the old cook about the fire"),
              "and somebody asked in so many words is somebody")
     for line, put in {"why is the fire so green": True,

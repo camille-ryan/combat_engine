@@ -453,6 +453,28 @@ def staged(note: str) -> bool:
     return bool(_TOLD.search(note))
 
 
+#: The page telling the DM what somebody is up to. They would never say it.
+_SCHEMES = re.compile(
+    r"\b(?:secretly|in secret|in truth|in reality|pretend\w*|pretext|feign\w*|deceiv\w*|"
+    r"decept\w*|disguis\w*|betray\w*|double-cross\w*|ambush\w*|lure[sd]?|luring|"
+    r"tricks? (?:the|them|him|her)|tricking|false sense|bluff(?:s|ing)|"
+    r"lies (?:about|to)|(?:is|are) lying|"
+    r"(?:eager|hopes?|plans?|intends?|means|wants?|waits?|tries|trying|schem\w+|plots?|aims?) to "
+    r"(?:\w+ly )?(?:dispose|kill|murder|attack|slay|capture|rob|steal|trap|sacrifice|enslave|"
+    r"destroy|get rid)|"
+    r"does(?: not|n't|n\u2019t) (?:want|intend|let) (?:\w+ ){0,3}"
+    r"(?:know|learn|find out|discover))\b",
+    re.I)
+
+
+def schemes(note: str) -> bool:
+    """Is it what somebody hides, in words nobody listed as hidden? #2638.
+
+    A line of the page about somebody there, read out by the one it gives away.
+    """
+    return bool(_SCHEMES.search(note))
+
+
 _PROMISES = re.compile(
     r"\b(?:can|could|might|may|will|is (?:able|willing|happy) to)\b (?:\w+ly )?(?:also )?"
     r"(?:describe|tell|explain|share|reveal|give|offer|provide|answer|have (?:some|a few|any))\b"

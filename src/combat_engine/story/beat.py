@@ -1087,11 +1087,15 @@ def printed(playing: Playing) -> tuple[list[str], list[str]]:
     """The book's lines: what may be said by now, and what may not."""
     open_: list[str] = []
     shut: list[str] = []
+    # What somebody here is up to is theirs to keep, whoever may read the page by now.
+    here = [n.name.split()[0] for n in playing.scene.npcs if n.name[:1].isupper()]
+    theirs = re.compile(rf"\b(?:{'|'.join(map(re.escape, here)) or '(?!)'})\b")
     for e in playing.canon.entities.values() if playing.canon else ():
         for f in e.facts:
             line = " ".join(f"{e.name}: {f.text}".split())
             said = tabletalk.told(f.text)
-            ok = said and (playing.may_say is None or playing.may_say(f))
+            ok = said and (playing.may_say is None or playing.may_say(f)) and not (
+                theirs.search(line) and whosays.schemes(f.text))
             (open_ if ok else shut).append(line)
     return open_, shut
 
@@ -3699,8 +3703,12 @@ class Director:
              *(x for x in open_ if not _gives_away(x, hides)), *looked)) if x.strip()]
         kept = [*hides, *shut, *(tabletalk.told(k) for n in scene.npcs for k in n.knows)]
         near = nearest(words, kept)
+        # The book's own line on the thing they look at, if it has one. #2638.
+        # asked: I peek in, anyone moving? "Nothing stands out", in a house on fire.
+        plain = next((sentence(x) for x in nearest(words, seen)
+                      if whosays.touches(x, words)), "")
         if (got := self._which(near, asks)) and self._fits(near[got - 1], asks):
-            return "You can't tell that from here."
+            return plain or "You can't tell that from here."
         told = [f"THE PLACE: {tabletalk.told(scene.seen)}"]
         if about := [x for x in dict.fromkeys((*nearest(words, true), *looked[-3:]))
                      if x not in seen]:
@@ -3714,8 +3722,19 @@ class Director:
             "place": f"{known} faded worn crumbling", "typed": [words], "notes": "",
             "party": list(playing.party),
             "kinds": list(playing.party.values())}
+
+        def amiss(line: str) -> str:
+            big = [w for x in (_BIG, _CLUE) for w in x.findall(line) if w.lower() not in have]
+            return ("it was in another alphabet" if in_another_script(line) else
+                    f'you brought in "{big[0]}"' if big else
+                    "you brought in a name" if _new_names(line, known) else
+                    whosays.amiss(line, **check) or
+                    ("you said what it means" if _MEANS.search(line) else "") or
+                    ("you wrote what the hero does" if _MOVES.search(line)
+                     and not _MOVES.search(words) else ""))
+
         why = ""
-        for _ in range(2):
+        for _ in range(3):
             more = [f"LAST TIME IT WENT WRONG: {why}."] if why else []
             made = llm.structured(self.roles["dm"], [
                 {"role": "system", "content": _SEES},
@@ -3723,16 +3742,15 @@ class Director:
             ], whosays.HAPPENS, tag="dm")
             happens = tabletalk.said(" ".join(str(made.get("happens", "")).split()))
             self.spend.note("dm", ok=bool(happens))
-            big = [w for x in (_BIG, _CLUE) for w in x.findall(happens) if w.lower() not in have]
-            why = ("it was in another alphabet" if in_another_script(happens) else
-                   f'you brought in "{big[0]}"' if big else
-                   "you brought in a name" if _new_names(happens, known) else
-                   whosays.amiss(happens, **check) or
-                   ("you said what it means" if _MEANS.search(happens) else "") or
-                   ("you wrote what the hero does" if _MOVES.search(happens)
-                    and not _MOVES.search(words) else "") or
-                   ("it went against what is true there" if self.clash(
-                       happens, nearest(f"{words} {happens}", [*true, *kept])) else ""))
+            why = amiss(happens)
+            if why:
+                # One sentence too many, and the first answered it: the good one is kept.
+                parts = [x.strip() for x in re.findall(r"[^.!?]+[.!?]*", happens)]
+                if len(parts) > 1 and not amiss(parts[0]):
+                    happens, why = parts[0], ""
+            if not why and self.clash(
+                    happens, nearest(f"{words} {happens}", [*true, *kept])):
+                why = "it went against what is true there"
             if not why:
                 if playing.told is not None:
                     # So that the next look finds it as it was.
@@ -3742,7 +3760,8 @@ class Director:
             self.refused.append(why)
         self.fell_back += 1
         # asked: can I hear anything outside? "You look closely". #2638.
-        return ("You listen, and hear nothing out of the ordinary." if _HEARS.search(words) else
+        return plain or (
+                "You listen, and hear nothing out of the ordinary." if _HEARS.search(words) else
                 "You smell nothing out of the ordinary." if _SMELLS.search(words) else
                 "You look closely, and nothing about it stands out.")
 
