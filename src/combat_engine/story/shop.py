@@ -191,19 +191,23 @@ def _wish(sheet: Sheet, stock: tuple[tuple[str, int, int], ...],
           most: int) -> tuple[str, int] | None:
     """What a hero nobody plays would buy for this much: ref and level.
 
-    What raises a bonus most, or fills an empty place, and of those the cheapest. If
-    there is none, a potion, unless they have one.
+    What raises a bonus most, or else fills an empty place with something that helps
+    this one hero, a plus first, and of those the cheapest. If there is none, a potion, unless they
+    have one.
     """
     from . import wear
 
     near = [one for one in stock if one[2] <= most and wear.wearable(one[0])]
     if near:
-        gear = wear._bare(sheet)
-        up, _cost, ref, level = max(
-            (wear.gain(sheet, ref, wear.plus_at(ref, level), gear), -cost, ref, level)
-            for ref, level, cost in near)
-        if up:
-            return ref, level
+        gear, now = wear._bare(sheet), None
+        for up, _plus, _cost, ref, level in sorted((
+                (wear.gain(sheet, ref, wear.plus_at(ref, level), gear), wear.has_plus(ref),
+                 -cost, ref, level) for ref, level, cost in near), reverse=True):
+            if not up:
+                break
+            now = now or wear.able(sheet)
+            if wear.helps(sheet, ref, level, now):
+                return ref, level
     if sheet.carried.get(POTION, 0):
         return None
     return next(((ref, level) for ref, level, cost in stock

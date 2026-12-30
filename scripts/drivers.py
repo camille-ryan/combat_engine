@@ -126723,7 +126723,7 @@ def a_computers_hero_goes_shopping(out: Result) -> None:
     In six adventures one of 15 could pay for a lasting item at their last shop, so a
     potion is most of what they buy. The 500 gold a raising costs stays in the party.
     """
-    from combat_engine.story import Party, market, raising, shop
+    from combat_engine.story import Party, market, raising, shop, wear
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
@@ -126781,6 +126781,33 @@ def a_computers_hero_goes_shopping(out: Result) -> None:
     none = [potions(played([300] * 4, top=n)[0]) for n in (4, None)]
     out.that(none == [[0] * 4] * 2, "and only where there is a shop, and it has them",
              f"{none}")
+
+    # Something for an empty place, for whoever has the use of it. #2610.
+    def wish(skills: list[str], gold: int, *only: str, level: int = 3, on: str = "",
+             cls: str = "rogue") -> str:
+        sheet = Party.of([cls], level, seed=5).sheets[0]
+        if on:
+            wear.pack(sheet, on, level)
+            wear.put_on(sheet, on)
+        sheet.skills = skills
+        stock = tuple(one for one in shop.Shop("x").stock if one[0] in (*only, shop.POTION))
+        return (shop._wish(sheet, stock, gold) or ("",))[0]
+    GLOVES, BELT = "i824", "i655"       # +1 to Thievery; +1 to Fortitude
+    got = [wish(k, 400, GLOVES) for k in (["thievery", "stealth"], ["arcana", "stealth"])]
+    out.that(got == [GLOVES, shop.POTION], "what helps with one skill is bought by who is "
+             "trained in it, and anybody else buys a potion", f"{got}")
+    got = [wish(k, 9000, GLOVES, BELT) for k in (["thievery"], ["arcana"])]
+    out.that(got == [GLOVES, BELT], "of those that help, the cheapest, past any that don't",
+             f"{got}")
+    first = wish(["thievery"], 400, GLOVES, "i498", level=1)        # +1 to all defences
+    out.that(first == "i498", "and a plus before a skill, at the same price", first)
+    got = [wish([], 900, "i792", cls=k) for k in ("fighter", "wizard")]     # harder blows
+    out.that(got == ["i792", shop.POTION], "one for a harder swing is for who swings", f"{got}")
+    GRAB = "i3098"                      # better at holding on to somebody
+    got = wish(["athletics"], 9000, GRAB)
+    out.that(got == shop.POTION, "what helps only now and then isn't bought", f"{got}")
+    got = wish(["thievery"], 9000, GLOVES, on=GRAB)
+    out.that(got == shop.POTION, "nor anything for a place that is taken", f"{got}")
 
 
 def _raises(c: Any, ref: str, level: int) -> bool:
@@ -160014,6 +160041,24 @@ def whoever_is_asked_rolls(out: Result) -> None:
     out.that((first.slot, first.skill, first.rolled) == (2, "endurance", True),
              "a skill the page does not list is theirs to try as well", f"{first}")
 
+    # A check the whole party makes has no one die, and was told as if nobody had rolled.
+    for dc, went in ((1, "It works."), (60, "It fails.")):
+        whole = mod.parse({
+            "id": "pG", "party_level": 1, "party_size": 5, "start": "c", "scenes": [
+                {"id": "c", "kind": "skill_challenge", "name": "C", "sets": "A wall.",
+                 "complexity": 1, "exits": [], "primary": [
+                     {"skill": s, "what": f"try {s}", "dc": dc, "group": "half"}
+                     for s in ("athletics", "nature")]}]}, Path("<driver>"))
+        sent.clear()
+        step, _, _ = play(whole, "climb the wall")
+        first = step.challenge_tries[0]
+        tried = sent[0].partition("WHAT WAS TRIED:\n")[2].split("\n")[0] if sent else ""
+        out.that(first.rolled_by == 5 and tried.endswith(f"climb the wall. {went}"),
+                 f"when everybody rolls, whoever tells it is told how it went: {went}",
+                 f"{first} | {tried}")
+        out.that("all together" in str(step.played.beats[0].rulings[0]),
+                 "and it is written down as everybody's", str(step.played.beats[0].rulings))
+
     # #2380: two of them in one line. The second was dropped without a word.
     sent.clear()
     says[0] = "Tolly goes up the wall. Mira looks for tracks."
@@ -160578,6 +160623,22 @@ def the_party_finds_what_the_book_prints(out: Result) -> None:
     worth = sum(tr.price(r, n)[1] for r, n in zip(got, (2, 3, 2), strict=False))
     out.that(camp.found == worth > 0, "items count at what they cost",
              f"{camp.found} against {worth}")
+
+    # Of what has no plus, whoever has the use of it goes first. #2610.
+    def goes(ref: str, to: int) -> list[int]:
+        built = book(scene("a", {"finds": [{"what": ref, "level": 2}]}))
+        camp = run_mod.begin(built, seed=3)
+        for n, sheet in enumerate(camp.party.sheets):
+            sheet.kit = [k for k in sheet.kit if k["slot"] != "hands"]
+            sheet.skills = ["thievery" if n == to else "arcana"]
+            sheet.finds = 9 if n == to else 5 - n
+        before = [s.finds for s in camp.party.sheets]
+        after(built, camp, "a")
+        return [n for n, s in enumerate(camp.party.sheets) if s.finds > before[n]]
+    GLOVES, GRAB = "i824", "i3098"      # +1 to Thievery; better at holding somebody
+    got = [goes(GLOVES, to=2), goes(GLOVES, to=3), goes(GRAB, to=2)]
+    out.that(got == [[2], [3], [3]], "what helps with one skill goes to who is trained in it, "
+             "and what helps nobody much to who was given least", f"{got}")
 
     # -- how much a party should have --------------------------------------
     lot = 720 + 520 + 680 + 840 + 1000
@@ -193459,6 +193520,42 @@ def a_blow_whose_mark_still_lies_is_struck_again(out: Result) -> None:
              f"{harmless}")
 
 
+def what_is_worn_is_worth_what_it_adds_to_a_blow(out: Result) -> None:
+    """A shop asks whether an item helps its wearer in a fight. #2610, #1443."""
+    from dataclasses import asdict, replace
+
+    from combat_engine import story
+    from combat_engine.engine import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.policy.spending import deals
+    from combat_engine.story import wear
+
+    def alone(cls: str, ref: str = "") -> tuple[Any, int]:
+        """That hero as the shop stands them on a board, with this on or without."""
+        [sheet] = story.Party.of([cls], 5, seed=3).sheets
+        kit = list(sheet.kit)
+        if ref:
+            magic = wear._made(sheet, ref)
+            assert magic is not None
+            kit = [k for k in kit if k["slot"] != magic.slot] + [asdict(magic)]
+        return story.fielded(replace(sheet, kit=kit).character)
+
+    # `i792` adds 2 to a hit with a melee basic attack, `i1520` 1 to Perception.
+    bare = deals(*alone("fighter"))
+    out.that(bare.get("AT_WILL", 0.0) > 0, "THE CONTROL: a fighter alone on a board has a blow",
+             f"{bare}")
+    out.that(deals(*alone("fighter", "i1520")) == bare, "**sharper eyes add nothing to it**")
+    more = deals(*alone("fighter", "i792"))
+    out.that(more["AT_WILL"] > bare["AT_WILL"], "**a harder swing does**", f"{bare} {more}")
+    cast, shot = deals(*alone("wizard")), deals(*alone("wizard", "i792"))
+    out.that(cast == shot, "**one who only casts gains nothing from a swing**", f"{cast} {shot}")
+    world, eid = alone("fighter")
+    first = deals(world, eid)
+    Cast(world=world, me=eid, ref="probe").bonus("damage", 2, on=eid, until=When.ENCOUNTER)
+    out.that(deals(world, eid)["AT_WILL"] > first["AT_WILL"],
+             "and asked twice on one board, the second answer is a new one")
+
+
 def the_ai_halves_what_the_target_halves(out: Result) -> None:
     """A creature that takes half was priced, and shown, as taking all of it. #2211."""
     from combat_engine import chargen
@@ -199086,6 +199183,12 @@ def a_towns_places_are_read_off_its_key(out: Result) -> None:
              "the rows of a table after it are not places", str(got(table)))
     foes = "".join(f"{n}. Grey Hound Level {n} Brute\nBites.\n" for n in range(1, 8))
     out.that(got(foes) == [], "nor are creatures", str(got(foes)))
+    import re
+
+    for name, was in (("#", r"## \1"), ("**", r"**\1**"), ("both", r"### **\1**")):
+        page = re.sub(r"(?m)^(\d\. .+)$", was, sevens.replace("Z.", "7."))
+        out.that(got(page) == got(sevens), f"a scanned page's marks on a heading: {name}",
+                 str(got(page)))
 
 
 def a_town_is_explored_in_any_order(out: Result) -> None:
@@ -199503,6 +199606,169 @@ occur anywhere. Use them when you like.
              str([k for k, b in no.items() if "town" in b]))
     out.that(all(b["scenes"] == same["scenes"] for k, b in no.items() if k != "nothing after it"),
              "with nothing changed in it")
+
+
+def each_is_at_the_place_that_names_them(out: Result) -> None:
+    """`settled.put_right`: people off one page, put where its numbered places have them. #2437."""
+    import copy
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run, settled
+
+    KEY = """1. North Steps
+Wide steps go up to a wall. Captain Orvane passes here at noon.
+2. The Ladle
+A low house with a red ro-
+of. Bettrin runs it.
+Old Hask lives upstairs.
+3. Chandlery
+Candles hang in the window. She sells rope. The owner is Miss Quillory, whom Bettrin
+dislikes.
+4. Rope Walk
+A long shed, which Bettrin owns. A captain lives there. The path leads to Hask and his boat.
+5. Watch House
+Captain Orvane lives here with two dogs.
+Questions and Answers
+Tovrin has an answer to that."""
+    FOLK = [{"name": "Bettrin", "knows": ["The well is dry."]},
+            {"name": "Old Hask", "knows": ["It rained."]},
+            {"name": "Miss Quillory", "wants": "quiet"}]
+    MORE = [{"name": "Captain Orvane", "wants": "order"}, {"name": "Tovrin"},
+            {"name": "Bettrin", "knows": ["The well is dry.", "It was full once."],
+             "wants": "rain"}]
+
+    def raw(folk: Any = FOLK, more: Any = MORE, **pool: Any) -> dict:
+        def scene(sid: str, n: int, *on: str, **k: Any) -> dict:
+            return {"id": sid, "kind": "roleplay", "name": sid, "_pages": f"{n}-{n}",
+                    "sets": f"Here is {sid}.", "exits": [*on], **k}
+        return copy.deepcopy({"id": "probeP", "party_level": 1, "party_size": 4,
+                              "start": "road", "scenes": [
+            scene("road", 1, "about"), scene("about", 3, "one"),
+            scene("one", 3, "nap", npcs=folk, to_tell=[["Old Hask", "It rained."]], **pool),
+            {"id": "nap", "kind": "rest", "name": "nap", "_pages": "3-3", "exits": ["two"]},
+            scene("two", 4, "hill", npcs=more, to_tell=[["Tovrin", "a"], ["Captain Orvane", "b"]]),
+            scene("hill", 9)]})
+
+    def read(book: dict, key: str = KEY, at: int = 3) -> tuple[dict, str]:
+        said: list[str] = []
+        return settled.put_right(book, {1: "A road.", at: key}, said.append), " ".join(said)
+
+    def where(book: dict) -> dict[str, list[str]]:
+        return {s["name"]: [p["name"] for p in s["npcs"]] for s in book["scenes"] if s.get("npcs")}
+    made, _ = read(raw())
+    found = where(made)
+    out.that(found == {"two": ["Tovrin"], "The Ladle": ["Bettrin", "Old Hask"],
+                       "Chandlery": ["Miss Quillory"], "Watch House": ["Captain Orvane"]},
+             "each is at the place that is theirs, not at one they are only spoken of at, and "
+             "who has no place stays", str(found))
+    at = {s["name"]: s for s in made["scenes"]}
+    town = made.get("town")
+    if not town or "The Ladle" not in at:
+        out.that(False, "and it is a town to walk through", str(town))
+        return
+    ladle = at["The Ladle"]
+    out.that([p.get("knows") for p in ladle["npcs"]]
+             == [["The well is dry.", "It was full once."], ["It rained."]]
+             and ladle.get("to_tell") == [["Old Hask", "It rained."]]
+             and ladle["npcs"][0].get("wants") == "rain"
+             and at["two"]["to_tell"] == [["Tovrin", "a"]]
+             and at["Watch House"]["to_tell"] == [["Captain Orvane", "b"]],
+             "one person off two pages knows what both say, each thing once, and what "
+             "anybody tells goes along with them", str(ladle) + str(at["two"]))
+    out.that(ladle["sets"] == "A low house with a red roof."
+             and at["Chandlery"]["sets"] == "Candles hang in the window."
+             and at["Watch House"]["sets"] == "Watch House.",
+             "arriving, they see the place and hear of nobody by name",
+             ladle["sets"] + at["Chandlery"]["sets"])
+    out.that((town["opens"], town["out"]) == ("two", "hill") and not {"about", "nap"} & {*at},
+             "the page that only told of the places is gone, and the night among them",
+             f"{town['opens']} {town['out']} {[*at]}")
+    book = mod.parse(copy.deepcopy(made), Path("<driver>"))
+    homes = [s["id"] for s in made["scenes"] if s["id"].startswith("place-")]
+    trips = []
+    for pick in (0, -1):
+        campaign = run.begin(book, seed=1)
+        while not campaign.finished and len(campaign.visited) < 20:
+            run.step(campaign, book, record=False, god=True, whither=lambda w, n=pick: (
+                [d.to for d in w if d.to != "hill"] or ["hill"])[n])
+        trips.append(campaign.visited)
+    out.that(trips == [["road", "two", *homes, "hill"], ["road", "two", *homes[::-1], "hill"]],
+             "it plays, in whatever order the party likes, and nobody is missed", str(trips))
+    out.that("hill" in [d.to for d in book.ways(book.scene("two"), ["road"])],
+             "and they may leave without seeing any of it")
+
+    first = raw()
+    first["start"], first["scenes"] = "about", first["scenes"][1:]
+    first, _ = read(first)
+    out.that(first["start"] == "two", "a book that opens on that page opens after it",
+             first["start"])
+    asked = raw()
+    asked["quests"] = [{"id": "q", "kind": "minor", "xp": 10, "offered_by": "about",
+                        "done_when": "hill", "says": "x"}]
+    out.that("about" in [s["id"] for s in read(asked)[0]["scenes"]],
+             "a page with a quest on it stays")
+    slept = raw(more=MORE[:1] + MORE[2:])
+    slept["scenes"][0]["exits"] = ["night"]
+    slept["scenes"].append({"id": "night", "kind": "rest", "name": "night", "_pages": "2-2",
+                            "exits": ["about"]})
+    out.that(read(slept)[0]["town"]["opens"] == "road",
+             "a town is come to from a scene and not from a night's sleep")
+    house = KEY.replace("4. Rope Walk", "4. Hask's Walk")
+    out.that(where(read(raw(), house)[0]).get("Hask's Walk") == ["Old Hask"],
+             "a place with somebody's name on it is theirs")
+
+    # Told of here and met elsewhere.
+    AWAY = KEY.replace("Bettrin runs it.", "Bettrin runs it. See Encounter 4: Smoke.").replace(
+        "She sells rope.", "This shop is described in\nBook Two.")
+    fight = {"affordances": [{"id": "a", "what": "fight them all", "leads_to": "one-if"},
+                             {"id": "b", "what": "go on", "leads_to": "nap"}]}
+
+    def brawl(**k: Any) -> dict:
+        book = raw(**k, **fight)
+        book["scenes"][-1]["npcs"] = [{"name": "Quillory"}]
+        book["scenes"].append({
+            "id": "one-if", "kind": "combat", "name": "one", "_pages": "3-3", "sets": "x",
+            "exits": ["nap"], "foes": [{"count": 1, "name": "Bettrin", "role": "brute",
+                                        "level": 1, "rank": "minion"}]})
+        return book
+    gone, said = read(brawl(more=[]), AWAY)
+    one = next(s for s in gone["scenes"] if s["id"] == "one")
+    out.that(not one["npcs"] and not one["to_tell"] and "town" not in gone,
+             "whoever is met in a part of their own isn't here as well", str(one))
+    out.that([a["id"] for a in one["affordances"]] == ["b"]
+             and "one-if" not in [s["id"] for s in gone["scenes"]],
+             "nor is the choice to fight everybody the page names", str(one["affordances"]))
+    out.that(said.endswith("NOT READ YET: Bettrin, Old Hask"),
+             "and the import says who is in no other part it has read", said)
+    mod.parse(copy.deepcopy(gone), Path("<driver>"))
+
+    # Left alone.
+    quest = raw()
+    quest["quests"] = [{"id": "q", "kind": "minor", "xp": 10, "offered_by": "one",
+                        "done_when": "hill", "says": "x"}]
+    coming = [{**p, "comes": "comes in"} for p in FOLK]
+    crowd = [{"name": n} for n in ("goats", "Rats", "gulls")]
+    HERD = KEY.replace("Wide steps", "Goats pass. Rats pass. Gulls pass. Wide steps").replace(
+        "A low house", "Goats sleep. Rats live here. A low house").replace(
+        "A long shed", "Gulls live here. Rats sleep. A long shed").replace(
+        "Candles hang", "Goats live here. Candles hang")
+    ends = raw()
+    ends["scenes"] = ends["scenes"][:-1]
+    ends["scenes"][-1]["exits"] = []
+    no = {"a fight on that page": (brawl(), KEY, 3),
+          "a quest that hangs on it": (quest, KEY, 3),
+          "two places with somebody": (raw(more=[]), KEY, 3),
+          "people the page has come in": (raw(folk=coming), KEY, 3),
+          "a page far behind the list": (raw(), KEY, 0),
+          "no list": (raw(), "The Ladle is Bettrin's.", 3),
+          "sorts of things": (raw(folk=crowd, more=[]), HERD, 3),
+          "nothing after it": (ends, KEY, 3),
+          "a book with a town already": ({**raw(), "town": {"name": "x"}}, KEY, 3)}
+    for why, (book, key, page) in no.items():
+        was = copy.deepcopy(book)
+        now, _ = read(book, key, page)
+        out.that(now == was, f"CONTROL: {why}: nothing changes", str(where(now)))
 
 
 def a_beaten_party_is_whose_the_page_says(out: Result) -> None:
@@ -241633,6 +241899,10 @@ DRIVERS = {
         the_chance_to_hit_is_what_the_roll_needs,
         "the chance to hit that is shown and weighed is the one that is rolled (#2173)",
     ),
+    "worn_and_dealt": (
+        what_is_worn_is_worth_what_it_adds_to_a_blow,
+        "what an item adds to its wearer's best blow, for a hero alone in a shop (#2610)",
+    ),
     "struck_again": (
         a_blow_whose_mark_still_lies_is_struck_again,
         "a blow that hurts is worth striking again while its last effect still lies on"
@@ -243560,6 +243830,10 @@ DRIVERS = {
     "name_known": (
         what_the_party_knows_of_a_name,
         "what the party knows of a name, and by which roll (#2356)",
+    ),
+    "import_places": (
+        each_is_at_the_place_that_names_them,
+        "off one page of numbered places, each person is put at their own",
     ),
     "town_import": (
         a_road_becomes_a_town_where_the_book_says_so,

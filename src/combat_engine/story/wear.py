@@ -248,10 +248,14 @@ def gain(sheet: Sheet, ref: str, plus: int, gear: Gear | None = None) -> int:
 
 def who_for(party: Party, ref: str, level: int, otherwise: int) -> int:
     """Which hero a find goes to: of those it helps, who was given least so far, and
-    then whom it helps most. `otherwise` if it helps nobody."""
+    then whom it helps most. `otherwise` if it helps nobody. What has no plus fits
+    many and helps few, so whoever has the use of it goes first. #2610."""
     plus = plus_at(ref, level)
     helped = [(s.finds + len(s.rewards), -up, n) for n, s in enumerate(party.sheets)
               if (up := gain(s, ref, plus))]
+    if len(helped) > 1 and not has_plus(ref):
+        helped = [one for one in helped if helps(
+            party.sheets[one[2]], ref, level, able(party.sheets[one[2]]))] or helped
     return min(helped)[2] if helped else otherwise
 
 
@@ -389,6 +393,39 @@ def numbers(sheet: Sheet) -> dict[str, int]:
         if arm is not None:
             out[name] = arm.enhancement
     return out
+
+
+def has_plus(ref: str) -> bool:
+    row = game().execute("SELECT enh_to FROM item WHERE ref = ?", (ref,)).fetchone()
+    return bool(row and row["enh_to"])
+
+
+def able(sheet: Sheet) -> dict[str, float]:
+    """Their `numbers`, what they add to a check in each skill they are trained in, and
+    how hard they hit."""
+    from combat_engine.engine import skills
+    from combat_engine.engine.components import Skills
+    from combat_engine.policy import spending
+
+    from . import fielded
+
+    world, eid = fielded(sheet.character)
+    return numbers(sheet) | spending.deals(world, eid) | {
+        skill: skills.modifier(world, eid, skill) for skill in world.need(eid, Skills).trained}
+
+
+def helps(sheet: Sheet, ref: str, level: int, now: dict[str, float]) -> bool:
+    """Whether anything this hero is `able` to do goes up with it on, in a place that is
+    empty. #2610.
+
+    Read off the hero, so what helps only now and then, as in a grab or on a mount,
+    doesn't count. One with a plus always helps: `gain` has compared it.
+    """
+    if has_plus(ref):
+        return True
+    magic = chargen.magic_for(ref, plus=plus_at(ref, level), powers=chargen._blocks_of(ref))
+    then = able(replace(sheet, kit=[*sheet.kit, asdict(magic)])) if magic else {}
+    return any(then.get(k, n) > n + 0.01 for k, n in now.items())
 
 
 def page(campaign: Campaign, slot: int) -> dict:

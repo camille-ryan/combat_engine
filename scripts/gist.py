@@ -50,6 +50,7 @@ from combat_engine.story import (
     quested,
     reached,
     scrub,
+    settled,
     sight,
     titles,
     townread,
@@ -276,6 +277,7 @@ def main() -> int:
                           lambda line: print("  " + line, flush=True))
     raw = hearing.speeches(raw)
     raw = titles.named(raw, lambda line: print("  " + line, flush=True))
+    raw = settled.put_right(raw, book, lambda line: print("  " + line, flush=True))
     raw = townread.towned(
         raw, book,
         json.loads((importer.MODULES / args.module / "outline.json").read_text()),
