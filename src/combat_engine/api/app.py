@@ -1383,12 +1383,14 @@ def say_story(story_id: str, body: Said) -> dict:
     ends = asked.kind == "say" and bool(asked.options) and body.pick == 0
     if picks != (body.pick is not None) and not ends:
         raise HTTPException(400, "that is not an answer to what was asked")
-    speech, doing = body.speech, body.doing
+    speech, doing, to = body.speech, body.doing, ""
     if body.line.strip():
         # Only a scene has things to do in it. A riddle and the inn want the words.
         speech, doing = (story_mode.heard_as(body.line, body.how) if asked.kind == "say"
                          else (body.line.strip(), ""))
-    story_mode.say(made, speech, doing, body.pick, mine=body.mine)
+        if asked.kind == "say" and not body.how:
+            to = story_mode.heard.read_line(body.line).to
+    story_mode.say(made, speech, doing, body.pick, mine=body.mine, to=to)
     return story_mode.state(made)
 
 

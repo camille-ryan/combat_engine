@@ -121934,9 +121934,19 @@ def the_page_says_who_will_try(out: Result) -> None:
         for own in (False, True):
             wire_app.say_story(ident, wire_app.Said(
                 line=f"{names[0]}, look around", how="do", mine=own))
-        out.that([tuple(g) for g in got[:2]] == [("", f"{names[0]}, look around", own)
-                                                 for own in (False, True)],
+        out.that([tuple(g[:3]) for g in got[:2]] == [("", f"{names[0]}, look around", own)
+                                                     for own in (False, True)],
                  "the player's own try is passed on, for that line only", str(got))
+        # -- whom the words are for is known, and not put in the player's mouth. #2638
+        line = f"I turn to {names[0]}. \"is this usual?\""
+        wire_app.say_story(ident, wire_app.Said(line=line))
+        shown = [x["text"] for x in story.lines if x["kind"] == "mine"][-1:]
+        out.that(got[2] == ("is this usual?", f"I turn to {names[0]}.", False, names[0]),
+                 "words said to somebody by name go on with the name beside them", f"{got[2:]}")
+        out.that(len(shown) == 1 and "\"is this usual?\"" in shown[0],
+                 "and are shown as they were typed", f"{shown}")
+        out.that(wire_app.heard_line(wire_app.Typed(line=line, story=ident))["speech"]
+                 == "is this usual?", "also before they are sent")
         with patch.object(wire.run_mod, "who_is_asked", lambda *_a: [["x"]]):
             story.gate.question = None
             out.that(who("x, climb") == [], "and while nothing is asked it says nobody")
@@ -133823,8 +133833,9 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
                 beat = bt.one_beat(
                     self.playing, self.board, [
                         bt.Actor(0, "Sten", "fighter", "human"), *friends],
-                    Quiet(roles=llm.ROLES), ask_human=lambda *_a: (typed.speech, typed.doing),
-                    party_level=1)
+                    Quiet(roles=llm.ROLES), ask_human=lambda *_a: (
+                        typed.plain, typed.doing, False, typed.to), party_level=1)
+            self.typed = beat.intents[0]
             self.rolled = sum(r.affordance != "none" for r in beat.rulings)
             return beat.reaction
 
@@ -134047,6 +134058,11 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
         talk.say(line, "It is as high as a house.")
         out.that(bool(talk.rolled) == stays, f"{'a try' if stays else 'no try'} at "
                  f"\"{way.what}\": {line}", f"{talk.rolled}")
+    talk = Talk(scene())
+    talk.say('I turn to Halvard. "why is it so quiet?"', "It is always quiet here.")
+    out.that(talk.typed.speech == "Halvard, why is it so quiet?" and talk.typed.shown
+             == 'Sten: "why is it so quiet?" (I turn to Halvard.)',
+             "whom it is for is known, and shown only as it was typed", f"{talk.typed!r}")
     typed = heard.read_line("I turn to the cook and ask, \"why is it so quiet?\"")
     asked = heard.requests(heard.in_order(typed.speech, typed.doing), party, crowd=True)
     out.that(not asked, "and one put to somebody else is not", f"{asked}")

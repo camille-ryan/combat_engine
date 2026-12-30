@@ -2327,7 +2327,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         # printed because they typed it and it is theirs.
         for intent in made.intents:
             if not intent.played:
-                step.say(f"  {intent}", "mine")
+                step.say(f"  {intent.shown}", "mine")
         if made.reaction:
             step.say(f"  {made.reaction}", "dm")
         # The dice after the prose, not before it: a roll is the result of
@@ -2881,14 +2881,14 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
                           once=False), ""
 
     def tells(intent: Any, why: str) -> None:
-        step.say(f"  {intent}", "mine")
+        step.say(f"  {intent.shown}", "mine")
         step.say(f"  {why}", "note", why)
 
     def hints(intent: Any) -> bool:
         """Answer "what could I try?", from the scene's own list. #2363."""
         if not heard.asks_hint(f"{intent.speech} {intent.doing}"):
             return False
-        step.say(f"  {intent}", "mine")
+        step.say(f"  {intent.shown}", "mine")
         for skill, what, good in ch.hints(run, table):
             who = " and ".join(_who(campaign, i) for i in good)
             step.say(f"  {skill}: {who}", "note",
@@ -2900,7 +2900,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         """Print what a player does, before any roll of the beat."""
         for intent in intents:
             if not intent.played:
-                step.say(f"  {intent}", "mine")
+                step.say(f"  {intent.shown}", "mine")
 
     def show() -> None:
         """Print every try that has not been printed yet."""

@@ -258,11 +258,20 @@ class Intent:
     answered_by: str = ""
     #: What they wonder while they look at something: for the DM, and nobody there. #2638.
     looks: str = ""
+    #: Whom the words are for, put in front of them by `heard.read_line`. The player
+    #: did not type it there and does not read it there.
+    to: str = ""
 
     def __str__(self) -> str:
         said = f'"{self.speech}"' if self.speech else ""
         does = f"({self.doing})" if self.doing else ""
         return f"{self.name}: {' '.join(x for x in (said, does) if x)}".strip()
+
+    @property
+    def shown(self) -> str:
+        """The same for the player to read, without the name they did not type."""
+        return str(replace(self, speech=self.speech.removeprefix(f"{self.to}, "))
+                   if self.to else self)
 
 
 #: How close a check was, as a word rather than a number. The DMG names the
@@ -770,7 +779,8 @@ def _without(said: str, who: str) -> str:
 
 #: `(actor, situation) -> (speech, doing)`, and `True` after them if the line is the
 #: player's own try whoever it names. #2373.
-AskHuman = Callable[[Actor, str], tuple[str, str] | tuple[str, str, bool]]
+AskHuman = Callable[
+    [Actor, str], tuple[str, str] | tuple[str, str, bool] | tuple[str, str, bool, str]]
 #: `(intent, matched id) -> (what they try, "")`, or `(None, why it is no use)`.
 Takes = Callable[["Intent", str], tuple["Affordance | None", str]]
 #: How often one line is sent back in an exchange. After that it is only talk.
@@ -4235,11 +4245,14 @@ def one_beat(
             continue
         again = hinted = 0
         while True:
-            speech, doing, *mine = ask_human(actor, situation)
+            speech, doing, *rest = ask_human(actor, situation)
             if not (speech or doing):
                 break
+            mine, to = rest[:1], str(rest[1]) if len(rest) > 1 else ""
+            if to:
+                speech = f"{to}, {speech}"
             typed = Intent(slot=actor.slot, name=actor.name, played=False,
-                           speech=speech, doing=doing)
+                           speech=speech, doing=doing, to=to)
             if playing.hints is not None and hinted < LONGEST and playing.hints(typed):
                 hinted += 1
                 continue

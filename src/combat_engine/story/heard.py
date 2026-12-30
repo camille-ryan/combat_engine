@@ -20,6 +20,13 @@ class Heard:
 
     speech: str = ""
     doing: str = ""
+    #: Whom the words are for, where only the rest of the line says so. `speech` then
+    #: begins with it, and `plain` is what was typed. #2638.
+    to: str = ""
+
+    @property
+    def plain(self) -> str:
+        return self.speech.removeprefix(f"{self.to}, ") if self.to else self.speech
 
 
 _QUOTE = re.compile(r'["\u201c]([^"\u201c\u201d]+)["\u201d]?')
@@ -144,7 +151,7 @@ def read_line(line: str) -> Heard:
         left = _FIRST.sub("", _tidy([x for x in outside if re.search(r"\w", x)]))
         within = _tidy(inside)
         if rule and to and not re.search(rf"\b{re.escape(to)}\b", within, re.I):
-            within = f"{to}, {within}"
+            return Heard(f"{to}, {within}", left, to)
         return Heard(within, left) if rule else Heard(left, within)
     parts = _parts(line)
     done = [_is_done(p) for p in parts]
