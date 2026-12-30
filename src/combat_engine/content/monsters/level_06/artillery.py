@@ -436,16 +436,13 @@ def m4853a2(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("1d10", 3),
 )
 def m4853a3(c: Cast) -> None:
-    """The printed range is 20/40; `Range` holds one number and the engine
-    has no long-range penalty to apply, so the normal band is what is
-    written."""
     if c.strike():
         c.hit()
 

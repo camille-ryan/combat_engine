@@ -1653,7 +1653,7 @@ def m4253a0(c: Cast) -> None:
 
 
 @power(
-    "m4253a1", level=7, usage=ENCOUNTER, action=STANDARD, reach=Ranged(5),
+    "m4253a1", level=7, usage=ENCOUNTER, action=STANDARD, reach=Ranged(5, long=10),
     target=ONE_CREATURE, keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14), damage=Damage("1d4", 6, kind=LIMITED),
 )

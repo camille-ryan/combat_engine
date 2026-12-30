@@ -423,7 +423,7 @@ def _weeding(c: Cast, kind: str, bonus: int = 10) -> None:
 
 
 @power("i1564p1", level=1, cls=ITEM, usage=DAILY, action=MINOR,
-       reach=Ranged(3), target=ONE_CREATURE, keywords=[Keyword.RADIANT],
+       reach=Ranged(3, long=6), target=ONE_CREATURE, keywords=[Keyword.RADIANT],
        attack=Attack(vs=REF, printed=4))
 def i1564p1(c: Cast) -> None:
     """"One undead creature or demon" is a pool the body draws. `Target`
@@ -476,11 +476,9 @@ def i3482p1(c: Cast) -> None:
 
 
 @power("i470p1", level=1, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(5), target=ONE_CREATURE, keywords=[Keyword.ACID],
+       reach=Ranged(5, long=10), target=ONE_CREATURE, keywords=[Keyword.ACID],
        attack=Attack(vs=REF, printed=4))
 def i470p1(c: Cast) -> None:
-    """"5/10" is a normal range and a long one; `Ranged` carries the
-    normal range and the long-range penalty is the engine's business."""
     if c.strike():
         c.damage("1d10", dtype=DamageType.ACID)
         c.ongoing(5, DamageType.ACID)
@@ -499,7 +497,7 @@ def i471p1(c: Cast) -> None:
 
 
 @power("i472p1", level=1, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(5), target=ONE_CREATURE, keywords=[Keyword.COLD],
+       reach=Ranged(5, long=10), target=ONE_CREATURE, keywords=[Keyword.COLD],
        attack=Attack(vs=REF, printed=4))
 def i472p1(c: Cast) -> None:
     if c.strike():
@@ -571,7 +569,7 @@ def i2014p1(c: Cast) -> None:
 
 
 @power("i2099p1", level=2, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(3), target=ONE_CREATURE,
+       reach=Ranged(3, long=6), target=ONE_CREATURE,
        attack=Attack(vs=REF, printed=5))
 def i2099p1(c: Cast) -> None:
     """Both halves are sayable and neither was written.
@@ -597,7 +595,7 @@ def i2099p1(c: Cast) -> None:
 
 
 @power("i2820p1", level=2, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(5), target=ONE_CREATURE,
+       reach=Ranged(5, long=10), target=ONE_CREATURE,
        attack=Attack(vs=REF, printed=5))
 def i2820p1(c: Cast) -> None:
     """"At which point the creature is then slowed" is an aftereffect off
@@ -620,7 +618,7 @@ def i3480p1(c: Cast) -> None:
 
 
 @power("i1113p1", level=3, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(5), target=ONE_CREATURE, keywords=[Keyword.FIRE],
+       reach=Ranged(5, long=10), target=ONE_CREATURE, keywords=[Keyword.FIRE],
        attack=Attack(vs=REF, printed=6))
 def i1113p1(c: Cast) -> None:
     if c.strike():
@@ -833,7 +831,7 @@ def i2539p1(c: Cast) -> None:
 
 
 @power("i2854p1", level=3, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(5), target=ONE_CREATURE,
+       reach=Ranged(5, long=10), target=ONE_CREATURE,
        attack=Attack(vs=REF, printed=6))
 def i2854p1(c: Cast) -> None:
     """"Cannot move more than 3 squares from the space it occupies when it
@@ -937,7 +935,7 @@ def i3313p1(c: Cast) -> None:
 
 
 @power("i3315p1", level=3, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(5), target=ONE_CREATURE,
+       reach=Ranged(5, long=10), target=ONE_CREATURE,
        attack=Attack(vs=REF, printed=6))
 def i3315p1(c: Cast) -> None:
     """"Effect: The item is consumed" is printed as a clause of its own
@@ -1023,7 +1021,7 @@ def i959p1(c: Cast) -> None:
 
 
 @power("i1134p1", level=4, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(2), target=ONE_CREATURE, keywords=[Keyword.POISON],
+       reach=Ranged(2, long=5), target=ONE_CREATURE, keywords=[Keyword.POISON],
        attack=Attack(vs=FORT, printed=7))
 def i1134p1(c: Cast) -> None:
     """"A -2 penalty to defenses" is four penalties: the engine has no
@@ -1035,7 +1033,7 @@ def i1134p1(c: Cast) -> None:
 
 
 @power("i1243p1", level=4, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(2), target=ONE_CREATURE, keywords=[Keyword.POISON],
+       reach=Ranged(2, long=5), target=ONE_CREATURE, keywords=[Keyword.POISON],
        attack=Attack(vs=FORT, printed=7))
 def i1243p1(c: Cast) -> None:
     """The aftereffect is `_after` off the blinding, which is a clocked hold
@@ -1130,7 +1128,7 @@ def i2930p1(c: Cast) -> None:
 
 
 @power("i3310p1", level=4, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(2), target=ONE_CREATURE, keywords=[Keyword.POISON],
+       reach=Ranged(2, long=5), target=ONE_CREATURE, keywords=[Keyword.POISON],
        attack=Attack(vs=WILL, printed=7))
 def i3310p1(c: Cast) -> None:
     """The Insight penalty and "is not aware of the attack" are both
@@ -1345,7 +1343,7 @@ def i1753p1(c: Cast) -> None:
 
 
 @power("i2370p1", level=5, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(5), target=ONE_CREATURE,
+       reach=Ranged(5, long=10), target=ONE_CREATURE,
        attack=Attack(vs=REF, printed=8))
 def i2370p1(c: Cast) -> None:
     """"A target wearing metal armor" is `Gear.armour`, which every
@@ -1383,7 +1381,7 @@ def i3014p1(c: Cast) -> None:
 
 
 @power("i3312p1", level=5, cls=ITEM, usage=DAILY, action=STANDARD,
-       reach=Ranged(5), target=ONE_CREATURE,
+       reach=Ranged(5, long=10), target=ONE_CREATURE,
        keywords=[Keyword.NECROTIC, Keyword.POISON],
        attack=Attack(vs=FORT, printed=8))
 def i3312p1(c: Cast) -> None:

@@ -304,15 +304,13 @@ def m6008a1(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
     damage=Damage("1d6", 2),
 )
 def m6008a2(c: Cast) -> None:
-    """"5/10" takes the normal range, so the throw stays inside the band
-    where it has no penalty."""
     if c.strike():
         c.hit()
 
@@ -608,7 +606,7 @@ def m6010a0(c: Cast) -> None:
     level=2,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
@@ -647,7 +645,7 @@ def m6010a2(c: Cast) -> None:
     level=2,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),

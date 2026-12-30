@@ -654,15 +654,13 @@ def m1829a0(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=18),
     damage=Damage("2d6", 5),
 )
 def m1829a1(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is the only one
-    the engine measures."""
     if c.strike():
         c.hit()
 
@@ -673,7 +671,7 @@ def m1829a1(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=0,
     action=STANDARD,
-    reach=Ranged(4),
+    reach=Ranged(4, long=8),
     target=Target("enemy", 1, max_size=Size.MEDIUM),
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=REF, printed=16),
@@ -1415,15 +1413,13 @@ def m4482a0(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=18),
     damage=Damage(bonus=8, kind=MINION),
 )
 def m4482a1(c: Cast) -> None:
-    """Range 10/20: the header carries the short range, which is the only one
-    the engine measures."""
     if c.strike():
         c.hit()
 

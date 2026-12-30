@@ -177,20 +177,16 @@ def m5019a2(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=18),
     damage=Damage("2d10", 8),
 )
 def m5019a3(c: Cast) -> None:
-    """Range 15/30: the header carries the short range, which is the only one
-    the engine measures.
-
-    "Grants combat advantage" with nobody named is the whole of the m5019's
+    """"Grants combat advantage" with nobody named is the whole of the m5019's
     side, which is `to="team"` -- the relation names one beneficiary at a
-    time and the method holds them all on one effect.
-    """
+    time and the method holds them all on one effect."""
     if c.strike():
         c.hit()
         c.grants_advantage(until=When.EONT, to="team")
@@ -488,15 +484,13 @@ def m75a0(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=16),
     damage=Damage("1d10", 6),
 )
 def m75a1(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is the only one
-    the engine measures."""
     victim = c.target
     if victim is not None and c.strike():
         c.hit()

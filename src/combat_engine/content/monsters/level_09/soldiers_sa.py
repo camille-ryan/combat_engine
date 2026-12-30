@@ -1180,7 +1180,7 @@ def m3288a0(c: Cast) -> None:
 
 
 @power(
-    "m3288a1", level=9, usage=AT_WILL, action=STANDARD, reach=Ranged(15),
+    "m3288a1", level=9, usage=AT_WILL, action=STANDARD, reach=Ranged(15, long=30),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16), damage=Damage("1d8", 8),
 )
@@ -1213,7 +1213,7 @@ def m3288a3(c: Cast) -> None:
 
 
 @power(
-    "m3288a4", level=9, usage=ENCOUNTER, action=STANDARD, reach=Ranged(15),
+    "m3288a4", level=9, usage=ENCOUNTER, action=STANDARD, reach=Ranged(15, long=30),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=FORT, printed=16), damage=Damage("3d8", 5, kind=LIMITED),
 
@@ -1464,7 +1464,7 @@ def m3748a0(c: Cast) -> None:
 
 
 @power(
-    "m3748a1", level=9, usage=AT_WILL, action=STANDARD, reach=Ranged(20),
+    "m3748a1", level=9, usage=AT_WILL, action=STANDARD, reach=Ranged(20, long=40),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16), damage=Damage("1d10", 4),
 )
@@ -1607,7 +1607,7 @@ def m3998a0(c: Cast) -> None:
 
 
 @power(
-    "m3998a1", level=9, usage=AT_WILL, action=STANDARD, reach=Ranged(20),
+    "m3998a1", level=9, usage=AT_WILL, action=STANDARD, reach=Ranged(20, long=40),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15), damage=Damage("1d10", 3),
 )
@@ -1978,7 +1978,7 @@ def m4475a0(c: Cast) -> None:
 
 
 @power(
-    "m4475a1", level=9, usage=AT_WILL, action=STANDARD, reach=MeleeOrRanged(1, 5),
+    "m4475a1", level=9, usage=AT_WILL, action=STANDARD, reach=MeleeOrRanged(1, 5, long=10),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16), damage=Damage("2d6", 3),
 )

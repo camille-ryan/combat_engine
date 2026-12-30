@@ -1593,9 +1593,9 @@ def _long_range(
 ) -> int:
     """-2 for shooting past a ranged weapon's normal range.
 
-    Only a **weapon** prints two numbers. A power whose range line reads
-    "Ranged 10" has one, and no penalty anywhere in it, so this asks the
-    weapon in hand rather than the row. Beyond the long range the shot is
+    A stat block's own line prints both, "Ranged 20/40", and `Range.long` holds the
+    second. #2628. A hero's says "Ranged weapon", so this asks the weapon in hand; one that
+    reads "Ranged 10" has no penalty anywhere in it. Beyond the long range the shot is
     simply impossible, and nothing here enforces that -- the board is
     smaller than any long range in the table, so the cap has never had a
     situation to be wrong in, and charging a penalty for a distance that
@@ -1616,16 +1616,19 @@ def _long_range(
     from combat_engine.engine.dsl import _stretched, get
 
     p = get(power)
-    from combat_engine.engine.dsl import keywords_of
+    from combat_engine.engine.dsl import keywords_of, reach_of
 
-    if p is None or Keyword.WEAPON not in keywords_of(world, attacker, p):
+    if p is None or p.reach_of(branch).kind != "ranged":
         return 0
-    if p.reach_of(branch).kind != "ranged":
-        return 0
-    gear = world.get(attacker, Gear)
-    weapon = gear.aimed if gear is not None else None
-    # What fires, or else what is thrown: the same order `dsl` takes the range in.
-    band = (weapon.ranged or weapon.thrown) if weapon is not None else None
+    line = reach_of(world, attacker, p, branch)
+    band: tuple[int, int] | None = None
+    if Keyword.WEAPON in keywords_of(world, attacker, p):
+        gear = world.get(attacker, Gear)
+        weapon = gear.aimed if gear is not None else None
+        # What fires, or else what is thrown: the same order `dsl` takes the range in.
+        band = (weapon.ranged or weapon.thrown) if weapon is not None else None
+    if band is None and line.long:
+        band = line.size, line.long
     if band is None:
         return 0
     normal = band[0] + _stretched(

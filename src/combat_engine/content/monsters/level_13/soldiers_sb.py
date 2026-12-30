@@ -774,15 +774,13 @@ def m2032a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=REF, printed=17),
     damage=Damage("2d10", 7),
 )
 def m2032a1(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is the only one
-    `Range` holds and the one this shoots at without a penalty."""
     if c.strike():
         c.hit()
         if c.crit:
@@ -1775,14 +1773,13 @@ def m2643a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=19),
     damage=Damage("2d4", 4),
 )
 def m2643a1(c: Cast) -> None:
-    """Range 6/12: the header carries the short range."""
     if c.strike():
         c.hit()
 
@@ -2029,14 +2026,13 @@ def m3838a1(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
     damage=Damage("1d8", 8, dtype=DamageType.COLD),
 )
 def m3838a2(c: Cast) -> None:
-    """Range 15/30: the header carries the short range."""
     if c.strike():
         c.hit()
         c.slowed(until=When.SAVE_ENDS)
@@ -2588,15 +2584,14 @@ def m4529a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
     damage=Damage("1d8", 8),
 )
 def m4529a1(c: Cast) -> None:
-    """Range 15/30: the header carries the short range. The mark is an
-    Effect line and lands on a miss."""
+    """The mark is an Effect line and lands on a miss."""
     if c.strike():
         c.hit()
     c.mark(until=When.EONT)

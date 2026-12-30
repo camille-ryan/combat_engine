@@ -800,15 +800,13 @@ def m4680a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
     damage=Damage("1d6", 3),
 )
 def m4680a1(c: Cast) -> None:
-    """A printed "5/10" takes the **normal** range, so the creature throws
-    inside the band where it has no penalty."""
     if c.strike():
         c.hit()
 
@@ -1319,7 +1317,7 @@ def m5366a2(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),

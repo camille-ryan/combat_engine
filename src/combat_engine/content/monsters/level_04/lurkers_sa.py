@@ -758,15 +758,13 @@ def m4201a0(c: Cast) -> None:
     level=4,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
     damage=Damage("1d8", 4),
 )
 def m4201a1(c: Cast) -> None:
-    """A printed "15/30" takes the normal range, so the creature shoots inside
-    the band where it has no penalty."""
     if c.strike():
         c.hit()
 
@@ -1880,7 +1878,7 @@ def m815a0(c: Cast) -> None:
     level=4,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),

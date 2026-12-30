@@ -1083,14 +1083,13 @@ def m4015a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("1d10", 6),
 )
 def m4015a1(c: Cast) -> None:
-    """A range band of "20/40" takes the first number."""
     if c.strike():
         c.hit()
     victim = c.target
@@ -1421,7 +1420,7 @@ def m4638a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
@@ -1437,7 +1436,7 @@ def m4638a1(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.FIRE],
     attack=Attack(vs=AC, printed=17),

@@ -2469,17 +2469,16 @@ def m2329a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.ACID, Keyword.POISON],
     attack=Attack(vs=REF, printed=17),
     damage=Damage("1d6", 5, dtype=DamageType.ACID),
 )
 def m2329a1(c: Cast) -> None:
-    """A printed band of "5/10" takes the short number. The cost to itself is
-    paid whether or not the throw lands, which is why it is outside the hit
-    branch, and the splash is read off the squares beside the target rather
-    than off a second target line."""
+    """The cost to itself is paid whether or not the throw lands, which is why it is
+    outside the hit branch, and the splash is read off the squares beside the target
+    rather than off a second target line."""
     c.flat(5, on=c.me)
     victim = c.target
     if victim is None:

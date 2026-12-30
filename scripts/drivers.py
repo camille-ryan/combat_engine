@@ -79687,6 +79687,80 @@ def what_can_be_sustained_is(out: Result) -> None:
                  f" {steps == 2}", f"{lit} {dark} {unseen} {still_}")
 
 
+def a_stat_block_shoots_to_its_long_range(out: Result) -> None:
+    """ "Ranged 20/40": 351 rows held the 20 alone, so a monster's bow stopped there and
+    never paid the -2. #2628."""
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.db import game as _game
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import threat
+
+    line = re.compile(r"\b[Rr]anged? (\d+)/(\d+)\b")
+    wrong, asked = [], 0
+    with _game() as db:
+        cards = [row for table in ("monster_power", "item_block") for row in
+                 db.execute(f"SELECT ref, spec FROM {table} WHERE spec LIKE '%/%'")]
+    for ref, text in cards:
+        row, found = REGISTRY.get(ref), line.search(text or "")
+        if row is None or row.reach is None or row.defect or found is None:
+            continue
+        asked += 1
+        shot = row.reach.alt or row.reach
+        if (shot.kind, shot.size, shot.long) != ("ranged", int(found[1]), int(found[2])):
+            wrong.append(ref)
+    out.that(asked > 300 and not wrong,
+             f"**all {asked} cards with two ranges have both on their rows**", str(wrong[:12]))
+
+    def board(who: str, far: int) -> tuple[Any, int, int]:
+        world = World(Grid(60, 12), Rng(3), Bus())
+        me = loader.spawn(world, who, (2, 5), team=Team.ENEMY)
+        foe = chargen.spawn(world, chargen.Character("fighter", 3, [], race="r7"), (2 + far, 5))
+        world.encounter = Encounter(world)
+        world.encounter.start()
+        return world, me, foe
+
+    for who, ref, branch, near, far in (("m273", "m273a1", 0, 20, 40),
+                                        ("m1126", "m1126a2", 1, 5, 10),
+                                        ("m4116", "m4116a1", 0, 15, 30)):
+        row = must(dsl.get(ref), ref)
+        world, me, foe = board(who, near)
+        got = {}
+        for gap in (near, near + 1, far, far + 1):
+            place(world, foe, (2 + gap, 5))
+            got[gap] = (foe in dsl.candidates(world, me, row, branch=branch),
+                        round(must(row.hit_chance(world, me, foe, branch), "a chance") * 20))
+        out.that([got[g][0] for g in got] == [True, True, True, False],
+                 f"**{ref} can be aimed {far} squares off, and no further**", str(got))
+        out.that(got[near][1] - got[near + 1][1] == 2 == got[near][1] - got[far][1],
+                 f"at -2 past {near}", str(got))
+        out.that(threat.how_far(world, me, row) == (near if branch == 0 else 1),
+                 "and the AI still wants to be in normal range",
+                 str(threat.how_far(world, me, row)))
+    out.that(str(must(dsl.get("m273a1"), "it").reach) == "Ranged 20/40",
+             "the card says both", str(must(dsl.get("m273a1"), "it").reach))
+
+    # "If the weapon doesn't have a range specified, its range is 5/10 for this attack."
+    world = World(Grid(60, 12), Rng(3), Bus())
+    me = chargen.spawn(world, chargen.Character("fighter", 3, [], race="r7"), (2, 5))
+    foe = loader.spawn(world, "m75", (8, 5), team=Team.ENEMY)
+    hand = world.need(me, Gear)
+    row = must(dsl.get("i2108p1"), "i2108p1")
+    at = {}
+    for gap in (5, 6):
+        place(world, foe, (2 + gap, 5))
+        at[gap] = round(must(row.hit_chance(world, me, foe), "a chance") * 20)
+    far = dsl._reach_of(world, me, must(row.reach, "a reach"), "i2108p1")
+    out.that(hand.thrown is None and hand.ranged is None and far == 10 and at[5] - at[6] == 2,
+             "i2108p1 throws a sword 5/10", f"{far} {at}")
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -241526,6 +241600,8 @@ DRIVERS = {
                          "a dozen powers do the last thing their cards say"),
     "kept_up": (what_can_be_sustained_is,
                 "a card that says Sustain can be kept up, for what it says"),
+    "long_shots": (a_stat_block_shoots_to_its_long_range,
+                   "a monster bow reaches its long range, at -2 (#2628)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

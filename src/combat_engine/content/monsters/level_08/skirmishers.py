@@ -234,15 +234,13 @@ def m353a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("1d8", 4),
 )
 def m353a1(c: Cast) -> None:
-    """A printed range of "10/20" takes the normal range, which is what the
-    levels below settled."""
     if c.strike():
         c.hit()
 

@@ -382,20 +382,15 @@ def m336a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("1d10", 5),
 )
 def m336a1(c: Cast) -> None:
-    """20/40 is a normal range and a long one, and `Range` holds one number,
-    so the normal range is written -- the band it shoots in at no penalty,
-    rather than a distance at a -2 the engine has no way to apply.
-
-    The secondary is a second attack line, and a second line's printed bonus
-    is trimmed by hand the way `Attack.bonus_for` trims the header's.
-    """
+    """The secondary is a second attack line, and a second line's printed bonus
+    is trimmed by hand the way `Attack.bonus_for` trims the header's."""
     if not c.strike():
         return
     c.hit()

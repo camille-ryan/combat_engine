@@ -943,15 +943,13 @@ def m3621a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED],
     attack=Attack(vs=REF, printed=16),
     damage=Damage("2d6", 7),
 )
 def m3621a1(c: Cast) -> None:
-    """A printed "10/20" takes the short range, which is what the creature can
-    actually throw without a penalty the engine does not model."""
     if c.strike():
         c.hit()
         c.prone()

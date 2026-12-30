@@ -771,7 +771,7 @@ def m1163a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=MINOR,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=16),

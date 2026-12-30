@@ -1544,14 +1544,13 @@ def m3934a0(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16),
     damage=Damage("1d8", 5),
 )
 def m3934a1(c: Cast) -> None:
-    """A printed band takes the short number."""
     if c.strike():
         c.hit()
 
@@ -2849,7 +2848,7 @@ def m991a0(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16),

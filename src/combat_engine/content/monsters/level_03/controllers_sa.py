@@ -746,15 +746,13 @@ def m1123a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=5),
     damage=Damage("1d8"),
 )
 def m1123a1(c: Cast) -> None:
-    """"Ranged 15/30" takes the normal range: inside it the creature shoots
-    without the long-range penalty, which is the band the card is about."""
     if c.strike():
         c.hit()
 
@@ -3917,7 +3915,7 @@ def m866a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC],
     attack=Attack(vs=FORT, printed=7),
@@ -4070,7 +4068,7 @@ def m934a0(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),
@@ -4122,7 +4120,7 @@ def m934a2(c: Cast) -> None:
     level=3,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),

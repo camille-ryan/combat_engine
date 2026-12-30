@@ -1264,15 +1264,13 @@ def m2647a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),
     damage=Damage("2d6", 6),
 )
 def m2647a1(c: Cast) -> None:
-    """"Ranged 6/12" is a normal range and a long one, and `Range` holds the
-    normal one -- the long-range penalty is the engine's business."""
     if c.strike():
         c.hit()
 
@@ -1399,7 +1397,7 @@ def m3222a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),

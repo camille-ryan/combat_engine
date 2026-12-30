@@ -228,6 +228,9 @@ class Range:
     #: `size` stays as the fallback for a creature holding nothing that
     #: shoots, which is what a monster's improvised throw comes to.
     by_weapon: bool = False
+    #: The second number of "Ranged 20/40": past `size` and up to here, at -2. For a stat
+    #: block, which holds no weapon to read it off. #2628.
+    long: int = 0
     #: Whose square the range is measured from, when it is not the caster's.
     #: `"companion"` is the shaman's whole attack line -- "Melee spirit 1" --
     #: and 48 of its rows are that and nothing else. `c.strike(from_=)`
@@ -307,7 +310,7 @@ class Range:
     def __str__(self) -> str:
         mine = {
             "melee": f"Melee {self.size}",
-            "ranged": f"Ranged {self.size}",
+            "ranged": f"Ranged {self.size}" + (f"/{self.long}" if self.long else ""),
             "close_burst": f"Close burst {self.size}",
             "close_blast": f"Close blast {self.size}",
             "area_burst": (f"Ranged weapon, burst {self.size}" if self.by_weapon
@@ -333,6 +336,7 @@ class Range:
                 self.size,
                 self.within,
                 by_weapon=self.by_weapon,
+                long=self.long,
                 from_=self.from_,
             )
             if self.alt
@@ -363,9 +367,11 @@ def Melee(
 
 def Ranged(
     n: int, *, alt: int = 0, by_weapon: bool = False, from_: str = "",
-    other_size: int = 0, other_when: str = "",
+    other_size: int = 0, other_when: str = "", long: int = 0,
 ) -> Range:
-    """**`alt` is a second printed range for the same kind of attack**, and
+    """`long=` is the second number of "Ranged 20/40".
+
+    **`alt` is a second printed range for the same kind of attack**, and
     it is the branch axis doing what it already does rather than a new one.
 
     `Range.branches` is `(0, 1) if self.alt else (0,)` -- it has never cared
@@ -386,7 +392,7 @@ def Ranged(
     **Exactly one branch is open per character**, because the two gates are
     complements -- so this does not add a redundant menu entry, and
     `usable` refuses the row only when *no* branch is open."""
-    return Range("ranged", n, by_weapon=by_weapon, from_=from_,
+    return Range("ranged", n, by_weapon=by_weapon, from_=from_, long=long,
                  other_size=other_size, other_when=other_when,
                  alt=Range("ranged", alt) if alt else None)
 
@@ -418,7 +424,9 @@ def Wall(n: int, within: int) -> Range:
     return Range("wall", n, within)
 
 
-def MeleeOrRanged(melee: int = 1, ranged: int = 10, *, by_weapon: bool = False) -> Range:
+def MeleeOrRanged(
+    melee: int = 1, ranged: int = 10, *, by_weapon: bool = False, long: int = 0
+) -> Range:
     """"Melee or Ranged weapon" -- one printed line, two ways to use it.
 
     The two branches disagree about more than distance: whether using it
@@ -431,7 +439,7 @@ def MeleeOrRanged(melee: int = 1, ranged: int = 10, *, by_weapon: bool = False) 
     `_reach_of` to `Gear.ranged` for a swing, and a ranger holding a
     longbow would reach forty squares with a sword.
     """
-    return Range("melee", melee, alt=Range("ranged", ranged, by_weapon=by_weapon))
+    return Range("melee", melee, alt=Range("ranged", ranged, by_weapon=by_weapon, long=long))
 
 
 PERSONAL = Range("personal", 0)
@@ -3876,7 +3884,7 @@ def _reach_of(
             # proportional line doubles. The by-weapon branch below derives
             # its own reach and does not scale -- "double the range" is
             # printed on ranged and area rows, never on "Melee weapon".
-            printed=r.size,
+            printed=r.long or r.size,
         )
     # **What the range itself adds**, fixed and by ability, folded into
     # `stretch` so it reaches **both** returns below. A reach increase means
@@ -3935,7 +3943,7 @@ def _reach_of(
         worn = getattr(held, "reach", None) if held else None
         return (worn or 1) + GIVES.get(ref, 0) + stretch
     if not r.by_weapon:
-        return r.size + stretch
+        return (r.long or r.size) + stretch
     # **The weapon's range, not the card's.** A row printing `Ranged weapon`
     # does not print a number, so the number the ETL wrote down is a stand-in
     # and must lose to the thing in hand. It used to be `max(weapon, printed)`,
@@ -3957,7 +3965,7 @@ def _reach_of(
     if flies is None:
         hurled = getattr(gear, "thrown", None) if gear else None
         flies = getattr(hurled, "thrown", None) if hurled else None
-    return (flies[1] if flies else r.size) + stretch
+    return (flies[1] if flies else r.long or r.size) + stretch
 
 
 #: The kinds of range that turn your back on somebody. One tuple, three

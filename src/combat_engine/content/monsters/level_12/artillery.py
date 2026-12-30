@@ -650,21 +650,17 @@ def m2825a1(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(25),
+    reach=Ranged(25, long=50),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=19),
     damage=Damage("1d12", 2),
 )
 def m2825a2(c: Cast) -> None:
-    """Range 25/50: the header carries the short range, which is the only one
-    the engine measures.
-
-    The second shot is rolled here rather than through `use`, which would be
+    """The second shot is rolled here rather than through `use`, which would be
     refused as the row answering itself, and it is offered the other enemies
     as well as the first -- "the same target or a different one" is the
-    printed choice.
-    """
+    printed choice."""
     if c.strike():
         c.hit()
     victim = c.target
@@ -686,7 +682,7 @@ def m2825a2(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(25),
+    reach=Ranged(25, long=50),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=FORT, printed=19),
@@ -704,7 +700,7 @@ def m2825a3(c: Cast) -> None:
     level=12,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(25),
+    reach=Ranged(25, long=50),
     target=UpTo(3),
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=19),
@@ -1084,15 +1080,14 @@ def m4896a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=REF, printed=17),
     damage=Damage("2d8", 7),
 )
 def m4896a1(c: Cast) -> None:
-    """Range 10/20: the header carries the short range. "Pushes 2 squares or
-    knocks it prone" is the thrower's choice and is asked as one."""
+    """"Pushes 2 squares or knocks it prone" is the thrower's choice and is asked as one."""
     if not c.strike():
         return
     c.hit()
@@ -1217,15 +1212,13 @@ def m4938a1(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=19),
     damage=Damage("2d8", 5, dtype=DamageType.POISON),
 )
 def m4938a2(c: Cast) -> None:
-    """Range 20/40: the header carries the short range, which is the only one
-    the engine measures."""
     if c.strike():
         c.hit()
         c.slowed(until=When.EONT)
@@ -1236,7 +1229,7 @@ def m4938a2(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=WILL, printed=17),
@@ -1263,7 +1256,7 @@ def m4938a3(c: Cast) -> None:
     level=12,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=FORT, printed=17),

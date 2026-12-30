@@ -906,13 +906,12 @@ def m1812a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=13),
 )
 def m1812a1(c: Cast) -> None:
-    """Printed band "5/10" -- the shorter number."""
     if not c.strike():
         return
     bonus = 7 if c.bloodied(on=c.me) else 5
@@ -1897,14 +1896,13 @@ def m3290a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("1d8", 7),
 )
 def m3290a1(c: Cast) -> None:
-    """Printed band "15/30" -- the shorter number."""
     if c.strike():
         c.hit()
         c.slowed(until=When.EONT)
@@ -3607,14 +3605,13 @@ def m4326a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.ILLUSION, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("2d6", 3),
 )
 def m4326a1(c: Cast) -> None:
-    """Printed band "15/30" -- the shorter number."""
     if not c.strike():
         return
     c.hit()

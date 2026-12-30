@@ -357,15 +357,13 @@ def m6277a2(c: Cast) -> None:
     level=1,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),
     damage=Damage("1d6", 4),
 )
 def m6277a3(c: Cast) -> None:
-    """Filed as "Melee 10/20", which is a range band and not a reach. Written
-    as the normal half of the band, where there is no penalty."""
     if c.strike():
         c.hit()
 

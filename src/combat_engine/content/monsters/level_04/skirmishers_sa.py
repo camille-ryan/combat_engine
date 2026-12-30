@@ -995,15 +995,13 @@ def m3119a0(c: Cast) -> None:
     level=4,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
     damage=Damage("1d4", 4),
 )
 def m3119a1(c: Cast) -> None:
-    """A printed range of "5/10" takes the normal band, where the creature
-    shoots at no penalty."""
     if c.strike():
         c.hit()
 
@@ -1276,7 +1274,7 @@ def m3301a0(c: Cast) -> None:
     level=4,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
@@ -2227,7 +2225,7 @@ def m4507a1(c: Cast) -> None:
     level=4,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=7),
@@ -2901,7 +2899,7 @@ def m5834a0(c: Cast) -> None:
     level=4,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
@@ -3320,7 +3318,7 @@ def m969a0(c: Cast) -> None:
     level=4,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=6),

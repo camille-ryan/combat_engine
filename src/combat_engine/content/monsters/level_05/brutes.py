@@ -1000,14 +1000,12 @@ def m4791a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=10),
     damage=Damage(bonus=8, kind=MINION),
 )
 def m4791a1(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is the only one
-    the engine measures."""
     if c.strike():
         c.hit()
 
@@ -1076,14 +1074,13 @@ def m4792a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("3d4", 5),
 )
 def m4792a1(c: Cast) -> None:
-    """Range 5/10: the header carries the short range."""
     if c.strike():
         c.hit()
 
@@ -1447,14 +1444,13 @@ def m169a2(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("2d6", 5),
 )
 def m169a3(c: Cast) -> None:
-    """Range 5/10: the header carries the short range."""
     if c.strike():
         c.hit()
 
@@ -1735,13 +1731,12 @@ def m2928a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d10", 5),
 )
 def m2928a1(c: Cast) -> None:
-    """Range 5/10: the header carries the short range."""
     if c.strike():
         c.hit()
 
