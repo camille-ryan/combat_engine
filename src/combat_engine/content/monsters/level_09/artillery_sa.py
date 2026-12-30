@@ -43,6 +43,7 @@ from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -68,7 +69,6 @@ from combat_engine.engine import (
     CloseBlast,
     CloseBurst,
     Condition,
-    Cover,
     Damage,
     DamageType,
     Keyword,
@@ -90,7 +90,6 @@ from combat_engine.engine.events import (
     DamageApplied,
     Dropped,
     Hit,
-    InitiativeRolled,
     MoveEnd,
     TurnEnd,
     TurnStart,
@@ -98,9 +97,7 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import (
-    cover_between,
     distance_between,
-    light_concealment,
     team,
 )
 from combat_engine.engine.query import is_ as query_is
@@ -771,34 +768,7 @@ def m3601a5(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3601a6(c: Cast) -> None:
-    """**Written: there is an event for an initiative check.**
-
-    `InitiativeRolled` is announced "so a row can answer it" -- its own
-    docstring says exactly that -- which is the moment the marker claimed
-    does not exist. `TurnStart.initiative` was the wrong place to look: an
-    initiative check is not a turn. `Encounter.start` arms traits *before*
-    the rolls precisely so a row can be triggered on this.
-
-    The Stealth check itself is not rolled. Nothing in the engine rolls one
-    to become hidden and `c.hide` is the consequence, so the row goes
-    unseen by each enemy whose line to it is already blocked -- which is
-    the reading `_hides_with_cover` settled on at level 2. Both halves of
-    the printed condition are asked: cover from `query.cover_between` and
-    concealment from `query.light_concealment`.
-    """
-    me = c.me
-
-    def rolled(ev: InitiativeRolled) -> None:
-        if ev.actor != me:
-            return
-        for foe in c.enemies():
-            if c.is_hidden(from_=foe):
-                continue
-            if (cover_between(c.world, foe, me) is not Cover.NONE
-                    or light_concealment(c.world, foe, me) is not Cover.NONE):
-                c.hide(from_=foe)
-
-    c.watch(InitiativeRolled, rolled, until=When.ENCOUNTER, on=me, label=c.ref)
+    hides_at_the_start(c)
 
 
 # ==========================================================================

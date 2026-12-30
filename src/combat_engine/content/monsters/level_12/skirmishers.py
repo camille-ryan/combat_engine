@@ -357,19 +357,12 @@ def m2948a3(c: Cast) -> None:
     attack=Attack(vs=WILL, printed=15),
 )
 def m2948a4(c: Cast) -> None:
-    """No damage line: the mark it puts on somebody is what the hit is.
+    """No damage line: the edge it gets on somebody is what the hit is.
 
     The extra die is a rider on its own hits rather than a damage modifier:
     a modifier would add to whatever packet was already being dealt and
     would be paid on everybody, and the printed line is about this creature's
-    attacks against this one victim.
-
-    The second half is left as a note. Cover and concealment are computed
-    between two positions at the moment of the attack, and `ignore_cover` is
-    an argument to one roll rather than a state a creature can be put into,
-    so there is nothing to hang "cannot benefit from cover or concealment"
-    on. The same sentence m2947a4 left a level down; see the report.
-    """
+    attacks against this one victim."""
     me, victim = c.me, c.target
     if victim is None or not c.strike():
         return
@@ -378,8 +371,9 @@ def m2948a4(c: Cast) -> None:
         if ev.attacker == me and ev.target == victim:
             c.damage("1d6", on=victim, detail=c.ref, hit=ev)
 
+    c.no_invisibility(on=victim, until=When.EONT)
+    c.no_conceal(on=victim, total=True, until=When.EONT)
     c.watch(Hit, sharper, until=When.EONT, on=me, label=c.ref)
-    c.note("m2948a4: the target cannot benefit from cover or concealment")
 
 
 @power(

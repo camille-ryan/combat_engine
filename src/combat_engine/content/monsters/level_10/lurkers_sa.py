@@ -564,12 +564,10 @@ def m2508a2(c: Cast) -> None:
     reach=AreaBurst(4, within=10),
     target=NO_TARGET,
     keywords=[Keyword.ZONE],
-    dropped=("c.zone(blocks_sight_except=)",),
 )
 def m2508a3(c: Cast) -> None:
-    """Darkvision seeing through the zone has no counterpart -- `c.zone`
-    blocks sight for everyone a watcher asks about, with no exemption."""
-    c.zone(c.area(), blocks_sight=True, until=When.EONT, sustain=MINOR, label=c.ref)
+    c.zone(c.area(), blocks_sight=True, until=When.EONT, sustain=MINOR, label=c.ref,
+           seen_through="darkvision")
 
 
 @power(

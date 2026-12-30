@@ -79985,6 +79985,319 @@ def a_disease_a_bite_gives_does_something(out: Result) -> None:
              "**and one who still has it at the end throws, and can catch it**", str(got))
 
 
+def notes_that_said_it_could_not_be_done(out: Result) -> None:
+    """Three dozen monster powers left a clause out because a note said nothing could play it.
+    Each could be played. #2388."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Rng, World
+    from combat_engine.engine.cast import MANOEUVRE_AID, Cast
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.dsl import REGISTRY, reach_of
+    from combat_engine.engine.escape import held_tight
+    from combat_engine.engine.events import MoveEnd
+    from combat_engine.engine.grid import Cover, Grid
+    from combat_engine.engine.query import cover_between, is_, speed
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Team
+
+    def board(who: str, at: tuple[int, int] = (6, 5), hero: str = "fighter",
+              ) -> tuple[Any, int, int]:
+        world = World(Grid(24, 14), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character(hero, 5, [], race="r7"), (5, 5))
+        it = loader.spawn(world, who, at, team=Team.ENEMY)
+        world.need(me, Health).hp = world.need(me, Health).max_hp = 900
+        world.encounter = Encounter(world)
+        world.encounter.start()
+        return world, me, it
+
+    def play(world: Any, it: int, ref: str, at: int | None, natural: int = 19,
+             trigger: Any = None) -> Any:
+        world.rng.loaded = natural
+        c = Cast(world=world, me=it, ref=ref, target=at,
+                 targets=[at] if at is not None else [], trigger=trigger)
+        REGISTRY[ref].body(c)
+        return c
+
+    # The dark, and the eyes that see through it.
+    for who, ref in (("m130", "m130a2"), ("m1504", "m1504a2"), ("m2508", "m2508a3"),
+                     ("m1994", "m1994a1")):
+        world, me, it = board(who, (12, 5))
+        far = loader.spawn(world, "m75", (19, 5), team=Team.ENEMY)
+        c = Cast(world=world, me=it, ref=ref, target=me, targets=[me])
+        c.area = lambda: frozenset(
+            (x, y) for x in range(9, 15) for y in range(2, 9))
+        REGISTRY[ref].body(c)
+        dark = cover_between(world, me, far)
+        Cast(world=world, me=me, ref="x").darkvision(on=me)
+        out.that(dark is Cover.SUPERIOR and cover_between(world, me, far) is Cover.NONE,
+                 f"**{ref}: the dark hides what is behind it, and not from darkvision**",
+                 f"{dark} {cover_between(world, me, far)}")
+
+    world, me, it = board("m4736", (12, 5))
+    pal = loader.spawn(world, "m75", (5, 9), team=Team.ENEMY)
+    c = Cast(world=world, me=it, ref="m4736a1")
+    c.area = lambda: frozenset(
+            (x, y) for x in range(9, 15) for y in range(2, 12))
+    far = chargen.spawn(world, chargen.Character("wizard", 5, [], race="r7"), (19, 5))
+    REGISTRY["m4736a1"].body(c)
+    out.that(cover_between(world, pal, far) is Cover.NONE
+             and cover_between(world, me, far) is Cover.SUPERIOR,
+             "**m4736a1 is dark for its enemies only**")
+
+    world, me, it = board("m3023")
+    out.that(Cast(world=world, me=it, ref="x").amount_for(MANOEUVRE_AID, 2) == 3,
+             "**m3023a4: its help is worth 3**")
+
+    world, me, it = board("m5854")
+    hp = world.need(it, Health)
+    before = speed(world, it)
+    hp.hp = 1
+    hurt = speed(world, it)
+    hp.hp = hp.max_hp
+    out.that((hurt - before, speed(world, it) - before) == (2, 0),
+             "**m5854a1: faster while bloodied, and not once healed**", f"{before} {hurt}")
+
+    world, me, it = board("m6405")
+    row = REGISTRY["m6405a4"]
+    one = reach_of(world, it, row).size
+    world.need(it, Health).hp = 1
+    out.that((one, reach_of(world, it, row).size) == (1, 2),
+             "**m6405a4: a burst of 1, and 2 while bloodied**")
+
+    world, me, it = board("m5160")
+    Cast(world=world, me=it, ref="x", target=me, targets=[me]).grab()
+    loose = held_tight(world, me)
+    play(world, it, "m5160a3", me)
+    tight = held_tight(world, me)
+    for eff in [e for e in world.effects.of(me) if Condition.RESTRAINED in e.conditions]:
+        world.effects.end(eff, "saved")
+    out.that((loose, tight, held_tight(world, me)) == (False, True, False),
+             "**m5160a3: no getting out of its grip until the save**", f"{loose} {tight}")
+
+    world, me, it = board("m4942")
+    from combat_engine.engine.resolve import _mods
+    play(world, it, "m4942a2", me)
+    out.that(_mods(world, me, "escape", {"actor": me, "holder": it}) == -5,
+             "**m4942a2: -5 to get out**")
+
+    world, me, it = board("m5824")
+    world.need(me, Health).hp = -1
+    Cast(world=world, me=it, ref="x").condition(Condition.DYING, on=me)
+    play(world, it, "m5824a5", me)
+    from combat_engine.engine.query import alive
+    hp = world.need(me, Health)
+    out.that(not alive(world, me) and hp.hp <= hp.dying_at,
+             "**m5824a5: the dying one dies**", f"{hp.hp} {hp.dying_at}")
+
+    # Knocked down counts, as being pushed does.
+    for floored in (True, False):
+        world, me, it = board("m4845")
+        c = Cast(world=world, me=me, ref="p6515", target=it, targets=[it])
+        c.prone(on=it) if floored else c.slowed(on=it)
+        out.that(is_(world, me, Condition.PRONE) is floored,
+                 f"**m4845a4 answers being {'knocked prone' if floored else 'slowed'}: {floored}**")
+
+    world, me, it = board("m4839", (12, 5))
+    mate = loader.spawn(world, "m75", (10, 5), team=Team.ENEMY)
+    world.rng.loaded = 5
+    n = len(world.bus.log)
+    Cast(world=world, me=mate, ref="x").check("athletics", dc=40)
+    out.that(any("m4839a4" in str(e) for e in world.bus.log[n:]),
+             "**m4839a4 answers a friend's failed check**")
+
+    world, me, it = board("m3092", (12, 5))
+    for y in range(14):                 # a wall of heroes, two deep
+        for x in (8, 9):
+            chargen.spawn(world, chargen.Character("wizard", 5, [], race="r7"), (x, y))
+    play(world, it, "m3092a1", None, trigger=MoveEnd(actor=me, at=(5, 5), kind_="shift"))
+    at = world.need(it, Position).square
+    out.that(at[0] <= 7, "**m3092a1 goes through its enemies**", str(at))
+
+    # It costs the victim its own action.
+    from combat_engine.engine.types import ActionType
+    world, me, it = board("m2777", (12, 5))
+    play(world, it, "m2777a6", me)
+    world.rng.loaded = 2
+    while world.turn == me:
+        world.encounter.advance()
+    while world.turn != me:
+        world.encounter.advance()
+    out.that(not world.encounter.can_spend(me, ActionType.STANDARD),
+             "**m2777a6: the swing it is made to take is its standard action**")
+
+    # Any at-will attack, the bow too.
+    world, me, it = board("m3774", (9, 5))
+    chargen.spawn(world, chargen.Character("wizard", 5, [], race="r7"), (6, 5))
+    asked: list[Any] = []
+
+    def pick(_actor: int, kind: Any, options: Any, prompt: str = "") -> Any:
+        if "at-will" in str(prompt):
+            asked.extend(options)
+        return options[0]
+
+    world.decider = pick
+    play(world, it, "m3774a5", me)
+    out.that(len(asked) > 1, "**m3774a5: any at-will attack it has**", str(asked))
+    world, me, it = board("m3774", (9, 5))
+    stood = world.need(me, Position).square
+    play(world, it, "m3774a5", me, natural=1)
+    out.that(world.need(me, Position).square != stood, "**m3774a5: a miss slides it 1**")
+
+    for hid in (True, False):
+        world, me, it = board("m2614", (9, 5))
+        play(world, it, "m2614a2", me, natural=20 if hid else 2)
+        from combat_engine.engine.query import hidden_from
+        out.that((me in hidden_from(world, it)) is hid,
+                 f"**m2614a2: hidden from the one it threw, if it hit: {hid}**")
+
+    for covered in (True, False):
+        world = World(Grid(24, 14), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        it = loader.spawn(world, "m5923", (12, 5), team=Team.ENEMY)
+        if covered:
+            world.grid.blocking |= {(11, 5), (11, 4)}
+        world.encounter = Encounter(world)
+        world.rng.loaded = 20
+        world.encounter.start()
+        out.that((me in hidden_from(world, it)) is covered,
+                 f"**m5923a0: hidden at the start, with cover to hide in: {covered}**")
+
+    # Levels 9 to 12.
+    from combat_engine.engine.components import Gear, Movement, Powers
+    from combat_engine.engine.query import concealment_waived, grants_ca, unseen_by
+
+
+    world, me, it = board("m5054", (12, 5))
+    play(world, it, "m5054a2", me)
+    near = loader.spawn(world, "m75", (7, 5), team=Team.ENEMY)
+    out.that(unseen_by(world, me, it) and not unseen_by(world, me, near),
+             "**m5054a2: sees nothing past three squares**")
+
+    world, me, it = board("m3076")
+    Cast(world=world, me=it, ref="x").condition(Condition.SQUEEZING, on=it)
+    out.that(not grants_ca(world, it), "**m3076a4: squeezed, it gives no opening**")
+
+    world, me, it = board("m2947", (12, 5))
+    play(world, it, "m2947a4", me)
+    out.that((concealment_waived(world, it, me), concealment_waived(world, me, it)) == (5, 0),
+             "**m2947a4: no hiding in the mist for the one it marks, and only that one**",
+             f"{concealment_waived(world, it, me)} {concealment_waived(world, me, it)}")
+
+    world, me, it = board("m1150")
+    play(world, it, "m1150a1", me)
+    from combat_engine.engine.components import Afflictions
+    got = world.get(me, Afflictions)
+    out.that(got is not None and "x5_51" in got.contracted
+             and not is_(world, me, Condition.DOMINATED),
+             "**m1150a1: it curses, and takes nobody over**", str(got))
+
+    world, me, it = board("m3064")
+    fits = REGISTRY["m3064a2"].target.fits
+    assert fits is not None
+    gear = world.need(me, Gear)
+    arm = gear.held[0]
+    arm.enhancement = 2
+    sound = fits(world, it, me)
+    Cast(world=world, me=it, ref="m3064a3").decay(on=me, weapon=arm)
+    rotten = fits(world, it, me)
+    play(world, it, "m3064a2", me)
+    out.that((sound, rotten, arm in gear.weapons) == (False, True, False),
+             "**m3064a2: only what is rotting can be destroyed, and that is what goes**",
+             f"{sound} {rotten} {arm in gear.weapons}")
+
+    world, me, it = board("m6656")
+    out.that("phasing" not in world.need(it, Movement).modes,
+             "**m6656a1: through its enemies, and not through walls**")
+
+    world, me, it = board("m201")
+    c = Cast(world=world, me=it, ref="m201a2", target=me, targets=[me])
+    c.grab()
+    hp = world.need(me, Health)
+    hp.hp = hp.max_hp // 3
+    play(world, it, "m201a2", me)
+    known = world.need(me, Powers)
+    out.that(known.basic in known.only_attacks, "**m201a2: the swallowed have only basic attacks**",
+             str(known.only_attacks))
+
+
+def what_a_first_roll_starts(out: Result) -> None:
+    """The rolls that open a fight are made before a trait comes on, so what a card does
+    *"when it rolls initiative"* is done as its trait does. #2637.
+
+    With cover or concealment, one Stealth check, and out of sight of whoever it had
+    something to hide behind.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Initiative, Position
+    from combat_engine.engine.query import hidden_from
+    from combat_engine.engine.types import Team
+
+    def fight(who: str, *, wall: bool, die: int) -> tuple[World, int, int]:
+        world = World(Grid(24, 14), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        it = loader.spawn(world, who, (12, 5), team=Team.ENEMY)
+        if wall:
+            world.grid.blocking |= {(11, y) for y in range(3, 8)}
+        world.encounter = Encounter(world)
+        world.rng.loaded = die
+        world.encounter.start()
+        return world, me, it
+
+    for ref in ("m236a4", "m4691a4", "m235a6", "m1126a6", "m6394a0", "m1279a4", "m5923a0",
+                "m115777a0", "m3238a5", "m2976a4", "m3601a6", "m3313a5", "m4463a5", "m4464a6"):
+        who, got = ref.split("a")[0], []
+        for wall, die in ((True, 20), (True, 1), (False, 20)):
+            world, me, it = fight(who, wall=wall, die=die)
+            got.append(me in hidden_from(world, it))
+        out.that(got == [True, False, False],
+                 f"**{ref}: hidden at the start, behind a wall and with a good roll only**",
+                 f"wall and 20, wall and 1, open and 20: {got}")
+
+    # What gives no roll, or needs more to hide behind.
+    world, me, it = fight("m5366", wall=True, die=1)
+    before = me in hidden_from(world, it)
+    c = Cast(world=world, me=it, ref="m5366a4")
+    from combat_engine.content.monsters.opening import tries_to_hide
+
+    out.that(not before and tries_to_hide(c, always=25) and me in hidden_from(world, it),
+             "a result the card gives is not rolled for")
+    world, me, it = fight("m5366", wall=True, die=20)
+    c = Cast(world=world, me=it, ref="m5366a4")
+    out.that(not tries_to_hide(c, cover=False), "a wall is no concealment")
+
+    # A friend's place in the order, and a mount that moves off.
+    def rolled(near: bool) -> int:
+        world = World(Grid(24, 14), Rng(3), Bus())
+        chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (2, 2))
+        loader.spawn(world, "m5837", (12, 5), team=Team.ENEMY)
+        mate = loader.spawn(world, "m75", (14, 5) if near else (22, 12), team=Team.ENEMY)
+        world.encounter = Encounter(world)
+        world.rng.loaded = 10
+        world.encounter.start()
+        return world.need(mate, Initiative).rolled
+
+    out.that(rolled(True) - rolled(False) == 4, "**m5837a0: +4 to roll in its aura**",
+             f"{rolled(True)} {rolled(False)}")
+
+    went = []
+    for ridden in (True, False):
+        world = World(Grid(24, 14), Rng(3), Bus())
+        chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (2, 2))
+        mount = loader.spawn(world, "m5668", (12, 5), team=Team.ENEMY)
+        mate = loader.spawn(world, "m75", (14, 5), team=Team.ENEMY)
+        world.encounter = Encounter(world)
+        if ridden:
+            Cast(world=world, me=mate, ref="drivers").ride(on=mount)
+        stood = world.need(mount, Position).square
+        world.encounter.start()
+        went.append(world.need(mount, Position).square != stood)
+    out.that(went == [True, False], "**m5668a1: it moves as its rider rolls**", str(went))
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -91022,10 +91335,10 @@ def darkvision_sees_through_the_cloud(out: Result) -> None:
              f"{base} -> {blind}")
 
     world, seer, other, target, zone = fogged(grant=True)
-    out.that(zone is not None and sorted(zone.exempt) == [seer],
-             "granting darkvision to one enemy puts exactly that one in the"
-             " zone's exempt set",
-             f"{sorted(zone.exempt) if zone else None} seer={seer}")
+    out.that(zone is not None and zone.seen_through == "darkvision",
+             "the zone names the sense that sees through it, so a sense gained"
+             " later counts too",
+             f"{zone.seen_through if zone else None}")
     seen = int(cover_between(world, seer, target))
     out.that(seen == base,
              "and the cloud adds NOTHING to what the exempt looker pays --"
@@ -95342,11 +95655,11 @@ _RETRACTED = {
         "quotes the premise and answers it",
     "druid/level_3.py:324":
         "quotes the premise and answers it",
-    "druid/level_7.py:311":
+    "druid/level_7.py:324":
         "quotes the premise and answers it",
-    "druid/level_7.py:335":
+    "druid/level_7.py:348":
         "quotes the premise and answers it",
-    "sorcerer/level_1.py:275":
+    "sorcerer/level_1.py:267":
         "quotes the premise across a `\"\"\"` boundary, calling it false",
     "warlock/level_7_b.py:166":
         "`#1346`'s own retraction -- 'no leg to ask for' and the leg was "
@@ -205105,8 +205418,9 @@ def lurker_attempts_the_hide_it_used_to_be_given(out: Result) -> None:
     #: The nine that pose on the audit board. `m6341a0` is the tenth and is
     #: `defect=` for an unrelated reason -- the card defers its statistics
     #: and the compendium entry prints no block -- so it is refused in play
-    #: and cannot be posed. Named rather than silently dropped.
-    ROWS = ("m1126a6", "m4886a0", "m4901a0", "m4992a0", "m4995a0",
+    #: and cannot be posed. Named rather than silently dropped. `m1126a6` prints the
+    #: check for the first initiative roll alone: `first_roll` asks about it. #2637.
+    ROWS = ("m4886a0", "m4901a0", "m4992a0", "m4995a0",
             "m5026a0", "m5053a0", "m6342a0", "m6552a0")
     LOWERED = int(Cover.SUPERIOR) - int(Cover.PARTIAL)
 
@@ -241832,6 +242146,10 @@ DRIVERS = {
                    "a hit ends the move it answers, where the card says so (#2630)"),
     "bites_that_sicken": (a_disease_a_bite_gives_does_something,
                    "a disease a bite hands on has its effect (#2631)"),
+    "notes_mended": (notes_that_said_it_could_not_be_done,
+                   "monster clauses a note called impossible are played (#2388)"),
+    "first_roll": (what_a_first_roll_starts,
+                   "what a first initiative roll starts is done (#2637)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

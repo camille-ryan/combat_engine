@@ -454,14 +454,9 @@ def m5054a1(c: Cast) -> None:
     damage=Damage("2d6", 5, dtype=DamageType.NECROTIC),
 )
 def m5054a2(c: Cast) -> None:
-    """The rider narrows the victim's sight to three squares, and there is
-    nothing on `Cast` that narrows sight: vision is asked of the board, and
-    `c.blinded` is the whole of what the engine holds about not seeing. The
-    damage is written and the limit is noted rather than approximated with a
-    condition twice as harsh. See the report."""
     if c.strike():
         c.hit()
-        c.note("m5054a2: the target cannot see past 3 squares until the m5054's next turn")
+        c.sight_range(3, until=When.EONT)
 
 
 @power(

@@ -117,7 +117,6 @@ from combat_engine.engine.events import (
     DamageRolled,
     Dropped,
     Hit,
-    InitiativeRolled,
     PowerUsed,
     SurgeSpent,
     TurnStart,
@@ -2049,17 +2048,9 @@ def m5668a0(c: Cast) -> None:
 )
 def m5668a1(c: Cast) -> None:
     """No level gate on this one -- the card says "its rider" and nothing about
-    how experienced. The move is offered when the rider's place in the order is
-    decided, which `InitiativeRolled` is announced for."""
-    me = c.me
-
-    def rolled(ev: InitiativeRolled) -> None:
-        if ev.actor == c.rider():
-            c.move(max(1, c.speed_of() // 2))
-
-    c.watch(
-        InitiativeRolled, rolled, until=When.ENCOUNTER, on=me, label=f"{c.ref} off"
-    )
+    how experienced. The rider has just rolled when a trait comes on."""
+    if c.rider() is not None:
+        c.move(max(1, c.speed_of() // 2))
 
 
 @power(

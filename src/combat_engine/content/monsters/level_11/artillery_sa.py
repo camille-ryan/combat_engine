@@ -1373,13 +1373,7 @@ def m4143a6(c: Cast) -> None:
 )
 def m4143a7(c: Cast) -> None:
     """No damage is printed on the hit line, so there is no `damage=` and no
-    `c.hit()` -- the stun is the whole consequence.
-
-    The Aftereffect is dropped. An aftereffect is a second hold that lands
-    when the first one *ends*, which nothing expresses: laying the penalty
-    now would run the two durations together and give one saving throw where
-    the card charges two.
-    """
+    `c.hit()` -- the stun is the whole consequence."""
     if c.strike():
         victim = c.target
         held = c.stunned(until=When.EONT)

@@ -22974,6 +22974,7 @@ class Cast:
         no_light: bool = False,
         lit: bool = False,
         exempt: frozenset[int] | set[int] | None = None,
+        seen_through: str = "",
         sustain: ActionType | None = None,
         sustain_inside: bool = False,
         hindering: str = "",
@@ -23016,9 +23017,9 @@ class Cast:
         inverts the ability -- the point of the card is that its owner sees
         and nobody else does.
 
-        A set of ids, not a predicate. An exemption by *sense* or by
-        *movement mode* is a different gap and those rows still carry a
-        marker; see `Zone.exempt`.
+        A set of ids, not a predicate. *"Creatures with darkvision ignore this
+        effect"* is `seen_through="darkvision"`; one by *movement mode* is a
+        gap still, see `Zone.exempt`.
 
         **`obscured_for` gives the obscurity a side**, which four cards
         print and a plain grade cannot say:
@@ -23105,7 +23106,8 @@ class Cast:
             difficult=difficult, blocks_sight=blocks_sight,
             silences=silences,
             obscured=obscured, obscured_for=obscured_for,
-            no_light=no_light, lit=lit, exempt=exempt, sustain=sustain,
+            no_light=no_light, lit=lit, exempt=exempt, seen_through=seen_through,
+            sustain=sustain,
             sustain_inside=sustain_inside,
             hindering=hindering, hindering_type=hindering_type.value,
             burn=burn if hindering else None,

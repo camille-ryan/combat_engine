@@ -58,6 +58,7 @@ from combat_engine.content.monsters.level_03.skirmishers import (
     _is_bloodied,
     _vanish_until_it_swings,
 )
+from combat_engine.content.monsters.opening import hides_at_the_start, tries_to_hide
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -111,14 +112,12 @@ from combat_engine.engine.events import (
     Dropped,
     Escaped,
     Hit,
-    InitiativeRolled,
     Moved,
     PowerUsed,
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import (
-    cover_between,
     hidden_from,
     moving_as,
 )
@@ -161,16 +160,6 @@ def _disliked_my_roll(world: World, me: int, ev: AttackRolled) -> bool:
     rather than the body, so a roll that was landing anyway is not spent on."""
     result = getattr(ev, "result", None)
     return ev.attacker == me and result is not None and not result.hit
-
-
-def _hides_if_it_can(c: Cast) -> None:
-    """Checked, not rolled: the engine has no opposed Stealth-vs-Perception
-    roll to make, so whether it has cover or concealment decides it outright
-    -- the same simplification `_conceal`/`_hides_with_cover` already make
-    two levels down."""
-    foes = c.enemies()
-    if not foes or any(cover_between(c.world, foe, c.me) is not Cover.NONE for foe in foes):
-        c.hide()
 
 
 # ==========================================================================
@@ -537,13 +526,7 @@ def m115741a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m115777a0(c: Cast) -> None:
-    me = c.me
-
-    def rolled(ev: InitiativeRolled) -> None:
-        if ev.actor == me:
-            _hides_if_it_can(c)
-
-    c.watch(InitiativeRolled, rolled, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} open")
+    hides_at_the_start(c)
 
 
 @power(
@@ -1255,7 +1238,7 @@ def m4210a1(c: Cast) -> None:
 def m4210a2(c: Cast) -> None:
     _recharge_when_using(c, "m4210a3")
     c.shift(c.speed_of())
-    _hides_if_it_can(c)
+    tries_to_hide(c)
 
 
 @power(

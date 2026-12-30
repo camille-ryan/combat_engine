@@ -832,15 +832,14 @@ def m3064a0(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=16),
+    dropped=("c.decay(armour=)",),
     damage=Damage("2d6", 11),
 )
 def m3064a1(c: Cast) -> None:
-    """The rider is left as a note rather than invented: `Gear` records what
-    a creature is wearing and nothing about an enhancement bonus, so there
-    is no number for the printed line to reduce. See the report."""
+    """`c.decay` takes a point off a weapon. Armour's bonus is in the AC the creature was
+    built with."""
     if c.strike():
         c.hit()
-        c.note("m3064a1: the target's magic armour is decaying")
 
 
 # ==========================================================================

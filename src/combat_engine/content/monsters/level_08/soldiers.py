@@ -447,15 +447,14 @@ def m3092a1(c: Cast) -> None:
     has happened, and `MoveEnd` is the only one of the two that says what
     kind of move it was. Declared with no target -- the step is the row's
     own and the bite is m3092a0, which carries its aim.
-
-    "While shifting it can move through enemy-occupied spaces" is not
-    written: which squares a step may pass through is the grid's business
-    and no `Cast` method reaches it. See the report.
     """
     prey = getattr(c.trigger, "actor", None)
     if prey is None:
         return
+    through = c.may_enter(side="enemy", on=c.me)
     _shift_beside(c, prey, c.speed_of())
+    if through is not None:
+        c.world.effects.end(through, "the shift is over")
     use(c.world, c.me, "m3092a0", targets=[prey], spend=False)
 
 

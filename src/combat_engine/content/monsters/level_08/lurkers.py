@@ -603,10 +603,6 @@ def m4942a2(c: Cast) -> None:
     """A hold that has to be paid for every turn to keep, and pays out when
     it is: the grab goes on a `When.SUSTAIN` clock with the printed cost, so
     not sustaining is what lets go, and `c.on_sustain` carries the acid.
-
-    The -5 on getting out is not written: escaping is a skill check against
-    a DC and the engine has neither, so there is nothing for the penalty to
-    apply to. See the report.
     """
     if not c.strike():
         return
@@ -622,6 +618,8 @@ def m4942a2(c: Cast) -> None:
         sustain_cost=STANDARD,
         relations=[(Relation.GRABBED_BY, c.me, victim)],
     )
+    if held is not None:
+        c.penalty("escape", 5, on=victim, onto=held)
     c.on_sustain(held, lambda: c.flat(15, dtype=DamageType.ACID, on=victim))
 
 

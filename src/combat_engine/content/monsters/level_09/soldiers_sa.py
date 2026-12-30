@@ -1502,11 +1502,8 @@ def m3748a2(c: Cast) -> None:
     keywords=[Keyword.WEAPON, Keyword.HEALING],
 )
 def m3748a3(c: Cast) -> None:
-    """"Within line of sight" has no verb beside distance, so a wide burst
-    stands in for it -- the judgement every row of this shape in this tree
-    has already made."""
     mate = c.target
-    if mate is None:
+    if mate is None or not c.can_see(mate):
         return
     c.grant_basic(mate)
     c.heal(10, on=mate)
@@ -2680,10 +2677,6 @@ def m5894a0(c: Cast) -> None:
     target=ONE_CREATURE, attack=Attack(vs=AC, printed=14), damage=Damage("2d6", 4),
 )
 def m5894a1(c: Cast) -> None:
-    """"Without darkvision" is a fact nothing in this engine tracks, so the
-    darkness blinds **every** creature standing in it rather than singling
-    out the ones that would be spared -- the stronger reading, and the
-    only one with a fact to check."""
     victim = c.target
     if c.strike():
         c.hit()
@@ -2693,14 +2686,16 @@ def m5894a1(c: Cast) -> None:
     sq = _square_of(c, victim)
     if sq is None:
         return
-    zone = c.zone({sq}, until=When.EONT, blocks_sight=True, label=f"{c.ref} dark")
+    zone = c.zone({sq}, until=When.EONT, blocks_sight=True, label=f"{c.ref} dark",
+                  obscured="dark", seen_through="darkvision")
 
     def shrouded(ev: ZoneEntered) -> None:
-        if ev.zone == zone:
+        if ev.zone == zone and not c.has_sense("darkvision", on=ev.actor):
             c.blinded(until=When.EONT, on=ev.actor)
 
     c.watch(ZoneEntered, shrouded, until=When.EONT, label=f"{c.ref} shroud")
-    c.blinded(until=When.EONT, on=victim)
+    if not c.has_sense("darkvision", on=victim):
+        c.blinded(until=When.EONT, on=victim)
 
 
 def _marked_moved_away(world: World, me: int, ev: MoveEnd) -> bool:

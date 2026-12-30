@@ -396,25 +396,21 @@ def m1003a2(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.FORCE],
     attack=Attack(vs=FORT, printed=17),
-    damage=Damage("2d6", 7, dtype=DamageType.FIRE, kind=LIMITED),
+    damage=Damage("2d6", 7, dtype=[DamageType.FIRE, DamageType.FORCE],
+                  kind=LIMITED),
 )
 def m1003a3(c: Cast) -> None:
-    """Two printed damage types and one `Damage`: the header keeps the first
-    and both keywords carry the rest, which is the arrangement level 3
-    settled.
-
-    The card prints no range for the primary attack and no target line for
+    """The card prints no range for the primary attack and no target line for
     the secondary at all. Melee 1 is what a stat block giving no range means,
     and the secondary is rolled against the same target -- which is what
     every other secondary on this level prints. `_secondary` takes the
-    printed total back to a bonus the way the header's does. See the report.
-    """
+    printed total back to a bonus the way the header's does."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
     if _secondary(c, 17, REF, victim):
-        c.damage("1d6", 7, dtype=DamageType.FIRE, on=victim)
+        c.damage("1d6", 7, dtypes=(DamageType.FIRE, DamageType.FORCE), on=victim)
         c.dazed(until=When.SAVE_ENDS, on=victim)
 
 
@@ -2382,11 +2378,6 @@ def m2555a4(c: Cast) -> None:
 
     The crowd is counted off the squares the burst covers rather than off the
     target list, because the printed line counts creatures.
-
-    The recharge bonus cannot be written: `actions.recharge` rolls a d6
-    against the number in the header and reads no modifier, so a +1 has
-    nowhere to go -- and the printed cap at six is the same gap seen from the
-    other end.
     """
     crowd = len(c.in_squares(c.area()))
     if not c.strike():

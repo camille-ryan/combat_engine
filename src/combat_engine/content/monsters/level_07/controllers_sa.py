@@ -92,6 +92,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.components import Health, Movement, Powers
+from combat_engine.engine.dsl import reached_from
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackDeclared,
@@ -1292,13 +1293,6 @@ def m2777a5(c: Cast) -> None:
     damage=Damage("1d6", 3, dtype=DamageType.PSYCHIC),
 )
 def m2777a6(c: Cast) -> None:
-    """Dazed is the real printed restriction and is declared plainly.
-    "Attacks the nearest creature with its standard action" is layered on
-    top as a forced swing each of the victim's turns -- `c.basic` does not
-    spend the turn's own action, so this plays as an **extra**, compelled
-    attack rather than a strict substitution for the one dazed allows.
-    Said again in the report: nothing in `Cast` replaces a creature's own
-    choice of standard action, only grants or forces an additional one."""
     if not c.strike():
         return
     c.hit()
@@ -1315,6 +1309,8 @@ def m2777a6(c: Cast) -> None:
         pool = [x for x in enemies(c.world, victim) + allies(c.world, victim) if x != victim]
         nearest = min(pool, key=lambda x: distance_between(c.world, victim, x), default=None)
         if nearest is None:
+            return
+        if not c.spend_action(STANDARD, on=victim):
             return
         c.run_at(nearest, who=victim)
         c.basic(who=victim, on=nearest)
@@ -2235,17 +2231,11 @@ def m3774a4(c: Cast) -> None:
         "when first bloodied"),
 )
 def m3774a5(c: Cast) -> None:
-    """"Makes an at-will attack against an ally" is read as its own
-    basic attack -- there is no verb to pick an arbitrary known at-will
-    row, only the one `c.basic` already resolves.
-
-    "An ally within range" is within range of that swing. The 5 squares are
-    this row's blast, and filtering the ally at 5 let a reach-1 basic attack
-    connect at five."""
     if c.first:
         _rearms_when_bloodied(c)
     if not c.strike():
         c.hit(half=True)
+        c.slide(1)
         return
     c.hit()
     victim = c.target
@@ -2255,8 +2245,15 @@ def m3774a5(c: Cast) -> None:
     if mate is None:
         return
     _slid_at(c, victim, mate, 2)
-    if distance_between(c.world, victim, mate) <= _swing_reach(c, victim):
-        c.basic(who=victim, on=mate)
+    known = c.world.get(victim, Powers)
+    here = squares_of(c.world, victim)
+    swings = [ref for ref in dict.fromkeys((known.basic, *known.all) if known else ())
+              if (p := get(ref)) is not None and p.is_attack and not p.triggers
+              and p.usage is Usage.AT_WILL and p.action is ActionType.STANDARD
+              and reached_from(c.world, victim, p, here, mate)]
+    ref = c.choose(swings, "which at-will attack it makes") if swings else None
+    if ref is not None:
+        c.grant_attack(victim, on=mate, ref=ref)
 
 
 # ==========================================================================

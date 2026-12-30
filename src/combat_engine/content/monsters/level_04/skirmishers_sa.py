@@ -52,7 +52,6 @@ from combat_engine.content.monsters.level_02.artillery_sa import (
 from combat_engine.content.monsters.level_02.controllers_sa import _recharge_on_miss
 from combat_engine.content.monsters.level_02.skirmishers import (
     _advantage_rider,
-    _conceal,
     _had_advantage,
 )
 from combat_engine.content.monsters.level_02.skirmishers_sa import (
@@ -74,6 +73,7 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _shift_up_to,
     _while_bloodied,
 )
+from combat_engine.content.monsters.opening import tries_to_hide
 from combat_engine.content.monsters.payback import pay_back
 from combat_engine.engine import (
     AC,
@@ -2608,14 +2608,9 @@ def m5515a2(c: Cast) -> None:
         "when first bloodied"),
 )
 def m5515a3(c: Cast) -> None:
-    """The Stealth check has no roll to make -- there is no hiding requirement
-    in the engine to lower and no skill contest on a board -- so what is
-    written is the consequence: wherever the step left her out of sight, she
-    is out of sight. `_conceal` hides her from each enemy whose line is
-    actually blocked rather than from everyone."""
     _recharge_when_bloodied(c)
     c.shift(c.speed_of())
-    _conceal(c)
+    tries_to_hide(c, bonus=5)
 
 
 # --------------------------------------------------------------------------
@@ -2848,18 +2843,10 @@ def m5824a4(c: Cast) -> None:
     requires_text="must have a dying humanoid in reach",
 )
 def m5824a5(c: Cast) -> None:
-    """The heal is exact and it works. "The target dies" is the other half and
-    nothing says it: a creature is put down by damage, and a blow large enough
-    to be sure of it is a different sentence that resistance and temporary hit
-    points would both read.
-
-    The type word is the target line now. The gate stays because it asks the
-    *dying* half, which is a different clause and not a restatement of this
-    one.
-    """
+    """The gate asks the *dying* half, which the target line does not."""
     victim = c.target
-    if victim is not None and c.dying(on=victim):
-        c.kill(on=victim)
+    if victim is not None and c.is_(Condition.DYING, on=victim):
+        c.kill(on=victim, dead=True)
         c.heal(15, on=c.me)
 
 
@@ -2954,28 +2941,15 @@ def m5854a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5854a1(c: Cast) -> None:
-    """"While bloodied" is a window with no `when=` to read it -- speed is not
-    asked through an attack context -- so the bonuses are laid when the
-    creature crosses the line, and at once if it is already across it."""
     me = c.me
 
-    def arm() -> None:
-        c.bonus("speed", 2, on=me, until=When.ENCOUNTER, kind="power")
-        for defence in (AC, FORT, REF, WILL):
-            c.bonus(
-                defence, 4, on=me, until=When.ENCOUNTER, kind="power",
-                when=_against_opportunity,
-            )
+    def raging(ctx: dict[str, Any]) -> bool:
+        return c.bloodied(on=me)
 
-    if _while_bloodied(c.world, me):
-        arm()
-        return
-
-    def bled(ev: Bloodied) -> None:
-        if ev.actor == me:
-            arm()
-
-    c.watch(Bloodied, bled, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} wrath")
+    c.bonus("speed", 2, on=me, until=When.ENCOUNTER, kind="power", when=raging)
+    for defence in (AC, FORT, REF, WILL):
+        c.bonus(defence, 4, on=me, until=When.ENCOUNTER, kind="power",
+                when=lambda ctx: raging(ctx) and _against_opportunity(ctx))
 
 
 @power(

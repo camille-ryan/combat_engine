@@ -745,14 +745,11 @@ def m2614a1(c: Cast) -> None:
     damage=Damage("1d6", 5),
 )
 def m2614a2(c: Cast) -> None:
-    """"Can make a Stealth check to become hidden" is checked, not rolled --
-    the engine has no opposed Stealth check, so this just hides, the way
-    every such clause in the tree already reads."""
     if c.strike():
         c.hit()
         c.slide(2)
         c.prone()
-    c.hide()
+        c.hide(from_=c.target, check=True)
 
 
 @power("m2614a3", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)

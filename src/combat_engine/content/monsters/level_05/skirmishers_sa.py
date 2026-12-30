@@ -66,6 +66,7 @@ from combat_engine.content.monsters.level_03.artillery_sa import _death_throe
 from combat_engine.content.monsters.level_04.brutes import _is_bloodied
 from combat_engine.content.monsters.level_05.artillery_sa import _bloodied_edge
 from combat_engine.content.monsters.level_05.brutes_sa import _i_charged
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -114,7 +115,6 @@ from combat_engine.engine.events import (
     Dropped,
     EffectApplied,
     Hit,
-    InitiativeRolled,
     Miss,
     TurnStart,
 )
@@ -2516,20 +2516,7 @@ def m5892a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5923a0(c: Cast) -> None:
-    """The cover-or-concealment half is not asked -- there is no reliable
-    "does it have cover right now" query at the moment initiative rolls --
-    so the Stealth check is offered unconditionally, which is the generous
-    side of the same judgement call."""
-    me = c.me
-
-    def opener(ev: InitiativeRolled) -> None:
-        if getattr(ev, "actor", None) != me:
-            return
-        c.hide(until=When.ENCOUNTER)
-
-    c.watch(
-        InitiativeRolled, opener, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} opener"
-    )
+    hides_at_the_start(c)
 
 
 @power(

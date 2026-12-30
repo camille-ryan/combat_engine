@@ -352,8 +352,6 @@ def m3769a2(c: Cast) -> None:
     engine already pays the +2, so a second +2 of the same kind would not
     stack and the row would be worth nothing.
 
-    The aid-another half is dropped -- nothing grants a bonus to one.
-
     **The aid-another half.** "It grants a +3 bonus instead of +2 while
     aiding another" is the granted amount rather than a bonus on this
     creature, so it goes through `c.change_amount` and all three aid actions

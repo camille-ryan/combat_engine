@@ -2821,14 +2821,14 @@ def m5160a2(c: Cast) -> None:
     damage=Damage("2d10", 7),
 )
 def m5160a3(c: Cast) -> None:
-    """ "Cannot escape the grab until it saves against this effect" is not
-    modelled -- the grab and the restrained hold stay two independent
-    things, which is the more generous reading rather than a stingier one."""
     if c.strike():
         c.hit()
-        c.condition(
+        hold = c.condition(
             Condition.RESTRAINED, until=When.SAVE_ENDS, ongoing=(10, DamageType.UNTYPED)
         )
+        if hold is not None:
+            c.bonus("no_escape", 1, on=c.target, onto=hold, kind="untyped",
+                    when=lambda ctx: ctx.get("holder") == c.me)
     else:
         c.restore_use(c.ref, on=c.me)
 

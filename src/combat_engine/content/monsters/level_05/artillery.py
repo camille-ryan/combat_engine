@@ -88,6 +88,7 @@ from combat_engine.engine import (
     power,
     use,
 )
+from combat_engine.engine.cast import MANOEUVRE_AID
 from combat_engine.engine.events import AdjacencyGained, AttackDeclared
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import (
@@ -569,22 +570,16 @@ def m3023a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3023a4(c: Cast) -> None:
-    """One point better than everybody else at flanking.
-
-    Flanking is combat advantage and combat advantage is +2, so "a +3 bonus
+    """Flanking is combat advantage and combat advantage is +2, so "a +3 bonus
     instead of +2" is one extra point gated on actually flanking -- asked as
-    the roll is assembled, from the attack context's own `target`.
-
-    The second printed clause, aiding another, is a skill-check rule and the
-    engine has no aid-another to improve; it is left alone rather than
-    approximated with a combat bonus the page does not grant.
-    """
+    the roll is assembled, from the attack context's own `target`."""
     me = c.me
 
     def outflanking(ctx: dict[str, Any]) -> bool:
         foe = ctx.get("target")
         return foe is not None and flanked_by(c.world, foe, me)
 
+    c.change_amount(MANOEUVRE_AID, 3, on=me, until=When.ENCOUNTER)
     c.bonus("attack", 1, until=When.ENCOUNTER, on=me, when=outflanking)
 
 

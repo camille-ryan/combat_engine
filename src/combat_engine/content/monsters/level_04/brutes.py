@@ -15,6 +15,8 @@ creature can actually shoot without a penalty the engine does not model.
 
 from __future__ import annotations
 
+from typing import Any
+
 from combat_engine.content.monsters.forms import _shapechange, _shapes
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.engine import (
@@ -66,6 +68,7 @@ from combat_engine.engine.events import (
     AttackDeclared,
     AttackRolled,
     Bloodied,
+    ConditionApplied,
     DamageApplied,
     DamageRolled,
     Dropped,
@@ -1655,7 +1658,14 @@ def m4845a3(c: Cast) -> None:
     use(c.world, c.me, "m4845a2", targets=[c.target], spend=False)
 
 
-_M4845_SHOVED = "the m4845 is pushed, pulled or slid"
+_M4845_SHOVED = "the m4845 is pushed, pulled, slid or knocked prone"
+
+
+def _shoved_or_floored(world: World, me: int, ev: Any) -> bool:
+    if isinstance(ev, ConditionApplied) and ev.condition is not Condition.PRONE:
+        return False
+    return targets_me(world, me, ev)
+
 
 
 @power(
@@ -1666,14 +1676,10 @@ _M4845_SHOVED = "the m4845 is pushed, pulled or slid"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4845_SHOVED,
-    on=Trigger(ForcedMove, when=targets_me, text=_M4845_SHOVED),
+    on=Trigger(ForcedMove, when=_shoved_or_floored, text=_M4845_SHOVED,
+               events=(ConditionApplied,)),
 )
 def m4845a4(c: Cast) -> None:
-    """Three of the four printed triggers. A `Trigger` names one event class,
-    and being knocked prone is a `ConditionApplied` rather than a
-    `ForcedMove` -- so that quarter of the sentence is not declared. See the
-    report.
-    """
     for foe in c.within(1, side="enemy"):
         c.prone(on=foe)
 

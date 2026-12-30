@@ -867,17 +867,11 @@ def m2947a3(c: Cast) -> None:
     attack=Attack(vs=WILL, printed=16),
 )
 def m2947a4(c: Cast) -> None:
-    """No damage line: the mark is the whole of the hit.
-
-    The second half is left as a note. Cover and concealment are computed
-    between two positions at the moment of the attack, and `ignore_cover` is
-    an argument to one roll rather than a state a creature can be put into,
-    so there is nothing to hang "cannot benefit from cover or concealment"
-    on. See the report.
-    """
+    """No damage line: the mark is the whole of the hit."""
     if c.strike():
         c.mark(until=When.EONT)
-        c.note("m2947a4: the target cannot benefit from cover or concealment")
+        c.no_invisibility(on=c.target, until=When.EONT)
+        c.no_conceal(on=c.target, total=True, until=When.EONT)
 
 
 @power(

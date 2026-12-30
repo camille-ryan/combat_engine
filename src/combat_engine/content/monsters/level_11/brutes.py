@@ -423,26 +423,7 @@ def m3076a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3076a4(c: Cast) -> None:
-    """Squeezing costs it one of the three things it normally costs.
-
-    `Condition.SQUEEZING` is half speed, -5 to attack and combat advantage
-    to everybody. This card waives the second and the third and keeps the
-    first, so the condition itself cannot be lifted the way level 3's is --
-    that would hand back the speed as well. The attack penalty is a number
-    and is cancelled by a number of the same size, gated on the condition so
-    nothing has to remember to put it back.
-
-    Not granting combat advantage is not written: `query.grants_ca` reads it
-    off the condition table and there is no modifier hook on it, so the
-    exemption cannot be said at all. See the report.
-    """
-    me = c.me
-
-    def squeezing(_ctx: dict[str, Any]) -> bool:
-        return c.is_(Condition.SQUEEZING, on=me)
-
-    c.bonus("attack", 5, until=When.ENCOUNTER, on=me, kind="untyped", when=squeezing)
-    c.note("m3076a4: it grants no combat advantage while squeezing")
+    c.waive(Condition.SQUEEZING, "attack", "grants_ca", on=c.me)
 
 
 # ==========================================================================

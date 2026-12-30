@@ -4234,13 +4234,7 @@ def m5895a1(c: Cast) -> None:
 )
 def m5895a2(c: Cast) -> None:
     """Declared with no target: the blink comes before the swing and changes
-    who is in reach.
-
-    The dark is a sight-blocking zone, which is what "totally obscured"
-    comes to on a board, and the blindness is laid on whoever is standing in
-    it. Who is exempt -- a creature that can see in the dark -- is the
-    dropped clause: nothing holds that sense, so the zone cannot ask.
-    """
+    who is in reach."""
     c.teleport(7)
     foe = _foe_within(c, 2, c.ref)
     if foe is None:
@@ -4249,7 +4243,7 @@ def m5895a2(c: Cast) -> None:
         c.hit(on=foe)
     dark = squares(c.world, foe)
     c.zone(dark, label=c.ref, until=When.EONT, blocks_sight=True,
-           obscured="dark")
+           obscured="dark", seen_through="darkvision")
     for who in sorted(c.in_squares(dark)):
         if not c.has_sense("darkvision", on=who):
             c.blinded(until=When.EONT, on=who)

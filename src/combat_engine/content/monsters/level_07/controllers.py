@@ -99,6 +99,7 @@ from combat_engine.engine.events import (
     Dropped,
     Hit,
     Miss,
+    SkillCheck,
     TurnEnd,
     TurnStart,
     ZoneEntered,
@@ -118,9 +119,11 @@ from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
+    ally_within,
     both,
     by_keyword,
     by_melee,
+    check_failed,
     hits_me,
     targets_me,
 )
@@ -1256,7 +1259,8 @@ def m4839a3(c: Cast) -> None:
     c.bonus("damage", 5, until=When.EOTNT, when=_with_a_melee_row)
 
 
-_M4839_ALLY_MISSED = "an ally within 10 squares of the m4839 misses with an attack"
+_M4839_ALLY_MISSED = (
+    "an ally within 10 squares of the m4839 misses with an attack or fails a skill check")
 
 
 def _ally_missed(world: World, me: int, ev: Any) -> bool:
@@ -1274,6 +1278,12 @@ def _ally_missed(world: World, me: int, ev: Any) -> bool:
     return distance_between(world, me, who) <= 10
 
 
+def _ally_slipped(world: World, me: int, ev: Any) -> bool:
+    if isinstance(ev, SkillCheck):
+        return check_failed(world, me, ev) and ally_within(10)(world, me, ev)
+    return _ally_missed(world, me, ev)
+
+
 @power(
     "m4839a4",
     level=7,
@@ -1283,7 +1293,7 @@ def _ally_missed(world: World, me: int, ev: Any) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M4839_ALLY_MISSED,
-    on=Trigger(Miss, when=_ally_missed, text=_M4839_ALLY_MISSED),
+    on=Trigger(Miss, when=_ally_slipped, text=_M4839_ALLY_MISSED, events=(SkillCheck,)),
 )
 def m4839a4(c: Cast) -> None:
     """An interrupt on the miss, which is where the roll can still be
@@ -1298,10 +1308,10 @@ def m4839a4(c: Cast) -> None:
     natural 20 while reading a `critical` computed before the +2. Live, not
     harmless: the row answers a `Miss`, past the engine's own recompute.
     #868.
-
-    The other half of the printed trigger is a failed skill check, which the
-    engine has no event for and so cannot answer.
     """
+    if isinstance(c.trigger, SkillCheck):
+        c.reroll_check(bonus=2)
+        return
     result = getattr(c.trigger, "result", None)
     if not c.reroll_attack() or result is None:
         return

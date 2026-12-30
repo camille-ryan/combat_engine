@@ -5757,7 +5757,8 @@ def _blinding_squares(world: World, attacker: int, target: int) -> set[Square]:
         # creature sees through its own cloud; it does not mean everybody
         # else can see *it*. So the attacker is the one asked, and a zone
         # exempting only the target still blinds the attacker. #Zone.exempt.
-        if zone.blocks_sight and attacker not in zone.exempt:
+        if zone.blocks_sight and attacker not in zone.exempt and not (
+                zone.seen_through and has_sense(world, attacker, zone.seen_through)):
             out |= set(zone.squares) - here
     return out
 

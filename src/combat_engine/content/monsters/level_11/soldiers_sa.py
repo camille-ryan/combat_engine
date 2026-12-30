@@ -1861,8 +1861,7 @@ def m2634a5(c: Cast) -> None:
 
     The +5 and the automatic critical are m227a4's arrangement narrowed to
     this creature's own swings -- "the next melee attack m2634 makes" rather
-    than anybody's. There is still no `Cast` method for writing a critical
-    onto an attack that has not happened; see the report.
+    than anybody's.
     """
     victim = c.target
     if victim is None:
