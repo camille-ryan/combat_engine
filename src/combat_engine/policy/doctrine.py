@@ -223,6 +223,7 @@ and is what `SHARE` below is.
 from __future__ import annotations
 
 import inspect
+import math
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -884,7 +885,8 @@ NO_OPENING = _SAFE | {
 }
 #: Who may swing at a creature as it moves, and from where, per (round, creature).
 OPENERS = "openers"
-T.PLACED |= {FOES, BEST, COVER, OPENERS}
+# Whether a power has anybody to aim at, and whom a trap reaches, change with a step. #2664.
+T.PLACED |= {FOES, BEST, COVER, OPENERS, INERT, TRAPS}
 
 def _round(world: Any) -> int:
     return getattr(world, "round", 0)
@@ -1500,6 +1502,61 @@ def provokers(world: Any, actor: int, action: Action, leap: int = 0) -> list[int
     """
     who = foes(world, actor)
     return [foe for foe in provoked(world, actor, action, leap) if foe in who]
+
+
+def stops(world: Any, actor: int, action: Action, giving: list[int]) -> list[tuple[float, Any]]:
+    """Where a hit would end this move, each with its chance, in the order it meets them.
+    `giving`: who gets an opening from it. #2636."""
+    holding = [foe for foe in giving if T.stops_walkers(world, foe)]
+    pos = world.get(actor, Position)
+    if not holding or pos is None:
+        return []
+    from combat_engine.engine.movement import threats_to
+
+    threats, out, at = threats_to(world, actor), [], pos.square
+    for sq in action.path or [action.dest]:
+        here, there = standing_at(pos, at), standing_at(pos, sq)
+        for foe in [f for f in holding if (here - there) & threats.get(f, frozenset())]:
+            holding.remove(foe)
+            out.append((T.chance(world, foe, actor, get(_basic_of(world, foe)),
+                                 how="opportunity") or 0.0, at))
+        at = sq
+    return out
+
+
+def gets_by(world: Any, actor: int, action: Action) -> float:
+    """The chance that nobody ends this move on the way. #2636."""
+    if not any(T.stops_walkers(world, foe) for foe in foes(world, actor)):
+        return 1.0
+    return math.prod(1 - p for p, _ in stops(
+        world, actor, action, provokers(world, actor, action)))
+
+
+def pins(world: Any, actor: int, sq: Any) -> float:
+    """What the foes beside `sq` lose, in hit points a round, if whoever stands there can end
+    their walk past it. #2636.
+
+    A foe that would rather hit somebody else has to get by first. It loses the difference
+    between that and hitting this one, by the chance that it is stopped. One that shoots, or
+    has its best prey beside it already, loses nothing. Nor does a mindless one: it goes for
+    whoever is nearest, and that is this one.
+    """
+    if not T.stops_walkers(world, actor):
+        return 0.0
+    from combat_engine.engine.movement import _threat
+
+    pos, basic, total = world.need(actor, Position), get(_basic_of(world, actor)), 0.0
+    me, still = standing_at(pos, sq), T.Pinned(cannot_move=True)
+    for foe in foes(world, actor):
+        if (mindless(world, foe) or _is_down(world, foe) or world.grid.apart(
+                me, squares(world, foe)) > _threat(world, actor, foe)):
+            continue
+        stays = max([T.per_round(world, foe, still)] + [
+            T.expected_vs(world, foe, ref, actor) for ref in T.swings(world, foe)
+            if world.need(foe, Powers).available(ref)])
+        lands = T.chance(world, actor, foe, basic, how="opportunity") or 0.0
+        total += lands * max(0.0, T.potential(world, foe) - stays)
+    return total
 
 
 def _basic_of(world: Any, eid: int) -> str:
@@ -3296,6 +3353,8 @@ def doctrine_features(
     removed += freed(world, actor, action) + steadied(world, actor, action)
     if not blind:
         removed -= sets_a_trap_off(world, actor, action)
+    if action.kind == "charge" and removed > 0 and not blind:
+        removed *= gets_by(world, actor, action)    # Stopped on the way, it hits nobody.
     if removed:
         f["hp_swing"] = removed
     if worse_off:
@@ -3432,6 +3491,20 @@ def doctrine_features(
                 # The small action is still there after it, and a friend may be too far off.
                 gained = (helped_from(world, encounter, actor, dest, main=False)
                           - helped_from(world, encounter, actor, here, main=False))
+            if giving and gained > 0 and not blind:
+                # A hit on the way may leave it standing there, with what it can do there.
+                left, short = 1.0, 0.0
+                spent = _uses_the_attack(world, encounter, actor, action)
+                for lands, at in stops(world, actor, action, giving):
+                    if not spent:
+                        short += left * lands * max(0.0, helped_from(
+                            world, encounter, actor, at, best_from(world, actor, at))
+                            - helped_from(world, encounter, actor, here,
+                                          best_from(world, actor, here)))
+                    left *= 1 - lands
+                gained = left * gained + min(gained, short)
+            if not blind and not swapped:
+                gained += pins(world, actor, dest) - pins(world, actor, here)
             if gained:
                 f["reach_gained"] = gained
 
@@ -4295,6 +4368,8 @@ class DoctrinePolicy:
             if second and not mindless(world, actor) and helped_from(
                     world, encounter, actor, _square_of(world, actor)):
                 f["closes_distance"] = 0.0      # It has something better to pay for. #2627.
+            if f.get("closes_distance", 0.0) > 0 and not mindless(world, actor):
+                f["closes_distance"] *= gets_by(world, actor, action)
             gap, closer = f.get("nearest_enemy", 0.0), f.get("closes_distance", 0.0)
             if closer > 0 and any(
                     world.grid.apart(squares(world, actor), squares(world, who))

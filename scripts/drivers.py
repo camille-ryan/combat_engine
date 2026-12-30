@@ -132365,6 +132365,242 @@ def it_does_not_count_on_a_charge_it_cannot_make(out: Result) -> None:
              "and with its walk used up it can't charge any more")
 
 
+def it_thinks_twice_before_a_fighter(out: Result) -> None:
+    """A walk past somebody who can end it counts by the chance that it gets by. #2636.
+
+    The AI paid the blow it would take and then counted the whole walk, as if a hit let it
+    go on.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import Action
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import ActionType
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    STOP = "cf:fighter-weaponmaster-f2"
+
+    def posed(stop: bool, foe: str = "m80", at: tuple = (7, 6)) -> tuple:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(24, 12), rng=Rng(3))
+        guard = chargen.spawn(w, chargen.Character("fighter", 10, [], race="r7"), (6, 6))
+        soft = chargen.spawn(w, chargen.Character("wizard", 10, [], race="r7"), (12, 6))
+        it = spawn(w, foe, at)
+        w.need(guard, Powers).known = ["mba", *([STOP] if stop else [])]
+        enc = Encounter(w)
+        enc.start()
+        threat.keep_up(w)
+        return w, enc, guard, soft, it
+
+    def walk(kind: str = "move", start: int = 7) -> Action:
+        path = tuple((x, 6) for x in range(start + 1, 12))
+        return Action(kind=kind, dest=path[-1], path=path, cost=ActionType.MOVE)
+
+    def gain(pose: tuple, go: Action, what: str = "reach_gained") -> float:
+        w, enc, _, _, it = pose
+        return D.DoctrinePolicy().weighed(w, enc, it, go).get(what, 0.0)
+
+    out.that(threat.may_stop(STOP) and threat.may_stop("m4212a2")
+             and not threat.may_stop("cf:fighter-weaponmaster-f1")
+             and not threat.may_stop("m2233a2"),
+             "it knows who can end a walk, and who only strikes well at a walker")
+    held, free = posed(True), posed(False)
+    w, _, guard, _, it = held
+    lands = threat.chance(w, guard, it, get("mba"), how="opportunity")
+    by = D.gets_by(w, it, walk())
+    out.that(0 < lands < 1 and abs(by - (1 - lands)) < 1e-9,
+             "it gets by when the blow misses", f"{by:.2f}, hit {lands:.2f}")
+    out.that(D.gets_by(w, it, walk("shift")) == 1, "a shift gives no opening")
+    out.that(D.gets_by(free[0], free[4], walk()) == 1, "nor does anyone else end its walk")
+    past = posed(True, at=(7, 4))
+    far = Action(kind="move", dest=(11, 3), path=((8, 3), (9, 3), (10, 3), (11, 3)),
+                 cost=ActionType.MOVE)
+    out.that(D.gets_by(past[0], past[4], far) == 1, "nor a walk that stays out of his reach")
+
+    def charge(soft: int) -> Action:
+        return replace(walk("charge"), ref="m80a0", targets=(soft,), cost=ActionType.STANDARD)
+
+    whole, less = (gain(pose, charge(pose[3]), "hp_swing") for pose in (posed(False), posed(True)))
+    out.that(whole > 0 and abs(less - whole * (1 - lands)) < 1e-6,
+             "a charge past him is worth its blow by that chance", f"{less:.2f} of {whole:.2f}")
+    # It comes by him from too far off to charge anybody. Stopped there, it can hit him.
+    way = (*((x, 1) for x in range(22, 7, -1)), (7, 2), (7, 3), (7, 4), (7, 5), (8, 6), (9, 6))
+    by_him = Action(kind="move", dest=way[-1], path=way, cost=ActionType.MOVE)
+    free, held = (posed(stop, at=(23, 1)) for stop in (False, True))
+    out.that(D.gets_by(held[0], held[4], by_him) < 1, "premise: this way leads past him")
+    whole, less = (gain(pose, by_him, "closes_distance") for pose in (free, held))
+    out.that(whole > 0 and abs(less - whole * D.gets_by(held[0], held[4], by_him)) < 1e-6,
+             "the squares it comes nearer count by that chance", f"{less:.2f} of {whole:.2f}")
+    whole, less = gain(free, by_him), gain(held, by_him)
+    out.that(whole > 0 and abs(less - whole) < 1e-6,
+             "stopped beside him, it counts what it can do there", f"{less:.2f} of {whole:.2f}")
+
+    def worth(stop: bool, foe: str, sq: tuple) -> float:
+        w, _, guard, _, _ = posed(stop, foe, at=(9, 6))
+        return D.pins(w, guard, sq)
+
+    near, off = worth(True, "m2995", (8, 6)), worth(True, "m2995", (6, 6))
+    out.that(near > 0 and off == 0, "the fighter wants to stand beside it, before the wizard",
+             f"{near:.2f}, {off:.2f}")
+    out.that(worth(False, "m2995", (8, 6)) == 0, "but not one who can't end a walk")
+    out.that(worth(True, "m1039", (8, 6)) == 0, "nor beside one that shoots over him")
+    out.that(worth(True, "m441", (8, 6)) == 0, "nor a mindless one, which comes to him anyway")
+    w, enc, guard, _, _ = posed(True, "m2995", at=(9, 6))
+    up = Action(kind="move", dest=(8, 6), path=((7, 6), (8, 6)), cost=ActionType.MOVE)
+    f = D.DoctrinePolicy().weighed(w, enc, guard, up)
+    bare = D.best_from(w, guard, (8, 6)) - D.best_from(w, guard, (6, 6))
+    out.that(abs(f.get("reach_gained", 0.0) - bare - near) < 1e-6,
+             "and that is in what his walk there is worth", f"{f.get('reach_gained')}, {bare}")
+
+
+def it_pays_a_penalty_the_same_near_and_far(out: Result) -> None:
+    """-1 to hit is worth as much on a foe who must still walk up. A hold is worth more. #2655.
+
+    The AI took the walk a foe had yet to make for something the penalty did to it.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Mod
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Condition
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    NEAR, FAR = (7, 6), (22, 6)
+
+    def lost(at: tuple, **laid: Any) -> float:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(26, 12), rng=Rng(3))
+        chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), (6, 6))
+        foe = spawn(w, "m1039", at)
+        Encounter(w).start()
+        threat.keep_up(w)
+        return threat.denial(w, foe, [threat.Laid(when=When.EONT, **laid)])
+
+    out.that(lost(FAR, conditions=(Condition.IMMOBILIZED,)) == 1,
+             "premise: held far off, it can do nothing")
+    for name, laid in (("-1 to hit", {"mods": (Mod("attack", -1),)}),
+                       ("weakened", {"conditions": (Condition.WEAKENED,)}),
+                       ("blinded", {"conditions": (Condition.BLINDED,)})):
+        near, far = lost(NEAR, **laid), lost(FAR, **laid)
+        out.that(0 < near < 1 and abs(near - far) < 1e-6, f"{name} is worth the same near and far",
+                 f"{near:.3f}, {far:.3f}")
+    out.that(lost(FAR, conditions=(Condition.STUNNED,)) == 1, "stunned, it loses the round")
+    slow = {"conditions": (Condition.SLOWED,)}
+    out.that(lost(FAR, **slow) > lost(NEAR, **slow), "a slow foe loses more far off")
+
+
+def it_forgets_what_was_asked_before_the_start(out: Result) -> None:
+    """A price asked for before the fight begins isn't kept once the traits are in. #2657."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    def price(early: bool) -> tuple[float, float]:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("rogue", 5, [], race="r7"), (6, 6))
+        foe = spawn(w, "m80", (7, 6))
+        first = threat.expected_vs(w, me, "mba", foe) if early else 0.0
+        c = Encounter(w)
+        c.start()
+        w.effects.apply(me, me, When.ENCOUNTER, label="driver:trait",
+                        mods=((me, Mod("attack", 3)), (me, Mod("damage", 4))))
+        threat.keep_up(w)
+        return first, threat.expected_vs(w, me, "mba", foe)
+
+    from combat_engine.engine.components import Mod
+    from combat_engine.engine.durations import When
+
+    first, asked = price(True)
+    _, fresh = price(False)
+    out.that(0 < first < fresh, "premise: without its trait the blow is worth less",
+             f"{first:.2f}, {fresh:.2f}")
+    out.that(abs(asked - fresh) < 1e-9, "asked too early or not, it is worth the same in the fight",
+             f"{asked:.2f}, {fresh:.2f}")
+
+
+def it_drops_a_price_that_has_gone_old(out: Result) -> None:
+    """What was true before a step, or before a reach grew, isn't kept after it. #2664."""
+    import sqlite3
+    from random import Random
+
+    from combat_engine import chargen, db
+    from combat_engine.content.loader import spawn
+    from combat_engine.content.terrain import arm
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Mod, Position, Powers, Trap
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.traps import covers
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    def begun(cls: str, wide: int = 60) -> tuple[Any, int, int]:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(wide, 14), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character(cls, 10, [], race="r7"), (5, 7))
+        return w, me, spawn(w, "m80", (wide - 2, 7))
+
+    def goes(w: Any, who: int, to: tuple[int, int]) -> None:
+        """Somebody is put elsewhere, and something happens, so the AI looks again."""
+        w.need(who, Position).square = to
+        w.effects.apply(who, who, When.ENCOUNTER, label="driver:nothing")
+        threat.keep_up(w)
+
+    ref = "p10422"
+    w, me, foe = begun("wizard")
+    w.need(me, Powers).known.append(ref)
+    Encounter(w).start()
+    threat.keep_up(w)
+    far = D.inert(w, me, ref)
+    goes(w, foe, (6, 7))
+    out.that(far and not D.inert(w, me, ref),
+             "a power with nobody to aim at is wanted again once somebody comes near",
+             f"far {far}, near {D.inert(w, me, ref)}")
+
+    w, me, foe = begun("fighter", 20)
+    Encounter(w).start()
+    threat.keep_up(w)
+    blow = get("m80a0")
+    was = threat.how_far(w, foe, blow)
+    w.effects.apply(foe, foe, When.ENCOUNTER, label="driver:long",
+                    mods=((foe, Mod("reach", 4)),))
+    threat.keep_up(w)
+    out.that(threat.how_far(w, foe, blow) == was + 4, "a reach that grew is asked for again",
+             f"{was}, {threat.how_far(w, foe, blow)}")
+
+    con = sqlite3.connect(db.GAME)
+    con.row_factory = sqlite3.Row
+    row = dict(con.execute("SELECT * FROM trap WHERE ref = 't:931'").fetchone())
+    w, me, foe = begun("fighter", 20)
+    eid = arm(w, (9, 7), level=row["level"], ref="t:931", pick=Random(1), printed=row)
+    w.need(eid, Trap).found = True
+    Encounter(w).start()
+    threat.keep_up(w)
+    area = covers(w, eid)
+    out_, in_ = (next((x, y) for x in range(1, 18) for y in range(1, 13)
+                      if ((x, y) in area) is want and (x, y) != (9, 7)) for want in (False, True))
+    goes(w, me, out_)
+    away = D.trap_threat(w, me, eid)
+    goes(w, me, in_)
+    close = D.trap_threat(w, me, eid)
+    out.that(close > away, "a trap threatens more once somebody has stepped into its reach",
+             f"{away:.1f}, {close:.1f}")
+
+
 def it_counts_what_blinding_spoils(out: Result) -> None:
     """Going blind costs -5 with a melee or ranged attack, and nothing with an area. #2649.
 
@@ -132544,6 +132780,7 @@ def it_walks_to_a_friend_who_is_down(out: Result) -> None:
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Health, Powers
+    from combat_engine.engine.query import alive
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat
 
@@ -132598,6 +132835,12 @@ def it_walks_to_a_friend_who_is_down(out: Result) -> None:
     got = gain(fine, BESIDE)
     out.that(near(got, 0.0) and not D.helps(*fine[:3]),
              "nor is walking up to a friend who stands", f"{got}")
+    w, enc, me, (pal,) = dead = posed("fighter", (9, 5))
+    Cast(world=w, me=me, ref="mba").flat(w.need(pal, Health).max_hp * 3, on=pal)
+    threat.keep_up(w)
+    got = gain(dead, BESIDE)
+    out.that(not alive(w, pal) and near(got, 0.0) and not D.helps(w, enc, me),
+             "nor is walking up to a friend who is dead", f"{got}")
     w, enc, me, _ = far
     w.need(me, Budget).standard = 0
     threat.keep_up(w)
@@ -242383,6 +242626,18 @@ DRIVERS = {
         "the AI takes a stance for what it adds to its blows, stays in it, and does"
         " not spend a daily just to be in one (#1923)",
     ),
+    "past_a_fighter": (
+        it_thinks_twice_before_a_fighter,
+        "the AI counts the chance that a fighter ends its walk (#2636)",
+    ),
+    "penalty_near_and_far": (
+        it_pays_a_penalty_the_same_near_and_far,
+        "a penalty to hit is worth the same on a foe near and far (#2655)",
+    ),
+    "asked_before_the_start": (
+        it_forgets_what_was_asked_before_the_start,
+        "the AI forgets the prices it was asked for before the fight began (#2657)",
+    ),
     "blinding_spoils_aim": (
         it_counts_what_blinding_spoils,
         "blinding a foe costs its melee and ranged attacks 5, in the AI's price (#2649)",
@@ -242394,6 +242649,10 @@ DRIVERS = {
     "worth_inside": (
         it_sees_what_an_area_does_for_those_inside,
         "a power that helps friends or hinders enemies inside its area is worth it (#2629)",
+    ),
+    "old_prices": (
+        it_drops_a_price_that_has_gone_old,
+        "a price isn't kept once a step or a longer reach has changed it (#2664)",
     ),
     "walks_to_help": (
         it_walks_to_a_friend_who_is_down,

@@ -247,6 +247,8 @@ LIFTED = "lifted"
 #: What a creature was worth in each state it has left.
 STATES = "states"
 SEEN = "seen"
+#: Who is counted as whose, while it is. No price, so it is never forgotten. #2587.
+TURNED = "turned"
 VS = "vs"
 CHANCE = "chance"
 ROUND_OF = "round_of"
@@ -259,10 +261,12 @@ VERDICT = "verdict"
 PLACED = {VS, CHANCE, ROUND_OF, BEST_CASE, DENIED, INCOMING, BEST_HIT}
 
 
-#: The modifiers a row's estimate reads. The last two say whether its owner has combat
-#: advantage, which is part of the chance to hit. #2137.
+#: The modifiers a row's estimate reads. Two say whether its owner has combat advantage,
+#: which is part of the chance to hit. #2137. The last ones are how far it goes. #2664.
 _PRICED = frozenset({"damage", "crit_damage", "attack", "crit_range",
-                     "gains_ca_when", "no_ca_gained"})
+                     "gains_ca_when", "no_ca_gained",
+                     *(f"{far}{more}" for far in ("reach", "range", "within", "blast_size")
+                       for more in ("", " times"))})
 
 
 def _passing(world: Any, eid: int) -> set[int]:
@@ -361,6 +365,12 @@ def keep_up(world: Any) -> None:
     told = len(world.bus.log)
     if seen.get("log") == told:
         return
+    if "log" not in seen:
+        # Asked before the fight began, a price knows of no trait, and there's nothing yet
+        # to compare a creature with. #2657.
+        for which, store in _MEMOS.get(world, {}).items():
+            if which not in (SEEN, TURNED):
+                store.clear()
     seen["log"] = told
     standing = tuple(
         (eid, at.square if (at := world.get(eid, Position)) else None, alive(world, eid),
@@ -2540,6 +2550,31 @@ class Inside:
 
 
 @cache
+def may_stop(ref: str) -> bool:
+    """Does this row end the move of whoever its owner hits with an opportunity attack? Read
+    off its text, as no header says so. #2636.
+
+    Only the ones that listen all fight. A reaction that ends a move is a blow of its own.
+    """
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    if p is None or p.body is None or p.action is not ActionType.NONE:
+        return False
+    try:
+        text = inspect.getsource(p.body)
+    except (OSError, TypeError):
+        return False
+    return ".stops_moving(" in text and ".opportunity" in text
+
+
+def stops_walkers(world: Any, eid: int) -> bool:
+    """Does a hit of its opportunity attack hold a walker where it is? #2636."""
+    known = world.get(eid, Powers)
+    return known is not None and any(may_stop(ref) for ref in known.known)
+
+
+@cache
 def may_fill(ref: str) -> bool:
     """Could this row, with no attack of its own, do something for whoever stands inside an
     area? Read off its text, so that only those are tried."""
@@ -3143,6 +3178,12 @@ class Pinned:
     #: It sees nobody, which spoils the aim of some blows and not of others: `_blindfold`.
     blind: bool = False
 
+    @property
+    def holds(self) -> bool:
+        """Does it keep the creature from getting where it wants to be? #2655."""
+        return (self.cannot_move or self.halve_speed or self.one_action
+                or self.speed_cap is not None)
+
 
 def from_rules(conds: Sequence[Condition], mods: Sequence[Any] = ()) -> Pinned:
     """Fold conditions and modifiers into one `Pinned`.
@@ -3450,6 +3491,7 @@ def denial(world: Any, target: int, laid: Sequence[Laid],
     | stunned, petrified, dying                | `cannot_act`, so the whole round |
     | attack debuff of N                       | hit chance falls N/20, pro rata |
     | weakened                                 | damage halved, so half a round |
+    | either, with the walk still to make      | the same: it keeps nobody away |
     | slowed                                   | bites only when the target is far |
 
     The second and third rows are the point: `notes/DOCTRINE.md` §1 calls the
@@ -3501,7 +3543,9 @@ def _denial(world: Any, target: int, laid: Sequence[Laid], pushed: int) -> float
             continue      # the effect does nothing to what it can do
         # Dominated, it does nothing for its own side, and strikes at it. #2587.
         pinned = (-against_its_own(world, target) if pin.turned
-                  else per_round(world, target, pin, where=where))
+                  else per_round(world, target, pin, where=where,
+                                 # The walk it has yet to make is no fault of a penalty.
+                                 anywhere=where is None and not pin.holds))
         lost = max(0.0, 1.0 - pinned / free)
         best = max(best, min(float(ROUNDS), turns) * lost)
     return best
