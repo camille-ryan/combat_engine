@@ -152,8 +152,20 @@ function nameCard(word, { kind, says = [], rolls = [], first }) {
   return card;
 }
 
+/** What was just typed, as typed, until the story's own line of it comes. #2682. */
+function showSent(text) {
+  const el = div("line-mine line-sent", text);
+  // A reader would hear it twice.
+  el.setAttribute("aria-hidden", "true");
+  $("transcript").append(el);
+  $("transcript").scrollTop = $("transcript").scrollHeight;
+}
+
+const dropSent = () => { $("transcript").querySelector(".line-sent")?.remove(); };
+
 function addLines(lines) {
   const box = $("transcript");
+  if (lines.length !== state.shown) dropSent();
   for (const line of lines.slice(state.shown)) {
     const el = document.createElement("div");
     // `line-<kind>` is what `style.css` colours and what `browser.py`
@@ -754,6 +766,7 @@ function draw(st) {
     else chip.removeAttribute("aria-current");
   });
   state.cards = st.cards || {};
+  if (st.asking || st.over) dropSent();
   addLines(st.lines || []);
 
   state.playing = !st.gathering && !st.over && (st.working || Boolean(st.asking));
@@ -1077,7 +1090,10 @@ async function send() {
   $("speech").value = "";
   $("asking").hidden = true;
   typed();
-  if (!await answer({ line, how: as, mine: own }) && !$("speech").value) {
+  showSent(line);
+  const took = await answer({ line, how: as, mine: own });
+  if (!took) dropSent();
+  if (!took && !$("speech").value) {
     $("speech").value = line;
     [how, mine] = [as, own];
     typed();
