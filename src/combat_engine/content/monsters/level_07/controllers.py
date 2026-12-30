@@ -114,6 +114,7 @@ from combat_engine.engine.query import (
     distance_between,
     has_combat_advantage,
     team,
+    types_of,
 )
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.triggers import (
@@ -842,16 +843,12 @@ def m3007a4(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.RANGED],
     attack=Attack(vs=REF, printed=11),
-    damage=Damage("2d6", 4, dtype=DamageType.NECROTIC),
+    damage=Damage("2d6", 4, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m406a0(c: Cast) -> None:
     """No range printed; read at the reach the m406's other ranged row
     prints, which is 10.
 
-    "Fire and necrotic damage" is one blow of two types and `Damage` carries
-    one. Necrotic is the one written, both are declared as keywords, and a
-    creature resistant to fire alone will therefore take it in full where
-    the printed rule would let the resistance apply.
     """
     if c.strike():
         c.hit()
@@ -1139,7 +1136,7 @@ def _elemental_hit(world: World, me: int, ev: Any) -> bool:
     return (
         getattr(ev, "target", None) == me
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) in _ELEMENTS
+        and bool(types_of(ev, _ELEMENTS))
     )
 
 
@@ -1157,8 +1154,7 @@ def m4815a4(c: Cast) -> None:
     """`DamageApplied` rather than `Hit`: the printed trigger is taking the
     damage, so a blow something else ate whole is not one, and the type is
     on the damage event and on nothing else."""
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype in _ELEMENTS:
+    for dtype in types_of(c.trigger, _ELEMENTS):
         _resist(c, dtype, 10, until=When.ENCOUNTER)
 
 

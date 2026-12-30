@@ -245,7 +245,7 @@ def p13672(c: Cast) -> None:
     """The printed Requirement names one particular weapon, and `Weapon`
     carries a group and a damage die and nothing that could be a named
     item -- so no `requires` is declared."""
-    c.flat(5 + c.cha_mod, dtype=DamageType.COLD)
+    c.flat(5 + c.cha_mod, dtypes=(DamageType.COLD, DamageType.PSYCHIC))
     c.teleport(max(1, c.dex_mod))
 
 

@@ -21,10 +21,8 @@ Conventions, inherited from the level 1-7 artillery sweeps:
   `else: c.hit(half=True)`;
 * a recharge or encounter attack says `Damage(..., kind=LIMITED)`, a
   minion's flat damage `Damage("", n, kind=MINION)`;
-* a blow of two damage types rolled as one keeps the first in the header
-  and is marked `dropped=("Damage(dtypes=)",)`; two *separately named*
-  amounts of different types (not one roll) are written as a header blow
-  plus a `c.flat(..., dtype=)` second one, which needs no marker;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * "+N vs AC, or +N+1 against/while bloodied" keeps the printed total in the
   header and the difference is read live off `c.bloodied`.
 

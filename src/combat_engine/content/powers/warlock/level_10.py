@@ -321,18 +321,17 @@ def p13888(c: Cast) -> None:
 
     def slip() -> None:
         c.teleport(5)
-        c.hide(until=When.EONT)
+        c.invisible(until=When.EONT, until_it_attacks=True)
 
     c.condition(
         on=c.me, until=When.ENCOUNTER,
         mods=[
             (c.me, Mod(what=d.value, value=2, kind="power", label=c.ref))
             for d in (AC, FORT, REF, WILL)
-        ],
+        ] + [(c.me, Mod(what="skill:stealth", value=2, kind="power", label=c.ref))],
         drop_cost=MINOR,
         on_end=[slip],
     )
-    c.note(f"{c.ref}: a +2 power bonus to going unnoticed, which nothing rolls")
 
 
 @power(
@@ -449,9 +448,7 @@ def p4120(c: Cast) -> None:
     if spared <= 0:
         return
     ev.amount = 0
-    c.ongoing(
-        max(1, spared // 2), getattr(ev, "dtype", DamageType.UNTYPED), on=c.me
-    )
+    c.ongoing(max(1, spared // 2), dtypes=ev.types(), on=c.me)
 
 
 @power(

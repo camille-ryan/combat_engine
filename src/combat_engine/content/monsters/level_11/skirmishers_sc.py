@@ -161,6 +161,7 @@ from combat_engine.engine.query import (
     is_,
     squares,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, about_me, both
 from combat_engine.engine.zones import Zone
@@ -230,7 +231,7 @@ def _burned_me(world: World, me: int, ev: DamageRolled | DamageApplied) -> bool:
     return (
         getattr(ev, "target", None) == me
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) is DamageType.FIRE
+        and DamageType.FIRE in types_of(ev)
     )
 
 
@@ -2275,7 +2276,7 @@ def m5585a0(c: Cast) -> None:
     me = c.me
 
     def soften(ev: DamageRolled) -> None:
-        if ev.target != me or ev.dtype is DamageType.FORCE:
+        if ev.target != me or DamageType.FORCE in ev.types():
             return
         row = get(str(getattr(ev, "detail", "") or ""))
         if row is not None and row.reach_of(0).kind in ("melee", "ranged"):

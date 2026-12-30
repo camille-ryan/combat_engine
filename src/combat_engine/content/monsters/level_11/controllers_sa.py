@@ -14,9 +14,8 @@ The conventions of the eleven levels below are kept:
   `EACH_CREATURE`; one naming no target set at all takes **enemies**;
 * `half_on_miss=True` is card data only, so the Miss line is written out as
   `else: c.hit(half=True)` as well;
-* a blow of two damage types rolled once keeps the first in the header and is
-  marked `dropped=("Damage(dtypes=)",)`; two separately named amounts are two
-  packets and need no marker;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * a helper written for an earlier level is imported rather than copied, and
   the four written for `controllers.py` beside this file are imported too.
 
@@ -1862,8 +1861,7 @@ def m2615a2(c: Cast) -> None:
     ),
 )
 def m2615a3(c: Cast) -> None:
-    """One blow of five types. The header holds one of them; the printed
-    parenthetical repeats the base attack total rather than raising it, which
+    """The printed parenthetical repeats the base attack total rather than raising it, which
     is the card re-totalling and not a second modifier."""
     if c.strike():
         c.hit()
@@ -2530,49 +2528,14 @@ def m4460a3(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
     attack=Attack(vs=REF, printed=15),
     damage=Damage("2d6", 3, dtype=DamageType.NECROTIC, kind=LIMITED),
-    dropped=("c.sustain_free()",),
 )
 def m4460a4(c: Cast) -> None:
-    """**Half of the free sustain works and the half that matters does not.**
-    This docstring used to argue that it all did, from two true facts --
-    `Effect.sustain_cost` is typed `ActionType | None`, and
-    `actions._sustaining` only asks `can_spend`, which a free action
-    satisfies. Both are about the *deliberate menu* path, and measurement
-    (#776) says that path is the only one that works:
-
-    * taken from the menu, `sustain=ActionType.FREE` is offered and the grip
-      survives;
-    * left to the default, it does not. `durations._sustain_by_default` is
-      what keeps a `When.SUSTAIN` effect alive and it resolves the slot as
-      `getattr(budget, cost.value, 0)`. `Budget` has no `free`, so the
-      default fires, the cost reads as a slot already at zero, and the effect
-      ends "not sustained" -- silently, since `_warn_sustainless` only speaks
-      up when `sustain_cost is None`.
-
-    So the payout fires again only when somebody chooses it, where the card
-    charges nothing and means always. `ActionType.FREE` stays anyway, because
-    it is the least wrong spelling available: dropping it to `None` loses the
-    menu entry too and the grip then cannot be kept alive at all.
-
-    Laid once for the burst rather than once per target, and the payout hits
-    everything the creature is still holding -- "sustains the grab" is one
-    clause about the whole grip, and a hold per victim would charge the free
-    action several times over.
-    """
     if c.strike():
         c.hit()
         c.grab()
-    if not c.first:
-        return
-    grip = c.effect(
-        f"{c.ref} grip", until=When.SUSTAIN, on=c.me, sustain=ActionType.FREE,
-    )
-
-    def again() -> None:
-        for held in c.grabbing():
-            c.hit(on=held)
-
-    c.on_sustain(grip, again)
+        c.sustains_grabs(
+            lambda who: c.damage("2d6", 3, dtype=DamageType.NECROTIC, on=who),
+            cost=ActionType.FREE)
 
 
 @power(
@@ -2930,7 +2893,7 @@ def m4665a4(c: Cast) -> None:
     me = c.me
 
     def scald(ev: DamageApplied) -> None:
-        if ev.target != me or ev.amount <= 0 or ev.dtype is not DamageType.FIRE:
+        if ev.target != me or ev.amount <= 0 or DamageType.FIRE not in ev.types():
             return
         for caught in sorted(c.grabbing()):
             c.flat(10, dtype=DamageType.FIRE, on=caught)

@@ -366,7 +366,7 @@ def m1580a1(c: Cast) -> None:
     me = c.me
 
     def soften(ev: DamageRolled) -> None:
-        if ev.target != me or ev.amount <= 0 or ev.dtype is DamageType.FORCE:
+        if ev.target != me or ev.amount <= 0 or DamageType.FORCE in ev.types():
             return
         if _hurt_by_an_attack(c.world, me, ev):
             ev.amount //= 2
@@ -481,16 +481,13 @@ def m1580a5(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC, Keyword.POISON],
     attack=Attack(vs=AC, printed=13),
-    damage=Damage("1d6", 5, dtype=DamageType.NECROTIC),
+    damage=Damage("1d6", 5, dtype=[DamageType.NECROTIC, DamageType.POISON]),
 )
 def m3081a0(c: Cast) -> None:
     """No range is printed, and melee 1 is what a stat block giving none
     means.
 
-    "Ongoing 5 necrotic and poison" is one burn of two types and an effect
-    holds one, so the first printed type is kept and a creature resistant
-    only to the other takes it in full -- the approximation the levels below
-    settled on for the same shape. "Save ends both" is one effect carrying
+    "Save ends both" is one effect carrying
     the hold and the burn together.
     """
     if c.strike():
@@ -499,6 +496,7 @@ def m3081a0(c: Cast) -> None:
             Condition.IMMOBILIZED,
             until=When.SAVE_ENDS,
             ongoing=(5, DamageType.NECROTIC),
+            ongoing_types=(DamageType.NECROTIC, DamageType.POISON),
         )
 
 

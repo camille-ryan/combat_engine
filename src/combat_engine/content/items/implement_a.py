@@ -156,7 +156,11 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.components import Companion
-from combat_engine.engine.query import adjacent
+from combat_engine.engine.query import (
+    adjacent,
+    types_in,
+    types_of,
+)
 
 ITEM = "item"
 
@@ -240,7 +244,7 @@ def _laid_by(eff: Any) -> Power | None:
 
 def _of_type(dtype: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") == dtype
+        return dtype in types_in(ctx)
 
     return gate
 
@@ -287,14 +291,14 @@ def _ally_crit(world: World, me: int, ev: Event) -> bool:
 def _fire_by_me(world: World, me: int, ev: Event) -> bool:
     return (
         getattr(ev, "source", None) == me
-        and getattr(ev, "dtype", None) == DamageType.FIRE
+        and DamageType.FIRE in types_of(ev)
     )
 
 
 def _psychic_on_me(world: World, me: int, ev: Event) -> bool:
     return (
         getattr(ev, "target", None) == me
-        and getattr(ev, "dtype", None) == DamageType.PSYCHIC
+        and DamageType.PSYCHIC in types_of(ev)
     )
 
 
@@ -2178,7 +2182,7 @@ def i928x1(c: Cast) -> None:
     c.bonus(
         "save", 2, kind="item", on=c.me, until=When.ENCOUNTER,
         when=lambda ctx: Keyword.POISON in ctx.get("keywords", ())
-        or ctx.get("dtype") is DamageType.POISON,
+        or DamageType.POISON in types_in(ctx),
     )
 
 

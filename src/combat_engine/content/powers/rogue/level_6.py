@@ -20,6 +20,8 @@ it the -2 it buys on that creature's attack rolls is what is applied.
 
 from __future__ import annotations
 
+from typing import Any
+
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -62,7 +64,11 @@ from combat_engine.engine import (
     targets_me,
     would_hit_me,
 )
-from combat_engine.engine.events import DamageRolled, EnterSquare
+from combat_engine.engine.events import (
+    DamageRolled,
+    EnterSquare,
+    RelationCleared,
+)
 from combat_engine.engine.query import adjacent, enemies, team
 from combat_engine.engine.query import squares as squares_of
 
@@ -148,6 +154,12 @@ def p1397(c: Cast) -> None:
     c.note("p1397: +2 to Charisma checks for each target until your next turn ends")
 
 
+def _lost_its_cover(world: World, me: int, ev: Any) -> bool:
+    """Seen because nothing was between them any more, which `actions.still_hidden` says."""
+    return (ev.kind_ is Relation.HIDDEN_FROM and ev.source == me
+            and ev.why == "out in the open")
+
+
 @power(
     "p1506",
     level=6,
@@ -158,10 +170,15 @@ def p1397(c: Cast) -> None:
     target=NO_TARGET,
     keywords=MARTIAL,
     trigger="you are hidden and lose cover or concealment against an enemy",
-    out_of_combat=True,
+    on=Trigger(RelationCleared, _lost_its_cover,
+               "you are hidden and lose cover or concealment against an enemy"),
 )
 def p1506(c: Cast) -> None:
-    c.note("p1506: stay hidden from that enemy, and need no cover to stay so")
+    watcher = c.trigger.target
+    if c.hide(from_=watcher, check=True) is not None:
+        c.hidden_in_the_open(
+            on=c.me,
+            until=When.EONT, when=lambda ctx: ctx.get("attacker") == watcher)
 
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]

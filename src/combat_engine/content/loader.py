@@ -123,6 +123,24 @@ def _by_type(printed: str | None) -> dict[DamageType, int]:
     return {k: v for k, v in (every | named).items() if v}
 
 
+#: What each printed walk lets a creature cross as if it were open ground, by
+#: `cast.DIFFICULT_LABELS`. Glossary, *Forest Walk* and its like. A jungle walk is in no
+#: rulebook, and a jungle is a forest. #2669.
+_GROWTH = frozenset({"forest", "trees", "underbrush", "plants", "natural growth"})
+WALKS = {
+    "forest": _GROWTH,
+    "jungle": _GROWTH,
+    "ice": frozenset({"ice", "snow"}),
+    "swamp": frozenset({"mud", "shallow water"}),
+    "earth": frozenset({"rubble", "uneven stone", "earth", "earthen construction"}),
+}
+
+
+def _walks(row: dict) -> set[str]:
+    """The rough ground its speed line lets it cross for nothing."""
+    return {label for walk in json.loads(row.get("walks") or "[]") for label in WALKS[walk]}
+
+
 def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.ENEMY) -> int:
     stock = load(ref)
     row = stock.row
@@ -229,7 +247,7 @@ def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.
             surges=1 + max(0, row["level"] - 1) // 10,
             dies_at_zero=True,
         ),
-        Movement(speed=row["speed"], modes=modes),
+        Movement(speed=row["speed"], modes=modes, ignores=_walks(row)),
         # A creature with two may still spend only one in a round, which
         # `_action_points` enforces off `spent_round`.
         *([ActionPoints(points=points, limit=points)] if points else []),

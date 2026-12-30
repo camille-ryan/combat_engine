@@ -20,8 +20,8 @@ Conventions, inherited from the level 1-8 lurker sweeps:
   relation to the caster and not a condition anybody carries;
 * a printed escape DC has nowhere to go -- every grab here is
   `dropped=("c.grab(dc=)",)`;
-* a blow of two damage types rolled once keeps the first in the header and
-  carries the rest as a keyword, marked `dropped=("Damage(dtypes=)",)`;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * "alters its physical form... retains its statistics" is a disguise with
   no mechanical change at all, declared `out_of_combat=True`.
 
@@ -33,6 +33,7 @@ condition wires up on its own, and `_kin_adjacent_count` is `_kin_count`
 
 from __future__ import annotations
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_02.lurkers_sa import _recharge_when_using
 from combat_engine.content.monsters.level_03.skirmishers import _free_square_beside
 from combat_engine.engine import (
@@ -79,11 +80,13 @@ from combat_engine.engine.events import (
     Escaped,
     Hit,
     MoveEnd,
-    ZoneEntered,
-    ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import has_combat_advantage, unseen_by
+from combat_engine.engine.query import (
+    has_combat_advantage,
+    types_of,
+    unseen_by,
+)
 from combat_engine.engine.triggers import Trigger, by_me, targets_me
 
 # --------------------------------------------------------------------------
@@ -175,7 +178,7 @@ def m1083a3(c: Cast) -> None:
     me = c.me
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             c.penalty("attack", 2, on=me, until=When.SONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label=f"{c.ref} glare")
@@ -711,26 +714,7 @@ def m3299a4(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m3299a5(c: Cast) -> None:
-    me = c.me
-    ring = c.zone(c.area(), blocks_sight=True, until=When.EONT, label=c.ref)
-
-    def blind(who: int) -> None:
-        if who != me:
-            c.blinded(on=who, until=When.EONT)
-
-    for who in c.world.zones.occupants(ring):
-        blind(who)
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == ring:
-            blind(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        if ev.zone == ring and ev.actor != me:
-            c.cure(Condition.BLINDED, on=ev.actor)
-
-    c.watch(ZoneEntered, entered, until=When.EONT, on=me, label=f"{c.ref} in")
-    c.watch(ZoneExited, left, until=When.EONT, on=me, label=f"{c.ref} out")
+    blinding_cloud(c, c.area())
 
 
 @power(
@@ -1082,16 +1066,17 @@ def m5132a4(c: Cast) -> None:
     on=Trigger(
         DamageApplied,
         lambda world, me, ev: ev.target == me
-        and ev.dtype in (
+        and any(d in (
             DamageType.ACID, DamageType.COLD, DamageType.FIRE,
             DamageType.LIGHTNING, DamageType.THUNDER,
-        ),
+        ) for d in ev.types()),
         "the m5132 takes acid, cold, fire, lightning, or thunder damage",
     ),
 )
 def m5132a5(c: Cast) -> None:
-    hit_type = getattr(c.trigger, "dtype", None)
-    if hit_type is not None:
+    while c.end_effect(on=c.me, against=c.ref):  # "or until it uses it again"
+        pass
+    for hit_type in types_of(c.trigger):
         c.resist(5, hit_type, on=c.me, until=When.ENCOUNTER)
 
 

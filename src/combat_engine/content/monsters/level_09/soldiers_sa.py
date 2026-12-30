@@ -44,6 +44,7 @@ the tree for them: `c.grab(dc=)` (no escape DC) and `Condition.DISEASED`
 
 from __future__ import annotations
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.soldiers_sa import (
@@ -138,7 +139,12 @@ from combat_engine.engine.events import (
     ZoneEntered,
 )
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import distance_between, flanked_by, team
+from combat_engine.engine.query import (
+    distance_between,
+    flanked_by,
+    squares,
+    team,
+)
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
@@ -1349,12 +1355,10 @@ def m3448a3(c: Cast) -> None:
     me = c.me
 
     def shrug(ev: AttackRolled) -> None:
-        if getattr(ev, "target", None) != me or not _fear_attack(ev):
-            return
-        ev.result.natural = 1
-        ev.result.total = -100
-        c.flat(5, dtype=DamageType.PSYCHIC, on=ev.attacker)
-        c.flat(5, dtype=DamageType.PSYCHIC, on=me)
+        if ev.target == me and _fear_attack(ev):
+            c.hit_becomes(False, ev=ev)
+            for who in (ev.attacker, me):
+                c.ongoing(5, DamageType.PSYCHIC, on=who)
 
     c.watch(AttackRolled, shrug, until=When.ENCOUNTER, on=me, window=Window.BEFORE, label=c.ref)
 
@@ -2640,7 +2644,7 @@ def m5877a3(c: Cast) -> None:
     cold stays there as the data a rescale reads, and the body deals the
     real two-typed version instead of calling `c.hit`."""
     if c.strike():
-        c.damage("3d6", 7, dtypes=(DamageType.COLD, DamageType.NECROTIC))
+        c.hit()
         c.slowed(until=When.EONT)
 
 
@@ -2652,7 +2656,7 @@ def m5877a3(c: Cast) -> None:
 )
 def m5877a4(c: Cast) -> None:
     if c.strike():
-        c.damage("3d6", 7, dtypes=(DamageType.COLD, DamageType.NECROTIC))
+        c.hit()
         c.immobilized(until=When.EONT)
 
 
@@ -2679,21 +2683,9 @@ def m5894a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.mark()
-    if victim is None:
-        return
-    sq = _square_of(c, victim)
-    if sq is None:
-        return
-    zone = c.zone({sq}, until=When.EONT, blocks_sight=True, label=f"{c.ref} dark",
-                  obscured="dark", seen_through="darkvision")
-
-    def shrouded(ev: ZoneEntered) -> None:
-        if ev.zone == zone and not c.has_sense("darkvision", on=ev.actor):
-            c.blinded(until=When.EONT, on=ev.actor)
-
-    c.watch(ZoneEntered, shrouded, until=When.EONT, label=f"{c.ref} shroud")
-    if not c.has_sense("darkvision", on=victim):
-        c.blinded(until=When.EONT, on=victim)
+    if victim is not None:
+        blinding_cloud(c, squares(c.world, victim), maker_sees=False, obscured="dark",
+                       seen_through="darkvision", no_light=True)
 
 
 def _marked_moved_away(world: World, me: int, ev: MoveEnd) -> bool:
@@ -2834,7 +2826,7 @@ def m5926a3(c: Cast) -> None:
 )
 def m5962a0(c: Cast) -> None:
     if c.strike():
-        c.damage("3d6", 6, dtypes=(DamageType.FIRE, DamageType.PSYCHIC))
+        c.hit()
     c.mark()
 
 
@@ -2850,9 +2842,9 @@ def m5962a1(c: Cast) -> None:
     but the only reading with a fact behind it."""
     victim = c.target
     if c.strike():
-        c.damage("3d10", 5, dtypes=(DamageType.FIRE, DamageType.PSYCHIC))
+        c.hit()
     else:
-        c.half_damage("3d10", 5, dtypes=(DamageType.FIRE, DamageType.PSYCHIC))
+        c.hit(half=True)
     if victim is None:
         return
     here = _square_of(c, victim)

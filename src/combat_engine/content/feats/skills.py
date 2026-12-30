@@ -190,7 +190,7 @@ def f1785(c: Cast) -> None:
         if not str(getattr(ev, "label", "")).endswith("unseen:invisible"):
             return
         if c.may("make a Stealth check to hide"):
-            c.hide(check=True)
+            c.hide(from_=c.enemies(), check=True)
 
     c.watch(EffectApplied, went_unseen, until=When.ENCOUNTER, on=c.me)
 

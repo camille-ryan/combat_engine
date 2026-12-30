@@ -108,7 +108,11 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.movement import walk
-from combat_engine.engine.query import began_turn_bloodied, in_the_shape_of
+from combat_engine.engine.query import (
+    began_turn_bloodied,
+    in_the_shape_of,
+    types_in,
+)
 from combat_engine.engine.skills import SKILLS
 
 # -- the themes, by alias ref ------------------------------------------------
@@ -1039,8 +1043,9 @@ def p14137(c: Cast) -> None:
         shields = c.world.get(foe, _Defences)
         if shields is None:
             return True
-        kind = ctx.get("dtype")
-        return not (kind is not None and shields.resist.get(kind, 0) > 0)
+        # A blow of two types is resisted only by a creature resisting both.
+        kinds = types_in(ctx)
+        return not (kinds and all(shields.resist.get(k, 0) > 0 for k in kinds))
 
     c.bonus(
         "damage", c.int_mod, on=c.me, until=When.EONT, kind="power",

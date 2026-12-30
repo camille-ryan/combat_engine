@@ -125,6 +125,7 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.query import types_in
 from combat_engine.engine.triggers import beside_me
 from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
@@ -187,7 +188,7 @@ def _struck_kind(word: str):  # noqa: ANN202
 
 def _of_type(dtype: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") == dtype
+        return dtype in types_in(ctx)
 
     return gate
 

@@ -306,9 +306,6 @@ def p6998(c: Cast) -> None:
 def p7000(c: Cast) -> None:
     """The rider is read before the swing: "when the attack hits" is the
     moment the die lands, and the blast that follows can move people.
-
-    "5 fire and lightning damage" is one packet of two types, which
-    `DamageType` cannot hold; it is dealt as the first of the two printed.
     """
     victim = c.target
     if victim is None:
@@ -324,9 +321,9 @@ def p7000(c: Cast) -> None:
             return
         near = [f for f in c.enemies() if f != victim and c.adjacent_to(victim, f)]
         for foe in near:
-            c.flat(5, dtype=DamageType.FIRE, on=foe)
+            c.flat(5, dtypes=(DamageType.FIRE, DamageType.LIGHTNING), on=foe)
         if not near:
-            c.flat(5, dtype=DamageType.FIRE, on=victim)
+            c.flat(5, dtypes=(DamageType.FIRE, DamageType.LIGHTNING), on=victim)
 
     c.watch(
         TurnEnd, blast, until=When.ENCOUNTER, on=c.me, once=True,
@@ -368,7 +365,7 @@ def p7697(c: Cast) -> None:
         spent.append(True)
         share = ev.amount // 2
         ev.amount -= share
-        c.flat(share, dtype=ev.dtype, on=victim)
+        c.flat(share, dtypes=ev.types(), on=victim)
 
     c.watch(
         DamageRolled, split, until=When.EONT, window=Window.BEFORE, on=me,

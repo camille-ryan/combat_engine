@@ -38,7 +38,10 @@ from __future__ import annotations
 
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_02.lurkers_sa import _twice
-from combat_engine.content.monsters.level_03.lurkers_sa import _restricted_to  # noqa: F401
+from combat_engine.content.monsters.level_03.lurkers_sa import (
+    _lingering_field,
+    _restricted_to,  # noqa: F401
+)
 from combat_engine.content.monsters.level_08.brutes import _aura
 from combat_engine.content.monsters.veil import until_its_attack_is_over
 from combat_engine.engine import (
@@ -102,6 +105,7 @@ from combat_engine.engine.triggers import (
     by_ranged,
     targets_me,
 )
+from combat_engine.engine.types import Cover
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -367,18 +371,8 @@ def m1419a3(c: Cast) -> None:
     damage=Damage("3d8", 3, kind=LIMITED),
 )
 def m1419a4(c: Cast) -> None:
-    me = c.me
     if c.first:
-        ring = c.zone(c.area(), until=When.EONT, blocks_sight=True, label=c.ref)
-
-        def scorches(who: int) -> bool:
-            return who != me and (who in c.world.zones.occupants(ring) or c.distance(who) <= 1)
-
-        def burn(ev: TurnStart) -> None:
-            if not ev.ghost and scorches(ev.actor):
-                c.flat(5, on=ev.actor)
-
-        c.watch(TurnStart, burn, until=When.EONT, on=me, label=f"{c.ref} sand")
+        _lingering_field(c, 5, until=When.EONT)
     if c.strike():
         c.hit()
 
@@ -899,9 +893,7 @@ def m3315a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3315a5(c: Cast) -> None:
-    """`c.unhide` is never called by the engine on its own, so a miss while
-    hidden already leaves the m3315 hidden -- there is nothing this row
-    needs to do that is not already true."""
+    c.stays_hidden_on_a_miss()
 
 
 @power(
@@ -1155,7 +1147,7 @@ def m5188a3(c: Cast) -> None:
     if dark is None:
         return
     c.conceal(on=me, until=When.ENCOUNTER, when=lambda _ctx: not _m5188_lit(c.world, me))
-    c.hide(until=When.ENCOUNTER)
+    c.hide(check=True, need=Cover.PARTIAL, cover=False)
 
 
 _M5188_MISSED = "an attack misses the m5188"
@@ -1342,7 +1334,7 @@ def m5817a3(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.DISEASE, Keyword.NECROTIC, Keyword.POISON],
     attack=Attack(vs=REF, printed=13),
-    damage=Damage("3d12", 8, dtype=DamageType.NECROTIC, kind=LIMITED),
+    damage=Damage("3d12", 8, dtype=[DamageType.NECROTIC, DamageType.POISON], kind=LIMITED),
     requires=_m5817_in_head_form,
     requires_text="the m5817 must be in head form",
     recharge_while=_m5817_hidden_from_all,
@@ -1565,7 +1557,7 @@ def m6367a0(c: Cast) -> None:
     c.conceal(on=me, until=When.ENCOUNTER, when=active)
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             c.effect(_M6367_AURA_OFF, on=me, until=When.SONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label=f"{c.ref} glare")

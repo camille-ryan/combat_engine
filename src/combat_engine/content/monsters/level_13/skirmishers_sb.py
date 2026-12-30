@@ -79,6 +79,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_02.skirmishers import _advantage_rider
 from combat_engine.content.monsters.level_05.skirmishers import _reach_kind
 from combat_engine.content.monsters.level_06.skirmishers import _after_moving
@@ -1733,30 +1734,14 @@ def m3258a1(c: Cast) -> None:
     requires_text="requires the weapon this stat block carries",
 )
 def m3258a2(c: Cast) -> None:
-    """The printed Requirement names the weapon the block already carries, so
-    it is satisfied by construction and a `Gear` gate would refuse the row
-    forever -- a monster has none.
-
-    The size limit is a membership test: `Size` is a `StrEnum`, so comparing
-    two of them sorts words. The sustain hold is what the payout hangs from;
-    the grab itself needs no sustaining in this engine, which keeps it until
-    somebody escapes.
-    """
+    """The weapon it requires is the one its block carries, so nothing asks for it."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
     if c.size_of(on=victim) not in _LARGE_OR_SMALLER:
         return
-    c.grab(on=victim)
-    # Not `f"{ref} grab"`: that is the label `c.grab` already uses, and two
-    # holds of one name on one creature make the payout unfindable.
-    held = c.effect(f"{c.ref} squeeze", until=When.SUSTAIN, on=victim, sustain=MINOR)
-
-    def squeeze() -> None:
-        c.damage("2d4", 10, on=victim)
-
-    c.on_sustain(held, squeeze)
+    c.sustained(c.grab(on=victim), then=lambda: c.damage("2d4", 10, on=victim))
 
 
 @power(
@@ -2151,41 +2136,7 @@ def m3948a2(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m3948a3(c: Cast) -> None:
-    """A cloud that stops sight and blinds whoever is in it.
-
-    **The exemption is written.** The old note said a zone has no side and
-    the owner sees no better through its own; `Zone.exempt` is the field for
-    exactly this clause -- its own docstring counts eight monster cards
-    printing it -- and `query._blinding_squares` reads it with the looker
-    already in hand. `c.zone(exempt=)` is the parameter, and one id is the
-    common case.
-
-    The blind is laid on whoever is in the cloud now and on whoever walks
-    into it, which is the only reading of "while entirely within" the
-    engine can measure.
-    """
-    area = c.area()
-    if not area:
-        return
-    zone = c.zone(
-        area, blocks_sight=True, until=When.EONT, label=c.ref, exempt={c.me}
-    )
-    me = c.me
-
-    def fog(who: int) -> None:
-        if who != me:
-            c.blinded(until=When.EONT, on=who)
-
-    for who in c.world.zones.occupants(zone):
-        fog(who)
-
-    def arrived(ev: Any) -> None:
-        if ev.zone == zone:
-            fog(ev.actor)
-
-    from combat_engine.engine.events import ZoneEntered
-
-    c.watch(ZoneEntered, arrived, until=When.EONT, on=me, label=f"{c.ref} in")
+    blinding_cloud(c, c.area())
 
 
 # ==========================================================================
@@ -2955,7 +2906,7 @@ def m5545a0(c: Cast) -> None:
     me = c.me
 
     def chilled(ev: DamageApplied) -> None:
-        if ev.target == me and ev.amount > 0 and ev.dtype is DamageType.COLD:
+        if ev.target == me and ev.amount > 0 and DamageType.COLD in ev.types():
             c.cannot_shift(on=me, until=When.EONT)
 
     c.watch(DamageApplied, chilled, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -3669,26 +3620,18 @@ def m5916a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6018a0(c: Cast) -> None:
-    """"-2 for each one of them adjacent to it" is laid once per creature
-    rather than counted: each copy of this stat block arms its own trait, so
-    each lays its own -2 and the total is the count the card asks for.
-    Counting them here would multiply the penalty by the number of traits
-    armed.
-
-    `escape` is the modifier key the escape action reads -- deliberately not
-    a skill, because a bonus to getting out of a grab is not a bonus to
-    tumbling.
-    """
     me = c.me
 
+    def beside(who: int) -> int:
+        """Itself and its kind, next to `who`."""
+        return sum(c.adjacent_to(one, who) for one in (me, *c.allies())
+                   if one == me or _same_stock(c.world, me, one))
+
     def held(ev: ConditionApplied) -> None:
-        if ev.condition is not Condition.GRABBED:
-            return
-        if ev.source != me and not _same_stock(c.world, me, ev.source):
-            return
-        if not c.adjacent(ev.target):
-            return
-        c.penalty("escape", 2, on=ev.target, until=When.ENCOUNTER)
+        if ev.condition is Condition.GRABBED and ev.source == me:
+            victim = ev.target
+            c.penalty("escape", 0, roll=lambda: -2 * beside(victim), on=victim,
+                      until=When.ESCAPE, when=lambda ctx: ctx.get("holder") == me)
 
     c.watch(ConditionApplied, held, until=When.ENCOUNTER, on=me, label=c.ref)
 

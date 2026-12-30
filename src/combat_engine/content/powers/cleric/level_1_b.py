@@ -228,12 +228,8 @@ def p12634(c: Cast) -> None:
     instead_of_basic="charge",
 )
 def p12635(c: Cast) -> None:
-    """Lightning *and* thunder: the damage carries the first of the two
-    printed types, which is what a resistance check reads, and both keywords
-    carry the rest.
-    """
     if c.strike():
-        c.damage(c.w(1), c.wis_mod, dtype=DamageType.LIGHTNING)
+        c.damage(c.w(1), c.wis_mod, dtypes=(DamageType.LIGHTNING, DamageType.THUNDER))
 
 
 @power(

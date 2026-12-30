@@ -62,7 +62,10 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.components import Conjuration
-from combat_engine.engine.types import ActionType
+from combat_engine.engine.types import (
+    ActionType,
+    Light,
+)
 from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -80,12 +83,6 @@ ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
     attack=Attack(INT, vs=FORT),
 )
 def p1430(c: Cast) -> None:
-    """"Lightly obscured" is concealment, which this engine keeps no state
-    for -- it is a -2 an attacker takes, and there is no way to hang one on a
-    square rather than on a creature -- so the zone carries its cold and
-    nothing else. `blocks_sight` would be the wrong word for it: that is a
-    wall, not a haze.
-    """
     if c.strike():
         c.damage("2d8", c.int_mod, dtype=DamageType.COLD)
     if not c.first:
@@ -93,7 +90,7 @@ def p1430(c: Cast) -> None:
     area = c.area()
     if not area:
         return
-    zone = c.zone(area, until=When.EONT)
+    zone = c.zone(area, until=When.EONT, obscured=Light.DIM)
     c.endable(zone)
 
     def dawn(ev: TurnStart) -> None:
@@ -102,7 +99,6 @@ def p1430(c: Cast) -> None:
         c.flat(c.int_mod, dtype=DamageType.COLD, on=ev.actor, from_attack=False)
 
     c.watch(TurnStart, dawn, until=When.EONT, label=c.ref)
-    c.note(f"{c.ref}: the zone is lightly obscured, and there is no concealment here")
 
 
 @power(

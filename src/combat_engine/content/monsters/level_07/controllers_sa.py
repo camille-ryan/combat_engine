@@ -118,6 +118,7 @@ from combat_engine.engine.query import (
     distance_between,
     enemies,
     flanked_by,
+    ignores_difficult,
     team,
 )
 from combat_engine.engine.query import squares as squares_of
@@ -257,7 +258,7 @@ def _forbid_everything(c: Cast, victim: int, *, until: When) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.RANGED],
     attack=Attack(vs=REF, printed=11),
-    damage=Damage("2d6", 4, dtype=DamageType.NECROTIC),
+    damage=Damage("2d6", 4, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m1108a0(c: Cast) -> None:
     """No range printed; read at the reach `a1` prints, the way
@@ -814,7 +815,7 @@ def m1831a4(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.RANGED],
     attack=Attack(vs=REF, printed=11),
-    damage=Damage("2d6", 4, dtype=DamageType.NECROTIC),
+    damage=Damage("2d6", 4, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m2244a0(c: Cast) -> None:
     if c.strike():
@@ -1012,26 +1013,17 @@ def _m2294a3_zap(c: Cast, victim: int | None) -> None:
     damage=Damage("1d8", 5),
 )
 def m2294a3(c: Cast) -> None:
-    """"Can move the zone 3 squares by spending a standard action" is this
-    same row used again once the zone already stands -- the second use
-    moves it instead of attacking. "Flying creatures immune" is read off
-    `Movement.modes`; the repeat-attack half is a watch, so creatures
-    walking in later pay the same bill the burst's own victims did."""
+    """The zone's clock is the "sustain minor" its header line prints."""
     me = c.me
-    standing = [z for z in c.my_zones() if (b := c.world.get(z, Zone)) and b.label == c.ref]
-    if standing:
-        if c.first:
-            c.move_zone(standing[0], 3)
-        return
     if c.first:
-        ring = c.zone(c.area(), until=When.EOT, label=c.ref)
-        squares_ = frozenset(c.area())
+        ring = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR, label=c.ref)
+        c.grant_action("move_zone", STANDARD, squares_=3, zone=ring)
 
         def retox(ev: TurnStart) -> None:
             if (
                 not ev.ghost
                 and ev.actor in c.enemies()
-                and ev.actor in c.in_squares(squares_, side="any")
+                and ev.actor in c.world.zones.occupants(ring)
             ):
                 _m2294a3_zap(c, ev.actor)
 
@@ -1039,8 +1031,8 @@ def m2294a3(c: Cast) -> None:
             if ev.zone == ring and ev.actor in c.enemies():
                 _m2294a3_zap(c, ev.actor)
 
-        c.watch(TurnStart, retox, until=When.EOT, on=me, label=f"{c.ref} zone")
-        c.watch(ZoneEntered, entered, until=When.EOT, on=me, label=f"{c.ref} zone")
+        c.watch(TurnStart, retox, until=When.SUSTAIN, on=me, label=f"{c.ref} zone")
+        c.watch(ZoneEntered, entered, until=When.SUSTAIN, on=me, label=f"{c.ref} zone")
     _m2294a3_zap(c, c.target)
 
 
@@ -2726,12 +2718,9 @@ def m3999a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.POISON, Keyword.MELEE],
     attack=Attack(vs=AC, printed=12),
-    damage=Damage("1d10", 5, dtype=DamageType.FIRE),
+    damage=Damage("1d10", 5, dtype=[DamageType.FIRE, DamageType.POISON]),
 )
 def m3999a1(c: Cast) -> None:
-    """One roll of two types via `c.hit()`; fire stays in the header,
-    poison rides as a keyword, the same judgment call this level's
-    `controllers.py` makes for `m406a0`."""
     if c.strike():
         c.hit()
 
@@ -3831,9 +3820,7 @@ def _m5784_form(world: World, eid: int) -> str:
     target=NO_TARGET,
 )
 def m5784a0(c: Cast) -> None:
-    """"Whenever it shifts" is a narrower gate than `c.ignores_difficult`
-    offers; granting it always is a strict superset and never wrong."""
-    c.ignores_difficult(on=c.me, until=When.ENCOUNTER)
+    c.ignores_difficult(on=c.me, when="shift", until=When.ENCOUNTER)
 
 
 @power(
@@ -3903,32 +3890,26 @@ def m5784a3(c: Cast) -> None:
         "when first bloodied"),
 )
 def m5784a4(c: Cast) -> None:
-    """"Difficult terrain for creatures without forest walk" and "5
-    damage to those without it" are both read as applying to enemies --
-    this creature's own side, being the sort that movement mode belongs to in
-    the first place, is spared. The terrain cost itself is uniform
-    (`Zones.difficult_squares` reads every zone the same way); the damage
-    tick is the half written to spare an ally."""
+    """Forest walk is the label the rough ground carries: whoever crosses it for nothing
+    is not hurt by it either."""
     if c.first:
         _rearms_when_bloodied(c)
-        ring = c.zone(c.area(), difficult=True, until=When.ENCOUNTER, label=c.ref, height=4)
-        squares_ = frozenset(c.area())
-        me = c.me
+        ring = c.zone(c.area(), difficult="forest", until=When.ENCOUNTER, label=c.ref, height=4)
 
-        def hurt(ev: TurnStart) -> None:
-            if (
-                not ev.ghost
-                and ev.actor in c.enemies()
-                and ev.actor in c.in_squares(squares_, side="any")
-            ):
-                c.flat(5, on=ev.actor)
+        def tear(who: int) -> None:
+            if not ignores_difficult(c.world, who, kind="forest"):
+                c.flat(5, on=who)
+
+        def ended(ev: TurnEnd) -> None:
+            if ev.actor in c.world.zones.occupants(ring):
+                tear(ev.actor)
 
         def entered(ev: ZoneEntered) -> None:
-            if ev.zone == ring and ev.actor in c.enemies():
-                c.flat(5, on=ev.actor)
+            if ev.zone == ring:
+                tear(ev.actor)
 
-        c.watch(TurnStart, hurt, until=When.ENCOUNTER, on=me, label=f"{c.ref} wall")
-        c.watch(ZoneEntered, entered, until=When.ENCOUNTER, on=me, label=f"{c.ref} wall")
+        c.watch(TurnEnd, ended, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} wall")
+        c.watch(ZoneEntered, entered, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} wall")
     if c.strike():
         c.hit()
         c.ongoing(5, DamageType.UNTYPED)
@@ -3990,7 +3971,7 @@ def m5833a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.MELEE],
     attack=Attack(vs=REF, printed=10),
-    damage=Damage("3d6", 5, dtype=DamageType.FIRE),
+    damage=Damage("3d6", 5, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m5833a1(c: Cast) -> None:
     if c.strike():
@@ -4008,7 +3989,7 @@ def m5833a1(c: Cast) -> None:
     target=UpTo(2),
     keywords=[Keyword.NECROTIC, Keyword.PSYCHIC, Keyword.RANGED],
     attack=Attack(vs=WILL, printed=10),
-    damage=Damage("3d6", 5, dtype=DamageType.NECROTIC),
+    damage=Damage("3d6", 5, dtype=[DamageType.NECROTIC, DamageType.PSYCHIC]),
 )
 def m5833a2(c: Cast) -> None:
     if not c.strike():
@@ -4070,17 +4051,17 @@ def m5833a4(c: Cast) -> None:
     if c.first:
         _rearms_when_bloodied(c)
     me = c.me
-    ring = c.zone(c.area(), difficult=True, until=When.SUSTAIN, sustain=MINOR, label=c.ref)
+    ring = c.zone(c.area(), difficult=c.ref, until=When.SUSTAIN, sustain=MINOR, label=c.ref)
     zone = c.world.get(ring, Zone)
     if zone is None or zone.effect is None:
         return
-    squares_ = frozenset(c.area())
+    for friend in {me, *c.allies()}:
+        c.ignores_difficult(c.ref, on=friend, until=When.ENCOUNTER)
 
-    def toll(ev: TurnStart) -> None:
+    def toll(ev: TurnEnd) -> None:
         if (
-            not ev.ghost
-            and ev.actor in c.enemies()
-            and ev.actor in c.in_squares(squares_, side="any")
+            ev.actor in c.enemies()
+            and ev.actor in c.world.zones.occupants(ring)
         ):
             c.flat(10, dtype=DamageType.NECROTIC, on=ev.actor)
 
@@ -4088,7 +4069,7 @@ def m5833a4(c: Cast) -> None:
         if ev.zone == ring and ev.actor in c.enemies():
             c.flat(10, dtype=DamageType.NECROTIC, on=ev.actor)
 
-    zone.effect.subs.append(c.world.bus.on(TurnStart, toll, owner=me))
+    zone.effect.subs.append(c.world.bus.on(TurnEnd, toll, owner=me))
     zone.effect.subs.append(c.world.bus.on(ZoneEntered, entered, owner=me))
     c.on_sustain(zone.effect, lambda: c.move_zone(ring, 4))
 
@@ -4635,7 +4616,7 @@ def m6108a1(c: Cast) -> None:
     me = c.me
 
     def hot(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype == DamageType.FIRE:
+        if ev.target == me and DamageType.FIRE in ev.types():
             c.bonus("damage", 4, on=me, until=When.EONT, kind="power")
 
     c.watch(DamageApplied, hot, until=When.ENCOUNTER, on=me, label=c.ref)

@@ -164,11 +164,8 @@ def p14403(c: Cast) -> None:
     ),
 )
 def p16504(c: Cast) -> None:
-    """"Cold and necrotic damage" is one instance of two types and damage
-    carries one, so it is dealt as cold; both keywords stay in the header,
-    where anything reading for resistance will find them."""
     if c.strike():
-        c.damage("1d6", c.int_mod, dtype=DamageType.COLD)
+        c.damage("1d6", c.int_mod, dtypes=(DamageType.COLD, DamageType.NECROTIC))
     for who in c.within(1, side="team"):
         c.temp_hp(5, on=who)
 

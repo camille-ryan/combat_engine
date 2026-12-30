@@ -1349,14 +1349,9 @@ def m4992a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m4992a1(c: Cast) -> None:
-    """The whole of this line is an exemption from two Stealth check
-    penalties, and there are no skill checks in the engine to be exempt from.
-    Declared inert rather than approximated: m4992a0 already carries the part
-    of the creature's stealth that a fight can see."""
-    c.note("m4992a1: no Stealth penalty for moving more than 2 squares or running")
+    c.bonus("stealth:moved", 10, on=c.me, until=When.ENCOUNTER)
 
 
 @power(
@@ -1450,7 +1445,7 @@ def m4992a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5053a0(c: Cast) -> None:
-    _hides_with_cover(c)
+    c.hides_with_concealment()
 
 
 @power(

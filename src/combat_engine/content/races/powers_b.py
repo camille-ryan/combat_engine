@@ -100,9 +100,11 @@ from combat_engine.engine import (
     get,
     hits_me,
     power,
+    query,
     spread,
     targets_me,
 )
+from combat_engine.engine.actions import may_hide_from
 from combat_engine.engine.query import (
     bloodied,
     creatures,
@@ -110,6 +112,7 @@ from combat_engine.engine.query import (
     my_hits_this_turn,
     trait_gated_worn,
 )
+from combat_engine.engine.types import Cover
 
 if TYPE_CHECKING:
     from combat_engine.engine import Square, World
@@ -951,7 +954,7 @@ def p16468(c: Cast) -> None:
     others = [o for o in c.within(1, of=c.me) if not c.is_kind("minion", o)]
     victim = c.choose(others, "who takes the other half")
     if victim is not None and passed > 0:
-        c.flat(passed, dtype=ev.dtype, on=victim)
+        c.flat(passed, dtypes=ev.types(), on=victim)
 
 
 # -- r26 --------------------------------------------------------------------
@@ -1677,11 +1680,18 @@ def p11052(c: Cast) -> None:
     keywords=[Keyword.PSIONIC],
 )
 def p16549(c: Cast) -> None:
-    """The +5 is conditional on already having cover or concealment, and both
-    are carried modifiers, so `c.total` is the question."""
-    sheltered = c.total("concealment", c.me) or c.total("cover", c.me)
-    c.check("stealth", bonus=5 if sheltered else 0)
-    c.hide(until=When.ENCOUNTER)
+    """Its cover only helps the roll: with this it can stay hidden with none.
+
+    A long walk calls for another check, and that ends it."""
+    sheltered = may_hide_from(c.world, c.me, need=Cover.PARTIAL, among=c.enemies())
+    c.hide(from_=c.enemies(), check=True, bonus=5 if sheltered else 0)
+    held = c.hidden_in_the_open(on=c.me)
+
+    def walked(ev: MoveEnd) -> None:
+        if ev.actor == c.me and query.moved_this_action(c.world, c.me) > 2:
+            c.end_effect(held, on=c.me)
+
+    c.watch(MoveEnd, walked, until=When.ENCOUNTER, on=c.me)
 
 
 @power(

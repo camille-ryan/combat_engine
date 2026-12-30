@@ -96,7 +96,7 @@ def p13939(c: Cast) -> None:
     defence penalty is spent when the next blow lands or misses -- which is
     exactly "against the next attack made against it"."""
     if c.strike():
-        c.damage("1d8", c.wis_mod, dtype=DamageType.COLD)
+        c.damage("1d8", c.wis_mod, dtypes=(DamageType.COLD, DamageType.NECROTIC))
     for defence in ALL_DEFENCES:
         c.penalty(defence, 2, until=When.EONT, once=True)
 
@@ -262,7 +262,7 @@ def p14234(c: Cast) -> None:
     engine does not model; the swing is the row."""
     c.note(f"{c.ref}: you may sheathe one weapon and draw another before the attack")
     if c.strike():
-        c.damage(c.w(1), c.wis_mod, dtype=DamageType.FORCE)
+        c.damage(c.w(1), c.wis_mod, dtypes=(DamageType.FORCE, DamageType.RADIANT))
 
 
 @power(
@@ -348,7 +348,7 @@ def p14246(c: Cast) -> None:
 )
 def p14247(c: Cast) -> None:
     if c.strike():
-        c.damage(c.w(1), c.wis_mod, dtype=DamageType.RADIANT)
+        c.damage(c.w(1), c.wis_mod, dtypes=(DamageType.RADIANT, DamageType.THUNDER))
     c.penalty("attack", 2, until=When.EONT)
 
 
@@ -455,7 +455,7 @@ def p14258(c: Cast) -> None:
 )
 def p14259(c: Cast) -> None:
     if c.strike():
-        c.damage(c.w(1), c.wis_mod, dtype=DamageType.COLD)
+        c.damage(c.w(1), c.wis_mod, dtypes=(DamageType.COLD, DamageType.RADIANT))
     for friend in c.within(5, side="team"):
         c.bonus("save", 2, on=friend, until=When.SONT, kind="power")
 

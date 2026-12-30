@@ -877,27 +877,18 @@ def m3771a2(c: Cast) -> None:
     row comes back at the start of any turn on which it is holding nobody.
     The 6+ stays in the header because that is what `actions.recharge` rolls
     and what the card shows; the two only ever agree to offer it sooner.
-
-    Sustain Standard has a payout as well as a clock, so `c.on_sustain`
-    carries it -- without that half the squeeze does nothing and the vine
-    heals nothing, and the row looks finished. The escape DC is the dropped
-    clause: `c.grab` takes no number.
     """
     me, ref = c.me, c.ref
     victim = c.target
     if not c.strike():
         return
     c.hit()
-    c.grab(dc=13)
-    if victim is None:
-        return
-    squeeze = c.effect(f"{ref} squeeze", until=When.SUSTAIN, on=victim, sustain=STANDARD)
 
     def crush() -> None:
         c.damage("2d8", 4, on=victim)
         c.heal(5, on=me)
 
-    c.on_sustain(squeeze, crush)
+    c.sustained(c.grab(on=victim, dc=13), cost=STANDARD, then=crush)
 
     if _armed(c, f"{ref} recharge"):
         return

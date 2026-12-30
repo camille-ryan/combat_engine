@@ -124,7 +124,7 @@ def p10372(c: Cast) -> None:
             return
         if not beast_row({"power": ev.detail}, world=c.world, who=me):
             return
-        if ev.dtype is DamageType.POISON:
+        if DamageType.POISON in ev.types():
             ev.amount += max(0, c.con_mod)
         elif c.may("make it poison", who=me):
             ev.dtype = DamageType.POISON
@@ -228,7 +228,7 @@ def p12327(c: Cast) -> None:
     me = c.me
 
     def retype(ev: DamageRolled) -> None:
-        if ev.source != me or ev.dtype is kind:
+        if ev.source != me or kind in ev.types():
             return
         p = get(ev.detail)
         if p is None or p.cls != "druid" or not p.is_attack:
@@ -428,7 +428,7 @@ def _p5377_instinct(c: Cast, who: int) -> None:
     """
 
     def hold(foe: int) -> None:
-        c.grab(on=foe, by=who)
+        c.grab(on=foe, by=who, escape_penalty=3)
 
     held = [f for f in c.grabbing(of=who) if f in c.enemies()]
     if held:
@@ -455,12 +455,11 @@ def _p5377_instinct(c: Cast, who: int) -> None:
 def p5377(c: Cast) -> None:
     """The grab is the creature's own -- `by=` -- because its instinctive
     effect attacks "the creature it's grabbing" and the relation is the
-    only record of what that is. The -3 to escape checks has no check to
-    modify, and the block prints Large while the creature arrives Medium.
+    only record of what that is. The block prints Large while the creature arrives Medium.
     """
     made = c.summon_inline(get(c.ref).summon)
     if made and c.command(made, on=c.target):
-        c.grab(on=c.target, by=made)
+        c.grab(on=c.target, by=made, escape_penalty=3)
 
 
 def _p7414_instinct(c: Cast, who: int) -> None:

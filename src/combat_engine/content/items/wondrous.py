@@ -115,6 +115,10 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.query import (
+    types_in,
+    types_of,
+)
 from combat_engine.engine.types import Light
 
 ITEM = "item"
@@ -206,7 +210,7 @@ def _took(dtype: DamageType) -> Callable[[World, int, Any], bool]:
     def gate(world: World, me: int, ev: Any) -> bool:
         return (
             getattr(ev, "target", None) == me
-            and getattr(ev, "dtype", None) is dtype
+            and dtype in types_of(ev)
             and getattr(ev, "source", None) not in (None, me)
         )
 
@@ -231,7 +235,7 @@ def _keyword_gate(*words: Keyword) -> Callable[[dict[str, Any]], bool]:
 
 def _dtype_gate(*types: DamageType) -> Callable[[dict[str, Any]], bool]:
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") in types
+        return any(d in types for d in types_in(ctx))
 
     return gate
 

@@ -24,11 +24,6 @@ both", so the second is ended from the first's `on_end` rather than given a
 duration of its own. The reappearance hangs there too, because the end of
 the hold is the only moment that can be seen, however it ended.
 
-**A printed damage line of two types has nowhere to go in the header.**
-`Damage` holds one `dtype`, so those rows declare none and roll in the body
-with `dtypes=`, and name `Damage(dtypes=)` -- the arrangement
-`soldiers_sa.py` settled on at this level.
-
 **"Takes half damage from everything except force" is the attacker's
 waiver**, not the defender's resistance: `c.insubstantial` halves every
 blow and the exception has to be handed to whoever swings, which is
@@ -63,8 +58,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_01 import aquatic_edge
-from combat_engine.content.monsters.level_02.skirmishers_sa import _blinding_cloud
 from combat_engine.content.monsters.level_03.skirmishers import _vanish_until_it_swings
 from combat_engine.content.monsters.level_06.controllers import _living
 from combat_engine.content.monsters.level_07.controllers import _vanish
@@ -150,6 +145,7 @@ from combat_engine.engine.query import (
     distance_between,
     has_combat_advantage,
     is_,
+    types_in,
     unseen_by,
 )
 from combat_engine.engine.triggers import Trigger, both, targets_me, would_hit_me
@@ -256,7 +252,7 @@ def _force_goes_through(c: Cast, until: When) -> list[Effect | None]:
     """
     def is_force(ctx: dict[str, Any]) -> bool:
         kinds = ctx.get("dtypes") or ()
-        return DamageType.FORCE in kinds or ctx.get("dtype") is DamageType.FORCE
+        return DamageType.FORCE in kinds or DamageType.FORCE in types_in(ctx)
 
     return [
         c.ignore_resistance(
@@ -591,12 +587,7 @@ def m115733a2(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m115733a3(c: Cast) -> None:
-    """The cloud blinds whoever is standing in it and blocks sight both ways.
-
-    The printed exemption -- everyone *except* this creature -- is the half
-    the blind can honour and the sight cannot: `blocks_sight` is terrain.
-    """
-    _blinding_cloud(c, 1)
+    blinding_cloud(c, c.area())
 
 
 # ==========================================================================
@@ -1206,28 +1197,16 @@ def m1999a0(c: Cast) -> None:
     damage=Damage("2d8", 12, kind=LIMITED),
 )
 def m1999a1(c: Cast) -> None:
-    """"Each round that the m1999 sustains the grab" is a sustain and not a
-    save: `c.on_sustain` is the only thing that pays out per sustain, and a
-    `When.SAVE_ENDS` hold would hand the victim a roll the card never
-    offers. The payout is asked of the relation each time, because a grab can
-    be broken between one sustain and the next.
-
-    `victim` is still held in a local because the sustain closure outlives the
-    body, where `c.target` does not."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
-    grip = c.effect(f"{c.ref} grip", until=When.SUSTAIN, sustain=MINOR, on=c.me)
 
     def each_round() -> None:
-        if victim not in c.grabbing(of=c.me):
-            return
         c.flat(15, on=victim)
         c.weakened(until=When.EONT, on=victim)
 
-    c.on_sustain(grip, each_round)
+    c.sustained(c.grab(on=victim), then=each_round)
 
 
 @power(
@@ -1811,7 +1790,7 @@ def m2342a3(c: Cast) -> None:
     half = amount // 2
     ev.amount -= half
     if half:
-        c.flat(half, dtype=ev.dtype, on=double)
+        c.flat(half, dtypes=ev.types(), on=double)
 
 
 # ==========================================================================
@@ -2371,24 +2350,9 @@ def m3822a2(c: Cast) -> None:
     damage=Damage("1d4", 5),
 )
 def m3822a3(c: Cast) -> None:
-    """The blow, the grab, and the -2 all play.
-
-    **There was somewhere to hang it after all.** `escape.attempt` adds a
-    `grab_defence` modifier read off the *grabber* to the number the check
-    must beat, which is the same arithmetic from the other end: two points
-    harder to beat is a two-point penalty to beating it. The key is there
-    for exactly this sentence -- a rider on the hold rather than on the
-    holder in general -- and `items/hands.py` and one level-4 brute already
-    lay it.
-
-    `stacks=False`, because the hold is a floor and this is an at-will
-    attack line: a monster that swings three times would otherwise be
-    carrying +6 by the end of the fight.
-    """
     if c.strike():
         c.hit()
-        c.grab()
-        c.bonus("grab_defence", 2, on=c.me, until=When.ENCOUNTER, stacks=False)
+        c.grab(escape_penalty=2)
 
 
 @power(
@@ -2511,7 +2475,7 @@ def m3822a7(c: Cast) -> None:
     share = amount if _missed_me(c, ev) else amount // 2
     ev.amount -= share
     if share:
-        c.flat(share, dtype=ev.dtype, on=held)
+        c.flat(share, dtypes=ev.types(), on=held)
 
 
 @power(
@@ -2721,16 +2685,9 @@ def _not_dominating(world: World, eid: int) -> bool:
     damage=Damage("2d8", 11, dtype=[DamageType.FORCE, DamageType.NECROTIC]),
 )
 def m5235a0(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header -- `Damage`
-    holds one `dtype` -- so it is rolled in the body as one blow of two
-    types, which is what resistance reads as a unit."""
     if not c.strike():
         return
-    c.damage(
-        "2d8", 11,
-        dtypes=(DamageType.FORCE, DamageType.NECROTIC),
-        detail=c.ref,
-    )
+    c.hit()
     c.slide(3)
 
 
@@ -2832,25 +2789,13 @@ def m5335a1(c: Cast) -> None:
     damage=Damage("2d6", 5),
 )
 def m5335a2(c: Cast) -> None:
-    """"One blinded creature" is `Target.conditions`, so the pool holds only
-    blinded creatures and the row is simply not offered otherwise.
-
-    The Sustain line pays out per sustain, which only `c.on_sustain` does,
-    and it is asked of the relation each time: a grab can be broken between
-    one sustain and the next, and the card sustains *each* of them.
-    """
+    """"One blinded creature" is `Target.conditions`, so the row isn't offered otherwise."""
     if not c.strike():
         return
     c.hit()
     if len(c.grabbing(of=c.me)) < 2:
         c.grab()
-    grip = c.effect(f"{c.ref} grip", until=When.SUSTAIN, sustain=MINOR, on=c.me)
-
-    def each_sustain() -> None:
-        for who in sorted(c.grabbing(of=c.me)):
-            c.damage("2d6", 5, on=who, detail=c.ref)
-
-    c.on_sustain(grip, each_sustain)
+        c.sustains_grabs(lambda who: c.damage("2d6", 5, on=who, detail=c.ref))
 
 
 @power(
@@ -3139,21 +3084,14 @@ def m5761a0(c: Cast) -> None:
     damage=Damage("2d6", 8, dtype=[DamageType.NECROTIC, DamageType.POISON]),
 )
 def m5761a1(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header, so it is
-    rolled here as one blow of two types.
-
-    "If the target is granting combat advantage" is read off the result of
+    """"If the target is granting combat advantage" is read off the result of
     the swing rather than asked of the board again: a one-shot grant has
     already been spent by the time the blow lands, which is exactly the case
     the rider exists for.
     """
     if not c.strike():
         return
-    c.damage(
-        "2d6", 8,
-        dtypes=(DamageType.NECROTIC, DamageType.POISON),
-        detail=c.ref,
-    )
+    c.hit()
     if c.result is not None and c.result.advantage:
         c.ongoing(10)
 
@@ -3354,10 +3292,6 @@ def m5932a2(c: Cast) -> None:
     requires_text="the m5932 must be invisible",
 )
 def m5932a3(c: Cast) -> None:
-    """The Sustain line pays out per sustain, which only `c.on_sustain` does,
-    and the grab it keeps is asked of the relation each time rather than
-    remembered.
-    """
     me = c.me
     _recharge_on(
         c, PowerUsed, lambda ev: ev.actor == me and ev.power == "m5932a2"
@@ -3369,14 +3303,8 @@ def m5932a3(c: Cast) -> None:
         return
     c.hit(on=victim)
     c.pull(5, on=victim)
-    c.grab(on=victim, dc=20)
-    grip = c.effect(f"{c.ref} grip", until=When.SUSTAIN, sustain=STANDARD, on=me)
-
-    def each_sustain() -> None:
-        if victim in c.grabbing(of=me):
-            c.damage("3d10", 6, on=victim, detail=c.ref)
-
-    c.on_sustain(grip, each_sustain)
+    c.sustained(c.grab(on=victim, dc=20), cost=STANDARD,
+                then=lambda: c.damage("3d10", 6, on=victim, detail=c.ref))
 
 
 # ==========================================================================

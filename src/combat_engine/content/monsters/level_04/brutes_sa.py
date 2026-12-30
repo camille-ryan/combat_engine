@@ -42,7 +42,6 @@ from combat_engine.content.monsters.level_02.misc_sa import (
     _square_of,
     _step_into_vacated,
 )
-from combat_engine.content.monsters.level_02.skirmishers import _hides_with_cover
 from combat_engine.content.monsters.level_02.skirmishers_sa import (
     _two_swings,
     _until_escape,
@@ -2237,7 +2236,7 @@ def m6190a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6341a0(c: Cast) -> None:
-    _hides_with_cover(c)
+    c.hides_with_concealment()
 
 
 @power(
@@ -2294,7 +2293,7 @@ def m6341a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6342a0(c: Cast) -> None:
-    _hides_with_cover(c)
+    c.hides_with_concealment()
 
 
 @power(
@@ -2509,7 +2508,8 @@ def m6603a3(c: Cast) -> None:
 
 
 def _shocked(world: World, me: int, ev: DamageApplied) -> bool:
-    return ev.target == me and ev.dtype in (DamageType.LIGHTNING, DamageType.THUNDER)
+    shocks = (DamageType.LIGHTNING, DamageType.THUNDER)
+    return ev.target == me and any(d in shocks for d in ev.types())
 
 
 @power(
@@ -2603,9 +2603,9 @@ def m6613a4(c: Cast) -> None:
     """"Of the triggering type" is read off the event rather than guessed, which
     is the whole reason the trigger is declared on the damage and not on the
     hit that carried it."""
-    dtype = getattr(c.trigger, "dtype", DamageType.LIGHTNING)
+    dtypes = c.trigger.types()
     for foe in _press(c):
-        c.flat(5, dtype=dtype, on=foe)
+        c.flat(5, dtypes=dtypes, on=foe)
 
 
 # --------------------------------------------------------------------------
@@ -2660,14 +2660,14 @@ def m6627a1(c: Cast) -> None:
     me = c.me
 
     def burned(ev: DamageApplied) -> None:
-        if ev.target != me or ev.dtype is not DamageType.RADIANT:
+        if ev.target != me or DamageType.RADIANT not in ev.types():
             return
         weak = c.vulnerable(5, until=When.EONT, on=me)
         if weak is None:
             return
 
         def spent(blow: DamageApplied) -> None:
-            if blow.target == me and blow.dtype is not DamageType.RADIANT:
+            if blow.target == me and DamageType.RADIANT not in blow.types():
                 c.world.effects.end(weak, "the blow has landed")
 
         c.watch(

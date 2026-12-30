@@ -54,7 +54,6 @@ levels 2 to 8 and are imported rather than copied.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from combat_engine.content.monsters.level_02.skirmishers import _shed
@@ -89,7 +88,6 @@ from combat_engine.engine import (
     Cast,
     CloseBurst,
     Condition,
-    Cover,
     Damage,
     DamageType,
     Effect,
@@ -123,13 +121,11 @@ from combat_engine.engine.events import (
     DamageApplied,
     EnterSquare,
     MoveStart,
-    RoundStart,
     TurnEnd,
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     bloodied,
-    cover_between,
     creatures,
     distance_between,
     flanked_by,
@@ -203,26 +199,6 @@ def _free_square_within(c: Cast, of: int, radius: int, *, mover: int | None = No
     )
 
 
-def _at_the_off(c: Cast, fn: Callable[[], None]) -> None:
-    """Run something once, when the fight is under way rather than while it
-    is being set up.
-
-    Two traits here ask whether the creature has cover, and a trait arms
-    while `Encounter.start` is still walking the initiative order -- before
-    anyone has taken a step. `RoundStart` is emitted after arming and before
-    the first turn, which is the moment the printed "when it rolls
-    initiative" names.
-    """
-    done: list[bool] = []
-
-    def once(_ev: RoundStart) -> None:
-        if not done:
-            done.append(True)
-            fn()
-
-    c.watch(RoundStart, once, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} at the off")
-
-
 # ==========================================================================
 # m104
 # ==========================================================================
@@ -292,11 +268,8 @@ def m104a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m104a2(c: Cast) -> None:
-    """A jump and then a bite. The printed order is named outright -- "jumps
-    up to 5 squares and then uses" -- so the usual arrangement of swinging
-    first is not the printed one and is not taken. The row declares no
-    target: the bite picks its own from wherever it lands."""
-    _guarded_move(c, 5)
+    """The bite picks its own target, from wherever the jump lands."""
+    c.jump(5, toward=min(c.enemies(), key=c.distance, default=None), no_provoke=True)
     use(c.world, c.me, "m104a1", spend=False)
 
 
@@ -972,7 +945,7 @@ def m3072a3(c: Cast) -> None:
     expose(opened)
 
     def shifts(ev: DamageApplied) -> None:
-        if ev.target != me or ev.amount <= 0 or not soft or ev.dtype is not soft[0]:
+        if ev.target != me or ev.amount <= 0 or not soft or soft[0] not in ev.types():
             return
         was = soft[0]
         shield(was)
@@ -1533,22 +1506,7 @@ def m5018a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5018a1(c: Cast) -> None:
-    """Hidden behind anything that hides it properly.
-
-    Superior cover only -- `Cover.SUPERIOR` is what the grid calls it -- so
-    the partial cover of a corner is not enough, which is the difference
-    between this trait and the one on m2976. Total concealment is the same
-    state and the grid has no second way to say it.
-    """
-
-    def slip_away() -> None:
-        for foe in c.enemies():
-            if not c.is_hidden(from_=foe) and (
-                cover_between(c.world, foe, c.me) is Cover.SUPERIOR
-            ):
-                c.hide(from_=foe)
-
-    _at_the_off(c, slip_away)
+    c.hides_behind_one_square()
 
 
 @power(

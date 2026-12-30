@@ -40,7 +40,10 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.query import enemies, hidden_from, light_level, squares
-from combat_engine.engine.types import Light
+from combat_engine.engine.types import (
+    Cover,
+    Light,
+)
 
 
 def must_be_hidden(world: World, eid: int) -> bool:
@@ -96,10 +99,9 @@ def p13800(c: Cast) -> None:
 )
 def p13801(c: Cast) -> None:
     """Where the move ends is the world's choice; "to a square within 2 of an
-    enemy" is a destination constraint `c.move` does not take. Staying hidden
-    is the half that carries the mechanics, and attacking breaks it already."""
+    enemy" is a destination constraint `c.move` does not take."""
+    c.hidden_in_the_open(on=c.me, until=When.EOT)
     c.move(c.speed_of())
-    c.hide(until=When.EOT)
 
 
 @power(
@@ -238,14 +240,13 @@ _TARGETED = "you are targeted by a melee or ranged attack"
 def p12563(c: Cast) -> None:
     """`AttackDeclared` is the window an interrupt owns, and it is the only
     one where the -2 is still read: by `Hit` the defence has been compared.
-    The Stealth check is not rolled -- there are no skills here -- so the
-    hiding it buys is applied outright when the blow goes wide."""
+    The concealment it gives is what the check may be made with."""
     foe = getattr(c.trigger, "attacker", None)
     c.conceal(on=c.me, until=When.EONT)
 
     def went_wide(ev: Miss) -> None:
         if ev.target == c.me and (foe is None or ev.attacker == foe):
-            c.hide(from_=foe)
+            c.hide(check=True, need=Cover.PARTIAL)
 
     c.watch(Miss, went_wide, until=When.EOT, once=True)
 

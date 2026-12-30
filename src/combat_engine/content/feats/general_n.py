@@ -131,6 +131,7 @@ from combat_engine.engine.query import (
 )
 from combat_engine.engine.skills import SKILLS
 from combat_engine.engine.triggers import by_me, familiar_dropped, struck_bloodied
+from combat_engine.engine.types import Light
 
 #: A racial power or trait the benefit names in prose rather than by ref.
 RACIAL = ("c.on_racial_power()",)
@@ -351,7 +352,7 @@ def _scaled(c: Cast, what: str, count: Callable[[dict[str, Any]], int],
        trigger="you take cold or fire damage",
        on=Trigger(DamageApplied, lambda w, me, ev: (
            ev.target == me and ev.amount > 0
-           and ev.dtype in (DamageType.COLD, DamageType.FIRE)
+           and any(d in (DamageType.COLD, DamageType.FIRE) for d in ev.types())
        ), "you take cold or fire damage"))
 def f1348(c: Cast) -> None:
     """`DamageApplied` rather than `DamageRolled`: the printed line is
@@ -368,7 +369,7 @@ def f1348(c: Cast) -> None:
            ), "you hit with a radiant attack"),
            Trigger(DamageApplied, lambda w, me, ev: (
                ev.target == me and ev.amount > 0
-               and ev.dtype is DamageType.RADIANT
+               and DamageType.RADIANT in ev.types()
            ), "you are damaged by radiant damage"),
        ))
 def f1350(c: Cast) -> None:
@@ -638,13 +639,8 @@ def f2243b(c: Cast) -> None:
            ev.actor == me and ev.saved
        ), "you succeed on a saving throw"))
 def f2245(c: Cast) -> None:
-    """The hide is conditioned on the cover you already have, which
-    `query.concealment_of` answers -- superior concealment is the -5
-    that `c.conceal(total=True)` sets, and the printed line wants that
-    or superior cover."""
     c.shift(1)
-    if concealment_of(c.world, c.me) is Cover.SUPERIOR:
-        c.hide()
+    c.hide(check=True)
 
 
 @power("f2255", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -1100,15 +1096,10 @@ def f2117(c: Cast) -> None:
        trigger="you hit an enemy with an attack",
        on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True, creature=True))
 def f2117b(c: Cast) -> None:
-    """"Cannot benefit from invisibility" is `c.truesight(of=)`, which is
-    the one named-creature shape of the sense -- laid on everybody on my
-    side, because the printed line takes the invisibility away rather
-    than granting me one pair of eyes."""
     foe = c.trigger.target
     c.damage("1d6", dtype=DamageType.RADIANT, on=foe)
     c.grants_advantage(on=foe, to="team", until=When.EONT)
-    for who in [c.me, *(a for a in allies(c.world, c.me) if a != c.me)]:
-        c.truesight(of=foe, on=who, until=When.EONT)
+    c.no_invisibility(on=foe, until=When.EONT)
 
 
 _granted("f2151", "f2151b", swap=Swap(6, utility=True))
@@ -2384,7 +2375,7 @@ def f2175(c: Cast) -> None:
     mine = breath_type(c, on=me)
     if mine is None or c.resistances(on=me).get(mine, 0) <= 0:
         return
-    if c.trigger.dtype is not mine:
+    if mine not in c.trigger.types():
         return
     c.restore_use("p1448", on=me)
     # "Considered an arcane attack power": a keyword this invoker's copy
@@ -3150,13 +3141,7 @@ def f2898(c: Cast) -> None:
     away and the square this row is about is the one being left -- by
     the default window it has already gone. `query.spread` of the
     caster's own squares is "the square you leave and each square
-    adjacent to it".
-
-    Lightly obscured is carried as the zone's cover: `c.cover_in` is the
-    one way a patch of ground shelters what stands in it, and
-    `resolve.attack` takes the larger of cover and concealment, so the
-    -2 a blow meets is the printed one either way.
-    """
+    adjacent to it"."""
     me = c.me
     if not c.build("fey"):
         return
@@ -3169,7 +3154,7 @@ def f2898(c: Cast) -> None:
         here = squares(c.world, me)
         if not here:
             return
-        c.cover_in(c.zone(spread(here, 1), until=When.SONT), side="any")
+        c.zone(spread(here, 1), until=When.SONT, obscured=Light.DIM)
 
     c.watch(Dropped, boon, on=me, until=When.ENCOUNTER, window=Window.BEFORE)
 

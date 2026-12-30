@@ -52,6 +52,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import AttackRolled, DamageRolled, Hit, ZoneExited
+from combat_engine.engine.query import types_of
 from combat_engine.engine.triggers import both, would_hit_me
 
 ARCANE = [Keyword.ARCANE]
@@ -104,7 +105,7 @@ def _element_near_me(world: World, me: int, ev: Event) -> bool:
     return (
         who is not None
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) in _ELEMENTS
+        and bool(types_of(ev, _ELEMENTS))
         and team(world, who) is team(world, me)
         and distance_between(world, who, me) <= 2
     )
@@ -177,11 +178,9 @@ def p16246(c: Cast) -> None:
     """Declared on `DamageRolled`, which is the only event that names the
     damage type while the blow is still landing -- and, being an interrupt,
     the resistance is in place before it is read back."""
-    kind = getattr(c.trigger, "dtype", None)
-    if kind not in _ELEMENTS:
-        return
-    for who in (c.me, *(f for f in c.allies() if c.distance(f) <= 2)):
-        c.resist(10, kind, on=who, until=When.EONT)
+    for kind in types_of(c.trigger, _ELEMENTS):
+        for who in (c.me, *(f for f in c.allies() if c.distance(f) <= 2)):
+            c.resist(10, kind, on=who, until=When.EONT)
 
 
 @power(

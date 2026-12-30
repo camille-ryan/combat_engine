@@ -87,7 +87,7 @@ def p13047(c: Cast) -> None:
     amount = getattr(ev, "amount", 0)
     c.cancel()
     if amount > 1:
-        c.flat(amount // 2, dtype=ev.dtype, on=c.me)
+        c.flat(amount // 2, dtypes=ev.types(), on=c.me)
 
 
 @power(

@@ -83,6 +83,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.forms import _shapechange, _shapes
 from combat_engine.content.monsters.level_05.skirmishers_sa import _edge_on_target
 from combat_engine.content.monsters.level_06.skirmishers import _after_moving, _renew
@@ -168,6 +169,7 @@ from combat_engine.engine.query import (
     has_combat_advantage,
     squares,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, about_me, by_me
 
@@ -749,7 +751,7 @@ def m1593a5(c: Cast) -> None:
 
     def struck(ev: DamageApplied) -> None:
         if ev.target == me and ev.amount > 0:
-            last.append(ev.dtype in (DamageType.ACID, DamageType.FIRE))
+            last.append(any(d in (DamageType.ACID, DamageType.FIRE) for d in ev.types()))
             del last[:-1]
 
     def fell(ev: Dropped) -> None:
@@ -3160,7 +3162,7 @@ def m4356a2(c: Cast) -> None:
             lambda ev: (
                 getattr(ev, "target", None) == me
                 and getattr(ev, "amount", 0) > 0
-                and ev.dtype in (DamageType.COLD, DamageType.FIRE)
+                and any(d in (DamageType.COLD, DamageType.FIRE) for d in ev.types())
             ),
         )
     swing = c.strike()
@@ -3534,7 +3536,7 @@ def _elemental_blow(world: World, me: int, ev: DamageApplied) -> bool:
     return (
         getattr(ev, "target", None) == me
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) in _ELEMENTS
+        and bool(types_of(ev, _ELEMENTS))
     )
 
 
@@ -3553,13 +3555,14 @@ def m5162a4(c: Cast) -> None:
     """"Or until it uses this again" is the earlier resistance being ended by
     hand: two resistances of different types would otherwise both stand, and
     the card says only the latest one does."""
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is None:
+    kinds = types_of(c.trigger, _ELEMENTS)
+    if not kinds:
         return
     for eff in list(c.world.effects.of(c.me)):
         if eff.label == c.ref and not eff.ended:
             c.world.effects.end(eff, "it answers a new element")
-    c.resist(10, dtype, on=c.me, until=When.ENCOUNTER)
+    for kind in kinds:
+        c.resist(10, kind, on=c.me, until=When.ENCOUNTER)
 
 
 # ==========================================================================
@@ -4080,7 +4083,7 @@ def _fire_on_me(world: World, me: int, ev: DamageApplied) -> bool:
     return (
         getattr(ev, "target", None) == me
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) is DamageType.FIRE
+        and DamageType.FIRE in types_of(ev)
     )
 
 
@@ -4242,12 +4245,8 @@ def m5895a2(c: Cast) -> None:
         return
     if c.strike(on=foe):
         c.hit(on=foe)
-    dark = squares(c.world, foe)
-    c.zone(dark, label=c.ref, until=When.EONT, blocks_sight=True,
-           obscured="dark", seen_through="darkvision")
-    for who in sorted(c.in_squares(dark)):
-        if not c.has_sense("darkvision", on=who):
-            c.blinded(until=When.EONT, on=who)
+    blinding_cloud(c, squares(c.world, foe), maker_sees=False, obscured="dark",
+                   seen_through="darkvision", no_light=True)
 
 
 @power(

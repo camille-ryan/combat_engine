@@ -71,7 +71,6 @@ from combat_engine.engine import (
     CloseBlast,
     CloseBurst,
     Condition,
-    Cover,
     Damage,
     DamageType,
     Effect,
@@ -92,6 +91,7 @@ from combat_engine.engine import (
     spread,
     use,
 )
+from combat_engine.engine.actions import HIDE_ALLY_COVER
 from combat_engine.engine.events import (
     AttackDeclared,
     AttackRolled,
@@ -112,7 +112,7 @@ from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     adjacent,
     allies,
-    cover_between,
+    cover_granters,
     enemies,
     flanked_by,
     has_combat_advantage,
@@ -417,15 +417,9 @@ def m134a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m134a2(c: Cast) -> None:
-    """Jump first, then bite whatever the jump put it next to.
-
-    The target is chosen after the movement rather than before it, which is
-    the printed order and the only one that makes the jump worth anything --
-    so the row declares no target of its own and lets m134a1 pick. `use`
-    reports that the bite went off and not whether it landed, so the prone
-    is paid off the bus.
-    """
-    _guarded_move(c, 6)
+    """The bite picks its own target, from wherever the jump lands. `use` reports that it
+    went off and not whether it hit, so the prone is paid off the bus."""
+    c.jump(6, toward=min(c.enemies(), key=c.distance, default=None), no_provoke=True)
     for who in _struck(c, "m134a1", 1):
         c.prone(on=who)
 
@@ -439,7 +433,7 @@ def m134a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m134a3(c: Cast) -> None:
-    _guarded_move(c, 10)
+    c.jump(10, no_provoke=True)
 
 
 # --------------------------------------------------------------------------
@@ -767,7 +761,7 @@ def m3111a4(c: Cast) -> None:
 
     watching = c.watch(Miss, flinched, until=When.ENCOUNTER, on=me, label="m3111a4")
     try:
-        c.move(4)
+        c.jump(4)
     finally:
         if guard is not None:
             c.world.effects.end(guard, "the jump is over")
@@ -1205,29 +1199,21 @@ def m3022a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3022a2(c: Cast) -> None:
-    """Out of sight behind its own kind.
-
-    `cover_between` counts bodies only on a ranged line and only the
-    target's own allies -- somebody in your way is cover your side gave you
-    -- so asking it that way is as close as the engine comes to "cover from
-    other m3022s". It cannot say *which* body provided it, so terrain in the
-    way counts here too. There is no Stealth check to roll: wherever it
-    could have tried, it has.
-    """
+    """Out of sight behind its own kind: tried at the top of each of its turns."""
     me = c.me
+    c.bonus(HIDE_ALLY_COVER, 1, on=me, until=When.ENCOUNTER)
 
-    def conceal() -> None:
-        for foe in c.enemies():
-            if not c.is_hidden(from_=foe) and cover_between(
-                c.world, foe, me, ranged=True
-            ) is not Cover.NONE:
-                c.hide(from_=foe)
+    def slip() -> None:
+        c.hide(check=True, from_=[
+            foe for foe in c.enemies() if not c.is_hidden(from_=foe)
+            and any("m3022a2" in c.world.need(ally, Powers).known
+                    for ally in cover_granters(c.world, foe, me))])
 
     def each_turn(ev: TurnStart) -> None:
         if ev.actor == me and not ev.ghost:
-            conceal()
+            slip()
 
-    conceal()
+    slip()
     c.watch(TurnStart, each_turn, until=When.ENCOUNTER, on=me, label="m3022a2")
 
 
@@ -1369,7 +1355,7 @@ def m3055a2(c: Cast) -> None:
         half = ev.amount // 2
         ev.amount -= half
         if half:
-            c.flat(half, dtype=ev.dtype, on=held[0])
+            c.flat(half, dtypes=ev.types(), on=held[0])
 
     shared = c.watch(
         DamageRolled, split, until=When.ENCOUNTER, window=Window.BEFORE,
@@ -1537,11 +1523,6 @@ def m4886a2(c: Cast) -> None:
     row is used on its own turn and nothing has broken the concealment yet
     unless it has already attacked, which is the only case the two readings
     differ on, and the relation is the only thing that can be asked.
-
-    Not written: the -2 to getting free of the grab. Nothing in the
-    engine to penalise -- nothing anywhere rolls one. The other half of that
-    sentence is, as `Condition.PINNED` on the encounter's clock, ended with
-    the grab.
     """
     victim = c.target
     if victim is None or not c.world.relations.holds(
@@ -1552,7 +1533,7 @@ def m4886a2(c: Cast) -> None:
         return
     c.hit()
     c.prone()
-    c.grab()
+    c.grab(on=victim, escape_penalty=2)
     _until_the_grab_ends(
         c, victim, c.condition(Condition.PINNED, until=When.ENCOUNTER)
     )

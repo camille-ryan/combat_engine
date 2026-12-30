@@ -91,6 +91,7 @@ from combat_engine.engine import (
     power,
     query,
 )
+from combat_engine.engine.query import types_in
 from combat_engine.engine.resolve import _implement_for, forecast_ctx
 
 ITEM = "item"
@@ -271,7 +272,7 @@ def _bigger(c: Cast):  # noqa: ANN202
 
 def _of_type(dtype: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") == dtype
+        return dtype in types_in(ctx)
 
     return gate
 

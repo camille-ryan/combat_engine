@@ -122,6 +122,7 @@ from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     allies,
     charging,
+    cover_between,
     distance_between,
     has_combat_advantage,
     team,
@@ -330,11 +331,10 @@ def m115791a3(c: Cast) -> None:
     target=SELF,
 )
 def m115791a4(c: Cast) -> None:
-    """The Stealth check is asked for free: `c.hide` is "becomes hidden" and
-    already lasts until it attacks or the clock runs out, which is the
-    printed shape -- the cover condition is a judgement call, not a gap."""
+    """Cover alone: concealment doesn't do."""
     c.shift(c.speed_of())
-    c.hide(until=When.ENCOUNTER)
+    c.hide(from_=[f for f in c.enemies() if cover_between(c.world, f, c.me)],
+           check=True, moved_free=True)
 
 
 # ==========================================================================
@@ -1579,7 +1579,7 @@ def m4639a2(c: Cast) -> None:
     on=Trigger(DamageApplied, _took_damage, "it takes damage"),
 )
 def m4639a3(c: Cast) -> None:
-    c.hide(until=When.EONT)
+    c.invisible(until=When.EONT, until_it_attacks=True)
 
 
 @power(
@@ -1770,18 +1770,12 @@ def m5337a2(c: Cast) -> None:
     # `Ranged(20)` is the spelling #363's level-2 row of this shape took.
     reach=Ranged(20),
     target=ONE_CREATURE,
-    dropped=("c.forbid(relation=)",),
 )
 def m5337a3(c: Cast) -> None:
-    """The CA half is exact. "Cannot become hidden from it" has nowhere to live.
-
-    The gap is a **verb**, not the relation: `Relation.HIDDEN_FROM` exists and
-    always did, so a marker naming it could only ever report arrived. `c.forbid`
-    takes a row and already takes a `keyword=` on five other rows, so a
-    `relation=` is the same widening and the symbol that can go green."""
     victim = c.target
     if victim is not None:
         c.grants_advantage(on=victim, until=When.ENCOUNTER)
+        c.truesight(of=victim, on=c.me, until=When.ENCOUNTER)
 
 
 # ==========================================================================
@@ -2619,7 +2613,7 @@ def m5923a4(c: Cast) -> None:
     on=Trigger(DamageApplied, _took_damage, "it takes damage"),
 )
 def m5923a5(c: Cast) -> None:
-    c.hide(until=When.EONT)
+    c.invisible(until=When.EONT, until_it_attacks=True)
 
 
 # ==========================================================================

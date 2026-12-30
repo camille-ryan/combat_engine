@@ -22,10 +22,8 @@ own `brutes_sa.py`:
   `else: c.hit(half=True)`;
 * a recharge or encounter attack says `Damage(..., kind=LIMITED)`, a
   minion's flat damage `Damage("", n, kind=MINION)`;
-* a blow of two damage types rolled as one keeps the first in the header
-  and is marked `dropped=("Damage(dtypes=)",)` -- a *secondary*, separate
-  amount of two types (not the header's own blow) is written with
-  `c.flat(..., dtypes=(...))` instead, which needs no marker;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
   "+N vs AC, or +N+1 against a bloodied target" keeps the printed total in
   the header and the difference is read live off `c.bloodied`.
 

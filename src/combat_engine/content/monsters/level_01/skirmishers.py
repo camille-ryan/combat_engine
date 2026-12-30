@@ -569,7 +569,7 @@ def m4865a0(c: Cast) -> None:
     """
 
     def chilled(ev: DamageApplied) -> None:
-        if ev.target == c.me and ev.dtype is DamageType.COLD and ev.amount:
+        if ev.target == c.me and DamageType.COLD in ev.types() and ev.amount:
             c.cannot_shift(until=When.EONT, on=c.me)
 
     c.watch(DamageApplied, chilled, until=When.ENCOUNTER, on=c.me, label="m4865a0")

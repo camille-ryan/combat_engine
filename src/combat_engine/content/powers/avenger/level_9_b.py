@@ -144,6 +144,10 @@ def p3601(c: Cast) -> None:
         c.conceal(until=When.ENCOUNTER,
                   when=lambda _ctx: c.me in c.world.zones.occupants(ring))
 
+        c.hides_with_cover(
+            until=When.ENCOUNTER,
+            when=lambda _ctx: c.me in c.world.zones.occupants(ring))
+
         def left(ev: ZoneExited) -> None:
             if ev.zone == ring and ev.actor == c.me:
                 c.conceal(until=When.EOT)

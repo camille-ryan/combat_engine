@@ -58,7 +58,6 @@ from combat_engine.content.monsters.level_03.skirmishers import (
 )
 from combat_engine.content.monsters.level_04.skirmishers import (
     _charge_rider,
-    _guarded_move,
     _has_advantage,
 )
 from combat_engine.content.monsters.level_05.skirmishers import (
@@ -1989,10 +1988,7 @@ def m5008a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5008a3(c: Cast) -> None:
-    """A jump is a move in the engine -- there is no separate op -- so "this
-    movement does not provoke opportunity attacks" is the whole of what the
-    printed line adds."""
-    _guarded_move(c, c.speed_of())
+    c.jump(c.speed_of(), no_provoke=True)
 
 
 _M5008_LANDED = "the m5008 hits with m5008a0 or m5008a2"

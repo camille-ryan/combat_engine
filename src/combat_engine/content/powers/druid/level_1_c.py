@@ -54,6 +54,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.query import squares
+from combat_engine.engine.types import Light
 
 from .forms import burns_at_end, hit_anybody, in_beast_form
 
@@ -151,9 +152,8 @@ def p14502(c: Cast) -> None:
     blades = [sq for sq in run if c.world.grid.inside(sq)]
     if not blades:
         return
-    wall = c.zone(blades, label=c.ref, until=When.EONT)
+    wall = c.zone(blades, label=c.ref, until=When.EONT, obscured=Light.DIM)
     burns_at_end(c, wall, fork_mod(c), DamageType.POISON, until=When.EONT)
-    c.note(f"{c.ref}: the wall's squares are lightly obscured, and there is no concealment here")
     for who in sorted(c.in_squares(blades)):
         if who == c.me:
             continue

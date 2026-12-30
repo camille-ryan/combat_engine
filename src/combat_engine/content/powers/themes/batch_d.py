@@ -81,9 +81,11 @@ from combat_engine.engine import (
 from combat_engine.engine.components import (
     Companion,
     Conjuration,
+    Defences,
     Position,
     Powers,
 )
+from combat_engine.engine.durations import Effect
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackRolled,
@@ -101,7 +103,14 @@ from combat_engine.engine.events import (
     TurnEnd,
 )
 from combat_engine.engine.grid import spread
-from combat_engine.engine.query import adjacent, allies, began_turn_bloodied, in_the_shape_of
+from combat_engine.engine.query import (
+    adjacent,
+    allies,
+    began_turn_bloodied,
+    in_the_shape_of,
+    types_of,
+)
+from combat_engine.engine.types import Cover
 
 X7_654 = "x7_654"
 X7_676 = "x7_676"
@@ -1318,29 +1327,10 @@ def p14176(c: Cast) -> None:
     keywords=[Keyword.MARTIAL],
 )
 def p14177(c: Cast) -> None:
-    """The gate is asked per enemy rather than per square, because every one
-    of its three halves is a fact about who is looking: `query.cover_between`
-    traces corner to corner from the attacker, `query.light_concealment` is
-    cancelled by that attacker's own senses, and `query.concealment_of` reads
-    the attack context. So "a square with partial cover or partial
-    concealment" is asked of each nonadjacent enemy and `c.hide(from_=)`
-    lays the hide against the ones it is true of -- which is also the
-    printed narrowing to nonadjacent enemies."""
-    from combat_engine.engine.types import Cover
-
     c.shift(1, who=c.me)
     c.move(c.speed_of(c.me), who=c.me)
-    for foe in c.enemies():
-        if c.distance(foe) <= 1:
-            continue
-        hidden = (
-            query.cover_between(c.world, foe, c.me) >= Cover.PARTIAL
-            or query.light_concealment(c.world, foe, c.me) >= Cover.PARTIAL
-            or query.concealment_of(c.world, c.me, {"attacker": foe})
-            >= Cover.PARTIAL
-        )
-        if hidden:
-            c.hide(from_=foe)
+    c.hide(from_=[foe for foe in c.enemies() if c.distance(foe) > 1],
+           check=True, need=Cover.PARTIAL)
 
 
 @power(
@@ -1532,7 +1522,7 @@ def _ally_burned_nearby(world: World, me: int, ev: object) -> bool:
         return False
     if query.team(world, who) is not query.team(world, me):
         return False
-    if getattr(ev, "dtype", None) not in _ELEMENTS:
+    if not types_of(ev, _ELEMENTS):
         return False
     return query.distance_between(world, me, who) <= 5
 
@@ -1557,10 +1547,17 @@ def p15955(c: Cast) -> None:
     resistance while the number is still rolled and unspent."""
     ev = c.trigger
     who = ev.target
-    c.resist(10, ev.dtype, on=who, until=When.EONT)
+    for kind in types_of(ev, _ELEMENTS):
+        c.resist(10, kind, on=who, until=When.EONT)
     for near in c.within(1, of=who):
         if near != who:
-            c.flat(5, dtype=ev.dtype, on=near)
+            c.flat(5, dtypes=ev.types(), on=near)
+
+
+def _it_resists_my_blow(world: World, me: int, ev: Any) -> bool:
+    held = world.get(ev.target, Defences)
+    return ev.source == me and held is not None and any(
+        held.resist.get(k, 0) > 0 for k in types_of(ev))
 
 
 @power(
@@ -1573,23 +1570,30 @@ def p15955(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.SHADOW],
     trigger="you hit an enemy that has resistance to your attack's damage type",
-    on=Trigger(DamageRolled, by_me, "you damage an enemy", creature=True),
+    on=Trigger(DamageRolled, _it_resists_my_blow, "you damage an enemy that resists it",
+               creature=True),
 )
 def p15956(c: Cast) -> None:
-    """`c.resistances` is the reader this needs: the vulnerability equals
-    the resistance that was lost, so the number has to be seen before the
-    delta is handed over. A negative `c.resist` with a save-ends duration
-    takes it off and puts the standing figure back on the save, which is
-    the printed "save ends both"."""
-    ev = c.trigger
-    held = c.resistances(on=ev.target).get(ev.dtype, 0)
-    if held <= 0:
-        return
-    c.resist(-held, ev.dtype, on=ev.target, until=When.SAVE_ENDS)
-    c.vulnerable(held, ev.dtype, on=ev.target)
+    """The vulnerability equals the resistance that was lost, so that is read first. A
+    negative `c.resist` takes it off. "Save ends both" is one save: the vulnerability is
+    the hold, and its end puts everything back."""
+    foe = c.trigger.target
+    lost = {k: n for k in types_of(c.trigger) if (n := c.resistances(on=foe).get(k, 0)) > 0}
+    hold = None
+    rest: list[Effect] = []
+    for kind, amount in lost.items():
+        until = When.SAVE_ENDS if hold is None else When.ENCOUNTER
+        weak = c.vulnerable(amount, kind, on=foe, until=until)
+        bare = c.resist(-amount, kind, on=foe, until=When.ENCOUNTER)
+        rest += [e for e in (weak if hold is not None else None, bare) if e is not None]
+        hold = hold or weak
 
+    def restored() -> None:
+        for eff in rest:
+            c.end_effect(eff, why="saved")
 
-# -- x7_945: the elemental initiate ------------------------------------------
+    if hold is not None:
+        hold.on_end.append(restored)
 
 
 @power(

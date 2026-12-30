@@ -75,7 +75,10 @@ from combat_engine.engine.events import (
     RelationSet,
     TurnStart,
 )
-from combat_engine.engine.query import holding
+from combat_engine.engine.query import (
+    holding,
+    types_in,
+)
 from combat_engine.engine.triggers import about_me
 
 #: The two racial powers of `r1`, of which a character takes one.
@@ -571,7 +574,7 @@ def _elemental_save(ctx: dict[str, Any]) -> bool:
     from."""
     return ctx.get("when_") == "early" and (
         bool(set(_ELEMENTAL) & set(ctx.get("keywords", ())))
-        or ctx.get("dtype") in _ELEMENTAL_DTYPES
+        or any(d in _ELEMENTAL_DTYPES for d in types_in(ctx))
     )
 
 

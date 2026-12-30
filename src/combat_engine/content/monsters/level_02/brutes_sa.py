@@ -350,12 +350,8 @@ def m3563a0(c: Cast) -> None:
     attack=Attack(vs=REF, printed=4),
 )
 def m3563a1(c: Cast) -> None:
-    """No damage at all -- the whole hit is the hold. The -5 is laid on the
-    creature being held and is read by `escape.attempt` through the same
-    modifier table a skill check uses."""
     if c.strike():
-        c.grab()
-        c.penalty("escape", 5, until=When.ENCOUNTER)
+        c.grab(escape_penalty=5)
 
 
 @power(
@@ -820,7 +816,7 @@ def m5462a0(c: Cast) -> None:
     me = c.me
 
     def chilled(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.COLD and ev.amount > 0:
+        if ev.target == me and DamageType.COLD in ev.types() and ev.amount > 0:
             c.slowed(on=me, until=When.EONT)
 
     c.watch(DamageApplied, chilled, until=When.ENCOUNTER, on=me, label=f"{c.ref} chill")

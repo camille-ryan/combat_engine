@@ -68,7 +68,12 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import PowerResolved
-from combat_engine.engine.query import distance_between, squares, team
+from combat_engine.engine.query import (
+    distance_between,
+    squares,
+    team,
+    types_in,
+)
 
 DIVINE = [Keyword.DIVINE]
 DIVINE_HEAL = [Keyword.DIVINE, Keyword.HEALING]
@@ -609,7 +614,7 @@ def f517(c: Cast) -> None:
     c.bonus(
         "damage", 5, on=c.me, until=When.EONT,
         when=lambda ctx: (
-            ctx.get("target") == victim and ctx.get("dtype") is DamageType.FIRE
+            ctx.get("target") == victim and DamageType.FIRE in types_in(ctx)
         ),
     )
 

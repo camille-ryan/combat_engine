@@ -1,9 +1,6 @@
 """Sorcerer, level 3: encounter attacks.
 
-Nothing new in shape. Two notes that apply to the whole level:
-
-**"Cold and lightning damage"** is dealt as the first printed type and the
-second rides in the keywords -- one packet carries one `DamageType`.
+Nothing new in shape. One note that applies to the whole level:
 
 **Fork riders** (`cf:sorcerer-f0s1`, `cf:sorcerer-f0s3`, `cf:sorcerer-f0s2`, `b:c128-0`) are
 dropped, each named where it falls; see `level_1.py` for why.
@@ -151,7 +148,7 @@ def p13427(c: Cast) -> None:
 def p16511(c: Cast) -> None:
     """No ability modifier on the damage line, as printed."""
     if c.strike():
-        c.damage("2d10", dtype=DamageType.COLD)
+        c.damage("2d10", dtypes=(DamageType.COLD, DamageType.LIGHTNING))
         c.push(1)
         c.prone()
 
@@ -263,7 +260,7 @@ def p3012(c: Cast) -> None:
 )
 def p3013(c: Cast) -> None:
     if c.strike():
-        c.damage("2d8", c.cha_mod, dtype=DamageType.COLD)
+        c.damage("2d8", c.cha_mod, dtypes=(DamageType.COLD, DamageType.THUNDER))
 
 
 @power(

@@ -116,7 +116,7 @@ def p11485(c: Cast) -> None:
     def chills(ev: DamageApplied) -> None:
         if (
             ev.target != who
-            or ev.dtype is not DamageType.COLD
+            or DamageType.COLD not in ev.types()
             or "ongoing" not in ev.detail
         ):
             return

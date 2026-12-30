@@ -1,4 +1,4 @@
-"""Twelve diseases a monster's bite hands on, which had no row. #2631.
+"""Seventeen diseases a monster hands on, which had no row. #2631, #2388.
 
 Five are one card printed at five levels, so `_wasting` is the page and each row its
 level. A stage's paragraph restates everything it does, so a stage is one branch.
@@ -23,7 +23,17 @@ from combat_engine.engine import (
     Window,
     power,
 )
-from combat_engine.engine.events import AttackDeclared, DamageType, Died
+from combat_engine.engine.dsl import get
+from combat_engine.engine.events import (
+    AttackDeclared,
+    Bloodied,
+    DamageType,
+    Died,
+    Healed,
+    SurgeSpent,
+    TurnStart,
+)
+from combat_engine.engine.types import Keyword
 
 
 def _wasting(c: Cast) -> None:
@@ -180,3 +190,96 @@ def x5_56(c: Cast) -> None:
 def x5_38(c: Cast) -> None:
     """Stuck at stage 1 for `x5_56`'s reason."""
     c.half_healing(on=c.me, until=When.ENCOUNTER)
+
+
+@power("x5_13", cls="disease", level=9, usage=AT_WILL,
+       action=ActionType.NONE, target=NO_TARGET, reach=Melee(0))
+def x5_13(c: Cast) -> None:
+    me = c.me
+    lost_surges(c, 1)
+    if c.stage >= 3:
+        c.condition(Condition.BLINDED, on=me, until=When.ENCOUNTER)
+    elif c.stage == 2:
+        blurred: set[int] = set()
+
+        def blur(who: int) -> None:
+            if who == me or who in blurred:
+                return
+            blurred.add(who)
+            c.conceal(on=who, until=When.ENCOUNTER, when=lambda ctx: (
+                ctx.get("attacker") == me and c.distance(who) > 10))
+
+        for who in (*c.allies(), *c.enemies()):
+            blur(who)
+        # Whoever comes later.
+        c.watch(TurnStart, lambda ev: blur(ev.actor), until=When.ENCOUNTER, on=me)
+
+
+@power("x5_16", cls="disease", level=12, usage=AT_WILL,
+       action=ActionType.NONE, target=NO_TARGET, reach=Melee(0),
+       dropped=("affliction.tick(action_points=)",))
+def x5_16(c: Cast) -> None:
+    """Stage 1's day begun with no action points is the rest's to take."""
+    me = c.me
+
+    def laughs(ev: Bloodied) -> None:
+        if ev.actor == me:
+            c.dazed(on=me, until=When.SAVE_ENDS)
+
+    c.watch(Bloodied, laughs, until=When.ENCOUNTER, on=me)
+    if c.stage >= 2:
+        c.no_action_points(on=me)
+    if c.stage >= 3:
+        c.condition(Condition.UNCONSCIOUS, on=me, until=When.ENCOUNTER)
+
+
+@power("x5_17", cls="disease", level=11, usage=AT_WILL,
+       action=ActionType.NONE, target=NO_TARGET, reach=Melee(0),
+       dropped=("affliction.tick(failures=)",))
+def x5_17(c: Cast) -> None:
+    """Stage 2's drop grows at each failure, as `x5_30`'s does, and is counted no better."""
+    me = c.me
+    if c.stage >= 2:
+        c.penalty(FORT, 4 if c.stage >= 3 else 2, on=me, until=When.ENCOUNTER)
+        return
+
+    def refused(ev: Healed) -> None:
+        row = get(ev.power)
+        if ev.target == me and row is not None and Keyword.HEALING in row.keywords:
+            ev.cancel(c.ref)
+
+    c.watch(Healed, refused, until=When.ENCOUNTER, on=me, window=Window.BEFORE)
+
+
+@power("x5_44", cls="disease", level=14, usage=AT_WILL,
+       action=ActionType.NONE, target=NO_TARGET, reach=Melee(0))
+def x5_44(c: Cast) -> None:
+    c.penalty("speed", 1, on=c.me, until=When.ENCOUNTER)
+    if c.stage == 2:
+        c.slowed(on=c.me, until=When.ENCOUNTER)
+    elif c.stage >= 3:
+        c.immobilized(on=c.me, until=When.ENCOUNTER)
+
+
+@power("x5_50", cls="disease", level=16, usage=AT_WILL,
+       action=ActionType.NONE, target=NO_TARGET, reach=Melee(0),
+       dropped=("affliction.tick(dies=)",))
+def x5_50(c: Cast) -> None:
+    """The deaths, and what gets up afterwards, are for the rest to deal (#2260)."""
+    me = c.me
+    if c.stage >= 2:
+        lost_surges(c, 2)
+        return
+    spent: list[bool] = []
+
+    def spends(ev: SurgeSpent) -> None:
+        if ev.actor == me and ev.healed:
+            spent.append(True)
+
+    def halve(ev: Healed) -> None:
+        if ev.target == me and spent:
+            spent.clear()
+            ev.amount //= 2
+
+    c.watch(SurgeSpent, spends, until=When.ENCOUNTER, on=me)
+    c.watch(Healed, halve, until=When.ENCOUNTER, on=me, window=Window.BEFORE)

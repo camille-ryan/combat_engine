@@ -39,6 +39,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES, _saves_off_prone
@@ -121,8 +122,6 @@ from combat_engine.engine.events import (
     RelationSet,
     TurnEnd,
     TurnStart,
-    ZoneEntered,
-    ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
@@ -467,7 +466,8 @@ def m115779a2(c: Cast) -> None:
         return
     insub = c.insubstantial(on=c.me, until=When.ENCOUNTER)
     vuln = c.vulnerable(5, DamageType.RADIANT, on=c.me, until=When.ENCOUNTER)
-    for eff in (insub, vuln):
+    low = c.hides_with_cover()
+    for eff in (insub, vuln, low):
         if eff is not None:
             anchor.on_end.append(lambda e=eff: c.world.effects.end(e, "the form ended"))
 
@@ -2739,7 +2739,7 @@ def m5829a1(c: Cast) -> None:
     me = c.me
 
     def soften(ev: DamageRolled) -> None:
-        if ev.target == me and ev.dtype is not DamageType.FORCE:
+        if ev.target == me and DamageType.FORCE not in ev.types():
             ev.amount //= 2
 
     c.watch(DamageRolled, soften, until=When.ENCOUNTER, on=me, window=Window.BEFORE, label=c.ref)
@@ -3019,34 +3019,7 @@ def m5954a1(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m5954a2(c: Cast) -> None:
-    """"Entirely within the zone" is read as being in it at all -- the zone
-    system diffs by any overlap of occupied squares, not every one of
-    them, which only differs for a creature bigger than the burst."""
-    area = spread({c.here}, 1)
-    ring = c.zone(area, blocks_sight=True, until=When.EONT, label=c.ref)
-    me = c.me
-    held: dict[int, Effect] = {}
-
-    def blind(who: int) -> None:
-        if who == me or who in held:
-            return
-        effect = c.condition(Condition.BLINDED, until=When.ENCOUNTER, on=who)
-        if effect is not None:
-            held[who] = effect
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == ring:
-            blind(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        effect = held.pop(ev.actor, None) if ev.zone == ring else None
-        if effect is not None:
-            c.world.effects.end(effect, "left the zone")
-
-    c.watch(ZoneEntered, entered, until=When.EONT, on=me, label=f"{c.ref} in")
-    c.watch(ZoneExited, left, until=When.EONT, on=me, label=f"{c.ref} out")
-    for actor in c.world.zones.occupants(ring):
-        blind(actor)
+    blinding_cloud(c, c.area())
 
 
 def _adjacent_enemy_hits_me(world: World, me: int, ev: Hit) -> bool:

@@ -62,7 +62,11 @@ from combat_engine.engine.events import (
     Hit,
     SurgeSpent,
 )
-from combat_engine.engine.query import bloodied, defence
+from combat_engine.engine.query import (
+    bloodied,
+    defence,
+    types_of,
+)
 
 from .footwork import aura_ring, close_by_shift
 from .grips import hand_free, has_shield
@@ -99,7 +103,7 @@ def _hurt_me(world: World, me: int, ev: Any) -> bool:
 
 
 def _burned_me(world: World, me: int, ev: Any) -> bool:
-    return _hurt_me(world, me, ev) and getattr(ev, "dtype", None) in _ELEMENTS
+    return _hurt_me(world, me, ev) and bool(types_of(ev, _ELEMENTS))
 
 
 def _shoved_me(world: World, me: int, ev: Any) -> bool:
@@ -608,7 +612,7 @@ def p10513(c: Cast) -> None:
         half = blow.amount // 2
         blow.amount -= half
         if half:
-            c.flat(half, dtype=blow.dtype, on=shield)
+            c.flat(half, dtypes=blow.types(), on=shield)
 
     c.watch(
         DamageRolled, split, until=When.EOT, window=Window.BEFORE, on=me, once=True,
@@ -750,9 +754,9 @@ def p13777(c: Cast) -> None:
     """"You and each ally in the burst" -- the ally pool already has the
     caster in it, so the header covers both. The type is the one that
     triggered this, read off the event."""
-    kind = getattr(c.trigger, "dtype", None)
-    if kind is not None and c.target is not None:
-        c.resist(10, kind, on=c.target, until=When.EONT)
+    if c.target is not None:
+        for kind in types_of(c.trigger, _ELEMENTS):
+            c.resist(10, kind, on=c.target, until=When.EONT)
 
 
 @power(

@@ -106,10 +106,6 @@ def _has_cover_or_concealment_gate(world: World, eid: int) -> bool:
     return any(cover_between(world, foe, eid) >= Cover.PARTIAL for foe in enemies(world, eid))
 
 
-def _has_cover_or_concealment(c: Cast) -> bool:
-    return _has_cover_or_concealment_gate(c.world, c.me)
-
-
 def _has_partial_concealment_gate(world: World, eid: int) -> bool:
     return concealment_of(world, eid) >= Cover.PARTIAL
 
@@ -341,7 +337,7 @@ def m5588a4(c: Cast) -> None:
     requires_text="it must have partial concealment or partial cover",
 )
 def m5588a5(c: Cast) -> None:
-    c.hide()
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 @power(
@@ -606,8 +602,7 @@ def m6279a4(c: Cast) -> None:
     if c.strike():
         c.hit()
     c.shift(2)
-    if _has_cover_or_concealment(c):
-        c.hide()
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 @power("m6279a5", level=6, usage=ENCOUNTER, action=MINOR, reach=PERSONAL, target=NO_TARGET)
@@ -634,7 +629,7 @@ def m6279a5(c: Cast) -> None:
     requires_text="it must have partial concealment",
 )
 def m6347a0(c: Cast) -> None:
-    c.hide()
+    c.hide(check=True, need=Cover.PARTIAL, cover=False)
 
 
 @power(

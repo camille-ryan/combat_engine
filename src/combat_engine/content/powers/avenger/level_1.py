@@ -22,8 +22,7 @@ than in each row that carries them:
   as the standard actions they also are.
 * **A build rider is gated on `c.build(...)`** and the ungated half is what
   an avenger without the build gets, which is the warlord precedent.
-* **Two printed damage types are one packet** and `DamageType` holds one, so
-  the first of the two is dealt and both keywords sit on the header.
+* **Two printed damage types are one blow**: `dtypes=(A, B)`.
 """
 
 from __future__ import annotations

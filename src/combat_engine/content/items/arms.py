@@ -99,7 +99,10 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Gear as _Gear
 from combat_engine.engine.components import Powers as _Powers
 from combat_engine.engine.dsl import PROVOKING_KINDS
-from combat_engine.engine.query import struck_with
+from combat_engine.engine.query import (
+    struck_with,
+    types_of,
+)
 from combat_engine.engine.triggers import would_hit_me
 
 ITEM = "item"
@@ -355,7 +358,7 @@ def _healed_in_sight(world: World, me: int, ev: Any) -> bool:
 
 
 def _adjacent_ally_burned(world: World, me: int, ev: Any) -> bool:
-    if getattr(ev, "dtype", None) is not DamageType.FIRE:
+    if DamageType.FIRE not in types_of(ev):
         return False
     return _adjacent_ally_hit(world, me, ev)
 
@@ -2138,10 +2141,10 @@ def i3204x1(c: Cast) -> None:
 @power("i3204p1", level=9, cls=ITEM, usage=DAILY, action=REACTION,
        reach=PERSONAL, target=SELF,
        trigger="an attack deals a particular type of damage to you",
-       on=Trigger(DamageApplied, _damage_on_me, "you are damaged"))
+       on=Trigger(DamageApplied, lambda w, me, ev: _damage_on_me(w, me, ev) and bool(types_of(ev)),
+                  "you take damage of a type"))
 def i3204p1(c: Cast) -> None:
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is not None:
+    for dtype in types_of(c.trigger):
         c.resist(5, dtype, on=c.me, until=When.ENCOUNTER)
 
 

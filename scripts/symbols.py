@@ -412,7 +412,7 @@ CATEGORIES: dict[str, dict] = {
             # category-is-not-where-you-would-look problem the content
             # rules warn about, inside the page that warning points at.
             ("disease", [
-                "contract", "expose", "exposed",
+                "contract", "expose", "exposed", "settles_exposures",
                 # The writer beside `stage`'s reader: a disease's stage can
                 # be improved, which is subtracting, because the stage
                 # counts upward into the disease.
@@ -566,6 +566,7 @@ CATEGORIES: dict[str, dict] = {
                 "aftereffect", "arm_trigger", "cancel", "dispel", "end_effect",
                 "extend_effect",
                 "dismissable", "endable", "lingers_label", "on_attack", "on_sustain", "sustained",
+                "sustains_grabs",
                 "suspend_when", "watch", "suspend_trait",
             ]),
         ],
@@ -661,6 +662,8 @@ CATEGORIES: dict[str, dict] = {
                 # move or a condition. Both landed with `#1253`'s wave and
                 # neither was placed, which is what this gate is for.
                 "hides_with_cover", "counts_as_nearest",
+                "hides_with_concealment", "hides_behind_one_square",
+                "hidden_in_the_open", "stays_hidden", "stays_hidden_on_a_miss",
                 # **`c.must_attack` beside `counts_as_nearest` because
                 # they are the two halves of one vocabulary** -- that one
                 # widens whom an attacker MAY pick, this one narrows whom
@@ -779,7 +782,8 @@ CATEGORIES: dict[str, dict] = {
                 "no_run", "stops_moving",
                 "gains_property", "loses_property",
                 "no_basic", "no_coup_de_grace",
-                "no_healing", "no_hide", "no_recharge", "no_immediate", "no_provoke",
+                "no_action_points", "no_healing", "no_hide",
+                "no_recharge", "no_immediate", "no_provoke",
                 "no_openings",
                 # Beside `no_healing` and not folded into it: one card
                 # bars the temporary pool and only DOCKS healing, so the
@@ -1668,7 +1672,7 @@ READERS: dict[str, list[str]] = {
         # the ring beside it -- `c.threatens(2)` exists, so adjacency is
         # the wrong answer -- and it is the set a printed "provokes
         # opportunity attacks" means when it names nobody. #1341.
-        "threatened_by", "distance_between", "has_running_start",
+        "threatened_by", "distance_between", "has_running_start", "no_action_points",
         # `lift_limit` and `drag_limit` are here and not under a section of
         # their own: they are PHB p223's one rule in two of its three
         # numbers, and the question they answer is about *weight* rather
@@ -1802,7 +1806,7 @@ READERS: dict[str, list[str]] = {
         "can_flank", "deals_damage", "deals_half", "defence", "difficulty",
         "flanked_by", "flankers", "grants_ca", "grants_ca_beside",
         "has_combat_advantage",
-        "shield_bonus", "takes_half",
+        "shield_bonus", "takes_half", "types_in", "types_of",
     ],
     "what a creature may do": [
         # `action_barred` sits beside `can_act` because it is the half of

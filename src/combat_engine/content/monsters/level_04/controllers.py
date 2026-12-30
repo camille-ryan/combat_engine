@@ -454,7 +454,7 @@ def m3040a3(c: Cast) -> None:
     if friend is None:
         return
     ev.amount = total // 2
-    c.flat(total // 2, dtype=getattr(ev, "dtype", DamageType.UNTYPED), on=friend)
+    c.flat(total // 2, dtypes=ev.types(), on=friend)
 
 
 # --------------------------------------------------------------------------

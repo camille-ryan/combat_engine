@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.engine import (
     AC,
     ANY_CREATURE,
@@ -55,7 +56,6 @@ from combat_engine.engine import (
     Condition,
     Damage,
     DamageType,
-    Effect,
     Event,
     Keyword,
     Melee,
@@ -74,8 +74,6 @@ from combat_engine.engine.events import (
     Miss,
     MoveStart,
     SavingThrow,
-    ZoneEntered,
-    ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.triggers import Trigger, by_me
@@ -682,41 +680,7 @@ def m6010a4(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m6010a5(c: Cast) -> None:
-    """The cloud is a sight-blocking zone, and the blindness is hung on the
-    geometry: `ZoneEntered` and `ZoneExited` are what "until they exit"
-    means, and a creature caught at the moment it forms is blinded without
-    entering anything. Each hold runs on the zone's own clock, so when the
-    cloud goes the blindness goes with it and no cure is needed.
-
-    "Totally obscured" is the dropped half -- a zone blocks sight outright or
-    not at all, and there is nothing between the two for concealment to come
-    out of. The caster's own immunity is the `!= me` on every branch.
-    """
-    me = c.me
-    cloud = c.zone(c.area(), until=When.EONT, blocks_sight=True,
-                   label=f"{c.ref} cloud", obscured="dark")
-    held: dict[int, Effect | None] = {}
-
-    def blind(who: int) -> None:
-        if who == me or who in held:
-            return
-        held[who] = c.blinded(on=who, until=When.EONT)
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == cloud:
-            blind(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        if ev.zone != cloud:
-            return
-        hold = held.pop(ev.actor, None)
-        if hold is not None:
-            c.end_effect(hold, why=f"{c.ref} left behind")
-
-    for caught in c.in_squares(c.area()):
-        blind(caught)
-    c.watch(ZoneEntered, entered, until=When.EONT, on=me, label=f"{c.ref} in")
-    c.watch(ZoneExited, left, until=When.EONT, on=me, label=f"{c.ref} out")
+    blinding_cloud(c, c.area(), obscured="dark")
 
 
 def _hit_something_off_guard(world: World, me: int, ev: Event) -> bool:

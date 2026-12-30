@@ -370,7 +370,7 @@ def m212a0(c: Cast) -> None:
     me = c.me
 
     def bolt(ev: DamageApplied) -> None:
-        if ev.target != me or ev.dtype is not DamageType.FIRE or ev.amount <= 0:
+        if ev.target != me or DamageType.FIRE not in ev.types() or ev.amount <= 0:
             return
         if get(ev.detail or "") is None:
             return
@@ -400,7 +400,7 @@ def m212a1(c: Cast) -> None:
     me = c.me
 
     def answer(ev: DamageApplied) -> None:
-        if ev.target != me or ev.dtype is not DamageType.LIGHTNING or ev.amount <= 0:
+        if ev.target != me or DamageType.LIGHTNING not in ev.types() or ev.amount <= 0:
             return
         victim = _in_reach(c, 2, c.ref)
         if victim is not None:
@@ -899,11 +899,10 @@ def m3049a1(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=[Keyword.NECROTIC, Keyword.POISON],
     attack=Attack(vs=FORT, printed=16),
-    damage=Damage("5d6", 5, dtype=DamageType.NECROTIC, kind=LIMITED),
+    damage=Damage("5d6", 5, dtype=[DamageType.NECROTIC, DamageType.POISON], kind=LIMITED),
 )
 def m3049a2(c: Cast) -> None:
-    """Necrotic *and* poison: the header keeps the first of the two printed
-    types and both keywords carry the rest. The two weaknesses are two
+    """The two weaknesses are two
     holds, because a vulnerability is named per damage type and a creature
     can be open to both at once."""
     if c.first:
@@ -1018,7 +1017,7 @@ def m3097a0(c: Cast) -> None:
     _regenerates(c, 5, _M3097_DOUSED)
 
     def douse(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype in _SEARING and ev.amount > 0:
+        if ev.target == me and any(d in _SEARING for d in ev.types()) and ev.amount > 0:
             c.effect(_M3097_DOUSED, until=When.EONT, on=me)
 
     c.watch(DamageApplied, douse, until=When.ENCOUNTER, on=me, label=f"{c.ref} doused")
@@ -1419,7 +1418,7 @@ def _its_own_blow(world: World, me: int, ev: Hit) -> bool:
 
 
 def _psychic_on_me(world: World, me: int, ev: DamageApplied) -> bool:
-    return ev.target == me and ev.dtype is DamageType.PSYCHIC and ev.amount > 0
+    return ev.target == me and DamageType.PSYCHIC in ev.types() and ev.amount > 0
 
 
 @power(
