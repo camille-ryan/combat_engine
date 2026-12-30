@@ -81195,6 +81195,90 @@ def a_lent_implement_is_for_the_powers_it_names(out: Result) -> None:
              "**i612 crits wider on weapon attacks only**")
 
 
+def _rod_in_hand(world: World, me: int, item: str) -> None:
+    """Put this magic rod in the hero's hand: its property asks what a power went through."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.engine.components import Gear
+
+    world.need(me, Gear).weapons.insert(0, replace(chargen.ROD, item=item, enhancement=1))
+
+
+def an_implement_pays_only_what_goes_through_it(out: Result) -> None:
+    """"With this wand", "using this staff": the item in one hand adds nothing to the mace
+    in the other. 71 rows never asked what the attack was made with. #2388."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, use
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Health, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Team
+
+    ITEMS = [
+        "i1015", "i1063", "i1085", "i1162", "i1298", "i1345", "i1534", "i1577", "i1738",
+        "i1821", "i1823", "i1824", "i1825", "i1827", "i1829", "i1830", "i1833", "i1834",
+        "i1835", "i1837", "i1930", "i1953", "i2091", "i2093", "i2303", "i2310", "i2314",
+        "i2321", "i2324", "i2339", "i2489", "i2604", "i2607", "i2614", "i2623", "i2650", "i2768",
+        "i2774", "i2785", "i2805", "i2876", "i2895", "i2899", "i2905", "i2908",
+        "i2912", "i3019", "i3025", "i3026", "i3030", "i3033", "i3169", "i3170", "i3174",
+        "i3180", "i3191", "i3200", "i3201", "i3203", "i3345", "i3403", "i3409", "i3431",
+        "i3465", "i3489", "i3503", "i577", "i683", "i698", "i704", "i859",
+    ]
+
+    def blow(items: list[str], power: str, natural: int, *, armed: bool,
+             other: bool = False) -> list[str]:
+        """What one attack does, with the items' properties on or off."""
+        world = World(Grid(20, 12), Rng(5), Bus())
+        world.encounter = Encounter(world)
+        me = chargen.spawn(world, chargen.Character("warlock", 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(world, "m75", (6, 5), team=Team.ENEMY)
+        near = loader.spawn(world, "m75", (7, 5), team=Team.ENEMY)
+        for eid in (foe, near):
+            world.need(eid, Health).hp = world.need(eid, Health).max_hp = 200
+        gear = world.need(me, Gear)
+        gear.shield = 0
+        gear.stowed.clear()
+        gear.weapons = [replace(chargen.MACE), *([replace(chargen.ROD)] if other else []), *(
+            replace(chargen.ROD, item=item, enhancement=2) for item in items)]
+        world.need(me, Powers).known += ["mba", power]
+        c = Cast(world=world, me=me, ref="drivers", target=foe, targets=[foe])
+        c.mark(on=foe, until=When.ENCOUNTER)
+        for item in items if armed else ():
+            row = f"{item}x1"
+            REGISTRY[row].body(Cast(world=world, me=me, ref=row, target=me, targets=[me]))
+        start = len(world.bus.log)
+        world.rng.loaded = natural
+        use(world, me, power, targets=[foe], spend=False)
+        seen = ("DamageApplied", "EffectApplied", "ConditionApplied", "Healed", "TempHP",
+                "AttackRolled")
+        return [" ".join(str(getattr(e, k, "")) for k in ("kind", "amount", "label", "total"))
+                for e in world.bus.log[start:] if e.kind in seen]
+
+    def pays(items: list[str], power: str, natural: int, other: bool = False) -> bool:
+        return (blow(items, power, natural, armed=True, other=other)
+                != blow(items, power, natural, armed=False, other=other))
+
+    out.that(len(ITEMS) > 60 and bool(blow(["i2623"], "mba", 20, armed=False)),
+             "THE CONTROL: the mace lands", str(len(ITEMS)))
+    # All held at once, so one blow asks them all. Which one it was, only if one did.
+    for power, natural, other in (("mba", 20, False), ("mba", 12, False), ("mba", 1, False),
+                                  ("p1333", 20, True), ("p841", 20, True), ("p5505", 20, True)):
+        wide = ([item for item in ITEMS if pays([item], power, natural, other)] or ["some"]
+                if pays(ITEMS, power, natural, other) else [])
+        said = f"{power} through another rod" if other else f"the mace's blow, a {natural}"
+        out.that(not wide, f"**no implement pays on {said}**", ", ".join(wide))
+    out.that(not pays(["i2489"], "p841", 20), "**i2489 pays on artificer crits only**")
+    for item, power in (("i2623", "p1333"), ("i1823", "p1333"), ("i1063", "p1333"),
+                        ("i2768", "p1333"), ("i2774", "p841"), ("i1930", "p841"),
+                        ("i1824", "p1456"), ("i1298", "p5505")):
+        out.that(pays([item], power, 20), f"{item} pays on {power}, cast through it")
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -87816,15 +87900,19 @@ def a_retype_names_its_keyword_its_sources_and_one_use(out: Result) -> None:
         ("i2550p1", (Keyword.WEAPON,), T.COLD, (T.COLD, T.RADIANT)),
     ):
         world, me, _foe = board(ref)
+        if ref == "i3170x1":
+            _rod_in_hand(world, me, "i3170")
         REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
-        asking = Cast(world=world, me=me, ref="drivers:asking")
+        asking = Cast(world=world, me=me,
+                      ref="p1333" if ref == "i3170x1" else "drivers:asking")
         out.that(asking._retyped(kws, printed) == want,
                  f"{ref}'s own body answers {tuple(t.value for t in want)}",
                  f"{asking._retyped(kws, printed)}")
     # ... and the narrowing each of the three must respect.
     world, me, _foe = board("i3170x1")
+    _rod_in_hand(world, me, "i3170")
     REGISTRY["i3170x1"].body(Cast(world=world, me=me, ref="i3170x1"))
-    out.that(Cast(world=world, me=me, ref="drivers:typed")._retyped(
+    out.that(Cast(world=world, me=me, ref="p1333")._retyped(
                  (Keyword.IMPLEMENT,), T.COLD) is None,
              "and `i3170x1` leaves a blow that already has a type alone,"
              " which is the whole printed clause and what its old marker"
@@ -94079,7 +94167,7 @@ def an_extra_square_only_against_the_named_kind(out: Result) -> None:
         """
         where = world.need(victim, Position)
         was = where.square
-        Cast(world=world, me=me, ref="drivers:shove").push(1, on=victim)
+        Cast(world=world, me=me, ref="p1333").push(1, on=victim)
         return grid_distance(was, where.square)
 
     before_marked, before_plain = shoved(marked), shoved(plain)
@@ -94088,6 +94176,7 @@ def an_extra_square_only_against_the_named_kind(out: Result) -> None:
              " is -- the baseline",
              f"{before_marked}, {before_plain}")
 
+    _rod_in_hand(world, me, "i3169")
     REGISTRY["i3169x1"].body(Cast(world=world, me=me, ref="i3169x1"))
 
     out.that(shoved(marked) == 2,
@@ -112664,6 +112753,7 @@ def a_rod_pays_the_dark_pact_tally(out: Result) -> None:
         paid twice -- measured, `[3, 3]`.
         """
         world, me, _ = _board(ROW, 1)
+        _rod_in_hand(world, me, ROW[:-2])
         cast = Cast(world=world, me=me, ref="drv")
         foe = sorted(cast.enemies())[0]
         hurt = must(world.get(foe, Health), "the enemy has hit points")
@@ -150540,6 +150630,7 @@ def two_moments_the_engine_passed_over(out: Result) -> None:
 
     # -- the charge announces ------------------------------------------------
     w4, me4, _ = _board(HEAL, 1)
+    _rod_in_hand(w4, me4, HEAL[:-2])
     spends: list[tuple] = []
     w4.bus.on(ChargeSpent, lambda e: spends.append((e.actor, e.key, e.by)))
     out.that(Cast(world=w4, me=me4, ref=_ARCANE).spend_charge(FELL),
@@ -150555,6 +150646,7 @@ def two_moments_the_engine_passed_over(out: Result) -> None:
     # -- the rod pays on an arcane attack and not otherwise -----------------
     def temp_after(ref: str) -> int:
         world5, me5, _ = _board(HEAL, 1)
+        _rod_in_hand(world5, me5, HEAL[:-2])
         REGISTRY[HEAL].body(Cast(world=world5, me=me5, ref=HEAL))
         vital = must(world5.get(me5, Health), "the character has hit points")
         vital.temp = 0
@@ -150587,6 +150679,7 @@ def two_moments_the_engine_passed_over(out: Result) -> None:
 
     # -- and not for another charge -----------------------------------------
     w6, me6, _ = _board(HEAL, 1)
+    _rod_in_hand(w6, me6, HEAL[:-2])
     REGISTRY[HEAL].body(Cast(world=w6, me=me6, ref=HEAL))
     vital6 = must(w6.get(me6, Health), "the character has hit points")
     vital6.temp = 0
@@ -243538,6 +243631,8 @@ DRIVERS = {
                    "three feats change a bull rush, two only as a beast (#2388)"),
     "lent_implement": (a_lent_implement_is_for_the_powers_it_names,
                        "an item that serves as an implement serves its own class (#2388)"),
+    "through_it": (an_implement_pays_only_what_goes_through_it,
+                   "an implement's property is for what is cast through it (#2388)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

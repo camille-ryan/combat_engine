@@ -54,6 +54,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features.racial import vs_bloodied
+from combat_engine.content.items.weapon import by_this, with_this
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -653,6 +654,8 @@ def i3180x1(c: Cast) -> None:
     me = c.me
 
     def disliked(ev: DamageRolled) -> None:
+        if not by_this("i3180x1")(c.world, c.me, ev):
+            return
         if ev.source != me:
             return
         roll = getattr(ev, "roll", None)
@@ -702,7 +705,7 @@ def i3191x1(c: Cast) -> None:
         )
 
     c.ignore_resistance(
-        0, on=c.me, until=When.ENCOUNTER, when=gate, insubstantial=True
+        0, on=c.me, until=When.ENCOUNTER, when=with_this(c, gate), insubstantial=True
     )
 
 
@@ -775,6 +778,8 @@ def i3201x1(c: Cast) -> None:
     outer one only opens it."""
 
     def charged(ev: AttackDeclared) -> None:
+        if not by_this("i3201x1")(c.world, c.me, ev):
+            return
         if ev.attacker != c.me or Keyword.LIGHTNING not in _keywords_of(ev.power):
             return
 
@@ -1251,7 +1256,7 @@ def i1953x1(c: Cast) -> None:
         0,
         on=c.me,
         until=When.ENCOUNTER,
-        when=lambda ctx: c.points() >= 1,
+        when=with_this(c, lambda ctx: c.points() >= 1),
         insubstantial=True,
     )
 
@@ -1455,7 +1460,7 @@ def i2303x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("target") in hitters,
+        when=with_this(c, lambda ctx: ctx.get("target") in hitters),
     )
 
 
@@ -1585,7 +1590,7 @@ def i2604x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_of_type(*_ELEMENTS),
+        when=with_this(c, _of_type(*_ELEMENTS)),
     )
 
 
@@ -1692,6 +1697,8 @@ def i2774x1(c: Cast) -> None:
     numbers are out of scope."""
 
     def burn(ev: Hit) -> None:
+        if not by_this("i2774x1")(c.world, c.me, ev):
+            return
         if ev.attacker != c.me or Keyword.DIVINE not in _keywords_of(ev.power):
             return
         if not c.marked(on=ev.target):
@@ -1833,14 +1840,17 @@ def i2895x1(c: Cast) -> None:
     The keyword gate is asked per attack, because the tome is held rather
     than worn and can be put down. #509.
     """
+    def wizard_force(ctx: dict[str, Any]) -> bool:
+        row = get(str(ctx.get("power") or ""))
+        return (row is not None and row.cls == "wizard" and Keyword.FORCE in c.keywords_of(row)
+                and c.through_implement("i2895", ref=row.ref))
+
     c.attacks_defence(
         FORT, from_=REF, on=c.me, until=When.ENCOUNTER,
         # `keywords_of` takes the Power, not its ref -- and reads the
         # keywords *for this creature*, which is what picks up a keyword a
         # feat declared rather than only the printed ones.
-        when=lambda ctx: Keyword.FORCE in c.keywords_of(
-            get(str(ctx.get("power") or ""))
-        ),
+        when=wizard_force,
     )
 
 
@@ -1896,8 +1906,9 @@ def i2908x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("target") is not None
-        and c.is_kind("aberrant", on=ctx["target"]),
+        when=with_this(c, lambda ctx: Keyword.PRIMAL in _keywords_of(ctx.get("power"))
+        and ctx.get("target") is not None
+        and c.is_kind("aberrant", on=ctx["target"])),
     )
 
 
@@ -2242,7 +2253,7 @@ def i2091x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_from_row("p173"),
+        when=with_this(c, _from_row("p173")),
     )
 
 
@@ -2279,7 +2290,7 @@ def i2093x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_from_row("p1530"),
+        when=with_this(c, _from_row("p1530")),
     )
 
 
@@ -2732,6 +2743,8 @@ def i2905x1(c: Cast) -> None:
     spent by whichever swing comes first."""
 
     def mark(ev: Hit) -> None:
+        if not by_this("i2905x1")(c.world, c.me, ev):
+            return
         if ev.attacker != c.me:
             return
         if not _keywords_of(ev.power) & {Keyword.FIRE, Keyword.RADIANT}:
@@ -3173,6 +3186,8 @@ def i3489x1(c: Cast) -> None:
     full. Who does the dominating is not a field the condition keeps."""
 
     def malfunction(ev: AttackRolled) -> None:
+        if not by_this("i3489x1")(c.world, c.me, ev):
+            return
         if ev.attacker == c.me and ev.natural == 1:
             c.condition(Condition.DOMINATED, on=c.me, until=When.EONT)
 
@@ -3630,6 +3645,8 @@ def i683x1(c: Cast) -> None:
     tally: dict[str, int] = {}
 
     def counted(ev: Hit) -> None:
+        if not by_this("i683x1")(c.world, c.me, ev):
+            return
         if ev.attacker != c.me:
             return
         if _reach_of(ev.power) not in ("close_blast", "close_burst"):
