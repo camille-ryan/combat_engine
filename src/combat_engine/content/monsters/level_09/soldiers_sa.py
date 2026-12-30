@@ -1355,12 +1355,10 @@ def m3448a3(c: Cast) -> None:
     me = c.me
 
     def shrug(ev: AttackRolled) -> None:
-        if getattr(ev, "target", None) != me or not _fear_attack(ev):
-            return
-        ev.result.natural = 1
-        ev.result.total = -100
-        c.flat(5, dtype=DamageType.PSYCHIC, on=ev.attacker)
-        c.flat(5, dtype=DamageType.PSYCHIC, on=me)
+        if ev.target == me and _fear_attack(ev):
+            c.hit_becomes(False, ev=ev)
+            for who in (ev.attacker, me):
+                c.ongoing(5, DamageType.PSYCHIC, on=who)
 
     c.watch(AttackRolled, shrug, until=When.ENCOUNTER, on=me, window=Window.BEFORE, label=c.ref)
 

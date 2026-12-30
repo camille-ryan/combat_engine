@@ -3430,15 +3430,17 @@ def i1375x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF, trigger="an enemy hits you",
        on=Trigger(AttackRolled, _rolled_on_me, "an enemy hits you"))
 def i1375p1(c: Cast) -> None:
-    """`c.reroll_attack` sets `critical` from the new face; the card says
-    the second result crits whatever it shows, so the flag is set again
-    afterwards. `AttackRolled` is the window for both: `Hit` is announced
-    with the flag already copied off the result."""
-    if not c.reroll_attack(keep="new"):
-        return
+    """The roll is judged once more after this window, so the critical is put on the `Hit`
+    that comes of it, if one does."""
     result = getattr(c.trigger, "result", None)
-    if result is not None and result.hit:
-        c.crit_becomes(True)
+    if result is None or not c.reroll_attack(keep="new"):
+        return
+
+    def sure(ev: Hit) -> None:
+        if getattr(ev, "result", None) is result:
+            c.crit_becomes(True, ev=ev)
+
+    c.watch(Hit, sure, until=When.EOT, on=c.me, window=Window.BEFORE)
 
 
 @power("i1615p1", level=6, cls=ITEM, usage=AT_WILL, action=MINOR,

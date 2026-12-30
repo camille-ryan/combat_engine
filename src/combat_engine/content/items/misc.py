@@ -1371,7 +1371,7 @@ def i2426p1(c: Cast) -> None:
 @power("i2858x1", level=3, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i2858x1(c: Cast) -> None:
-    c.bonus("skill:athletics", 5, on=c.me,
+    c.bonus("skill:athletics", 5, on=c.me, until=When.ENCOUNTER,
             when=lambda ctx: ctx.get("purpose") == "jump")
     c.running_start(on=c.me)
 
@@ -1738,15 +1738,12 @@ def i3447p1(c: Cast) -> None:
        reach=CloseBurst(5), target=SELF, no_provoke=True,
        trigger="an attack hits you or an ally within 5 squares",
        on=Trigger(Hit, lambda w, me, ev: (
-           getattr(ev, "target", None) is not None
-           and getattr(ev, "attacker", None) != me),
+           getattr(ev, "attacker", None) != me
+           and query.team(w, ev.target) is query.team(w, me)
+           and query.distance_between(w, me, ev.target) <= 5),
            "an attack hits you or an ally within 5 squares"))
 def i3467p1(c: Cast) -> None:
-    hurt = getattr(c.trigger, "target", None)
-    if hurt is None:
-        return
-    if hurt == c.me or (hurt in c.allies() and c.distance(hurt) <= 5):
-        c.cancel()
+    c.hit_becomes(False)
 
 
 @power("i3506x1", level=3, cls=ITEM, action=ActionType.NONE,

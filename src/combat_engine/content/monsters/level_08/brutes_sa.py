@@ -113,7 +113,6 @@ from combat_engine.engine.components import Initiative
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackDeclared,
-    AttackRolled,
     Bloodied,
     DamageApplied,
     Dropped,
@@ -2359,7 +2358,7 @@ def m5778a4(c: Cast) -> None:
         c.push(1)
 
 
-def _ally_hit_no_crit(world: World, me: int, ev: AttackRolled) -> bool:
+def _ally_hit_no_crit(world: World, me: int, ev: Hit) -> bool:
     attacker = getattr(ev, "attacker", None)
     if attacker is None or attacker == me or team(world, attacker) is not team(world, me):
         return False
@@ -2380,16 +2379,10 @@ _M5778_RALLY = "an ally within 10 squares hits with an attack that isn't a criti
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M5778_RALLY,
-    on=Trigger(AttackRolled, _ally_hit_no_crit, _M5778_RALLY),
+    on=Trigger(Hit, _ally_hit_no_crit, _M5778_RALLY, at_once=True),
 )
 def m5778a5(c: Cast) -> None:
-    """The live lever: `AttackRolled` carries the real `AttackResult`, and
-    `resolve.attack` recomputes the outcome from that object after
-    emitting it, so setting `natural` here before it returns upgrades the
-    hit to a critical."""
-    result = getattr(c.trigger, "result", None)
-    if result is not None:
-        result.natural = 20
+    c.crit_becomes(True)
 
 
 # ==========================================================================

@@ -293,14 +293,14 @@ def m2914a2(c: Cast) -> None:
     copied into the header because the engine offers nowhere else to put it;
     the body itself is shared, so the two cannot drift apart.
 
-    A jump is a move and the engine has no separate op for one. The waiver
-    names the triggering target and nobody else, which is exactly what the
+    The waiver names the triggering target and nobody else, which is exactly what the
     printed sentence exempts.
     """
     victim = getattr(c.trigger, "target", None)
     waiver = c.no_provoke(from_=victim, until=When.EOT) if victim is not None else None
     try:
-        c.move(8)
+        c.jump(8, toward=min(
+            c.enemies(), key=lambda foe: (foe == victim, c.distance(foe)), default=None))
     finally:
         if waiver is not None:
             c.world.effects.end(waiver, "it has landed")

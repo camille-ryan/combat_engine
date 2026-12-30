@@ -631,13 +631,11 @@ def m1087a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m1087a5(c: Cast) -> None:
-    """Jumping as though it had a running start is already how `c.jump`
-    works -- nothing gates it on one here -- and nothing in a fight rolls
-    an Athletics check to jump distance for the +5 to have anything to add
-    to, so neither half of this has a combat half to sit beside."""
+    c.running_start(on=c.me)
+    c.bonus("skill:athletics", 5, on=c.me, kind="racial", until=When.ENCOUNTER,
+            when=lambda ctx: ctx.get("purpose") == "jump")
 
 
 @power("m1087a6", level=10, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)

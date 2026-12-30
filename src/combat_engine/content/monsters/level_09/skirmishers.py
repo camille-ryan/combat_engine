@@ -268,11 +268,8 @@ def m104a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m104a2(c: Cast) -> None:
-    """A jump and then a bite. The printed order is named outright -- "jumps
-    up to 5 squares and then uses" -- so the usual arrangement of swinging
-    first is not the printed one and is not taken. The row declares no
-    target: the bite picks its own from wherever it lands."""
-    _guarded_move(c, 5)
+    """The bite picks its own target, from wherever the jump lands."""
+    c.jump(5, toward=min(c.enemies(), key=c.distance, default=None), no_provoke=True)
     use(c.world, c.me, "m104a1", spend=False)
 
 

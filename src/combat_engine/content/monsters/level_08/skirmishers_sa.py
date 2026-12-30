@@ -2703,9 +2703,7 @@ def m5963a0(c: Cast) -> None:
 def m5963a1(c: Cast) -> None:
     """If a single attack targets both it and its rider, a miss against
     either is a miss against both. Caught on `AttackRolled`, before
-    `resolve.attack` turns the roll into a `Hit` or `Miss` -- forcing the
-    natural to 1 is the same lever `c.reroll_attack` pulls, and
-    `resolve.attack` reads it back once the window closes. Only the roll
+    `resolve.attack` turns the roll into a `Hit` or `Miss`. Only the roll
     that resolves **second** of the pair can be corrected this way; if the
     first one already landed as a hit, the damage is already applied by
     the time the second is known, and this does not undo it."""
@@ -2724,7 +2722,7 @@ def m5963a1(c: Cast) -> None:
             pending[key] = ev
             return
         if not first.result.hit and ev.result.hit:
-            ev.result.natural = 1
+            c.hit_becomes(False, ev=ev)
 
     c.watch(AttackRolled, rolled, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -2821,7 +2819,7 @@ _M6003_HIT = "m6003 is hit by a melee or a ranged attack"
 )
 def m6003a3(c: Cast) -> None:
     if c.roll("1d20") >= 10:
-        c.trigger.result.natural = 1
+        c.hit_becomes(False)
 
 
 # --------------------------------------------------------------------------

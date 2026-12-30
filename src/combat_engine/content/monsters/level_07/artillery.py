@@ -297,7 +297,7 @@ def m2987a3(c: Cast) -> None:
     me = c.me
     start = c.here
     guards = [c.bonus(d, 4, until=When.EOT, on=me, kind="untyped") for d in DEFENCES]
-    c.move(3)
+    c.jump(3)
     c.move(max(0, c.speed_of() - 3))
     for guard in guards:
         if guard is not None:

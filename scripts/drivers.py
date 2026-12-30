@@ -81585,6 +81585,202 @@ def a_grab_that_is_over_costs_nothing_more(out: Result) -> None:
              "and a grab set aside for a while comes back")
 
 
+def a_card_can_say_miss_or_critical(out: Result) -> None:
+    """"The attack automatically misses", "the ally instead scores a critical hit": what the
+    card makes of a blow, with the die left as it fell. #2388."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import DamageApplied, Hit, Miss, PowerUsed
+    from combat_engine.engine.resolve import attack
+    from combat_engine.engine.types import Defense, Keyword
+
+    def board(ref: str):  # noqa: ANN202
+        world = World(Grid(24, 14), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        me = loader.spawn(world, ref, (9, 7), team=Team.ENEMY)
+        foe = chargen.spawn(world, chargen.Character("wizard", 10, [], race="r7"), (12, 7))
+        for one in (me, foe):
+            world.need(one, Health).hp = 300
+        world.encounter.start()
+        return world, me, foe
+
+    def say(world: World, me: int, ref: str) -> None:
+        REGISTRY[ref].body(Cast(world=world, me=me, ref=ref, target=me, targets=[me]))
+
+    def blow(world: World, who: int, at: int, power: str, face: int,
+             among: tuple[int, ...] = ()) -> tuple[str, int]:
+        """What came of it, and what the die showed."""
+        mark = len(world.bus.log)
+        world.rng.loaded = face
+        got = attack(world, who, at, power=power, vs=Defense.AC, bonus=60,
+                     among=among or (at,))
+        world.rng.loaded = None
+        told = [type(e).__name__ for e in world.bus.log[mark:] if isinstance(e, (Hit, Miss))]
+        return ("crit" if got.critical else told[-1].lower()), got.natural
+
+    shot = next(r for r, p in REGISTRY.items() if p.cls == "wizard" and p.level == 1
+                and p.reach.kind == "ranged" and p.attack and Keyword.FEAR not in p.keywords)
+    swing = next(r for r, p in REGISTRY.items() if p.cls == "fighter" and p.level == 1
+                 and p.reach.kind == "melee" and p.attack)
+    burst = next(r for r, p in REGISTRY.items() if p.cls == "wizard" and p.level == 1
+                 and p.reach.kind == "area_burst" and p.attack)
+    scare = next(r for r, p in REGISTRY.items() if Keyword.FEAR in p.keywords and p.attack
+                 and p.cls in ("wizard", "cleric", "warlock"))
+
+    world, me, foe = board("m76")
+    out.that(blow(world, foe, me, shot, 12) == ("hit", 12), "a shot hits m76 as a rule")
+    say(world, me, "m76a4")
+    got = [blow(world, foe, me, ref, face)
+           for ref, face in ((shot, 12), (shot, 20), (swing, 12), (burst, 12))]
+    out.that(got == [("miss", 12), ("crit", 20), ("hit", 12), ("hit", 12)],
+             "m76a4: ranged attacks miss it, but for a critical; a blade or a burst does not",
+             str(got))
+
+    world, me, foe = board("m3448")
+    say(world, me, "m3448a3")
+    plain, feared = blow(world, foe, me, shot, 12), blow(world, foe, me, scare, 12)
+    hurt: list[int] = []
+    world.bus.on(DamageApplied, lambda ev: hurt.append(ev.target))
+    until = world.round + 3
+    world.rng.loaded = 2
+    enc = world.encounter
+    assert enc is not None
+    while world.round < until and enc.advance() is not None:
+        pass
+    out.that(plain == ("hit", 12) and feared == ("miss", 12),
+             "m3448a3: a fear attack misses it, and the die still says 12", f"{plain} {feared}")
+    out.that(hurt.count(me) > 1 and hurt.count(foe) > 1,
+             "m3448a3: both burn, round after round until they save", str(hurt))
+
+    ends = set()
+    for face in (9, 10):
+        # The one die is both the attack's and the card's.
+        world, me, foe = board("m6003")
+        ends.add(blow(world, foe, me, shot, face))
+    out.that(ends == {("hit", 9), ("miss", 10)},
+             "m6003a3: on a 10 or higher the attack misses", str(ends))
+
+    world, me, foe = board("m5778")
+    pal = loader.spawn(world, "m75", (11, 7), team=Team.ENEMY)
+    got = blow(world, pal, foe, next(r for r in REGISTRY if r.startswith("m75a")
+                                     and REGISTRY[r].attack), 12)
+    out.that(got == ("crit", 12), "m5778a5: a friend's hit is a critical, on a 12", str(got))
+
+    def heroes(row: str, far: int = 0) -> tuple[World, int, int, int]:
+        """A hero with the item, the one who is hit, and the one who hits."""
+        world = World(Grid(24, 14), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        hero = pal = chargen.spawn(
+            world, chargen.Character("cleric", 10, [], race="r7"), (12, 9))
+        if far:
+            pal = chargen.spawn(
+                world, chargen.Character("fighter", 10, [], race="r7"), (12 + far, 9))
+        bad = loader.spawn(world, "m75", (12 + far, 8), team=Team.ENEMY)
+        world.encounter.start()
+        world.need(hero, Powers).known.append(row)
+        world.encounter.triggers.disarm()
+        world.encounter.triggers.arm()
+        return world, hero, pal, bad
+
+    for far, want in ((4, "miss"), (8, "hit")):
+        world, _, pal, bad = heroes("i3467p1", far)
+        got = blow(world, bad, pal, "m75a0", 12)
+        used = any(isinstance(e, PowerUsed) and e.power == "i3467p1"
+                   for e in world.bus.log)
+        out.that(got == (want, 12) and used is (want == "miss"),
+                 f"i3467p1: a hit on a friend {far} squares off: {want}", f"{got} {used}")
+
+    world, hero, _, bad = heroes("i1375p1")
+    got = blow(world, bad, hero, "m75a0", 12)
+    out.that(got == ("crit", 12), "i1375p1: the second roll hits, so it is a critical",
+             str(got))
+
+
+def a_card_that_jumps_jumps(out: Result) -> None:
+    """"The m104 jumps up to 5 squares and then uses bite." Twelve cards walked. #2388."""
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import DamageApplied, Hit, Moved, OpportunityWindow
+    from combat_engine.engine.query import distance_between, has_running_start
+    from combat_engine.engine.skills import modifier
+
+    def board(ref: str, *foes: tuple[int, int]):  # noqa: ANN202
+        world = World(Grid(24, 14), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        me = loader.spawn(world, ref.partition("a")[0], (9, 7), team=Team.ENEMY)
+        them = [loader.spawn(world, "m75", at, team=Team.PC) for at in foes]
+        for one in them:
+            world.need(one, Health).hp = 500
+        world.encounter.start()
+        return world, me, them
+
+    def use(world: World, ref: str, me: int, trigger: object = None) -> list:
+        mark = len(world.bus.log)
+        world.rng.loaded = 20
+        REGISTRY[ref].body(Cast(world=world, me=me, ref=ref, trigger=trigger))
+        world.rng.loaded = None
+        return world.bus.log[mark:]
+
+    def swings(log: list) -> list[int]:
+        """Who got to swing at it for moving."""
+        return [e.actor for e in log if isinstance(e, OpportunityWindow) and not e.cancelled]
+
+    free = {"m104a2": True, "m134a2": True, "m134a3": True, "m5008a3": True, "m5009a3": True,
+            "m5010a4": True, "m4922a1": True, "m2987a3": False, "m3111a4": False,
+            "m3114a3": False, "m2914a2": False}
+    for ref, safe in free.items():
+        world, me, _ = board(ref, (8, 7), (14, 7))
+        log = use(world, ref, me)
+        steps = [e for e in log if isinstance(e, Moved) and e.actor == me]
+        opened = bool(swings(log))
+        out.that(bool(steps) and getattr(steps[0], "leapt_", False) and opened is not safe,
+                 f"{ref}: jumps, and {'provokes nothing' if safe else 'provokes'}",
+                 f"{len(steps)} steps, provoked {opened}")
+
+    for ref in ("m104a2", "m134a2"):
+        world, me, (foe,) = board(ref, (13, 7))
+        log = use(world, ref, me)
+        out.that(distance_between(world, me, foe) == 1
+                 and any(isinstance(e, Hit) and e.target == foe for e in log)
+                 and any(isinstance(e, DamageApplied) and e.target == foe for e in log),
+                 f"{ref}: comes down beside somebody, and bites")
+
+    world, me, (first, other) = board("m2914", (10, 7), (15, 7))
+    log = use(world, "m2914a2", me, Hit(attacker=me, target=first, power="m2914a0",
+                                        critical=False))
+    out.that([e.target for e in log if isinstance(e, Hit)] == [other]
+             and first not in swings(log),
+             "m2914a2: leaves the one it bit, who gets no swing, and bites another")
+
+    for ref, more in (("m1087a5", 5), ("i2858x1", 5), ("i2743x1", 2), ("i748x1", 2),
+                      ("i3215x1", 2)):
+        world, me, _ = board("m1087a5" if ref[0] == "m" else "m75", (20, 12))
+        if ref[0] == "i":
+            use(world, ref, me)
+        enc = world.encounter
+        assert enc is not None
+        while world.round < 3 and enc.advance() is not None:
+            pass
+        got = (modifier(world, me, "athletics", purpose="jump")
+               - modifier(world, me, "athletics"))
+        out.that(got == more and (more == 2 or has_running_start(world, me)),
+                 f"{ref}: +{more} to jump, and to nothing else, for as long as it's worn or"
+                 " borne", str(got))
+
+    opened = []
+    for ref in ("m75", "m2948"):
+        world, me, _ = board(ref, (8, 7), (20, 12))
+        mark = len(world.bus.log)
+        Cast(world=world, me=me, ref=f"{ref}a0").jump(3)
+        opened.append(bool(swings(world.bus.log[mark:])))
+    out.that(opened == [True, False], "m2948a5: its jumps provoke nothing", str(opened))
+
+
 def a_grab_pays_only_while_it_holds(out: Result) -> None:
     """Every card that grabs and does something each time it is sustained. #2675, #2674.
 
@@ -245964,6 +246160,10 @@ DRIVERS = {
              "an obscured zone hides who is in it, and is no wall (#2388)"),
     "grab_over": (a_grab_that_is_over_costs_nothing_more,
                   "a grab that was escaped is not sustained and does no harm"),
+    "says_miss": (a_card_can_say_miss_or_critical,
+                  "a card can make a blow miss, or a critical, without touching the die"),
+    "jump_cards": (a_card_that_jumps_jumps,
+                   "a card that says jump jumps, toward whoever it then attacks"),
     "grab_pays": (a_grab_pays_only_while_it_holds,
                   "a sustained grab hurts while it holds, and is as hard to escape as printed"),
     "ground_walks": (a_printed_walk_crosses_its_ground,

@@ -417,15 +417,9 @@ def m134a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m134a2(c: Cast) -> None:
-    """Jump first, then bite whatever the jump put it next to.
-
-    The target is chosen after the movement rather than before it, which is
-    the printed order and the only one that makes the jump worth anything --
-    so the row declares no target of its own and lets m134a1 pick. `use`
-    reports that the bite went off and not whether it landed, so the prone
-    is paid off the bus.
-    """
-    _guarded_move(c, 6)
+    """The bite picks its own target, from wherever the jump lands. `use` reports that it
+    went off and not whether it hit, so the prone is paid off the bus."""
+    c.jump(6, toward=min(c.enemies(), key=c.distance, default=None), no_provoke=True)
     for who in _struck(c, "m134a1", 1):
         c.prone(on=who)
 
@@ -439,7 +433,7 @@ def m134a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m134a3(c: Cast) -> None:
-    _guarded_move(c, 10)
+    c.jump(10, no_provoke=True)
 
 
 # --------------------------------------------------------------------------
@@ -767,7 +761,7 @@ def m3111a4(c: Cast) -> None:
 
     watching = c.watch(Miss, flinched, until=When.ENCOUNTER, on=me, label="m3111a4")
     try:
-        c.move(4)
+        c.jump(4)
     finally:
         if guard is not None:
             c.world.effects.end(guard, "the jump is over")

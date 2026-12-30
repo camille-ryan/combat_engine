@@ -627,7 +627,7 @@ def m3114a3(c: Cast) -> None:
     windows = c.watch(OpportunityWindow, opened, until=When.EOT, on=me, label=f"{c.ref} open")
     misses = c.watch(Miss, fumbled, until=When.EOT, on=me, label=f"{c.ref} missed")
     try:
-        c.move(4)
+        c.jump(4)
     finally:
         for hold in (guard, windows, misses):
             if hold is not None:
