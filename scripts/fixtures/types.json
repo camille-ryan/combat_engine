@@ -4,9 +4,7 @@
     "invalid-argument-type|Argument to `set.__init__` is incorrect": 1,
     "invalid-argument-type|Argument to function `_behind` is incorrect": 1,
     "invalid-argument-type|Argument to function `_since` is incorrect": 1,
-    "invalid-argument-type|Argument to function `candidates` is incorrect": 1,
-    "not-subscriptable|Cannot subscript object of type `object` with no `__getitem__` method": 1,
-    "unsupported-operator|Unsupported `|=` operation": 1
+    "not-subscriptable|Cannot subscript object of type `object` with no `__getitem__` method": 1
   },
   "scripts/blocked.py": {},
   "scripts/cards.py": {},
@@ -21,9 +19,7 @@
   "scripts/guides.py": {
     "not-subscriptable|Cannot subscript object of type `None` with no `__getitem__` method": 2
   },
-  "scripts/legs.py": {
-    "invalid-argument-type|Argument to function `dump` is incorrect": 1
-  },
+  "scripts/legs.py": {},
   "scripts/lint.py": {},
   "scripts/show.py": {},
   "scripts/vocab.py": {
@@ -33,35 +29,18 @@
     "invalid-assignment|Object of type `bool` is not assignable to attribute `USE_RATINGS` of type `Literal[True]`": 1
   },
   "src/combat_engine/api/render.py": {
-    "invalid-argument-type|Argument to class `tuple` is incorrect": 3,
     "invalid-argument-type|Argument to function `_option_label` is incorrect": 1,
-    "invalid-argument-type|Argument to function `adjacent` is incorrect": 1,
     "invalid-argument-type|Argument to function `area_of` is incorrect": 1
   },
-  "src/combat_engine/chargen/__init__.py": {
-    "invalid-argument-type|Argument to function `_fits` is incorrect": 1
-  },
-  "src/combat_engine/engine/actions.py": {
-    "invalid-argument-type|Argument to bound method `World.despawn` is incorrect": 2,
-    "invalid-argument-type|Argument to function `shift` is incorrect": 1
-  },
+  "src/combat_engine/chargen/__init__.py": {},
+  "src/combat_engine/engine/actions.py": {},
   "src/combat_engine/engine/cast.py": {
     "invalid-argument-type|Argument is incorrect": 1,
-    "invalid-argument-type|Argument to bound method `Bus.on` is incorrect": 1,
     "invalid-argument-type|Argument to bound method `Cast._caught` is incorrect": 1,
-    "invalid-argument-type|Argument to bound method `Cast.damage` is incorrect": 1,
-    "invalid-argument-type|Argument to bound method `Cast.half_damage` is incorrect": 1,
-    "invalid-argument-type|Argument to bound method `Effects.apply` is incorrect": 4,
-    "invalid-argument-type|Argument to bound method `Grid.lift` is incorrect": 1,
-    "invalid-argument-type|Argument to bound method `World.get` is incorrect": 4,
+    "invalid-argument-type|Argument to bound method `World.get` is incorrect": 1,
     "invalid-argument-type|Argument to bound method `list.append` is incorrect": 1,
     "invalid-argument-type|Argument to function `has_sense` is incorrect": 1,
-    "invalid-argument-type|Argument to function `heal` is incorrect": 1,
-    "invalid-argument-type|Argument to function `living` is incorrect": 1,
-    "invalid-argument-type|Argument to function `reach_of` is incorrect": 1,
-    "invalid-argument-type|Argument to function `spend_surge` is incorrect": 1,
-    "invalid-argument-type|Argument to function `surge_value` is incorrect": 1,
-    "invalid-assignment|Object of type `<class 'Hit'> | <class 'Miss'>` is not assignable to `str`": 1
+    "invalid-argument-type|Argument to function `reach_of` is incorrect": 1
   },
   "src/combat_engine/engine/components.py": {},
   "src/combat_engine/engine/dsl.py": {
@@ -84,8 +63,7 @@
   "src/combat_engine/engine/query.py": {},
   "src/combat_engine/engine/relations.py": {},
   "src/combat_engine/engine/resolve.py": {
-    "invalid-assignment|Object of type `Defense` is not assignable to attribute `vs` on type `Hit | Miss`": 2,
-    "invalid-assignment|Object of type `str` is not assignable to attribute `hand` on type `Hit | Miss`": 2
+    "invalid-assignment|Object of type `Defense` is not assignable to attribute `vs` on type `Hit | Miss`": 1
   },
   "src/combat_engine/engine/triggers.py": {},
   "src/combat_engine/etl/build.py": {
