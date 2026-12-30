@@ -185430,7 +185430,7 @@ def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
     next answer. Each choice is scored forwards, backwards and with nothing asked
     before it. A shift is asked before the blow that counts squares shifted.
     """
-    from combat_engine import story
+    from combat_engine import chargen, story
     from combat_engine.engine import Encounter
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
@@ -185481,6 +185481,22 @@ def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
     after = T.row_damage(w, eid, "m5444a0")
     out.that(sound == after > 0, "**nor does what the last try laid, once a stance is tried**",
              f"alone {sound}, after a stance {after}")
+
+    # A shroud's payoff is laid once a board. It was swept off with the rest of the try,
+    # and the board still held it for done. #2665.
+    def shroud(first: bool) -> float:
+        T.clear()
+        w, foe = _measured("m80")
+        eid = chargen.spawn(w, chargen.Character("assassin", 5, []), (5, 6))
+        Encounter(w).start()
+        T.keep_up(w)
+        if first:
+            T.row_damage(w, eid, "p9400")
+        return T.mark_gain(w, eid, "p9400", "mba", foe)
+
+    alone, after = shroud(False), shroud(True)
+    out.that(alone == after > 0, "a shroud pays the same, however often it was tried before",
+             f"alone {alone}, after a try {after}")
 
     # This one rolls a check when it is tried. #2136.
     seen = []
