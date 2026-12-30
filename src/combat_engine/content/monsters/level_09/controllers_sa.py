@@ -2706,9 +2706,8 @@ def m5655a4(c: Cast) -> None:
 )
 def m5719a0(c: Cast) -> None:
     """Both sentences, through the shape `_two_turns` settles: a second slot
-    ten counts under its own, and `Budget.immediate_round` stamped out of
-    date at the top of each turn, which is what "two a round but only one
-    between one turn and the next" measures."""
+    ten counts under its own, and an immediate action back at the start of each
+    turn, as everybody has. #2670."""
     _two_turns(c)
 
 

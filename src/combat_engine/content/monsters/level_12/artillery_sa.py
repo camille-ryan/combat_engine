@@ -484,9 +484,7 @@ def m1003a6(c: Cast) -> None:
     every other double turn in the tree puts one; the independent roll is a
     question about where the slot sits rather than about acting twice.
     "Its ability to take immediate actions refreshes on each of its turns"
-    is `Budget.immediate_round` -- `Encounter.can_spend` refuses one while
-    that stamp equals the round, so clearing it on each `TurnStart` *is* the
-    refresh. `_two_turns` holds both.
+    is everybody's rule. #2670.
     """
     _two_turns(c)
 

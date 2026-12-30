@@ -1208,7 +1208,7 @@ def m4398a7(c: Cast) -> None:
     """The flight plays through `c.flee`, and so does the ban now.
 
     No new argument was needed. `Encounter.can_spend` allows an immediate
-    only while `Budget.immediate_round` is not this round and an
+    only while none was taken since its last turn began, and an
     opportunity only while `Budget.opportunity_turn` is not this turn --
     both are one-per-window stamps -- so **consuming** each is the ban.
     `Encounter.spend` is the public door that writes them, which keeps the

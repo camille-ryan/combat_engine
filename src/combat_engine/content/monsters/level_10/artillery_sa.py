@@ -63,7 +63,6 @@ from combat_engine.engine import (
     ActionType,
     AreaBurst,
     Attack,
-    Budget,
     Cast,
     CloseBlast,
     CloseBurst,
@@ -287,23 +286,9 @@ def m115739a0(c: Cast) -> None:
     spliced slot ten counts under its own, which is where every other
     stat block of this kind puts one.
 
-    "Two immediate actions a round but only one between turns" is not a
-    second budget -- it is `Budget.immediate_round`, which `can_spend`
-    refuses against while the stamp equals the round. Stamping it out of
-    date at the top of each of its two turns gives exactly two a round and
-    one between any two of them. On `TurnStart`, which `_begin` emits
-    after the refresh rather than before (m193a3 is the precedent)."""
-    me = c.me
+    "Two immediate actions a round but only one between turns" needs nothing more: the
+    action comes back at the start of each of its turns, as everybody's does. #2670."""
     _double_turn(c)
-
-    def refresh(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.immediate_round = -1
-
-    c.watch(TurnStart, refresh, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 @power(

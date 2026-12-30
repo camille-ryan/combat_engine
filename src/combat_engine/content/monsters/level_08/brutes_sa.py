@@ -109,7 +109,7 @@ from combat_engine.engine import (
     power,
     use,
 )
-from combat_engine.engine.components import Budget, Initiative
+from combat_engine.engine.components import Initiative
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackDeclared,
@@ -134,36 +134,19 @@ from combat_engine.engine.triggers import Trigger, about_me, ally_within, both, 
 
 
 def _two_turns(c: Cast) -> None:
-    """"Two initiative checks and a full turn on each", with the immediate
-    action the second sentence of that card always talks about.
+    """"Two initiative checks and a full turn on each."
 
     The slot is `c.extra_turn` ten counts under its own, where `_double_turn`
     and `m193a3` both put one: `c.extra_turn` wants a count rather than a
     roll, and a second *independent* roll is a question about where the slot
     sits rather than about whether the creature acts twice.
 
-    The second half is not free, which the rows carrying this card had
-    assumed. `Budget.refresh` does not touch `immediate_round` and
-    `Encounter.can_spend` refuses an immediate while that stamp equals the
-    round -- so a creature with two turns still gets **one** immediate
-    action a round. Stamping it out of date at the top of each of its own
-    turns is the printed line exactly: one between any two turns, two over
-    the round. It has to be on `TurnStart`, which `_begin` emits after the
-    budget is refreshed.
+    The immediate action comes back at the start of each of its turns, as everybody's
+    does, so it has two a round and one between any two turns. #2670.
     """
-    me = c.me
-    init = c.world.get(me, Initiative)
+    init = c.world.get(c.me, Initiative)
     if init is not None:
         c.extra_turn(init.rolled + 10)
-
-    def refresh(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.immediate_round = -1
-
-    c.watch(TurnStart, refresh, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 def _kin_adjacent(c: Cast, ref: str) -> bool:

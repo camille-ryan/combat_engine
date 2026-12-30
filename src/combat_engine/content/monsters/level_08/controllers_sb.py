@@ -865,13 +865,11 @@ def m5554a0(c: Cast) -> None:
 )
 def m5554a1(c: Cast) -> None:
     """A second initiative slot, the shape `level_10/soldiers.py`'s
-    `m192a0` already uses. The immediate-action half is noted rather than
-    written: `Encounter` already caps at one a round and one opportunity
-    action per other creature's turn, and nothing here raises either."""
+    `m192a0` already uses. Its immediate action comes back at the start of each
+    turn, as everybody's does: two a round, one between turns. #2670."""
     init = c.world.get(c.me, Initiative)
     if init is not None:
         c.extra_turn(init.rolled + 10)
-    c.note(f"{c.ref}: it may take two immediate actions a round, one between turns")
 
 
 @power(

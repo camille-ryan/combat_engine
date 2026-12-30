@@ -683,14 +683,12 @@ def m192a0(c: Cast) -> None:
     Both are full turns here, so unlike the solos there is nothing to spend
     out of the second turn's budget.
 
-    The immediate-action half is noted rather than written: `Encounter`
-    already allows one immediate action per round and one opportunity action
-    per other creature's turn, and nothing can raise either ceiling.
+    The immediate action comes back at the start of each of its turns, as everybody's
+    does: two a round, one between turns. #2670.
     """
     init = c.world.get(c.me, Initiative)
     if init is not None:
         c.extra_turn(init.rolled + 10)
-    c.note("m192a0: it may take two immediate actions a round, one between turns")
 
 
 @power(

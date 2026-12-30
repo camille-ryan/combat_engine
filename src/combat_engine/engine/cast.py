@@ -18634,29 +18634,23 @@ class Cast:
         an immediate and an opportunity**, and `Encounter.can_spend` gates
         both on a stamp:
 
-            immediate     refused while `budget.immediate_round == round`
+            immediate     refused while `budget.immediate_round >= 0`
             opportunity   refused while `budget.opportunity_turn == stamp`
 
         So the bar is those two stamps written as *already spent* at the
         start of `during`'s turn. That is narrower than any condition and
         exactly what the sentence asks.
 
-        **`m193a3` is the precedent and it runs the other way**, which is
-        why the shape is known to work: the two-headed solo writes
-        `immediate_round = -1` at the top of each of its turns to *refresh*
-        an immediate the rules would refuse. Same stamp, same `TurnStart`
-        hook, opposite value -- and its note carries the timing that
-        matters here too, that `_begin` emits `TurnStart` **after** the
-        budget is refreshed rather than before, so a stamp written on that
-        event is not undone.
+        `_begin` emits `TurnStart` **after** the budget is refreshed rather than
+        before, so a stamp written on that event is not undone.
 
         Re-stamped every turn rather than once, because the budget is
         refreshed each round and a single write would lapse after one.
 
         **And it is put back at the end of that turn, which the first
-        version did not do.** `immediate_round` is compared against the
-        *round*, not the turn, so stamping it and walking away barred the
-        immediate for every remaining turn of the round -- measured:
+        version did not do.** `immediate_round` stands until the creature's own
+        turn, so stamping it and walking away barred the immediate for every
+        turn until then -- measured:
         `can_spend(IMMEDIATE)` still False on the next creature's turn,
         where the card says the bar is over. `opportunity_turn` did not
         have the fault, because its stamp carries the turn index and stops

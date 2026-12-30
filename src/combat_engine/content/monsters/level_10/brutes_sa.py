@@ -61,7 +61,6 @@ from combat_engine.engine import (
     WILL,
     ActionType,
     Attack,
-    Budget,
     Cast,
     CloseBlast,
     CloseBurst,
@@ -694,21 +693,8 @@ def m2069a2(c: Cast) -> None:
     """Two turns a round, one set of actions to each head: the shape
     `_double_turn` settled, a second spliced slot ten counts under its own.
 
-    "Immediate actions refresh on each of its turns" is
-    `Budget.immediate_round` -- `can_spend` refuses while that stamp equals
-    the round, so stamping it out of date at the top of each turn is the
-    printed refresh. m193a3 is the worked precedent for the pair."""
-    me = c.me
+    "Immediate actions refresh on each of its turns" is everybody's rule. #2670."""
     _double_turn(c)
-
-    def refresh(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.immediate_round = -1
-
-    c.watch(TurnStart, refresh, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 @power(

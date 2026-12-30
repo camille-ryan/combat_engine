@@ -265,11 +265,12 @@ def _has_ongoing(c: Cast, who: int, dtype: DamageType) -> bool:
 
 def _double_turn(c: Cast) -> None:
     """An elite or solo acting twice a round: a spliced second initiative
-    slot, the shape `m192a0` (a level below) already settled."""
+    slot, the shape `m192a0` (a level below) already settled. "Two immediate actions per
+    round but only one between one turn and the next" needs nothing more: the action
+    comes back at the start of each turn. #2670."""
     init = c.world.get(c.me, Initiative)
     if init is not None:
         c.extra_turn(init.rolled + 10)
-    c.note(f"{c.ref}: it may take two immediate actions a round, one between turns")
 
 
 def _ca_synergy(c: Cast) -> None:

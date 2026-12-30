@@ -1981,9 +1981,7 @@ def m4755a4(c: Cast) -> None:
 
 @power("m5096a0", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m5096a0(c: Cast) -> None:
-    """A second immediate action while bloodied: `Encounter.spend` is
-    what limits one to a round, so the exemption is read where that is
-    enforced rather than modelled with a second budget."""
+    """`Encounter.can_spend` reads the bonus. #2670."""
     me = c.me
     c.bonus("immediate_actions", 1, on=me, until=When.ENCOUNTER, when=lambda _ctx: c.bloodied(me))
 

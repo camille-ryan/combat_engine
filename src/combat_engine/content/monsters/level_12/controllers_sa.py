@@ -4356,25 +4356,12 @@ def m3804a3(c: Cast) -> None:
     `c.extra_turn` says, and ten counts under its own is where the levels
     below put one.
 
-    The last sentence is `Budget.immediate_round`: `Encounter.can_spend`
-    refuses an immediate action while that stamp equals the round, so stamping
-    it out of date at the top of each of its turns is exactly the printed
-    refresh -- and it has to be done on `TurnStart`, which `_begin` emits
-    after the budget is refreshed rather than before.
+    The last sentence is everybody's rule: an immediate action comes back at the start
+    of each turn. #2670.
     """
-    me = c.me
-    init = c.world.get(me, Initiative)
+    init = c.world.get(c.me, Initiative)
     if init is not None:
         c.extra_turn(at=init.rolled + 10)
-
-    def refresh(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.immediate_round = -1
-
-    c.watch(TurnStart, refresh, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 @power(

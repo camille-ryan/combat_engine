@@ -2944,15 +2944,18 @@ class Powers:
 class Budget:
     """The action economy for one turn.
 
-    `immediate_round` and `opportunity_turn` are stamped with the round and
-    the turn they were spent on, because their limits are per round and per
-    *other creature's* turn rather than per own turn.
+    `opportunity_turn` is stamped with the turn it was spent on, because its limit is per
+    *other creature's* turn. `immediate_round` is the round of the last immediate action,
+    or -1 for one still in hand. It comes back at the start of the creature's own turn:
+    after taking one, it "can't take another one until the start of its next turn". #2670.
     """
 
     standard: int = 1
     move: int = 1
     minor: int = 1
     immediate_round: int = -1
+    #: How many it has taken since its turn began. "Two instead of one" reads it.
+    immediates: int = 0
     opportunity_turn: int = -1
 
     #: Actions granted **for one purpose only**, keyed `"<purpose>:<cost>"`.
@@ -2979,6 +2982,8 @@ class Budget:
         self.standard = 1
         self.move = 1
         self.minor = 1
+        self.immediate_round = -1
+        self.immediates = 0
         self.earmarked.clear()
 
 

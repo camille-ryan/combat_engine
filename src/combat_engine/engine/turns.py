@@ -223,6 +223,14 @@ def _acts(world: World, eid: int) -> bool:
     return alive(world, eid)
 
 
+def _extra_immediates(world: World, eid: int) -> int:
+    """Immediate actions between its turns beyond the one everybody has. #2670."""
+    from .components import Mods
+
+    mods = world.get(eid, Mods)
+    return mods.total("immediate_actions", {}) if mods is not None else 0
+
+
 class Encounter:
     """One fight. Owns the clock; owns nothing else."""
 
@@ -834,9 +842,9 @@ class Encounter:
         if what in (ActionType.FREE, ActionType.NONE):
             return True
         if what in (ActionType.IMMEDIATE_INTERRUPT, ActionType.IMMEDIATE_REACTION):
-            return (
-                can_react(self.world, eid, ignoring=ignoring)
-                and budget.immediate_round != self.world.round
+            return can_react(self.world, eid, ignoring=ignoring) and (
+                budget.immediate_round < 0
+                or 0 < budget.immediates <= _extra_immediates(self.world, eid)
             )
         if what is ActionType.OPPORTUNITY:
             from .components import Mods
@@ -884,6 +892,7 @@ class Encounter:
             return True
         if what in (ActionType.IMMEDIATE_INTERRUPT, ActionType.IMMEDIATE_REACTION):
             budget.immediate_round = self.world.round
+            budget.immediates += 1
             return True
         if what is ActionType.OPPORTUNITY:
             budget.opportunity_turn = self._turn_stamp()

@@ -50126,9 +50126,9 @@ def a_bar_lasts_one_creatures_turn(out: Result) -> None:
     writes those two as already spent at the start of `during`'s turn.
 
     **The restore is the half this drives hardest, because the first
-    version did not have it.** `immediate_round` is compared against the
-    *round* and not the turn, so stamping it and walking away barred the
-    immediate for every remaining turn of the round -- the card says the
+    version did not have it.** `immediate_round` stands until the creature's
+    own turn, so stamping it and walking away barred the
+    immediate for every turn until then -- the card says the
     bar is over when the turn is. `opportunity_turn` never had the fault:
     its stamp carries the turn index and stops matching on its own, which
     is why only one of the two was visibly wrong.
@@ -50186,8 +50186,8 @@ def a_bar_lasts_one_creatures_turn(out: Result) -> None:
     turn(TurnEnd(actor=caster, round=world.round))
     out.that(can(barred, IMM),
              "the immediate comes back when the caster's turn ENDS --"
-             " `immediate_round` is compared against the round, so a stamp"
-             " left standing would bar it for the whole round")
+             " `immediate_round` stands until the creature's own turn, so a stamp"
+             " left standing would bar it until then")
     out.that(can(barred, OPP), "and so does the opportunity")
 
     turn(TurnStart(actor=caster, round=world.round))
@@ -81509,6 +81509,84 @@ def a_blow_of_two_types_is_both(out: Result) -> None:
     out.that(c.is_(Condition.WEAKENED, on=foe) and [n for n, _t in burning(world, foe)] == [10],
              "**a worse burn puts out the burn, and not the weakness beside it**",
              str(burning(world, foe)))
+
+
+def an_immediate_action_comes_back_on_your_turn(out: Result) -> None:
+    """After an immediate action, no other *"until the start of its next turn"*.
+
+    It came back when the round's number changed, so whoever reacted late in one round
+    could react again early in the next, and whoever reacted before their turn was done
+    for the round. #2670.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.components import Health, Initiative
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import ActionType
+
+    act = ActionType.IMMEDIATE_REACTION
+
+    def board(kind: str = "m75"):  # noqa: ANN202
+        world = World(Grid(24, 14), Rng(3), Bus())
+        first = loader.spawn(world, "m75", (4, 6), team=Team.PC)
+        last = loader.spawn(world, kind, (10, 6), team=Team.ENEMY)
+        fight = Encounter(world)
+        world.add(first, Initiative(rolled=20))
+        world.add(last, Initiative(rolled=10))
+        fight.order = [first, last]
+        world.round = 1
+        fight._begin(first)
+        return world, fight, first, last
+
+    world, fight, first, last = board()
+    took = fight.spend(last, act)
+    again = fight.can_spend(last, act)
+    fight._begin(last)
+    fight._begin(first)
+    out.that(took and not again and fight.can_spend(last, act),
+             "one before its turn, and one more after it in the same round")
+    fight.spend(last, act)
+    world.round = 2
+    fight._begin(first)
+    out.that(not fight.can_spend(last, act),
+             "**and none when the round turns over, until its own turn**")
+    fight._begin(last)
+    fight._begin(first)
+    out.that(fight.can_spend(last, act), "then it has one again")
+
+    def between(who: int) -> int:
+        """How many it takes before somebody else's turn is over."""
+        n = 0
+        while n < 9 and fight.spend(who, act):
+            n += 1
+        return n
+
+    world, fight, first, last = board("m5096")
+    REGISTRY["m5096a0"].body(Cast(world=world, me=last, ref="m5096a0", origin=(10, 6)))
+    whole = between(last)
+    hp = world.need(last, Health)
+    hp.hp = hp.max_hp // 2
+    fight._begin(last)
+    fight._begin(first)
+    out.that((whole, between(last)) == (1, 2),
+             "m5096a0: one immediate action, and two while it is bloodied", str(whole))
+
+    for ref in ("m192a0", "m5554a1", "m193a3", "m2069a2", "m115739a0", "m3804a3",
+                "m5719a0"):
+        world, fight, first, last = board(ref.rsplit("a", 1)[0])
+        REGISTRY[ref].body(Cast(world=world, me=last, ref=ref, origin=(10, 6)))
+        slots = fight.order.count(last)
+        got = []
+        for who in fight.order:
+            fight._begin(who)
+            if who != last:
+                got.append(between(last))
+        fight._begin(last)
+        fight._begin(first)
+        got.append(between(last))
+        out.that(slots == 2 and got[-1] == 1 and max(got) == 1,
+                 f"{ref}: two turns a round, and one immediate action between any two",
+                 str((slots, got)))
 
 
 def every_type_of_a_blow_is_heard(out: Result) -> None:
@@ -245317,6 +245395,8 @@ DRIVERS = {
                   "a cloud blinds everybody in it but its maker (#2388)"),
     "mist": (a_mist_hides_whoever_stands_in_it,
              "an obscured zone hides who is in it, and is no wall (#2388)"),
+    "immediates": (an_immediate_action_comes_back_on_your_turn,
+                   "an immediate action comes back at the start of your turn (#2670)"),
     "types_heard": (every_type_of_a_blow_is_heard,
                     "a blow of two types is heard as both"),
     "both_types": (a_blow_of_two_types_is_both,
