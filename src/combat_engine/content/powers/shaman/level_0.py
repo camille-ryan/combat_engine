@@ -2,9 +2,8 @@
 opportunity attacks it threatens with.
 
 All four share one printed Trigger, "an enemy leaves a square adjacent to
-your spirit companion without shifting", which is `MoveStart` and not
-`MoveEnd`: the enemy has to still *be* beside the spirit for the sentence to
-be true, and by `MoveEnd` it has gone. `kind_` tells a walk from a shift.
+your spirit companion without shifting", which is `LeaveSquare`: each step, while
+it is still there. `kind_` tells a walk from a shift.
 """
 
 from __future__ import annotations
@@ -30,13 +29,13 @@ from combat_engine.engine import (
     Gear,
     Keyword,
     Melee,
-    MoveStart,
     Trigger,
     When,
     World,
     power,
 )
-from combat_engine.engine.query import adjacent, team
+from combat_engine.engine.events import LeaveSquare
+from combat_engine.engine.query import squares, team
 
 from ._spirit import beside, friends, near_spirit, spirit_present
 
@@ -77,20 +76,22 @@ def _no_spirit(world: World, eid: int) -> bool:
     return _spirit_of(world, eid) is None
 
 
-def _leaves_spirit(world: World, me: int, ev: MoveStart) -> bool:
+def _leaves_spirit(world: World, me: int, ev: LeaveSquare) -> bool:
+    """At each step, so walking past the spirit counts as walking away does. #2630."""
     spirit = _spirit_of(world, me)
     who = ev.actor
     return (
-        ev.kind_ == "walk"
+        ev.kind_ in ("walk", "run", "charge")
         and spirit is not None
         and who not in (me, spirit)
         and team(world, who) is not team(world, me)
-        and adjacent(world, spirit, who)
+        and ev.square not in ev.into_
+        and ev.square in world.grid.around(squares(world, spirit), 1)
     )
 
 
 LEAVES = Trigger(
-    MoveStart, _leaves_spirit, "an enemy leaves a square adjacent to your spirit"
+    LeaveSquare, _leaves_spirit, "an enemy leaves a square adjacent to your spirit"
 )
 
 
@@ -239,11 +240,8 @@ def p9732(c: Cast) -> None:
     requires_text="your spirit companion must be present",
 )
 def p9733(c: Cast) -> None:
-    """"Stops moving and must use a different action to resume" is the move
-    being cancelled -- an opportunity action resolves in the interrupt
-    window, so `MoveStart` has not happened yet and can be stopped."""
     if c.strike(from_=c.companion()):
-        c.cancel()
+        c.stops_moving()
 
 
 @power(

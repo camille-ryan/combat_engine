@@ -776,7 +776,7 @@ CATEGORIES: dict[str, dict] = {
                 # opens a named row whose printed Requirement is not met.
                 # Both are per-ref and neither is a blanket. #1424.
                 "ignore_requirement",
-                "no_run",
+                "no_run", "stops_moving",
                 "gains_property", "loses_property",
                 "no_basic", "no_coup_de_grace",
                 "no_healing", "no_hide", "no_recharge", "no_immediate", "no_provoke",
@@ -1697,7 +1697,7 @@ READERS: dict[str, list[str]] = {
         # actions done with your hands read it -- `actions._disabling`
         # and `actions._touching`. #1597.
         "hand_squares",
-        "moved_this_action", "moving_as", "openings_drawn", "on_the_ground",
+        "moved_this_action", "provoked_by_moving", "moving_as", "openings_drawn", "on_the_ground",
         "is_gone",
         # **A question about a ROW, not a creature**, and it sits here
         # because the thing it is about is movement: "does using this

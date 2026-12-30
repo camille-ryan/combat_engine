@@ -972,6 +972,17 @@ def conscious(world: World, eid: int) -> bool:
     return alive(world, eid) and not is_(world, eid, Condition.UNCONSCIOUS)
 
 
+def provoked_by_moving(world: World, taker: int, who: int) -> bool:
+    """"If a move provoked the attack": is `taker` answering a step of `who`'s right now?
+
+    Leaving a square gives the opening, and so does shooting or an area power beside
+    somebody. #2630.
+    """
+    window = world.provocation
+    return (window is not None and window.actor == taker and window.provoker == who
+            and getattr(window, "step", None) is not None)
+
+
 def is_(world: World, eid: int, c: Condition) -> bool:
     conds = world.get(eid, Conditions)
     return conds is not None and conds.has(c)

@@ -2810,26 +2810,17 @@ def m2350a0(c: Cast) -> None:
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d8", 4, dtype=DamageType.ACID),
     trigger=_M2350_PASSED,
-    on=Trigger(MoveEnd, _anyone_moves_within(2), _M2350_PASSED),
-    dropped=("c.halt()",),
+    on=Trigger(Moved, _anyone_moves_within(2), _M2350_PASSED),
 )
 def m2350a1(c: Cast) -> None:
-    """Asked on `MoveEnd`, where the creature has arrived: on `MoveStart`
-    nothing has happened yet and the distance would be measured from where it
-    set off.
-
-    "And the target stops moving" is the dropped clause. Nothing cuts a move
-    short -- `c.immobilized` stops the *next* one and `c.no_walk` takes the
-    action away rather than the remaining squares -- and a reaction has in any
-    case already let the move finish, so the two halves that do work are the
-    bite and the burn.
-    """
+    """Asked at each step, so it bites as the creature comes near."""
     who = getattr(c.trigger, "actor", None)
     if who is None or who == c.me or c.distance(who) > 2:
         return
     if c.strike(on=who):
         c.hit(on=who)
         c.ongoing(10, DamageType.ACID, on=who)
+        c.stops_moving(on=who)
 
 
 @power(

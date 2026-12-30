@@ -144,6 +144,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Does using this row let its **user** move? #1093's technique.
 - `query.prefers_range(world: 'World', eid: 'int') -> 'bool'`
   - Does this creature want to be *out* of melee?
+- `query.provoked_by_moving(world: 'World', taker: 'int', who: 'int') -> 'bool'`
+  - "If a move provoked the attack": is `taker` answering a step of `who`'s right now?
 - `query.ran_this_action(world: 'World', eid: 'int') -> 'bool'`
   - Was this creature's current move action a **run**?
 - `query.range_profile(world: 'World', eid: 'int') -> 'str'`

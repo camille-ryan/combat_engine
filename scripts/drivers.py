@@ -79761,6 +79761,135 @@ def a_stat_block_shoots_to_its_long_range(out: Result) -> None:
              "i2108p1 throws a sword 5/10", f"{far} {at}")
 
 
+def a_blow_can_end_a_move(out: Result) -> None:
+    """ "An enemy hit by your opportunity attack stops moving, if a move provoked the attack."
+    The enemy walked on. #2630."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Movement, Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import OpportunityWindow
+    from combat_engine.engine.movement import place, shift, walk
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import install
+
+    def board(cls: str, foe_ref: str = "m75", *, face: int = 19, powers: tuple[str, ...] = (),
+              **how: Any) -> tuple[Any, int, int]:
+        """The hero in the middle of row 5, the foe at the left end of row 4."""
+        world = World(Grid(24, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character(cls, 7, list(powers), race="r7", **how),
+                           (8, 5))
+        foe = loader.spawn(world, foe_ref, (5, 4), team=Team.ENEMY)
+        for who in (me, foe):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 900
+        world.encounter = Encounter(world)
+        install(world, world.encounter, {})
+        world.encounter.start()
+        while world.turn != foe:
+            world.encounter.advance()
+        world.rng.loaded = face
+        return world, me, foe
+
+    def past(world: Any, foe: int, kind: str = "walk") -> int:
+        """Row 4 from x=5 to x=13, and how far it got."""
+        path = [(x, 4) for x in range(6, 14)]
+        if kind == "shift":
+            shift(world, foe, path[-1], path=path)
+        else:
+            walk(world, foe, path, kind=kind)
+        return world.need(foe, Position).square[0]
+
+    world, _, foe = board("fighter", chassis="weaponmaster")
+    got = past(world, foe)
+    world.rng.loaded = 2
+    walk(world, foe, [(8, 4), (9, 4), (10, 4)])
+    again = world.need(foe, Position).square[0]
+    out.that(got == 7, "**a fighter's hit stops the enemy where it provoked**", str(got))
+    out.that(again > 7, "and with another action it can go on", str(again))
+    kind_ = {"chassis": "weaponmaster"}
+    out.that(past(*board("fighter", face=2, **kind_)[::2]) == 13, "a miss doesn't", "")
+    out.that(past(*board("fighter", **kind_)[::2], kind="run") == 7, "a run is stopped too", "")
+    out.that(past(*board("fighter", **kind_)[::2], kind="shift") == 13,
+             "a shift gives no opening", "")
+    out.that(past(*board("ranger")[::2]) == 13, "nor does anybody else's hit stop it", "")
+
+    # "If a move provoked the attack": shooting beside the fighter gives an opening too.
+    world, me, foe = board("fighter", chassis="weaponmaster")
+    place(world, foe, (7, 5))
+    halts = world.need(foe, Movement).halts
+    was = world.need(foe, Health).hp
+    Cast(world=world, me=foe, ref="m75a1", target=me, targets=[me]).provoke(me, on=foe)
+    out.that(world.need(foe, Health).hp < was and world.need(foe, Movement).halts == halts,
+             "a shot that provokes is hit too, and has no move to end",
+             str(was - world.need(foe, Health).hp))
+
+    # The monster with the same line, against a hero who walks past it.
+    for face, end in ((19, 7), (2, 13)):
+        world = World(Grid(24, 12), Rng(3), Bus())
+        hero = chargen.spawn(world, chargen.Character("ranger", 7, [], race="r7"), (5, 4))
+        it = loader.spawn(world, "m4212", (8, 5), team=Team.ENEMY)
+        for who in (hero, it):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 900
+        world.encounter = Encounter(world)
+        install(world, world.encounter, {})
+        world.encounter.start()
+        while world.turn != hero:
+            world.encounter.advance()
+        world.rng.loaded = face
+        out.that((far := past(world, hero)) == end, f"m4212 on a {face}: it gets to {end}",
+                 str(far))
+
+    # The shaman's: from the spirit, at each step, and never at a shift.
+    for ref, kind, end, hurt in (("p9733", "walk", 7, False), ("p9733", "charge", 7, False),
+                                 ("p9733", "shift", 13, False), ("p5388", "walk", 13, True),
+                                 ("p5388", "shift", 13, False)):
+        world, me, foe = board("shaman", powers=(ref,))
+        place(world, me, (8, 3))        # beside its way, with an opening of its own to use
+        c = Cast(world=world, me=me, ref="p6515")
+        world.decider = lambda _who, _kind, options, _prompt="": (
+            (8, 5) if (8, 5) in options else options[0])
+        c.call_companion()
+        spirit = must(c.companion(), "a spirit")
+        place(world, spirit, (8, 5))
+        was = world.need(foe, Health).hp
+        n = len(world.bus.log)
+        far = past(world, foe, kind)
+        ran = [e for e in world.bus.log[n:] if isinstance(e, OpportunityWindow)]
+        if end == 7:
+            out.that(not ran and any("stops moving" in str(e) for e in world.bus.log[n:]),
+                     f"{ref}: it is said, and one that has stopped gives no opening", str(ran))
+        out.that(far == end and (world.need(foe, Health).hp < was) is hurt,
+                 f"**{ref} as it passes the spirit by a {kind}: it gets to {end}**",
+                 f"{far} {was - world.need(foe, Health).hp}")
+
+    # Two reactions to a step nearby.
+    for who, ref, end in (("m2350", "m2350a1", 6), ("m3236", "m3236a2", None)):
+        world = World(Grid(24, 12), Rng(3), Bus())
+        hero = chargen.spawn(world, chargen.Character("ranger", 7, [], race="r7"),
+                             (5, 4) if end else (7, 4))
+        it = loader.spawn(world, who, (8, 5), team=Team.ENEMY)
+        for one in (hero, it):
+            world.need(one, Health).hp = world.need(one, Health).max_hp = 900
+        world.encounter = Encounter(world)
+        install(world, world.encounter, {})
+        world.encounter.start()
+        while world.turn != hero or world.round < 2:    # its reaction may be spent in the first
+            world.encounter.advance()
+        place(world, hero, (5, 4) if end else (7, 4))
+        world.rng.loaded = 19
+        at = world.need(hero, Position)
+        if end:
+            far = past(world, hero)
+            good = far == end
+        else:
+            walk(world, hero, [(6, 4), (5, 4), (4, 4), (3, 4), (2, 4)])
+            far = at.square[0]
+            good = far >= 5         # pushed one square, and no step of its own
+        out.that(good and not REGISTRY[ref].unfinished, f"**{ref} ends the move**", str(far))
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -184614,7 +184743,8 @@ def a_jump_is_worth_where_it_comes_down(out: Result) -> None:
         D.forget()
         w = World(bus=Bus(), grid=Grid(24, 13), rng=Rng(3))
         w.grid.blocking |= {(x, y) for x in range(24) for y in (5, 7)}
-        me = chargen.spawn(w, chargen.Character(who, 1, [], race="r7"), (5, 6))
+        # Nothing to throw across the gap instead: 5/10 is ten squares. #2628.
+        me = chargen.spawn(w, chargen.Character(who, 1, [], race="r7", carried=()), (5, 6))
         spawn(w, "m80", (11, 6))
         if gap == "pit":
             eid = terrain.arm(w, over, level=1, printed=must(terrain.named_trap("t:5"), "t:5"))
@@ -194757,9 +194887,10 @@ def a_monster_leaves_the_fallen_for_somebody_standing(out: Result) -> None:
     from combat_engine.policy import install
 
     pol = D.DoctrinePolicy()
-    world = World(Grid(30, 12), Rng(3), Bus())
+    world = World(Grid(60, 12), Rng(3), Bus())
     near = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (6, 5))
-    far = chargen.spawn(world, chargen.Character("wizard", 5, [], race="r7"), (28, 5))
+    # Out of its long range. #2628.
+    far = chargen.spawn(world, chargen.Character("wizard", 5, [], race="r7"), (50, 5))
     foe = loader.spawn(world, "m1000", (5, 5), team=Team.ENEMY)
     enc = Encounter(world)
     install(world, enc, {}, default=pol)
@@ -241602,6 +241733,8 @@ DRIVERS = {
                 "a card that says Sustain can be kept up, for what it says"),
     "long_shots": (a_stat_block_shoots_to_its_long_range,
                    "a monster bow reaches its long range, at -2 (#2628)"),
+    "stops_moving": (a_blow_can_end_a_move,
+                   "a hit ends the move it answers, where the card says so (#2630)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

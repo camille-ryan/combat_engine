@@ -36,8 +36,8 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.dsl import get
-from combat_engine.engine.events import AttackDeclared, AttackRolled, Moved
-from combat_engine.engine.query import alive, enemies, swung
+from combat_engine.engine.events import AttackDeclared, AttackRolled, Hit, Moved
+from combat_engine.engine.query import alive, enemies, provoked_by_moving, swung
 from combat_engine.engine.types import Ability
 
 from . import CHANNEL_DIVINITY
@@ -170,12 +170,6 @@ def fighter_opening(c: Cast) -> None:
     printed line names no bonus type and a typed one would refuse to stack
     with the weapon's.
 
-    The second sentence -- an enemy hit this way stops moving, if a move
-    provoked the attack -- is **not here**; see `docs/blocked.json`.
-    `movement.walk` asks `can_move` once, before the first step, and `step`
-    never asks again, so immobilising the mover inside the opportunity
-    window leaves it walking the rest of its path.
-
     One leg takes `cf:fighter-weaponmaster-f0` in place of this, and the printed
     sentence there says so outright.
     """
@@ -189,6 +183,13 @@ def fighter_opening(c: Cast) -> None:
         kind="untyped",
         when=lambda ctx: bool(ctx.get("opportunity")),
     )
+    me = c.me
+
+    def held(ev: Hit) -> None:
+        if ev.attacker == me and ev.opportunity and provoked_by_moving(c.world, me, ev.target):
+            c.stops_moving(on=ev.target)
+
+    c.watch(Hit, held, until=When.ENCOUNTER, on=me)
 
 
 #: The row this feature hands over. It is a real level 0 fighter row, so

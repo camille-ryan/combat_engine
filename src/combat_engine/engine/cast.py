@@ -27508,6 +27508,24 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         """
         return self.bonus("no_walk", 1, on=on, until=until, kind="untyped")
 
+    def stops_moving(self, *, on: int | None = None) -> bool:
+        """"The target stops moving", in the middle of its move. #2630.
+
+        It stays in the square it is in, and what it has left it may still use: "it can use
+        a different action to resume moving". Asked while the move goes on, as when it
+        leaves a square or provokes. `c.cancel()` on a `MoveStart` keeps it from starting.
+        """
+        from .events import Refused
+        from .movement import halt
+
+        who = on if on is not None else self.target
+        if who is None:
+            return False
+        halt(self.world, who)
+        self.world.bus.emit(Refused(actor=self.me, what="Moved", power=self.ref))
+        self.world.bus.emit(Note(text=f"{who} stops moving"))
+        return True
+
     def no_run(self, *, until: When = When.EONT, on: int | None = None) -> Effect | None:
         """"It cannot run." The walk is left alone.
 
