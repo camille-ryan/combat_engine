@@ -82,6 +82,16 @@ export function makeHeights(THREE, board, level, { side, map }) {
   return group;
 }
 
+/** What `makeHeights` drew, for the page's check: each square and how many steps up its top is. */
+export function drawnHeights(group) {
+  const tops = new Map();
+  for (const mesh of group.children) {
+    const y = mesh.position.y + (mesh.geometry.parameters.depth === undefined ? 0 : mesh.geometry.parameters.height / 2);
+    tops.set(mesh.userData.wall, Math.max(tops.get(mesh.userData.wall) || 0, y));
+  }
+  return [...tops].map(([at, y]) => `${at}:${(y / STEP).toFixed(1)}`).sort().join(" ");
+}
+
 /** Pits on the painted map: a dark floor, and inside each edge the wall that goes down to it. */
 export function paintPits(c, heights, px) {
   const deep = new Map((heights || []).filter((h) => h.up < 0).flatMap((h) => h.squares.map((sq) => [sq.join(), h])));

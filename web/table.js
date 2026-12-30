@@ -39,7 +39,7 @@ import { hasDie, makeDie, paintDie } from "./dice.js";
 import { dressed } from "./looks.js";
 import { dice, MINI_ASPECT, MINI_HEIGHT, paintMini, seedOf } from "./minis.js";
 import { climbOf, isFloor, makeLand, paintFloors } from "./land.js";
-import { groundLevel, makeHeights, paintPits } from "./heights.js";
+import { drawnHeights, groundLevel, makeHeights, paintPits } from "./heights.js";
 import { lineOf, makeLines } from "./lines.js";
 import { makeProp } from "./props.js";
 
@@ -1223,8 +1223,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     }
 
     raise(ground, [mat]);
-    if (board.heights?.length) ground.add(makeHeights(THREE, board, level, { side: brick, map: face.map }));
-    host.dataset.heights = (board.heights || []).map((h) => `${h.up}${h.slope ? "/" : ""}:${h.squares.length}`).join(" ");
+    const raised = makeHeights(THREE, board, level, { side: brick, map: face.map });
+    ground.add(raised);
+    host.dataset.heights = drawnHeights(raised);
     host.dataset.rough = rough.map(String).join(" ");
     const reach = Math.hypot(width, height) / 2 + 2;
     lamp.target.position.set(width / 2, 0, height / 2);

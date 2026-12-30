@@ -120,7 +120,9 @@ def ground(
         if sq in grid.light and (dim := dark(world, [sq])):
             what, says = what if says else "shadow", says + dim
         if up := height(grid, sq):
-            what, says = what if says else "pit" if grid.floor(sq) < 0 else "ledge", up + says
+            what = what if says else "slope" if sq in grid.slopes else (
+                "pit" if grid.floor(sq) < 0 else "ledge")
+            says = up + says
         if says:
             found.setdefault((what[:1].upper() + what[1:], tuple(says)), []).append(sq)
     return [(what, list(says), squares) for (what, says), squares in found.items()]

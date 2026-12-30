@@ -1575,6 +1575,86 @@ def _check_lines(page, check: Checks) -> None:  # noqa: ANN001
         page.goto(f"{base}/story.html")
 
 
+def _check_heights(page, check: Checks) -> None:  # noqa: ANN001
+    """A ledge, stairs up to it and a pit, from a map to the board, the table and a climb. #2360."""
+    base = page.url.split("/story.html")[0]
+    rows = ["##############",
+            "#p..........A#",
+            "#p...........#",
+            "#p...........#",
+            "#p..........A#",
+            "#............#",
+            "##############"]
+    high = ["..............",
+            "....hhh.......",
+            "....hhh.......",
+            "....s.........",
+            "........qq....",
+            "........qq....",
+            ".............."]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "l", "party_level": 3, "party_size": 4, "start": "f", "scenes": [{
+                "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A room.",
+                "foes": [{"count": 2, "name": "zz first", "role": "brute", "level": 3}],
+                "map": {"rows": rows, "key": {"A": "zz first"}, "heights": {
+                    "rows": high, "key": {"h": {"feet": 10, "climb": 17},
+                                          "s": {"feet": 5, "slope": True},
+                                          "q": {"feet": -20, "climb": 15}}}}}]}))
+        made = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "fights": True})
+        page.goto(f"{base}/story.html?story={made}")
+        offer = page.locator("#choices button", has_text="Play the fight")
+        on = page.locator("#advance")
+        for _ in range(60):
+            if offer.count():
+                break
+            if on.is_visible() and on.is_enabled():
+                on.click()
+            page.wait_for_timeout(250)
+        offer.click()
+        page.wait_for_url("**fight=*")
+
+        page.locator("#tabletop").uncheck()
+        marks = page.locator("#board .height")
+        _became(page, lambda: marks.count() > 0)
+        up = page.locator("#board .height.up").count()
+        check.that(marks.count() == 11 and up == 7,
+                   "the flat board marks the ledge, the stairs and the pit",
+                   f"{marks.count()} marked, {up} of them up")
+
+        page.locator("#tabletop").check()
+        _became(page, lambda: "heights" in _table(page), 30000)
+        now = dict(one.rsplit(":", 1) for one in _table(page)["heights"].split())
+        ledge = {f"{x},{y}" for x in (4, 5, 6) for y in (1, 2)}
+        check.that(set(now) == ledge | {"4,3"} and all(float(now[sq]) == 2 for sq in ledge)
+                   and 1 < float(now["4,3"]) < 2,
+                   "the table builds the ledge two steps up, and stairs that nearly reach it",
+                   str(now))
+
+        page.locator("#recentre").click()
+        card = page.locator("#card")
+        box = page.locator("#table canvas").bounding_box()
+        cards: dict[str, str] = {}
+        for i, j in itertools.product(range(8, 93, 2), range(12, 93, 2)):
+            page.mouse.move(box["x"] + box["width"] * i / 100, box["y"] + box["height"] * j / 100)
+            if card.is_visible():
+                said = card.inner_text()
+                cards.setdefault(said.split("\n")[0], said)
+        ledge_says, pit = cards.get("Ledge", ""), cards.get("Pit", "")
+        stairs = cards.get("Slope", "")
+        check.that("10 feet up" in ledge_says and "DC 17" in ledge_says,
+                   "pointed at, the ledge says how high it is and how hard to climb",
+                   f"{ledge_says[:140]} of {sorted(cards)}")
+        check.that("5 feet up" in stairs and "walked up and down" in stairs
+                   and "Climb" not in stairs, "the stairs, that they are walked", stairs[:140])
+        check.that("20 feet down" in pit and "DC 15" in pit,
+                   "and the pit how deep it is and how hard to leave", pit[:140])
+        page.locator("#tabletop").uncheck()
+        page.goto(f"{base}/story.html")
+
+
 def _check_puzzle(page, check: Checks) -> None:  # noqa: ANN001
     """A puzzle stays in sight and can be given up on, and a night too many loses the
     adventure once the player has been warned. #2206, #2207."""
@@ -2724,6 +2804,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_apart(page, check)
     _check_land(page, check)
     _check_lines(page, check)
+    _check_heights(page, check)
     _check_puzzle(page, check)
     _check_gear(page, check)
     _check_item_asks(page, check)
