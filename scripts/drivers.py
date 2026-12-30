@@ -116408,7 +116408,7 @@ def a_challenge_can_run_inside_a_fight(out: Result) -> None:
     `primary` and `secondary` on a combat scene, so nothing could declare
     the scene that would use it.
 
-    > **In-Combat Challenges.** *When a skill challenge occurs in a combat
+    > **In-combat challenges.** *When a skill challenge occurs in a combat
     > setting, it **effectively replaces one or more monsters in the
     > encounter.** (In terms of XP, it's worth a number of monsters of its
     > level equal to its complexity.) **Don't create challenges of
@@ -146167,7 +146167,7 @@ def mark_knows_its_row(out: Result) -> None:
     A mark recorded **who** marked whom and never **which row** did it, so
     `i531p1` -- which reduces damage from a creature marked by the
     swordmage's aegis -- paid on any mark that swordmage happened to be
-    holding, a fighter's combat challenge included. #875.
+    holding, a fighter's `cf:fighter-weaponmaster-f1` included. #875.
 
     `Relations` keeps the laying ref in the value slot of its `_live` dict,
     which was `None` for the life of the store. The write cost nothing:
