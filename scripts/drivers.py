@@ -79325,7 +79325,7 @@ def clauses_whose_verb_was_there(out: Result) -> None:
     burnt: list[tuple[int, int]] = []
     world.bus.on(DamageApplied, lambda ev: burnt.append((ev.target, ev.amount))
                  if ev.source == me else None)
-    blow = AttackDeclared(attacker=foe, target=me, power="mba", vs="ac")
+    blow = AttackDeclared(attacker=foe, target=me, power="mba", vs=untyped("ac"))
     for _ in range(2):
         world.bus.emit(PowerUsed(actor=me, power="cf:wizard-arcanist-f0c2", targets=[],
                                  trigger=blow))
@@ -79825,7 +79825,7 @@ def a_blow_can_end_a_move(out: Result) -> None:
     again = world.need(foe, Position).square[0]
     out.that(got == 7, "**a fighter's hit stops the enemy where it provoked**", str(got))
     out.that(again > 7, "and with another action it can go on", str(again))
-    kind_ = {"chassis": "weaponmaster"}
+    kind_: Any = {"chassis": "weaponmaster"}
     out.that(past(*board("fighter", face=2, **kind_)[::2]) == 13, "a miss doesn't", "")
     out.that(past(*board("fighter", **kind_)[::2], kind="run") == 7, "a run is stopped too", "")
     out.that(past(*board("fighter", **kind_)[::2], kind="shift") == 13,
