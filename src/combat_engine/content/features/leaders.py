@@ -37,6 +37,7 @@ from combat_engine.engine import (
     Window,
     power,
 )
+from combat_engine.engine.dsl import get
 
 from . import CHANNEL_DIVINITY
 
@@ -193,13 +194,6 @@ def cleric_surge(c: Cast) -> None:
     A heal with no surge before it -- the second half of the cleric's own
     twice-a-round word, which adds dice on top -- is left alone, which is
     the printed rule and not an oversight.
-
-    **"By using a cleric power that has the healing keyword" is not asked.**
-    `Healed` carries a source, a target and an amount and no power, so the
-    only question available is whether this cleric sourced the heal. That
-    is wider than the card by whatever a cleric restores hit points with
-    that is not one of its own healing rows, which on the present tree is
-    nothing.
     """
     me, extra = c.me, c.wis_mod
     owed: set[int] = set()
@@ -211,7 +205,9 @@ def cleric_surge(c: Cast) -> None:
         if ev.target not in owed:
             return
         owed.discard(ev.target)
-        if ev.source == me:
+        row = get(ev.power)
+        if (ev.source == me and row is not None and row.cls == "cleric"
+                and Keyword.HEALING in row.keywords):
             ev.amount += extra
 
     c.watch(SurgeSpent, spent, until=When.ENCOUNTER, on=me, label="cf:cleric-templar-f1")
