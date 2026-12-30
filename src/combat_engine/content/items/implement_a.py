@@ -1584,7 +1584,7 @@ def i2769p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, through_this("i2772p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i2772p1"), "you hit with this holy symbol"),
 )
 def i2772p1(c: Cast) -> None:
     """The twin of `i2304p1`, and the marker was aimed at the wrong thing.
@@ -1654,7 +1654,7 @@ def i2773p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, through_this("i2778p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i2778p1"), "you hit with this holy symbol"),
 )
 def i2778p1(c: Cast) -> None:
     c.bonus("attack", 2, kind="power", on=c.me, until=When.EONT, once=True)
@@ -3338,7 +3338,7 @@ def i1960p1(c: Cast) -> None:
     trigger="you hit with an arcane attack power using this orb",
     on=Trigger(
         Hit, through_this("i1962p1", Keyword.ARCANE),
-        "you hit with an arcane power using this orb", creature=True),
+        "you hit with an arcane power using this orb"),
 )
 def i1962p1(c: Cast) -> None:
     foe = _struck(c)
@@ -4049,7 +4049,7 @@ def i2296x1(c: Cast) -> None:
     trigger="you hit with a divine attack power using this rod",
     on=Trigger(
         Hit, through_this("i2304p1", Keyword.DIVINE),
-        "you hit with a divine power using this rod", creature=True),
+        "you hit with a divine power using this rod"),
 )
 def i2304p1(c: Cast) -> None:
     """"One extra use of `cf:paladin-f0` during this encounter" comes to
@@ -4206,7 +4206,7 @@ def i2603x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="an attack with this implement hits",
-    on=Trigger(Hit, through_this("i2603p1"), "you hit with this staff", creature=True),
+    on=Trigger(Hit, through_this("i2603p1"), "you hit with this staff"),
 )
 def i2603p1(c: Cast) -> None:
     foe = _struck(c)
@@ -4539,7 +4539,7 @@ def i2713p1(c: Cast) -> None:
     trigger="you hit with a divine attack power using this holy symbol",
     on=Trigger(
         Hit, through_this("i2759p1", Keyword.DIVINE),
-        "you hit with a divine power using this holy symbol", creature=True),
+        "you hit with a divine power using this holy symbol"),
 )
 def i2759p1(c: Cast) -> None:
     """The basic attack is aimed at whoever the row is pointed at, not at
@@ -4562,7 +4562,7 @@ def i2759p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, through_this("i2762p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i2762p1"), "you hit with this holy symbol"),
 )
 def i2762p1(c: Cast) -> None:
     """Holds the mark the paladin already laid, instead of laying one.
