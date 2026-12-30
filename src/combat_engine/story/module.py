@@ -1803,6 +1803,15 @@ class Npc:
     lived: str = ""
     arrives: str = ""
 
+    @property
+    def aims(self) -> str:
+        """What a writer may be told they want: nothing, from one who hides something.
+
+        "The guests asleep in his hut" gives the plot away as surely as the plot does, and
+        one who has read it steers towards it. Asked to keep it back they don't. #2638.
+        """
+        return "" if self.hides else self.wants
+
 
 #: A way of coming in, as one part of how somebody looks: "; comes down the stairs".
 _COMES_IN = re.compile(

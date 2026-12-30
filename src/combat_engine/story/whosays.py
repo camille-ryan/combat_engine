@@ -265,6 +265,30 @@ def as_another(who: str, says: str, asked: str = "") -> bool:
         r"\s*(?:(?:no|yes|aye|oh|well)\b\W*)?(?:he|she)\b", says, re.I))
 
 
+def asks_after(who: str, asked: str) -> bool:
+    """Is it who or where `who` is, asked of them as of somebody else? #2641."""
+    them = rf"(?:he|she|they|him|her|them|{re.escape(who)}|{re.escape(who.split()[0])})"
+    return bool(re.search(
+        rf"\b(?:where|who)(?:'s|\u2019s)?\b[^.?!]*\b{them}\b(?!'s|\u2019s| \w+(?:'s|\u2019s))"
+        rf"|\b(?:is|are) {them} (?:here|there|with|around|about|coming|alive|well)\b"
+        rf"|\b(?:know|seen|met|what about|what of|asking (?:for|about)|looking for) {them}\b",
+        asked, re.I)) and not re.search(
+        r"\byours?\b|\b(?:do|did|are|were|have|can|will|would) you\b(?! (?:know|seen|met))",
+        asked, re.I)
+
+
+def touches(one: str, two: str) -> bool:
+    """Do they speak of the same thing: one word that matters in both?"""
+    return bool({w[:6] for w in _roots(one)} & {w[:6] for w in _roots(two)})
+
+
+def denies(says: str) -> bool:
+    """"I have never heard of it.\""""
+    return bool(_DENIES.search(says) or re.search(
+        r"\b(?:do not|don't|don\u2019t|couldn't|could not|cannot|can't) (?:know|say|tell)\b",
+        says, re.I))
+
+
 def not_here(says: str, here: Iterable[str], asked: str = "") -> str:
     """Whoever is in the room and this line says is not, or `""`. #2433.
 
@@ -427,6 +451,49 @@ _TOLD = re.compile(
 def staged(note: str) -> bool:
     """Is it a direction, as "He introduces himself."? Then it is told and never said. #2577."""
     return bool(_TOLD.search(note))
+
+
+#: The page telling the DM what somebody is up to. They would never say it.
+_SCHEMES = re.compile(
+    r"\b(?:secretly|in secret|in truth|in reality|pretend\w*|pretext|feign\w*|deceiv\w*|"
+    r"decept\w*|disguis\w*|betray\w*|double-cross\w*|ambush\w*|lure[sd]?|luring|"
+    r"tricks? (?:the|them|him|her)|tricking|false sense|bluff(?:s|ing)|"
+    r"lies (?:about|to)|(?:is|are) lying|"
+    r"(?:eager|hopes?|plans?|intends?|means|wants?|waits?|tries|trying|schem\w+|plots?|aims?) to "
+    r"(?:\w+ly )?(?:dispose|kill|murder|attack|slay|capture|rob|steal|trap|sacrifice|enslave|"
+    r"destroy|get rid)|"
+    r"does(?: not|n't|n\u2019t) (?:want|intend|let) (?:\w+ ){0,3}"
+    r"(?:know|learn|find out|discover))\b",
+    re.I)
+
+
+def schemes(note: str) -> bool:
+    """Is it what somebody hides, in words nobody listed as hidden? #2638.
+
+    A line of the page about somebody there, read out by the one it gives away.
+    """
+    return bool(_SCHEMES.search(note))
+
+
+_PROMISES = re.compile(
+    r"\b(?:can|could|might|may|will|is (?:able|willing|happy) to)\b (?:\w+ly )?(?:also )?"
+    r"(?:describe|tell|explain|share|reveal|give|offer|provide|answer|have (?:some|a few|any))\b"
+    r"(?!.*\bthat\b)", re.I)
+
+
+def only_promises(note: str) -> bool:
+    """"She can describe his room to you." There is something to tell, and not what. #2640."""
+    lines = _sentences(note if note[-1:] in ".!?" else f"{note}.")
+    return bool(lines) and all(_PROMISES.search(x) for x in lines)
+
+
+def by_their_name(who: str, note: str) -> str:
+    """A page's sentence that starts "He" or "She" with the name in that place. #2640."""
+    note = re.sub(r"^(?:He|She)(?:'s|\u2019s) (?=\w+(?:ed|en|ard|one|een|ade|old|ost)\b)",
+                  f"{begins(who)} has ", note)
+    note = re.sub(r"^(?:He|She)(?:'s|\u2019s)\b", f"{begins(who)} is", note)
+    note = re.sub(r"^(?:He|She)\b", begins(who), note)
+    return re.sub(r"^(?:His|Her)\b", f"{begins(who)}'s", note)
 
 
 def about_them(who: str, note: str) -> bool:

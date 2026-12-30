@@ -2258,7 +2258,17 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         step.say(f"  ({', '.join(out)} cannot speak.)", "note")
     seed = seed_for(campaign, scene, "beats")
     table = table_mod.lay(campaign.party, seed=seed)
+    #: What a player has been shown of the exchange now going on: its text and its rolls.
+    shown: list[tuple[str, list[beat_mod.Ruling]]] = []
+
+    def answered(made: beat_mod.Beat) -> None:
+        tell(made)
+        shown.append((made.reaction, list(made.rulings)))
+
     def tell(made: beat_mod.Beat) -> None:
+        # The second time round, only what a friend has added. #2654.
+        again = bool(shown)
+        before, rolled = shown.pop() if again else ("", [])
         # **The player's own recall, before anything else in the beat and
         # in their own second person.** It is what their character already
         # knew walking in, so it comes first, and it is not handed to the
@@ -2297,7 +2307,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         # sort leaves each tier in the order the adventure prints it.
         #
         # Knower-count still says what the DC cannot, in the "only" below.
-        delivered = [knew for knew in made.recalled if knew.knew]
+        delivered = [knew for knew in made.recalled if knew.knew and not again]
         if len(delivered) > 1:
             step.say(f"  Between you, {len(delivered)} things are already "
                      f"known -- common talk first:", "recall")
@@ -2326,10 +2336,10 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         # declarations and then a reply to them. The person's own line is
         # printed because they typed it and it is theirs.
         for intent in made.intents:
-            if not intent.played:
-                step.say(f"  {intent}", "mine")
-        if made.reaction:
-            step.say(f"  {made.reaction}", "dm")
+            if not intent.played and not again:
+                step.say(f"  {intent.shown}", "mine")
+        if now := made.reaction[len(before):].strip():
+            step.say(f"  {now}", "dm")
         # The dice after the prose, not before it: a roll is the result of
         # the moment and reads as one. Before, it pre-announced the outcome
         # of a paragraph nobody had read yet.
@@ -2350,7 +2360,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         # true by construction rather than by prompt, and the worst case
         # becomes a harmless restatement instead of a lost payoff.
         for ruling in made.rulings:
-            if ruling.affordance != "none":
+            if ruling.affordance != "none" and not any(ruling is r for r in rolled):
                 step.say(str(ruling), "roll", "  " + told_ruling(ruling, next(
                     (a.what for a in scene.affordances if a.id == ruling.affordance), "")))
                 # Not again, where what stands above was written by code and has it.
@@ -2375,7 +2385,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         scene, table, actors_for(campaign),
         speaks,
         ask_human=ask_human, party_level=module.party_level,
-        after=tell, asked=set(campaign.recalled),
+        after=tell, answered=answered, asked=set(campaign.recalled),
         may_say=_may_say(campaign, module),
         canon=_canon(module, _books(campaign)), told=campaign.told,
         carried=carried,
@@ -2386,7 +2396,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         # the documented stream shape and so needs the campaign's seed.
     )
     campaign.met = sorted(met)
-    _still_to_tell(scene, playing, step)
+    _still_to_tell(scene, playing, step, speaks)
     # Back onto the campaign, so a `once` row stays rolled across a revisit
     # and across a save. `Playing` does not survive the scene.
     campaign.recalled = sorted(playing.asked)
@@ -2397,20 +2407,22 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         step.next_id = playing.leads_to
 
 
-def _still_to_tell(scene: Scene, playing: beat_mod.Playing, step: Step) -> None:
+def _still_to_tell(scene: Scene, playing: beat_mod.Playing, step: Step,
+                   speaks: beat_mod.Director) -> None:
     """Say what the scene's text had somebody tell and the talk never reached. #2353.
 
     The page has them hear it, and later scenes count on that. Not once it has come to
-    blows: nobody explains then.
+    blows: nobody explains then. Said by whoever knows it, and a sentence that only tells
+    the DM that there is something to tell is not read out. #2640.
     """
     if any(r.affordance == beat_mod.START_FIGHT and (r.won or not r.rolled)
            for b in playing.beats for r in b.rulings):
         return
     said = " ".join(b.reaction for b in playing.beats)
-    left = [x for who, x in scene.to_tell
+    left = [(who, sight.as_note(x, who)) for who, x in scene.to_tell
             if not beat_mod.has_told(said, sight.as_note(x, who))]
-    if left:
-        step.say("  Before you part: " + " ".join(left), "dm")
+    if lines := [x for who, note in left if (x := speaks.parting(scene, who, note))]:
+        step.say("  Before you part: " + " ".join(lines), "dm")
 
 
 def ground(world: World, scene: Scene) -> str:
@@ -2842,6 +2854,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         playing.standing_now = ch.standing(run, stake, beat_from)
         if not held:
             held.append(playing)
+        # The die at once, and not after the words that tell what came of it. #2652.
+        show()
         return beat_mod.Ruling(
             slot=intent.slot, name=intent.name, affordance=chosen.id,
             skill=made.skill, dc=made.dc,
@@ -2877,20 +2891,26 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
                           once=False), ""
 
     def tells(intent: Any, why: str) -> None:
-        step.say(f"  {intent}", "mine")
+        step.say(f"  {intent.shown}", "mine")
         step.say(f"  {why}", "note", why)
 
     def hints(intent: Any) -> bool:
         """Answer "what could I try?", from the scene's own list. #2363."""
         if not heard.asks_hint(f"{intent.speech} {intent.doing}"):
             return False
-        step.say(f"  {intent}", "mine")
+        step.say(f"  {intent.shown}", "mine")
         for skill, what, good in ch.hints(run, table):
             who = " and ".join(_who(campaign, i) for i in good)
             step.say(f"  {skill}: {who}", "note",
                      f"{beat_mod.sentence(what or 'It could help here')} "
                      f"{who} would be best at that ({skill.capitalize()}).")
         return True
+
+    def tried(intents: list[Any]) -> None:
+        """Print what a player does, before any roll of the beat."""
+        for intent in intents:
+            if not intent.played:
+                step.say(f"  {intent.shown}", "mine")
 
     def show() -> None:
         """Print every try that has not been printed yet."""
@@ -2930,12 +2950,10 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         # fight immediately before -- and that is **DM context the
         # roleplay path deliberately keeps out of the transcript**. A
         # de-dupe would have left it printed here and nowhere else.
-        for intent in made.intents:
-            if not intent.played:
-                step.say(f"  {intent}", "mine")
         if made.reaction:
             step.say(f"  {made.reaction}", "dm")
-        # **The roll beside the beat that caused it.** #1146. `_challenge`
+        # **The roll beside the beat that caused it.** #1146. `resolve` has printed
+        # it already, before the words; this is for one it did not see. `_challenge`
         # ends with a loop over `run.attempts`, which is the whole of the
         # automatic path's output and is right there -- but on this path
         # the rolls have already happened inside the beats, so printing
@@ -3026,7 +3044,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         rests=_hears_rest(campaign, module, scene, step),
         party=_what_they_are(campaign), way=way,
         shut=lambda skill: run.over or ch.shut(run, skill),
-        takes=takes if typed else None, tells=tells, hints=hints if typed else None,
+        takes=takes if typed else None, tells=tells, hints=hints if typed else None, tried=tried,
     )
     step.played = playing
     campaign.recalled = sorted(playing.asked)

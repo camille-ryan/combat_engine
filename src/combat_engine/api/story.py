@@ -815,14 +815,14 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
 
     going_on: list[Any] = []
 
-    def ask(actor: beat_mod.Actor, situation: str) -> tuple[str, str, bool]:
+    def ask(actor: beat_mod.Actor, situation: str) -> tuple[str, str, bool, str]:
         at = story.module.scenes.get(scene)
         said = going_on.pop() if going_on else story.gate.ask_free(
             actor.slot, "puzzle" if at and at.kind == "puzzle" else "say", situation)
         if isinstance(said, dict):
             return (str(said.get("speech", "")), str(said.get("doing", "")),
-                    bool(said.get("mine")))
-        return str(said), "", False
+                    bool(said.get("mine")), str(said.get("to", "")))
+        return str(said), "", False, ""
 
     def may_end(playing: beat_mod.Playing) -> bool:
         """A talk that would stop here stops only if the player says so. A line
@@ -1493,7 +1493,7 @@ def heard_as(line: str, how: str) -> tuple[str, str]:
             return whole.strip("\"\u201c\u201d").strip(), ""
         return "", whole.strip("*").strip()
     got = heard.read_line(line)
-    return got.speech, got.doing
+    return got.plain, got.doing
 
 
 def who_tries(story: Story, line: str) -> list[list[str]]:
@@ -1507,8 +1507,9 @@ def who_tries(story: Story, line: str) -> list[list[str]]:
 
 
 def say(story: Story, speech: str, doing: str, pick: int | None = None, *,
-        mine: bool = False) -> None:
-    """Hand the worker the line the person typed, or which choice they made."""
+        mine: bool = False, to: str = "") -> None:
+    """Hand the worker the line the person typed, or which choice they made. `to` is whom
+    the words are for, where only the rest of the line says so."""
     question = story.gate.question
     if question is not None and question.kind == "fight":
         # Back from the board, or 1: the computer is to play the rest of it.
@@ -1522,7 +1523,7 @@ def say(story: Story, speech: str, doing: str, pick: int | None = None, *,
     if pick is not None:
         story.gate.answer_free(pick)
         return
-    story.gate.answer_free({"speech": speech, "doing": doing, "mine": mine})
+    story.gate.answer_free({"speech": speech, "doing": doing, "mine": mine, "to": to})
 
 
 def _fight_now(question: Any) -> dict[str, Any] | None:
