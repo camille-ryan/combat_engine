@@ -160853,11 +160853,37 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              "news that comes back as something else is given as the page has it", got)
 
     # -- the companions
+    # A friend's own business waits its turn: after the answer, every second time. #2654
+    aye, later = ("Halvard", "", "Aye."), ("Halvard", "", "That it is.")
+
+    def friend(own: str, sorts: Any = None) -> tuple[str, str, Talk]:
+        talk = Talk([good, aye, later], declares=(own, ""))
+        if sorts is not None:
+            talk.director.sorts = sorts
+        return talk.says("Hello."), talk.says("A fine mill you have."), talk
+
+    first, second, talk = friend("Is the wheel old?")
+    out.that("Mira" not in first, "a friend doesn't cut in on the first thing said", first)
+    out.that(-1 < second.find("Aye.") < second.find('Mira says, "Is the wheel old?"')
+             < second.find("That it is."),
+             "in the second, whoever was spoken to answers first, then the friend speaks "
+             "and is answered", second)
+    out.that(len(talk.asked) == 3 and "Is the wheel old?" not in talk.asked[1]
+             and "Is the wheel old?" in talk.asked[2]
+             and "A fine mill" not in talk.asked[2].split("WHAT THE PARTY JUST")[-1],
+             "each answer is written from its own question", str(talk.asked[1:]))
+    out.that([i.name for i in talk.playing.beats[-1].intents] == ["Sten", "Mira"]
+             and len(talk.playing.beats) == 2,
+             "and it's kept as one exchange, with both of them in it",
+             str(talk.playing.beats[-1].intents))
+    talk.sends = [aye]
+    third = talk.says("And a fine pond.")
+    out.that("Mira" not in third, "and the time after that the friend is quiet", third)
     for own, heard in (("I am Hill Elf, a wizard of old.", "I am Mira, a wizard of old."),
                        ("I'm Wizard.", "I'm Mira."),
                        ("I am an elf, and proud of it.", "I am an elf, and proud of it."),
                        ("I am Mira.", "I am Mira.")):
-        got = Talk([good], declares=(own, "")).says("Hello.")
+        got = friend(own)[1]
         out.that(f'Mira says, "{heard}"' in got,
                  f"a companion who says \"{own}\" is heard to say \"{heard}\"", got)
     for line, bad in (("Good day.", "Orsa is not here, I am sorry."),
@@ -160872,14 +160898,11 @@ def everybody_speaks_for_themselves(out: Result) -> None:
     talk.says("Hello there.")
     got = talk.says("We came to see the smith.")
     out.that("No, she is not here." in got, "CONTROL: but of somebody else they may", got)
-    talk = Talk([good], declares=("I am glad to be out of the rain.", ""))
-    talk.director.sorts = ()
-    got = talk.says("Hello.")
+    got = friend("I am glad to be out of the rain.", ())[1]
     out.that('Mira says, "I am glad to be out of the rain."' in got,
              "with no trades to look for, a line is as it was", got)
-    pal = Talk([good], declares=("I nod slowly. We should look at the wheel.", ""))
-    got = pal.says("Hello.")
-    out.that(got.startswith('Mira says, "We should look at the wheel."'),
+    got = friend("I nod slowly. We should look at the wheel.")[1]
+    out.that('\n\nMira says, "We should look at the wheel."' in got,
              "a companion's words stand under their own name, without the stage "
              "direction", got)
 

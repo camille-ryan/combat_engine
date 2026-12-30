@@ -3577,7 +3577,8 @@ class Director:
             # One thing a time, and the nearest to what the player said. Handed the
             # whole list they told none of it and talked about the weather.
             tell[n.name] = tabletalk.told(next(iter(
-                nearest(" ".join(typed), fresh[n.name]) or fresh[n.name]), ""))
+                nearest(" ".join(typed or [i.speech for i in intents]), fresh[n.name])
+                or fresh[n.name]), ""))
             told.append("\n".join(x for x in (
                 f"WHO ANSWERS: {n.name}" + (f", {n.looks}" if n.looks else ""),
                 f"  wants: {n.aims}" if n.aims else "",
@@ -4218,6 +4219,14 @@ def one_beat(
     # doing nothing, and that is the time this takes back. `joins` asks no
     # model, so it is answered first and the player can be told. #1776.
     joining = set(director.joins(playing, actors))
+    # **Where a player talks with somebody, a friend's own business waits its turn**: after
+    # the answer, in every second exchange and never in the first. It is written while the
+    # player types, so put in front of the answer it was about something else in 106 of 120
+    # lines. #2654.
+    apart = bool(playing.way is None and playing.cast() and scene.vignette is None
+                 and not director.scripted and any(not a.played for a in actors))
+    if apart and len(playing.beats) % 2 == 0:
+        joining = set()
     chosen = [a for a in actors if a.played and a.slot in joining]
     beat.joined = [a.slot for a in chosen]
     if director.moment is not None:
@@ -4521,6 +4530,12 @@ def one_beat(
     playing.learnt += [r.fact for r in opened if r.knew]
 
     # -- react
+    everything = beat.intents, beat.rulings
+    business = [i for i in beat.intents if apart and i.played and i.slot not in playing.asked_to]
+    if business:
+        beat.intents = [i for i in beat.intents if i not in business]
+        theirs = [r for r in beat.rulings if any(r.slot == i.slot for i in business)]
+        beat.rulings = [r for r in beat.rulings if r not in theirs]
     # A companion's own words, by the code: handed to the DM they came out of
     # somebody else's mouth. #2354.
     beside = [whosays.shown(i.name, "", whosays.by_name(i.name, said, director.sorts))
@@ -4564,6 +4579,18 @@ def one_beat(
     if not answers:
         answers = beside
     beat.reaction = "\n\n".join(x for x in (*answers, beat.reaction) if x)
+    if business:
+        if not beat.leads_to and not playing.resting:
+            playing.beats.append(beat)
+            theirs_said = [
+                whosays.shown(i.name, "", whosays.by_name(i.name, said, director.sorts))
+                for i in business
+                if (said := whosays.clean(i.name, "", whosays.aloud(i.speech))[1])]
+            then = tabletalk.said(director.react(playing, business, theirs, [], []))
+            beat.reaction = "\n\n".join(
+                x for x in (beat.reaction, *theirs_said, then) if x)
+            playing.beats.pop()
+        beat.intents, beat.rulings = everything
     # Whoever joins the talk does it now, once, and is here from the next exchange.
     if not beat.leads_to and (late := playing.next_in()) is not None:
         playing.came.add(late.name)
