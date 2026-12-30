@@ -769,7 +769,7 @@ def leading(run: Running, table: Table,
             # `play` ends on a refusal it cannot act on.
             return slot, next(iter(run.scene.primary), "")
         for n, (skill, band) in enumerate(options):
-            edge = table.modifier(slot, skill) - target_of(run, skill, band)
+            edge = _edge(run, table, slot, skill, band)
             if skill in run.scene.secondary and skill not in run.opened:
                 if edge >= _safe_enough(run, skill):
                     helping.append((edge, -slot, -n, skill))
@@ -807,10 +807,11 @@ def way(run: Running, table: Table, slot: int, led: str = "",
     good = []
     for n, (skill, band) in enumerate(_options(run, table, slot) or ()):
         main = skill in run.scene.primary or skill in run.opened
-        edge = table.modifier(slot, skill) - target_of(run, skill, band)
-        best = main and table.modifier(slot, skill) >= max(
+        edge = _edge(run, table, slot, skill, band)
+        # Where everybody rolls it is as good whoever says it.
+        best = main and (run.scene.group_of(skill) or table.modifier(slot, skill) >= max(
             (table.modifier(i, skill) for i in among
-             if not table.party.sheets[i].down), default=99)
+             if not table.party.sheets[i].down), default=99))
         if best or edge >= (-10 if main else max(-10, _safe_enough(run, skill))):
             good.append((skill not in tried, skill == led, main, edge, -n, skill))
     return max(good, default=("",))[-1]
@@ -955,22 +956,37 @@ def offers(run: Running, table: Table, slot: int) -> list[Offer]:
     return made
 
 
+def _edge(run: Running, table: Table, slot: int, skill: str, band: str) -> float:
+    """How far over the number this hero is, before the die. Where everybody rolls, what
+    one hero would need to do as well as they all do together. #2632."""
+    need = target_of(run, skill, band)
+    main = skill in run.scene.primary or skill in run.opened
+    if main and run.scene.group_of(skill):
+        return 20 * _all_together(run, table, skill, need) - 21
+    return table.modifier(slot, skill) - need
+
+
+def _alone(table: Table, who: int, skill: str, need: int) -> float:
+    return max(0, min(20, 21 - need + table.modifier(who, skill))) / 20
+
+
+def _all_together(run: Running, table: Table, skill: str, need: int) -> float:
+    """How likely enough of the party is to beat `need`."""
+    rolling = [i for i, s in enumerate(table.party.sheets) if not s.down]
+    beat = [1.0]
+    for i in rolling:
+        p = _alone(table, i, skill, need)
+        beat = [a * (1 - p) + b * p for a, b in zip([*beat, 0.0], [0.0, *beat], strict=True)]
+    return sum(beat[needed_of(run.scene.group_of(skill), len(rolling)):])
+
+
 def _odds(run: Running, table: Table, slot: int, skill: str) -> float:
     """How likely this check is to come off, worked out and not sampled."""
     main = skill in run.scene.primary or skill in run.opened
     need = faced(run, skill)[1] - (run.pending_bonus if main else 0)
 
-    def alone(who: int, dc: int) -> float:
-        return max(0, min(20, 21 - dc + table.modifier(who, skill))) / 20
-
-    if main and (threshold := run.scene.group_of(skill)):
-        rolling = [i for i, s in enumerate(table.party.sheets) if not s.down]
-        beat = [1.0]
-        for i in rolling:
-            p = alone(i, need)
-            beat = [a * (1 - p) + b * p
-                    for a, b in zip([*beat, 0.0], [0.0, *beat], strict=True)]
-        return sum(beat[needed_of(threshold, len(rolling)):])
+    if main and run.scene.group_of(skill):
+        return _all_together(run, table, skill, need)
     aid = [_aid_odds(table, i, skill)[0] / 20
            for i in helpers_for(run, table, slot, skill)]
     total = 0.0
@@ -979,7 +995,7 @@ def _odds(run: Running, table: Table, slot: int, skill: str) -> float:
         for ok, p in zip(went, aid, strict=True):
             chance *= p if ok else 1 - p
             lift += AID if ok else BOTCH
-        p = alone(slot, need - lift)
+        p = _alone(table, slot, skill, need - lift)
         total += chance * (1 - (1 - p) ** 2 if main and run.rerolls else p)
     return total
 
