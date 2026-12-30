@@ -489,6 +489,8 @@ def _first_aid(world: World, encounter: Encounter, actor: int) -> list[Action]:
     for friend in _friends(world, actor):
         if friend == actor or distance_between(world, actor, friend) > 1:
             continue
+        if not alive(world, friend):
+            continue        # nothing here helps the dead. #2656
         health = world.get(friend, Health)
         known = world.get(friend, Powers)
         if (
@@ -5225,7 +5227,7 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         if not action.targets:
             return False
         friend = action.targets[0]
-        if distance_between(world, actor, friend) > 1:
+        if distance_between(world, actor, friend) > 1 or not alive(world, friend):
             return False
 
         if action.kind == "use_second_wind":
