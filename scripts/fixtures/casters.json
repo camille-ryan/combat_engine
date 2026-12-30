@@ -2242,6 +2242,40 @@
   ],
   "worships": "x1_24"
  },
+ "cleric:4": {
+  "background": "x6_337",
+  "chassis": "templar",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
+  "hand": [
+   "cf:cleric-templar-f0",
+   "cf:cleric-templar-f1",
+   "cf:cleric-templar-f2",
+   "cf:cleric-templar-f3",
+   "p11042",
+   "p12607",
+   "p14295",
+   "p14296",
+   "p1455",
+   "p1589",
+   "p7885",
+   "p892",
+   "p896"
+  ],
+  "leg": "battle",
+  "race": "r60",
+  "skills": [
+   "diplomacy",
+   "heal",
+   "insight",
+   "religion"
+  ],
+  "worships": "x1_56"
+ },
  "cleric:5": {
   "background": "x6_304",
   "chassis": "templar",
@@ -2351,6 +2385,47 @@
    "religion"
   ],
   "worships": "x1_142"
+ },
+ "cleric:8": {
+  "background": "x6_189",
+  "chassis": "warpriest",
+  "gear": [
+   "armour chain",
+   "shield 0",
+   "held w3596 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
+  ],
+  "hand": [
+   "cf:cleric-warpriest-f0",
+   "cf:cleric-warpriest-f1",
+   "cf:cleric-warpriest-f13",
+   "cf:cleric-warpriest-f14",
+   "cf:cleric-warpriest-f15",
+   "cf:cleric-warpriest-f16",
+   "cf:cleric-warpriest-f2",
+   "cf:cleric-warpriest-f3",
+   "cf:cleric-warpriest-f4",
+   "cf:cleric-warpriest-f5",
+   "cf:cleric-warpriest-f6",
+   "cf:cleric-warpriest-f7",
+   "p12601",
+   "p12605",
+   "p12608",
+   "p12609",
+   "p12612",
+   "p12614",
+   "p1455",
+   "p945"
+  ],
+  "leg": "battle",
+  "race": "r47",
+  "skills": [
+   "arcana",
+   "history",
+   "insight",
+   "religion"
+  ],
+  "worships": "x1_115"
  },
  "cleric:9": {
   "background": "x6_97",
@@ -2563,6 +2638,48 @@
   ],
   "worships": "x1_4"
  },
+ "druid:4": {
+  "background": "x6_302",
+  "chassis": "protector",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
+  "hand": [
+   "cf:druid-protector-f0",
+   "cf:druid-protector-f0s0",
+   "cf:druid-protector-f0s1",
+   "cf:druid-protector-f1",
+   "cf:druid-protector-f2",
+   "cf:druid-protector-f3",
+   "cf:druid-protector-f3s0",
+   "cf:druid-protector-f3s1",
+   "p11552",
+   "p14500",
+   "p15852",
+   "p15853",
+   "p15854",
+   "p15857",
+   "p15858",
+   "p2666",
+   "p2689",
+   "p5506",
+   "p9634",
+   "p9634b"
+  ],
+  "leg": "f1s1",
+  "race": "r44",
+  "skills": [
+   "athletics",
+   "endurance",
+   "nature",
+   "perception"
+  ],
+  "worships": "x1_30"
+ },
  "druid:5": {
   "background": "x6_420",
   "chassis": "original",
@@ -2692,6 +2809,55 @@
    "nature"
   ],
   "worships": "x1_56"
+ },
+ "druid:8": {
+  "background": "x6_814",
+  "chassis": "sentinel",
+  "gear": [
+   "armour hide",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:ki-focus 1d4",
+   "held w:staff 1d8"
+  ],
+  "hand": [
+   "cf:druid-sentinel-f0",
+   "cf:druid-sentinel-f1",
+   "cf:druid-sentinel-f13",
+   "cf:druid-sentinel-f14",
+   "cf:druid-sentinel-f15",
+   "cf:druid-sentinel-f16",
+   "cf:druid-sentinel-f17",
+   "cf:druid-sentinel-f18",
+   "cf:druid-sentinel-f1s0",
+   "cf:druid-sentinel-f1s1",
+   "cf:druid-sentinel-f1s2",
+   "cf:druid-sentinel-f2",
+   "cf:druid-sentinel-f3",
+   "cf:druid-sentinel-f4",
+   "cf:druid-sentinel-f5",
+   "cf:druid-sentinel-f6",
+   "cf:druid-sentinel-f7",
+   "cf:druid-sentinel-f8",
+   "p13506",
+   "p13508",
+   "p13511",
+   "p13516",
+   "p13519",
+   "p13520",
+   "p13524",
+   "p13541"
+  ],
+  "leg": "f1s0",
+  "race": "r26",
+  "skills": [
+   "history",
+   "insight",
+   "nature",
+   "perception"
+  ],
+  "worships": "x1_13"
  },
  "druid:9": {
   "background": "x6_98",
@@ -3240,6 +3406,45 @@
    "religion"
   ],
   "worships": "x1_63"
+ },
+ "invoker:4": {
+  "background": "x6_802",
+  "chassis": "original",
+  "gear": [
+   "armour chain",
+   "shield 1",
+   "belt w3628 1d6 (10, 20) load free one-handed",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3630 1d8 (15, 30) load free small two-handed",
+   "belt w3631 1d10 (20, 40) load free two-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
+  "hand": [
+   "cf:invoker-f0",
+   "cf:invoker-f1",
+   "cf:invoker-f1c0",
+   "cf:invoker-f1c1",
+   "cf:invoker-f1s0",
+   "cf:invoker-f2",
+   "p10093",
+   "p11287",
+   "p2847",
+   "p5186",
+   "p5188",
+   "p7150",
+   "p7162",
+   "p7385"
+  ],
+  "leg": "malediction",
+  "race": "r4",
+  "skills": [
+   "diplomacy",
+   "insight",
+   "intimidate",
+   "religion"
+  ],
+  "worships": "x1_13"
  },
  "invoker:5": {
   "background": "x6_665",
@@ -4193,6 +4398,40 @@
    "history"
   ],
   "worships": "x1_57"
+ },
+ "psion:4": {
+  "background": "x6_149",
+  "chassis": "original",
+  "gear": [
+   "armour cloth",
+   "shield 0",
+   "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3660 1d6  heavy thrown off-hand one-handed",
+   "held w3596 1d8  one-handed versatile",
+   "held w:staff 1d8"
+  ],
+  "hand": [
+   "cf:psion-f0",
+   "cf:psion-f0s1",
+   "cf:psion-f1",
+   "cf:psion-f2",
+   "p11267",
+   "p11268",
+   "p11544",
+   "p13302",
+   "p8227",
+   "p8229",
+   "p8234"
+  ],
+  "leg": "f0s1",
+  "race": "r35",
+  "skills": [
+   "arcana",
+   "diplomacy",
+   "insight",
+   "perception"
+  ],
+  "worships": "x1_125"
  },
  "psion:5": {
   "background": "x6_463",
@@ -7221,6 +7460,45 @@
    "thievery"
   ],
   "worships": "x1_113"
+ },
+ "warlock:8": {
+  "background": "x6_811",
+  "chassis": "hexblade",
+  "gear": [
+   "armour leather",
+   "shield 0",
+   "held w3741 1d12  one-handed",
+   "held w:rod 1d4"
+  ],
+  "hand": [
+   "cf:warlock-hexblade-f0",
+   "cf:warlock-hexblade-f1",
+   "cf:warlock-hexblade-f11",
+   "cf:warlock-hexblade-f12",
+   "cf:warlock-hexblade-f13",
+   "cf:warlock-hexblade-f14",
+   "cf:warlock-hexblade-f2",
+   "cf:warlock-hexblade-f3",
+   "cf:warlock-hexblade-f4",
+   "cf:warlock-hexblade-f5",
+   "cf:warlock-hexblade-f6",
+   "p13636",
+   "p13640",
+   "p13645",
+   "p13646",
+   "p13669",
+   "p13670",
+   "p13671"
+  ],
+  "leg": "fey",
+  "race": "r38",
+  "skills": [
+   "bluff",
+   "history",
+   "stealth",
+   "thievery"
+  ],
+  "worships": "x1_11"
  },
  "warlock:9": {
   "background": "x6_320",
