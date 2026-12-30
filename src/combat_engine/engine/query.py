@@ -4850,10 +4850,16 @@ def sees_through(world: World, watcher: int, who: int) -> bool:
         if not key.startswith("truesight_near:"):
             continue
         anchor = key.split(":", 1)[1]
-        if not anchor.isdigit():
+        if anchor == "spirit":
+            anchors = [e for e in world.having(Companion)
+                       if (pet := world.need(e, Companion)).owner == watcher
+                       and pet.kind == "spirit"]
+        elif anchor.isdigit():
+            anchors = [int(anchor)]
+        else:
             continue
         near = mods.total(key, {})
-        if near > 0 and distance_between(world, int(anchor), who) <= near:
+        if near > 0 and any(distance_between(world, a, who) <= near for a in anchors):
             return True
     return False
 

@@ -29,7 +29,7 @@ from collections.abc import (
 )
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from . import settle as settle_
 from .components import Gear, Health, Mod, Mods, Position, Stats
@@ -15447,7 +15447,7 @@ class Cast:
 
     def see_invisible(
         self, *, on: int | None = None, until: When = When.EONT,
-        within: int = 0, of: int | None = None,
+        within: int = 0, of: int | Literal["spirit"] | None = None,
     ) -> Effect | None:
         """"You can see invisible creatures and objects."
 
@@ -15474,6 +15474,10 @@ class Cast:
         half: every card using this so far measures from somebody else,
         and a radius with no anchor would silently measure from the
         watcher.
+
+        `of="spirit"` is whichever spirit companion the watcher has out when
+        the question is asked. It is called in the fight, lost, and called
+        again, and each is a new creature.
         """
         who = on if on is not None else self.me
         if within:

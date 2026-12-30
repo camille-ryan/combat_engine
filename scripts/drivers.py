@@ -159106,7 +159106,7 @@ def a_waiver_that_is_narrowed_rather_than_removed(out: Result) -> None:
     either clause gave strictly more than the card: every invisible
     creature on the board, and a Gargantuan target.
 
-    `c.see_invisible(within=, of=)` lays `truesight_near:<anchor>`, which
+    `c.see_invisible(within=, of="spirit")` lays `truesight_near:spirit`, which
     `query.sees_through` reads **per anchor** -- the existing keys could
     not say it, because `truesight` measures from the watcher and
     `truesight:<eid>` names one creature, and this card measures from a
@@ -159120,60 +159120,43 @@ def a_waiver_that_is_narrowed_rather_than_removed(out: Result) -> None:
     `c.size_of` answering `small` and every arm read True, before and
     after, for a reason that had nothing to do with the clause.
     """
+    # -- a radius around a THIRD creature --------------------------------
+    #
+    # Laid before there is a spirit, as in a fight: a shaman calls it on their turn, may
+    # lose it, and calls another. The row used to look for it once, and so gave nothing.
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Grid, Rng, World
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Mods, Position
+    from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.query import sees_invisible, sees_through
-    from combat_engine.engine.types import Size
+    from combat_engine.engine.types import Size, Team
 
-    # -- a radius around a THIRD creature --------------------------------
-    world, me, _start = _board("i2923x1", 1)
+    world = World(bus=Bus(), grid=Grid(20, 20), rng=Rng(3))
+    me = chargen.spawn(world, chargen.Character("shaman", 9, []), (2, 2))
+    beside, away = (spawn(world, "m80", at, team=Team.ENEMY) for at in ((11, 10), (16, 10)))
+    REGISTRY["i2923x1"].body(Cast(world=world, me=me, ref="i2923x1", target=me))
     reader = Cast(world=world, me=me, ref="drivers", target=me)
-    spirit = reader.companion()
-    out.that(spirit is not None,
-             "the posed shaman has a spirit companion -- the premise, and"
-             " the row lays nothing without one",
-             f"{spirit}")
-    if spirit is None:
-        return
-    REGISTRY["i2923x1"].body(
-        Cast(world=world, me=me, ref="i2923x1", target=me))
-    out.that(not sees_invisible(world, me),
-             "the UNLIMITED answer stays False -- which is the over-reach"
-             " this row was marked for: the bare grant sees every"
-             " invisible creature on the board",
-             f"sees_invisible={sees_invisible(world, me)}")
-    anchored = [m.what for m in (world.need(me, Mods).items or [])
-                if m.what.startswith("truesight_near:")]
-    out.that(anchored and all(str(spirit) in k for k in anchored),
-             "and the key names the COMPANION as the anchor, not the"
-             " wearer -- the radius is measured from a third creature,"
-             " which neither existing key could say",
-             f"{sorted(set(anchored))}")
 
-    here = world.need(spirit, Position).square
-    others = sorted(e for e in world.entities if e not in (me, spirit))
-    out.that(len(others) >= 2,
-             "two creatures to place, one beside the companion and one"
-             " away from it -- the premise for the pair below",
-             f"{others[:4]}")
-    if len(others) < 2:
-        return
-    seen = {}
-    for who, (label, dx) in zip(others[:2], (("beside", 1), ("away", 6)),
-                                strict=False):
-        pos = world.need(who, Position)
-        world.grid.lift(who)
-        pos.square = (here[0] + dx, here[1])
-        world.grid.place(who, frozenset({pos.square}))
-        seen[label] = sees_through(world, me, who)
-    out.that(seen.get("beside") is True,
-             "a creature beside the companion is seen",
-             f"{seen}")
-    out.that(seen.get("away") is False,
-             "and one away from it is not -- the narrowing, and the half"
-             " the unbounded grant could not express",
-             f"{seen}")
+    def seen() -> tuple[bool, bool]:
+        return sees_through(world, me, beside), sees_through(world, me, away)
+
+    out.that(reader.companion() is None and seen() == (False, False),
+             "with no spirit out, nobody unseen is seen", f"{seen()}")
+    first = reader.call_companion(at=(10, 10))
+    out.that(first and seen() == (True, False),
+             "**a spirit called later shows who is beside it, and nobody further off**",
+             f"{seen()}")
+    out.that(not sees_invisible(world, me), "and the hero does not see everybody", "")
+    reader.dismiss_companion()
+    out.that(seen() == (False, False), "once it is gone, nobody", f"{seen()}")
+    second = reader.call_companion(at=(15, 10))
+    out.that(second != first and seen() == (False, True),
+             "**and the next one called shows who is beside it**", f"{seen()}")
+    reader.dismiss_companion()
+    pet = reader.call_companion(at=(10, 10), kind="beast")
+    out.that(pet and seen() == (False, False), "a beast is no spirit", f"{seen()}")
 
     # -- a ceiling raised rather than removed -----------------------------
     #

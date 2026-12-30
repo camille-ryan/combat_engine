@@ -2003,24 +2003,9 @@ def i2923x1(c: Cast) -> None:
     """"You can see any invisible creatures adjacent to your spirit
     companion."
 
-    `c.see_invisible` was all or nothing, so the clause could only be
-    written as seeing **every** invisible creature on the board --
-    strictly more than the card gives, and silently.
-
-    `within=1, of=<the companion>` is the narrowing. The radius is around
-    a *third* creature, which is why neither existing key could say it:
-    `truesight` measures from the watcher and `truesight:<eid>` names one
-    creature. `query.sees_through` reads the anchor out of the key.
-
-    **Nothing is laid without a companion**, which is the honest
-    direction: `c.companion()` answers None for a shaman who has not
-    called one, and the printed sentence has no region then. Granting the
-    unqualified sight instead is exactly the over-reach this row was
-    marked for."""
-    spirit = c.companion()
-    if spirit is None:
-        return
-    c.see_invisible(on=c.me, until=When.ENCOUNTER, within=1, of=spirit)
+    `of="spirit"`: a shaman calls the spirit in the fight, after this is laid, and
+    may lose it and call another. A beast is no spirit."""
+    c.see_invisible(on=c.me, until=When.ENCOUNTER, within=1, of="spirit")
 
 
 @power(
