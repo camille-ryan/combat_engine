@@ -180092,6 +180092,62 @@ def a_power_that_hurts_one_sort_is_priced_by_who_it_hits(out: Result) -> None:
              f"{sorted(alive['posed'])} {sorted(alive['left'])}")
 
 
+def a_far_look_stays_on_the_map(out: Result) -> None:
+    """With a wall on a line, a look of 100 squares asked for a clear line to all 40,401
+    of them, and a fight hung before its first turn. #2416."""
+    from unittest.mock import patch
+
+    from combat_engine.engine import Grid
+    from combat_engine.engine import grid as G
+
+    def board() -> Grid:
+        grid = Grid(12, 8)
+        for y in range(1, 6):
+            grid.draw((5, y), (6, y), "wall")
+        grid.draw((2, 2), (2, 3), "wall")
+        grid.blocking.add((8, 3))
+        return grid
+
+    big = {(4, 4), (5, 4), (4, 5), (5, 5)}
+    # Counted first, and given up once it is over: the rest would take minutes then.
+    real = G._in_the_way
+    for body in ({(2, 2)}, big):
+        G._in_sight.cache_clear()
+        most, looked = 12 * 8 * len(body), 0
+
+        def ask(*a: Any, most: int = most) -> Any:
+            nonlocal looked
+            looked += 1
+            if looked > most:
+                raise OverflowError
+            return real(*a)
+
+        try:
+            with patch.object(G, "_in_the_way", ask):
+                seen = len(board().around(body, 100))
+        except OverflowError:
+            seen = 0
+        out.that(0 < looked <= most and seen > 40_000,
+                 f"**a look of 100 squares from {len(body)} asks about the map's own"
+                 f" {12 * 8} and no more**", f"{looked} asked, {seen} in it")
+        if not seen:
+            return
+
+    for what, body in (("one square", {(2, 2)}), ("a big one", big),
+                       ("one in a corner", {(11, 7)}), ("a big one at the edge",
+                                                        {(0, 0), (1, 0), (0, 1), (1, 1)})):
+        grid, wrong = board(), []
+        for reach in range(1, 41):
+            got = {sq for sq in grid.around(body, reach) if grid.inside(sq)}
+            want = {(x, y) for x in range(12) for y in range(8)
+                    if min(G.distance((x, y), at) for at in body) <= reach
+                    and grid._sees(frozenset(body), (x, y))}
+            if got != want:
+                wrong.append((reach, sorted(got ^ want)[:4]))
+        out.that(not wrong, f"**{what} sees the same squares of the map at every reach from"
+                 " 1 to 40**", str(wrong[:3]))
+
+
 def the_ai_walks_around_a_line(out: Result) -> None:
     """A wall may stand on the line between two squares, and a floor may be two squares up.
     The AI's search saw only squares that are solid. #2416, #2360."""
@@ -238309,6 +238365,8 @@ DRIVERS = {
         the_ai_leaves_a_shape_that_stops_it_acting,
         "the AI ends a shape that stops it acting, once it can attack after (#2291)",
     ),
+    "far_look": (a_far_look_stays_on_the_map,
+                 "a look of 100 squares past a wall on a line stays on the map (#2416)"),
     "around_a_line": (
         the_ai_walks_around_a_line,
         "the AI finds its way round a wall on a line and up a ledge (#2416, #2360)",
