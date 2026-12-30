@@ -4880,7 +4880,8 @@ def _board(ref: str, seed: int, pose: bool = False,
     if not _gone:
         world.relations.set(Relation.MASTER_OF, caster, ally)
     world.relations.set(Relation.RIDDEN_BY, caster, ally)
-    world.seated = {caster: ally}       # for `_reseat_rider`
+    # For `_reseat_rider`: a field of the audit's own, on a board it made.
+    world.seated = {caster: ally}  # ty: ignore[missing-attribute]
     world.relations.set(Relation.GUARDED_BY, caster, ally)
     # **And the caster riding something, which is the other half.** The
     # line above makes the caster a *mount*, so "its rider" works and

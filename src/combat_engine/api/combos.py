@@ -62,7 +62,8 @@ def light(options: Iterable[dto.HeroOptionDTO], own: list[str],
             more = more and f" So {'does' if len(whom) == 2 else 'do'}{more}."
             option.combos.append(
                 f"This {this}. {_whose(name)} {wire.power(ref)} {that}.{more}")
-        who = [name for whom in lines.values() for name, _ in whom]
-        if who:
+        first = next(iter(lines.values()), [])
+        if first:
             option.shelves.append(SHELF)
-            option.combo = f"Works with {who[0] or 'your picks'}"
+            mine = "your gear" if first[0][1][:1] == "i" else "your picks"
+            option.combo = f"Works with {first[0][0] or mine}"

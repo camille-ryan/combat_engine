@@ -46,6 +46,8 @@ TRICKS = {
     "held": Trick("slows or holds a foe", "does more to a slowed or held foe",
                   rf"{_FOE}\b[^.]{{0,70}}\bis (then )?([a-z]+,? (and )?)?(slowed|immobilized)",
                   shared=True),
+    "chill": Trick("leaves a foe open to cold", "does more to a foe open to cold",
+                   r"gains? vulnerable \d+ cold", shared=True),
     "shove": Trick("pushes, pulls or slides a foe", "does more when you move a foe",
                    rf"\b(slide|push|pull) (the|each|that|one|every) (\w+ )?{_FOE}"
                    rf"|{_FOE} is (pushed|pulled|slid)"),
@@ -66,7 +68,7 @@ TRICKS |= {k: Trick(f"is {'an' if k == 'acid' else 'a'} {k} power",
                     f"makes {k} powers better") for k in KINDS}
 
 _TWO = r"([2-9]|a number of|up to)\b"
-#: Every feat and power up to level 10 that gains, by what it gains from.
+#: Every feat, power and magic item up to level 10 that gains, by what it gains from.
 GAINS: dict[str, tuple[Gain, ...]] = {
     # A foe on the ground.
     "f2598": (Gain("prone", ("axe", "heavy blade")),),
@@ -84,6 +86,9 @@ GAINS: dict[str, tuple[Gain, ...]] = {
     "p5575b": (Gain("held"),),
     "p10434": (Gain("held"),),
     "p13883": (Gain("held"),),
+    # A foe that cold hurts more, and what makes it so.
+    "f309": (Gain("chill"),),
+    "f1113": (Gain("fire"), Gain("cold")),
     # A foe you move.
     "f806": (Gain("shove", ("polearm", "spear"), also=rf"\b(slide|push)\b[^.]{{0,30}}{_TWO}"),),
     "f2566": (Gain("shove", ("shield",), also=r"\bMelee\b.*\b(slide|push)"),),
@@ -125,6 +130,22 @@ GAINS: dict[str, tuple[Gain, ...]] = {
     "f2788": (Gain("psychic"),),
     "f2897": (Gain("cold"), Gain("radiant")),
     "f3300": (Gain("force"),),
+    # Magic items, for whoever has them.
+    "i585": (Gain("charge"),),
+    "i725": (Gain("charge"),),
+    "i745": (Gain("charge"),),
+    "i1576": (Gain("charge"),),
+    "i2965": (Gain("charge"),),
+    "i3211": (Gain("charge"),),
+    "i951": (Gain("shove", also=r"\b(push|pull)"),),
+    "i1295": (Gain("shove"),),
+    "i1699": (Gain("shove", also=r"\bpush"),),
+    "i2368": (Gain("shove", also=r"\b(slide|push)"),),
+    "i2657": (Gain("shove", also=r"\bslide"),),
+    "i867": (Gain("lend"),),
+    "i914": (Gain("teleport"),),
+    "i1176": (Gain("teleport"),),
+    "i1459": (Gain("grab"),),
 }
 
 #: Lines of a card that say when it may be used, or on whom, and not what it does.
@@ -153,9 +174,11 @@ def sets(ref: str) -> frozenset[str]:
     if row is None or not card:
         return frozenset()
     if ref.startswith("f") and not ref.endswith("b"):
-        # A feat sets up only a charge: what else it does hangs on some other card.
-        return frozenset({"charge"} if re.search(r"when charging|[Ww]hile charging", card)
-                         else ())
+        # A feat sets up only a charge, or a foe for cold: what else it does hangs on
+        # some other card.
+        return frozenset(({"charge"} if re.search(r"when charging|[Ww]hile charging", card)
+                          else set()) | ({"chill"} & {k for k, t in TRICKS.items()
+                                                      if t.says and re.search(t.says, card)}))
     found = {name for name, t in TRICKS.items() if t.says and re.search(t.says, card)}
     return frozenset(found | {str(k) for k in row.keywords if str(k) in KINDS})
 
@@ -171,13 +194,18 @@ def fits(by: str, gain: Gain) -> bool:
     return gain.trick in sets(by) and bool(re.search(gain.also, _card(by)))
 
 
+def _for_all(trick: str, by: str) -> bool:
+    """Does it help the others too? What a feat sets up is for its own hero."""
+    return TRICKS[trick].shared and by[:1] != "f"
+
+
 def pair(one: str, two: str, together: bool, hands: Collection[str]) -> tuple[str, bool] | None:
     """The trick these two make, and whether it is `one` that gains. `together` says both are
     one hero's. `hands` is what the hero who would pick `one` holds."""
     for gain in gains(one, hands):
-        if fits(two, gain) and (together or TRICKS[gain.trick].shared):
+        if fits(two, gain) and (together or _for_all(gain.trick, two)):
             return gain.trick, True
     for gain in gains(two, hands if together else None):
-        if fits(one, gain) and (together or TRICKS[gain.trick].shared):
+        if fits(one, gain) and (together or _for_all(gain.trick, one)):
             return gain.trick, False
     return None

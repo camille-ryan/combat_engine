@@ -961,7 +961,7 @@ def _check_leap(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.goto(base)
     page.locator("#bar .bar-icon").first.wait_for()
     _became(page, lambda: bool(served) and served[-1]["awaiting_input"])
-    lands = set((served[-1]["movement"] or {}).get("jumps") or ()) if served else set()
+    lands: set[str] = set((served[-1]["movement"] or {}).get("jumps") or ()) if served else set()
     if not lands:
         check.skip("a jump to make", "pick another seed for _check_leap")
         return page.close()
