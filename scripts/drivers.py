@@ -161013,13 +161013,16 @@ def the_party_finds_what_the_book_prints(out: Result) -> None:
              f"{camp.found} against {worth}")
 
     # Of what has no plus, whoever has the use of it goes first. #2610.
-    def goes(ref: str, to: int) -> list[int]:
+    def goes(ref: str, to: int, *also: tuple[int, int]) -> list[int]:
         built = book(scene("a", {"finds": [{"what": ref, "level": 2}]}))
         camp = run_mod.begin(built, seed=3)
         for n, sheet in enumerate(camp.party.sheets):
             sheet.kit = [k for k in sheet.kit if k["slot"] != "hands"]
             sheet.skills = ["thievery" if n == to else "arcana"]
             sheet.finds = 9 if n == to else 5 - n
+        for n, had in also:
+            camp.party.sheets[n].skills = ["thievery"]
+            camp.party.sheets[n].finds = had
         before = [s.finds for s in camp.party.sheets]
         after(built, camp, "a")
         return [n for n, s in enumerate(camp.party.sheets) if s.finds > before[n]]
@@ -161027,6 +161030,9 @@ def the_party_finds_what_the_book_prints(out: Result) -> None:
     got = [goes(GLOVES, to=2), goes(GLOVES, to=3), goes(GRAB, to=2)]
     out.that(got == [[2], [3], [3]], "what helps with one skill goes to who is trained in it, "
              "and what helps nobody much to who was given least", f"{got}")
+    got = [goes(GLOVES, 1, (3, 8)), goes(GLOVES, 1, (3, 10)), goes(GLOVES, 3, (1, 8))]
+    out.that(got == [[3], [1], [1]], "of two who both have the use of it, the one with fewer "
+             "finds gets it", f"{got}")
 
     # -- how much a party should have --------------------------------------
     lot = 720 + 520 + 680 + 840 + 1000
@@ -161178,11 +161184,13 @@ def the_party_finds_the_monetary_treasure_it_is_owed(out: Result) -> None:
     because the level's treasure is spent, not because a die said so.
     """
     from pathlib import Path
+    from unittest.mock import patch
 
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
     from combat_engine.story import treasure as tr
+    from combat_engine.story import wear as wear_mod
 
     # -- the curve, against the printed table ------------------------------
     PRINTED = {1: 720, 2: 1040, 4: 1680, 5: 2000, 6: 3600,
@@ -161457,7 +161465,21 @@ def the_party_finds_the_monetary_treasure_it_is_owed(out: Result) -> None:
             campaign.party.rest()
         return campaign, found, told
 
-    campaign, found, told = nine_fights()
+    # Who had how much and who had a use for it, as each find is given out.
+    given: list[tuple[str, int, list[int], list[int]]] = []
+    chosen = wear_mod.who_for
+
+    def who_for(party: Any, ref: str, level: int, otherwise: int) -> int:
+        had = [s.finds + len(s.rewards) for s in party.sheets]
+        use = [n for n, s in enumerate(party.sheets)
+               if wear_mod.gain(s, ref, wear_mod.plus_at(ref, level))
+               and wear_mod.helps(s, ref, level, wear_mod.able(s))]
+        to = chosen(party, ref, level, otherwise)
+        given.append((ref, to, use, had))
+        return to
+
+    with patch.object(wear_mod, "who_for", who_for):
+        campaign, found, told = nine_fights()
     out.that(
         sum(found) == 9 and found[:9] == [1] * 9
         and found[9:] == [0, 0, 0],
@@ -161512,15 +161534,16 @@ def the_party_finds_the_monetary_treasure_it_is_owed(out: Result) -> None:
     held = [dict(sheet.rewards) for sheet in campaign.party.sheets]
     out.that(
         sum(sum(c.values()) for c in carried) + sum(len(r) for r in held) == 3
-        and all(len(c) + len(r) <= 1
-                for c, r in zip(carried, held, strict=True)),
-        "the item parcels land **one per character**, round-robin by "
-        "parcel, because an item is one object where coin divides -- a "
-        "multi-parcel level must not load one sheet. **Three, not four**: "
-        "DMG page 125 removes parcel 3 for a party of four, and this "
-        "assertion's `== 4` encoded the pre-#1021 behaviour where party "
-        "size was ignored. Three items across four sheets leaves one "
-        "sheet empty, so the per-sheet test is `<= 1` rather than `== 1`",
+        and len(given) == 2
+        and all((to in use or not use)
+                and had[to] == min(had[n] for n in use or range(len(had)))
+                for _, to, use, had in given),
+        "each item is **one hero's**, where coin divides, and goes to whoever has "
+        "fewest of those it is of use to, or of everybody if it is of use to nobody. "
+        "So one hero has two only when nobody else had a use for the second (#2610). "
+        "**Three, not four**: DMG page 125 removes parcel 3 for a party of four "
+        "(#1021), and one of the three is a reward, which is given out on its own",
+        f"{given} "
         f"carried={carried} rewards={held}",
     )
     out.that(
