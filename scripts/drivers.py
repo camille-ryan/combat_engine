@@ -131636,7 +131636,7 @@ def it_looks_before_it_strikes(out: Result) -> None:
     from combat_engine.engine.components import STEALTH_RESULT, Budget, Mod, Powers
     from combat_engine.engine.durations import When
     from combat_engine.engine.query import hidden_from
-    from combat_engine.engine.types import ActionType, Relation
+    from combat_engine.engine.types import ActionType, Condition, Relation
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat
 
@@ -131702,6 +131702,8 @@ def it_looks_before_it_strikes(out: Result) -> None:
         out.that(did[0].kind == "spot" and not blows(did, hard[3])
                  and hard[2] in hidden_from(hard[0], hard[3]),
                  f"a {who} that doesn't find it aims nothing at it", ", ".join(map(str, did)))
+        out.that(not any(a.kind == "action_point" for a in did),
+                 f"nor does a {who} spend an action point on that", ", ".join(map(str, did)))
         out.that(any(a.kind not in ("spot", "end") for a in did),
                  f"and a {who} doesn't stand idle over it", ", ".join(map(str, did)))
 
@@ -131715,15 +131717,30 @@ def it_looks_before_it_strikes(out: Result) -> None:
     threat.keep_up(w)
     out.that(bool(blows([picks(keen)], prey)), "whoever sees the invisible strikes at once",
              str(picks(keen)))
-    w, enc, me, prey = spent = posed("hero", hard=-50)
-    w.need(me, Budget).minor = w.need(me, Budget).move = 0
-    threat.keep_up(w)
-    got = picks(spent)
-    out.that(got.kind != "spot" and not blows([got], prey),
-             "with only the main action left, it isn't spent on looking", str(got))
+    for fast in (False, True):
+        # The hidden one is the easier to hit, so it is the one worth looking for.
+        w, enc, me, prey = spent = posed("hero", hard=-50, more=((5, 6),))
+        w.effects.apply(prey, prey, When.ENCOUNTER, label="driver:open",
+                        mods=((prey, Mod("ac", -6)),))
+        if not fast:
+            w.need(me, Budget).minor = w.need(me, Budget).move = 0
+        threat.keep_up(w)
+        got = picks(spent)
+        out.that(got.kind == "spot" if fast else (
+            got.kind == "power" and got.targets != () and prey not in got.targets),
+            "it looks for the easier foe while it can strike after" if fast else
+            "with only the main action left, it strikes the other and doesn't look", str(got))
     out.that(D.at_the_unfound(w, me, Action(kind="charge", ref="mba", targets=(prey,),
                                             cost=ActionType.STANDARD)) == {prey},
              "a charge is aimed as well")
+    for tried, wants in ((False, "spot"), (True, "total_defence")):
+        w, enc, me, prey = dazed = posed("hero", tried=tried)
+        w.effects.apply(me, me, When.ENCOUNTER, label="driver:dazed", conditions=(
+            Condition.DAZED, Condition.IMMOBILIZED))
+        threat.keep_up(w)
+        got = picks(dazed)
+        out.that(got.kind == wants, "dazed and held beside it, a hero " + (
+            "guards once it has looked in vain" if tried else "looks"), str(got))
     # A burst takes in who is there, seen or not.
     w, enc, me, prey = posed("hero", "wizard", tried=True, knows=("mba", "p13741"))
     did = [a for a in legal(w, enc, me) if a.ref == "p13741" and prey in a.targets]

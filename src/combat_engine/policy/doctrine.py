@@ -4524,6 +4524,10 @@ class DoctrinePolicy:
                        and not _hits_a_downed_ally(world, encounter, actor, a)
                        and not wasted_on_a_gate(world, actor, a)]
             usable = usable or options
+        if (prey := foes(world, actor)) and all(
+                actor in hidden_from(world, e) and not revealed(world, e) for e in prey):
+            # An action point is priced by the blow it would buy, and there is none.
+            usable = [a for a in usable if a.kind != "action_point"] or usable
         if mindless(world, actor):
             usable = nearest_only(world, actor, usable)
         # **An exact tie goes to the option that advances the turn.** #796.
@@ -4543,6 +4547,13 @@ class DoctrinePolicy:
         best = max(usable,
                    key=lambda a: (self.score(world, encounter, actor, a),
                                   a.kind == "end", str(a)))
+        if unfound and best.kind == "end":
+            # With no more than one action it can't look and strike too. Looking, or else
+            # guarding, is better than standing there. #2645.
+            for kind in ("spot", "total_defence"):
+                for a in options:
+                    if a.kind == kind and a.available:
+                        return a
         if mindless(world, actor):
             return best
         return (self.step_first(world, encounter, actor, usable, best)
