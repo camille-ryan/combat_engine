@@ -482,6 +482,9 @@ class _Unspent:
     silent: set[str] = field(default_factory=set)
     #: What their functions had noted down when they began, by effect. See `_notes`.
     noted: dict[int, list[tuple[Any, Any]]] = field(default_factory=dict)
+    #: What was done once for the whole board already. A try lays the shrouds' payoff, and
+    #: when it was swept off, the next one believed it was there. #2665.
+    latches: frozenset[Any] = frozenset()
 
 
 def _notes(eff: Any) -> list[tuple[Any, Any]]:
@@ -744,7 +747,8 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
                 copy.deepcopy(had), len(w.bus.log),
                 tuple(copy.deepcopy(c) for kind in (Budget, Gear)
                       if (c := w.get(me, kind)) is not None),
-                features=frozenset(_listeners(world if begun else w, eid).values())))
+                features=frozenset(_listeners(world if begun else w, eid).values()),
+                latches=frozenset(w.latches)))
         # It moves as it would in the fight, or it walks off and swings at nobody.
         # A row naming no weapon is priced with the one it would use anyway.
         ask = partial(DoctrinePolicy(weighs_steps=False).decide, w)
@@ -927,6 +931,8 @@ def scrub(w: Any, me: int, foe: int) -> None:
         w.despawn(who)
     if (hung := w.get(me, Shrouds)) is not None:
         hung.on, hung.count = 0, 0
+    if kept is not None:
+        w.latches.intersection_update(kept.latches)
     _switch_on(w, me, foe)
     for who in (me, foe):
         health = w.get(who, Health)

@@ -134202,6 +134202,137 @@ def it_forgets_what_was_asked_before_the_start(out: Result) -> None:
              f"{asked:.2f}, {fresh:.2f}")
 
 
+def it_looks_before_it_strikes(out: Result) -> None:
+    """The computer finds a hidden enemy before it aims at it. #2645.
+
+    Camille, 2026-12-29, on *"the computer has to find a hidden creature before aiming a
+    melee or ranged attack at it"*:
+
+    > *"1 is good"*
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import Action, legal, perform, spot_failed
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import STEALTH_RESULT, Budget, Mod, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.query import hidden_from
+    from combat_engine.engine.types import ActionType, Condition, Relation
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    pol = D.DoctrinePolicy()
+
+    def posed(first: str, cls: str = "fighter", *, foe: str = "m80", more: tuple = (),
+              hard: int = 0, tried: bool = False, knows: tuple = ("mba",),
+              hides: bool = True) -> tuple[Any, Any, int, int]:
+        """A hero at (5, 5) beside a foe. It is the turn of `first`, and the other hides."""
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(3))
+        hero = chargen.spawn(w, chargen.Character(cls, 5, [], race="r7"), (5, 5))
+        it = spawn(w, foe, (6, 5))
+        for at in more:
+            spawn(w, "m80", at)
+        w.need(hero, Powers).known[:] = list(knows)
+        enc = Encounter(w)
+        enc.start()
+        me, prey = (hero, it) if first == "hero" else (it, hero)
+        for _ in range(9):
+            if w.turn == me:
+                break
+            enc.advance()
+        if hides:
+            # Concealed, or it is seen as soon as any action is over. #2322.
+            Cast(world=w, me=prey, ref="drivers:hide").conceal(on=prey, until=When.ENCOUNTER)
+            w.relations.set(Relation.HIDDEN_FROM, prey, me, via="drivers")
+            w.need(prey, Powers).charges[STEALTH_RESULT] = hard
+        if tried:
+            w.need(me, Powers).charges[spot_failed(prey)] = 1
+        threat.keep_up(w)
+        return w, enc, me, prey
+
+    def picks(pose: tuple) -> Action:
+        w, enc, me, _ = pose
+        return pol.act(w, enc, me, legal(w, enc, me))
+
+    def turn(pose: tuple) -> list[Action]:
+        w, enc, me, _ = pose
+        did = []
+        for _ in range(8):
+            did.append(picks(pose))
+            if did[-1].kind == "end":
+                break
+            perform(w, enc, me, did[-1])
+        return did
+
+    def blows(did: list[Action], prey: int) -> list[Action]:
+        return [a for a in did if a.kind in ("power", "charge") and prey in a.targets]
+
+    seen = posed("hero", hides=False)
+    out.that(bool(blows([picks(seen)], seen[3])), "premise: a foe in sight is struck at once",
+             str(picks(seen)))
+    for who in ("hero", "monster"):
+        easy = posed(who, hard=-50)
+        did = turn(easy)
+        out.that([a.kind for a in did[:1]] == ["spot"] and bool(blows(did[1:], easy[3])),
+                 f"a {who} looks for a hidden enemy first, and strikes once it is found",
+                 ", ".join(map(str, did)))
+        hard = posed(who, hard=999)
+        did = turn(hard)
+        out.that(did[0].kind == "spot" and not blows(did, hard[3])
+                 and hard[2] in hidden_from(hard[0], hard[3]),
+                 f"a {who} that doesn't find it aims nothing at it", ", ".join(map(str, did)))
+        out.that(not any(a.kind == "action_point" for a in did),
+                 f"nor does a {who} spend an action point on that", ", ".join(map(str, did)))
+        out.that(any(a.kind not in ("spot", "end") for a in did),
+                 f"and a {who} doesn't stand idle over it", ", ".join(map(str, did)))
+
+    two = posed("hero", tried=True, more=((5, 6),))
+    got = picks(two)
+    out.that(got.kind == "power" and got.targets != () and two[3] not in got.targets,
+             "one that can't be found is left for another in reach", str(got))
+    w, enc, me, prey = keen = posed("hero", tried=True)
+    w.effects.apply(me, me, When.ENCOUNTER, label="driver:eyes",
+                    mods=((me, Mod("see_invisible", 1)),))
+    threat.keep_up(w)
+    out.that(bool(blows([picks(keen)], prey)), "whoever sees the invisible strikes at once",
+             str(picks(keen)))
+    for fast in (False, True):
+        # The hidden one is the easier to hit, so it is the one worth looking for.
+        w, enc, me, prey = spent = posed("hero", hard=-50, more=((5, 6),))
+        w.effects.apply(prey, prey, When.ENCOUNTER, label="driver:open",
+                        mods=((prey, Mod("ac", -6)),))
+        if not fast:
+            w.need(me, Budget).minor = w.need(me, Budget).move = 0
+        threat.keep_up(w)
+        got = picks(spent)
+        out.that(got.kind == "spot" if fast else (
+            got.kind == "power" and got.targets != () and prey not in got.targets),
+            "it looks for the easier foe while it can strike after" if fast else
+            "with only the main action left, it strikes the other and doesn't look", str(got))
+    out.that(D.at_the_unfound(w, me, Action(kind="charge", ref="mba", targets=(prey,),
+                                            cost=ActionType.STANDARD)) == {prey},
+             "a charge is aimed as well")
+    for tried, wants in ((False, "spot"), (True, "total_defence")):
+        w, enc, me, prey = dazed = posed("hero", tried=tried)
+        w.effects.apply(me, me, When.ENCOUNTER, label="driver:dazed", conditions=(
+            Condition.DAZED, Condition.IMMOBILIZED))
+        threat.keep_up(w)
+        got = picks(dazed)
+        out.that(got.kind == wants, "dazed and held beside it, a hero " + (
+            "guards once it has looked in vain" if tried else "looks"), str(got))
+    # A burst takes in who is there, seen or not.
+    w, enc, me, prey = posed("hero", "wizard", tried=True, knows=("mba", "p13741"))
+    did = [a for a in legal(w, enc, me) if a.ref == "p13741" and prey in a.targets]
+    out.that(bool(did) and not any(D.at_the_unfound(w, me, a) for a in did),
+             "a blow at a whole area stays open", f"{len(did)}")
+    aimed = [a for a in legal(w, enc, me) if a.ref == "mba" and prey in a.targets]
+    out.that(bool(aimed) and all(pol.score(w, enc, me, a) > 0 for a in aimed),
+             "and the player's own menu still offers the blow, at its price", f"{len(aimed)}")
+
+
 def it_drops_a_price_that_has_gone_old(out: Result) -> None:
     """What was true before a step, or before a reach grew, isn't kept after it. #2664."""
     import sqlite3
@@ -186096,7 +186227,7 @@ def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
     next answer. Each choice is scored forwards, backwards and with nothing asked
     before it. A shift is asked before the blow that counts squares shifted.
     """
-    from combat_engine import story
+    from combat_engine import chargen, story
     from combat_engine.engine import Encounter
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
@@ -186147,6 +186278,22 @@ def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
     after = T.row_damage(w, eid, "m5444a0")
     out.that(sound == after > 0, "**nor does what the last try laid, once a stance is tried**",
              f"alone {sound}, after a stance {after}")
+
+    # A shroud's payoff is laid once a board. It was swept off with the rest of the try,
+    # and the board still held it for done. #2665.
+    def shroud(first: bool) -> float:
+        T.clear()
+        w, foe = _measured("m80")
+        eid = chargen.spawn(w, chargen.Character("assassin", 5, []), (5, 6))
+        Encounter(w).start()
+        T.keep_up(w)
+        if first:
+            T.row_damage(w, eid, "p9400")
+        return T.mark_gain(w, eid, "p9400", "mba", foe)
+
+    alone, after = shroud(False), shroud(True)
+    out.that(alone == after > 0, "a shroud pays the same, however often it was tried before",
+             f"alone {alone}, after a try {after}")
 
     # This one rolls a check when it is tried. #2136.
     seen = []
@@ -245268,6 +245415,10 @@ DRIVERS = {
     "worth_inside": (
         it_sees_what_an_area_does_for_those_inside,
         "a power that helps friends or hinders enemies inside its area is worth it (#2629)",
+    ),
+    "look_first": (
+        it_looks_before_it_strikes,
+        "the computer finds a hidden enemy before it aims at it (#2645)",
     ),
     "old_prices": (
         it_drops_a_price_that_has_gone_old,

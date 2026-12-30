@@ -270,9 +270,11 @@ from combat_engine.engine.query import (
     flanked_by,
     flankers,
     granted_actions,
+    hidden_from,
     is_,
     kinds_of,
     notices,
+    revealed,
     speed,
     squares,
     surge_value,
@@ -924,6 +926,24 @@ def only_the_fallen(world: Any, actor: int, action: Action) -> bool:
 def hides_from_nobody(world: Any, actor: int, action: Action) -> bool:
     """Is this hiding from nobody but the fallen? They aren't looking. #2394."""
     return action.kind == "hide" and set(action.targets).isdisjoint(foes(world, actor))
+
+
+#: What is aimed at one creature and isn't a power.
+AIMED = {"charge", "grab", "bull_rush", "coup_de_grace"}
+
+
+def at_the_unfound(world: Any, actor: int, action: Action) -> set[int]:
+    """The hidden enemies this aims at in melee or at range. Camille, 2026-12-29, on
+    looking first: *"1 is good"*. Close and area attacks stay open. #2645.
+
+    A blind creature isn't held back: it is no better off for looking.
+    """
+    if action.kind not in AIMED:
+        p = get(action.ref) if action.kind == "power" and action.ref else None
+        if p is None or not p.reach.kind.startswith(("melee", "ranged")):
+            return set()
+    return {t for t in action.targets if actor in hidden_from(world, t)
+            and not revealed(world, t)} & set(enemies(world, actor))
 
 
 def _the_standing(world: Any, actor: int, options: list[Any]) -> list[Any]:
@@ -4482,6 +4502,32 @@ class DoctrinePolicy:
         usable = spared or usable
         usable = [a for a in usable if not wasted_on_a_gate(world, actor, a)
                   and not hides_from_nobody(world, actor, a)] or usable
+        # Its best blow may be at somebody it hasn't found: then it looks, if the blow is
+        # still there after it, and else does the best of what is left. #2645.
+        unfound = {id(a): got for a in usable if (got := at_the_unfound(world, actor, a))}
+        if unfound:
+            wish = max(nearest_only(world, actor, usable) if mindless(world, actor) else usable,
+                       key=lambda a: (self.score(world, encounter, actor, a),
+                                      a.kind == "end", str(a)))
+            for look in options:
+                if (look.kind == "spot" and look.available
+                        and set(look.targets) & unfound.get(id(wish), set())
+                        and self.leaves_the_blow(world, encounter, actor, look)):
+                    return look
+            # `aimed_at_the_best` may have turned a fair one to a hidden foe.
+            plain = [a for a in options if a.available and a.kind not in HALVES
+                     and not at_the_unfound(world, actor, a)]
+            usable = [a for a in usable if id(a) not in unfound]
+            told = {(a.kind, a.ref, a.dest) for a in usable}
+            usable += [a for a in plain if a.kind == "power"
+                       and (a.kind, a.ref, a.dest) not in told
+                       and not _hits_a_downed_ally(world, encounter, actor, a)
+                       and not wasted_on_a_gate(world, actor, a)]
+            usable = usable or options
+        if (prey := foes(world, actor)) and all(
+                actor in hidden_from(world, e) and not revealed(world, e) for e in prey):
+            # An action point is priced by the blow it would buy, and there is none.
+            usable = [a for a in usable if a.kind != "action_point"] or usable
         if mindless(world, actor):
             usable = nearest_only(world, actor, usable)
         # **An exact tie goes to the option that advances the turn.** #796.
@@ -4501,6 +4547,13 @@ class DoctrinePolicy:
         best = max(usable,
                    key=lambda a: (self.score(world, encounter, actor, a),
                                   a.kind == "end", str(a)))
+        if unfound and best.kind == "end":
+            # With no more than one action it can't look and strike too. Looking, or else
+            # guarding, is better than standing there. #2645.
+            for kind in ("spot", "total_defence"):
+                for a in options:
+                    if a.kind == kind and a.available:
+                        return a
         if mindless(world, actor):
             return best
         return (self.step_first(world, encounter, actor, usable, best)
@@ -4517,7 +4570,8 @@ class DoctrinePolicy:
             usable = [aimed_at_the_best(self, world, encounter, actor, a)
                       for a in options if a.available and a.kind not in HALVES]
             usable = [a for a in usable
-                      if not _hits_a_downed_ally(world, encounter, actor, a)] or options
+                      if not _hits_a_downed_ally(world, encounter, actor, a)
+                      and not at_the_unfound(world, actor, a)] or options
         return max(usable, key=lambda a: (self.score(world, encounter, actor, a),
                                           a.kind == "end", str(a)))
 
