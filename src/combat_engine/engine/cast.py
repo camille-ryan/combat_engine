@@ -2974,6 +2974,7 @@ class Cast:
         until: When = When.ENCOUNTER,
         check: bool = False,
         skill: str = "stealth",
+        checked: bool = False,
     ) -> Effect | None:
         """Go unseen, and stay that way until something gives you away.
 
@@ -3021,6 +3022,9 @@ class Cast:
         turn" does, and there are **85 such call sites in 60 files** -- so
         rolling for all of them would make every lurker in the game able to
         fail at its own printed trait. #784.
+
+        `checked=True` is a row that has made the check itself: no second roll, and the
+        hide is lost out in the open like any other won by a check. #2637.
         """
         # **Refused for a creature under a "cannot become hidden" clause**,
         # and asked here rather than in the row for the reason
@@ -3037,7 +3041,8 @@ class Cast:
         # `how="hidden"`, which is what keeps a row watching for *"whenever
         # you become invisible"* from answering a hide -- and from
         # answering the hide it makes in reply. See `c.invisible`.
-        return self.invisible(to=from_, until=until, how="hidden")
+        return self.invisible(to=from_, until=until,
+                              how=HIDDEN_BY_CHECK if checked else "hidden")
 
     def _stealth_hide(
         self, *, from_: int | None, until: When, skill: str = "stealth"
