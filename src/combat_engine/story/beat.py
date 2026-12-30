@@ -3473,6 +3473,10 @@ class Director:
             how = "It changes nothing" if r is None or way is None else (
                 "It works" if r.won else "It fails") if r.rolled else (
                 "It works" if r.fact else "Nothing more comes of it")
+            if r is not None and r.together:
+                # "It works" alone left a third of the replies unclear. #2620.
+                how = ("It works, and everybody gets past it" if r.won
+                       else "It fails, and it goes badly for everybody")
             if r is not None and way is not None and r.rolled and r.roll is not None and r.dc:
                 how += NARROWLY.get((r.won, margin(r.roll.total, r.dc)), "")
             own = own.rstrip(".") or f"tries to {way.what or way.id}" if way else own

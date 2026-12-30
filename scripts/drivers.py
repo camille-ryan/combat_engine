@@ -160162,7 +160162,8 @@ def whoever_is_asked_rolls(out: Result) -> None:
              "a skill the page does not list is theirs to try as well", f"{first}")
 
     # A check the whole party makes has no one die, and was told as if nobody had rolled.
-    for dc, went in ((1, "It works."), (60, "It fails.")):
+    for dc, went in ((1, "It works, and everybody gets past it."),
+                     (60, "It fails, and it goes badly for everybody.")):
         whole = mod.parse({
             "id": "pG", "party_level": 1, "party_size": 5, "start": "c", "scenes": [
                 {"id": "c", "kind": "skill_challenge", "name": "C", "sets": "A wall.",
