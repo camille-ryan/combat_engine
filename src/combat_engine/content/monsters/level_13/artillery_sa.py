@@ -17,10 +17,8 @@ actually decided a row here are:
   one naming enemies, or naming no target set at all, takes `EACH_ENEMY`;
 * `half_on_miss=True` is card data only, so a Miss line is also written as
   `else: c.hit(half=True)`;
-* one blow of two damage types keeps the first type in the header and is
-  marked `dropped=("Damage(dtypes=)",)`, which is the settled symbol; two
-  separately named amounts are a header blow plus a second call and need no
-  marker;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * a printed Requirement naming a weapon is left ungated, because a stat
   block carries no gear for anything to ask about.
 

@@ -335,7 +335,7 @@ def p5747(c: Cast) -> None:
     victim = c.target
 
     def splash(ev: DamageApplied) -> None:
-        if ev.target != victim or ev.dtype is not DamageType.FIRE:
+        if ev.target != victim or DamageType.FIRE not in ev.types():
             return
         if "ongoing" not in ev.detail:
             return

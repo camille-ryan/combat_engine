@@ -283,9 +283,7 @@ def p9401(c: Cast) -> None:
     keywords=[Keyword.SHADOW],
 )
 def p9402(c: Cast) -> None:
-    """The Stealth half is narrative.
-
-    **Sustain Minor is written now, and "not written" understated what
+    """**Sustain Minor is written now, and "not written" understated what
     was available.** A sustain cost is stored beside an effect and 118
     content sites already pass `sustain=MINOR`; what neither
     `c.insubstantial` nor `c.vulnerable` takes is the cost itself, so
@@ -303,15 +301,16 @@ def p9402(c: Cast) -> None:
     )
     thin = c.insubstantial(until=When.SUSTAIN, on=c.me)
     weak = c.vulnerable(5, DamageType.RADIANT, until=When.SUSTAIN, on=c.me)
+    low = c.hides_with_cover(ally=True, until=When.SUSTAIN)
     if form is not None:
         form.on_end.append(
             lambda: [
                 c.world.effects.end(e)
-                for e in (thin, weak)
+                for e in (thin, weak, low)
                 if e is not None
             ]
         )
-    _ends_on_my_attack(c, [form, thin, weak])
+    _ends_on_my_attack(c, [form, thin, weak, low])
 
 
 @power(

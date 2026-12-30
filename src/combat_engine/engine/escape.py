@@ -113,6 +113,13 @@ def let_go(world: World, grabber: int, *, why: str = "released",
     return held
 
 
+def kept_within(world: World, grabber: int, victim: int) -> int:
+    """How far off the card says this grab can be kept, or 0. #2674."""
+    pair = (Relation.GRABBED_BY, grabber, victim)
+    return max((e.held_within for e in world.effects.live.values() if pair in e.relations),
+               default=0)
+
+
 def holding(world: World, eid: int) -> list[int]:
     """Whoever this creature has grabbed. The mirror of `holders`."""
     return world.relations.targets(Relation.GRABBED_BY, eid)

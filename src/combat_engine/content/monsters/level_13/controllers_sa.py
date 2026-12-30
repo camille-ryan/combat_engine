@@ -22,9 +22,7 @@ ones that decide most rows here:
   still has nowhere to live -- `Target` filters side, count and size -- so
   `_restricted_to` redirects and the marker is
   `dropped=("Target.condition",)`;
-* a two-type damage line has nowhere to live in the header, since `Damage`
-  holds one `dtype`, so it is rolled in the body as one blow of two types
-  and marked `dropped=("Damage(dtypes=)",)`;
+* a blow of two types is `Damage(dtype=[A, B])`;
 * an Aftereffect is `dropped=("c.aftereffect()",)`: it is a second hold that
   lands when the first one *ends by a save*, and `on_end` fires for the
   encounter teardown too, so writing it there would pay out on a creature
@@ -88,6 +86,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_03.skirmishers import (
     _grabbing as _holding_someone,
 )
@@ -183,9 +182,9 @@ from combat_engine.engine.query import (
     distance_between,
     has_combat_advantage,
     squares,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, by_ranged
-from combat_engine.engine.zones import Zone
 
 #: The sizes m1096a0 may slide or grab: its card says Large or smaller, and
 #: `Size` is ordered the way the book orders it.
@@ -276,61 +275,6 @@ def _is_limited_attack(p: Any) -> bool:
 def _is_gear_power(p: Any) -> bool:
     """A weapon or implement power, which is what the illusion takes away."""
     return Keyword.WEAPON in p.keywords or Keyword.IMPLEMENT in p.keywords
-
-
-def _dark_cloud(c: Cast, *, until: When) -> int:
-    """A cloud nobody sees through and nobody inside sees out of.
-
-    **The caster's own exemption is written now**, as `exempt={me}`:
-    `blocks_sight` is terrain and applies to everybody, and
-    `query._blinding_squares` now asks whether the *looker* is exempt. That
-    was the whole of the `c.zone(exempt=)` gap for this helper -- the
-    blinding below already skipped the owner, so the cloud blinded everyone
-    but its maker while still hiding its maker's own targets from it, which
-    inverts the card.
-
-    The blinding is held per occupant and diffed by the two events that say
-    who is standing in it, because a zone's fields make squares rough or
-    dark and carry no conditions.
-    """
-    from combat_engine.engine.events import ZoneEntered, ZoneExited
-
-    me = c.me
-    area = c.area() or {c.here}
-    dark = c.zone(area, label=c.ref, until=until, blocks_sight=True,
-                  exempt={me})
-    held: dict[int, Effect] = {}
-
-    def swallow(who: int) -> None:
-        if who == me or who in held:
-            return
-        blinded = c.blinded(until=When.ENCOUNTER, on=who)
-        if blinded is not None:
-            held[who] = blinded
-
-    for standing in c.world.zones.occupants(dark):
-        swallow(standing)
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == dark:
-            swallow(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        blinded = held.pop(ev.actor, None) if ev.zone == dark else None
-        if blinded is not None:
-            c.world.effects.end(blinded, "out of the dark")
-
-    watches = (
-        c.watch(ZoneEntered, entered, until=When.ENCOUNTER, on=me, label=f"{c.ref} in"),
-        c.watch(ZoneExited, left, until=When.ENCOUNTER, on=me, label=f"{c.ref} out"),
-    )
-    live = c.world.get(dark, Zone)
-    if live is not None and live.effect is not None:
-        for watch in watches:
-            live.effect.on_end.append(
-                lambda w=watch: c.world.effects.end(w, "the dark is gone")
-            )
-    return dark
 
 
 def _foe_in_reach(
@@ -490,7 +434,7 @@ def _felled_by(c: Cast, types: tuple[DamageType, ...]) -> bool:
     """
     for ev in reversed(c.world.bus.log):
         if isinstance(ev, DamageApplied) and ev.target == c.me and ev.amount > 0:
-            return ev.dtype in types or any(d in types for d in getattr(ev, "dtypes", ()))
+            return any(d in types for d in ev.types())
     return False
 
 
@@ -523,9 +467,7 @@ def m1096a0(c: Cast) -> None:
 
     The size restriction is on the rider and not on the attack: it can slam
     a Huge creature and simply cannot move or hold one, so the test is in
-    the body rather than `Target(max_size=)`. The escape penalty is a
-    modifier on the victim's check, which is where `escape.attempt` reads
-    its bonuses from. Holding the second prisoner bans this row until one is
+    the body rather than `Target(max_size=)`. Holding the second prisoner bans this row until one is
     let go -- see `_cap_grabs`.
     """
     if not c.strike():
@@ -537,8 +479,7 @@ def m1096a0(c: Cast) -> None:
     if len(c.grabbing()) >= 2 or not c.may("hold it instead of shoving it", on=victim):
         c.slide(1, on=victim)
         return
-    c.grab(on=victim)
-    c.penalty("escape", 4, on=victim, until=When.ENCOUNTER)
+    c.grab(on=victim, escape_penalty=4)
     _cap_grabs(c, 2)
 
 
@@ -1392,16 +1333,10 @@ def m1570a1(c: Cast) -> None:
     damage=Damage("2d8", 7, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m1570a2(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header -- `Damage`
-    holds one `dtype` -- so it is rolled in the body as one blow of two
-    types, which is what resistance reads as a unit. An area burst with no
+    """An area burst with no
     printed target set catches everybody standing in it."""
     if c.strike():
-        c.damage(
-            "2d8", 7,
-            dtypes=(DamageType.FIRE, DamageType.NECROTIC),
-            detail=c.ref,
-        )
+        c.hit()
 
 
 @power(
@@ -2200,12 +2135,7 @@ def m1969a3(c: Cast) -> None:
     on=Trigger(Dropped, about_me, _M1969_FELLED),
 )
 def m1969a4(c: Cast) -> None:
-    """A death throe whose only printed consequence is a disease, and there
-    is no contraction mechanism -- so nothing at all works here and the
-    marker is `todo` rather than `dropped`, which would count a row that does
-    nothing inside the audit's `ok`."""
     if c.strike():
-        c.note(f"{c.ref}: the target would contract this stat block's disease")
         c.contract("x5_38")
 
 
@@ -3021,11 +2951,7 @@ def m3754a3(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m3754a4(c: Cast) -> None:
-    """Darkness nobody sees through and nobody inside sees out of. The
-    caster's own exemption is the dropped clause: `blocks_sight` is what
-    `cover_between` reads and it applies to everybody, with no way to leave
-    one creature out."""
-    _dark_cloud(c, until=When.EONT)
+    blinding_cloud(c, c.area())
 
 
 @power(
@@ -3370,16 +3296,9 @@ def m3929a1(c: Cast) -> None:
     damage=Damage("1d10", 6, dtype=[DamageType.COLD, DamageType.FIRE]),
 )
 def m3929a2(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header -- `Damage`
-    holds one `dtype` -- so it is rolled in the body as one blow of two
-    types, which is what resistance reads as a unit."""
     if not c.strike():
         return
-    c.damage(
-        "1d10", 6,
-        dtypes=(DamageType.COLD, DamageType.FIRE),
-        detail=c.ref,
-    )
+    c.hit()
     c.slide(3)
     c.dazed(until=When.SAVE_ENDS)
 
@@ -3406,11 +3325,7 @@ def m3929a3(c: Cast) -> None:
     burst, which is what `c.last` guards.
     """
     if c.strike():
-        c.damage(
-            "3d10", 6,
-            dtypes=(DamageType.COLD, DamageType.FIRE),
-            detail=c.ref,
-        )
+        c.hit()
     if c.last:
         c.teleport(20)
 
@@ -3775,14 +3690,8 @@ def m4038a0(c: Cast) -> None:
     damage=Damage("2d8", 6, dtype=[DamageType.PSYCHIC, DamageType.COLD]),
 )
 def m4038a1(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header, so it is
-    rolled in the body as one blow of two types."""
     if c.strike():
-        c.damage(
-            "2d8", 6,
-            dtypes=(DamageType.PSYCHIC, DamageType.COLD),
-            detail=c.ref,
-        )
+        c.hit()
         c.push(2)
 
 
@@ -3845,7 +3754,7 @@ def m4038a3(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=[Keyword.LIGHTNING, Keyword.PSYCHIC],
     attack=Attack(vs=AC, printed=18),
-    damage=Damage("1d10", 6, kind=LIMITED),
+    damage=Damage("1d10", 6, dtype=[DamageType.LIGHTNING, DamageType.PSYCHIC], kind=LIMITED),
     trigger=_M4038_SHOVED,
     on=Trigger(ForcedMove, targets_me, _M4038_SHOVED),
 )
@@ -4008,33 +3917,19 @@ def m4329a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.disease_check()",),
+    dropped=("c.disease_check()",),
 )
 def m5100a0(c: Cast) -> None:
-    """The whole trait is about disease, and `c.contract` is not enough for it.
-
-    Re-aimed. A creature *can* be infected now (#389), so the state both
-    halves ask after exists -- what is missing is two things the recording
-    verb does not do:
-
-    * **"must make an Endurance check against the disease as if it had just
-      completed an extended rest."** This card forces the stage check inside
-      a fight, which is the one place `c.contract`'s note says the stage never
-      advances. The table carries `check_skills`, `worsen_dc` and
-      `improve_dc` now, so the check is writable -- it wants a verb.
-    * ~~**"exposed to a disease" is not "infected".**~~ **Landed**, #515:
-      `Afflictions.pending` is the state this asked for and
-      `c.exposed(pending=True)` reads it. The distinction this row named was
-      right and was costing more than this row -- the trait reads
-      "exposed", so before the split it was asking after a dict that only
-      filled in after a throw nothing rolled, and could essentially never
-      find a target.
-
-    The aura is laid because it is what the trait's range *is*. One clause
-    to go: the check itself, which is the verb that forces a stage check
-    inside a fight.
-    """
+    """Whoever is infected already makes the check of a night's rest here, and no fight can
+    move a disease yet."""
+    me = c.me
     c.aura(2, label=c.ref, until=When.ENCOUNTER)
+
+    def lingers(ev: TurnEnd) -> None:
+        if not ev.ghost and ev.actor in c.enemies() and c.distance(ev.actor) <= 2:
+            c.settles_exposures(on=ev.actor)
+
+    c.watch(TurnEnd, lingers, until=When.ENCOUNTER, on=me)
 
 
 @power(
@@ -4088,20 +3983,13 @@ def m5100a1(c: Cast) -> None:
     keywords=[Keyword.DISEASE, Keyword.POISON],
     attack=Attack(vs=FORT, printed=16),
     damage=Damage("2d10", 10, dtype=DamageType.POISON, kind=LIMITED),
-    dropped=("etl.disease_in_list()",),
 )
 def m5100a2(c: Cast) -> None:
-    """The poison is exact. The d4 picks among four diseases and **only one of
-    the four resolves to a ref** -- the card prints them as a numbered list,
-    and the ETL resolves a disease after "contracts" or "exposed to" and not
-    in a list, so three arrive as prose.
-
-    Rolling the d4 and contracting the one that resolves would be wrong three
-    times in four, so the roll is still not made. Re-aimed at the resolver
-    position rather than at the verb, which exists now."""
+    """"Endurance DC 23/18/17" beside the first is what its page works out from the level of
+    whoever gave it, and no rest can roll that yet: `x5_38` carries the marker."""
     if c.strike():
         c.hit()
-        c.note(f"{c.ref}: the target would be exposed to one of this card's diseases")
+        c.expose(("x5_38", "x5_13", "x5_16", "x5_44")[c.roll("1d4") - 1])
 
 
 @power(
@@ -4184,15 +4072,11 @@ def m5221a0(c: Cast) -> None:
     damage=Damage("2d10", 10, dtype=[DamageType.COLD, DamageType.NECROTIC]),
 )
 def m5221a1(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header. "Until the end
+    """"Until the end
     of **its** next turn" is the victim's clock, which is `When.EOTNT` and not
     `EONT`."""
     if c.strike():
-        c.damage(
-            "2d10", 10,
-            dtypes=(DamageType.COLD, DamageType.NECROTIC),
-            detail=c.ref,
-        )
+        c.hit()
         c.slowed(until=When.EOTNT)
 
 
@@ -4415,7 +4299,9 @@ def m5332a4(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger=_M5332_ELEMENT,
-    on=Trigger(DamageApplied, targets_me, _M5332_ELEMENT),
+    on=Trigger(DamageApplied,
+               lambda w, me, ev: ev.target == me and bool(types_of(ev, _ELEMENTS)),
+               _M5332_ELEMENT),
 )
 def m5332a5(c: Cast) -> None:
     """It learns whatever just burned it, and forgets the last lesson.
@@ -4426,15 +4312,16 @@ def m5332a5(c: Cast) -> None:
     is also why one label is used for all of them.
     """
     ev = c.trigger
-    dtype = getattr(ev, "dtype", None)
-    if dtype not in _ELEMENTS:
+    kinds = types_of(ev, _ELEMENTS)
+    if not kinds:
         return
     for eff in list(c.world.effects.of(c.me)):
         if eff.label == _M5332_WARDS:
             c.world.effects.end(eff, "it learned something else")
-    ward = c.resist(10, dtype, until=When.ENCOUNTER, on=c.me)
-    if ward is not None:
-        ward.label = _M5332_WARDS
+    for kind in kinds:
+        ward = c.resist(10, kind, until=When.ENCOUNTER, on=c.me)
+        if ward is not None:
+            ward.label = _M5332_WARDS
 
 
 @power(
@@ -4744,7 +4631,7 @@ def m5698a5(c: Cast) -> None:
         _recharge_on(
             c,
             DamageApplied,
-            lambda ev: ev.target == me and ev.dtype is DamageType.FIRE,
+            lambda ev: ev.target == me and DamageType.FIRE in ev.types(),
         )
         c.effect(_M5698_SLAM_BURN, on=me, until=When.EONT)
     if c.strike():
@@ -5229,9 +5116,7 @@ def m6276a3(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m6276a4(c: Cast) -> None:
-    """Her own exemption from the cloud is the dropped clause: `blocks_sight`
-    applies to everybody and there is no way to leave one creature out."""
-    _dark_cloud(c, until=When.EONT)
+    blinding_cloud(c, c.area())
 
 
 @power(
@@ -5339,17 +5224,13 @@ def m6587a0(c: Cast) -> None:
     damage=Damage("2d8", 6, dtype=[DamageType.COLD, DamageType.FORCE]),
 )
 def m6587a1(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header. "Vulnerable 5
+    """"Vulnerable 5
     to all damage" is `c.vulnerable` with no type, and the opening is the
     whole enemy side of the victim, which from this creature's side is
     `team`."""
     if not c.strike():
         return
-    c.damage(
-        "2d8", 6,
-        dtypes=(DamageType.COLD, DamageType.FORCE),
-        detail=c.ref,
-    )
+    c.hit()
     c.grants_advantage(until=When.EONT, to="team")
     c.vulnerable(5, until=When.EONT)
 
@@ -5363,7 +5244,8 @@ def m6587a1(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=[Keyword.COLD, Keyword.THUNDER, Keyword.ZONE],
     attack=Attack(vs=FORT, printed=16),
-    damage=Damage("3d6", 15, dtype=DamageType.COLD, kind=LIMITED, half_on_miss=True),
+    damage=Damage("3d6", 15, dtype=[DamageType.COLD, DamageType.THUNDER],
+                  kind=LIMITED, half_on_miss=True),
 )
 def m6587a2(c: Cast) -> None:
     """The miss line is written out, because `half_on_miss=True` is declared

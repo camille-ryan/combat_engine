@@ -37,7 +37,11 @@ from typing import Any
 
 from combat_engine.content.features.builds import SWORDMAGE_F1_OPTIONS
 from combat_engine.content.items.feet import _grabbing
-from combat_engine.content.items.weapon import by_this, with_this
+from combat_engine.content.items.weapon import (
+    by_this,
+    recoloured,
+    with_this,
+)
 from combat_engine.content.powers.monk.level_0 import FLURRIES
 from combat_engine.content.powers.warden import in_any_form
 from combat_engine.engine import (
@@ -125,6 +129,8 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.dsl import keywords_of
+from combat_engine.engine.query import types_in
 from combat_engine.engine.triggers import beside_me
 from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
@@ -187,7 +193,7 @@ def _struck_kind(word: str):  # noqa: ANN202
 
 def _of_type(dtype: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") == dtype
+        return dtype in types_in(ctx)
 
     return gate
 
@@ -3124,12 +3130,15 @@ def i2418x1(c: Cast) -> None:
     """"An attack power that doesn't have a damage type" is `from_=UNTYPED`
     -- see `i3147x1` for why that is an argument rather than the default,
     and #613. Unlike that card this one is not scoped to ranged attacks, so
-    it names no scope. The deafening half was always exact."""
+    it names no scope."""
     c.deals(DamageType.THUNDER, on=c.me, until=When.ENCOUNTER,
             from_=DamageType.UNTYPED, when=with_this(c))
 
     def on_hit(ev: Hit) -> None:
-        if by_this("i2418x1")(c.world, c.me, ev):
+        p = get(ev.power)
+        typed = p is not None and any(
+            w.value in {d.value for d in DamageType} for w in keywords_of(c.world, c.me, p))
+        if not typed and by_this("i2418x1")(c.world, c.me, ev):
             c.condition(Condition.DEAFENED, on=ev.target, until=When.EONT)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER)
@@ -5803,7 +5812,7 @@ def i2183x1(c: Cast) -> None:
     keywords=[Keyword.POISON],
 )
 def i2579p1(c: Cast) -> None:
-    c.endable(c.deals(DamageType.POISON, on=c.me, until=When.ENCOUNTER), FREE)
+    c.endable(recoloured(c, DamageType.POISON), FREE)
 
 
 @power(

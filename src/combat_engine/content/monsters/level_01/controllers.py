@@ -544,7 +544,7 @@ def m4868a1(c: Cast) -> None:
     window: list[Effect] = []
 
     def chilled(ev: DamageApplied) -> None:
-        if ev.target != me or ev.dtype is not DamageType.COLD or not ev.amount:
+        if ev.target != me or DamageType.COLD not in ev.types() or not ev.amount:
             return
         if window:
             return  # already open; nothing stacks

@@ -57,11 +57,15 @@ from combat_engine.engine import (
     spread,
     would_hit_me,
 )
+from combat_engine.engine.actions import may_hide_from
 from combat_engine.engine.events import AdjacencyGained, EnterSquare
 from combat_engine.engine.grid import Square
 from combat_engine.engine.query import RUN_UP, has_combat_advantage, hidden_from
 from combat_engine.engine.query import squares as squares_of
-from combat_engine.engine.types import ActionType
+from combat_engine.engine.types import (
+    ActionType,
+    Cover,
+)
 
 from .level_1_b import _rogue_missile
 
@@ -288,7 +292,10 @@ def p10771(c: Cast) -> None:
 def p10772(c: Cast) -> None:
     if c.target is None or not c.is_hidden(from_=c.target):
         return
-    if c.strike():
+    unseeing = sorted(hidden_from(c.world, c.me)) if c.build("shadowy") else []
+    landed = c.strike()
+    c.stays_hidden(may_hide_from(c.world, c.me, need=Cover.SUPERIOR, among=unseeing))
+    if landed:
         c.damage(c.w(2), c.dex_mod)
         c.slide(2)
         c.vulnerable(5)

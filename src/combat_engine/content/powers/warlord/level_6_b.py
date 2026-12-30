@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable
 
+from combat_engine.content.powers.warlord.level_3_b import slips_away
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -77,7 +78,6 @@ from combat_engine.engine.query import (
     adjacent,
     cover_between,
     distance_between,
-    squares,
     team,
 )
 
@@ -471,28 +471,8 @@ def p11611(c: Cast) -> None:
     keywords=MARTIAL,
 )
 def p11724(c: Cast) -> None:
-    """The square is named rather than left to the decider, because the
-    printed line names it: somewhere with cover. `Grid.cover` answers that
-    for a square the ally is not standing in yet, which `query.cover_between`
-    -- which takes two creatures -- cannot.
-
-    The Stealth check is not rolled. Becoming hidden is the outcome the
-    board can hold, and `c.hide` only ever hides the caster, so it is
-    `c.invisible` with the ally named.
-    """
-    friend = c.target
-    if friend is None:
-        return
-    watching = [sq for foe in c.enemies() for sq in squares(c.world, foe)]
-    room = [
-        sq
-        for sq in c.world.reachable_squares(friend, max(1, c.speed_of(friend) // 2))
-        if any(c.world.grid.cover(eye, sq) is not Cover.NONE for eye in watching)
-    ]
-    spot = c.choose(sorted(room), "where that ally slips out of sight") if room else None
-    if spot is not None:
-        c.shift(to=spot, who=friend)
-    c.invisible(on=friend, until=When.ENCOUNTER, how="hidden")
+    if c.target is not None:
+        slips_away(c, c.target, bonus=5)
 
 
 @power(

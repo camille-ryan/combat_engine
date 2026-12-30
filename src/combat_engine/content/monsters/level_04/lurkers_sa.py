@@ -36,6 +36,7 @@ Nineteen helpers are imported rather than rewritten.
 
 from __future__ import annotations
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_01.artillery_sa import (
     _recharge_when_bloodied,
 )
@@ -49,7 +50,6 @@ from combat_engine.content.monsters.level_02.lurkers_sa import (
     _triggering_enemy,
     _twice,
 )
-from combat_engine.content.monsters.level_02.skirmishers_sa import _blinding_cloud
 from combat_engine.content.monsters.level_03.brutes import _squeezes_freely
 from combat_engine.content.monsters.level_03.brutes_sa import _recharge_and_fire
 from combat_engine.content.monsters.level_03.skirmishers import (
@@ -824,23 +824,7 @@ def m4201a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4201a4(c: Cast) -> None:
-    """Whether it was hidden has to be recorded before the roll, because
-    `resolve.attack` breaks the hiding of whoever swung -- by the time `Miss`
-    is announced the state the row is about is already gone. `AttackDeclared`
-    is the window in which it is still true."""
-    me = c.me
-    was = [False]
-
-    def before(ev: AttackDeclared) -> None:
-        if ev.attacker == me:
-            was[0] = bool(hidden_from(c.world, me))
-
-    def missed(ev: Miss) -> None:
-        if ev.attacker == me and was[0] and _reach_kind(ev.power) == "ranged":
-            c.hide()
-
-    c.watch(AttackDeclared, before, until=When.ENCOUNTER, on=me, label=f"{c.ref} seen")
-    c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.stays_hidden_on_a_miss(reach=("ranged",))
 
 
 # ==========================================================================
@@ -1131,13 +1115,8 @@ def m5805a2(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m5805a3(c: Cast) -> None:
-    """The cloud is laid and blinds whoever is standing in it, held per
-    occupant and lifted on the way out -- "while entirely within" is geometry
-    rather than a duration. The exemption is `_blinding_cloud`'s now: it
-    passes `exempt={me}`, so the zone blocks sight for every creature except
-    this one, which is what the card prints."""
     _recharge_when_using(c, "m5805a2")
-    _blinding_cloud(c, 1)
+    blinding_cloud(c, c.area())
 
 
 @power(
@@ -1465,29 +1444,12 @@ def m6395a2(c: Cast) -> None:
     damage=Damage("2d8", 3),
 )
 def m6395a3(c: Cast) -> None:
-    """"Sustain Standard" has a payout as well as a clock, and the clock alone
-    is what this shape used to carry -- without `c.on_sustain` the damage half
-    of the printed Sustain line goes nowhere. The hold is separate from the
-    grab because `c.grab` takes no duration of its own: re-laying it each time
-    the row is sustained is what "the grab persists" means.
-
-    The printed escape DC is the dropped half; `c.grab` takes no number.
-
-    "Granting combat advantage to it" is the target line now, so the `requires=`
-    gate and the body's re-pick both came out. #401.
-    """
     victim = c.target
     if not c.strike():
         return
     c.hit()
-    c.grab(by=c.me, dc=14)
-    held = c.effect(c.ref, until=When.SUSTAIN, on=c.me, sustain=STANDARD)
-
-    def again() -> None:
-        c.damage("2d8", 3, on=victim)
-        c.grab(on=victim, by=c.me, dc=14)
-
-    c.on_sustain(held, again)
+    c.sustained(c.grab(on=victim, dc=14), cost=STANDARD,
+                then=lambda: c.damage("2d8", 3, on=victim))
 
 
 @power(
@@ -1500,10 +1462,7 @@ def m6395a3(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m6395a4(c: Cast) -> None:
-    """As its sibling elsewhere: the cloud and the blind play, and the
-    exemption the card prints -- every creature except this one loses sight --
-    is the half `c.zone(blocks_sight=)` has nothing to carve out of."""
-    _blinding_cloud(c, 1)
+    blinding_cloud(c, c.area())
 
 
 # ==========================================================================

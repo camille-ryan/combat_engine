@@ -520,7 +520,7 @@ def m177a5(c: Cast) -> None:
         return
     share = whole // 2
     ev.amount = share
-    c.flat(share, dtype=ev.dtype, on=c.me)
+    c.flat(share, dtypes=ev.types(), on=c.me)
 
 
 # ==========================================================================

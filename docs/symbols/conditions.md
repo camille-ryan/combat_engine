@@ -62,7 +62,7 @@ The 27 `Condition` members and the states next to them. Every writer takes a dur
   - Let a swallowed creature out, beside the thing that ate it.
 - `c.dominate(self, *, on: 'int | None' = None, by: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>) -> 'Effect | None'`
   - Dominate a creature, relation and condition together.
-- `c.grab(self, *, on: 'int | None' = None, by: 'int | None' = None, dc: 'int' = 0, sustain: 'ActionType | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+- `c.grab(self, *, on: 'int | None' = None, by: 'int | None' = None, dc: 'int' = 0, sustain: 'ActionType | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, escape_penalty: 'int' = 0, within: 'int' = 0) -> 'Effect | None'`
   - `by=` names the grabber when it is not the caster, as `c.mark`
 - `c.grab_attempt(self, *, on: 'int | None' = None) -> 'bool'`
   - The grab **anybody** may try, as opposed to one a row applies.
@@ -182,6 +182,8 @@ The 27 `Condition` members and the states next to them. Every writer takes a dur
   - Has this creature caught a disease -- that one, or any?
 - `c.improve_disease(self, by: 'int' = 1, *, on: 'int | None' = None) -> 'int'`
   - *"Spend a healing surge to improve the disease by 2 stages."*
+- `c.settles_exposures(self, *, on: 'int | None' = None) -> 'None'`
+  - Make now the saving throws against infection that the end of the fight would ask
 - `c.stage`
   - Which stage of **this row's own disease** the caster is at. #948.
 

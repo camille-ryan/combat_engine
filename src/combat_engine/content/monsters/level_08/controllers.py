@@ -1588,13 +1588,7 @@ def m5010a3(c: Cast) -> None:
     target=SELF,
 )
 def m5010a4(c: Cast) -> None:
-    """A jump is a walk the engine has no separate mode for, so the row is
-    the ground covered plus the waiver -- which is the whole of what makes
-    it different from walking. The header's `no_provoke` is about *using*
-    the power and says nothing about the movement inside it.
-    """
-    c.no_provoke(until=When.EOT)
-    c.move(c.speed_of())
+    c.jump(c.speed_of(), no_provoke=True)
 
 
 @power(

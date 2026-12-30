@@ -1234,7 +1234,7 @@ def f3720(c: Cast) -> None:
     def hurt(ev: Any) -> None:
         if (
             ev.target == c.me
-            and ev.dtype in ELEMENTS
+            and any(d in ELEMENTS for d in ev.types())
             and ev.source is not None
             and ev.source != c.me
             and team(c.world, ev.source) is not team(c.world, c.me)
@@ -1415,7 +1415,7 @@ def f3733(c: Cast) -> None:
     def hurt(ev: Any) -> None:
         if (
             ev.target == c.me
-            and ev.dtype in ELEMENTS
+            and any(d in ELEMENTS for d in ev.types())
             and ev.source is not None
             and ev.source != c.me
             and team(c.world, ev.source) is not team(c.world, c.me)

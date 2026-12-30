@@ -16,10 +16,8 @@ Conventions, inherited from the earlier sweeps:
 * a printed range band "X/Y" takes the **first** number;
 * `half_on_miss=True` is card data only -- a Miss line is also written as
   `else: c.hit(half=True)`;
-* a blow of two damage types rolled once keeps the first in the header and
-  is marked `dropped=("Damage(dtypes=)",)`; two separately named amounts of
-  different types are a header blow plus a second `c.flat`, needing no
-  marker;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * "Requirement: must be in <form>" is asked in the body, never `requires=`
   on a trait -- `turns.arm_traits_of` arms a trait once and a Requirement
   that starts false is refused for the whole fight.
@@ -65,7 +63,6 @@ from combat_engine.engine import (
     ActionType,
     AreaBurst,
     Attack,
-    Budget,
     Cast,
     CloseBlast,
     CloseBurst,
@@ -289,23 +286,9 @@ def m115739a0(c: Cast) -> None:
     spliced slot ten counts under its own, which is where every other
     stat block of this kind puts one.
 
-    "Two immediate actions a round but only one between turns" is not a
-    second budget -- it is `Budget.immediate_round`, which `can_spend`
-    refuses against while the stamp equals the round. Stamping it out of
-    date at the top of each of its two turns gives exactly two a round and
-    one between any two of them. On `TurnStart`, which `_begin` emits
-    after the refresh rather than before (m193a3 is the precedent)."""
-    me = c.me
+    "Two immediate actions a round but only one between turns" needs nothing more: the
+    action comes back at the start of each of its turns, as everybody's does. #2670."""
     _double_turn(c)
-
-    def refresh(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.immediate_round = -1
-
-    c.watch(TurnStart, refresh, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 @power(
@@ -554,28 +537,17 @@ def m1740a2(c: Cast) -> None:
     dropped=("c.restrict_targets()",),
 )
 def m1740a3(c: Cast) -> None:
-    """The grab, the pull into its own space and the restrained condition
-    all play; `c.shares_space` is what "pulled into the m1740's space"
-    asks for, used on the grabber's own square rather than invented.
-    "Can only target the m1740" while held has nowhere to attach -- there
-    is no way to narrow what a creature may choose to attack, only ways
-    to forbid a row or an action outright."""
+    """"Can only target the m1740" while held has nowhere to go: a creature can be kept
+    from a row or an action, and not from choosing somebody."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
+    held = c.grab(on=victim)
     c.shares_space(on=c.me, until=When.ENCOUNTER)
     c.pull(1, on=victim, to=c.here)
-    held = c.condition(Condition.RESTRAINED, until=When.ENCOUNTER, on=victim)
-    me = c.me
-
-    def sustained() -> None:
-        c.flat(10, on=victim)
-
-    if held is not None:
-        c.on_sustain(held, sustained)
-    del me
+    c.sustained(held, c.condition(Condition.RESTRAINED, until=When.ENCOUNTER, on=victim),
+                then=lambda: c.flat(10, on=victim))
 
 
 # ==========================================================================
@@ -2563,7 +2535,7 @@ def m5930a2(c: Cast) -> None:
     level=10,
     usage=ENCOUNTER,
     action=MINOR,
-    reach=PERSONAL,
+    reach=AreaBurst(1, 10),
     target=NO_TARGET,
     keywords=[Keyword.ZONE],
 )

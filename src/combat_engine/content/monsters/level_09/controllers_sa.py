@@ -2706,9 +2706,8 @@ def m5655a4(c: Cast) -> None:
 )
 def m5719a0(c: Cast) -> None:
     """Both sentences, through the shape `_two_turns` settles: a second slot
-    ten counts under its own, and `Budget.immediate_round` stamped out of
-    date at the top of each turn, which is what "two a round but only one
-    between one turn and the next" measures."""
+    ten counts under its own, and an immediate action back at the start of each
+    turn, as everybody has. #2670."""
     _two_turns(c)
 
 
@@ -2832,7 +2831,7 @@ def m5719a6(c: Cast) -> None:
     left_adjacent = c.in_squares(spread({was}, 1) - {was}, side="enemy")
     c.teleport(5, who=c.me)
     for foe in left_adjacent:
-        c.ongoing(10, DamageType.NECROTIC, dtypes=(DamageType.PSYCHIC,), on=foe)
+        c.ongoing(10, dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC), on=foe)
 
 
 # ==========================================================================
@@ -3125,32 +3124,27 @@ def m5941a0(c: Cast) -> None:
     dropped=("c.leash(per_turn=)",),
 )
 def m5941a1(c: Cast) -> None:
-    """Cannot-attack-me and the ongoing burn are written.
+    """The burn is the hold: "save ends both", and so does m5941 attacking the target, or
+    using this on somebody else.
 
-    **Re-pointed off `c.leash()`, which landed and is the wrong shape.**
-    That verb holds a *fixed* radius around a fixed anchor and is read when
-    the move menu is built. This card prints neither half of that: "cannot
-    willingly end its turn farther away than where it started" re-measures
-    the radius at the start of every turn, and it binds at the *end* of the
-    turn rather than on each step -- so a creature may walk wide and come
-    back, which a menu filter would have refused.
+    Not `c.leash()`, a fixed radius read when the move menu is built. "Cannot willingly
+    end its turn farther away than where it started" measures again every turn, and binds
+    at the turn's end: a creature may walk wide and come back.
     """
-    if not c.strike():
+    victim, me, ref = c.target, c.me, c.ref
+    if not c.strike() or victim is None:
         return
-    victim = c.target
-    if victim is None:
+    burn = c.ongoing(10, dtypes=(DamageType.FIRE, DamageType.PSYCHIC), on=victim)
+    barred = c.cannot_attack(on=victim, against=me, until=When.ENCOUNTER)
+    if burn is None or barred is None:
         return
-    c.ongoing(10, DamageType.FIRE, dtypes=(DamageType.PSYCHIC,), on=victim, until=When.SAVE_ENDS)
-    hold = c.cannot_attack(on=victim, against=c.me, until=When.ENCOUNTER)
-    if hold is None:
-        return
-    me = c.me
+    burn.on_end.append(lambda: c.end_effect(barred, why="it saved"))
 
-    def ends_on_attack(ev: Hit) -> None:
-        if not hold.ended and ev.attacker == me and ev.target != victim:
-            c.world.effects.end(hold, "it used the power against a different creature")
+    def let_go(ev: AttackDeclared) -> None:
+        if ev.attacker == me and (ev.target == victim or ev.power == ref):
+            c.end_effect(burn, why="m5941 turned on it, or on another")
 
-    hold.subs.append(c.world.bus.on(Hit, ends_on_attack, owner=me))
+    burn.subs.append(c.world.bus.on(AttackDeclared, let_go, owner=me))
 
 
 @power(
@@ -3261,14 +3255,14 @@ def m5948a1(c: Cast) -> None:
     target=UpTo(2),
     keywords=[Keyword.NECROTIC, Keyword.PSYCHIC, Keyword.RANGED],
     attack=Attack(vs=REF, printed=12),
-    damage=Damage("3d6", 6, dtype=DamageType.NECROTIC),
+    damage=Damage("3d6", 6, dtype=[DamageType.NECROTIC, DamageType.PSYCHIC]),
 )
 def m5948a2(c: Cast) -> None:
     victim = c.target
     if not c.strike():
         c.slowed(until=When.SAVE_ENDS)
         return
-    c.damage("3d6", 6, dtype=DamageType.NECROTIC, dtypes=(DamageType.PSYCHIC,))
+    c.hit()
 
     def worse(eff: Effect) -> None:
         if victim is not None:
@@ -3289,9 +3283,6 @@ def m5948a2(c: Cast) -> None:
     damage=Damage("2d10", 8, dtype=[DamageType.FIRE, DamageType.NECROTIC], half_on_miss=True),
 )
 def m5948a3(c: Cast) -> None:
-    """"Fire and necrotic damage" rolled once -- `Damage` keeps the first
-    type in the header, which is what a rescale reads; the second type is
-    carried as a keyword and is `dropped=` for the damage call itself."""
     if c.first:
         _rearms_when_bloodied(c)
     if c.strike():
@@ -3834,7 +3825,7 @@ def m6095a0(c: Cast) -> None:
     me = c.me
 
     def rider(ev: DamageApplied) -> None:
-        if ev.target != me or ev.dtype != DamageType.PSYCHIC:
+        if ev.target != me or DamageType.PSYCHIC not in ev.types():
             return
         for foe in enemies(c.world, me):
             if c.in_my_aura(foe, label=c.ref):
@@ -3999,7 +3990,7 @@ def m6095a7(c: Cast) -> None:
 def _last_damage_not_psychic(world: World, me: int) -> bool:
     for logged in reversed(world.bus.log):
         if isinstance(logged, DamageApplied) and logged.target == me:
-            return logged.dtype != DamageType.PSYCHIC
+            return DamageType.PSYCHIC not in logged.types()
     return True
 
 
@@ -4156,7 +4147,7 @@ def m6409a0(c: Cast) -> None:
 def m6409a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.ongoing(5, DamageType.FIRE, dtypes=(DamageType.NECROTIC,))
+        c.ongoing(5, dtypes=(DamageType.FIRE, DamageType.NECROTIC))
     c.slide(2)
 
 
@@ -4304,7 +4295,7 @@ def m6477a0(c: Cast) -> None:
     me = c.me
 
     def rider(ev: DamageRolled) -> None:
-        if ev.target != me or ev.dtype in (DamageType.FORCE, DamageType.RADIANT):
+        if ev.target != me or any(d in (DamageType.FORCE, DamageType.RADIANT) for d in ev.types()):
             return
         c.halve(ev)
 
@@ -4664,7 +4655,7 @@ def m6543a1(c: Cast) -> None:
     me = c.me
 
     def rider(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype == DamageType.FIRE:
+        if ev.target == me and DamageType.FIRE in ev.types():
             c.ongoing(5, DamageType.FIRE, on=me)
 
     c.watch(DamageApplied, rider, until=When.ENCOUNTER, on=me, label=c.ref)

@@ -60,7 +60,12 @@ from combat_engine.engine import (
     Window,
     power,
 )
-from combat_engine.engine.query import allies, distance_between, feats_of
+from combat_engine.engine.query import (
+    allies,
+    distance_between,
+    feats_of,
+    types_in,
+)
 
 WORD = "p1455"
 FORTUNE = "p1589"
@@ -240,7 +245,7 @@ def f2866(c: Cast) -> None:
         c.bonus(
             "save", 4, on=ev.target, until=When.EONT, kind="power",
             when=lambda ctx: Keyword.POISON in ctx.get("keywords", ())
-            or ctx.get("dtype") is DamageType.POISON,
+            or DamageType.POISON in types_in(ctx),
         )
 
     _once_healed(c, pay)

@@ -2393,7 +2393,7 @@ def m6273a0(c: Cast) -> None:
     me = c.me
 
     def shocked(ev: DamageApplied) -> None:
-        if ev.target != me or ev.dtype is not DamageType.LIGHTNING:
+        if ev.target != me or DamageType.LIGHTNING not in ev.types():
             return
         c.bonus(
             "damage", 0, dice="2d6", dtype=DamageType.LIGHTNING, on=me,
@@ -2417,7 +2417,7 @@ def m6273a1(c: Cast) -> None:
     me = c.me
 
     def fed(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.FORCE:
+        if ev.target == me and DamageType.FORCE in ev.types():
             c.temp_hp(5, on=me)
 
     c.watch(DamageApplied, fed, until=When.ENCOUNTER, on=me, label=f"{c.ref} fed")

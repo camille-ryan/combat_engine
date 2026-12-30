@@ -98,7 +98,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.components import Initiative
 from combat_engine.engine.durations import keywords_of
-from combat_engine.engine.query import concealment_of, cover_between, flanked_by
+from combat_engine.engine.query import flanked_by
 from combat_engine.engine.skills import modifier
 
 #: A trait is armed once at the start of the fight and holds all fight.
@@ -940,12 +940,6 @@ def rt_r20_t3(c: Cast) -> None:
     `InitiativeRolled` can. The old note here claimed neither the event
     nor the ordering existed.
 
-    "Any cover or concealment" is asked of both: concealment is carried
-    on the creature, cover is traced from an attacker, so any enemy the
-    check could be made against will do. The Stealth check is rolled
-    against the best passive Perception watching, the shape `_slip_away`
-    in `feats/rogue_b.py` uses too.
-
     Not `ENCOUNTER` (#210): the card prints no limit, and initiative is
     rolled once a fight anyway.
     """
@@ -954,16 +948,7 @@ def rt_r20_t3(c: Cast) -> None:
 
 def _slip_out_of_sight(c: Cast) -> None:
     """Any cover or concealment, and one Stealth check: hidden."""
-    me = c.me
-    foes = c.enemies()
-    sheltered = concealment_of(c.world, me) is not Cover.NONE or any(
-        cover_between(c.world, foe, me) is not Cover.NONE for foe in foes
-    )
-    if not sheltered:
-        return
-    watching = [c.passive("perception", of=foe) for foe in foes]
-    if c.check("stealth", max(watching) if watching else 10):
-        c.hide()
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 # -- r21 ---------------------------------------------------------------

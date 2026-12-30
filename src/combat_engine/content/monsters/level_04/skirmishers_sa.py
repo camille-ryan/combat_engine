@@ -132,6 +132,7 @@ from combat_engine.engine.query import (
     flanked_by,
     is_,
     squares,
+    types_of,
 )
 from combat_engine.engine.triggers import (
     Trigger,
@@ -253,7 +254,7 @@ def _necrotic_hurt(world: World, me: int, ev: Any) -> bool:
     return (
         getattr(ev, "target", None) == me
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) is DamageType.NECROTIC
+        and DamageType.NECROTIC in types_of(ev)
     )
 
 
@@ -1803,10 +1804,7 @@ def m3558a2(c: Cast) -> None:
     keywords=[Keyword.FIRE, Keyword.NECROTIC],
 )
 def m3558a3(c: Cast) -> None:
-    """The rider pays one type, as the attack it rides does: `c.damage` takes
-    `dtypes` but the helper every one of these traits shares takes one, and a
-    second copy of the rider would pay twice for one printed sentence."""
-    _typed_advantage_rider(c, "1d8", dtype=DamageType.FIRE)
+    _typed_advantage_rider(c, "1d8", dtype=(DamageType.FIRE, DamageType.NECROTIC))
 
 
 # --------------------------------------------------------------------------

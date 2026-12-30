@@ -312,9 +312,8 @@ def f970b(c: Cast) -> None:
     hit = swing.hit
     if hit:
         c.damage(c.w(2), c.dex_mod)
-    held = c.grab()
+    held = c.grab(escape_penalty=5 if hit else 0, within=2)
     c.prone()
-    c.penalty("escape", 5)
     # **"While grabbing the target, you cannot make attacks with the
     # whip."** Read off the swing rather than named, so "the whip" is the
     # weapon this blow actually came through.

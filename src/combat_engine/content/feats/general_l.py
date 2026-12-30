@@ -119,6 +119,7 @@ from combat_engine.engine.query import (
     distance_between,
     team,
 )
+from combat_engine.engine.types import Cover
 
 from ._picked import group_for, swung_from, through_chosen
 
@@ -4239,9 +4240,20 @@ def f2840(c: Cast) -> None:
 
 
 @power("f2717", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, out_of_combat=True)
+       reach=PERSONAL, target=SELF)
 def f2717(c: Cast) -> None:
-    """A Stealth check made to stay hidden outdoors. A check."""
+    was: list[int] = []
+
+    def before(ev: AttackDeclared) -> None:
+        if ev.attacker == c.me:
+            was[:] = sorted(query.hidden_from(c.world, c.me))
+
+    def after(ev: AttackDeclared) -> None:
+        if ev.attacker == c.me and was and c.terrain("outdoors"):
+            c.hide(from_=was, check=True, bonus=-5)
+
+    c.watch(AttackDeclared, before, on=c.me, until=When.ENCOUNTER, window=Window.BEFORE)
+    c.watch(AttackDeclared, after, on=c.me, until=When.ENCOUNTER)
 
 
 @power("f2718", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -4284,7 +4296,7 @@ def f2718(c: Cast) -> None:
         )
 
     if c.terrain("outdoors") and sheltered():
-        c.hide(check=True)
+        c.hide(check=True, need=Cover.PARTIAL)
 
 
 @power("f2728", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

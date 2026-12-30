@@ -84,7 +84,14 @@ from combat_engine.content.features.builds import on_leg
 from combat_engine.content.features.controllers import IMPOSITION_RAISE
 from combat_engine.content.features.strikers import extra_damage
 from combat_engine.content.features.warlock import BOON, BOONS, CURSE
-from combat_engine.content.items.weapon import by_this, with_this
+from combat_engine.content.items.weapon import (
+    by_this,
+    cast_with,
+    struck_at,
+    struck_within,
+    through_this,
+    with_this,
+)
 from combat_engine.engine import (
     AC,
     ANY_FACE,
@@ -156,7 +163,11 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.components import Companion
-from combat_engine.engine.query import adjacent
+from combat_engine.engine.query import (
+    adjacent,
+    types_in,
+    types_of,
+)
 
 ITEM = "item"
 
@@ -240,7 +251,7 @@ def _laid_by(eff: Any) -> Power | None:
 
 def _of_type(dtype: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") == dtype
+        return dtype in types_in(ctx)
 
     return gate
 
@@ -287,14 +298,14 @@ def _ally_crit(world: World, me: int, ev: Event) -> bool:
 def _fire_by_me(world: World, me: int, ev: Event) -> bool:
     return (
         getattr(ev, "source", None) == me
-        and getattr(ev, "dtype", None) == DamageType.FIRE
+        and DamageType.FIRE in types_of(ev)
     )
 
 
 def _psychic_on_me(world: World, me: int, ev: Event) -> bool:
     return (
         getattr(ev, "target", None) == me
-        and getattr(ev, "dtype", None) == DamageType.PSYCHIC
+        and DamageType.PSYCHIC in types_of(ev)
     )
 
 
@@ -603,8 +614,9 @@ def i1583x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING, Keyword.SPIRIT],
     trigger="you hit an enemy adjacent to your spirit companion",
-    on=Trigger(Hit, both(by_me, _beside_my_companion), "you hit an enemy beside your companion",
-               creature=True),
+    on=Trigger(
+        Hit, both(through_this("i1583p1", Keyword.PRIMAL), _beside_my_companion),
+        "you hit with a primal power using this totem", creature=True),
 )
 def i1583p1(c: Cast) -> None:
     """The adjacency gate is only applied when there *is* a companion on the
@@ -750,7 +762,9 @@ def i1923x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.HEALING],
     trigger="you hit an enemy with a primal implement power using this totem",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i1923p1", Keyword.PRIMAL, Keyword.IMPLEMENT),
+        "you hit with a primal implement power using this totem", creature=True),
 )
 def i1923p1(c: Cast) -> None:
     """`c.surge(bonus=)` is the printed "and regain extra hit points equal
@@ -819,16 +833,13 @@ def i1930p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="an attack with this orb hits the target's Fortitude",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, both(through_this("i1943p1"), struck_at(FORT)),
+        "you hit with this orb", creature=True),
 )
 def i1943p1(c: Cast) -> None:
-    """The defence gate is written. `Hit` does not *declare* `vs`, but
-    `resolve.attack` sets it as a plain attribute alongside `opportunity`
-    and `hand`, so the check is a `getattr` on the event rather than a
-    field read -- the marker here was reading the dataclass and not the
-    emission site."""
     foe = _struck(c)
-    if foe is None or getattr(c.trigger, "vs", None) is not FORT:
+    if foe is None:
         return
     c.slowed(on=foe, until=When.SAVE_ENDS)
 
@@ -885,7 +896,7 @@ def i1975p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a creature with a power using this rod",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, through_this("i2118p1"), "you hit with this rod", creature=True),
 )
 def i2118p1(c: Cast) -> None:
     foe = _struck(c)
@@ -905,7 +916,9 @@ def i2118p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a primal attack power using this totem",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i2274p1", Keyword.PRIMAL),
+        "you hit with a primal power using this totem", creature=True),
 )
 def i2274p1(c: Cast) -> None:
     foe = _struck(c)
@@ -930,15 +943,10 @@ def i2295x1(c: Cast) -> None:
     already write against this row with a bigger die.
 
     The context `p6186` hands over says which kind of roll it is and which
-    power rolled it, so the narrowing is exact. "Through this rod" is not
-    gated; see the module note."""
+    power rolled it, so the narrowing is exact."""
 
-    def divine_attack(ctx: dict[str, Any]) -> bool:
-        return ctx.get("roll_kind") == "attack" and Keyword.DIVINE in _keywords_of(
-            str(ctx.get("power", ""))
-        )
-
-    c.change_dice("p6186", "1d6+1", on=c.me, when=divine_attack)
+    c.change_dice("p6186", "1d6+1", on=c.me, when=cast_with(
+        c, Keyword.DIVINE, also=lambda ctx: ctx.get("roll_kind") == "attack"))
 
 
 @power(
@@ -1008,12 +1016,13 @@ def i2299x1(c: Cast) -> None:
     `target=SELF` property: the rider being rerolled is the one on this
     rod's own critical, paid when its wearer scores one.
 
-    The marker's second paragraph is still true and is why no `when=` gate
-    appears here: `_roll_damage_dice` opens with `_take_maximum()`, which
-    a critical satisfies, and returns before any hold is read -- so a hold
+    **"With this rod"** is the gate: `equipment._lay_crit` hands on the blow. #1986.
+
+    The marker's second paragraph is still true: `_roll_damage_dice` opens with
+    `_take_maximum()`, which a critical satisfies, and returns before any hold is read -- so a hold
     narrowed to `ctx["crit"]` is unreachable on the one roll it is about.
     The narrowing had to be on the hold's key, not on a predicate."""
-    c.reroll_ones(below=ANY_FACE, pick=1, crit_dice=True, on=c.me)
+    c.reroll_ones(below=ANY_FACE, pick=1, crit_dice=True, on=c.me, when=cast_with(c))
 
 
 @power(
@@ -1026,7 +1035,9 @@ def i2299x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an implement power using this rod",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i2308p1", Keyword.IMPLEMENT),
+        "you hit with an implement power using this rod", creature=True),
 )
 def i2308p1(c: Cast) -> None:
     kind = c.choose(
@@ -1087,7 +1098,9 @@ def i2318p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an implement power using this rod",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i2320p1", Keyword.IMPLEMENT),
+        "you hit with an implement power using this rod", creature=True),
 )
 def i2320p1(c: Cast) -> None:
     """"An artificer healing power on an ally" is read as any healing you
@@ -1111,8 +1124,9 @@ def i2320p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a cursed enemy with an attack power using this rod",
-    on=Trigger(Hit, both(by_me, cursed_by_me), "you hit a cursed enemy with this implement",
-               creature=True),
+    on=Trigger(
+        Hit, both(through_this("i2341p1"), cursed_by_me),
+        "you hit with this rod", creature=True),
     requires=on_leg("vestige"),
     requires_text="needs the pact that prints primary vestiges",
 )
@@ -1239,7 +1253,7 @@ def i2605p1(c: Cast) -> None:
     spent: list[int] = []
 
     def widen(ev: AttackDeclared) -> None:
-        if spent or ev.attacker != c.me:
+        if spent or not through_this(c.ref)(c.world, c.me, ev):
             return
         aimed = get(ev.power or "")
         if aimed is None or aimed.reach is None:
@@ -1550,7 +1564,9 @@ def i2641p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a divine attack power using this symbol",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i2769p1", Keyword.DIVINE),
+        "you hit with a divine power using this holy symbol", creature=True),
 )
 def i2769p1(c: Cast) -> None:
     foe = _struck(c)
@@ -1568,6 +1584,7 @@ def i2769p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
+    on=Trigger(Hit, through_this("i2772p1"), "you hit with this holy symbol", creature=True),
 )
 def i2772p1(c: Cast) -> None:
     """The twin of `i2304p1`, and the marker was aimed at the wrong thing.
@@ -1637,7 +1654,7 @@ def i2773p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, through_this("i2778p1"), "you hit with this holy symbol", creature=True),
 )
 def i2778p1(c: Cast) -> None:
     c.bonus("attack", 2, kind="power", on=c.me, until=When.EONT, once=True)
@@ -1653,7 +1670,7 @@ def i2778p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack made with this holy symbol",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, through_this("i2780p1"), "you hit with this holy symbol", creature=True),
 )
 def i2780p1(c: Cast) -> None:
     """"By your encounter and daily powers" cannot be told from any other
@@ -1970,11 +1987,9 @@ def i2982x1(c: Cast) -> None:
     on=Trigger(Hit, targets_me, "an enemy hits you"),
 )
 def i3181p1(c: Cast) -> None:
-    """"When you attack it using this rod" cannot be gated, so the
-    advantage stands for every swing until the end of your next turn."""
     foe = getattr(c.trigger, "attacker", None)
     if foe is not None:
-        c.grants_advantage(on=foe, until=When.EONT, to="me")
+        c.grants_advantage(on=foe, until=When.EONT, to="me", when=cast_with(c))
 
 
 @power(
@@ -2134,7 +2149,9 @@ def i577x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE],
     trigger="you hit an enemy with a primal implement power using this totem",
-    on=HARDER_HIT,
+    on=Trigger(
+        Hit, through_this("i577p1", Keyword.PRIMAL, Keyword.IMPLEMENT),
+        "you hit with a primal implement power using this totem", at_once=True, creature=True),
 )
 def i577p1(c: Cast) -> None:
     foe = _struck(c)
@@ -2178,7 +2195,7 @@ def i928x1(c: Cast) -> None:
     c.bonus(
         "save", 2, kind="item", on=c.me, until=When.ENCOUNTER,
         when=lambda ctx: Keyword.POISON in ctx.get("keywords", ())
-        or ctx.get("dtype") is DamageType.POISON,
+        or DamageType.POISON in types_in(ctx),
     )
 
 
@@ -2276,7 +2293,8 @@ def i1162x1(c: Cast) -> None:
 def i1202p1(c: Cast) -> None:
     """"First bloodied" is the encounter usage: a creature is bloodied once
     on the way down and the row has one use."""
-    c.bonus("damage", c.str_mod, kind="power", on=c.me, until=When.EONT)
+    c.bonus("damage", c.str_mod, kind="power", on=c.me, until=When.EONT,
+            when=cast_with(c))
 
 
 @power(
@@ -2293,12 +2311,10 @@ def i1260p1(c: Cast) -> None:
     """"The next power ... during this turn" is latched on the first ref
     seen, so the rider rides every target of that one power and nothing
     after it. Paragon numbers are out of scope."""
-    from combat_engine.content.items.implement_b import _hit_through
-
     latch: list[str] = []
 
     def bite(ev: Hit) -> None:
-        if ev.attacker != c.me or not _hit_through("i1260", ev):
+        if not through_this("i1260", Keyword.PRIMAL)(c.world, c.me, ev):
             return
         if not latch:
             latch.append(ev.power)
@@ -2502,7 +2518,7 @@ def i1534p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack power using this rod",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, through_this("i1555p1"), "you hit with this rod", creature=True),
 )
 def i1555p1(c: Cast) -> None:
     """The reaction is armed rather than offered: the whole clause is "the
@@ -2628,7 +2644,9 @@ def i1656x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.ACID],
     trigger="you hit a target with an attack using this rod",
-    on=HARDER_HIT,
+    on=Trigger(
+        Hit, through_this("i1656p1"),
+        "you hit with this rod", at_once=True, creature=True),
 )
 def i1656p1(c: Cast) -> None:
     """Paragon numbers are out of scope."""
@@ -3206,19 +3224,12 @@ def i1949p1(c: Cast) -> None:
 
     Measured from the caster's own square only. A borrowed or a
     companion origin is a different creature's distance, and the card is
-    about this one's.
-
-    **Not narrowed to the orb**, and that is the one place this is wider
-    than print: *"ranged attacks made with this orb"* names the
-    implement, and nothing ties a power's use to the implement it was
-    used through -- the same hole every "through this weapon" item in
-    the tree has, said here rather than marked, because `c.as_implement`
-    records that a weapon *may* be one and no event records which was
-    picked."""
+    about this one's."""
     foe = c.target
     if foe is None:
         return
-    c.range_to(foe, on=c.me, until=When.ENCOUNTER)
+    c.range_to(foe, on=c.me, until=When.ENCOUNTER,
+               when=cast_with(c, also=lambda ctx: ctx["range_kind"] == "ranged"))
 
 
 @power(
@@ -3231,8 +3242,8 @@ def i1949p1(c: Cast) -> None:
     target=SELF,
     trigger="you make a ranged attack on the enemy this orb has marked out",
     on=Trigger(
-        AttackDeclared, both(by_me, by_ranged), "you make a ranged attack"
-    ),
+        AttackDeclared, both(through_this("i1949p2"), by_ranged),
+        "you make a ranged attack with this orb"),
 )
 def i1949p2(c: Cast) -> None:
     """The concealment and cover half is `c.ignore_cover`; line of sight
@@ -3286,7 +3297,7 @@ def i1952p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack made with this orb",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, through_this("i1960p1"), "you hit with this orb", creature=True),
 )
 def i1960p1(c: Cast) -> None:
     """A live effect's duration is **not** fixed: `Effect` is a mutable
@@ -3325,7 +3336,9 @@ def i1960p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an arcane attack power using this orb",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i1962p1", Keyword.ARCANE),
+        "you hit with an arcane power using this orb", creature=True),
 )
 def i1962p1(c: Cast) -> None:
     foe = _struck(c)
@@ -3545,7 +3558,7 @@ def i1970p1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.PSYCHIC],
     trigger="you make an attack using this orb",
-    on=Trigger(AttackDeclared, by_me, "you make an attack"),
+    on=Trigger(AttackDeclared, through_this("i1973p1"), "you make an attack with this orb"),
 )
 def i1973p1(c: Cast) -> None:
     c.deals(DamageType.PSYCHIC, until=When.EOT, on=c.me, implement=True)
@@ -3600,7 +3613,8 @@ def i1982p1(c: Cast) -> None:
     gate rather than a guess."""
 
     def flatten(ev: Hit) -> None:
-        if ev.attacker != c.me or _reach_of(ev.power) != "close_blast":
+        if (_reach_of(ev.power) != "close_blast"
+                or not through_this(c.ref, Keyword.ARCANE)(c.world, c.me, ev)):
             return
         c.prone(on=ev.target)
 
@@ -3701,7 +3715,6 @@ def i1986p1(c: Cast) -> None:
     weapon instead, and the ordering asserted rather than taken from
     `dsl.py`'s comment."""
     me = c.me
-    mine = c.my_weapon()
 
     def through_my_implement(ctx: dict[str, Any]) -> bool:
         """Was that creature hit by an attack made through this orb?
@@ -3720,14 +3733,12 @@ def i1986p1(c: Cast) -> None:
         help, because `Gear.main` skips implements deliberately.
         """
         victim = ctx.get("target")
-        if victim is None or mine is None:
+        if victim is None:
             return False
         for ev in c.world.bus.log:
             if not isinstance(ev, Hit):
                 continue
-            if ev.attacker != me or ev.target != victim:
-                continue
-            if c.struck_with(ev) is mine:
+            if ev.target == victim and through_this(c.ref)(c.world, me, ev):
                 return True
         return False
 
@@ -3747,7 +3758,7 @@ def i1986p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit a target with an attack with this implement",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, through_this("i1989p1"), "you hit with this orb", creature=True),
 )
 def i1989p1(c: Cast) -> None:
     """`c.transfer` moves a live hold intact, ending it on the old
@@ -3904,8 +3915,8 @@ def i2289p1(c: Cast) -> None:
     target=SELF,
     trigger="you use p1333",
     on=Trigger(
-        AttackDeclared, _attacking_with("p1333"), "p1333 declares its swing"
-    ),
+        AttackDeclared, both(through_this("i2291p1"), _attacking_with("p1333")),
+        "you use p1333 with this rod"),
 )
 def i2291p1(c: Cast) -> None:
     """The twin of `i2614p1`, with the same verb and the same reason for
@@ -4036,6 +4047,9 @@ def i2296x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with a divine attack power using this rod",
+    on=Trigger(
+        Hit, through_this("i2304p1", Keyword.DIVINE),
+        "you hit with a divine power using this rod", creature=True),
 )
 def i2304p1(c: Cast) -> None:
     """"One extra use of `cf:paladin-f0` during this encounter" comes to
@@ -4084,8 +4098,8 @@ def i2315p1(c: Cast) -> None:
     target=SELF,
     trigger="you make a ranged attack using this implement",
     on=Trigger(
-        AttackDeclared, both(by_me, by_ranged), "you make a ranged attack"
-    ),
+        AttackDeclared, both(through_this("i2332p1"), by_ranged),
+        "you make a ranged attack with this rod"),
 )
 def i2332p1(c: Cast) -> None:
     """`c.no_provoke` vetoes the window whatever opened it, which for the
@@ -4192,7 +4206,7 @@ def i2603x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="an attack with this implement hits",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, through_this("i2603p1"), "you hit with this staff", creature=True),
 )
 def i2603p1(c: Cast) -> None:
     foe = _struck(c)
@@ -4211,9 +4225,8 @@ def i2603p1(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit a nearby enemy with a psychic attack using this staff",
     on=Trigger(
-        Hit, both(by_me, by_keyword(Keyword.PSYCHIC)), "you hit with a psychic power",
-        creature=True,
-    ),
+        Hit, both(through_this("i2621p1", Keyword.PSYCHIC), struck_within(3)),
+        "you hit with a psychic power using this staff", creature=True),
     keywords=[Keyword.AUGMENTABLE],
 )
 def i2621p1(c: Cast) -> None:
@@ -4524,7 +4537,9 @@ def i2713p1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     trigger="you hit with a divine attack power using this holy symbol",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i2759p1", Keyword.DIVINE),
+        "you hit with a divine power using this holy symbol", creature=True),
 )
 def i2759p1(c: Cast) -> None:
     """The basic attack is aimed at whoever the row is pointed at, not at
@@ -4547,7 +4562,7 @@ def i2759p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, through_this("i2762p1"), "you hit with this holy symbol", creature=True),
 )
 def i2762p1(c: Cast) -> None:
     """Holds the mark the paladin already laid, instead of laying one.
@@ -4671,8 +4686,8 @@ def i2771x1(c: Cast) -> None:
             and Keyword.DIVINE in p.keywords
         )
 
-    c.bonus("range", plus, on=me, until=When.ENCOUNTER, when=a_ranged_prayer)
-    c.bonus("within", plus, on=me, until=When.ENCOUNTER, when=an_area_prayer)
+    c.bonus("range", plus, on=me, until=When.ENCOUNTER, when=cast_with(c, also=a_ranged_prayer))
+    c.bonus("within", plus, on=me, until=When.ENCOUNTER, when=cast_with(c, also=an_area_prayer))
 
 
 @power(
@@ -4685,7 +4700,7 @@ def i2771x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an attack made with this holy symbol",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, through_this("i2779p1"), "you hit with this holy symbol", creature=True),
 )
 def i2779p1(c: Cast) -> None:
     c.save(on=_pick(c, 5), bonus=5)
@@ -5015,9 +5030,8 @@ def i2987x1(c: Cast) -> None:
     closing over the string, precisely so that a feat or an item can change
     it -- so `c.change_dice` against that label is the whole sentence.
 
-    Heroic tier rolls one die; the paragon step is out of scope. "With this
-    rod" is not gated; see the module note."""
-    c.change_dice("cf:warlock-f4", "1d8", on=c.me, until=When.ENCOUNTER)
+    Heroic tier rolls one die; the paragon step is out of scope."""
+    c.change_dice("cf:warlock-f4", "1d8", on=c.me, until=When.ENCOUNTER, when=cast_with(c))
 
 
 @power(

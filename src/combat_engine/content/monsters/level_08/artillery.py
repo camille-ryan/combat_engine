@@ -21,13 +21,6 @@ resistance and immunity took off before any of the blow reached hit points.
 Resistance that eats a blow whole still announces a `DamageApplied` of 0,
 which is the case the printed line most obviously means.
 
-**"Fire and radiant damage"** is one roll of two types and a header holds
-one. Unlike level 7's "fire *or* radiant", there is no choice to make: the
-header keeps the first printed type and a creature resistant only to the
-other takes this in full, where the card would let the resistance bite. The
-same approximation level 7 accepted for a damage *modifier*, which carries
-no type at all.
-
 **"Ranged 10, or 20 underwater"** is two ranges on one line where the second
 is not the user's choice but the encounter's, which is exactly what
 `requires_alt` gates. The damage half of the same sentence cannot be
@@ -121,7 +114,13 @@ from combat_engine.engine.events import (
     PowerUsed,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import adjacent, distance_between, squares, team
+from combat_engine.engine.query import (
+    adjacent,
+    distance_between,
+    squares,
+    team,
+    types_of,
+)
 from combat_engine.engine.triggers import Trigger, about_me, hits_me
 from combat_engine.engine.types import Light
 
@@ -289,7 +288,7 @@ def _elemental_damage(world: World, me: int, ev: Event) -> bool:
     return (
         getattr(ev, "target", None) == me
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) in _M2833_ELEMENTS
+        and bool(types_of(ev, _M2833_ELEMENTS))
     )
 
 
@@ -406,8 +405,7 @@ def m2833a4(c: Cast) -> None:
     """Which type it learns to shrug off is read off the trigger rather than
     chosen: the printed line names "the triggering damage type" and there is
     exactly one."""
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is not None:
+    for dtype in types_of(c.trigger):
         _resist(c, dtype, 5, until=When.ENCOUNTER)
 
 
@@ -850,14 +848,9 @@ def m3085a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.RADIANT, Keyword.RANGED],
     attack=Attack(vs=REF, printed=13),
-    damage=Damage("2d6", 9, dtype=DamageType.FIRE),
+    damage=Damage("2d6", 9, dtype=[DamageType.FIRE, DamageType.RADIANT]),
 )
 def m3085a1(c: Cast) -> None:
-    """"Fire and radiant damage" is one roll of two types and a `Damage`
-    holds one, so the header keeps the first printed. Both keywords are
-    declared, which is what a row reading "when hit by a radiant power"
-    looks at; a creature resistant only to radiant takes this in full, which
-    the card would not let it."""
     if c.strike():
         c.hit()
 
@@ -1262,7 +1255,7 @@ def m655a0(c: Cast) -> None:
         c.heal(5, on=me)
 
     def douse(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT and ev.amount > 0:
+        if ev.target == me and DamageType.RADIANT in ev.types() and ev.amount > 0:
             c.effect(_M655_DOUSED, until=When.EONT, on=me)
 
     c.watch(TurnStart, regenerate, until=When.ENCOUNTER, on=me, label=c.ref)

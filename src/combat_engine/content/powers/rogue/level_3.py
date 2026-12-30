@@ -362,9 +362,13 @@ def p10751(c: Cast) -> None:
 def p10752(c: Cast) -> None:
     if c.first:
         c.shift(3)
+        if c.build("shadowy"):
+            c.hide(check=True)
     if c.strike():
         c.damage(c.w(2), c.dex_mod)
         c.shift(3)
+        if c.build("shadowy"):
+            c.hide(check=True)
 
 
 @power(
@@ -437,12 +441,11 @@ def p10754(c: Cast) -> None:
 def p10755(c: Cast) -> None:
     if c.first:
         c.shift(c.speed_of())
-        c.hide()
+        c.hide(check=True)
     unseeing = sorted(hidden_from(c.world, c.me))
     if c.strike():
         c.damage(c.w(1), c.dex_mod)
-    for watcher in unseeing:
-        c.hide(from_=watcher)
+    c.stays_hidden(unseeing)
 
 
 @power(

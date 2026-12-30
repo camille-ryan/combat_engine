@@ -58,7 +58,15 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import DamageRolled, MoveEnd
-from combat_engine.engine.query import adjacent, enemies, flanked_by, hidden_from, team
+from combat_engine.engine.query import (
+    adjacent,
+    enemies,
+    flanked_by,
+    hidden_from,
+    squares,
+    team,
+)
+from combat_engine.engine.types import Cover
 
 MARTIAL = [Keyword.MARTIAL]
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -419,6 +427,22 @@ def p11608(c: Cast) -> None:
     )
 
 
+def slips_away(c: Cast, friend: int, bonus: int = 0) -> None:
+    """*"Shift half its speed to a square where it has cover or concealment, and make a
+    Stealth check to become hidden."* The ally's own check, at the spot it picked."""
+    watching = [sq for foe in c.enemies() for sq in squares(c.world, foe)]
+    reach = max(1, c.speed_of(friend) // 2)
+    room = sorted(
+        sq for sq in c.world.reachable_squares(friend, reach)
+        if any(c.world.grid.cover(eye, sq) is not Cover.NONE for eye in watching)
+    )
+    spot = c.choose(room, "where that ally slips out of sight") if room else None
+    if spot is not None:
+        c.shift(to=spot, who=friend)
+    Cast(world=c.world, me=friend, ref=c.ref).hide(
+        check=True, need=Cover.PARTIAL, bonus=bonus)
+
+
 @power(
     "p11722",
     level=3,
@@ -431,23 +455,16 @@ def p11608(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p11722(c: Cast) -> None:
-    """There are no skill checks here, so the Stealth check is the hiding
-    itself: `c.invisible` on the ally holds the same `HIDDEN_FROM` relation
-    `c.hide` does, and `resolve.attack` breaks it when the ally swings,
-    which is when the printed line ends too.
-
-    The damage bonus is gated on the *ally* being hidden from whatever it is
+    """The damage bonus is gated on the *ally* being hidden from whatever it is
     hitting, asked when the blow lands rather than now -- a creature can see
-    it again by then.
-    """
+    it again by then."""
     if c.strike():
         c.damage(c.w(1), c.str_mod)
     pool = sorted(a for a in c.allies() if c.can_see(a))
     friend = c.choose(pool, "who slips away") if pool else None
     if friend is None:
         return
-    c.shift(max(1, c.speed_of(friend) // 2), who=friend)
-    c.invisible(on=friend, until=When.ENCOUNTER, how="hidden")
+    slips_away(c, friend)
     c.bonus(
         "damage",
         3,

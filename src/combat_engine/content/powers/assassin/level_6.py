@@ -28,6 +28,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.query import hidden_from
+from combat_engine.engine.types import Cover
 
 
 def must_be_hidden(world: World, eid: int) -> bool:
@@ -59,10 +60,10 @@ def stopped_being_hidden(world: World, me: int, ev: Event) -> bool:
 )
 def p12454(c: Cast) -> None:
     """"A space where you have cover or concealment" is not a destination the
-    mover can be asked for, so the teleport goes wherever it can and the hide
-    follows -- which is the outcome the printed line is buying."""
+    mover can be asked for, so the teleport goes where it can and the check is
+    only made from those it has something between."""
     c.teleport(3)
-    c.hide()
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 @power(
@@ -129,10 +130,9 @@ def p15915(c: Cast) -> None:
     requires_text="must be hidden",
 )
 def p9427(c: Cast) -> None:
-    """Which enemies you stay hidden from depends on cover and concealment at
-    the far end, neither of which is asked here; the hide is reapplied whole."""
+    """It stays hidden from whoever it has cover or concealment from where it stops, and
+    `actions.still_hidden` asks that of everybody who hides."""
     c.move(c.speed_of())
-    c.hide()
 
 
 @power(

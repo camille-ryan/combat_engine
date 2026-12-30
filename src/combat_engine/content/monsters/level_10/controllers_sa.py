@@ -19,8 +19,8 @@ Conventions, inherited from `level_09/controllers_sa.py` and this level's own
   `EACH_CREATURE`;
 * "Hit: X. Effect: Y" with the Effect on its own line is unconditional --
   it happens on a miss too;
-* a blow of two printed types rolled once keeps the first in the header
-  and the rest as keywords (`dropped=("Damage(dtypes=)",)`);
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * "+N vs <defence>, no roll at all" -- a card with no attack line and no
   defence to roll against lays its conditions outright
   (`dropped=("compendium.attack_line",)`), the established defect -- the
@@ -1857,7 +1857,7 @@ def m3253a2(c: Cast) -> None:
 def m3253a3(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.ongoing(5, DamageType.FIRE)
+        c.ongoing(5, dtypes=(DamageType.FIRE, DamageType.RADIANT))
     else:
         c.hit(half=True)
 
@@ -2722,7 +2722,7 @@ def m5192a0(c: Cast) -> None:
     negated_until = [-1]
 
     def hurt(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype == DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             negated_until[0] = c.world.round + 1
 
     def tick(ev: TurnStart) -> None:
@@ -2975,8 +2975,7 @@ def m5476a4(c: Cast) -> None:
     keywords=[Keyword.ILLUSION, Keyword.ZONE, Keyword.AREA],
 )
 def m5476a5(c: Cast) -> None:
-    area = frozenset(c.area())
-    zone = c.zone(area, until=When.ENCOUNTER, difficult=True, label=c.ref)
+    zone = c.zone(c.area(), until=When.ENCOUNTER, difficult=c.ref, label=c.ref)
     # "move the zone 4 squares as a minor action" -- a standing option on every later
     # turn, offered through the action menu now that
     # `move_zone` has a reader. #583
@@ -2985,13 +2984,13 @@ def m5476a5(c: Cast) -> None:
         c.ignores_difficult(c.ref, on=friend, until=When.ENCOUNTER)
 
     def tick(ev: TurnEnd) -> None:
-        if ev.actor in c.in_squares(area, side="enemy"):
+        if ev.actor in c.enemies() and ev.actor in c.world.zones.occupants(zone):
             c.slide(2, on=ev.actor)
 
     c.watch(
         TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone", action=ActionType.FREE,
     )
-    _ = zone
+
 
 
 @power(
@@ -3252,7 +3251,7 @@ def m5631a2(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.IMPLEMENT, Keyword.PSYCHIC],
     attack=Attack(vs=FORT, printed=13),
-    damage=Damage("3d8", 6, dtype=DamageType.COLD, half_on_miss=True),
+    damage=Damage("3d8", 6, dtype=[DamageType.COLD, DamageType.PSYCHIC], half_on_miss=True),
 )
 def m5631a3(c: Cast) -> None:
     victim = c.target
@@ -3260,7 +3259,7 @@ def m5631a3(c: Cast) -> None:
     if not c.strike():
         c.hit(half=True)
         if victim is not None:
-            c.ongoing(5, DamageType.COLD, on=victim)
+            c.ongoing(5, dtypes=(DamageType.COLD, DamageType.PSYCHIC), on=victim)
         return
     c.hit()
     if victim is None:
@@ -3270,14 +3269,14 @@ def m5631a3(c: Cast) -> None:
     # conditions happily; the verb is about the HOLD, not the word.
     hold = c.condition(
         on=victim, until=When.SAVE_ENDS,
-        relations=[(Relation.GRANTS_CA_TO, victim, c.me)],
-        ongoing=(5, DamageType.COLD),
+        relations=[(Relation.GRANTS_CA_TO, victim, who) for who in (c.me, *c.allies())],
+        ongoing=(5, DamageType.COLD), ongoing_types=(DamageType.COLD, DamageType.PSYCHIC),
     )
 
     def nearby(ev: TurnStart) -> None:
         if hold.ended or ev.actor not in c.enemies() or not adjacent(c.world, ev.actor, victim):
             return
-        c.flat(5, dtype=DamageType.COLD, on=ev.actor)
+        c.flat(5, dtypes=(DamageType.COLD, DamageType.PSYCHIC), on=ev.actor)
 
     hold.subs.append(c.world.bus.on(TurnStart, nearby, owner=c.me))
 
@@ -3492,7 +3491,7 @@ def m5787a0(c: Cast) -> None:
     """
 
     def thralled(ev: Any) -> None:
-        if ev.source != c.me or ev.dtype is not DamageType.PSYCHIC:
+        if ev.source != c.me or DamageType.PSYCHIC not in ev.types():
             return
         hurt = c.world.get(ev.target, Health)
         if hurt is None or hurt.hp - ev.amount > 0:
@@ -3610,8 +3609,7 @@ def m5787a6(c: Cast) -> None:
     keywords=[Keyword.ILLUSION, Keyword.ZONE, Keyword.AREA],
 )
 def m5787a7(c: Cast) -> None:
-    area = frozenset(c.area())
-    zone = c.zone(area, until=When.ENCOUNTER, difficult=True, label=c.ref)
+    zone = c.zone(c.area(), until=When.ENCOUNTER, difficult=c.ref, label=c.ref)
     # "move the zone 4 squares as a minor action" -- a standing option on every later
     # turn, offered through the action menu now that
     # `move_zone` has a reader. #583
@@ -3620,13 +3618,13 @@ def m5787a7(c: Cast) -> None:
         c.ignores_difficult(c.ref, on=friend, until=When.ENCOUNTER)
 
     def tick(ev: TurnEnd) -> None:
-        if ev.actor in c.in_squares(area, side="enemy"):
+        if ev.actor in c.enemies() and ev.actor in c.world.zones.occupants(zone):
             c.slide(2, on=ev.actor)
 
     c.watch(
         TurnEnd, tick, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} zone", action=ActionType.FREE,
     )
-    _ = zone
+
 
 
 @power(
@@ -3792,15 +3790,14 @@ def m5814a4(c: Cast) -> None:
     keywords=[Keyword.LIGHTNING, Keyword.THUNDER, Keyword.ZONE, Keyword.AREA],
 )
 def m5814a5(c: Cast) -> None:
-    area = frozenset(c.area())
-    zone = c.zone(area, until=When.SUSTAIN, sustain=MINOR, label=c.ref)
+    zone = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR, label=c.ref)
 
     def tick(ev: TurnEnd) -> None:
-        if ev.actor in c.in_squares(area, side="any"):
-            c.flat(10, dtype=DamageType.LIGHTNING, on=ev.actor)
+        if ev.actor in c.world.zones.occupants(zone):
+            c.flat(10, dtypes=(DamageType.LIGHTNING, DamageType.THUNDER), on=ev.actor)
 
     c.watch(TurnEnd, tick, until=When.SUSTAIN, on=c.me, label=f"{c.ref} zone")
-    _ = zone
+
 
 
 # ==========================================================================
@@ -4353,20 +4350,29 @@ def m6070a3(c: Cast) -> None:
 )
 def m6070a4(c: Cast) -> None:
     _recharge_on(c, Bloodied, lambda ev: ev.actor == c.me)
-    area = frozenset(c.area())
-    zone = c.zone(area, until=When.SUSTAIN, sustain=MINOR, difficult=True, label=c.ref)
+    zone = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR, difficult=c.ref, label=c.ref)
     for friend in {c.me, *c.allies()}:
         c.ignores_difficult(c.ref, on=friend, until=When.ENCOUNTER)
 
-    def tick(ev: Any) -> None:
-        if ev.actor in c.in_squares(area, side="enemy"):
-            c.flat(10, dtype=DamageType.NECROTIC, on=ev.actor)
+    def bite(who: int) -> None:
+        if who in c.enemies():
+            c.flat(10, dtype=DamageType.NECROTIC, on=who)
+
+    def entered(ev: Any) -> None:
+        if ev.zone == zone:
+            bite(ev.actor)
+
+    def ended(ev: TurnEnd) -> None:
+        if ev.actor in c.world.zones.occupants(zone):
+            bite(ev.actor)
 
     from combat_engine.engine.events import ZoneEntered as _ZE
 
-    c.watch(_ZE, tick, until=When.SUSTAIN, on=c.me, label=f"{c.ref} enter")
-    c.watch(TurnEnd, tick, until=When.SUSTAIN, on=c.me, label=f"{c.ref} end")
-    _ = zone
+    c.watch(_ZE, entered, until=When.SUSTAIN, on=c.me, label=f"{c.ref} enter")
+    c.watch(TurnEnd, ended, until=When.SUSTAIN, on=c.me, label=f"{c.ref} end")
+    body = c.world.get(zone, Zone)
+    if body is not None:
+        c.on_sustain(body.effect, lambda: c.move_zone(zone, 4))
 
 
 @power(
@@ -5198,7 +5204,7 @@ def m6692a0(c: Cast) -> None:
         return
     c.hit()
     victim = c.target
-    burn = c.ongoing(5, DamageType.FIRE)
+    burn = c.ongoing(5, dtypes=(DamageType.FIRE, DamageType.NECROTIC))
     if victim is None or burn is None:
         return
     me, label = c.me, str(burn)
@@ -5395,7 +5401,7 @@ def m964a2(c: Cast) -> None:
 
     def tick(ev: TurnStart) -> None:
         if ev.actor in c.in_squares(area, side="any"):
-            c.flat(5, dtype=DamageType.COLD, on=ev.actor)
+            c.flat(5, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=ev.actor)
 
     c.conceal_in(zone, side="any")
 
@@ -5431,16 +5437,16 @@ def m964a3(c: Cast) -> None:
     c.hit()
     if victim is None:
         return
-    hold = c.grab(on=victim)
-    conjured = c.conjure(label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    c.grab(on=victim)
+    hand = c.conjure(label=c.ref, until=When.SUSTAIN, sustain=MINOR)
 
     def resustain() -> None:
         if victim in c.grabbing(of=c.me):
-            c.flat(c.roll("1d8") + 8, dtype=DamageType.COLD, on=victim)
+            c.flat(c.roll("1d8") + 8, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=victim)
 
-    if hold is not None:
-        c.on_sustain(hold, resustain)
-    _ = conjured
+    # The hand is what is sustained, and not the grab.
+    held = next((e for e in c.world.effects.of(hand) if e.label == c.ref), None) if hand else None
+    c.on_sustain(held, resustain)
 
 
 @power(

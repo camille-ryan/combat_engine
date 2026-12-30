@@ -611,8 +611,7 @@ def f3487(c: Cast) -> None:
        requires_text="it must be wielding the printed weapon")
 def f3487b(c: Cast) -> None:
     """"Miss: this power is not expended" is the reliable keyword and is
-    declared in the header rather than written in the body. The -2 to
-    escape is a penalty on the grabbed creature's own check; the slide
+    declared in the header rather than written in the body. The slide
     that follows the grabber is a watch on `Moved`, which is the only
     event carrying both ends of a step.
 
@@ -625,8 +624,7 @@ def f3487b(c: Cast) -> None:
     foe = c.target
     if foe is None:
         return
-    c.grab(on=foe)
-    c.penalty("escape", 2, on=foe, until=When.ENCOUNTER)
+    c.grab(on=foe, escape_penalty=2)
     me = c.me
 
     def broke(ev: Escaped) -> None:
@@ -1478,7 +1476,7 @@ def f3528(c: Cast) -> None:
 
 
 def _elemental_blow(world: Any, me: int, ev: Any) -> bool:
-    return ev.target == me and ev.dtype in ELEMENTS
+    return ev.target == me and any(d in ELEMENTS for d in ev.types())
 
 
 @power("f3529b", level=1, cls="", usage=ENCOUNTER,
@@ -1497,7 +1495,7 @@ def f3529b(c: Cast) -> None:
     the trigger was declared on to read."""
     c.halve(c.trigger)
     c.bonus("damage", 0, dice="1d6", on=c.me, until=When.EONT, once=True,
-            dtype=c.trigger.dtype)
+            dtype=c.trigger.types())
 
 
 @power("f3530", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

@@ -122,7 +122,12 @@ from combat_engine.engine import (
 from combat_engine.engine.events import ActionSpent, DamageRolled, TurnStart
 from combat_engine.engine.made import answered
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import alive, distance_between, team
+from combat_engine.engine.query import (
+    alive,
+    distance_between,
+    team,
+    types_of,
+)
 from combat_engine.engine.triggers import Trigger
 
 #: The damage types m338a3 answers. Written out because the printed line
@@ -978,7 +983,7 @@ _M338_SEARED = "the m338 takes acid, cold, fire, lightning or thunder damage"
 
 
 def _an_element_landed(world: World, me: int, ev: DamageApplied) -> bool:
-    return ev.target == me and ev.amount > 0 and ev.dtype in ELEMENTS
+    return ev.target == me and ev.amount > 0 and any(d in ELEMENTS for d in ev.types())
 
 
 @power(
@@ -1000,13 +1005,14 @@ def m338a3(c: Cast) -> None:
     this again", and the hold is found by the label `c.resist` gives it.
     """
     me = c.me
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is None:
+    kinds = types_of(c.trigger, ELEMENTS)
+    if not kinds:
         return
     for eff in list(c.world.effects.of(me)):
         if eff.label == f"{c.ref} resist":
             c.world.effects.end(eff, "it adapts to something else")
-    c.resist(10, dtype, until=When.ENCOUNTER, on=me)
+    for kind in kinds:
+        c.resist(10, kind, until=When.ENCOUNTER, on=me)
 
 
 # ==========================================================================
@@ -1131,7 +1137,7 @@ def m431a1(c: Cast) -> None:
             c.world.effects.end(inside, "the m431 is destroyed")
 
     def seared(ev: DamageApplied) -> None:
-        if ev.target == me and ev.amount > 0 and ev.dtype is DamageType.RADIANT:
+        if ev.target == me and ev.amount > 0 and DamageType.RADIANT in ev.types():
             c.save(on=victim, against=_M431_TRAPPED)
 
     inside.subs.append(c.world.bus.on(Dropped, spill, owner=me))
@@ -1261,7 +1267,7 @@ def m4863a1(c: Cast) -> None:
     held: list[Effect] = []
 
     def shaken(ev: DamageApplied) -> None:
-        if ev.target != me or ev.amount <= 0 or ev.dtype is not DamageType.THUNDER:
+        if ev.target != me or ev.amount <= 0 or DamageType.THUNDER not in ev.types():
             return
         _renew_all(
             c,

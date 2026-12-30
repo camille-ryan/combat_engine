@@ -332,8 +332,6 @@ def m2006a0(c: Cast) -> None:
     damage=Damage("2d4", 5, kind=MINION),
 )
 def m2006a1(c: Cast) -> None:
-    """The disease (`x5_17`) has no contraction mechanism to call; the blow and
-    the burn both play."""
     if c.strike():
         c.hit()
         c.ongoing(5, DamageType.NECROTIC)

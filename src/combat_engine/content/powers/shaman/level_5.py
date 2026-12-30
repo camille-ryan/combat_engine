@@ -9,6 +9,7 @@ from combat_engine.engine import (
     EACH_ENEMY,
     EACH_OTHER,
     FORT,
+    MOVE,
     ONE_ALLY,
     ONE_CREATURE,
     REF,
@@ -110,17 +111,20 @@ def p3881(c: Cast) -> None:
     attack=Attack(WIS, vs=REF),
 )
 def p3882(c: Cast) -> None:
-    """The zone's own clauses both grant an action -- shift 4 as a move,
-    move the zone as a move -- and neither can be said, so the zone is laid
-    down and does nothing further."""
     at = c.there
     if c.strike():
         c.damage("2d8", c.wis_mod, dtype=DamageType.RADIANT)
         c.blinded(until=When.EONT)
     else:
         c.half_damage("2d8", c.wis_mod, dtype=DamageType.RADIANT)
-    if at is not None:
-        c.zone(spread({at}, 3), until=When.ENCOUNTER)
+    if at is None:
+        return
+    winds = c.zone(spread({at}, 3), until=When.ENCOUNTER)
+    c.grant_action("move_zone", MOVE, squares_=5, zone=winds)
+    c._while_inside(winds, lambda who: c.grant_action(
+        "shift", MOVE, squares_=4, on=who, until=When.ENCOUNTER), "ally")
+    c._while_inside(winds, lambda who: c.ignores_difficult(
+        on=who, when="shift", until=When.ENCOUNTER), "ally")
 
 
 @power(

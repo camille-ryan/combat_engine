@@ -98,6 +98,7 @@ from combat_engine.engine.query import (
     enemies,
     squares,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, both, by_melee, targets_me
 
@@ -423,11 +424,11 @@ def _damaged_me(world: World, me: int, ev: Any) -> bool:
 
 
 def _burned_me(world: World, me: int, ev: Any) -> bool:
-    return _damaged_me(world, me, ev) and getattr(ev, "dtype", None) is DamageType.FIRE
+    return _damaged_me(world, me, ev) and DamageType.FIRE in types_of(ev)
 
 
 def _elemental_hurt(world: World, me: int, ev: Any) -> bool:
-    return _damaged_me(world, me, ev) and getattr(ev, "dtype", None) in _ELEMENTS
+    return _damaged_me(world, me, ev) and bool(types_of(ev, _ELEMENTS))
 
 
 def _i_rolled_one(world: World, me: int, ev: Any) -> bool:
@@ -1940,7 +1941,7 @@ def m5584a0(c: Cast) -> None:
     def soften(ev: DamageRolled) -> None:
         if ev.target != me or ev.amount <= 0:
             return
-        if ev.dtype is DamageType.FORCE or DamageType.FORCE in (ev.dtypes or ()):
+        if DamageType.FORCE in ev.types():
             return
         if not _by_hand(ev.detail):
             return
@@ -2582,8 +2583,7 @@ _M6621_ELEMENT = "it takes acid, cold, fire, lightning, or thunder damage"
 def m6621a5(c: Cast) -> None:
     """The resistance is for *the triggering type*, read off the event rather
     than chosen: five types can set this off and only one of them did."""
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype in _ELEMENTS:
+    for dtype in types_of(c.trigger, _ELEMENTS):
         c.resist(5, dtype, on=c.me, until=When.ENCOUNTER)
 
 

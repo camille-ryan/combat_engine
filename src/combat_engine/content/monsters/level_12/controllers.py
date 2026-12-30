@@ -17,10 +17,8 @@ Paragon brings elites and solos, and eight readings this file had to settle.
 
 **Two turns a round** is a second slot in the initiative order, which is all
 `c.extra_turn` says -- and the counts below put the second slot ten under
-the first. The other half of the printed line is `Budget.immediate_round`,
-which `Encounter.can_spend` compares against the round: stamping it out of
-date at the top of each of the creature's turns *is* "its ability to take
-immediate actions refreshes on each of its turns".
+the first. "Its ability to take immediate actions refreshes on each of its
+turns" is everybody's rule. #2670.
 
 **"Treated as a critical hit"** is set on the live `AttackResult` inside the
 `Hit` window, which is before the striking body rolls its damage and is
@@ -101,7 +99,6 @@ from combat_engine.engine import (
     Attack,
     AttackDeclared,
     Bloodied,
-    Budget,
     Cast,
     CloseBlast,
     CloseBurst,
@@ -428,25 +425,12 @@ def m193a3(c: Cast) -> None:
     `c.extra_turn` says, and ten counts under its own is where the levels
     below put one.
 
-    The last sentence is `Budget.immediate_round`: `Encounter.can_spend`
-    refuses an immediate action while that stamp equals the round, so
-    stamping it out of date at the top of each of its turns is exactly the
-    printed refresh -- and it has to be done on `TurnStart`, which `_begin`
-    emits after the budget is refreshed rather than before.
+    The last sentence is everybody's rule: an immediate action comes back at the start
+    of each turn. #2670.
     """
-    me = c.me
-    init = c.world.get(me, Initiative)
+    init = c.world.get(c.me, Initiative)
     if init is not None:
         c.extra_turn(at=init.rolled + 10)
-
-    def refresh(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.immediate_round = -1
-
-    c.watch(TurnStart, refresh, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 def _is_charm(label: str) -> bool:
@@ -514,7 +498,7 @@ def m219a0(c: Cast) -> None:
     me = c.me
 
     def half(ev: DamageRolled) -> None:
-        if ev.target != me or ev.amount <= 0 or ev.dtype is DamageType.FORCE:
+        if ev.target != me or ev.amount <= 0 or DamageType.FORCE in ev.types():
             return
         ev.amount //= 2
 
@@ -1000,8 +984,15 @@ def _held_by(world: World, eid: int) -> list[int]:
     ]
 
 
+def _arms_on(world: World, eid: int, victim: int | None = None) -> int:
+    """How many of its limbs are holding on, to `victim` or to anybody."""
+    return sum(
+        kind is Relation.GRABBED_BY and who == eid and victim in (None, held)
+        for eff in world.effects.live.values() for kind, who, held in eff.relations)
+
+
 def _an_arm_free(world: World, eid: int) -> bool:
-    return len({*_held_by(world, eid)}) < _M467_ARMS
+    return _arms_on(world, eid) < _M467_ARMS
 
 
 def _is_grabbing(world: World, eid: int) -> bool:
@@ -1043,15 +1034,12 @@ def m467a1(c: Cast) -> None:
     using the row at all.
 
     A second limb on the same creature is a second grab, which is how the
-    row below counts them. The escape penalty per extra limb is not written:
-    there are no escape checks in the engine, so there is no number to
-    penalise. See the report.
+    row below counts them.
     """
     if not c.strike():
         return
     c.hit()
-    c.grab()
-    c.note("m467a1: each extra limb on one creature is -2 to its escape check")
+    c.grab(on=c.target, escape_penalty=2 * _arms_on(c.world, c.me, c.target))
 
 
 @power(

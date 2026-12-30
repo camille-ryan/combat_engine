@@ -72,6 +72,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.forms import _shapechange
 from combat_engine.content.monsters.level_03.brutes import _squeezes_freely
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
@@ -134,8 +135,6 @@ from combat_engine.engine import (
     Usage,
     When,
     World,
-    ZoneEntered,
-    ZoneExited,
     power,
     use,
 )
@@ -587,21 +586,13 @@ def m2073a2(c: Cast) -> None:
     damage=Damage("4d10", 6, dtype=[DamageType.NECROTIC, DamageType.POISON], kind=LIMITED),
 )
 def m2073a3(c: Cast) -> None:
-    """One blow of two types, which the header cannot say: `Damage` takes a
-    single `dtype`, so the poison half is declared and the necrotic half is
-    the dropped clause. The burn beside it has the same shape and is carried
-    on the same symbol.
-
-    "Save ends both" is one hold carrying the burn and the condition together,
-    which is what `_burn_and_hold` is for -- it also keeps the printed
-    highest-only rule for ongoing damage of a type already standing.
-    """
+    """"Save ends both" is one hold carrying the burn and the condition together."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
     _burn_and_hold(
-        c, victim, 10, DamageType.POISON, conditions=(Condition.WEAKENED,)
+        c, victim, 10, (DamageType.POISON, DamageType.NECROTIC), conditions=(Condition.WEAKENED,)
     )
 
 
@@ -2826,37 +2817,6 @@ def m984a4(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m984a5(c: Cast) -> None:
-    """The dark is a zone that blocks sight, and the printed exemption for the
-    m984 itself is the dropped clause: `c.zone(blocks_sight=True)` blocks it for
-    everybody or for nobody.
+    blinding_cloud(c, c.area())
 
-    The blinding is per occupant and is kept up as creatures walk in and out,
-    which is what "any creature entirely within the area" means for a zone
-    standing still while the fight moves through it. The m984 is left out of
-    that half, which the engine *can* say.
-    """
-    me, ref = c.me, c.ref
-    dark = c.zone(c.area(), label=ref, until=When.EONT, blocks_sight=True,
-                  exempt={c.me})
-    held: dict[int, Effect] = {}
 
-    def take(who: int) -> None:
-        if who == me or who in held:
-            return
-        eff = c.blinded(on=who, until=When.EONT)
-        if eff is not None:
-            held[who] = eff
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == dark:
-            take(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        eff = held.pop(ev.actor, None) if ev.zone == dark else None
-        if eff is not None:
-            c.world.effects.end(eff, "left the dark")
-
-    c.watch(ZoneEntered, entered, until=When.EONT, on=me, label=f"{ref} in")
-    c.watch(ZoneExited, left, until=When.EONT, on=me, label=f"{ref} out")
-    for actor in c.world.zones.occupants(dark):
-        take(actor)

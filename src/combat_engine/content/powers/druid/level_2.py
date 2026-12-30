@@ -62,6 +62,8 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.query import types_of
+from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
 
 from .forms import current_form, ends_with, in_beast_form, out_of_beast_form, take_beast_form
@@ -82,7 +84,7 @@ def _elemental_damage(world: World, me: int, ev: Event) -> bool:
     number is known and the resistances are read *after* it, so resist 5
     granted here still applies to the blow that triggered the row.
     """
-    return getattr(ev, "target", None) == me and getattr(ev, "dtype", None) in _ELEMENTS
+    return getattr(ev, "target", None) == me and bool(types_of(ev, _ELEMENTS))
 
 
 def _provoked_me(world: World, me: int, ev: Event) -> bool:
@@ -305,13 +307,12 @@ def p2724(c: Cast) -> None:
 def p2726(c: Cast) -> None:
     """The sustain has a payout as well as a clock -- the zone grows -- and
     without `c.on_sustain` that half of the printed line goes nowhere.
-
-    The obscuring itself is concealment, which nothing here reads.
     """
     area = c.area()
     if not area:
         return
-    zone = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    zone = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR,
+                  obscured=Light.DIM)
     held = c.world.get(zone, Zone)
     if held is None:
         return
@@ -325,7 +326,6 @@ def p2726(c: Cast) -> None:
         c.world.zones.refresh()
 
     c.on_sustain(held.effect, spread_out)
-    c.note(f"{c.ref}: the zone is lightly obscured, and there is no concealment here")
 
 
 @power(
@@ -387,10 +387,10 @@ def p9645(c: Cast) -> None:
     """"The triggering damage type" is read off the event rather than chosen,
     and the interrupt window is early enough for the resistance to count
     against the blow that opened it."""
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is None or c.target is None:
+    if c.target is None:
         return
-    c.resist(5, dtype, until=When.EONT, on=c.target)
+    for dtype in types_of(c.trigger, _ELEMENTS):
+        c.resist(5, dtype, until=When.EONT, on=c.target)
 
 
 @power(

@@ -151,7 +151,7 @@ def _dealt(world: World, ev: Event, victim: int, types: tuple[DamageType, ...]) 
     """
     for past in reversed(world.bus.log[: ev.seq]):
         if isinstance(past, DamageApplied) and past.target == victim:
-            return past.dtype in types
+            return any(d in types for d in past.types())
     return False
 
 
@@ -416,7 +416,7 @@ def _lightning_on_me(world: World, me: int, ev: DamageApplied) -> bool:
     to lightning -- so read literally the row could never fire on the stat
     block that prints it. The arrival of the damage is what is answered,
     which is plainly what drinking a lightning bolt means."""
-    return ev.target == me and ev.dtype is DamageType.LIGHTNING
+    return ev.target == me and DamageType.LIGHTNING in ev.types()
 
 
 @power(
@@ -789,7 +789,7 @@ def m723a0(c: Cast) -> None:
     _regenerates(c, 5, _M723_DOUSED)
 
     def douse(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype in CAUTERISING and ev.amount > 0:
+        if ev.target == me and any(d in CAUTERISING for d in ev.types()) and ev.amount > 0:
             c.effect(_M723_DOUSED, until=When.EONT, on=me)
 
     c.watch(DamageApplied, douse, until=When.ENCOUNTER, on=me, label=f"{c.ref} doused")

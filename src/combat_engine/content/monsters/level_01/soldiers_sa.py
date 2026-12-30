@@ -712,8 +712,7 @@ def m5499a1(c: Cast) -> None:
     if victim is None:
         return
     me, ref = c.me, c.ref
-    c.grab()
-    c.penalty("escape", 4, on=victim)
+    c.grab(on=victim, escape_penalty=4)
 
     def toll(ev: Escaped) -> None:
         if ev.holder == me and ev.actor == victim and not ev.success:

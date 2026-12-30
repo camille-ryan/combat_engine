@@ -86,30 +86,22 @@ def p11044(c: Cast) -> None:
     attack=Attack(WIS, vs=REF),
 )
 def p11289(c: Cast) -> None:
-    """The ongoing damage is a table read off how many targets were hit, so
-    it cannot be settled until the last target has been rolled for: the
-    creatures hit are collected on the cast and paid out on `c.last`. Only
-    the two-target line of that table is printed in the spec, so only that
-    one is written. "Fire and radiant" is one number of two types and
-    damage carries one, so it is dealt as radiant.
+    """The burn depends on how many were hit, so it is paid out on the last target.
 
-    The dice-less Miss line stays on `c.damage` and not `c.flat`: a Miss
-    line is still this attack's own damage, so the implement's enhancement
-    belongs in it the same way it belongs in the Hit line above -- a card
-    printing "half damage" there would halve a total carrying it. `c.flat`
-    is for a quantity the card states outright. Measured at enhancement 1:
-    4 dealt against 3 through `c.flat`. #1225."""
+    The Miss line has no dice, so it is `c.flat` and the implement's bonus stays out. #1225.
+    """
     struck: list[int] = getattr(c, "struck_here", [])
     c.struck_here = struck
     if c.strike():
-        c.damage("1d4", c.wis_mod, dtype=DamageType.RADIANT)
+        c.damage("1d4", c.wis_mod, dtypes=(DamageType.FIRE, DamageType.RADIANT))
         if c.target is not None:
             struck.append(c.target)
     else:
-        c.flat(c.wis_mod, dtype=DamageType.RADIANT)
-    if c.last and len(struck) == 2:
+        c.flat(c.wis_mod, dtypes=(DamageType.FIRE, DamageType.RADIANT))
+    if c.last:
+        burn = {1: 15, 2: 10}.get(len(struck), 5)
         for who in struck:
-            c.ongoing(10, DamageType.RADIANT, on=who)
+            c.ongoing(burn, dtypes=(DamageType.FIRE, DamageType.RADIANT), on=who)
 
 
 @power(
@@ -339,15 +331,14 @@ def p7175(c: Cast) -> None:
     attack=Attack(WIS, vs=REF),
 )
 def p7176(c: Cast) -> None:
-    """"Fire and radiant" is dealt as radiant -- one number, and damage
-    carries one type. "Heavily obscured" is a zone that blocks sight."""
+    """"Heavily obscured" is a zone that blocks sight."""
     if c.first:
         c.zone(c.area(), until=When.ENCOUNTER, blocks_sight=True)
     if c.strike():
-        c.damage("2d6", c.wis_mod, dtype=DamageType.RADIANT)
+        c.damage("2d6", c.wis_mod, dtypes=(DamageType.FIRE, DamageType.RADIANT))
         c.prone()
     else:
-        c.half_damage("2d6", c.wis_mod, dtype=DamageType.RADIANT)
+        c.half_damage("2d6", c.wis_mod, dtypes=(DamageType.FIRE, DamageType.RADIANT))
         c.push(1)
 
 

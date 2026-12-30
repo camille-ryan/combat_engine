@@ -1874,6 +1874,9 @@ def i3273p1(c: Cast) -> None:
         held = c.conceal(on=who, total=True, until=When.ENCOUNTER)
         if held is None:
             return
+        steady = c.bonus("stealth:moved", 10, on=who, until=When.ENCOUNTER)
+        if steady is not None:
+            held.on_end.append(lambda: c.end_effect(steady, on=who))
         _ends_when_you_attack(c, held, who)
 
         def strand() -> None:
@@ -2712,7 +2715,7 @@ def i3063p1(c: Cast) -> None:
         spent: list[bool] = []
 
         def burnt(hurt: DamageApplied) -> None:
-            if spent or hurt.target != victim or hurt.dtype is not DamageType.FIRE:
+            if spent or hurt.target != victim or DamageType.FIRE not in hurt.types():
                 return
             spent.append(True)
             c.end_effect(hold)
@@ -2837,36 +2840,26 @@ def i3293p1(c: Cast) -> None:
        keywords=[Keyword.COLD, Keyword.NECROTIC],
        attack=Attack(vs=WILL, printed=13))
 def i3337p1(c: Cast) -> None:
-    """Two damage types, so two burns: ongoing damage of one type does not
-    stack but different types do, which is what the card wants. Barring
-    *temporary* hit points is the clause with nothing to set.
-
-    **The analysis below was right and the fix went the other way, which
-    is worth keeping.** It said `TempHP` *"wants to be a `Decision`"*
-    because `resolve.temp_hp` emits it after writing `health.temp`, so
-    there is no moment to refuse -- all true. But the refusal does not
-    need an event at all: `temp_hp` already reads a `Mods` term on the
-    **receiver** two lines above, so the clause is a key on the same
-    creature rather than a cancellable moment. `no_temp_hp`, checked
-    before the non-stacking test so a refused grant cannot displace a pool
-    the creature already holds.
-
-    That also keeps the warning the note gives: nothing here puts a pool
-    back by hand, which is the state-the-engine-derives shape it names.
-
-    `c.no_healing(temp_hp=True)` lays both halves of the printed sentence
-    on one hold, so they end together. `p14204` and `m5496a0` print the
-    same clause."""
-    if not c.strike():
-        return
+    """"Save ends all" is one hold: the bars and the penalty go when the burn does."""
     victim = c.target
-    c.ongoing(5, DamageType.COLD)
-    c.ongoing(5, DamageType.NECROTIC)
-    c.no_healing(until=When.SAVE_ENDS, temp_hp=True)
-    c.grants_advantage(until=When.SAVE_ENDS)
-    if victim is not None:
-        c.on_attack(lambda ev: c.penalty("save", 2, on=victim, once=True),
-                    by=victim, until=When.SAVE_ENDS)
+    if not c.strike() or victim is None:
+        return
+    both = (DamageType.COLD, DamageType.NECROTIC)
+    hold = c.condition(
+        on=victim, until=When.SAVE_ENDS, ongoing=(5, both[0]), ongoing_types=both,
+        relations=[(Relation.GRANTS_CA_TO, victim, c.me)],
+    )
+    if hold is None:
+        return
+    for also in (
+        c.no_healing(on=victim, until=When.ENCOUNTER, temp_hp=True),
+        c.on_attack(
+            lambda ev: c.penalty("save", 2, on=victim, once=True,
+                                 when=lambda ctx: ctx.get("effect") is hold),
+            by=victim, until=When.ENCOUNTER),
+    ):
+        if also is not None:
+            hold.on_end.append(lambda e=also: c.end_effect(e, why="saved"))
 
 
 @power("i3588p1", level=10, cls=ITEM, usage=DAILY, action=STANDARD,

@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _edge_damage,
@@ -1081,16 +1082,7 @@ def m5955a1(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m5955a2(c: Cast) -> None:
-    from combat_engine.content.monsters.level_02.skirmishers_sa import _aura_holds
-
-    me = c.me
-    area = spread({c.here}, 1)
-    zone = c.zone(area, blocks_sight=True, until=When.SONT, label=c.ref)
-
-    def blind(who: int) -> Effect | None:
-        return None if who == me else c.blinded(on=who, until=When.ENCOUNTER)
-
-    _aura_holds(c, zone, blind)
+    blinding_cloud(c, c.area())
 
 
 # ==========================================================================

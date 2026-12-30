@@ -124,7 +124,7 @@ def p3834(c: Cast) -> None:
     mine = amount // 2
     ev.amount = amount - mine
     if mine:
-        c.flat(mine, dtype=getattr(ev, "dtype", DamageType.UNTYPED), on=c.me)
+        c.flat(mine, dtypes=ev.types(), on=c.me)
 
 
 @power(

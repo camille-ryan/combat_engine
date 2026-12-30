@@ -146,14 +146,9 @@ def m5019a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m5019a1(c: Cast) -> None:
-    """A Stealth check made in circumstances that normally forbid one, and
-    the engine rolls no Stealth: hiding here is a relation a row sets, not a
-    check anything makes, and there is no requirement to lower. Deliberately
-    inert rather than given an invented mechanic."""
-    c.note("m5019a1: it can hide with superior cover or total concealment")
+    c.hides_behind_one_square()
 
 
 @power(

@@ -1276,10 +1276,7 @@ def m1877a0(c: Cast) -> None:
 )
 def m1877a1(c: Cast) -> None:
     if c.strike():
-        c.grab()
-        victim = c.target
-        if victim is not None:
-            c.penalty("escape", 5, on=victim)
+        c.grab(escape_penalty=5)
 
 
 @power(
@@ -2561,9 +2558,7 @@ def m5681a0(c: Cast) -> None:
     def shook(ev: DamageApplied) -> None:
         if getattr(ev, "target", None) != me:
             return
-        if getattr(ev, "dtype", None) != DamageType.RADIANT and DamageType.RADIANT not in (
-            getattr(ev, "dtypes", None) or ()
-        ):
+        if DamageType.RADIANT not in ev.types():
             return
         eff = _held_by_me(c, Condition.IMMOBILIZED, Condition.STUNNED)
         if eff is not None:

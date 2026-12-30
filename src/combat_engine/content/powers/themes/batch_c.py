@@ -96,6 +96,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.components import Companion
 from combat_engine.engine.dsl import Range
+from combat_engine.engine.types import Cover
 
 if TYPE_CHECKING:
     from combat_engine.engine.ecs import World
@@ -1223,7 +1224,7 @@ def p16410(c: Cast) -> None:
     """"Your next turn" counts one turn end forward when the blow lands on
     the caster's own turn, and fires on the very next one otherwise."""
     held = getattr(c.trigger, "amount", 0)
-    kind = getattr(c.trigger, "dtype", DamageType.UNTYPED)
+    kinds = c.trigger.types()
     c.reduce(held)
     skip = [1 if c.turn_of() == c.me else 0]
     spent: list[int] = []
@@ -1235,7 +1236,7 @@ def p16410(c: Cast) -> None:
             skip[0] = 0
             return
         spent.append(1)
-        c.flat(held, dtype=kind, on=c.me)
+        c.flat(held, dtypes=kinds, on=c.me)
 
     c.watch(TurnEnd, later, until=When.ENCOUNTER, on=c.me)
 
@@ -1493,12 +1494,7 @@ _THROUGH = "p16677:through"
 @power("p16675", level=0, cls="x7_1018", usage=ENCOUNTER, action=MOVE,
        reach=PERSONAL, target=SELF)
 def p16675(c: Cast) -> None:
-    """The Stealth check is gated on actually having cover or concealment
-    at the end of the shift, which is asked of the board rather than
-    assumed -- `query.cover_between` needs somebody to measure from, so the
-    check is against whoever can still see the caster.
-
-    The shift reads p16677's hold, because that card's whole second clause
+    """The shift reads p16677's hold, because that card's whole second clause
     is a permission granted to *this* row's movement for the rest of the
     turn. With the hold up the shift goes through `movement.overrun`, the
     only op that crosses an occupied square, at `kind="shift"` so no
@@ -1509,16 +1505,7 @@ def p16675(c: Cast) -> None:
             _through_them(c, c.speed_of(c.me), kind="shift")
     else:
         c.shift(c.speed_of(c.me), who=c.me)
-    watchers = c.enemies()
-    if not watchers:
-        return
-    hidden = all(
-        int(query.cover_between(c.world, foe, c.me)) > 0
-        or int(query.concealment_of(c.world, c.me)) > 0
-        for foe in watchers
-    )
-    if hidden and c.check("stealth"):
-        c.hide(until=When.ENCOUNTER)
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 @power("p16676", level=2, cls="x7_1018", usage=ENCOUNTER, action=FREE,

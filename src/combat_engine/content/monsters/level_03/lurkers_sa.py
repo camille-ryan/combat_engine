@@ -110,6 +110,7 @@ from combat_engine.engine.query import (
     cover_between,
     moving_as,
     squares,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, by_ranged, targets_me
 
@@ -1630,10 +1631,10 @@ def m6570a3(c: Cast) -> None:
 
 def _by_storm(world: World, me: int, ev: Any) -> bool:
     """Lightning or thunder, landing on this creature."""
-    return getattr(ev, "target", None) == me and getattr(ev, "dtype", None) in (
+    return getattr(ev, "target", None) == me and bool(types_of(ev, (
         DamageType.LIGHTNING,
         DamageType.THUNDER,
-    )
+    )))
 
 
 @power(

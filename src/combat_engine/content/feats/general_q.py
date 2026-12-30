@@ -150,6 +150,7 @@ from combat_engine.engine.query import (
     immune_to,
     squares,
     team,
+    types_in,
 )
 
 #: The three `Moved.kind_` words a shove arrives under, which is how a step
@@ -504,7 +505,7 @@ def f3178(c: Cast) -> None:
         when=lambda ctx: bool(
             {Keyword.CHARM, Keyword.ILLUSION, Keyword.PSYCHIC}
             & set(ctx.get("keywords", ()))
-        ) or ctx.get("dtype") is DamageType.PSYCHIC,
+        ) or DamageType.PSYCHIC in types_in(ctx),
     )
 
 
@@ -1593,7 +1594,7 @@ def f3220(c: Cast) -> None:
     c.bonus(
         "save", 2, on=me, until=When.ENCOUNTER, kind="racial",
         when=lambda ctx: Keyword.POISON in ctx.get("keywords", ())
-        or ctx.get("dtype") is DamageType.POISON,
+        or DamageType.POISON in types_in(ctx),
     )
     c.bonus("forced", 1, on=me, until=When.ENCOUNTER,
             when=lambda ctx: not c.bloodied(on=me))

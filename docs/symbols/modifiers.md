@@ -114,9 +114,15 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - The target grants combat advantage -- to you, an ally, or your side.
 - `c.had_advantage(self, ev: 'Any' = None) -> 'bool'`
   - Did *that* attack have combat advantage? Reads the event.
-- `c.hide(self, *, from_: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, check: 'bool' = False, skill: 'str' = 'stealth', checked: 'bool' = False) -> 'Effect | None'`
+- `c.hidden_in_the_open(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
+  - *"It remains hidden even if it loses cover or concealment."*
+- `c.hide(self, *, from_: 'int | Iterable[int] | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, check: 'bool' = False, skill: 'str' = 'stealth', checked: 'bool' = False, need: 'Cover | None' = None, cover: 'bool' = True, bonus: 'int' = 0, always: 'int' = 0, moved_free: 'bool' = False) -> 'Effect | None'`
   - Go unseen, and stay that way until something gives you away.
-- `c.hides_with_cover(self, *, after_moving: 'int' = 0, ally: 'bool' = False, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+- `c.hides_behind_one_square(self, *, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+  - *"...as long as one square it occupies has superior cover"*, for a big one.
+- `c.hides_with_concealment(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
+  - *"...when it has concealment instead of needing total concealment."*
+- `c.hides_with_cover(self, *, after_moving: 'int' = 0, ally: 'bool' = False, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - Hide with any cover, if you moved far enough from where you were.
 - `c.ignore_cover(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, partial: 'bool' = False, once: 'bool' = False, concealment_only: 'bool' = False, cover_only: 'bool' = False, cap: 'int' = 0, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - "You ignore cover and concealment when attacking."
@@ -124,7 +130,7 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - "Can be behind blocking terrain or otherwise out of line of
 - `c.ignores_long_range(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">) -> 'Effect | None'`
   - "You take no penalty to attack rolls for attacking at long range."
-- `c.invisible(self, *, to: 'int | None' = None, on: 'int | None' = None, until: 'When' = <When.SONT: "start of source's next turn">, how: 'str' = 'invisible', until_it_attacks: 'bool' = False) -> 'Effect | None'`
+- `c.invisible(self, *, to: 'int | Iterable[int] | None' = None, on: 'int | None' = None, until: 'When' = <When.SONT: "start of source's next turn">, how: 'str' = 'invisible', until_it_attacks: 'bool' = False) -> 'Effect | None'`
   - Cannot be seen -- by one creature, or by everybody.
 - `c.must_attack(self, against: 'int | str' = 'nearest_creature', *, on: 'int | None' = None, sight: 'bool' = False, when: 'Callable[[dict[str, Any]], bool] | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, onto: 'Effect | None' = None) -> 'Effect | None'`
   - *"He must attack the nearest foe."* `#1390`.
@@ -144,6 +150,10 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - Waive the printed attack penalty for the wrong weapon underwater.
 - `c.spread_advantage(self, zone: 'int', *, side: 'str' = 'team', until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'list[Effect]'`
   - "When one enemy in the aura grants combat advantage to you or an
+- `c.stays_hidden(self, from_: 'Iterable[int]') -> 'None'`
+  - *"It remains hidden"* after attacking, from those it was hidden from before.
+- `c.stays_hidden_on_a_miss(self, *, reach: 'tuple[str, ...]' = (), until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'None'`
+  - *"If it misses with an attack while hidden, it remains hidden."*
 - `c.unhide(self) -> 'None'`
   - Give yourself away deliberately.
 
@@ -200,6 +210,8 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - One named row's printed Requirement is met, while `when` holds.
 - `c.loses_property(self, prop: 'str', *, group: 'str' = '', ref: 'str' = '', every: 'bool' = False, held: 'bool' = False, mine_only: 'bool' = False, on: 'int | None' = None) -> 'int'`
   - Take a weapon property back off. Returns how many weapons changed.
+- `c.no_action_points(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+  - *"The target cannot gain or use action points."* #2388.
 - `c.no_augment(self, ref: 'str', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - "You cannot augment it" -- one row, for one creature.
 - `c.no_basic(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`

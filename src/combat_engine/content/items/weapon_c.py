@@ -44,7 +44,12 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features.strikers import pay_extra
-from combat_engine.content.items.weapon import _is_it, by_this, with_this
+from combat_engine.content.items.weapon import (
+    _is_it,
+    by_this,
+    laid_with_this,
+    with_this,
+)
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1199,15 +1204,14 @@ def i951p1(c: Cast) -> None:
     target=SELF,
 )
 def i997x1(c: Cast) -> None:
-    """`durations` sums a `"save"` modifier on whoever is rolling, so this
-    is an ordinary penalty, and `once=True` spends it on the first throw --
-    which is the printed clause. `EffectApplied` is the event rather than
-    `ConditionApplied`, because an effect that carries nothing but ongoing
-    damage is still one a save can end."""
+    """`EffectApplied` is the event rather than `ConditionApplied`, because an effect
+    that carries nothing but ongoing damage is still one a save can end."""
 
     def landed(ev: EffectApplied) -> None:
-        if ev.source == c.me and ev.save_ends and ev.target != c.me:
-            c.penalty("save", 2, on=ev.target, until=When.ENCOUNTER, once=True)
+        if (ev.source == c.me and ev.save_ends and ev.target != c.me
+                and laid_with_this(c, ev)):
+            c.penalty("save", 2, on=ev.target, until=When.ENCOUNTER, once=True,
+                      when=lambda ctx, label=ev.label: ctx.get("label") == label)
 
     c.watch(EffectApplied, landed, until=When.ENCOUNTER)
 

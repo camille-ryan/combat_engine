@@ -146,7 +146,7 @@ def f1520(c: Cast) -> None:
     def retype(ev: DamageRolled) -> None:
         if ev.source != owner or ev.detail != MARK:
             return
-        if ev.dtype is not DamageType.RADIANT:
+        if DamageType.RADIANT not in ev.types():
             return
         picked = c.choose(choices, "change the damage type to", optional=True)
         if picked is not None:

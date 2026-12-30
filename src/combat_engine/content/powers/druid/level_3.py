@@ -33,6 +33,7 @@ from combat_engine.engine import (
     Attack,
     Cast,
     CloseBlast,
+    CloseBurst,
     DamageType,
     Hit,
     Keyword,
@@ -94,14 +95,14 @@ def p14505(c: Cast) -> None:
     cls="druid",
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=CloseBlast(2),
+    reach=CloseBurst(2),
     target=EACH_ENEMY,
     keywords=[*PRIMAL_IMPLEMENT, Keyword.CLOSE, Keyword.POISON],
     attack=Attack(WIS, vs=REF),
 )
 def p14506(c: Cast) -> None:
     """The slow is an Effect line -- "each target is slowed" -- so a target
-    the burst missed is slowed all the same. Printed close burst 2."""
+    the burst missed is slowed all the same."""
     if c.strike():
         c.damage("2d6", c.wis_mod, dtype=DamageType.POISON)
     c.slowed()

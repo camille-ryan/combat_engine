@@ -372,7 +372,7 @@ def p4115(c: Cast) -> None:
         return
 
     def drags(ev: DamageApplied) -> None:
-        if ev.target != victim or ev.dtype is not DamageType.POISON:
+        if ev.target != victim or DamageType.POISON not in ev.types():
             return
         if ev.source == c.me and ev.amount > 0 and c.may("drag it a step", on=victim, who=c.me):
             c.slide(1, on=victim)

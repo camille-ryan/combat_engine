@@ -191,12 +191,11 @@ def p3789(c: Cast) -> None:
     attack=Attack(WIS, vs=WILL),
 )
 def p3792(c: Cast) -> None:
-    """One lump of damage carries one type here, so the cold half is what
-    is dealt. `c.vulnerable` takes no gate, so the two vulnerabilities go
+    """`c.vulnerable` takes no gate, so the two vulnerabilities go
     to the enemies standing by the spirit as the row goes off."""
     if not c.strike():
         return
-    c.damage("2d6", c.wis_mod, dtype=DamageType.COLD)
+    c.damage("2d6", c.wis_mod, dtypes=(DamageType.COLD, DamageType.FIRE))
     for foe in beside(c, "enemy"):
         c.vulnerable(5, DamageType.COLD, on=foe, until=When.EONT)
         c.vulnerable(5, DamageType.FIRE, on=foe, until=When.EONT)

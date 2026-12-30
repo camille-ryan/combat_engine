@@ -60,6 +60,7 @@ from combat_engine.engine.events import (
     ZoneEntered,
     ZoneExited,
 )
+from combat_engine.engine.query import types_of
 from combat_engine.engine.triggers import would_hit_me
 from combat_engine.engine.types import Light
 
@@ -93,7 +94,7 @@ def _elemental_hit_me(world: World, me: int, ev: Event) -> bool:
     return (
         getattr(ev, "target", None) == me
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) in _STORM
+        and bool(types_of(ev, _STORM))
     )
 
 
@@ -344,15 +345,16 @@ def p3055(c: Cast) -> None:
     """"Your next attack that deals the triggering damage type" is gated on
     the *power*, which is what the attack context carries -- there is no
     damage type in it, and the keyword is where a row's element lives."""
-    kind = getattr(c.trigger, "dtype", None)
-    if kind not in _STORM:
+    kinds = types_of(c.trigger, _STORM)
+    if not kinds:
         return
-    c.resist(c.cha_mod, kind, on=c.me, until=When.ENCOUNTER)
-    word = _STORM[kind]
+    for kind in kinds:
+        c.resist(c.cha_mod, kind, on=c.me, until=When.ENCOUNTER)
+    words = {_STORM[kind] for kind in kinds}
 
     def same_element(ctx: dict) -> bool:
         p = get(ctx.get("power", ""))
-        return p is not None and word in p.keywords
+        return p is not None and bool(words & set(p.keywords))
 
     c.bonus(
         "attack", 2, on=c.me, until=When.ENCOUNTER, kind="untyped",

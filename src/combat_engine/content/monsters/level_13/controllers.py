@@ -762,7 +762,6 @@ def m2827a5(c: Cast) -> None:
 
 _M289_FELLED = "the m289 drops to 0 hit points"
 _M289_HELD = "a condition is laid on the m289"
-_M289_ROT = "m289a3 rot"
 
 
 @power(
@@ -847,16 +846,8 @@ def m289a2(c: Cast) -> None:
     on=Trigger(Dropped, when=about_me, text=_M289_FELLED),
 )
 def m289a3(c: Cast) -> None:
-    """A death throe, and the contagion is the whole of the hit.
-
-    The dispatcher offers it to a creature that is no longer alive, which is
-    the only way a row of this shape fires. A disease track is not something
-    the engine models, so it is a named hold on the save-ends clock rather
-    than an invented condition -- which is what `c.effect` is for, and what a
-    row reading it would look for.
-    """
     if c.strike():
-        c.effect(_M289_ROT, until=When.SAVE_ENDS)
+        c.contract("x5_38")
 
 
 @power(
@@ -965,7 +956,7 @@ def m2936a0(c: Cast) -> None:
     def soak(ev: Any) -> None:
         if ev.target != me or ev.amount <= 0 or c.bloodied(me):
             return
-        if ev.dtype is not DamageType.FORCE:
+        if DamageType.FORCE not in ev.types():
             ev.amount //= 2
 
     from combat_engine.engine.events import DamageRolled
@@ -1276,30 +1267,12 @@ def m4939a1(c: Cast) -> None:
     requires_text="the m4939 must not have a creature grabbed",
 )
 def m4939a2(c: Cast) -> None:
-    """It takes hold, and every turn it keeps hold costs the victim.
-
-    The grab is a relation with no clock of its own, so the sustain is a hold
-    laid beside it carrying the cost -- `c.on_sustain` is what pays out, and
-    the grab is released when the hold goes, which is the printed "sustain
-    the grab" read as what happens when it is not sustained.
-    """
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    grip = c.grab(on=victim)
-    if grip is None:
-        return
-    keeping = c.world.effects.apply(
-        c.me, c.me, When.SUSTAIN, label=_M4939_HOLD, sustain_cost=STANDARD
-    )
-    keeping.on_end.append(lambda: c.world.effects.end(grip, "it let go"))
-
-    def squeeze() -> None:
-        if alive(c.world, victim):
-            c.damage("3d10", 5, on=victim)
-
-    c.on_sustain(keeping, squeeze)
+    c.sustained(c.grab(on=victim), cost=STANDARD,
+                then=lambda: c.damage("3d10", 5, on=victim))
 
 
 @power(

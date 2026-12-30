@@ -3182,10 +3182,7 @@ def m6116a1(c: Cast) -> None:
     def scorched(ev: DamageApplied) -> None:
         if getattr(ev, "target", None) != me:
             return
-        kinds = set(getattr(ev, "dtypes", ()) or ())
-        if getattr(ev, "dtype", None) is not None:
-            kinds.add(ev.dtype)
-        if DamageType.RADIANT not in kinds:
+        if DamageType.RADIANT not in ev.types():
             return
         for victim in c.grabbing(of=me):
             c.escape(on=victim, auto=True)

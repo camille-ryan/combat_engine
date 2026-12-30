@@ -28,13 +28,6 @@ offer the row afterwards either. `FREE` is the window the printed trigger
 wants, and the dispatcher makes the exception that lets a creature answer
 its own `Dropped`.
 
-**Two printed damage types, one `Damage`.** "Fire and poison damage" is one
-packet of both and the header holds one `dtype`, so it keeps the first and
-both keywords carry the rest -- the arrangement level 3 settled. The
-ongoing half of the same sentence is one hold for the same reason: ongoing
-damage of one type does not stack, and two holds of two types would be
-twice the damage and two saving throws against one printed line.
-
 **An elite with no printed second turn gets no second initiative count.**
 m260 is elite and prints no row that acts twice, so none is written:
 inventing a spliced turn would be inventing a printed line.
@@ -142,38 +135,17 @@ def _one_hold(
     c: Cast,
     victim: int,
     *,
-    ongoing: tuple[int, DamageType],
+    ongoing: tuple[int, *tuple[DamageType, ...]],
     mods: list[Mod],
-) -> Effect:
-    """"Save ends both", where one of the two halves is ongoing damage.
+) -> Effect | None:
+    """"Save ends both", where one half is ongoing damage, of one type or of several.
 
-    `_held_and_softened` a level down is the same sentence and applies the
-    burn straight to the hold, which was right before ongoing damage of one
-    type stopped stacking. It cannot be used here: a creature already taking
-    a worse burn of this type would end up with two, and two saving throws.
-    So the rule `c.ongoing` enforces is enforced here as well -- a weaker
-    burn is refused and a stronger one supersedes -- while the penalty still
-    lands, because it is the other half of one printed sentence.
+    The highest-only rule is `Effects.apply`'s: a burn that loses to a worse one is
+    dropped, and the penalty still lands.
     """
-    amount, dtype = ongoing
-    standing = [
-        e
-        for e in c.world.effects.of(victim)
-        if e.ongoing is not None and e.ongoing[1] is dtype
-    ]
-    worst = max((e.ongoing[0] for e in standing), default=0)
-    if worst >= amount:
-        burn = None
-    else:
-        burn = ongoing
-        for e in standing:
-            c.world.effects.end(e, "superseded by worse of the same type")
-    # `#1326`: `c.condition(ongoing=)` takes `None` for the superseded
-    # case above, so the one call serves both branches -- and the mods pin
-    # `onto=` the hold it returns, keeping the printed sentence to one
-    # saving throw.
-    hold = c.condition(until=When.SAVE_ENDS, on=victim, ongoing=burn,
-                       label=c.ref)
+    amount, *types = ongoing
+    hold = c.condition(until=When.SAVE_ENDS, on=victim, ongoing=(amount, types[0]),
+                       ongoing_types=tuple(types), label=c.ref)
     if hold is None:
         return None
     for mod in mods:
@@ -327,22 +299,17 @@ def m2552a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.POISON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=19),
-    damage=Damage("1d8", 3, dtype=DamageType.FIRE),
+    damage=Damage("1d8", 3, dtype=[DamageType.FIRE, DamageType.POISON]),
 )
 def m2552a1(c: Cast) -> None:
-    """Fire *and* poison: the header keeps the first of the two printed types
-    and both keywords carry the rest.
-
-    "Ongoing 5 fire and poison damage and a -2 penalty to attack rolls (save
-    ends both)" is one hold carrying both halves, which is what makes it one
-    saving throw.
-    """
+    """"Save ends both" is one hold carrying the burn and the penalty together."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    _one_hold(c, victim, ongoing=(5, DamageType.FIRE), mods=_softened(c, attack=2))
-    c.note(f"{c.ref}: the burn is fire and poison damage")
+    _one_hold(c, victim, ongoing=(5, DamageType.FIRE, DamageType.POISON),
+              mods=_softened(c, attack=2))
+
 
 
 @power(
@@ -417,7 +384,7 @@ def m2552a3(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=[Keyword.FIRE, Keyword.POISON],
     attack=Attack(vs=REF, printed=17),
-    damage=Damage("1d8", dtype=DamageType.FIRE, kind=LIMITED),
+    damage=Damage("1d8", dtype=[DamageType.FIRE, DamageType.POISON], kind=LIMITED),
 )
 def m2552a4(c: Cast) -> None:
     """A damage line with no bonus at all, which is what the card prints: the
@@ -426,8 +393,9 @@ def m2552a4(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    _one_hold(c, victim, ongoing=(10, DamageType.FIRE), mods=_softened(c, attack=2))
-    c.note(f"{c.ref}: the burn is fire and poison damage")
+    _one_hold(c, victim, ongoing=(10, DamageType.FIRE, DamageType.POISON),
+              mods=_softened(c, attack=2))
+
 
 
 @power(

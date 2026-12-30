@@ -964,7 +964,7 @@ def m3039a1(c: Cast) -> None:
     me = c.me
 
     def scald(ev: DamageApplied) -> None:
-        if ev.target != me or ev.dtype is not DamageType.RADIANT or ev.amount <= 0:
+        if ev.target != me or DamageType.RADIANT not in ev.types() or ev.amount <= 0:
             return
         c.effect(_M3039_STIFLED, until=When.EONT, on=me)
 
@@ -1042,7 +1042,7 @@ def m3039a4(c: Cast) -> None:
         share = ev.amount // 2
         ev.amount -= share
         if share:
-            c.flat(share, dtype=ev.dtype, on=friend)
+            c.flat(share, dtypes=ev.types(), on=friend)
 
     c.watch(
         DamageRolled, split, until=When.EOT, on=me, once=True, label="m3039a4"

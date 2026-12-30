@@ -277,12 +277,12 @@ def p12887(c: Cast) -> None:
     """
     spent = c.may("spend the boon") and c.spend_charge(FELL)
     if c.strike():
-        c.damage("1d8", c.attack_mod, dtype=DamageType.NECROTIC)
+        c.damage("1d8", c.attack_mod, dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC))
         c.grants_advantage(to="team")
         if spent:
             c.instead_of(
                 "fell_might_damage",
-                lambda: c.damage("1d8", dtype=DamageType.NECROTIC),
+                lambda: c.damage("1d8", dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC)),
             )
 
 
@@ -733,9 +733,9 @@ def p13952(c: Cast) -> None:
     """
     victim = c.target
     if c.strike():
-        c.damage("3d8", c.cha_mod, dtype=DamageType.COLD)
+        c.damage("3d8", c.cha_mod, dtypes=(DamageType.COLD, DamageType.NECROTIC))
     else:
-        c.half_damage("3d8", c.cha_mod, dtype=DamageType.COLD)
+        c.half_damage("3d8", c.cha_mod, dtypes=(DamageType.COLD, DamageType.NECROTIC))
     if victim is None:
         return
     room = sorted(
