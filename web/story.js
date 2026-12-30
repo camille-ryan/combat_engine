@@ -826,21 +826,15 @@ function draw(st) {
   // An inn nobody came out of can be walked into again.
   $("make-hero").href = st.gathering ? `./hero.html?story=${st.id}` : "./hero.html";
   $("advance").textContent = st.gathering ? "Find somebody to go" : "Continue";
-  // Thinking: the model's own phase, not an inference. #931. The server
-  // reports "thinking" while a reasoning model is still reasoning and
-  // "content" from the first answer token, so this lasts exactly as long
-  // as the thinking does.
-  //
-  // The fallback is the old inference and is load-bearing rather than
-  // tidy: a model with NO reasoning phase never reports "thinking", and
-  // for it the honest indicator is still "the worker is busy" -- which
-  // is every default role, since the local 7B has no such phase.
+  // The model's own phase, not an inference. #931. "thinking" is told only by one that
+  // reasons first, and "content" from the first word of an answer. A line is shown when it
+  // is whole, so the note stays while it is written. "content" is still told after the
+  // answer, so that counts only while the server works. #2662.
   const thinking = st.phase === "thinking";
   const busy = st.working;
-  $("waiting").hidden = !(st.phase ? thinking : busy || talk === "busy");
-  if (st.waking && busy) $("waiting").hidden = false;
+  $("waiting").hidden = !(thinking || busy || talk === "busy");
   $("waiting").textContent = st.waking ? "The storyteller is getting ready\u2026"
-    : thinking ? "thinking\u2026" : "working\u2026";
+    : thinking ? "thinking\u2026" : st.phase === "content" ? "writing\u2026" : "working\u2026";
   // Whoever is on a button beside the box stays there.
   if (typing && !$("asking").contains(document.activeElement)) (several ? bars : $("speech")).focus();
 }

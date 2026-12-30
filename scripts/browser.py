@@ -4586,6 +4586,20 @@ def _check_waking(page, check: Checks) -> None:  # noqa: ANN001
     now.update(working=True, waking=False)
     after = _became(page, lambda: said.is_visible() and "getting ready" not in said.inner_text(),
                     5000)
+    # A turn of a challenge: the roll is told, and the words about it are being written. #2662.
+    was = page.locator(".line").count()
+    more = {"lines": [*page.request.get(
+        page.url.replace("story.html?story=", "api/story/")).json()["lines"],
+        {"kind": "mine", "text": "Bo: I climb."}, {"kind": "roll", "text": "Athletics 17"}]}
+    now.update(more, phase="content")
+    writes = _became(page, lambda: page.locator(".line").count() == was + 2
+                     and said.is_visible() and "writing" in said.inner_text(), 5000)
+    now["working"] = False
+    done = _became(page, said.is_hidden, 5000)
+    check.that(writes and done, "while a reply is written the roll is there and the page says so",
+               f"{writes} {done} {page.locator('.line').count()} {was}")
+    del now["phase"], now["lines"]
+    now["working"] = True
     page.unroute(asks)
     page.route(asks, woke)
     sent.clear()
