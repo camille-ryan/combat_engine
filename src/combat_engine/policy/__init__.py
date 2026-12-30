@@ -116,6 +116,7 @@ def features(
     # ally actually gets helped by today is `#1075`, the story-side
     # pass after the fight. #1074.
     f["is_stabilise"] = float(action.kind == "stabilise")
+    f["is_burn_body"] = float(action.kind == "burn_body")   # `doctrine.burned` prices it.
     # **The other two uses of First Aid, named on the day they were
     # added**, which is what `drivers.kinds_named` exists to force and what
     # seven earlier kinds each got wrong. The same caveat as `stabilise`
@@ -918,6 +919,9 @@ WEIGHTS: dict[str, float] = {
     # inequality reserves -- see its note -- so it does not outbid the whole
     # threat model the way an early flanking weight once did.
     "is_coup_de_grace": 6.0,
+    # It takes the turn's attack, so it gets what every attack gets, or a plain blow at the
+    # same body beats it. What it is worth beyond that is `doctrine.burned`. #2690.
+    "is_burn_body": 6.0,
     # Unweighted now -- the same quantity again; still computed for `Memory`, just not priced. #314.
     # Still computed in `features`, because three scorecard counters read it.
     # Unweighted now -- `expected_vs` already scales by the live hit chance. #314.

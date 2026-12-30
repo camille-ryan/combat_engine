@@ -1173,9 +1173,10 @@ def helps(world: Any, encounter: Encounter, actor: int) -> list[tuple[int, int, 
     """What it could do this turn for each friend who is down, from close enough: whom, from
     how many squares, whether it costs the main action, and the hit points it is worth. #2627.
 
-    A Heal check from beside them, or a power that heals. A walk is weighed by it.
+    A Heal check from beside them, or a power that heals. A walk is weighed by it. So it is
+    by a fallen foe to burn before it gets up. #2690.
     """
-    from combat_engine.engine.components import Build
+    from combat_engine.engine.components import Build, Undying
     from combat_engine.engine.dsl import usable
 
     known, mine = world.get(actor, Powers), world.get(actor, Side)
@@ -1184,12 +1185,16 @@ def helps(world: Any, encounter: Encounter, actor: int) -> list[tuple[int, int, 
     out: list[tuple[int, int, bool, float]] = []
     down = [e for e, side in world.each(Side) if side.team is mine.team and e != actor
             and _is_down(world, e) and alive(world, e) and world.get(e, Position) is not None]
-    if not down:
+    bodies = [e for e, mark in world.each(Undying)
+              if mark.burnable is not None and mark.burnable() and e in foes(world, actor)
+              ] if world.get(actor, Build) is not None else []
+    if not down and not bodies:
         return out
     # What it has left to spend, and who lies where: a heal changes both.
     store, key = T.memo(world, BEST), (
         _round(world), actor, "helps", str(world.get(actor, Budget)),
-        tuple((e, world.need(e, Health).hp, is_(world, e, Condition.STABLE)) for e in down))
+        tuple((e, world.need(e, Health).hp, is_(world, e, Condition.STABLE)) for e in down),
+        tuple(bodies))
     if key in store:
         return store[key]
     ways: list[tuple[int, Action]] = []
@@ -1217,6 +1222,9 @@ def helps(world: Any, encounter: Encounter, actor: int) -> list[tuple[int, int, 
             worth = f.get("healing_given", 0.0) + f.get("hp_swing", 0.0)
             if worth > 0:
                 out.append((who, far, way.cost is ActionType.STANDARD, worth))
+    if encounter.can_spend(actor, ActionType.STANDARD):
+        out += [(body, 1, True, worth) for body in bodies
+                if (worth := T.output(world, body)) > 0]
     store[key] = out
     return out
 
@@ -1848,7 +1856,7 @@ def _in_area(world: Any, actor: int, origin: Any, ref: str) -> int:
     caught = 0
     for foe in foes(world, actor):
         there = _square_of(world, foe)
-        if there is None:
+        if there is None or _lies_there(world, foe, ref):
             continue
         if world.grid.apart({origin}, {there}) <= size and not walled_off(
                 world, actor, origin, foe):
@@ -1960,7 +1968,7 @@ def best_from(world: Any, actor: int, origin: Any, charge: bool = True) -> float
         basic = known.basic
         for foe in foes(world, actor) if not T.shut_out(world, actor, basic) else ():
             there = _square_of(world, foe)
-            if there is None:
+            if there is None or _lies_there(world, foe, basic):
                 continue
             if (2 <= distance(origin, there) + extra(world, actor, origin, foe) <= span
                     and not walled_off(world, actor, origin, foe)):
@@ -3076,6 +3084,21 @@ def _undying(world: Any, target: int) -> bool:
     return mark is not None and bool(mark.by)
 
 
+def _lies_there(world: Any, foe: int, ref: str) -> bool:
+    """Has it fallen, to get up again, with `ref` no way to stop it? Then the blow is
+    wasted. #2690."""
+    return (_undying(world, foe) and (body := world.get(foe, Health)) is not None
+            and body.hp <= 1 and is_(world, foe, Condition.UNCONSCIOUS)
+            and not _finishes(world, foe, ref))
+
+
+def burned(world: Any, action: Action) -> float:
+    """What burning a body before it gets up is worth: what a fire attack that ends it
+    is. #2690."""
+    return (sum(T.output(world, t) for t in action.targets)
+            if action.kind == "burn_body" else 0.0)
+
+
 def _finishes(world: Any, target: int, ref: str) -> float:
     """How much capacity ending an undying creature would remove, or 0. #318.
 
@@ -3370,7 +3393,8 @@ def doctrine_features(
             removed += splash(world, actor, action) + lent_blows(world, actor, action)
     came = called_in(world, actor, action)
     removed += came
-    removed += freed(world, actor, action) + steadied(world, actor, action)
+    removed += (freed(world, actor, action) + steadied(world, actor, action)
+                + burned(world, action))
     if not blind:
         removed -= sets_a_trap_off(world, actor, action)
     if action.kind == "charge" and removed > 0 and not blind:
@@ -4303,8 +4327,10 @@ class DoctrinePolicy:
         # zero attack rolls -- a standard action spent on empty floor -- while
         # collecting the full flat `is_power`. Checked here rather than in `inert`
         # because that caches on `(world, actor, ref)` and this depends on targets.
+        # Nor does one do anything to a foe that lies there, to get up whatever it does. #2690.
         nobody = bool(action.ref) and _is_attack(action.ref) and all(
-            T.spares(world, actor, action.ref, t) for t in action.targets)
+            T.spares(world, actor, action.ref, t) or _lies_there(world, t, action.ref)
+            for t in action.targets)
         # `inert` looks at the target, and a stance changes the one who takes it.
         # One that shows no gain stays idle, so it can never outbid an attack.
         idle = bool(action.ref) and inert(world, actor, action.ref) and not called_in(
@@ -4328,6 +4354,8 @@ class DoctrinePolicy:
             # **A row whose effect is already running counts as inert too**, for the
             # same reason: it accomplishes nothing *now*.
             f["is_power"] = 0.0
+            if nobody:
+                f["is_charge"] = 0.0
             # **And it has to lose to ending the turn, not tie it.** #796.
             # Zeroing `is_power` leaves an inert free or minor row scoring
             # whatever the generic terms happen to say, which was *exactly*

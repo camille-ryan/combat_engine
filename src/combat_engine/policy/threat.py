@@ -330,6 +330,8 @@ def _condition(world: Any, eid: int) -> tuple:
         # Some attacks are only made from under the ground. #2137.
         moving.using if moving is not None else "",
         frozenset(_listeners(world, eid).values()),
+        # Some turn into another creature's stat block, and back. #2388.
+        who.ref if (who := world.get(eid, Ident)) is not None else "",
     )
 
 
