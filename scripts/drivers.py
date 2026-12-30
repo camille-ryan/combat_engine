@@ -131548,6 +131548,39 @@ def it_thinks_twice_before_a_fighter(out: Result) -> None:
              "and that is in what his walk there is worth", f"{f.get('reach_gained')}, {bare}")
 
 
+def it_forgets_what_was_asked_before_the_start(out: Result) -> None:
+    """A price asked for before the fight begins isn't kept once the traits are in. #2657."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    def price(early: bool) -> tuple[float, float]:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("rogue", 5, [], race="r7"), (6, 6))
+        foe = spawn(w, "m80", (7, 6))
+        first = threat.expected_vs(w, me, "mba", foe) if early else 0.0
+        c = Encounter(w)
+        c.start()
+        w.effects.apply(me, me, When.ENCOUNTER, label="driver:trait",
+                        mods=((me, Mod("attack", 3)), (me, Mod("damage", 4))))
+        threat.keep_up(w)
+        return first, threat.expected_vs(w, me, "mba", foe)
+
+    from combat_engine.engine.components import Mod
+    from combat_engine.engine.durations import When
+
+    first, asked = price(True)
+    _, fresh = price(False)
+    out.that(0 < first < fresh, "premise: without its trait the blow is worth less",
+             f"{first:.2f}, {fresh:.2f}")
+    out.that(abs(asked - fresh) < 1e-9, "asked too early or not, it is worth the same in the fight",
+             f"{asked:.2f}, {fresh:.2f}")
+
+
 def it_counts_what_blinding_spoils(out: Result) -> None:
     """Going blind costs -5 with a melee or ranged attack, and nothing with an area. #2649.
 
@@ -240746,6 +240779,10 @@ DRIVERS = {
     "past_a_fighter": (
         it_thinks_twice_before_a_fighter,
         "the AI counts the chance that a fighter ends its walk (#2636)",
+    ),
+    "asked_before_the_start": (
+        it_forgets_what_was_asked_before_the_start,
+        "the AI forgets the prices it was asked for before the fight began (#2657)",
     ),
     "blinding_spoils_aim": (
         it_counts_what_blinding_spoils,

@@ -361,6 +361,12 @@ def keep_up(world: Any) -> None:
     told = len(world.bus.log)
     if seen.get("log") == told:
         return
+    if "log" not in seen:
+        # Asked before the fight began, a price knows of no trait, and there's nothing yet
+        # to compare a creature with. #2657.
+        for which, store in _MEMOS.get(world, {}).items():
+            if which != SEEN:
+                store.clear()
     seen["log"] = told
     standing = tuple(
         (eid, at.square if (at := world.get(eid, Position)) else None, alive(world, eid),
