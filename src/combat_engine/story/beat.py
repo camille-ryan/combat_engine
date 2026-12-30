@@ -3617,6 +3617,11 @@ class Director:
                 f"- {r.knew[0][1]} knows: {r.fact}" for r in theirs))
         if facts := _now_true(rulings):
             told.append(FOUND_OUT + "\n".join(f"- {f}" for f in facts))
+        # A prisoner let out went on begging for it: only what came of this line was told. #2658.
+        if done := dict.fromkeys(r.fact for b in playing.beats for r in b.rulings
+                                 if r.won and r.fact and not r.exit):
+            told.append("DONE EARLIER IN THIS TALK, and still so:\n"
+                        + "\n".join(f"- {f}" for f in done))
         told += _one_detail(playing)
         told.append("WHAT THE PARTY JUST SAID AND DID. What somebody only tries has "
                     "changed nothing:\n" + "\n".join(now) if intents else
@@ -4383,6 +4388,12 @@ def one_beat(
             # Costs nothing in `--party`, where every slot is human. And
             # the fallback is unchanged: a scene nobody exits runs to
             # `max_beats` and takes its first exit.
+            chosen = None
+        # Nor does one settle what a scene leaves to the player: with no roll in it, it's a
+        # choice and not a try. One let a prisoner out while the player was asking him
+        # something. "Mira, let him out" is the player's word, and is read as theirs. #2658.
+        if (chosen is not None and intent.played and not chosen.skill
+                and playing.way is None and any(not a.played for a in actors)):
             chosen = None
         if chosen is not None and chosen.once and chosen.id in playing.spent:
             # **Once means once, including twice in the same beat.** The

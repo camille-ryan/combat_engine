@@ -160879,6 +160879,40 @@ def everybody_speaks_for_themselves(out: Result) -> None:
     talk.sends = [aye]
     third = talk.says("And a fine pond.")
     out.that("Mira" not in third, "and the time after that the friend is quiet", third)
+
+    # What a scene leaves to the player is not settled by a friend nobody asked. #2658
+    pond = [{"id": "drain", "what": "drain the pond; let the water out",
+             "win": "the pond is empty"},
+            {"id": "climb", "what": "climb the wheel", "skill": "Athletics", "dc": 1,
+             "win": "the wheel holds", "lose": "the wheel slips"}]
+
+    def settles(slot: int | None, way: str, *lines: str) -> tuple[Any, Talk]:
+        talk = Talk([good, aye, later, later, later], scene(affordances=pond),
+                    declares=("Let the water out.", "opens the sluice"))
+        talk.director.match = (  # ty: ignore[invalid-assignment]
+            lambda _p, i: {x.slot: way for x in i if slot in (x.slot, None)})
+        for line in lines:
+            talk.says(line)
+        return talk.playing, talk
+
+    two = ("Hello.", "A fine mill you have.")
+    playing, _ = settles(1, "drain", *two)
+    out.that("drain" not in playing.spent and "drain" not in playing.found,
+             "a friend nobody asked doesn't settle the scene's choice", str(playing.spent))
+    playing, _ = settles(1, "climb", *two)
+    out.that("climb" in playing.spent, "CONTROL: a try with a roll in it they may make",
+             str(playing.spent))
+    playing, talk = settles(0, "drain", *two)
+    out.that("drain" in playing.found, "CONTROL: the player settles it",
+             str(playing.found))
+    still = "DONE EARLIER IN THIS TALK"
+    out.that(still not in talk.asked[0] and "the pond is empty" in talk.asked[0]
+             and all("- the pond is empty" in x.split(still)[-1] and still in x
+                     for x in talk.asked[1:]) and len(talk.asked) > 1,
+             "and whoever answers later knows it's done", str(talk.asked[1:])[-600:])
+    playing, _ = settles(None, "drain", "Mira, let the water out of the pond.")
+    out.that("drain" in playing.found, "and a friend told to do it is the player's own word for it",
+             f"{playing.found} {[str(i) for i in playing.beats[-1].intents]}")
     for own, heard in (("I am Hill Elf, a wizard of old.", "I am Mira, a wizard of old."),
                        ("I'm Wizard.", "I'm Mira."),
                        ("I am an elf, and proud of it.", "I am an elf, and proud of it."),
