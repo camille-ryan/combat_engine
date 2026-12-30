@@ -72,7 +72,7 @@ from combat_engine.engine.components import (
     Side,
 )
 from combat_engine.engine.durations import When, keywords_of
-from combat_engine.engine.events import Note, SurgeSpent
+from combat_engine.engine.events import Note, SurgeSpent, TurnStart
 from combat_engine.engine.expect import Way
 from combat_engine.engine.query import (
     alive,
@@ -1929,6 +1929,45 @@ def guard(world: Any, eid: int, ref: str) -> tuple[dict[Any, int], dict[Any, int
         _afresh(w, me, foe)
     store[key] = up, off, stays
     return store[key]
+
+
+def regains(world: Any, eid: int, ref: str) -> tuple[int, int]:
+    """The hit points `ref` gives back as a turn starts: to one who is hurt but not
+    bloodied, and to one who is bloodied. Tried on its user, whoever it is for. #2617."""
+    from combat_engine.engine.dsl import use
+
+    store = memo(world, STANCES)
+    key = (eid, ref, "regains")
+    if key in store:
+        return store[key]
+    made = _bench(world, eid) if _runnable(ref) else None
+    got = 0, 0
+    if made is not None:
+        w, me, foe = made
+        health = w.need(me, Health)
+        half = max(1, health.max_hp // 2)
+
+        def tick(hp: int) -> int:
+            health.hp = hp
+            w.bus.emit(TurnStart(actor=me, round=1))
+            return health.hp - hp
+
+        try:
+            # One card asks for somebody bloodied, and another for somebody who isn't.
+            for hp in (half, health.max_hp):
+                _afresh(w, me, foe)
+                # What it has already comes back without this row too.
+                was = tick(half + 1), tick(half)
+                health.hp = hp
+                use(w, me, ref, targets=[me], spend=False)
+                got = max(0, tick(half + 1) - was[0]), max(0, tick(half) - was[1])
+                if any(got):
+                    break
+        except Exception:
+            got = 0, 0
+        _afresh(w, me, foe)
+    store[key] = got
+    return got
 
 
 def struck_back(world: Any, eid: int, ref: str) -> tuple[float, bool]:

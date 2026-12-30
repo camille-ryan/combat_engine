@@ -94060,12 +94060,15 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
     # Eighth: 123 -> 125, two rows by name. `p13564:aid` and `p13565:heal`, the
     # actions two powers lend, became rows of their own (#2387) and help an ally.
     # Ninth: 125 -> 126. `p7635`: ending it early gives an ally temporary hit points. #2507.
+    # Tenth: 126 -> 124, and the floor 604 -> 600, by name. Regeneration does nothing at 0
+    # hit points, so it is no answer to a dying ally: `p7888` and `p12869` left, and with
+    # them `p1522`, `p2938` and `p929`, which only ever helped their user. #2617.
     reach = SC._heal_reach()
-    out.that(reach["reaches_an_ally"] == 126
-             and reach["holdable"] >= 604,
-             "126 of at least 604 character-holdable healing rows can"
+    out.that(reach["reaches_an_ally"] == 124
+             and reach["holdable"] >= 600,
+             "124 of at least 600 character-holdable healing rows can"
              " reach an ally -- `ally`, `team` or `any`. **The population"
-             " is a floor and the 126 is exact**, which is the division"
+             " is a floor and the 124 is exact**, which is the division"
              " this assertion needed: declaring a row can only grow the"
              " population, and it has nine times, while the 123 is what"
              " the refusal counter is about and has moved once. This is"
@@ -129988,6 +129991,123 @@ def a_swap_costs_what_the_book_says(out: Result) -> None:
     out.that({"let_go", "sheathe"} <= {a.kind for a in menu} and seen.kind == "end",
              "the AI does not drop or put away a weapon for its own sake",
              f"{seen} of {len(menu)} ways to")
+
+
+def mending_by_turns_is_worth_something(out: Result) -> None:
+    """Regeneration is worth the hit points it gives back, to one who can still use them. #2617.
+
+    The AI looks for the verbs that heal, and `c.regeneration` was none of them. When nine
+    powers moved onto it, a fighter at 19 of 43 let its own stand and ended its turn.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health, Powers, Stats
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.types import Ability
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    pol = D.DoctrinePolicy()
+
+    def posed(cls: str, level: int, *refs: str, hp: float = 0.3, mate: float = 1.0) -> tuple:
+        """Its turn, with these powers in hand and this share of its hit points left."""
+        threat.clear()
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character(cls, level, [], race="r7"), (5, 5))
+        friend = chargen.spawn(w, chargen.Character("rogue", level, [], race="r7"), (4, 5))
+        spawn(w, "m80", (9, 5))
+        known = w.need(me, Powers)
+        known.known += [r for r in refs if r not in known.known]
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(9):
+            if w.turn == me:
+                break
+            enc.advance()
+        for who, share in ((me, hp), (friend, mate)):
+            health = w.need(who, Health)
+            health.hp = int(health.max_hp * share)
+        return w, enc, me, friend
+
+    def over_nothing(pose: tuple, ref: str, on: int | None = None) -> float | None:
+        """How much more this power scores than ending the turn. `None`: not on the menu."""
+        w, enc, me, _ = pose
+        threat.keep_up(w)
+        menu = legal(w, enc, me)
+        idle = max(pol.score(w, enc, me, a) for a in menu if a.kind == "end")
+        took = [pol.score(w, enc, me, a) for a in menu if a.ref == ref and a.available
+                and (on is None or on in a.targets)]
+        return max(took) - idle if took else None
+
+    def better(got: float | None) -> bool:
+        return got is not None and got > 0
+
+    # What each card says: the hit points, and whether it asks for "bloodied".
+    con = {}
+    for ref, cls, level, gives, asks in (
+            ("p1522", "fighter", 2, lambda c: 2 + c, True),
+            ("p2938", "avenger", 10, lambda c: 5, False),
+            ("p5128", "warden", 9, lambda c: c, False),
+            ("i2077p1", "fighter", 9, lambda c: 5, True)):
+        pose = posed(cls, level, ref)
+        w, _, me, _ = pose
+        con[ref] = w.need(me, Stats).mod(Ability.CON)
+        want = (0 if asks else gives(con[ref]), gives(con[ref]))
+        got = threat.regains(w, me, ref)
+        out.that(got == want, f"{ref} gives back what its card says, hurt and bloodied",
+                 f"{got}, {want}")
+        worth = over_nothing(pose, ref)
+        out.that(better(worth), f"{ref}: a badly hurt hero would sooner use it than do nothing",
+                 f"{worth}")
+        whole = over_nothing(posed(cls, level, ref, hp=1.0), ref)
+        out.that(whole is not None and whole <= 0,
+                 f"{ref}: and one who isn't hurt would not", f"{whole}")
+
+    # In another stance already, as the fighter was. What that one did is counted.
+    pose = posed("fighter", 5, "p1522", "p12662")
+    w, enc, me, _ = pose
+    use(w, me, "p12662", spend=False)
+    worth = over_nothing(pose, "p1522")
+    out.that(D.running(w, me, "p12662") and better(worth),
+             "a badly hurt fighter leaves another stance for it", f"{worth}")
+    row = next(a for a in legal(w, enc, me) if a.ref == "p1522")
+    parts = {k: v * pol.weights.get(k, 0.0) for k, v in pol.weighed(w, enc, me, row).items()}
+    out.that(parts.get("stance_gain", 0.0) < 0 == parts.get("swaps_stance", 0.0),
+             "what the other did is taken off in hit points, and not a second time",
+             f"{parts}")
+    health = w.need(me, Health)
+    health.temp, health.hp = 5, 0
+    out.that(D.mended(w, me, "p1522", me) == 0.0,
+             "at 0 hit points it is worth nothing, temporary ones or not")
+    health.temp, health.hp = 0, int(health.max_hp * 0.3)
+    use(w, me, "p1522", spend=False)
+    back = over_nothing(pose, "p12662")
+    out.that(D.running(w, me, "p1522") and back is not None and back <= 0,
+             "and doesn't go straight back", f"{back}")
+
+    # For a friend. The one who gives it must not be bloodied, says the card.
+    hurt = posed("cleric", 10, "p7888", hp=1.0, mate=0.3)
+    worth = over_nothing(hurt, "p7888", hurt[3])
+    out.that(better(worth), "a cleric gives it to a badly hurt friend", f"{worth}")
+    whole = posed("cleric", 10, "p7888", hp=1.0)
+    worth = over_nothing(whole, "p7888", whole[3])
+    out.that(worth is not None and worth <= 0, "and not to one who isn't hurt", f"{worth}")
+    down = posed("cleric", 10, "p7888", hp=1.0, mate=0.0)
+    gives = D.mended(down[0], down[2], "p7888", down[3])
+    worth = over_nothing(down, "p7888", down[3])
+    out.that(gives == 0.0 and not better(worth),
+             "nor to one who is down: it does nothing at 0 hit points", f"{gives}, {worth}")
+
+    # No more than is missing.
+    pose = posed("avenger", 10, "p2938")
+    w, _, me, _ = pose
+    health = w.need(me, Health)
+    health.hp = health.max_hp - 2
+    threat.keep_up(w)
+    got = D.mended(w, me, "p2938", me)
+    out.that(got == 2.0, "two hit points short, it is worth two", f"{got}")
 
 
 def the_ai_takes_a_stance_worth_having(out: Result) -> None:
@@ -238732,6 +238852,11 @@ DRIVERS = {
         the_ai_takes_a_stance_worth_having,
         "the AI takes a stance for what it adds to its blows, stays in it, and does"
         " not spend a daily just to be in one (#1923)",
+    ),
+    "mends_by_turns": (
+        mending_by_turns_is_worth_something,
+        "regeneration is worth the hit points it gives back, to somebody hurt who is"
+        " still up, and never less than doing nothing (#2617)",
     ),
     "own_penalty": (
         an_effect_is_judged_by_its_own_penalty,

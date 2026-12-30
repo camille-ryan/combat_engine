@@ -539,7 +539,7 @@ _HEAL_VERBS = ("c.heal(", "c.surge(", "c.temp_hp(")
 #: was never once chosen, because the friendly-fire exemption recognised healing
 #: and nothing else -- so `allies_caught` charged -7.0 per ally for handing them a
 #: bonus. Free value the scorer read as a mistake.
-_HELP_VERBS = ("c.bonus(", "c.resist(", "c.save_bonus(", "c.regen(")
+_HELP_VERBS = ("c.bonus(", "c.resist(", "c.save_bonus(", "c.regeneration(")
 
 #: Answers cached per ref -- reading a body with `inspect.getsource` is far too
 #: slow to do once per option per turn.
@@ -580,6 +580,33 @@ def heals(ref: str) -> bool:
         src = ""
     out = _HEALS[ref] = any(v in src for v in _HEAL_VERBS)
     return out
+
+
+@cache
+def regenerates(ref: str) -> bool:
+    """Does this row, no attack, give hit points back turn by turn? Not `heals`: it does
+    nothing for one who is down. #2617."""
+    p = get(ref) if ref else None
+    if p is None or p.body is None or p.attack is not None:
+        return False
+    try:
+        return "c.regeneration(" in inspect.getsource(p.body)
+    except (OSError, TypeError):
+        return False
+
+
+def mended(world: Any, actor: int, ref: str, who: int) -> float:
+    """The hit points `who` gets back from the regeneration of `ref` before the fight, or
+    `who`, is done. None for one who is down, and never more than is missing now. #2617."""
+    health = world.get(who, Health)
+    if health is None or health.hp <= 0 or not regenerates(ref):
+        return 0.0
+    hurt, bloodied = T.regains(world, actor, ref)
+    rounds = T.rounds_left(world, who)
+    # A card may ask for "bloodied", and it takes a while before somebody is.
+    over = health.hp - health.max_hp // 2
+    first = min(rounds, T.lasts(world, world.need(who, Side).team, over)) if over > 0 else 0.0
+    return min(float(health.max_hp - health.hp), hurt * first + bloodied * (rounds - first))
 
 
 @cache
@@ -3148,6 +3175,9 @@ def doctrine_features(
     stance = stance_value(world, actor, action.ref)
     if not stance and guards(world, actor, action):
         stance = T.kept_off(world, actor, action.ref)
+    if (is_stance(world, actor, action.ref) and not running(world, actor, action.ref)
+            and (now := world.effects.stance_of(actor)) is not None):
+        stance -= T.risked(world, actor, mended(world, actor, now.by or now.label, actor))
     if not blind:
         stance += later_blows(world, actor, action) + lifted_blows(world, actor, action)
     if stance:
@@ -3328,7 +3358,8 @@ def doctrine_features(
 
     # -- healing --------------------------------------------------------------
     helped = action.kind == "use_second_wind"
-    if helped or (action.ref and heals(action.ref)):
+    slow = action.kind == "power" and regenerates(action.ref)
+    if helped or slow or (action.ref and heals(action.ref)):
         given = 0.0
         wasted = 0.0
         dying = 0.0
@@ -3345,7 +3376,7 @@ def doctrine_features(
         # only figure available without running the row -- `heals()` is a body grep,
         # not a damage line. Capped by the room available, so a top-up on a healthy
         # creature is worth what it actually restores and not what the row could do.
-        for t in action.targets:
+        for t in action.targets or ((actor,) if slow else ()):
             health = world.get(t, Health)
             if health is None:
                 continue
@@ -3357,6 +3388,12 @@ def doctrine_features(
             if missing == 0 or (helped and not health.bloodied and health.hp > 0):
                 wasted += 1.0
                 continue
+            back = (T.risked(world, t, mended(world, actor, action.ref, t))
+                    if slow and not running(world, t, action.ref) else 0.0)
+            given += back
+            if slow and not heals(action.ref):
+                wasted += back <= 0
+                continue
             odds = passes(world, actor, t, FIRST_AID_WIND_DC, "second wind") if helped else 1.0
             got = float(min(missing, surge_value(world, t)))
             # Healing starts from 0, so all of it counts on one who is down. #324.
@@ -3366,6 +3403,12 @@ def doctrine_features(
                 given += odds * risk * T.a_death(world, t)
             elif health.hp <= 0 or health.bloodied:
                 dying += odds
+        if slow and not given and not heals(action.ref):
+            f["is_power"] = 0.0         # It mends nobody, and the flat would still sell it.
+        if slow and given and is_stance(world, actor, action.ref):
+            # The flat for giving up a stance is there to outweigh the flat for a power,
+            # and this one gets none. `stance_gain` has what the old one did.
+            f["swaps_stance"] = 0.0
         if given:
             f["healing_given"] = given
         if wasted:
