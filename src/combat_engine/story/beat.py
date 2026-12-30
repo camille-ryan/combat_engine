@@ -1061,7 +1061,18 @@ def _from_page(who: str, note: str, asks: str) -> str:
     return said if mine else TELLS.format(who=whosays.begins(who), note=said)
 
 
+_WHOSE = """\
+An adventure book lists what a person can tell the heroes. In a note, "his" or "her" can mean \
+the person telling it, or somebody else.
+First write out who the marked word stands for, in a few words. Then choose."""
 _HE_OR_SHE = re.compile(r"\b(?:he|she|him|his|her|hers|himself|herself)\b", re.I)
+#: "Him", and the "her" that isn't followed by what is hers, or may not be: "let her send".
+_TO_THEM = re.compile(
+    r"\bhim\b|\bher\b(?!\s+[a-z])|\bher\s+(?:a|an|the|in|to|on|at|for|from|with|and|or|as|by|of"
+    r"|off|out|up|when|while|before|after|if|because|until|here|there|about|into)\b"
+    r"|\b(?:let|made?|makes?|g[ia]ves?|offer(?:s|ed)?|paid|pays?|told|tells?|sent|sends?|ask(?:s|ed)?"
+    r"|show(?:s|ed)?|sold|sells?|ow(?:es?|ed)|brought|brings?|promised?|promises|left|leaves?)"
+    r"\s+her\b", re.I)
 #: Asks whether they did it, which `Director.own` files under what happened.
 _DID_THEY = re.compile(r"\byour (?:own )?(?:doing|idea|work|plan|fault)\b"
                        r"|\b(?:did|was it|were) you\b", re.I)
@@ -2247,6 +2258,8 @@ class Director:
     refused: list[str] = field(default_factory=list)
     #: Whom each typed line was taken to be for, so that it is asked once. #2638.
     meant_for: dict[tuple[str, str], str] = field(default_factory=dict)
+    #: Whether the "his" in somebody's note is their own, asked once for each. #2663.
+    whose: dict[tuple[str, str], bool] = field(default_factory=dict)
 
     # -- declaring ---------------------------------------------------------
 
@@ -3952,11 +3965,43 @@ class Director:
             return whosays.shown(who, "", news)
         return whosays.by_their_name(who, sentence(note))
 
+    def _their_own(self, npc: Any, note: str) -> str:
+        """A note with "his" or "her" further in, as "my" where it's the teller's. #2663.
+
+        Asked to choose, the small model said "the person telling it" 59 times in 60. What it
+        writes first is right: of 60 notes it named the teller in 21 of the 30 about them,
+        and in none of the 30 about somebody else. 15 of the 21 can be put as "my" safely.
+        """
+        there = [*_HE_OR_SHE.finditer(note)]
+        # With a man and a woman in it, no one answer is right for both. And "hauling him
+        # off" was somebody else, whom only another note told of.
+        if not there or there[0].start() == 0 or _TO_THEM.search(note) or len(
+                {m[0].lower() in ("he", "him", "his", "himself") for m in there}) > 1:
+            return note
+        if (npc.name, note) not in self.whose:
+            at = there[0]
+            got = llm.structured(self.roles["match"], [
+                {"role": "system", "content": _WHOSE},
+                {"role": "user", "content":
+                 f"THE PERSON TELLING IT: {npc.name}, {npc.looks}\n"
+                 f"THE NOTE: {note[:at.start()]}[{at[0]}]{note[at.end():]}"},
+            ], {"type": "object", "properties": {
+                "stands_for": {"type": "string"},
+                "who": {"type": "string", "enum": ["the person telling it", "somebody else"]}},
+                "required": ["stands_for", "who"]})
+            # "Kedra's clan", for the "her" of "her clan", is Kedra.
+            means = re.sub(r"['\u2019]s\b.*", "", str(got.get("stands_for", "")).lower()).split()
+            self.whose[npc.name, note] = bool(means) and (
+                {*means} <= {*npc.name.lower().split()}
+                or means == ["the", "person", "telling", "it"])
+        return (_as_me(note) or note) if self.whose[npc.name, note] else note
+
     def _news(self, npc: Any, note: str) -> str:
         """One note of the page's as this person says it, or `""` if it won't come right."""
         who = f"YOU ARE {npc.name}. {npc.looks}." + (
             f" You speak like this: {npc.voice}." if npc.voice else "")
         note = whosays.one_of_us(npc.name, re.sub(r"\b(?:the|The) party\b", "you", note))
+        note = self._their_own(npc, note)
         says = sentence(self._retell(who, Intent(slot=-1, name="", note=note)))
         if _HE_OR_SHE.match(note) and (_HE_OR_SHE.search(says) or says.startswith("You ")):
             # It is about the speaker, who said "he" of himself. "Him" is somebody else.

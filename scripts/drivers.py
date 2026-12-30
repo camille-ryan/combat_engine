@@ -133608,6 +133608,35 @@ def a_note_told_again_is_no_worse(out: Result) -> None:
                  "I mean to give you the key.")
     out.that(yours == ("I mean to give you the key.", 1),
              "and a note that says \"you\" may be told so", f"{yours}")
+    # A "his" further into the note: whose it is is asked, and what is written first counts. #2663
+    def whose(note: str, means: str, looks: str = "a cook") -> tuple[str, int]:
+        asked: list[str] = []
+
+        def says_who(_r: Any, messages: list[dict], *_a: Any, **_k: Any) -> dict:
+            asked.append(messages[-1]["content"])
+            return {"stands_for": means, "who": "the person telling it"}
+        dm, who = bt.Director(roles=llm.ROLES), mod.Npc(name="Halvard Roe", looks=looks)
+        with patch.object(llm, "structured", says_who), \
+                patch.object(bt.Director, "_retell", lambda _s, _w, i: i.note):
+            dm._news(who, note)
+            return dm._news(who, note), len(asked)
+
+    HOLD = "the old mill is where his clan keeps its stores"
+    for means in ("Halvard Roe", "Halvard", "Halvard's clan", "the person telling it"):
+        out.that(whose(HOLD, means) == ("The old mill is where my clan keeps its stores.", 1),
+                 f"it is theirs when the model writes {means!r}, asked once",
+                 f"{whose(HOLD, means)}")
+    for means in ("the miller", "a man Halvard Roe knows", ""):
+        out.that(whose(HOLD, means) == ("The old mill is where his clan keeps its stores.", 1),
+                 f"and somebody else's when it writes {means!r}", f"{whose(HOLD, means)}")
+    for note, why in (
+            ("the bandits made no secret of hauling him off", "a \"him\" may be somebody else"),
+            ("the jailer takes bribes and let her send a letter", "\"let her\" has no \"my\""),
+            ("the watch took her for a spy", "nor has \"took her for\""),
+            ("the smith says his wife left and she took the cart", "nor a man and a woman")):
+        out.that(whose(note, "Halvard Roe") == (note[0].upper() + note[1:] + ".", 0),
+                 f"left as it is, and nobody is asked: {why}", f"{whose(note, 'Halvard Roe')}")
+
     unsure = told("", "Perhaps it rains.", "You will have no say in it.",
                   knows=("he means to break the stone in his ritual",),
                   asks="Halvard, how long will your ritual take?",
