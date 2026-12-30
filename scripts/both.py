@@ -23,6 +23,7 @@ import argparse
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import check
@@ -36,9 +37,12 @@ ROOT = Path(__file__).resolve().parent.parent
 HERE = ("ruff", "types", "refs", "seams", "docs", "leaks", "specs", "cited",
         "todo", "questions", "drivers", "replay", "fight", "intake", "play",
         "leaks-modules", "play-god", "api", "browser")
-#: `drivers.py` holds one core, so its rules are dealt out to this many. Each holds
-#: about 0.7 GB, and Camille works on this Mac too. #2142.
-HANDS = 3
+#: `drivers.py` holds one core, so this many run side by side. Camille works on this
+#: Mac too. #2142.
+HANDS = 2
+#: The rules are dealt into this many runs. A run keeps what its rules leave behind: a
+#: third of them in one run grew to 2.8 GB, by `top`; `ps` showed 0.5. #2651.
+PIECES = 24
 #: Run side by side, a list for each process. `browser` goes last and alone: its
 #: clicks are timed.
 TOGETHER = (
@@ -107,8 +111,14 @@ def here() -> int:
     listed = subprocess.run([py, "scripts/drivers.py", "--list"], cwd=ROOT,
                             capture_output=True, text=True, check=True).stdout
     rules = re.findall(r"^  ([a-z_0-9]+)", listed, re.M)
-    finish({f"drivers-{n}": _run(f"drivers-{n}", [
-        py, "scripts/drivers.py", *rules[n::HANDS]], logs) for n in range(HANDS)})
+
+    def piece(n: int) -> None:
+        name = f"drivers-{n:02}"
+        finish({name: _run(name, [
+            py, "scripts/drivers.py", *rules[n::PIECES]], logs)})
+
+    with ThreadPoolExecutor(HANDS) as hands:
+        list(hands.map(piece, range(PIECES)))
     finish({names[0]: _run(names[0], [
         py, "scripts/check.py", "--all", "--only", ",".join(names)], logs)
         for names in TOGETHER})
