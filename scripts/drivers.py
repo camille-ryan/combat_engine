@@ -80480,6 +80480,94 @@ def a_swarm_stops_in_somebody_elses_square(out: Result) -> None:
     out.that((7, 5) in reachable(world, me, 4), "**and can when it has slowed that enemy**")
 
 
+def a_heal_does_nothing_for_the_dead(out: Result) -> None:
+    """Dead is dead, unless the card says it raises them. #2656."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import Action, _first_aid, _perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Dropped, SecondWind
+    from combat_engine.engine.query import alive
+    from combat_engine.engine.types import ActionType, Condition, Team
+
+    def pair() -> tuple[World, Encounter, int, int, Cast]:
+        world = World(Grid(20, 12), Rng(3), Bus())
+        enc = world.encounter = Encounter(world)
+        me = chargen.spawn(world, chargen.Character("cleric", 5, [], race="r7"), (5, 5))
+        mate = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (6, 5))
+        loader.spawn(world, "m75", (15, 5), team=Team.ENEMY)
+        enc.start()
+        world.turn = me
+        return world, enc, me, mate, Cast(world=world, me=me, ref="drivers", target=mate,
+                                          targets=[mate])
+
+    def aid(world: World, enc: Encounter, me: int, mate: int) -> list[str]:
+        return sorted(a.kind for a in _first_aid(world, enc, me) if a.targets == (mate,))
+
+    # Dying isn't dead: both still work.
+    world, enc, me, mate, c = pair()
+    hp = world.need(mate, Health)
+    c.flat(hp.hp + 1, on=mate)
+    out.that(alive(world, mate) and c.is_(Condition.DYING, on=mate), "the friend is dying")
+    out.that("use_second_wind" in aid(world, enc, me, mate), "first aid is offered for them")
+    c.heal(5, on=mate)
+    out.that(hp.hp == 5 and not c.is_(Condition.DYING, on=mate), "**a heal gets the dying up**",
+             str(hp.hp))
+
+    world, enc, me, mate, c = pair()
+    hp = world.need(mate, Health)
+    c.condition(Condition.SLOWED, on=mate, until=When.SAVE_ENDS)
+    c.flat(hp.max_hp * 3, on=mate)
+    out.that(c.is_(Condition.DEAD, on=mate) and not alive(world, mate), "the friend is dead")
+    # Whatever outlived them: something a save would end.
+    c.condition(Condition.SLOWED, on=mate, until=When.SAVE_ENDS)
+    out.that(aid(world, enc, me, mate) == [], "**first aid isn't offered for the dead**",
+             str(aid(world, enc, me, mate)))
+    winds: list[int] = []
+    world.bus.on(SecondWind, lambda ev: winds.append(ev.actor))
+    for kind in ("use_second_wind", "grant_save"):
+        world.rng.loaded = 20
+        out.that(not _perform(world, enc, me, Action(kind=kind, cost=ActionType.STANDARD,
+                                                     targets=(mate,))),
+                 f"nor can {kind} be done for them")
+    was, surges = hp.hp, hp.surges
+    out.that(c.heal(30, on=mate) == 0 and hp.hp == was, "**a heal does nothing for the dead**",
+             str(hp.hp))
+    out.that(not c.spend_surge(on=mate) and hp.surges == surges and not winds,
+             "and they spend no surge", f"{surges} -> {hp.surges}")
+    out.that(c.is_(Condition.DEAD, on=mate) and not alive(world, mate), "they are still dead")
+    out.that(c.reanimate(on=mate, hp=7) and alive(world, mate) and hp.hp == 7
+             and not c.is_(Condition.DEAD, on=mate), "**a card that raises them does**",
+             str(hp.hp))
+    c.heal(1, on=mate)
+    out.that(alive(world, mate), "and then they can be healed again")
+
+    # Healed in answer to the blow, before the death is settled.
+    world, enc, me, mate, c = pair()
+    world.bus.on(Dropped, lambda ev: c.heal(9, on=ev.actor) if ev.actor == mate else None)
+    hp = world.need(mate, Health)
+    c.flat(hp.max_hp * 3, on=mate)
+    out.that(alive(world, mate) and hp.hp == 9 and not c.is_(Condition.DEAD, on=mate),
+             "**one healed as they fall never died**", str(hp.hp))
+
+    # The two rows that raised with a plain heal.
+    for ref, corpse in (("m135a3", "m4457"), ("m417a2", "m115924")):
+        world, enc, me, mate, c = pair()
+        raiser = loader.spawn(world, "m75", (10, 5), team=Team.ENEMY)
+        body = loader.spawn(world, corpse, (12, 5), team=Team.ENEMY)
+        n = Cast(world=world, me=raiser, ref=ref, target=None, targets=[])
+        n.flat(world.need(body, Health).max_hp * 3 + 1, on=body)
+        out.that(not alive(world, body), f"an undead one is destroyed, for {ref}")
+        REGISTRY[ref].body(n)
+        out.that(alive(world, body) and bool(world.grid.squares_of(body)),
+                 f"**{ref} raises it, and it stands on the board**",
+                 str(world.need(body, Health).hp))
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -122948,7 +123036,7 @@ def the_fight_page_has_a_way_to_run(out: Result) -> None:
     from combat_engine.engine.components import Health, Side, Team
     from combat_engine.engine.events import TurnStart
     from combat_engine.engine.resolve import deal_damage
-    from combat_engine.story import away, table
+    from combat_engine.story import away, run, table
 
     with (tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES),
           patch.dict(SESSIONS), patch.object(wire, "KEPT", Path(tmp) / "open")):
@@ -123074,20 +123162,18 @@ def the_fight_page_has_a_way_to_run(out: Result) -> None:
             return story, fight, party
 
         story, fight, party = asked_again("prisoner")
+        # The others let their turns go by, so nobody helps their friend up or finishes them
+        # off, and no death save fails.
         rounds = []
-        for _ in range(3):
-            if fight.gate.question is None and not fight.over:
-                # A friend got them up within the round, so they had a turn. Down again.
-                falls(fight, party[0])
-                fight.end_turn()
-            q = fight.gate.question
-            if q is None or q.kind != "run":
-                break
-            rounds.append(fight.world.round)
-            # Still on the floor, whoever helped.
-            falls(fight, party[0])
-            fight.answer(0)
-        out.that(len(rounds) > 1 and len(set(rounds)) == len(rounds),
+        fight.world.rng.loaded = 15
+        with patch.object(run, "take_turn", lambda *_a: None):
+            for _ in range(3):
+                q = fight.gate.question
+                if q is None or q.kind != "run":
+                    break
+                rounds.append(fight.world.round)
+                fight.answer(0)
+        out.that(len(rounds) == 3 == len(set(rounds)),
                  "with no hero of theirs standing the player is asked, once a round",
                  str(rounds))
 
@@ -124693,9 +124779,15 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
 
     mill = "scripts/fixtures/modules/sunken-mill.json"
 
+    def hale(world: Any) -> None:
+        """Four times the hit points, or the party may lose, and the story ends there."""
+        for eid in table.characters(world):
+            health = world.need(eid, Health)
+            health.hp, health.max_hp = 4 * health.hp, 4 * health.max_hp
+
     class Watches:
-        """Sees the fight and touches nothing, but for saying who may use up an oil: the
-        companions, and never a player's own hero unasked. #1102."""
+        """Sees the fight and touches nothing, but for the party's hit points and for saying
+        who may use up an oil: the companions, and never a player's own hero unasked. #1102."""
 
         world = None
 
@@ -124705,6 +124797,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
         def sit(self, world, encounter, policy):  # noqa: ANN001, ANN202
             del encounter
             self.world = world
+            hale(world)
             spending.let(world, [eid for slot, eid in enumerate(table.characters(world))
                                  if slot not in self.humans])
             return policy
@@ -124740,7 +124833,14 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
         """A scene with the stand-in player, who says "play it for me" after `stop`."""
         story = begun(scene, humans, seed)
         story.fights = "own"
-        wire.advance(story)
+        sit = seat_mod.Seat.sit
+
+        def hardy(self: Any, world: Any, *a: Any) -> Any:
+            hale(world)
+            return sit(self, world, *a)
+
+        with patch.object(seat_mod.Seat, "sit", hardy):
+            wire.advance(story)
         asked, turns, kinds, waits = story.gate.question, [], [], 0
         fight = SESSIONS[asked.options[0]["id"]] if asked and asked.kind == "fight" else None
         assert fight is None or isinstance(fight, StoryFight)
@@ -242793,6 +242893,8 @@ DRIVERS = {
                           "an attack on somebody unseen takes -5 (#2644)"),
     "swarm_on_top": (a_swarm_stops_in_somebody_elses_square,
                      "a swarm may stop in somebody else's square (#2650)"),
+    "dead_is_dead": (a_heal_does_nothing_for_the_dead,
+                     "a heal does nothing for the dead (#2656)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (
