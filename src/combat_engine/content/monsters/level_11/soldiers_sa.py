@@ -80,6 +80,7 @@ from combat_engine.content.monsters.level_11.soldiers import (
     _shifted_away_from_me,
     _step_beside,
 )
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -2582,40 +2583,7 @@ def m4421a6(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m5220a0(c: Cast) -> None:
-    """It gets back up unless fire or radiant put it down, and only once.
-
-    `Dropped` says who struck the blow and not what with, so the types are
-    taken off the `DamageApplied` immediately before it -- which is the blow
-    that crossed the line and the only one that can be. `c.revives_unless` is
-    the declaration that stops the policy writing a body at 0 hit points off;
-    the watches are what actually stand it up, and both are needed or the row
-    audits silent.
-
-    The printed rise is deferred to the start of its next turn. It is taken
-    inside the same window instead, which is level 2's reading: nothing in
-    the engine owes a corpse an action, and a body that waits a round is one
-    `threat_removed` has already discounted. It falls prone, as printed.
-    """
-    me = c.me
-    c.revives_unless(DamageType.FIRE, DamageType.RADIANT, on=me)
-    last: dict[str, bool] = {"finished": False}
-    risen: dict[str, int] = {"count": 0}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            last["finished"] = bool(
-                {DamageType.FIRE, DamageType.RADIANT} & set(ev.types())
-            )
-
-    def rise(ev: Dropped) -> None:
-        if ev.actor != me or last["finished"] or risen["count"]:
-            return
-        risen["count"] += 1
-        if c.reanimate(on=me, hp=15):
-            c.prone(on=me)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises", waits=False)
+    gets_back_up(c, 15, DamageType.FIRE, DamageType.RADIANT)
 
 
 @power(

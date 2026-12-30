@@ -112,6 +112,7 @@ from combat_engine.content.monsters.level_07.soldiers import _hands_free, _recha
 from combat_engine.content.monsters.level_08.brutes import _has_hold, _holding
 from combat_engine.content.monsters.level_11.soldiers import _charge
 from combat_engine.content.monsters.level_12.brutes import _in_reach, _trample
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -231,35 +232,6 @@ def _slowed_by(c: Cast, dtype: DamageType) -> None:
             c.slowed(on=me, until=When.EONT)
 
     c.watch(DamageApplied, felt, until=When.ENCOUNTER, on=me, label=c.ref)
-
-
-def _rises_unless(c: Cast, hp: int, *types: DamageType, prone: bool = False) -> None:
-    """It gets back up unless one of those types put it down, and only once.
-
-    `Dropped` says who struck the blow and not what with, so the damage type
-    comes off the `DamageApplied` immediately before it -- the blow that
-    crossed the line, and the only one that can be. `c.revives_unless` is the
-    declaration that stops the policy writing the creature off; this watch is
-    what actually stands it up.
-    """
-    me = c.me
-    c.revives_unless(*types, on=me)
-    last = {"finished": False}
-    risen = {"count": 0}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            last["finished"] = any(t in ev.types() for t in types)
-
-    def rise(ev: Dropped) -> None:
-        if ev.actor != me or last["finished"] or risen["count"]:
-            return
-        risen["count"] += 1
-        if c.reanimate(on=me, hp=hp) and prone:
-            c.prone(on=me)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
 
 def _grab_and_sustain(
@@ -1325,16 +1297,7 @@ def m3797a0(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m3797a1(c: Cast) -> None:
-    """Acid or fire finishes it; anything else only puts it down.
-
-    The printed window -- "remains at 0 hit points until the start of its
-    next turn" -- cannot be played out: `_die` lifts the body off the grid,
-    so nothing can reach it in between to spend the window, and a minion
-    that waits a round is one the policy has already written off. So the
-    rise is taken inside the same window the drop is announced in, prone,
-    which is what the card leaves standing.
-    """
-    _rises_unless(c, 1, DamageType.ACID, DamageType.FIRE, prone=True)
+    gets_back_up(c, 1, DamageType.ACID, DamageType.FIRE)
 
 
 # ==========================================================================
@@ -1829,12 +1792,7 @@ def m4338a3(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m4338a4(c: Cast) -> None:
-    """Acid or fire finishes him; anything else buys a turn. The printed
-    "starts his next turn with 10 hit points" is taken in the window the
-    drop is announced in, for the reason `_rises_unless` gives: a body off
-    the grid cannot be reached in between, so nothing is lost by it and a
-    corpse the policy has written off is."""
-    _rises_unless(c, 10, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE)
 
 
 @power(

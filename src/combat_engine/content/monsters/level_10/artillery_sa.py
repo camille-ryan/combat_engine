@@ -101,7 +101,7 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import cover_between, distance_between, team
+from combat_engine.engine.query import cover_between, distance_between, lingers, team
 from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me
 from combat_engine.engine.types import Light
 
@@ -534,19 +534,16 @@ def m1740a2(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=REF, printed=19),
     damage=Damage("2d8", 4, kind=LIMITED),
-    dropped=("c.restrict_targets()",),
+    recharge_while=lambda world, eid: not lingers(world, "m1740a3", by=eid),
 )
 def m1740a3(c: Cast) -> None:
-    """"Can only target the m1740" while held has nowhere to go: a creature can be kept
-    from a row or an action, and not from choosing somebody."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
     held = c.grab(on=victim)
-    c.shares_space(on=c.me, until=When.ENCOUNTER)
-    c.pull(1, on=victim, to=c.here)
-    c.sustained(held, c.condition(Condition.RESTRAINED, until=When.ENCOUNTER, on=victim),
+    c.shut_in(c.carries(held, on=victim), on=victim, but=c.me, one_way=True)
+    c.sustained(held, c.condition(Condition.RESTRAINED, until=When.ESCAPE, on=victim),
                 then=lambda: c.flat(10, on=victim))
 
 

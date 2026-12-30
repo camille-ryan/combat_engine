@@ -127,7 +127,7 @@ from combat_engine.engine.basic import RANGED
 #: target" can be asked, so it is imported from the module it lives in
 #: rather than approximated off a single `Miss`.
 from combat_engine.engine.events import Boosted, DamageRolled, PowerResolved
-from combat_engine.engine.query import shaped
+from combat_engine.engine.query import saving_from, shaped
 from combat_engine.engine.resolve import _implement_for, retract_miss
 
 ITEM = "item"
@@ -1211,7 +1211,7 @@ def i997x1(c: Cast) -> None:
         if (ev.source == c.me and ev.save_ends and ev.target != c.me
                 and laid_with_this(c, ev)):
             c.penalty("save", 2, on=ev.target, until=When.ENCOUNTER, once=True,
-                      when=lambda ctx, label=ev.label: ctx.get("label") == label)
+                      when=saving_from(getattr(ev, "effect", None)))
 
     c.watch(EffectApplied, landed, until=When.ENCOUNTER)
 

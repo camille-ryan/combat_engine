@@ -118,6 +118,8 @@ from combat_engine.engine import (
     power,
     targets_me,
 )
+from combat_engine.engine.components import Position
+from combat_engine.engine.events import DamageRolled
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     alive,
@@ -201,6 +203,40 @@ def _teleport_beside(c: Cast, anchor: int, span: int) -> bool:
     return c.teleport(max(span, 1), to=where)
 
 
+def caged(c: Cast, burn: int) -> None:
+    """Shut in something sharp: "a creature in it has cover; it can be destroyed (25 hit
+    points; resist 10 to all damage)". Breaking it ends what a save would have ended.
+
+    Its defences are its maker's, as with any conjuration that can be attacked.
+    """
+    victim = c.target
+    if victim is None:
+        return
+    hold = _held_and_softened(
+        c, victim, conditions=(Condition.RESTRAINED,), ongoing=(burn, DamageType.UNTYPED))
+    if hold is None:
+        return
+    where = min(squares(c.world, victim))
+    cage = c.conjure(where, label=f"{c.ref} cage", until=When.ENCOUNTER, sustain=None,
+                     defences_of=c.me, hp=25)
+    cover = c.cover(on=victim, until=When.ENCOUNTER)
+    if cage:
+        c.resist(10, on=cage)
+
+    def opened() -> None:
+        if cover is not None:
+            c.end_effect(cover, why="out of it")
+        if cage and c.world.get(cage, Position) is not None:
+            c.world.despawn(cage)
+
+    def broken(ev: Dropped) -> None:
+        if ev.actor == cage:
+            c.end_effect(hold, why="it was broken open")
+
+    hold.on_end.append(opened)
+    hold.subs.append(c.world.bus.on(Dropped, broken, owner=c.me))
+
+
 # ==========================================================================
 # m166
 # ==========================================================================
@@ -234,27 +270,9 @@ def m166a0(c: Cast) -> None:
     damage=Damage("1d6", 4),
 )
 def m166a1(c: Cast) -> None:
-    """The briars, which hold and bleed under one saving throw.
-
-    "Save ends both" is one effect carrying the hold and the burn; applied
-    separately the victim would get two throws against a thing the card says
-    it saves against once.
-
-    The cage itself is a thing on the board with hit points that can be cut
-    down, and the engine has no destructible terrain -- `c.zone` has no hit
-    points and a conjuration cannot be attacked -- so the cover it gives and
-    the 25 hit points it has are noted rather than invented. See the report.
-    """
-    if not c.strike():
-        return
-    c.hit()
-    victim = c.target
-    if victim is None:
-        return
-    _held_and_softened(
-        c, victim, conditions=(Condition.RESTRAINED,), ongoing=(10, DamageType.UNTYPED)
-    )
-    c.note("m166a1: the cage gives cover and can be cut down (25 hit points, resist 10)")
+    if c.strike():
+        c.hit()
+        caged(c, 10)
 
 
 @power(
@@ -939,30 +957,17 @@ def m289a5(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2936a0(c: Cast) -> None:
-    """Half of everything but force, and only while it is whole.
-
-    `c.insubstantial` is the engine's "everything that reaches this creature
-    is halved" and has no exemption in it, so the halving is done on
-    `DamageRolled` -- which carries a mutable `amount` that `resolve` reads
-    back, and which is the only place the type of a packet can be seen. The
-    health is asked as each blow lands rather than watched for, because the
-    crossing works both ways.
-
-    The printed line says "from all attacks"; the event does not record
-    whether a packet came from one, so a burn is halved too. Noted.
-    """
+    """From attacks only, so a burn is paid in full. Its health is asked as each blow lands."""
     me = c.me
 
-    def soak(ev: Any) -> None:
+    def soak(ev: DamageRolled) -> None:
         if ev.target != me or ev.amount <= 0 or c.bloodied(me):
             return
-        if DamageType.FORCE not in ev.types():
+        blow = (getattr(ev, "ctx", None) or {}).get("from_attack")
+        if blow and DamageType.FORCE not in ev.types():
             ev.amount //= 2
 
-    from combat_engine.engine.events import DamageRolled
-
     c.watch(DamageRolled, soak, until=When.ENCOUNTER, on=me, label=c.ref)
-    c.note("m2936a0: the halving is printed for attacks and here covers every packet")
 
 
 @power(
@@ -1304,15 +1309,15 @@ def m4939a3(c: Cast) -> None:
     target=SELF,
 )
 def m4939a4(c: Cast) -> None:
-    """It walks off with whoever it is holding. #2590.
-
-    "Opportunity attacks that miss the m4939 instead hit the grabbed creature" has
-    nowhere to go: a miss carries no damage to move and `c.redirect` changes who is
-    *rolled against*, which is a different sentence. Noted.
-    """
+    """It walks off with whoever it is holding, and hides behind them. #2590."""
+    behind = [c.miss_lands_on(on=held, who=c.me, until=When.EOT,
+                              when=lambda ev: ev.opportunity)
+              for held in c.world.relations.targets(Relation.GRABBED_BY, c.me)]
     with c.hauling():
         c.move(c.speed_of())
-    c.note("m4939a4: an opportunity attack that misses it should hit the prisoner")
+    for hold in behind:
+        if hold is not None:
+            c.end_effect(hold, why="it has stopped")
 
 
 # ==========================================================================

@@ -4850,10 +4850,16 @@ def sees_through(world: World, watcher: int, who: int) -> bool:
         if not key.startswith("truesight_near:"):
             continue
         anchor = key.split(":", 1)[1]
-        if not anchor.isdigit():
+        if anchor == "spirit":
+            anchors = [e for e in world.having(Companion)
+                       if (pet := world.need(e, Companion)).owner == watcher
+                       and pet.kind == "spirit"]
+        elif anchor.isdigit():
+            anchors = [int(anchor)]
+        else:
             continue
         near = mods.total(key, {})
-        if near > 0 and distance_between(world, int(anchor), who) <= near:
+        if near > 0 and any(distance_between(world, a, who) <= near for a in anchors):
             return True
     return False
 
@@ -6570,3 +6576,18 @@ def spared_count(world: World, actor: int, p: Power,
     whole = area_of(world, actor, p, origin, branch, augment, spare=False)
     holed = area_of(world, actor, p, origin, branch, augment)
     return len(whole) - len(holed)
+
+
+def saving_from(effect: Any) -> Callable[[dict[str, Any]], bool]:
+    """A gate for a save bonus or penalty: only a throw against this very effect. #2686"""
+    return lambda ctx: effect is not None and ctx.get("effect") is effect
+
+
+def saving_from_row(ref: str, source: int) -> Callable[[dict[str, Any]], bool]:
+    """The same, for anything that creature laid with that power. Burns too, whose label
+    is "ongoing 5" and names no power."""
+    def gate(ctx: dict[str, Any]) -> bool:
+        eff = ctx.get("effect")
+        return eff is not None and eff.source == source and eff.by == ref
+
+    return gate

@@ -26,7 +26,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .components import Movement, Position
-from .durations import When
+from .durations import When, asked
 from .events import Fell, Note
 from .types import Condition, DamageType
 
@@ -282,8 +282,7 @@ def catches_itself(
     if below >= level or (level - below == 1 and {into, *pos.squares} & world.grid.slopes):
         return False
     natural = world.rng.roll("1d20").total
-    plus = bonus + _mods(
-        world, eid, "save",
+    ctx = (
         # **Three keys this context lacked while `durations.save` had
         # them**, which is worse than a wrong value: a gate *subscripting*
         # an absent key raises, and `items/alchemical.py` does exactly that
@@ -295,10 +294,11 @@ def catches_itself(
         {"actor": eid, "label": "falling", "conditions": frozenset(),
          "ongoing": False, "dtype": None, "dtypes": (),
          "keywords": frozenset(), "effect": None,
-         "when_": "edge", "granted_via": power, "granted_by": -1},
+         "when_": "edge", "granted_via": power, "granted_by": -1}
     )
+    plus = bonus + _mods(world, eid, "save", ctx)
     return world.bus.emit(
-        SavingThrow(
+        asked(SavingThrow(
             actor=eid, against="falling", natural=natural, bonus=plus,
             saved=natural + plus >= SAVE_BEATS, when_="edge",
             # **`()` and not `frozenset()`, which is `#1120`.** A
@@ -308,7 +308,7 @@ def catches_itself(
             # what made this one invisible. A falling save is rare enough
             # that no fixture and no pinned day rolls one.
             granted_via=power, keywords=(),
-        )
+        ), ctx)
     ).saved
 
 

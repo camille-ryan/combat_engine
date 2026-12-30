@@ -40,8 +40,8 @@ from combat_engine.content.monsters.level_02.lurkers_sa import (
     _twice_holding,
 )
 from combat_engine.content.monsters.level_07.brutes_sa import _ridden_by_seventh_level
-from combat_engine.content.monsters.level_09.brutes_sa import _revives_once
 from combat_engine.content.monsters.level_10.soldiers_sa import _double_turn
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -739,7 +739,7 @@ def m2069a3(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m2069a4(c: Cast) -> None:
-    _revives_once(c, 10, DamageType.ACID, DamageType.FIRE, delayed=True)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================

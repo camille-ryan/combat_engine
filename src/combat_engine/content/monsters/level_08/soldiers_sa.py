@@ -81,6 +81,7 @@ from combat_engine.content.monsters.level_07.soldiers_sa import (
     _marked_within_looks_away,
     _marked_within_moves_away,
 )
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -2796,24 +2797,7 @@ def m5666a0(c: Cast) -> None:
 
 @power("m5666a1", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m5666a1(c: Cast) -> None:
-    """The same shape `m3533a3` already settled: `Dropped` names the blow,
-    not what struck it, so the finishing damage type is read off the
-    `DamageApplied` immediately before it."""
-    me = c.me
-    c.revives_unless(DamageType.ACID, DamageType.FIRE, on=me)
-    finished = {"yes": False}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            finished["yes"] = bool({DamageType.ACID, DamageType.FIRE} & set(ev.types()))
-
-    def fall(ev: Dropped) -> None:
-        if ev.actor != me or finished["yes"]:
-            return
-        c.reanimate(on=me, hp=11)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label="m5666a1 last blow")
-    c.watch(Dropped, fall, until=When.ENCOUNTER, on=me, label="m5666a1 rise")
+    gets_back_up(c, 11, DamageType.ACID, DamageType.FIRE)
 
 
 @power(

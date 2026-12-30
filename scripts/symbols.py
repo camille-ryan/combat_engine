@@ -1830,7 +1830,7 @@ READERS: dict[str, list[str]] = {
         # `immune_to` asks about a Condition or one named Keyword;
         # `immune_to_power` asks whether a whole class of power may touch
         # this creature, which is the printed "Immune poison".
-        "immune_to", "immune_to_power",
+        "immune_to", "immune_to_power", "saving_from", "saving_from_row",
         "may_ride", "needs_loading", "ready_to_fire",
         # Whose movement a rider goes by, and the mount it sits on. #2598.
         "legs", "steed",

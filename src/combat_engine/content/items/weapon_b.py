@@ -3536,7 +3536,8 @@ def i2946x1(c: Cast) -> None:
                 "save",
                 plus,
                 on=ev.target,
-                until=When.EONT,
+                until=When.ENCOUNTER,
+                once=True,
                 when=_vs_ongoing(DamageType.THUNDER),
             )
 

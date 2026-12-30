@@ -99,6 +99,7 @@ from combat_engine.content.monsters.level_11.skirmishers_sc import (
 )
 from combat_engine.content.monsters.level_12.controllers_sa import _saves_against_prone
 from combat_engine.content.monsters.level_12.skirmishers import _either_swing
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -531,7 +532,6 @@ def m1140a3(c: Cast) -> None:
 _M1593_SWINGS = {"m1593a0": 3, "m1593a1": 2}
 
 _M1593_BLOODIED_ONE = "the m1593's attack bloodied an enemy"
-_M1593_FELL = "the m1593 drops to 0 hit points"
 
 
 @power(
@@ -729,40 +729,9 @@ def m1593a4(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.HEALING],
-    trigger=_M1593_FELL,
 )
 def m1593a5(c: Cast) -> None:
-    """It gets back up unless the blow was acid or fire.
-
-    `c.revives_unless` implements nothing -- it records the fact so the AI
-    policy stops writing off a body that is going to stand -- so the body
-    does the work: a `DamageApplied` watch remembers what the last blow was,
-    because `Dropped` says who struck it and not with what, and a `Dropped`
-    watch heals inside that window.
-
-    The printed "on its next turn" is not kept. `Effects.bereave` clears
-    everything a corpse is the source of the instant `Dropped` is announced,
-    so a hold waiting a turn on the dead creature is swept away before it can
-    pay -- healing inside the window is the only moment there is.
-    """
-    me = c.me
-    c.revives_unless(DamageType.ACID, DamageType.FIRE, on=me)
-    last: list[bool] = []
-
-    def struck(ev: DamageApplied) -> None:
-        if ev.target == me and ev.amount > 0:
-            last.append(any(d in (DamageType.ACID, DamageType.FIRE) for d in ev.types()))
-            del last[:-1]
-
-    def fell(ev: Dropped) -> None:
-        if ev.actor != me or (last and last[-1]):
-            return
-        health = c.world.get(me, Health)
-        if health is not None and health.hp < 10:
-            c.heal(10 - max(0, health.hp), on=me)
-
-    c.watch(DamageApplied, struck, until=When.ENCOUNTER, on=me, label=f"{c.ref} blow")
-    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me, label=c.ref)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================

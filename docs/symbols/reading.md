@@ -335,6 +335,10 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Every standing refusal of a free attack: `c.no_provoke`'s and `c.no_openings`'s.
 - `query.rideable_by(world: 'World', mount: 'int') -> 'frozenset[str]'`
   - Which rider sizes this creature may carry **despite the size rule**.
+- `query.saving_from(effect: 'Any') -> 'Callable[[dict[str, Any]], bool]'`
+  - A gate for a save bonus or penalty: only a throw against this very effect. #2686
+- `query.saving_from_row(ref: 'str', source: 'int') -> 'Callable[[dict[str, Any]], bool]'`
+  - The same, for anything that creature laid with that power. Burns too, whose label
 - `query.steed(world: 'World', rider: 'int') -> 'int | None'`
   - The friendly mount this creature sits on, whose legs it goes by. #2598.
 - `query.swung(world: 'World', eid: 'int', ctx: 'dict[str, Any]') -> 'Weapon | None'`

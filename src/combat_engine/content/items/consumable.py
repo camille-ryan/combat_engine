@@ -128,7 +128,14 @@ from combat_engine.engine import (
 from combat_engine.engine.components import PowerPoints
 from combat_engine.engine.grid import distance as squares_apart
 from combat_engine.engine.grid import neighbours
-from combat_engine.engine.query import allies, distance_between, squares, swung
+from combat_engine.engine.query import (
+    allies,
+    distance_between,
+    saving_from,
+    saving_from_row,
+    squares,
+    swung,
+)
 from combat_engine.engine.types import Light
 
 ITEM = "item"
@@ -2389,15 +2396,7 @@ def i2081p1(c: Cast) -> None:
        on=Trigger(PowerUsed, _reagent(5, Keyword.FEAR),
                   "you use a fear power"))
 def i2852p1(c: Cast) -> None:
-    """"To end any effect of the power" is the save context's `label`,
-    which is the ref of the row that laid the hold -- so the penalty
-    bites only on saves against this power's own effects and not on
-    every save the target makes."""
-    spent_on = getattr(c.trigger, "power", "")
-
-    def laid_by_it(ctx: dict[str, Any]) -> bool:
-        return ctx["label"].split()[:1] == [spent_on]
-
+    laid_by_it = saving_from_row(getattr(c.trigger, "power", ""), c.me)
     for who in _reagent_targets(c):
         c.penalty("save", 2, on=who, until=When.ENCOUNTER, when=laid_by_it)
 
@@ -2855,7 +2854,7 @@ def i3337p1(c: Cast) -> None:
         c.no_healing(on=victim, until=When.ENCOUNTER, temp_hp=True),
         c.on_attack(
             lambda ev: c.penalty("save", 2, on=victim, once=True,
-                                 when=lambda ctx: ctx.get("effect") is hold),
+                                 when=saving_from(hold)),
             by=victim, until=When.ENCOUNTER),
     ):
         if also is not None:

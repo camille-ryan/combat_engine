@@ -1233,7 +1233,8 @@ def i726p1(c: Cast) -> None:
     trigger="you score a critical hit with a divine radiant power",
     on=Trigger(
         Hit, both(through_this("i812p1", Keyword.DIVINE, Keyword.RADIANT), _crit_by_me),
-        "you score a critical hit with a divine radiant power using this holy symbol",
+        "you score a critical hit against an enemy with a divine radiant power using this "
+        "holy symbol",
         creature=True),
 )
 def i812p1(c: Cast) -> None:
@@ -1567,7 +1568,7 @@ def i1197p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="an attack made with this implement hits",
-    on=Trigger(Hit, through_this("i1278p1"), "you hit with this staff", creature=True),
+    on=Trigger(Hit, through_this("i1278p1"), "you hit with this staff"),
 )
 def i1278p1(c: Cast) -> None:
     foe = _struck(c)
@@ -3796,7 +3797,7 @@ def i2653p1(c: Cast) -> None:
     trigger="you hit with an attack using this holy symbol",
     on=Trigger(
         Hit, both(through_this("i2756p1"), struck_kind("elemental")),
-        "you hit with this holy symbol", at_once=True, creature=True),
+        "you hit with this holy symbol", at_once=True),
 )
 def i2756p1(c: Cast) -> None:
     foe = _struck(c)
@@ -3910,7 +3911,7 @@ def i2801p1(c: Cast) -> None:
     trigger="you hit with an attack using this holy symbol",
     on=Trigger(
         Hit, through_this("i2803p1"),
-        "you hit with this holy symbol", at_once=True, creature=True),
+        "you hit with this holy symbol", at_once=True),
 )
 def i2803p1(c: Cast) -> None:
     """Both branches are written, and the old note's premise was false.
@@ -4192,7 +4193,7 @@ def i2912x1(c: Cast) -> None:
         # has no power block of its own at all -- `i2912` carries only
         # this Property -- so there is no row here to put it on.
         c.penalty(
-            "save", c.enhancement, on=ev.target, until=When.SAVE_ENDS,
+            "save", c.enhancement, on=ev.target, until=When.ENCOUNTER,
             when=ends_my_primal_burn,
         )
 
@@ -5832,7 +5833,7 @@ def i2724p1(c: Cast) -> None:
     trigger="you hit with an attack using this holy symbol",
     on=Trigger(
         Hit, through_this("i2757p1"),
-        "you hit with this holy symbol", at_once=True, creature=True),
+        "you hit with this holy symbol", at_once=True),
 )
 def i2757p1(c: Cast) -> None:
     foe = _struck(c)

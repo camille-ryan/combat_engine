@@ -141,6 +141,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.grid import distance as grid_distance
+from combat_engine.engine.query import saving_from
 
 ITEM = "item"
 
@@ -1778,7 +1779,7 @@ def i2775x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, through_this("i2776p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i2776p1"), "you hit with this holy symbol"),
 )
 def i2776p1(c: Cast) -> None:
     """`c.save` picks by label fragment and not by the condition an effect
@@ -1911,16 +1912,15 @@ def i2785x1(c: Cast) -> None:
         if (laying or ev.source != c.me or not ev.save_ends
                 or not _laid_through(c, ev)):
             return
-        label = ev.label
         laying = True
         try:
             c.penalty(
                 "save",
                 2,
                 on=ev.target,
-                until=When.SAVE_ENDS,
+                until=When.ENCOUNTER,
                 once=True,
-                when=lambda ctx: ctx.get("label") == label,
+                when=saving_from(getattr(ev, "effect", None)),
             )
         finally:
             laying = False
@@ -1960,7 +1960,7 @@ def i2798p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, through_this("i2799p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i2799p1"), "you hit with this holy symbol"),
 )
 def i2799p1(c: Cast) -> None:
     who = _pick(c, 2)
@@ -2164,8 +2164,8 @@ def i3403x1(c: Cast) -> None:
             "save",
             2,
             on=ev.target,
-            until=When.SAVE_ENDS,
-            when=lambda ctx: bool(ctx.get("ongoing")),
+            until=When.ENCOUNTER,
+            when=saving_from(getattr(ev, "effect", None)),
         )
 
     c.watch(EffectApplied, worsen, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -2302,7 +2302,7 @@ def i1063x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, through_this("i1122p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i1122p1"), "you hit with this holy symbol"),
 )
 def i1122p1(c: Cast) -> None:
     for mate in c.within(2, side="ally"):
@@ -2319,7 +2319,7 @@ def i1122p1(c: Cast) -> None:
     reach=Ranged(10),
     no_provoke=True,
     target=ONE_CREATURE,
-    on=Trigger(Hit, through_this("i1237p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i1237p1"), "you hit with this holy symbol"),
 )
 def i1237p1(c: Cast) -> None:
     """Bank a forced reroll against the creature you just hit.
@@ -2635,7 +2635,7 @@ def i1811p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, through_this("i1878p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i1878p1"), "you hit with this holy symbol"),
 )
 def i1878p1(c: Cast) -> None:
     """"The first attack roll it makes" is `once=True`; the window closes at
@@ -2655,7 +2655,7 @@ def i1878p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, through_this("i1887p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i1887p1"), "you hit with this holy symbol"),
 )
 def i1887p1(c: Cast) -> None:
     mates = c.within(5, side="ally")
@@ -3230,7 +3230,7 @@ def i2665x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, through_this("i2665p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i2665p1"), "you hit with this holy symbol"),
 )
 def i2665p1(c: Cast) -> None:
     """the channelled feature is not a keyword, it is an allowance: every
@@ -3383,7 +3383,7 @@ def i2812x1(c: Cast) -> None:
     trigger="you score a critical hit with an attack using this holy symbol",
     on=Trigger(
         Hit, both(through_this("i2812p1"), lambda w, me, ev: ev.critical),
-        "you score a critical hit with this holy symbol", creature=True),
+        "you score a critical hit with this holy symbol"),
 )
 def i2812p1(c: Cast) -> None:
     """The critical's own payout is a column; this row is only the clause
@@ -3461,7 +3461,7 @@ def i2921x1(c: Cast) -> None:
     trigger="you hit with a primal attack power using this totem",
     on=Trigger(
         Hit, through_this("i2921p1", Keyword.PRIMAL),
-        "you hit with a primal power using this totem", creature=True),
+        "you hit with a primal power using this totem"),
 )
 def i2921p1(c: Cast) -> None:
     mates = [a for a in c.within(10, side="ally") if c.can_see(to=a)]

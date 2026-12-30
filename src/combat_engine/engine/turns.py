@@ -23,7 +23,7 @@ from .components import (
     Trap,
 )
 from .conditions import rules
-from .durations import When
+from .durations import When, asked
 from .events import (
     ActionSpent,
     ConditionApplied,
@@ -1052,8 +1052,7 @@ class Encounter:
         from .components import Mods
 
         mods = self.world.get(ev.actor, Mods)
-        bonus = mods.total(
-            "save",
+        ctx = (
             # **`when_` is `"end"` here because the EVENT already says so**,
             # and the two disagreeing about one throw is the bug this
             # closes. `SavingThrow.when_` defaults to `"end"`, so a watcher
@@ -1067,14 +1066,15 @@ class Encounter:
             {"actor": ev.actor, "label": "death", "conditions": frozenset(),
              "ongoing": False, "dtype": None, "dtypes": (),
              "keywords": frozenset(), "effect": None, "when_": "end",
-             "granted_via": "", "granted_by": -1},
-        ) if mods is not None and mods.items else 0
+             "granted_via": "", "granted_by": -1}
+        )
+        bonus = mods.total("save", ctx) if mods is not None and mods.items else 0
         saved = roll.total + bonus >= 10
         rolled = self.world.bus.emit(
-            SavingThrow(
+            asked(SavingThrow(
                 actor=ev.actor, against="death", natural=roll.total,
                 bonus=bonus, saved=saved,
-            )
+            ), ctx)
         )
         saved = rolled.saved
         if saved:

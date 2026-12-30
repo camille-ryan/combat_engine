@@ -35,6 +35,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.gear import armed_with
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -702,38 +703,8 @@ def m3533a2(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m3533a3(c: Cast) -> None:
-    """It gets back up unless radiant put it down, and only once.
-
-    `Dropped` says who struck the blow and not what with, so the damage type
-    is taken off the `DamageApplied` immediately before it -- which is the
-    blow that crossed the line, and the only one that can be. The rise is
-    taken inside the same window rather than deferred to its next turn as a
-    move action: nothing in the engine owes a corpse an action, and a body
-    that waits a round is a body `threat_removed` has already written off.
-
-    `c.revives_unless` is the declaration that makes the policy stop treating
-    it as finished; the watch below is what actually stands it up. The second
-    clause -- destroyed if it takes a critical hit afterwards, or on the
-    second trigger -- needs nothing of its own: `used` refuses a second rise,
-    and m3533a4 turns any critical into a drop.
-    """
-    me = c.me
-    c.revives_unless(DamageType.RADIANT, on=me)
-    last: dict[str, bool] = {"radiant": False}
-    risen: dict[str, int] = {"count": 0}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            last["radiant"] = DamageType.RADIANT in ev.types()
-
-    def rise(ev: Dropped) -> None:
-        if ev.actor != me or last["radiant"] or risen["count"]:
-            return
-        risen["count"] += 1
-        c.reanimate(on=me, hp=5)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
+    """Twice, and the third drop is the end of it, or any critical hit once it has risen."""
+    gets_back_up(c, 5, DamageType.RADIANT, as_move=True, times=2, crit_after=True)
 
 
 @power(

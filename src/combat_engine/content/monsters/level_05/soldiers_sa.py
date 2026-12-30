@@ -70,6 +70,7 @@ from combat_engine.content.monsters.level_03.soldiers_sa import (
     _shove_and_step,
     _shoveable,
 )
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -380,32 +381,6 @@ def _grabbing(c: Cast) -> list[int]:
 
 def _holding_nobody(world: World, eid: int) -> bool:
     return not world.relations.targets(Relation.GRABBED_BY, eid)
-
-
-def _rises_unless(c: Cast, hp: int, *types: DamageType) -> None:
-    """"Does not die, and instead returns with N hit points" -- declared for
-    the scorer via `c.revives_unless`, which **implements nothing by
-    itself** (its own docstring says so): the watch below is what actually
-    stands it back up, reading the killing blow's type off the
-    `DamageApplied` immediately before the `Dropped` it caused. Both cards
-    this wave delay the return to "the start of its next turn"; that is
-    approximated as immediate here, since nothing in the tree revives on a
-    delay and a creature purged from initiative the moment it drops would
-    never reach the turn it was waiting for."""
-    me = c.me
-    c.revives_unless(*types, on=me)
-    last: dict[str, bool] = {"barred": False}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            last["barred"] = any(t in ev.types() for t in types)
-
-    def rise(ev: Dropped) -> None:
-        if ev.actor == me and not last["barred"]:
-            c.reanimate(on=me, hp=hp, until=When.EONT)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} rises")
 
 
 def _current_scorn(c: Cast) -> int | None:
@@ -1288,7 +1263,7 @@ def m1877a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1877a2(c: Cast) -> None:
-    _rises_unless(c, 10, DamageType.FIRE, DamageType.RADIANT)
+    gets_back_up(c, 10, DamageType.FIRE, DamageType.RADIANT)
 
 
 @power(
@@ -2954,7 +2929,7 @@ def m6512a0(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m6512a1(c: Cast) -> None:
-    _rises_unless(c, 15, DamageType.FIRE, DamageType.ACID)
+    gets_back_up(c, 15, DamageType.ACID, DamageType.FIRE)
 
 
 @power(

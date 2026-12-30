@@ -62,6 +62,7 @@ from combat_engine.content.monsters.level_08.brutes import (
     _struck_by,
     _struck_in_melee,
 )
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -179,29 +180,6 @@ def _ridden_by(world: World, me: int, level: int) -> bool:
     return False
 
 
-def _revives_once(c: Cast, hp: int, *, reroll: bool = False) -> None:
-    """A body that rises once, with no excluded damage type -- the
-    `m3533a3` troll shape, minus the exclusion that creature has and this
-    one does not. Rises immediately, inside the `Dropped` window, rather
-    than waiting a move action on its next turn: nothing in the engine
-    owes a corpse an action, and a body that waits a round is a body
-    `threat_removed` has already written off.
-
-    Guarded by hand against a second rise: `Trigger` takes no `once=`, and
-    an `AT_WILL` usage on a row that is only ever answering its own
-    `Dropped` would otherwise fire every time this creature falls again.
-    """
-    me = c.me
-    label = f"{c.ref} risen"
-    if any(e.label == label for e in c.world.effects.of(me)):
-        return
-    c.effect(label, until=When.ENCOUNTER, on=me)
-    c.revives_unless(on=me)
-    if reroll:
-        c.reroll_initiative(on=me)
-    c.reanimate(on=me, hp=hp)
-
-
 # ==========================================================================
 # m1037
 # ==========================================================================
@@ -239,22 +217,21 @@ def m1037a1(c: Cast) -> None:
         c.prone()
 
 
-_M1037_DOWN = "the m1037 drops to 0 hit points"
 
 
 @power(
     "m1037a2",
     level=8,
     usage=ENCOUNTER,
-    action=FREE,
+    action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.HEALING],
-    trigger=_M1037_DOWN,
-    on=Trigger(Dropped, about_me, _M1037_DOWN),
 )
 def m1037a2(c: Cast) -> None:
-    _revives_once(c, 44, reroll=True)
+    """A new place in the order, and nobody can reach it until its turn there."""
+    gets_back_up(c, 44, as_move=True, times=1, gone=True,
+                 falls=lambda: c.reroll_initiative(on=c.me))
 
 
 # ==========================================================================
@@ -1676,22 +1653,21 @@ def m3829a2(c: Cast) -> None:
         c.ongoing(6, DamageType.NECROTIC, on=victim)
 
 
-_M3829_DOWN = "the first time the m3829 drops to 0 hit points"
 
 
 @power(
     "m3829a3",
     level=8,
     usage=AT_WILL,
-    action=FREE,
+    action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.HEALING],
-    trigger=_M3829_DOWN,
-    on=Trigger(Dropped, about_me, _M3829_DOWN),
 )
 def m3829a3(c: Cast) -> None:
-    _revives_once(c, 44, reroll=True)
+    """A new place in the order, and nobody can reach it until its turn there."""
+    gets_back_up(c, 44, as_move=True, times=1, gone=True,
+                 falls=lambda: c.reroll_initiative(on=c.me))
 
 
 # ==========================================================================

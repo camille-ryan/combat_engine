@@ -1998,8 +1998,15 @@ def i3103x1(c: Cast) -> None:
     def on_crit(ev: Hit) -> None:
         if ev.attacker != c.me or not ev.critical:
             return
-        for dtype, amount in c.resistances(on=ev.target).items():
-            c.resist(-amount, dtype, on=ev.target, until=When.SAVE_ENDS)
+        taken = [c.resist(-amount, dtype, on=ev.target)
+                 for dtype, amount in c.resistances(on=ev.target).items()]
+        if not taken:
+            return
+        # One hold and one save, however many kinds went.
+        bare = c.effect(f"{c.ref}: resistances lost", on=ev.target)
+        for hold in taken:
+            if bare is not None and hold is not None:
+                bare.on_end.append(lambda e=hold: c.end_effect(e, why="saved"))
 
     c.watch(Hit, on_crit, until=When.ENCOUNTER)
 
