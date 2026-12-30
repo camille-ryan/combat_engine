@@ -197042,6 +197042,56 @@ def a_mini_shows_the_form_somebody_is_in(out: Result) -> None:
              "a saved hero keeps the animal picked, if it is one of them")
 
 
+def the_bar_says_why_not(out: Result) -> None:
+    """Hide always has its place on the bar, with what it needs, and an action point that
+    something stops says so. #2683."""
+    from combat_engine.api import render
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import ActionPoints, Budget
+    from combat_engine.engine.durations import When
+
+    def posed() -> tuple[Any, int, Any]:
+        """Whoever's turn it is, in plain view of everybody."""
+        session = wire_session()
+        world, me = session.world, must(session.current, "somebody's turn")
+        world.grid.blocking.clear()
+        world.grid.light.clear()
+        world.need(me, Budget).minor = 1
+        return session, me, Cast(world=world, me=me, ref="p1")
+
+    def why(session: Any, me: int, kind: str) -> str | None:
+        rows = {b.kind: b.reason for b in render.basics(
+            session, legal(session.world, session.encounter, me))}
+        return rows.get(kind, "not on the bar")
+
+    session, me, c = posed()
+    out.that(why(session, me, "hide")
+             == "you need superior cover or total concealment from an enemy",
+             "in plain view Hide is there, and says what it needs", str(why(session, me, "hide")))
+    c.conceal(on=me, total=True, until=When.ENCOUNTER)
+    out.that(why(session, me, "hide") is None, "out of sight it can be used",
+             str(why(session, me, "hide")))
+    budget = session.world.need(me, Budget)
+    budget.minor = budget.move = budget.standard = 0
+    out.that(why(session, me, "hide") == "no minor action left", "but not with no action for it",
+             str(why(session, me, "hide")))
+    budget.minor = 1
+    c.hide()
+    out.that(why(session, me, "hide") == "no enemy can see you now",
+             "hidden from everybody, it says so", str(why(session, me, "hide")))
+
+    session, me, c = posed()
+    pool = session.world.get(me, ActionPoints) or session.world.add(me, ActionPoints())
+    pool.points, pool.spent, pool.spent_round = 1, 0, -1
+    out.that(why(session, me, "action_point") is None, "with an action point it can be spent",
+             str(why(session, me, "action_point")))
+    c.no_action_points(on=me)
+    out.that(why(session, me, "action_point") == "something stops you from using action points",
+             "stopped, the bar says that, and not that it is spent",
+             str(why(session, me, "action_point")))
+
+
 def the_page_is_told_of_doors(out: Result) -> None:
     """A door's card and buttons say what the engine will do with it. #2300."""
     from combat_engine.api import render
@@ -250331,6 +250381,10 @@ DRIVERS = {
     "zone_terms": (
         a_zones_card_is_in_short_terms,
         "what a power's zone does is in short terms, with nothing lost (#2332)",
+    ),
+    "bar_why_not": (
+        the_bar_says_why_not,
+        "Hide and Action point say on the bar why they can't be used",
     ),
     "door_told": (
         the_page_is_told_of_doors,

@@ -1487,6 +1487,10 @@ _BASICS = {
     "ready": ("Ready an action", ActionType.STANDARD,
               "Hold an attack for when an enemy moves close."),
     "action_point": ("Action point", ActionType.FREE, "Take one more action this turn."),
+    "hide": ("Hide", ActionType.MINOR,
+             "Get out of sight of the enemies you have superior cover or total concealment "
+             "from. Stealth, against what each of them notices. One that can't see you has to "
+             "guess where you are, and you have combat advantage against it."),
 }
 
 
@@ -1531,7 +1535,7 @@ def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
 
 def _why_not(session: Session, actor: int, kind: str, cost: ActionType) -> str:
     from combat_engine.engine.components import ActionPoints
-    from combat_engine.engine.query import can_act
+    from combat_engine.engine.query import can_act, no_action_points
 
     world = session.world
     if not can_act(world, actor):
@@ -1546,12 +1550,32 @@ def _why_not(session: Session, actor: int, kind: str, cost: ActionType) -> str:
         pool = world.get(actor, ActionPoints)
         if pool is None or pool.points <= 0:
             return "no action points left"
+        if no_action_points(world, actor):
+            return "something stops you from using action points"
         return "already spent one"
+    if kind == "hide" and (why := _no_hiding(session, actor)):
+        return why
     if kind in _AT_A_DOOR and (why := _no_door(session, actor, kind)):
         return why
     if not session.encounter.can_spend(actor, cost):
         return f"no {cost.value} action left"
     return "not available now"
+
+
+def _no_hiding(session: Session, actor: int) -> str:
+    """Why there is nobody to hide from, or `""` where there is somebody. #2683."""
+    from combat_engine.engine.actions import HIDE_CONCEAL, HIDE_COVER, may_hide_from
+    from combat_engine.engine.query import enemies, hidden_from
+    from combat_engine.engine.resolve import _mods
+
+    world = session.world
+    if may_hide_from(world, actor):
+        return ""
+    if not {e for e in enemies(world, actor) if alive(world, e)} - hidden_from(world, actor):
+        return "no enemy can see you now"
+    less = any(_mods(world, actor, what, {}) > 0 for what in (HIDE_COVER, HIDE_CONCEAL))
+    return ("you need " + ("more" if less else "superior") + " cover or "
+            + ("" if less else "total ") + "concealment from an enemy")
 
 
 def _no_door(session: Session, actor: int, kind: str) -> str:
