@@ -80821,9 +80821,9 @@ def four_feats_do_their_whole_card(out: Result) -> None:
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Powers
-    from combat_engine.engine.dsl import REGISTRY, Trigger
+    from combat_engine.engine.dsl import REGISTRY, Trigger, use
     from combat_engine.engine.durations import When
-    from combat_engine.engine.events import Dropped, Hit
+    from combat_engine.engine.events import Dropped, Hit, TurnEnd
     from combat_engine.engine.movement import shift
     from combat_engine.engine.query import granted_actions
     from combat_engine.engine.resolve import AttackResult
@@ -80876,6 +80876,19 @@ def four_feats_do_their_whole_card(out: Result) -> None:
         out.that(world.need(me, Health).temp == (5 if by_me else 0),
                  "f3106 pays when a foe fails against my effect" if by_me
                  else "**f3106: a friend's effect pays me nothing**")
+
+    # f1148 and f3579 waited for refs that no row has.
+    for row, feat in (("p6188", "f1148"), ("p14074", "f3579")):
+        world, me, mate, foe, c = board(row)
+        heard = REGISTRY[feat].on
+        assert isinstance(heard, Trigger)
+        when, seen = heard.when, []
+        world.bus.on(heard.event, lambda ev, when=when, world=world, me=me, seen=seen:
+                     seen.append(ev) if when(world, me, ev) else None)
+        world.need(me, Powers).known.append(row)
+        use(world, me, row)
+        world.bus.emit(TurnEnd(actor=foe, round=1))
+        out.that(bool(seen), f"**{feat} hears {row}, the power it names**")
 
     # f3696b: the fallen granted combat advantage.
     answers = REGISTRY["f3696b"].on
@@ -80948,6 +80961,36 @@ def the_feats_of_p6186_hear_it(out: Result) -> None:
     used, saved, _, temp = play("f3112", 9, save=True)
     out.that(used and saved and temp == 0, "**but not when the die turned it into a success**",
              f"{used} {saved} {temp}")
+
+
+def every_row_listened_for_exists(out: Result) -> None:
+    """A row that waits for `ev.power == "..."` waits for ever if no row has that ref. Two
+    feats did, and audited as "never usable". #2388.
+
+    A creature's own ref (`m75`) and a companion's (`x10_53`) are left out: those are
+    compared too, and are no rows.
+    """
+    import ast
+
+    from combat_engine.engine.dsl import REGISTRY
+
+    row = re.compile(r"[pf]\d+[a-z]?|m\d+a\d+|x_\w+|x[1-9]_\w+")
+    looked, lost = 0, []
+    for path in sorted(Path("src/combat_engine/content").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not (isinstance(node, ast.Compare) and isinstance(node.left, ast.Attribute)
+                    and node.left.attr in ("power", "detail")):
+                continue
+            for side in node.comparators:
+                for part in ast.walk(side):
+                    if not (isinstance(part, ast.Constant) and isinstance(part.value, str)
+                            and row.fullmatch(part.value)):
+                        continue
+                    looked += 1
+                    if part.value not in REGISTRY:
+                        lost.append(f"{path.name}:{node.lineno} {part.value}")
+    out.that(looked > 100, "THE CONTROL: rows do listen for one another by ref", str(looked))
+    out.that(not lost, "**every row listened for exists**", ", ".join(lost))
 
 
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
@@ -243282,9 +243325,11 @@ DRIVERS = {
     "notes_now_written": (what_the_notes_said_was_missing_is_there,
                           "hero rows do what their notes said they could not (#2388)"),
     "whole_feats": (four_feats_do_their_whole_card,
-                    "f444, f1030, f3106 and f3696b do their whole card (#2388)"),
+                    "six feats answer what their card says, and only that (#2388)"),
     "feats_of_p6186": (the_feats_of_p6186_hear_it,
                        "f1793 and f3112 answer the power they name (#2388)"),
+    "listened_for": (every_row_listened_for_exists,
+                     "a row listens only for rows there are (#2388)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

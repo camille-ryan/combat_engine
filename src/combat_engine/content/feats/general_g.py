@@ -2267,9 +2267,9 @@ def f1106(c: Cast) -> None:
 
 @power("f1148", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       trigger="you use your x_m5139a3 racial power",
+       trigger="you use your p6188 racial power",
        on=Trigger(PowerUsed,
-                  lambda w, me, ev: ev.actor == me and ev.power == "x_m5139a3",
+                  lambda w, me, ev: ev.actor == me and ev.power == "p6188",
                   "you use that racial power"))
 def f1148(c: Cast) -> None:
     """AT_WILL rather than ENCOUNTER: a triggered `action=NONE` row spends
