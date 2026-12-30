@@ -1525,8 +1525,7 @@ def stops(world: Any, actor: int, action: Action, giving: list[int]) -> list[tup
 
 def gets_by(world: Any, actor: int, action: Action) -> float:
     """The chance that nobody ends this move on the way. #2636."""
-    if action.kind in NO_OPENING or not any(
-            T.stops_walkers(world, foe) for foe in foes(world, actor)):
+    if not any(T.stops_walkers(world, foe) for foe in foes(world, actor)):
         return 1.0
     return math.prod(1 - p for p, _ in stops(
         world, actor, action, provokers(world, actor, action)))

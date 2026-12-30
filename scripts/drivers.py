@@ -131460,6 +131460,8 @@ def it_thinks_twice_before_a_fighter(out: Result) -> None:
     The AI paid the blow it would take and then counted the whole walk, as if a hit let it
     go on.
     """
+    from dataclasses import replace
+
     from combat_engine import chargen
     from combat_engine.content.loader import spawn
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
@@ -131472,7 +131474,7 @@ def it_thinks_twice_before_a_fighter(out: Result) -> None:
 
     STOP = "cf:fighter-weaponmaster-f2"
 
-    def posed(stop: bool, foe: str = "m1039", at: tuple = (7, 6)) -> tuple:
+    def posed(stop: bool, foe: str = "m80", at: tuple = (7, 6)) -> tuple:
         threat.clear()
         D.forget()
         w = World(bus=Bus(), grid=Grid(24, 12), rng=Rng(3))
@@ -131489,13 +131491,14 @@ def it_thinks_twice_before_a_fighter(out: Result) -> None:
         path = tuple((x, 6) for x in range(start + 1, 12))
         return Action(kind=kind, dest=path[-1], path=path, cost=ActionType.MOVE)
 
-    def gain(pose: tuple, go: Action) -> float:
+    def gain(pose: tuple, go: Action, what: str = "reach_gained") -> float:
         w, enc, _, _, it = pose
-        return D.doctrine_features(w, enc, it, go).get("reach_gained", 0.0)
+        return D.DoctrinePolicy().weighed(w, enc, it, go).get(what, 0.0)
 
     out.that(threat.may_stop(STOP) and threat.may_stop("m4212a2")
-             and not threat.may_stop("cf:fighter-weaponmaster-f1"),
-             "it knows who can end a walk")
+             and not threat.may_stop("cf:fighter-weaponmaster-f1")
+             and not threat.may_stop("m2233a2"),
+             "it knows who can end a walk, and who only strikes well at a walker")
     held, free = posed(True), posed(False)
     w, _, guard, _, it = held
     lands = threat.chance(w, guard, it, get("mba"), how="opportunity")
@@ -131509,18 +131512,40 @@ def it_thinks_twice_before_a_fighter(out: Result) -> None:
                  cost=ActionType.MOVE)
     out.that(D.gets_by(past[0], past[4], far) == 1, "nor a walk that stays out of his reach")
 
-    whole, less = gain(posed(False), walk()), gain(posed(True), walk())
+    def charge(soft: int) -> Action:
+        return replace(walk("charge"), ref="m80a0", targets=(soft,), cost=ActionType.STANDARD)
+
+    whole, less = (gain(pose, charge(pose[3]), "hp_swing") for pose in (posed(False), posed(True)))
     out.that(whole > 0 and abs(less - whole * (1 - lands)) < 1e-6,
-             "what the walk brings counts by that chance", f"{less:.2f} of {whole:.2f}")
+             "a charge past him is worth its blow by that chance", f"{less:.2f} of {whole:.2f}")
+    # It comes by him from too far off to charge anybody. Stopped there, it can hit him.
+    way = (*((x, 1) for x in range(22, 7, -1)), (7, 2), (7, 3), (7, 4), (7, 5), (8, 6), (9, 6))
+    by_him = Action(kind="move", dest=way[-1], path=way, cost=ActionType.MOVE)
+    free, held = (posed(stop, at=(23, 1)) for stop in (False, True))
+    out.that(D.gets_by(held[0], held[4], by_him) < 1, "premise: this way leads past him")
+    whole, less = (gain(pose, by_him, "closes_distance") for pose in (free, held))
+    out.that(whole > 0 and abs(less - whole * D.gets_by(held[0], held[4], by_him)) < 1e-6,
+             "the squares it comes nearer count by that chance", f"{less:.2f} of {whole:.2f}")
+    whole, less = gain(free, by_him), gain(held, by_him)
+    out.that(whole > 0 and abs(less - whole) < 1e-6,
+             "stopped beside him, it counts what it can do there", f"{less:.2f} of {whole:.2f}")
 
     def worth(stop: bool, foe: str, sq: tuple) -> float:
         w, _, guard, _, _ = posed(stop, foe, at=(9, 6))
         return D.pins(w, guard, sq)
 
-    near, off = worth(True, "m1039", (8, 6)), worth(True, "m1039", (6, 6))
+    near, off = worth(True, "m2995", (8, 6)), worth(True, "m2995", (6, 6))
     out.that(near > 0 and off == 0, "the fighter wants to stand beside it, before the wizard",
              f"{near:.2f}, {off:.2f}")
-    out.that(worth(False, "m1039", (8, 6)) == 0, "but not one who can't end a walk")
+    out.that(worth(False, "m2995", (8, 6)) == 0, "but not one who can't end a walk")
+    out.that(worth(True, "m1039", (8, 6)) == 0, "nor beside one that shoots over him")
+    out.that(worth(True, "m441", (8, 6)) == 0, "nor a mindless one, which comes to him anyway")
+    w, enc, guard, _, _ = posed(True, "m2995", at=(9, 6))
+    up = Action(kind="move", dest=(8, 6), path=((7, 6), (8, 6)), cost=ActionType.MOVE)
+    f = D.DoctrinePolicy().weighed(w, enc, guard, up)
+    bare = D.best_from(w, guard, (8, 6)) - D.best_from(w, guard, (6, 6))
+    out.that(abs(f.get("reach_gained", 0.0) - bare - near) < 1e-6,
+             "and that is in what his walk there is worth", f"{f.get('reach_gained')}, {bare}")
 
 
 def it_counts_what_blinding_spoils(out: Result) -> None:
