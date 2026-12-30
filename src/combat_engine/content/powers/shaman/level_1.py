@@ -20,8 +20,11 @@ from combat_engine.engine import (
     ENCOUNTER,
     FORT,
     MINOR,
+    MOVE,
+    NO_TARGET,
     ONE_ALLY,
     ONE_CREATURE,
+    PERSONAL,
     REF,
     STANDARD,
     WILL,
@@ -42,6 +45,7 @@ from combat_engine.engine import (
     UpTo,
     When,
     Window,
+    World,
     power,
     spread,
 )
@@ -74,17 +78,42 @@ SPIRIT_MELEE = Melee(1, from_="companion")
     attack=Attack(WIS, vs=FORT),
 )
 def p3876(c: Cast) -> None:
-    """The zone is laid down where the target stood. Its two printed clauses
-    are both grants of an action -- move the zone, slide everyone in it --
-    and there is no verb for either, so the zone itself is all of it."""
+    """The zone is centred on where the target ends up, or fell. Sliding everyone in it is
+    a minor action of its own, `p3876:slide`."""
     at = c.there
     if c.strike():
         c.damage("2d10", c.wis_mod)
         c.slide(2)
     else:
         c.half_damage("2d10", c.wis_mod)
+    at = c.there or at
     if at is not None:
-        c.zone(spread({at}, 1), until=When.ENCOUNTER)
+        zone = c.zone(spread({at}, 1), until=When.ENCOUNTER, label=c.ref)
+        c.grant_action("move_zone", MOVE, squares_=5, zone=zone)
+        c.grant_row("p3876:slide", on=c.me)
+
+
+def _in_p3876(world: World, eid: int) -> list[int]:
+    return sorted({who for zid, z in world.zones.all() if z.label == "p3876" and z.owner == eid
+                   for who in world.zones.occupants(zid)})
+
+
+@power(
+    "p3876:slide",
+    level=1,
+    cls="",
+    usage=AT_WILL,
+    action=MINOR,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.PRIMAL, Keyword.ZONE],
+    requires=lambda world, eid: bool(_in_p3876(world, eid)),
+    requires_text="somebody must be in p3876's zone",
+)
+def p3876_slide(c: Cast) -> None:
+    """"As a minor action, you can slide each creature within the zone 1 square.\""""
+    for who in _in_p3876(c.world, c.me):
+        c.slide(1, on=who)
 
 
 @power(

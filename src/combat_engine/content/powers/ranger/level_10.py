@@ -401,8 +401,7 @@ def p13612(c: Cast) -> None:
     monster rows grant it this way. #1342.
     """
     zone = c.zone(c.area(), until=When.ENCOUNTER, label=c.ref)
-    c.grant_action("move_zone", MOVE, squares_=5, on=c.me,
-                   until=When.ENCOUNTER)
+    c.grant_action("move_zone", MOVE, squares_=5, zone=zone)
     me = c.me
     exposed: dict[int, Effect] = {}
 

@@ -62427,8 +62427,11 @@ def a_granted_action_that_walks_a_zone(out: Result) -> None:
         f"it offered {entries()}",
     )
 
-    c.grant_action("move_zone", ActionType.MINOR, squares_=3, on=caster,
-                   until=When.ENCOUNTER)
+    c.grant_action("move_zone", ActionType.MINOR, squares_=3, zone=mine)
+    out.that({a.targets[0] for a in entries()} == {mine},
+             "**and only the zone whose card says so, not every zone of theirs** (#2388)",
+             str(entries()))
+    c.grant_action("move_zone", ActionType.MINOR, squares_=3, zone=second)
     got = entries()
     out.that(
         bool(got) and all(a.cost is ActionType.MINOR for a in got),
@@ -79113,6 +79116,290 @@ def a_flurry_follows_the_charge(out: Result) -> None:
         if (Relation.SWALLOWED_BY, beast, man) in eff.relations:
             world.effects.end(eff, "out")
     out.that(all(can().values()), "and all of them again once out", str(can()))
+
+
+def clauses_whose_verb_was_there(out: Result) -> None:
+    """Hero powers whose notes said a clause could not be written, when it could: zones that
+    move, a hold nobody can try to leave, and the like. #2388."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Budget, Gear, Health, Position, Weapon
+    from combat_engine.engine.events import AttackDeclared, DamageApplied, PowerUsed, TurnEnd
+    from combat_engine.engine.query import concealment_of, has_combat_advantage, light_concealment
+    from combat_engine.engine.types import ActionType, Cover, Team
+    from combat_engine.engine.zones import Zone
+
+    def scene(cls: str, ref: str, *also: str, at: tuple[int, int] = (9, 7),
+              ) -> tuple[World, int, int, int, Encounter]:
+        world = World(bus=Bus(), grid=Grid(30, 20), rng=Rng(5))
+        me = chargen.spawn(world, chargen.Character(cls=cls, level=10, race="r7", powers=[]),
+                           (8, 7))
+        pal = chargen.spawn(world, chargen.Character(cls="fighter", level=10, race="r7",
+                                                     powers=[]), (8, 9))
+        foe = loader.spawn(world, "m80", at, team=Team.ENEMY)
+        for eid in (me, pal, foe):
+            world.need(eid, Health).max_hp = world.need(eid, Health).hp = 900
+        enc = Encounter(world)
+        enc.start()
+        world.turn, world.rng.loaded = me, 19
+        world.decider = lambda _who, _kind, options, prompt="": options[0]
+        hand = Cast(world=world, me=me, ref="drivers:g")
+        for one in (ref, *also):
+            hand.grant_row(one, on=me)
+        return world, me, pal, foe, enc
+
+    def ready(world: World, who: int) -> None:
+        world.turn = who
+        world.need(who, Budget).refresh()
+
+    def menu(world: World, enc: Encounter, who: int, kind: str) -> list[Any]:
+        ready(world, who)
+        return [a for a in legal(world, enc, who) if a.kind == kind]
+
+    def put(world: World, who: int, at: tuple[int, int]) -> None:
+        world.need(who, Position).square = at
+        world.zones.refresh()
+
+    # -- "as a move action, you can move the zone N squares"
+    for cls, ref, far in (("ranger", "p10704", 3), ("warlock", "p4098", 2),
+                          ("sorcerer", "p5850", 3), ("shaman", "p5403", 5),
+                          ("shaman", "p3876", 5)):
+        world, me, _pal, foe, enc = scene(cls, ref)
+        must(dsl.get(ref), ref).body(Cast(
+            world=world, me=me, ref=ref, target=foe, targets=[foe], origin=(9, 7)))
+        got = menu(world, enc, me, "move_zone")
+        if not got:
+            out.that(False, f"**{ref}'s zone can be moved**", "nothing offered")
+            continue
+        zone = got[0].targets[0]
+        held = world.need(zone, Zone)
+        before = min(held.squares)
+        ends: list[int] = []
+
+        def away(_who: int, _kind: str, options: list[Any], prompt: str = "",
+                 before: tuple[int, int] = before, ends: list[int] = ends) -> Any:
+            if isinstance(options[0], tuple):
+                ends.append(len(options))
+                return max(options, key=lambda sq: sq[0])
+            return options[0]
+
+        world.decider = away
+        perform(world, enc, me, got[0])
+        gone = min(held.squares)[0] - before[0]
+        out.that(got[0].cost is ActionType.MOVE and gone == far and len(got) == 1,
+                 f"**{ref}'s zone moves {far} squares for a move action**", f"{got} {gone}")
+
+    # -- p10704: "when a creature moves into the area", and not the area onto a creature
+    world, me, _pal, foe, enc = scene("ranger", "p10704", at=(20, 7))
+    world.need(me, Gear).weapons = [Weapon(ref="w3633", group="bow", ranged=(20, 40))]
+    must(dsl.get("p10704"), "p10704").body(Cast(
+        world=world, me=me, ref="p10704", target=foe, targets=[foe], origin=(12, 7)))
+    zone = menu(world, enc, me, "move_zone")[0].targets[0]
+    shots: list[int] = []
+    world.bus.on(AttackDeclared, lambda ev: shots.append(ev.target) if ev.attacker == me else None)
+    hand = Cast(world=world, me=me, ref="drivers:g")
+    hand.move_zone(zone, 9, to=(20, 7))
+    under = foe in world.zones.occupants(zone)
+    out.that(under and not shots, "the area moved over somebody shoots nobody",
+             f"{under} {shots}")
+    put(world, foe, (26, 12))
+    world.turn = foe
+    world.need(me, Budget).refresh()
+    put(world, foe, (20, 7))
+    out.that(shots == [foe], "**but somebody who moves in is shot at**", str(shots))
+
+    # -- p3876: "as a minor action, you can slide each creature within the zone"
+    world, me, _pal, foe, enc = scene("shaman", "p3876")
+    must(dsl.get("p3876"), "p3876").body(Cast(
+        world=world, me=me, ref="p3876", target=foe, targets=[foe]))
+    zone = next(z for z, held in world.zones.all() if held.label == "p3876")
+    out.that(world.need(zone, Zone).squares >= {world.need(foe, Position).square}
+             and world.need(foe, Position).square != (9, 7),
+             "p3876's zone goes where the target was slid to")
+    at_x, at_y = world.need(foe, Position).square
+    put(world, me, (at_x, at_y + 1))
+    was = {who: world.need(who, Position).square for who in (me, foe)}
+    ready(world, me)
+    world.decider = lambda _who, _kind, options, prompt="": options[-1]
+    used = dsl.use(world, me, "p3876:slide")
+    moved = [who for who, sq in was.items() if world.need(who, Position).square != sq]
+    out.that(bool(used) and moved == [me, foe], "**p3876 slides everyone in its zone**",
+             f"{used} {moved}")
+    hand = Cast(world=world, me=me, ref="drivers:g")
+    hand.move_zone(zone, 30, to=(26, 16))
+    out.that(not dsl.usable(world, me, must(dsl.get("p3876:slide"), "slide"))[0],
+             "and isn't offered over an empty zone")
+
+    # -- p5850: "each enemy within the zone grants combat advantage", and it can be kept up
+    world, me, pal, foe, enc = scene("sorcerer", "p5850", at=(16, 7))
+    must(dsl.get("p5850"), "p5850").body(Cast(
+        world=world, me=me, ref="p5850", target=foe, targets=[foe], origin=(16, 7)))
+    lit = has_combat_advantage(world, pal, foe), has_combat_advantage(world, me, foe)
+    put(world, foe, (22, 14))
+    dark = has_combat_advantage(world, pal, foe)
+    out.that(lit == (True, True) and not dark,
+             "**p5850: open to everyone in the light, and no longer once out**", f"{lit} {dark}")
+    for ref, cls in (("p5850", "sorcerer"), ("p4098", "warlock")):
+        world, me, _pal, foe, enc = scene(cls, ref)
+        must(dsl.get(ref), ref).body(Cast(
+            world=world, me=me, ref=ref, target=foe, targets=[foe], origin=(9, 7)))
+        world.round += 1
+        kept = menu(world, enc, me, "sustain")
+        out.that([a.cost for a in kept] == [ActionType.MINOR], f"{ref} is kept up for a minor",
+                 str(kept))
+
+    # -- p11468: "as a minor action, you can end the zone"
+    world, me, _pal, foe, enc = scene("seeker", "p11468")
+    must(dsl.get("p11468"), "p11468").body(Cast(
+        world=world, me=me, ref="p11468", target=foe, targets=[foe]))
+    mine = [z for z, held in world.zones.all() if held.owner == me]
+    ends_it = menu(world, enc, me, "drop")
+    out.that(bool(ends_it) and ends_it[0].cost is ActionType.MINOR and len(mine) == 1,
+             "**p11468's zone can be ended for a minor action**", f"{ends_it} {mine}")
+    if ends_it:
+        perform(world, enc, me, ends_it[0])
+        out.that(not [z for z, held in world.zones.all() if held.owner == me], "and it goes")
+
+    # -- p12515: "the target can teleport 1 square as a minor action"
+    world, me, pal, _foe, enc = scene("bard", "p12515")
+    before_ = menu(world, enc, pal, "teleport")
+    must(dsl.get("p12515"), "p12515").body(Cast(
+        world=world, me=me, ref="p12515", target=pal, targets=[pal]))
+    after = menu(world, enc, pal, "teleport")
+    x, y = world.need(pal, Position).square
+    near = all(max(abs(a.dest[0] - x), abs(a.dest[1] - y)) == 1 for a in after if a.dest)
+    out.that(not before_ and bool(after) and near
+             and {a.cost for a in after} == {ActionType.MINOR}
+             and not menu(world, enc, me, "teleport"),
+             "**p12515's target, and nobody else, teleports 1 square for a minor action**",
+             f"{len(before_)} {after[:3]}")
+
+    # -- p10481: "the target cannot attempt to escape the grab until the end of its next turn"
+    world, me, pal, foe, enc = scene("fighter", "p10481")
+    must(dsl.get("p10481"), "p10481").body(Cast(
+        world=world, me=me, ref="p10481", target=foe, targets=[foe]))
+    fast = menu(world, enc, foe, "escape")
+    world.bus.emit(TurnEnd(actor=foe, round=1))
+    loose = menu(world, enc, foe, "escape")
+    out.that(not fast and bool(loose), "**p10481's target can't try to get out until its turn"
+             " has ended**", f"{fast} {loose}")
+    world, me, pal, foe, enc = scene("fighter", "p10481")
+    Cast(world=world, me=me, ref="drivers:g", target=foe, targets=[foe]).grab(on=foe)
+    out.that(bool(menu(world, enc, foe, "escape")), "THE CONTROL: any other grab can be tried")
+
+    # -- p5800: "creatures more than 5 squares away from the target have concealment against it"
+    world, me, pal, foe, enc = scene("wizard", "p5800", "cf:wizard-arcanist-f0c2", at=(15, 7))
+    must(dsl.get("p5800"), "p5800").body(Cast(
+        world=world, me=me, ref="p5800", target=foe, targets=[foe]))
+
+    def hidden(who: int, by: int) -> Cover:
+        return concealment_of(world, who, {"attacker": by, "target": who, "vs": "ac"})
+
+    put(world, pal, (15, 10))
+    out.that((hidden(me, foe), hidden(pal, foe), hidden(me, pal))
+             == (Cover.PARTIAL, Cover.NONE, Cover.NONE),
+             "**p5800: hard to see from more than 5 squares, by the target alone**",
+             f"{hidden(me, foe)} {hidden(pal, foe)} {hidden(me, pal)}")
+    put(world, me, (14, 7))
+    out.that(hidden(me, foe) is Cover.NONE, "and not from nearer")
+    burnt: list[tuple[int, int]] = []
+    world.bus.on(DamageApplied, lambda ev: burnt.append((ev.target, ev.amount))
+                 if ev.source == me else None)
+    blow = AttackDeclared(attacker=foe, target=me, power="mba", vs="ac")
+    for _ in range(2):
+        world.bus.emit(PowerUsed(actor=me, power="cf:wizard-arcanist-f0c2", targets=[],
+                                 trigger=blow))
+    int_mod = int(Cast(world=world, me=me, ref="drivers:g").int_mod)
+    out.that(burnt == [(foe, int_mod)], "**and its acid burns the next attacker, once**",
+             f"{burnt} {int_mod}")
+
+    # -- p9757: "second winds as a minor action while adjacent to your spirit companion"
+    world, me, pal, foe, enc = scene("shaman", "p9757")
+    hand = Cast(world=world, me=me, ref="p9757", target=pal, targets=[pal])
+    spirit = must(hand.companion() or hand.call_companion(), "a spirit")
+
+    def wind(who: int) -> set[ActionType]:
+        return {a.cost for a in menu(world, enc, who, "second_wind")}
+
+    put(world, spirit, (8, 10))
+    plain = wind(pal)
+    must(dsl.get("p9757"), "p9757").body(hand)
+    by_it, apart = wind(pal), wind(me)
+    put(world, spirit, (20, 15))
+    out.that(ActionType.MINOR not in plain and ActionType.MINOR in by_it
+             and ActionType.MINOR not in apart and ActionType.MINOR not in wind(pal),
+             "**p9757: a second wind for a minor action beside the spirit, and only there**",
+             f"{plain} {by_it} {apart} {wind(pal)}")
+
+    # -- p12876: "its space and any squares adjacent to it are lightly obscured"
+    world, me, pal, foe, enc = scene("shaman", "p12876")
+    must(dsl.get("p12876"), "p12876").body(Cast(
+        world=world, me=me, ref="p12876", target=pal, targets=[pal]))
+    put(world, foe, (12, 7))
+    dim, open_ = light_concealment(world, foe, pal), light_concealment(world, foe, me)
+    put(world, pal, (3, 14))
+    out.that(dim is light_concealment(world, foe, pal) is Cover.PARTIAL and open_ is Cover.NONE,
+             "**p12876's ally is hard to see, wherever they go**",
+             f"{dim} {light_concealment(world, foe, pal)} {open_}")
+
+    # -- p12467: "if the target is adjacent to your familiar, it takes 5 extra damage"
+    dealt = {}
+    for near_ in (True, False):
+        world, me, pal, foe, enc = scene("sorcerer", "p12467")
+        hand = Cast(world=world, me=me, ref="p12467", target=foe, targets=[foe])
+        pet = must(hand.call_companion(kind="familiar"), "a familiar")
+        put(world, pet, (10, 7) if near_ else (20, 15))
+        must(dsl.get("p12467"), "p12467").body(hand)
+        dealt[near_] = [e.amount for e in world.bus.log if isinstance(e, DamageApplied)
+                        and e.target == foe]
+    out.that(dealt[True] != dealt[False], "**p12467 hurts more beside the familiar**", str(dealt))
+
+
+def an_aura_on_another_is_still_the_casters(out: Result) -> None:
+    """"Until the end of your next turn", of an aura round somebody else, is the caster's
+    next turn; and it is the caster who sustains one round a thing. #2623."""
+    from combat_engine.engine import Cast, When
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Budget
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import ActionType
+    from combat_engine.engine.zones import Zone
+
+    world, me, _ = _board()
+    enc = world.encounter
+    assert enc is not None
+    while world.turn != me:
+        enc.advance()
+    # The one whose turn comes last before the caster's next.
+    line, here = enc.order, enc.order.index(me)
+    foe = max((e for e in enemies(world, me) if e in line),
+              key=lambda e: (line.index(e) - here) % len(line))
+    c = Cast(world=world, me=me, ref="drivers:aura")
+    ring = c.aura(1, on=foe, until=When.EONT, label="ring")
+    own = c.aura(1, until=When.EONT, label="own")
+    seen: list[tuple[int, bool, bool]] = []
+    for _ in range(60):
+        enc.advance()
+        seen.append((world.turn or 0, world.get(ring, Zone) is not None,
+                     world.get(own, Zone) is not None))
+        if not any(seen[-1][1:]):
+            break
+    out.that(any(who == foe and on for who, on, _o in seen) and not any(seen[-1][1:])
+             and all(a == b for _w, a, b in seen),
+             "**an aura round a foe ends just when the caster's own does**", str(seen))
+
+    while world.turn != me:
+        enc.advance()
+    thing = c.conjure(at=(1, 1), until=When.ENCOUNTER)
+    kept = c.aura(2, on=thing, until=When.SUSTAIN, sustain=ActionType.MINOR, label="kept")
+    held = world.need(kept, Zone).effect
+    world.round += 1
+    world.need(me, Budget).refresh()
+    out.that(held is not None and held.id in
+             {a.subject for a in legal(world, enc, me) if a.kind == "sustain"},
+             "**and one round a thing is the caster's to keep up**")
 
 
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
@@ -240948,6 +241235,10 @@ DRIVERS = {
         the_hive_answers_for_its_own,
         "a card that names a family of monsters means that family (#2388)",
     ),
+    "aura_clock": (an_aura_on_another_is_still_the_casters,
+                   "an aura round somebody else runs by its caster's turns"),
+    "clauses_in_reach": (clauses_whose_verb_was_there,
+                         "a dozen powers do the last thing their cards say"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

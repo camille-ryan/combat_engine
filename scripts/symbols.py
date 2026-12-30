@@ -1381,6 +1381,7 @@ CTX_KEYS: dict[str, str] = {
     "ranged": "was it a ranged attack.",
     "reach": "the shape of the attack -- `Range.kind` verbatim.",
     "reroll_by": "the ref of whatever asked for the reroll.",
+    "holder": "who holds the creature trying to get out of a grab: `escape.attempt`.",
     "skill": "the skill being checked, lowercased.",
     "by": (
         "the **ref that opened the opportunity window**, on the ctx "

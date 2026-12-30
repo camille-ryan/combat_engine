@@ -547,13 +547,11 @@ def p10480(c: Cast) -> None:
     requires_text="needs a hand free",
 )
 def p10481(c: Cast) -> None:
-    """"The target cannot attempt to escape" needs an escape to forbid, and
-    the engine has none -- a grab is ended by whatever ends it, never by the
-    creature held. The sentence is already true here rather than written.
-    """
     if c.strike():
         c.damage(c.w(2), c.str_mod)
-        c.grab()
+        if c.grab() is not None:
+            c.bonus("no_escape", 1, on=c.target, until=When.EOTNT, kind="untyped",
+                    when=lambda ctx: ctx.get("holder") == c.me)
 
 
 @power(

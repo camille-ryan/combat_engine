@@ -237,21 +237,13 @@ def p12467(c: Cast) -> None:
     gate it on the `cf:sorcerer-f0s3` build or on an active familiar; this one
     simply reads the roll, so it qualifies for `p5845` on every character
     that holds it. `#1302`.
-
-    The claim that *"nothing in the engine is a familiar"* below is wrong
-    and is corrected rather than deleted: `query.familiar_active` and this
-    package's `has_familiar` both exist, and `p12470` beside it is written
-    against them now. What this row's Active Familiar rider waits on is
-    narrower -- 5 extra damage next to the familiar -- and it is still
-    unwritten here.
-
-    The Active Familiar rider -- 5 extra damage next to the familiar -- is
-    dropped: nothing in the engine is a familiar.
     """
     shot = c.strike()
     kind = DamageType.ACID if shot.parity == "even" else DamageType.RADIANT
     if shot:
-        c.damage("2d10", c.cha_mod, dtype=kind)
+        pet = c.familiar_active()
+        near = pet is not None and c.target is not None and c.adjacent_to(pet, c.target)
+        c.damage("2d10", c.cha_mod + (5 if near else 0), dtype=kind)
         c.push(c.dex_mod)
     else:
         c.half_damage("2d10", c.cha_mod, dtype=kind)
@@ -466,8 +458,7 @@ def p3034(c: Cast) -> None:
     if not area:
         return
     wind = c.zone(area, label=c.ref, until=When.EONT)
-    c.grant_action("move_zone", MOVE, squares_=3, on=c.me,
-                   until=When.ENCOUNTER)
+    c.grant_action("move_zone", MOVE, squares_=3, zone=wind)
     bite = c.cha_mod
 
     def gust(ev: TurnStart) -> None:

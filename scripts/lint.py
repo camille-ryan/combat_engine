@@ -1147,6 +1147,9 @@ def _subjectless_calls() -> list[tuple[str, str, str]]:
                 # subject more precisely than `on=` could. `#1642`.
                 if any(k.arg in ("on", "onto") for k in node.keywords):
                     continue
+                # `c.grant_action("move_zone", zone=)` is laid on the zone, and on nobody.
+                if f.attr == "grant_action" and any(k.arg == "zone" for k in node.keywords):
+                    continue
                 # **A positional argument is only a subject where `on` can
                 # actually be passed as one, and for 107 of these 122 verbs
                 # it cannot** -- `on` is keyword-only, so the first

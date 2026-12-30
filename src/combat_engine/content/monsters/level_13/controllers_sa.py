@@ -2537,8 +2537,7 @@ def m2329a2(c: Cast) -> None:
     # "move the zone 3 squares as a move action" -- a standing option on every later
     # turn, offered through the action menu now that
     # `move_zone` has a reader. #583
-    c.grant_action("move_zone", ActionType.MOVE, squares_=3,
-                   on=c.me, until=When.ENCOUNTER)
+    c.grant_action("move_zone", ActionType.MOVE, squares_=3, zone=zone)
 
     def again(ev: TurnStart) -> None:
         if ev.ghost or ev.actor == me or ev.actor not in c.enemies():

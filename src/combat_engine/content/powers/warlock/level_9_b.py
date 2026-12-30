@@ -30,6 +30,8 @@ from combat_engine.engine import (
     EACH_CREATURE,
     EACH_OTHER,
     FORT,
+    MINOR,
+    MOVE,
     NO_TARGET,
     ONE_CREATURE,
     PERSONAL,
@@ -295,9 +297,8 @@ def p1921(c: Cast) -> None:
     attack=Attack(CON, vs=WILL),
 )
 def p4098(c: Cast) -> None:
-    """`c.burns` is the once-a-turn bite the printed line asks for, and it
-    rolls its dice per bite. Moving the zone with a move action is not
-    written: `c.zone` has no speed and nothing offers the action."""
+    """`c.burns` is the once-a-turn bite the printed line asks for,, and it
+    rolls its dice per bite."""
     if c.target is not None and c.strike():
         c.damage("1d8", c.con_mod, dtype=DamageType.PSYCHIC)
         c.dazed(until=When.SAVE_ENDS)
@@ -305,7 +306,9 @@ def p4098(c: Cast) -> None:
         return
     area = c.area()
     if area:
-        spirits = c.zone(area, label=c.ref, until=When.EONT, difficult=True)
+        spirits = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR,
+                         difficult=True)
+        c.grant_action("move_zone", MOVE, squares_=2, zone=spirits)
         bite = f"1d8+{c.con_mod}" if c.con_mod > 0 else "1d8"
         c.burns(spirits, bite, DamageType.COLD)
 

@@ -8701,6 +8701,7 @@ class Cast:
         toward: int | None = None,
         beside: int | None = None,
         in_zone: int | None = None,
+        zone: int | None = None,
         bloodied_ally: bool = False,
         once_a_round: bool = False,
         once_a_turn: bool = False,
@@ -8708,6 +8709,9 @@ class Cast:
         until: When = When.STANCE,
     ) -> Effect | None:
         """Let a creature do an ordinary thing for a different action.
+
+        `"move_zone"` needs `zone=`, the one its card lets its owner move, and lasts as
+        long as that does: a grant to the creature moved every zone it had. #2388.
 
         "Allies within 3 squares of you can stand up as a minor action" is
         not a bonus, a condition or a power -- it is a line in the action
@@ -8762,6 +8766,18 @@ class Cast:
                 f"nothing. Pick one of {sorted(GRANTABLE)}, or add the "
                 f"reader and the word together -- see `actions.GRANTABLE`."
             )
+        if zone is not None and what != "move_zone":
+            raise ValueError(f"{self.ref}: `zone=` is for `move_zone` alone")
+        if what == "move_zone":
+            from .zones import Zone as _Zone
+
+            if zone is None:
+                raise ValueError(f"{self.ref}: say which zone moves, with `zone=`")
+            it = self.world.get(zone, _Zone)
+            if it is None:
+                return None
+            it.moves[cost] = max(it.moves.get(cost, 0), squares_)
+            return it.effect
         who = self._who(on)
         if who is None:
             return None
@@ -23097,6 +23113,7 @@ class Cast:
             obscured_for=obscured_for,
             closed_to=closed_to,
             closed_to_for=closed_to_for,
+            source=self.me,
         )
 
     def my_aura(self, label: str = "") -> int:
@@ -27800,7 +27817,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         spot = self.world.get(zone, Position)
         if spot is not None:
             spot.square = (spot.square[0] + dx, spot.square[1] + dy)
-        self.world.zones.refresh()
+        self.world.zones.refresh(zone)
         self.note(f"{self.ref}: zone {zone} moves to {min(z.squares)}")
         return True
 

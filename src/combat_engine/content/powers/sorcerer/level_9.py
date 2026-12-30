@@ -381,8 +381,7 @@ def p5856(c: Cast) -> None:
     if not area:
         return
     swirl = c.zone(area, label=c.ref, until=When.EONT)
-    c.grant_action("move_zone", MOVE, squares_=6, on=c.me,
-                   until=When.ENCOUNTER)
+    c.grant_action("move_zone", MOVE, squares_=6, zone=swirl)
 
     def whirl(ev: TurnStart) -> None:
         if not ev.ghost and ev.actor in c.world.zones.occupants(swirl):

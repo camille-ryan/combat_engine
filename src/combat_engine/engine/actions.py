@@ -4123,14 +4123,15 @@ def _recovery(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # `_granted` road `stand` above takes, because "you can use the escape
     # action as a minor action" is a printed line and a constant here left
     # it nowhere to go.
-    from .escape import fastened, grabbed
+    from .escape import fastened, grabbed, held_tight
 
     # **Or held fast by something with no grabber** -- a hold carrying an
     # `escape_dc` that names no `GRABBED_BY` pair, which is `i1481p1`'s
     # wall of thorns. Offered through the same door so the cost, the
     # granted-word road and the `Escaped` event are all shared: a row
     # watching for an escape must not have to know which kind it was.
-    if grabbed(world, actor) or fastened(world, actor) is not None:
+    if ((grabbed(world, actor) and not held_tight(world, actor))
+            or fastened(world, actor) is not None):
         costs = {ActionType.MOVE} | {
             cost for (what, cost) in _granted(world, actor) if what == "escape"
         }
@@ -4161,20 +4162,16 @@ def _recovery(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # own guard -- filtered here as well so the menu does not offer an
     # entry that would return False.
     #
-    # The granted distance is **not** carried on the `Action`. Adding a
-    # field would widen a structure the UI and the AI policy both read
-    # without running anything, for a number `perform` can read back out
-    # of `_granted` itself -- which is where every other granted word
-    # gets its parameters too.
-    for what, cost in _granted(world, actor):
-        if what != "move_zone" or not encounter.can_spend(actor, cost):
-            continue
-        from .zones import Zone as _Zone
+    # The distance is not carried on the `Action`, which the UI and the AI read: `perform`
+    # reads it back off the zone, as `c.grant_action(zone=)` laid it.
+    from .zones import Zone as _Zone
 
-        for zone, held in world.each(_Zone):
-            if held.owner == actor and held.aura is None and held.squares:
-                out.append(Action(kind="move_zone", cost=cost,
-                                  targets=(zone,)))
+    for zone, held in world.each(_Zone):
+        if held.owner != actor or held.aura is not None or not held.squares:
+            continue
+        for cost in held.moves:
+            if encounter.can_spend(actor, cost):
+                out.append(Action(kind="move_zone", cost=cost, targets=(zone,)))
 
     health = world.get(actor, Health)
     known = world.get(actor, Powers)
@@ -5686,17 +5683,11 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         return True
 
     if action.kind == "move_zone":
-        # The granted distance, read back out of `_granted` rather than
-        # carried on the `Action` -- see the offer side in `_recovery`. The
-        # largest grant wins where a creature holds two, which is the same
-        # answer `c.amount_for` gives for a raised number and for the same
-        # reason: two rows granting the move are not additive.
-        reach = max(
-            (n for (what, _c), n in _granted(world, actor).items()
-             if what == "move_zone"),
-            default=0,
-        )
+        from .zones import Zone as _Moved
+
         zone = action.targets[0] if action.targets else None
+        held = world.get(zone, _Moved) if zone is not None else None
+        reach = held.moves.get(action.cost, 0) if held is not None else 0
         if zone is None or reach <= 0:
             return False
         # Imported here because `perform` binds `Cast` in a branch further

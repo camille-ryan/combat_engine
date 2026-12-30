@@ -3434,8 +3434,11 @@ class DoorMoved(Event):
 
 @dataclass
 class ZoneEntered(Event):
+    """`carried` is the zone having been moved over them, not a step of theirs."""
+
     zone: int
     actor: int
+    carried: bool = False
 
 
 @dataclass

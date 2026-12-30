@@ -2095,7 +2095,7 @@ def m1599a1(c: Cast) -> None:
     if any(z.label == c.ref and z.owner == c.me for _zid, z in c.world.zones.all()):
         return
     zone = c.zone(c.area(), label=c.ref, until=When.ENCOUNTER, difficult=True)
-    c.grant_action("move_zone", MINOR, squares_=3, on=c.me, until=When.ENCOUNTER)
+    c.grant_action("move_zone", MINOR, squares_=3, zone=zone)
     me, ref = c.me, c.ref
 
     def sting(who: int) -> None:

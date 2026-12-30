@@ -352,7 +352,7 @@ def p67(c: Cast) -> None:
     if not area:
         return
     cloud = c.zone(area, label="p67", until=When.SUSTAIN, sustain=MINOR, obscured=Light.DARK)
-    c.grant_action("move_zone", MOVE, squares_=6, on=c.me, until=When.ENCOUNTER)
+    c.grant_action("move_zone", MOVE, squares_=6, zone=cloud)
     c.burns(cloud, 5 + c.int_mod, DamageType.POISON)
 
 

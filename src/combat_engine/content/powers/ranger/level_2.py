@@ -441,10 +441,9 @@ def p13599(c: Cast) -> None:
     zone once it is placed"; `"move_zone"` has been in `actions.GRANTABLE`
     and read by the action menu all along. #1342.
     """
-    c.zone(c.area(), until=When.ENCOUNTER, label=c.ref,
-           obscured="dark", obscured_for="enemies")
-    c.grant_action("move_zone", MOVE, squares_=5, on=c.me,
-                   until=When.ENCOUNTER)
+    zone = c.zone(c.area(), until=When.ENCOUNTER, label=c.ref,
+                  obscured="dark", obscured_for="enemies")
+    c.grant_action("move_zone", MOVE, squares_=5, zone=zone)
 
 
 @power(

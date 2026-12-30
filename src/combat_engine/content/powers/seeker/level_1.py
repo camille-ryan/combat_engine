@@ -26,6 +26,7 @@ from combat_engine.engine import (
     EACH_ENEMY,
     ENCOUNTER,
     FORT,
+    MINOR,
     MOVE,
     ONE_CREATURE,
     REF,
@@ -213,14 +214,13 @@ def p11467(c: Cast) -> None:
 )
 def p11468(c: Cast) -> None:
     """The zone is an Effect line, so it is laid whether or not the shot
-    landed. "As a minor action you can end the zone" is dropped: nothing can
-    declare an action whose whole content is ending an effect."""
+    landed."""
     if c.strike():
         c.damage(c.w(), c.wis_mod, dtype=DamageType.COLD)
         c.immobilized(until=When.SAVE_ENDS)
     else:
         c.half_damage(c.w(), c.wis_mod, dtype=DamageType.COLD)
-    c.hazard(
+    ice = c.hazard(
         spread({c.there}, 1),
         5,
         DamageType.COLD,
@@ -228,6 +228,7 @@ def p11468(c: Cast) -> None:
         difficult=True,
         sustain=None,
     )
+    c.endable(ice, MINOR)
 
 
 @power(
@@ -309,8 +310,7 @@ def p11470(c: Cast) -> None:
     if c.first:
         zone = c.zone(c.area(), until=When.EONT, difficult=True,
                       difficult_in_flight=True)
-        c.grant_action("move_zone", MOVE, squares_=4, on=c.me,
-                       until=When.ENCOUNTER)
+        c.grant_action("move_zone", MOVE, squares_=4, zone=zone)
         on_enemies_within(
             c,
             zone,

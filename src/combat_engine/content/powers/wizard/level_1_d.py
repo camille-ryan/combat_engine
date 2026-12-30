@@ -54,6 +54,7 @@ from combat_engine.engine import (
     Melee,
     Mod,
     MoveEnd,
+    PowerUsed,
     Ranged,
     Summon,
     TurnEnd,
@@ -68,7 +69,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.components import Conjuration, Position, Powers
 from combat_engine.engine.events import LeaveSquare, MoveStart
-from combat_engine.engine.query import alive, nearest_creature
+from combat_engine.engine.query import alive, distance_between, nearest_creature
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
 
@@ -431,14 +432,22 @@ def p5799(c: Cast) -> None:
     attack=Attack(INT, vs=REF),
 )
 def p5800(c: Cast) -> None:
-    """Two clauses are left off. Concealment at more than five squares has no
-    expression -- the engine keeps no concealment state, and there is nowhere
-    to hang one that depends on how far away the attacker is standing. The
-    rider naming a class feature has nothing to name: no such feature is
-    declared.
-    """
+    """The last line is no part of the Hit, so it stands whether or not this lands."""
     if c.strike():
         c.damage("1d6", c.int_mod, dtype=DamageType.ACID)
+        foe = c.target
+        for who in (c.me, *c.allies(), *c.enemies()):
+            if who != foe:
+                c.conceal(on=who, until=When.EONT, when=lambda ctx, who=who: (
+                    ctx.get("attacker") == foe and distance_between(c.world, foe, who) > 5))
+
+    def splash(ev: PowerUsed) -> None:
+        by = getattr(ev.trigger, "attacker", None)
+        if ev.actor == c.me and ev.power == "cf:wizard-arcanist-f0c2" and by is not None:
+            c.flat(c.int_mod, dtype=DamageType.ACID, on=by)
+            c.world.effects.end(waiting, "it is spent")
+
+    waiting = c.watch(PowerUsed, splash, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} acid")
 
 
 @power(

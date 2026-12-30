@@ -175,8 +175,7 @@ def p11283(c: Cast) -> None:
     monster rows grant it this way. #1342."""
     if c.first:
         light = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR)
-        c.grant_action("move_zone", MOVE, squares_=6, on=c.me,
-                       until=When.ENCOUNTER)
+        c.grant_action("move_zone", MOVE, squares_=6, zone=light)
         for foe in c.enemies():
             for what in ("attack", "save", *DEFENCES):
                 c.penalty(

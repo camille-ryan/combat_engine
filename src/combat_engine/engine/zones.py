@@ -587,6 +587,9 @@ class Zone:
     #: `fires_when_broken` reads `hp`. One event serves both and they
     #: cannot be confused for each other.
     fires_at: int = 0
+    #: *"As a move action, you can move the zone 5 squares"*: what it costs its owner, and
+    #: how far. `c.grant_action("move_zone", zone=)` lays it. #2388.
+    moves: dict[ActionType, int] = field(default_factory=dict)
     #: The effect whose duration this zone lives on.
     effect: Effect | None = field(default=None, repr=False)
 
@@ -964,8 +967,11 @@ class Zones:
         obscured_for: str = "",
         closed_to: frozenset[str] | set[str] | None = None,
         closed_to_for: str = "",
+        source: int | None = None,
     ) -> int:
-        """An aura follows its owner. A power that says "enemies adjacent to
+        """`source` is whose hold it is, when that isn't the creature it follows. #2623.
+
+        An aura follows its owner. A power that says "enemies adjacent to
         you" is an aura 1 and gets no special mechanism of its own.
 
         **`obscured` is the same story one field over.** `Zone.obscured`
@@ -993,15 +999,15 @@ class Zones:
                     obscured_for=obscured_for,
                     closed_to=bars, closed_to_for=closed_to_for)
         zone.squares = self.world.grid.around(squares(self.world, owner), radius)
-        return self._spawn(zone, when, sustain)
+        return self._spawn(zone, when, sustain, source=source)
 
     def _spawn(self, zone: Zone, when: When,
                sustain: ActionType | None = None,
-               sustain_inside: bool = False) -> int:
+               sustain_inside: bool = False, *, source: int | None = None) -> int:
         eid = self.world.spawn(zone, Ident(ref=f"z:{zone.label}"))
         zone.effect = self.world.effects.apply(
             eid,
-            zone.owner,
+            zone.owner if source is None else source,
             when,
             label=f"zone {zone.label}",
             on_end=[lambda: self.end(eid, "duration")],
@@ -1114,8 +1120,9 @@ class Zones:
                     out.append(zone)
         return out
 
-    def refresh(self) -> None:
-        """Recompute aura footprints and diff who is standing in what."""
+    def refresh(self, moved: int | None = None) -> None:
+        """Recompute aura footprints and diff who is standing in what. `moved` is the zone
+        somebody has just moved."""
         for eid, zone in self.all():
             # **"Death Ends: If you die, the zone ends immediately."** Two
             # things were wrong and they compounded, so neither a zone nor
@@ -1176,7 +1183,7 @@ class Zones:
             was = self.inside.setdefault(eid, set())
             now = {c for c in creatures(self.world) if squares(self.world, c) & zone.squares}
             for actor in sorted(now - was):
-                self.world.bus.emit(ZoneEntered(zone=eid, actor=actor))
+                self.world.bus.emit(ZoneEntered(zone=eid, actor=actor, carried=eid == moved))
             for actor in sorted(was - now):
                 self.world.bus.emit(ZoneExited(zone=eid, actor=actor))
             self.inside[eid] = now
