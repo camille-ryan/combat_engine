@@ -79,6 +79,7 @@ from .types import Relation as _Relation
 if TYPE_CHECKING:
     from .ecs import World
     from .events import OpportunityWindow
+    from .made import Share
 
 Body = Callable[[Cast], None]
 
@@ -3046,12 +3047,13 @@ class Power:
 
     def hit_chance(
         self, world: World, actor: int, target: int, branch: int = 0, augment: int = 0,
-        weapon: str = "", how: str = "",
+        weapon: str = "", how: str = "", into: list[Share] | None = None,
     ) -> float | None:
         """Probability this power hits, or **None** when there is no attack line.
 
         `weapon` is the held one it would be shot or thrown with, by ref. `how` is
-        "charge" or "opportunity" when it would be made as one. #2219.
+        "charge" or "opportunity" when it would be made as one. #2219. `into` is filled
+        with what the situation adds and takes, a `Share` each.
 
         It used to return 0.5 for a row that declared none, described as an
         honest "no idea". It is not honest, because 0.5 is a *score*: the caller
@@ -3076,7 +3078,8 @@ class Power:
         gear = world.get(actor, Gear) if weapon else None
         if gear is not None and gear.aiming != weapon:
             with gear.taking(weapon):
-                return self.hit_chance(world, actor, target, branch, augment, weapon, how)
+                return self.hit_chance(
+                    world, actor, target, branch, augment, weapon, how, into)
         from combat_engine.engine.resolve import forecast_ctx, situational_attack
 
         row, flat = self, 0
@@ -3090,7 +3093,7 @@ class Power:
             ctx |= {"granted_by": actor, "granted_via": self.ref}
         bonus = flat + line.bonus_for(world, actor, row.ref, branch) + situational_attack(
             world, actor, target, row.ref, ctx, ca=ctx["advantage"], charge=ctx["charge"],
-            branch=branch)
+            branch=branch, into=into)
         need = defence(world, target, line.vs, ctx) - bonus
         got = min(0.95, max(0.05, (21 - need) / 20))
         return 1 - (1 - got) ** 2 if attack_rolls_twice(world, actor, ctx) else got

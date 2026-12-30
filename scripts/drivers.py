@@ -123722,11 +123722,13 @@ def a_door_on_a_line_reaches_the_page(out: Result) -> None:
 def a_charge_is_shown_at_its_own_odds(out: Result) -> None:
     """*"You gain a +1 bonus to the attack roll of your charge attack."* The page showed the
     odds of the same blow made standing still. The blow really struck is the measure. #2219."""
-    from combat_engine.api import render
+    from combat_engine.api import render, sums
     from combat_engine.api.session import Session
-    from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.components import Mod, Mods, Position, Trap
     from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.made import Share
     from combat_engine.engine.query import creatures
+    from combat_engine.engine.types import Light
     from combat_engine.policy.threat import expected_vs
 
     def alone(seed: int) -> tuple[Any, int, int, int | None]:
@@ -123770,6 +123772,37 @@ def a_charge_is_shown_at_its_own_odds(out: Result) -> None:
              f"{action.ref} {shown and shown.hit_chance} {real}")
     out.that(shown is not None and shown.expected_damage == asked["charge"] > asked[""],
              "and what it deals on average goes by those odds", f"{shown} {asked}")
+    out.that(shown is not None and "to hit (" in shown.summary and "+1 charge" in shown.summary,
+             "and says what the situation does to them", str(shown and shown.summary))
+
+    # The same blow at a foe in poor light, and at one in plain sight.
+    said = {}
+    for dark in (False, True):
+        session, hero, foe, _ = alone(seed)
+        world = session.world
+        world.grid.lift(foe)
+        world.need(foe, Position).square = (3, 5)
+        world.grid.place(foe, world.need(foe, Position).squares)
+        if dark:
+            world.grid.light.update(dict.fromkeys([(3, 5)], Light.DIM))
+        said[dark] = next((o.forecast.summary for o in render.state(session).options
+                           if o.kind == "power" and o.forecast
+                           and o.targets == [session.wire.id(foe)]), "")
+    out.that("concealment" in said[True] and "concealment" not in said[False] and said[False] != "",
+             "a foe hard to see says so in the odds, and one in plain sight doesn't", str(said))
+
+    # Its own lasting bonus is in the chance and not in the words.
+    before = next(o.forecast for o in render.state(session).options if o.kind == "power"
+                  and o.forecast and o.targets == [session.wire.id(foe)])
+    world.need(hero, Mods).items.append(Mod("attack", 2, "feat", label="f316"))
+    after = next(o.forecast for o in render.state(session).options if o.kind == "power"
+                 and o.forecast and o.targets == [session.wire.id(foe)])
+    out.that(must(after, "odds").hit_chance == round(must(before, "odds").hit_chance + 0.1, 3)
+             and must(after, "odds").summary.count("+") == must(before, "odds").summary.count("+"),
+             "a hero's own bonus counts and isn't told as the situation", f"{before} {after}")
+    near, far = [Share(2, "advantage"), Share(-2, "cover")], [Share(-2, "cover")]
+    out.that(sums.because(session.wire, [near, far]) == "-2 cover",
+             "a blast tells what holds for every target", sums.because(session.wire, [near, far]))
 
 
 def the_page_is_told_of_heights(out: Result) -> None:
