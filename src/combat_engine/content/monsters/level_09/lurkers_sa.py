@@ -82,7 +82,11 @@ from combat_engine.engine.events import (
     MoveEnd,
 )
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import has_combat_advantage, unseen_by
+from combat_engine.engine.query import (
+    has_combat_advantage,
+    types_of,
+    unseen_by,
+)
 from combat_engine.engine.triggers import Trigger, by_me, targets_me
 
 # --------------------------------------------------------------------------
@@ -174,7 +178,7 @@ def m1083a3(c: Cast) -> None:
     me = c.me
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             c.penalty("attack", 2, on=me, until=When.SONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label=f"{c.ref} glare")
@@ -1062,16 +1066,17 @@ def m5132a4(c: Cast) -> None:
     on=Trigger(
         DamageApplied,
         lambda world, me, ev: ev.target == me
-        and ev.dtype in (
+        and any(d in (
             DamageType.ACID, DamageType.COLD, DamageType.FIRE,
             DamageType.LIGHTNING, DamageType.THUNDER,
-        ),
+        ) for d in ev.types()),
         "the m5132 takes acid, cold, fire, lightning, or thunder damage",
     ),
 )
 def m5132a5(c: Cast) -> None:
-    hit_type = getattr(c.trigger, "dtype", None)
-    if hit_type is not None:
+    while c.end_effect(on=c.me, against=c.ref):  # "or until it uses it again"
+        pass
+    for hit_type in types_of(c.trigger):
         c.resist(5, hit_type, on=c.me, until=When.ENCOUNTER)
 
 

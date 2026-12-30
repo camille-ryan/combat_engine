@@ -84,7 +84,13 @@ from combat_engine.engine.cast import (
     MANOEUVRE_BULL_RUSH,
     MANOEUVRE_BULL_RUSH_FOLLOW,
 )
-from combat_engine.engine.query import bloodied, line_of_effect, squares, unseen_by
+from combat_engine.engine.query import (
+    bloodied,
+    line_of_effect,
+    squares,
+    types_of,
+    unseen_by,
+)
 from combat_engine.engine.skills import modifier
 from combat_engine.engine.triggers import struck_bloodied
 
@@ -162,6 +168,13 @@ def _vs_ac_or_ref(world: World, me: int, ev: Any) -> bool:
 
 
 # -- r1 ---------------------------------------------------------------------
+
+
+def _my_breath_on_me(world: World, me: int, ev: Any) -> bool:
+    if ev.target != me:
+        return False
+    mine = breath_type(Cast(world=world, me=me, ref="p1448"))
+    return bool(types_of(ev, None if mine is None else (mine,)))
 
 
 def breath_type(
@@ -302,7 +315,7 @@ def p1448(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you take damage of the type you chose for your p1448 power",
-    on=Trigger(DamageRolled, targets_me, "you take damage"),
+    on=Trigger(DamageRolled, _my_breath_on_me, "you take damage of your breath's type"),
 )
 def p16381(c: Cast) -> None:
     """The bound type is read off the build, the way `p1448` reads it. A
@@ -317,11 +330,9 @@ def p16381(c: Cast) -> None:
     on this row's own board: `c.element` is `None` and nothing else was
     asked. `#1630`."""
     ev = c.trigger
-    took = getattr(ev, "dtype", None)
     mine = breath_type(c, on=c.me)
-    if took is None or (mine is not None and took is not mine):
-        return
-    c.resist(5 + c.level // 2, took, until=When.ENCOUNTER, on=c.me)
+    for took in types_of(ev, None if mine is None else (mine,)):
+        c.resist(5 + c.level // 2, took, until=When.ENCOUNTER, on=c.me)
 
 
 # -- r2 ---------------------------------------------------------------------

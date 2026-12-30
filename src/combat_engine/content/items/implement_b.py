@@ -184,7 +184,12 @@ from combat_engine.engine.components import Powers
 from combat_engine.engine.dsl import get as _dsl_get
 from combat_engine.engine.events import PowerResolved
 from combat_engine.engine.grid import distance
-from combat_engine.engine.query import charging, creatures, squares
+from combat_engine.engine.query import (
+    charging,
+    creatures,
+    squares,
+    types_in,
+)
 from combat_engine.engine.query import spared_count as _spared_count
 from combat_engine.engine.triggers import beside_me, struck_unbloodied
 from combat_engine.engine.zones import Zone
@@ -501,7 +506,7 @@ def _moved_with(c: Cast, also: Any = None) -> Any:
 
 def _of_type(*types: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") in types
+        return any(d in types for d in types_in(ctx))
 
     return gate
 
@@ -4222,7 +4227,7 @@ def i3075x1(c: Cast) -> None:
     ongoing fire damage" narrows: `dtype` is set only for an effect that
     burns. No type word on the card, so untyped."""
     c.bonus("save", 2, on=c.me, until=When.ENCOUNTER,
-            when=lambda ctx: ctx["dtype"] is DamageType.FIRE)
+            when=lambda ctx: DamageType.FIRE in types_in(ctx))
 
 
 @power(
@@ -6131,7 +6136,7 @@ def i3435x1(c: Cast) -> None:
     def scorched(ev: DamageApplied) -> None:
         if ev.target != c.me:
             return
-        if ev.dtype not in (DamageType.ACID, DamageType.FIRE):
+        if not any(d in (DamageType.ACID, DamageType.FIRE) for d in ev.types()):
             return
         c.bonus("speed", 2, kind="item", on=c.me, until=When.EONT)
 

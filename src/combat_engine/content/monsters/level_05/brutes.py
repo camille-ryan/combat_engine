@@ -1555,7 +1555,7 @@ def m247a0(c: Cast) -> None:
     me = c.me
 
     def slacken(ev: DamageApplied) -> None:
-        if ev.target != me or ev.dtype is not DamageType.RADIANT or ev.amount <= 0:
+        if ev.target != me or DamageType.RADIANT not in ev.types() or ev.amount <= 0:
             return
         for victim in c.suffering(by=me):
             for eff in list(c.world.effects.of(victim)):

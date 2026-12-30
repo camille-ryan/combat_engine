@@ -150,7 +150,7 @@ def p8243(c: Cast) -> None:
     def fed(ev: DamageApplied) -> None:
         if (
             ev.target == victim
-            and ev.dtype is DamageType.PSYCHIC
+            and DamageType.PSYCHIC in ev.types()
             and c.distance(victim) <= 10
         ):
             c.temp_hp(gain, on=c.me)

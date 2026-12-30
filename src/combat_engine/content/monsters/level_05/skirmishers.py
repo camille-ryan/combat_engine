@@ -2014,10 +2014,10 @@ def m690a0(c: Cast) -> None:
     def half(ev: DamageRolled) -> None:
         if ev.target != me or ev.amount <= 0:
             return
-        if ev.dtype is DamageType.RADIANT:
+        if DamageType.RADIANT in ev.types():
             doused.append(1)
             return
-        if not doused and ev.dtype is not DamageType.FORCE:
+        if not doused and DamageType.FORCE not in ev.types():
             ev.amount //= 2
 
     def dawn(ev: TurnStart) -> None:

@@ -102,7 +102,10 @@ from combat_engine.engine.events import (
     PowerResolved,
     RelationSet,
 )
-from combat_engine.engine.query import light_level
+from combat_engine.engine.query import (
+    light_level,
+    types_of,
+)
 from combat_engine.engine.types import (
     Light,
 )
@@ -154,7 +157,7 @@ def _arcane_miss(world: World, me: int, ev: object) -> bool:
 
 
 def _fire_on_me(world: World, me: int, ev: object) -> bool:
-    return getattr(ev, "dtype", None) is DamageType.FIRE
+    return DamageType.FIRE in types_of(ev)
 
 
 def _area_or_close(world: World, me: int, ev: object) -> bool:
@@ -384,14 +387,13 @@ def p12749(c: Cast) -> None:
     ev = c.trigger
     if ev is not None and hasattr(ev, "amount"):
         ev.amount //= 2
-    dtype = getattr(ev, "dtype", DamageType.UNTYPED)
-    if dtype is DamageType.UNTYPED:
+    words = {Keyword(kind.value) for kind in types_of(ev)}
+    if not words:
         return
-    word = Keyword(dtype.value)
 
     def shares(ctx: dict[str, object]) -> bool:
         p = get(str(ctx.get("power", "")))
-        return p is not None and p.cls == "wizard" and word in p.keywords
+        return p is not None and p.cls == "wizard" and bool(words & set(p.keywords))
 
     c.bonus("damage", 5, on=c.me, until=When.EONT, kind="power", when=shares)
 

@@ -1916,7 +1916,7 @@ def p16029(c: Cast) -> None:
             # "Nothing can reduce the damage you take" -- the sharer's
             # own resistance used to eat part of the half it took on,
             # which is the clause this row was dropping.
-            c.flat(taken, dtype=ev.dtype, on=c.me, unpreventable=True)
+            c.flat(taken, dtypes=ev.types(), on=c.me, unpreventable=True)
 
     c.watch(DamageRolled, share, until=When.EONT, window=Window.BEFORE)
 

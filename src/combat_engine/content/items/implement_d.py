@@ -127,7 +127,10 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.dsl import keywords_of
 from combat_engine.engine.events import WeaponHeld
-from combat_engine.engine.query import is_
+from combat_engine.engine.query import (
+    is_,
+    types_in,
+)
 
 ITEM = "item"
 
@@ -204,7 +207,7 @@ def _is_melee(ctx: dict[str, Any]) -> bool:
 
 def _of_type(*types: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") in types
+        return any(d in types for d in types_in(ctx))
 
     return gate
 
@@ -700,7 +703,7 @@ def i3191x1(c: Cast) -> None:
     chosen = pick if pick is not None else DamageType.FIRE
 
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") is chosen and Keyword.ARCANE in _keywords_of(
+        return chosen in types_in(ctx) and Keyword.ARCANE in _keywords_of(
             ctx.get("power")
         )
 
@@ -1523,11 +1526,10 @@ def i2317x1(c: Cast) -> None:
         p = get(ev.detail)
         if p is None or p.cls != "invoker":
             return
-        standing = c.resistances(on=ev.target).get(ev.dtype, 0)
-        if standing > 0:
-            c.resist(
-                -min(plus, standing), ev.dtype, on=ev.target, until=When.EONT
-            )
+        for kind in ev.types():
+            standing = c.resistances(on=ev.target).get(kind, 0)
+            if standing > 0:
+                c.resist(-min(plus, standing), kind, on=ev.target, until=When.EONT)
 
     c.watch(DamageApplied, blunted, until=When.ENCOUNTER)
 

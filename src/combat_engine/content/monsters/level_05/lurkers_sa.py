@@ -767,7 +767,7 @@ def m1986a0(c: Cast) -> None:
     me = c.me
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             c.forbid("m1986a4", on=me, until=When.EONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label=f"{c.ref} scorched")
@@ -1527,7 +1527,7 @@ def m5302a1(c: Cast) -> None:
               when=lambda ctx: c.terrain("sunlight"))
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             c.penalty("attack", 2, on=me, until=When.EONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label=f"{c.ref} sunburn")
@@ -1640,7 +1640,7 @@ def m5311a0(c: Cast) -> None:
     me = c.me
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             c.forbid("m5311a2", on=me, until=When.EONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label=f"{c.ref} scorched")

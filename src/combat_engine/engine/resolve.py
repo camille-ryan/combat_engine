@@ -1755,8 +1755,7 @@ def _ignored_resist(
     necrotic resistance" is a thing the character has, not a thing done to
     the creature in front of them.
 
-    A rider of two types is walked through only as far as both are, which
-    is the same `min` the resistance itself is read with.
+    `deal_damage` asks one type at a time; asked of two, it is the smaller.
     """
     specific = min(
         (_mods(world, source, f"ignore resist {t.value}", ctx) for t in types),
@@ -2516,7 +2515,7 @@ def deal_damage(
         # `c.resist(when=)` were written against that.
         resist_ctx = {**dmg_ctx, "dtype": dtype.value, "dtypes": types}
         for part_types, value in parts:
-            resist = min(_resists(world, target, t, defences, resist_ctx) for t in part_types)
+            floor = 0
             if all(t in defences.immune for t in part_types):
                 # Immunity is not resistance and is not capped with it: a
                 # part the target is immune to is simply not there.
@@ -2528,8 +2527,14 @@ def deal_damage(
                 if becomes is None:
                     ignored += value
                     continue
-                resist = max(resist, becomes)
-            resist = max(0, resist - _ignored_resist(world, source, part_types, dmg_ctx))
+                floor = becomes
+            # Each type by itself, then the weakest: walking through 5 of fire helps a blow of
+            # cold and fire against a creature that resists 10 fire and 30 cold. #2388.
+            resist = min(
+                max(0, max(floor, _resists(world, target, t, defences, resist_ctx))
+                    - _ignored_resist(world, source, (t,), dmg_ctx))
+                for t in part_types
+            )
             worst_vuln = max(
                 worst_vuln,
                 max(defences.vulnerable.get(t, 0) for t in part_types),

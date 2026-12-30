@@ -282,7 +282,7 @@ def m1192a2(c: Cast) -> None:
             return
         taken = c.halve(ev)
         if taken:
-            c.flat(taken, dtype=ev.dtype, on=victim)
+            c.flat(taken, dtypes=ev.types(), on=victim)
 
     c.watch(TurnStart, burn, until=When.ENCOUNTER, on=me, label=f"{c.ref} burn")
     c.watch(
@@ -1911,7 +1911,7 @@ def m5373a1(c: Cast) -> None:
     c.penalty("attack", 2, on=me, until=When.ENCOUNTER, when=lambda ctx: c.terrain("sunlight"))
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             c.penalty("attack", 2, on=me, until=When.EONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label="m5373a1")
@@ -2251,7 +2251,7 @@ def m5828a0(c: Cast) -> None:
     me = c.me
 
     def ward(ev: DamageRolled) -> None:
-        if ev.target == me and ev.dtype is not DamageType.FORCE:
+        if ev.target == me and DamageType.FORCE not in ev.types():
             c.halve(ev)
 
     c.watch(
@@ -2641,7 +2641,7 @@ def m6112a0(c: Cast) -> None:
     me = c.me
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype in (DamageType.COLD, DamageType.RADIANT):
+        if ev.target == me and any(d in (DamageType.COLD, DamageType.RADIANT) for d in ev.types()):
             c.forbid("m6112a3", on=me, until=When.EONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label="m6112a0")
@@ -2726,7 +2726,10 @@ def m6112a2(c: Cast) -> None:
     this throw and reads the disease's ref out of the save context.
     """
     me = c.me
-    _recharge_on(c, DamageApplied, lambda ev: ev.target == me and ev.dtype is DamageType.LIGHTNING)
+    _recharge_on(
+        c, DamageApplied,
+        lambda ev: ev.target == me and DamageType.LIGHTNING in ev.types(),
+    )
     victim = c.target
     if c.strike():
         c.hit()

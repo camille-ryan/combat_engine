@@ -132,6 +132,7 @@ from combat_engine.engine.query import (
     flanked_by,
     is_,
     squares,
+    types_of,
 )
 from combat_engine.engine.triggers import (
     Trigger,
@@ -253,7 +254,7 @@ def _necrotic_hurt(world: World, me: int, ev: Any) -> bool:
     return (
         getattr(ev, "target", None) == me
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) is DamageType.NECROTIC
+        and DamageType.NECROTIC in types_of(ev)
     )
 
 

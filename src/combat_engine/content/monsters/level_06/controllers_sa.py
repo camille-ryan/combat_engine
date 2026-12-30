@@ -117,6 +117,7 @@ from combat_engine.engine.query import (
     is_trap,
     squares,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import (
     Trigger,
@@ -1682,7 +1683,7 @@ def m1680a5(c: Cast) -> None:
     trigger="it is damaged by a necrotic attack",
     on=Trigger(
         DamageApplied,
-        lambda world, me, ev: ev.target == me and ev.dtype == DamageType.NECROTIC,
+        lambda world, me, ev: ev.target == me and DamageType.NECROTIC in ev.types(),
         "it is damaged by a necrotic attack",
     ),
 )
@@ -2834,7 +2835,7 @@ def m5087a3(c: Cast) -> None:
 
     def took(ev: DamageApplied) -> None:
         if ev.target == me:
-            last["lethal"] = ev.dtype in (DamageType.ACID, DamageType.FIRE)
+            last["lethal"] = any(d in (DamageType.ACID, DamageType.FIRE) for d in ev.types())
 
     def drop(ev: Dropped) -> None:
         if ev.actor == me and not last["lethal"]:
@@ -3412,16 +3413,22 @@ def m5611a2(c: Cast) -> None:
     trigger="it takes acid, cold, fire, lightning, or thunder damage",
     on=Trigger(
         DamageApplied,
-        lambda world, me, ev: ev.target == me and ev.dtype in (
+        lambda world, me, ev: ev.target == me and any(d in (
             DamageType.ACID, DamageType.COLD, DamageType.FIRE,
             DamageType.LIGHTNING, DamageType.THUNDER,
-        ),
+        ) for d in ev.types()),
         "it takes acid, cold, fire, lightning or thunder damage",
     ),
 )
 def m5611a3(c: Cast) -> None:
     ev = c.trigger
-    c.resist(5, getattr(ev, "dtype", DamageType.UNTYPED), on=c.me, until=When.ENCOUNTER)
+    while c.end_effect(on=c.me, against=c.ref):  # "or until it uses it again"
+        pass
+    for kind in types_of(ev, (
+        DamageType.ACID, DamageType.COLD, DamageType.FIRE,
+        DamageType.LIGHTNING, DamageType.THUNDER,
+    )):
+        c.resist(5, kind, on=c.me, until=When.ENCOUNTER)
 
 
 # ==========================================================================

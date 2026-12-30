@@ -272,6 +272,10 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Was this attack made with a weapon of one of those groups?
 - `query.takes_half(world: 'World', eid: 'int', dtypes: 'frozenset[DamageType]' = frozenset(), ctx: 'dict[str, Any] | None' = None) -> 'bool'`
   - Insubstantial: everything that reaches this creature is halved.
+- `query.types_in(ctx: 'dict[str, Any]') -> 'tuple[DamageType | str, ...]'`
+  - Every damage type of the blow, or of the burn, a gate is being asked about.
+- `query.types_of(ev: 'Any', among: 'Collection[DamageType] | None' = None) -> 'tuple[DamageType, ...]'`
+  - Every type the blow in this event was, or those of them a card lists. Untyped damage
 
 ## what a creature may do
 

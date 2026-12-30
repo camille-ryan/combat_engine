@@ -663,7 +663,7 @@ def f2083(c: Cast) -> None:
     pair = (DamageType.NECROTIC, DamageType.POISON)
 
     def spread(ev: DamageRolled) -> None:
-        if ev.source != me or ev.dtype not in pair:
+        if ev.source != me or not any(d in pair for d in ev.types()):
             return
         p = get(ev.detail or "")
         if p is not None and p.cls == "warlock":

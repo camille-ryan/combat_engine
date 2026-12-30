@@ -161,6 +161,7 @@ from combat_engine.engine.query import (
     flanked_by,
     has_combat_advantage,
     since_turn_began,
+    types_in,
 )
 from combat_engine.engine.triggers import Window
 
@@ -440,7 +441,7 @@ def f1230(c: Cast) -> None:
     c.bonus(
         "save", 2, on=me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: bool(ctx.get("ongoing"))
-        and ctx.get("dtype") is DamageType.NECROTIC,
+        and DamageType.NECROTIC in types_in(ctx),
     )
 
 
@@ -452,7 +453,7 @@ def f1241(c: Cast) -> None:
     c.bonus(
         "save", 2, on=me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: bool(ctx.get("ongoing"))
-        and ctx.get("dtype") is DamageType.COLD,
+        and DamageType.COLD in types_in(ctx),
     )
 
 
@@ -465,7 +466,7 @@ def f1260(c: Cast) -> None:
     c.bonus(
         "save", c.con_mod, on=me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: Keyword.POISON in ctx.get("keywords", ())
-        or ctx.get("dtype") is DamageType.POISON,
+        or DamageType.POISON in types_in(ctx),
     )
 
 
@@ -488,7 +489,7 @@ def f1292(c: Cast) -> None:
     the damage context carries. The Thievery training is not a fight."""
     c.ignore_resistance(
         5, DamageType.POISON, on=c.me, until=When.ENCOUNTER, immunity=20,
-        when=lambda ctx: ctx.get("dtype") is DamageType.POISON,
+        when=lambda ctx: DamageType.POISON in types_in(ctx),
     )
 
 

@@ -9,7 +9,7 @@ nothing stores it; it is recomputed from the board whenever an attack asks.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from functools import cache, lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -3660,6 +3660,25 @@ def threatened_by(world: World, eid: int) -> list[int]:
         and world.grid.around(squares(world, foe), _threat(world, foe, eid))
         & squares(world, eid)
     )
+
+
+def types_of(ev: Any, among: Collection[DamageType] | None = None) -> tuple[DamageType, ...]:
+    """Every type the blow in this event was, or those of them a card lists. Untyped damage
+    has none. "Resist 10 to the triggering damage type" is one resistance for each. #2388."""
+    kinds = ev.types() if hasattr(ev, "types") else ()
+    return tuple(k for k in kinds
+                 if k is not DamageType.UNTYPED and (among is None or k in among))
+
+
+def types_in(ctx: dict[str, Any]) -> tuple[DamageType | str, ...]:
+    """Every damage type of the blow, or of the burn, a gate is being asked about.
+
+    `ctx["dtype"]` is one of them: a blow of cold and radiant damage is radiant, and a gate
+    reading the one key missed it whenever radiant was printed second. `ev.types()` is the
+    same question of an event. #2388.
+    """
+    one = ctx.get("dtype")
+    return tuple(ctx.get("dtypes") or (() if one is None else (one,)))
 
 
 def ignores_difficult(

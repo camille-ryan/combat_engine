@@ -954,7 +954,7 @@ def m5002a4(c: Cast) -> None:
     _recharge_on(
         c,
         DamageApplied,
-        lambda ev: ev.target == me and ev.amount > 0 and ev.dtype is DamageType.PSYCHIC,
+        lambda ev: ev.target == me and ev.amount > 0 and DamageType.PSYCHIC in ev.types(),
     )
     victim = getattr(c.trigger, "target", None)
     if victim is not None:

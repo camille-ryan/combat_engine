@@ -1478,7 +1478,7 @@ def f3528(c: Cast) -> None:
 
 
 def _elemental_blow(world: Any, me: int, ev: Any) -> bool:
-    return ev.target == me and ev.dtype in ELEMENTS
+    return ev.target == me and any(d in ELEMENTS for d in ev.types())
 
 
 @power("f3529b", level=1, cls="", usage=ENCOUNTER,
@@ -1497,7 +1497,7 @@ def f3529b(c: Cast) -> None:
     the trigger was declared on to read."""
     c.halve(c.trigger)
     c.bonus("damage", 0, dice="1d6", on=c.me, until=When.EONT, once=True,
-            dtype=c.trigger.dtype)
+            dtype=c.trigger.types())
 
 
 @power("f3530", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

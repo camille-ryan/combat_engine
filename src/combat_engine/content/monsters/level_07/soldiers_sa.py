@@ -282,7 +282,7 @@ def _halves_a_hit_onto_me(c: Cast, radius: int) -> bool:
         return False
     share = whole // 2
     ev.amount = share
-    c.flat(share, dtype=ev.dtype, on=c.me)
+    c.flat(share, dtypes=ev.types(), on=c.me)
     return True
 
 
@@ -2627,7 +2627,7 @@ def m5949a0(c: Cast) -> None:
     me = c.me
     if not _armed(c, "m5949a0 scorch watch"):
         def scorched(ev: DamageApplied) -> None:
-            if ev.target == me and ev.dtype is DamageType.RADIANT:
+            if ev.target == me and DamageType.RADIANT in ev.types():
                 c.effect("m5949a0 scorched", on=me, until=When.EONT)
 
         c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label="m5949a0 scorch watch")
@@ -3026,7 +3026,7 @@ def m884a3(c: Cast) -> None:
         return
     share = whole // 2
     ev.amount = whole - share
-    c.flat(share, dtype=ev.dtype, on=c.me)
+    c.flat(share, dtypes=ev.types(), on=c.me)
 
 
 @power(

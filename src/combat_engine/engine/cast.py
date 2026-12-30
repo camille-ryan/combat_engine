@@ -17005,6 +17005,7 @@ class Cast:
             getattr(ev, "dtype", DamageType.UNTYPED), f"{self.ref} (absorbed)",
             from_attack=False,
             unpreventable=raw,
+            dtypes=ev.types() if hasattr(ev, "types") else (),
         )
 
     def reduce(self, amount: int, ev: Any = None) -> int:
@@ -28154,7 +28155,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             if done or rolled.source != attacker or rolled.detail != power:
                 return
             done.append(True)
-            self.flat(rolled.amount, dtype=rolled.dtype, on=who)
+            self.flat(rolled.amount, dtypes=rolled.types(), on=who)
 
         self.watch(
             DamageRolled, echo, until=When.EOT, on=self.me,

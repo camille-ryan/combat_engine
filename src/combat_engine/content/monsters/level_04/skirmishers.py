@@ -1369,7 +1369,7 @@ def m3055a2(c: Cast) -> None:
         half = ev.amount // 2
         ev.amount -= half
         if half:
-            c.flat(half, dtype=ev.dtype, on=held[0])
+            c.flat(half, dtypes=ev.types(), on=held[0])
 
     shared = c.watch(
         DamageRolled, split, until=When.ENCOUNTER, window=Window.BEFORE,

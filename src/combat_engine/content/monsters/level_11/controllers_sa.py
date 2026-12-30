@@ -2928,7 +2928,7 @@ def m4665a4(c: Cast) -> None:
     me = c.me
 
     def scald(ev: DamageApplied) -> None:
-        if ev.target != me or ev.amount <= 0 or ev.dtype is not DamageType.FIRE:
+        if ev.target != me or ev.amount <= 0 or DamageType.FIRE not in ev.types():
             return
         for caught in sorted(c.grabbing()):
             c.flat(10, dtype=DamageType.FIRE, on=caught)

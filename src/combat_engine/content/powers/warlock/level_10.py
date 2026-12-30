@@ -449,9 +449,7 @@ def p4120(c: Cast) -> None:
     if spared <= 0:
         return
     ev.amount = 0
-    c.ongoing(
-        max(1, spared // 2), getattr(ev, "dtype", DamageType.UNTYPED), on=c.me
-    )
+    c.ongoing(max(1, spared // 2), dtypes=ev.types(), on=c.me)
 
 
 @power(

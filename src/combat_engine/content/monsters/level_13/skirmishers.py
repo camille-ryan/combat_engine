@@ -132,6 +132,7 @@ from combat_engine.engine.query import (
     flanked_by,
     has_combat_advantage,
     squares,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, about_me
 
@@ -178,19 +179,20 @@ def _adapts(c: Cast, amount: int) -> None:
     the first, which is the hold `c.resist` labels with this row's ref.
     """
     me = c.me
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is None:
+    kinds = types_of(c.trigger, ELEMENTS)
+    if not kinds:
         return
     for eff in list(c.world.effects.of(me)):
         if eff.label == f"{c.ref} resist":
             c.world.effects.end(eff, "it adapts to something else")
-    c.resist(amount, dtype, until=When.ENCOUNTER, on=me)
+    for kind in kinds:
+        c.resist(amount, kind, until=When.ENCOUNTER, on=me)
 
 
 def _an_element_landed(world: World, me: int, ev: DamageApplied) -> bool:
     """`DamageApplied` names its subject `target`, so `about_me` -- which
     reads `ev.actor` and only that -- is false here forever."""
-    return ev.target == me and ev.amount > 0 and ev.dtype in ELEMENTS
+    return ev.target == me and ev.amount > 0 and any(d in ELEMENTS for d in ev.types())
 
 
 # ==========================================================================

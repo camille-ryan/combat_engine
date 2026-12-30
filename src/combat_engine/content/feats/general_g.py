@@ -93,6 +93,7 @@ from combat_engine.engine.query import (
     enemies,
     hidden_from,
     team,
+    types_in,
 )
 
 #: A racial power the benefit line names in prose and no gate pins.
@@ -236,7 +237,7 @@ def f920(c: Cast) -> None:
     def mine_and_burning(ctx: dict[str, Any]) -> bool:
         eff = ctx.get("effect")
         return (
-            ctx.get("dtype") is DamageType.FIRE
+            DamageType.FIRE in types_in(ctx)
             and eff is not None
             and getattr(eff, "source", None) == me
         )
@@ -340,7 +341,7 @@ def f927(c: Cast) -> None:
     c.bonus(
         "save", 4, on=c.me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: Keyword.POISON in ctx.get("keywords", ())
-        or ctx.get("dtype") is DamageType.POISON,
+        or DamageType.POISON in types_in(ctx),
     )
 
 

@@ -169,6 +169,7 @@ from combat_engine.engine.query import (
     distance_between,
     has_combat_advantage,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, about_me, by_melee, targets_me
 from combat_engine.engine.zones import Zone
@@ -1129,7 +1130,7 @@ def m2025a2(c: Cast) -> None:
             ),
             None,
         )
-        if damaged is not None and getattr(damaged, "dtype", None) in _M2025_KILLS:
+        if damaged is not None and types_of(damaged, _M2025_KILLS):
             return
         c.heal(1, on=me)
         if any(eff.label == down for eff in c.world.effects.of(me)):
@@ -1490,7 +1491,7 @@ def m2068a4(c: Cast) -> None:
             ),
             None,
         )
-        if damaged is not None and getattr(damaged, "dtype", None) in _M2068_KILLS:
+        if damaged is not None and types_of(damaged, _M2068_KILLS):
             return
         c.heal(1, on=me)
         if any(eff.label == down for eff in c.world.effects.of(me)):
@@ -2099,7 +2100,7 @@ def m3795a3(c: Cast) -> None:
             ),
             None,
         )
-        if damaged is not None and getattr(damaged, "dtype", None) in _M3795_KILLS:
+        if damaged is not None and types_of(damaged, _M3795_KILLS):
             return
         c.heal(1, on=me)
         if any(eff.label == down for eff in c.world.effects.of(me)):

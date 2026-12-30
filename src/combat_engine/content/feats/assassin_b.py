@@ -67,6 +67,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.dsl import get
 from combat_engine.engine.events import SkillCheck, ZoneExited
+from combat_engine.engine.query import types_in
 from combat_engine.engine.triggers import beside_me, both
 from combat_engine.engine.zones import Zone
 
@@ -349,7 +350,7 @@ def f1810(c: Cast) -> None:
     step = 2 + (c.level >= 11) + (c.level >= 21)
     c.bonus(
         "damage", step, on=me, until=When.ENCOUNTER, kind="feat",
-        when=lambda ctx: ctx.get("dtype") is DamageType.POISON,
+        when=lambda ctx: DamageType.POISON in types_in(ctx),
     )
 
 

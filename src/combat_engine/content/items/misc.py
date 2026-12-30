@@ -148,7 +148,12 @@ from combat_engine.engine.components import Defences, Powers
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.movement import overrun
 from combat_engine.engine.movement import stand as get_up
-from combat_engine.engine.query import concealment_of, unseen_by
+from combat_engine.engine.query import (
+    concealment_of,
+    types_in,
+    types_of,
+    unseen_by,
+)
 from combat_engine.engine.types import Cover
 
 ITEM = "item"
@@ -294,7 +299,7 @@ def _melee_ctx(ctx: dict[str, Any]) -> bool:
 
 def _dtype_gate(*types: DamageType) -> Callable[[dict[str, Any]], bool]:
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") in types
+        return any(d in types for d in types_in(ctx))
 
     return gate
 
@@ -2279,7 +2284,7 @@ def i686x1(c: Cast) -> None:
     not, and the wearer is already standing in fire to have this at all."""
 
     def burned(ev: DamageApplied) -> None:
-        if ev.target == c.me and ev.dtype is DamageType.FIRE:
+        if ev.target == c.me and DamageType.FIRE in ev.types():
             c.bonus("damage", 2, on=c.me, until=When.EONT,
                     dtype=DamageType.FIRE)
 
@@ -3191,12 +3196,10 @@ def i1742x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you take damage of a specific type",
        on=Trigger(DamageRolled, lambda w, me, ev: (
-           getattr(ev, "target", None) == me
-           and getattr(ev, "dtype", None) is not None
-           and str(getattr(ev, "dtype", "")) != "untyped"),
+           getattr(ev, "target", None) == me and bool(types_of(ev))),
            "you take typed damage"))
 def i1742p1(c: Cast) -> None:
-    kind = getattr(c.trigger, "dtype", None)
+    kind = c.choose(list(types_of(c.trigger)), "which of its types")
     if kind is not None:
         c.resist(5, kind, on=c.me, until=When.ENCOUNTER)
 
@@ -3324,7 +3327,7 @@ def i3443x1(c: Cast) -> None:
     "your fire attacks" is about what the blow deals."""
     c.ignore_resistance(
         5, DamageType.FIRE, on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("dtype") is DamageType.FIRE,
+        when=lambda ctx: DamageType.FIRE in types_in(ctx),
     )
 
 
@@ -3333,7 +3336,7 @@ def i3443x1(c: Cast) -> None:
        keywords=[Keyword.FIRE, Keyword.TELEPORTATION],
        trigger="a creature within 10 squares of you takes fire damage",
        on=Trigger(DamageApplied, lambda w, me, ev: (
-           getattr(ev, "dtype", None) is DamageType.FIRE
+           DamageType.FIRE in types_of(ev)
            and getattr(ev, "target", None) is not None),
            "a creature within 10 squares takes fire damage"))
 def i3443p1(c: Cast) -> None:

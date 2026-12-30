@@ -1223,7 +1223,7 @@ def p16410(c: Cast) -> None:
     """"Your next turn" counts one turn end forward when the blow lands on
     the caster's own turn, and fires on the very next one otherwise."""
     held = getattr(c.trigger, "amount", 0)
-    kind = getattr(c.trigger, "dtype", DamageType.UNTYPED)
+    kinds = c.trigger.types()
     c.reduce(held)
     skip = [1 if c.turn_of() == c.me else 0]
     spent: list[int] = []
@@ -1235,7 +1235,7 @@ def p16410(c: Cast) -> None:
             skip[0] = 0
             return
         spent.append(1)
-        c.flat(held, dtype=kind, on=c.me)
+        c.flat(held, dtypes=kinds, on=c.me)
 
     c.watch(TurnEnd, later, until=When.ENCOUNTER, on=c.me)
 

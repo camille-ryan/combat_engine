@@ -401,7 +401,7 @@ _granted("f2905", "f2905b")
        trigger="an enemy would deal fire or radiant damage to you",
        on=Trigger(DamageRolled, lambda w, me, ev: (
            ev.target == me
-           and ev.dtype in (DamageType.FIRE, DamageType.RADIANT)
+           and any(d in (DamageType.FIRE, DamageType.RADIANT) for d in ev.types())
            and ev.source is not None and ev.source != me
            and team(w, ev.source) != team(w, me)
        ), "an enemy would deal fire or radiant damage to you"))
@@ -2568,7 +2568,8 @@ def f3167(c: Cast) -> None:
         return
     if not c.spend_points(1):
         return
-    c.resist(5, c.trigger.dtype, on=c.me, until=When.SONT)
+    for kind in c.trigger.types():
+        c.resist(5, kind, on=c.me, until=When.SONT)
 
 
 @power("f3168", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

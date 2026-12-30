@@ -951,7 +951,7 @@ def p16468(c: Cast) -> None:
     others = [o for o in c.within(1, of=c.me) if not c.is_kind("minion", o)]
     victim = c.choose(others, "who takes the other half")
     if victim is not None and passed > 0:
-        c.flat(passed, dtype=ev.dtype, on=victim)
+        c.flat(passed, dtypes=ev.types(), on=victim)
 
 
 # -- r26 --------------------------------------------------------------------

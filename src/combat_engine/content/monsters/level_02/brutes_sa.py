@@ -820,7 +820,7 @@ def m5462a0(c: Cast) -> None:
     me = c.me
 
     def chilled(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.COLD and ev.amount > 0:
+        if ev.target == me and DamageType.COLD in ev.types() and ev.amount > 0:
             c.slowed(on=me, until=When.EONT)
 
     c.watch(DamageApplied, chilled, until=When.ENCOUNTER, on=me, label=f"{c.ref} chill")

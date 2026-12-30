@@ -828,7 +828,7 @@ def m2963a3(c: Cast) -> None:
                 if other != ev.target and alive(c.world, other):
                     deal_damage(
                         c.world, ev.source, other, ev.amount, ev.dtype,
-                        f"{c.ref} (shared)", from_attack=False,
+                        f"{c.ref} (shared)", from_attack=False, dtypes=ev.types(),
                     )
         finally:
             busy.clear()

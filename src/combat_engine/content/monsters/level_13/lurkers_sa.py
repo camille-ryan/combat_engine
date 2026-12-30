@@ -398,7 +398,7 @@ def _shocked(world: Any, me: int, ev: Any) -> bool:
     """"When it takes lightning or thunder damage." Either type, either field."""
     if ev.target != me or ev.amount <= 0:
         return False
-    return ev.dtype in _SPARKS or any(d in _SPARKS for d in ev.dtypes)
+    return any(d in _SPARKS for d in ev.types())
 
 
 # ==========================================================================

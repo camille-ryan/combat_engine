@@ -2712,7 +2712,7 @@ def i3063p1(c: Cast) -> None:
         spent: list[bool] = []
 
         def burnt(hurt: DamageApplied) -> None:
-            if spent or hurt.target != victim or hurt.dtype is not DamageType.FIRE:
+            if spent or hurt.target != victim or DamageType.FIRE not in hurt.types():
                 return
             spent.append(True)
             c.end_effect(hold)

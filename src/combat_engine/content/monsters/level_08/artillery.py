@@ -114,7 +114,13 @@ from combat_engine.engine.events import (
     PowerUsed,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import adjacent, distance_between, squares, team
+from combat_engine.engine.query import (
+    adjacent,
+    distance_between,
+    squares,
+    team,
+    types_of,
+)
 from combat_engine.engine.triggers import Trigger, about_me, hits_me
 from combat_engine.engine.types import Light
 
@@ -282,7 +288,7 @@ def _elemental_damage(world: World, me: int, ev: Event) -> bool:
     return (
         getattr(ev, "target", None) == me
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) in _M2833_ELEMENTS
+        and bool(types_of(ev, _M2833_ELEMENTS))
     )
 
 
@@ -399,8 +405,7 @@ def m2833a4(c: Cast) -> None:
     """Which type it learns to shrug off is read off the trigger rather than
     chosen: the printed line names "the triggering damage type" and there is
     exactly one."""
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is not None:
+    for dtype in types_of(c.trigger):
         _resist(c, dtype, 5, until=When.ENCOUNTER)
 
 
@@ -1250,7 +1255,7 @@ def m655a0(c: Cast) -> None:
         c.heal(5, on=me)
 
     def douse(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT and ev.amount > 0:
+        if ev.target == me and DamageType.RADIANT in ev.types() and ev.amount > 0:
             c.effect(_M655_DOUSED, until=When.EONT, on=me)
 
     c.watch(TurnStart, regenerate, until=When.ENCOUNTER, on=me, label=c.ref)

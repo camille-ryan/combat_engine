@@ -326,7 +326,7 @@ def m2844a0(c: Cast) -> None:
             when=lambda _ctx: not _holding(c, _M2844_DOUSED))
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT and ev.amount > 0:
+        if ev.target == me and DamageType.RADIANT in ev.types() and ev.amount > 0:
             _douse(c, When.EONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label="m2844a0 out")
@@ -863,7 +863,7 @@ def m727a0(c: Cast) -> None:
     me = c.me
 
     def halve(ev: DamageRolled) -> None:
-        if ev.target != me or ev.dtype is DamageType.FORCE:
+        if ev.target != me or DamageType.FORCE in ev.types():
             return
         if _holding(c, _M727_SOLID):
             return
@@ -872,7 +872,7 @@ def m727a0(c: Cast) -> None:
             ev.amount = ev.amount // 2
 
     def scorched(ev: DamageApplied) -> None:
-        radiant = ev.dtype is DamageType.RADIANT and ev.amount > 0
+        radiant = DamageType.RADIANT in ev.types() and ev.amount > 0
         if ev.target == me and radiant and not _holding(c, _M727_SOLID):
             c.effect(_M727_SOLID, until=When.SONT, on=me)
 

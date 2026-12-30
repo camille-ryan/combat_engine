@@ -2722,7 +2722,7 @@ def m5192a0(c: Cast) -> None:
     negated_until = [-1]
 
     def hurt(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype == DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             negated_until[0] = c.world.round + 1
 
     def tick(ev: TurnStart) -> None:
@@ -3491,7 +3491,7 @@ def m5787a0(c: Cast) -> None:
     """
 
     def thralled(ev: Any) -> None:
-        if ev.source != c.me or ev.dtype is not DamageType.PSYCHIC:
+        if ev.source != c.me or DamageType.PSYCHIC not in ev.types():
             return
         hurt = c.world.get(ev.target, Health)
         if hurt is None or hurt.hp - ev.amount > 0:

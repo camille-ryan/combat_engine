@@ -145,6 +145,7 @@ from combat_engine.engine.query import (
     distance_between,
     has_combat_advantage,
     is_,
+    types_in,
     unseen_by,
 )
 from combat_engine.engine.triggers import Trigger, both, targets_me, would_hit_me
@@ -251,7 +252,7 @@ def _force_goes_through(c: Cast, until: When) -> list[Effect | None]:
     """
     def is_force(ctx: dict[str, Any]) -> bool:
         kinds = ctx.get("dtypes") or ()
-        return DamageType.FORCE in kinds or ctx.get("dtype") is DamageType.FORCE
+        return DamageType.FORCE in kinds or DamageType.FORCE in types_in(ctx)
 
     return [
         c.ignore_resistance(
@@ -1801,7 +1802,7 @@ def m2342a3(c: Cast) -> None:
     half = amount // 2
     ev.amount -= half
     if half:
-        c.flat(half, dtype=ev.dtype, on=double)
+        c.flat(half, dtypes=ev.types(), on=double)
 
 
 # ==========================================================================
@@ -2501,7 +2502,7 @@ def m3822a7(c: Cast) -> None:
     share = amount if _missed_me(c, ev) else amount // 2
     ev.amount -= share
     if share:
-        c.flat(share, dtype=ev.dtype, on=held)
+        c.flat(share, dtypes=ev.types(), on=held)
 
 
 @power(

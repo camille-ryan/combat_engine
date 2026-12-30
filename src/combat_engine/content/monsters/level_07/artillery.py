@@ -802,7 +802,7 @@ def m4917a1(c: Cast) -> None:
     type, and the blow that caused it is the nearest earlier one.
     """
     blow = _felling_blow(c.world, c.trigger, c.me) if c.trigger is not None else None
-    if blow is not None and blow.dtype is DamageType.FIRE:
+    if blow is not None and DamageType.FIRE in blow.types():
         c.move(c.speed_of())
     for who in sorted(c.within(1, side="other")):
         if c.strike(on=who):

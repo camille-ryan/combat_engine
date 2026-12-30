@@ -1649,7 +1649,7 @@ def i2650x1(c: Cast) -> None:
     trigger="you deal poison damage with a power cast through this staff",
     on=Trigger(
         DamageApplied,
-        both(by_me, lambda w, me, ev: ev.dtype is DamageType.POISON),
+        both(by_me, lambda w, me, ev: DamageType.POISON in ev.types()),
         "you deal poison damage",
     ),
 )
@@ -3326,7 +3326,7 @@ def i2806x1(c: Cast) -> None:
     me, plus = c.me, c.enhancement
 
     def bitten(ev: DamageApplied) -> None:
-        if ev.source != me or ev.dtype is not DamageType.RADIANT:
+        if ev.source != me or DamageType.RADIANT not in ev.types():
             return
         detail = getattr(ev, "detail", "")
         if plus <= 0 or (detail != "p805" and detail not in SANCTIONS):

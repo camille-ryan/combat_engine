@@ -852,7 +852,7 @@ def _shocked(world: World, me: int, ev: DamageApplied) -> bool:
     `target`, so it would be false here forever. The damage event is the only
     place the *type* of a packet can be read.
     """
-    return ev.target == me and ev.amount > 0 and ev.dtype is DamageType.LIGHTNING
+    return ev.target == me and ev.amount > 0 and DamageType.LIGHTNING in ev.types()
 
 
 @power(
@@ -944,7 +944,7 @@ def m4869a1(c: Cast) -> None:
     me = c.me
 
     def chilled(ev: DamageApplied) -> None:
-        if ev.target != me or ev.amount <= 0 or ev.dtype is not DamageType.COLD:
+        if ev.target != me or ev.amount <= 0 or DamageType.COLD not in ev.types():
             return
         exposed = c.vulnerable(5, until=When.EONT, on=me)
         if exposed is None:

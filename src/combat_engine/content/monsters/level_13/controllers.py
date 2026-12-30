@@ -965,7 +965,7 @@ def m2936a0(c: Cast) -> None:
     def soak(ev: Any) -> None:
         if ev.target != me or ev.amount <= 0 or c.bloodied(me):
             return
-        if ev.dtype is not DamageType.FORCE:
+        if DamageType.FORCE not in ev.types():
             ev.amount //= 2
 
     from combat_engine.engine.events import DamageRolled

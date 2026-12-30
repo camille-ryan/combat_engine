@@ -366,7 +366,7 @@ def m1580a1(c: Cast) -> None:
     me = c.me
 
     def soften(ev: DamageRolled) -> None:
-        if ev.target != me or ev.amount <= 0 or ev.dtype is DamageType.FORCE:
+        if ev.target != me or ev.amount <= 0 or DamageType.FORCE in ev.types():
             return
         if _hurt_by_an_attack(c.world, me, ev):
             ev.amount //= 2

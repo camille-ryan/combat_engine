@@ -182,6 +182,7 @@ from combat_engine.engine.query import (
     distance_between,
     has_combat_advantage,
     squares,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, by_ranged
 
@@ -433,7 +434,7 @@ def _felled_by(c: Cast, types: tuple[DamageType, ...]) -> bool:
     """
     for ev in reversed(c.world.bus.log):
         if isinstance(ev, DamageApplied) and ev.target == c.me and ev.amount > 0:
-            return ev.dtype in types or any(d in types for d in getattr(ev, "dtypes", ()))
+            return any(d in types for d in ev.types())
     return False
 
 
@@ -4327,7 +4328,9 @@ def m5332a4(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger=_M5332_ELEMENT,
-    on=Trigger(DamageApplied, targets_me, _M5332_ELEMENT),
+    on=Trigger(DamageApplied,
+               lambda w, me, ev: ev.target == me and bool(types_of(ev, _ELEMENTS)),
+               _M5332_ELEMENT),
 )
 def m5332a5(c: Cast) -> None:
     """It learns whatever just burned it, and forgets the last lesson.
@@ -4338,15 +4341,16 @@ def m5332a5(c: Cast) -> None:
     is also why one label is used for all of them.
     """
     ev = c.trigger
-    dtype = getattr(ev, "dtype", None)
-    if dtype not in _ELEMENTS:
+    kinds = types_of(ev, _ELEMENTS)
+    if not kinds:
         return
     for eff in list(c.world.effects.of(c.me)):
         if eff.label == _M5332_WARDS:
             c.world.effects.end(eff, "it learned something else")
-    ward = c.resist(10, dtype, until=When.ENCOUNTER, on=c.me)
-    if ward is not None:
-        ward.label = _M5332_WARDS
+    for kind in kinds:
+        ward = c.resist(10, kind, until=When.ENCOUNTER, on=c.me)
+        if ward is not None:
+            ward.label = _M5332_WARDS
 
 
 @power(
@@ -4656,7 +4660,7 @@ def m5698a5(c: Cast) -> None:
         _recharge_on(
             c,
             DamageApplied,
-            lambda ev: ev.target == me and ev.dtype is DamageType.FIRE,
+            lambda ev: ev.target == me and DamageType.FIRE in ev.types(),
         )
         c.effect(_M5698_SLAM_BURN, on=me, until=When.EONT)
     if c.strike():

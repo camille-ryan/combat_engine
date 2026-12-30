@@ -81511,6 +81511,181 @@ def a_blow_of_two_types_is_both(out: Result) -> None:
              str(burning(world, foe)))
 
 
+def every_type_of_a_blow_is_heard(out: Result) -> None:
+    """A blow of cold and radiant damage is radiant damage, whichever is printed first.
+
+    Some 200 places in content asked `ev.dtype` or `ctx["dtype"]`, which holds the first type
+    alone. `ev.types()`, `query.types_of` and `query.types_in` hold them all. #2388.
+    """
+    import ast
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, When, World
+    from combat_engine.engine.components import Defences, Health
+    from combat_engine.engine.dsl import REGISTRY, Trigger
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.types import DamageType
+
+    # -- nobody compares the first type alone.
+    def one_type(n: ast.AST) -> bool:
+        """`x.dtype`, `ctx["dtype"]`, `ctx.get("dtype")` or `getattr(x, "dtype", ..)`."""
+        if isinstance(n, ast.Attribute):
+            return n.attr == "dtype"
+        if isinstance(n, ast.Subscript):
+            return isinstance(n.slice, ast.Constant) and n.slice.value == "dtype"
+        return (isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", ""))
+                in ("get", "getattr") and any(
+                    isinstance(a, ast.Constant) and a.value == "dtype" for a in n.args))
+
+    alone, given, read = [], [], 0
+    for path in sorted((ROOT / "src/combat_engine/content").rglob("*.py")):
+        text = path.read_text()
+        if "dtype" not in text:
+            continue
+        read += 1
+        for n in ast.walk(ast.parse(text)):
+            if isinstance(n, ast.Compare) and one_type(n.left):
+                asked = " ".join(ast.unparse(x) for x in n.comparators)
+                if "None" not in asked and "UNTYPED" not in asked:
+                    alone.append(f"{path.name}:{n.lineno}")
+            if isinstance(n, ast.Call) and getattr(n.func, "attr", "") in (
+                    "flat", "damage", "resist", "ongoing", "vulnerable"):
+                kw = {k.arg: k.value for k in n.keywords}
+                many = "dtypes" in kw
+                if not many and any(one_type(x) for x in (*n.args, *kw.values())):
+                    given.append(f"{path.name}:{n.lineno}")
+    out.that(read > 200, "premise: the content was read", str(read))
+    out.that(not alone, "**no row asks a blow for its first type alone**", str(alone[:12]))
+    out.that(not given, "**and none passes on the first type alone**", str(given[:12]))
+
+    pair = (DamageType.COLD, DamageType.RADIANT)
+
+    def board(ref: str, second: str = "m75"):  # noqa: ANN202
+        world = World(Grid(24, 14), Rng(3), Bus())
+        me = (loader.spawn(world, ref.rsplit("a", 1)[0], (6, 6), team=Team.PC)
+              if ref[0] == "m" else
+              chargen.spawn(world, chargen.Character("cleric", 10, [], race="r7"), (6, 6)))
+        foe = loader.spawn(world, "m75", (7, 6), team=Team.ENEMY)
+        friend = loader.spawn(world, second, (6, 7), team=Team.PC)
+        for who in (me, foe, friend):
+            hp = world.need(who, Health)
+            hp.max_hp = hp.hp = 500
+        world.encounter = Encounter(world)
+        world.rng.loaded = 10
+        return world, me, foe, friend, Cast(world=world, me=me, ref=ref, origin=(6, 6),
+                                            target=me, targets=[me])
+
+    def hurt(world: World, by: int, who: int, amount: int = 40,
+             kinds: tuple[DamageType, ...] = pair) -> DamageApplied:
+        deal_damage(world, by, who, amount, kinds[0], "p1", dtypes=kinds)
+        return [e for e in world.bus.log if isinstance(e, DamageApplied)][-1]
+
+    # -- a trait that waits for the type printed second.
+    world, me, foe, friend, c = board("m6116a1")
+    REGISTRY["m6116a1"].body(c)
+    c.grab(on=foe)
+    held = foe in c.grabbing(of=me)
+    hurt(world, foe, me, kinds=(DamageType.COLD, DamageType.FIRE))
+    still = foe in c.grabbing(of=me)
+    hurt(world, foe, me)
+    out.that(held and still and foe not in c.grabbing(of=me),
+             "m6116a1: cold and radiant damage ends its grabs, cold and fire doesn't",
+             str((held, still, c.grabbing(of=me))))
+
+    # -- "resist 10 to the triggering damage type", for those the card lists.
+    world, me, foe, friend, c = board("m4810a3")
+    c.trigger = hurt(world, foe, me, kinds=(DamageType.RADIANT, DamageType.COLD))
+    before = c.resistances(on=me).get(DamageType.RADIANT, 0)
+    REGISTRY["m4810a3"].body(c)
+    after = c.resistances(on=me)
+    out.that(after.get(DamageType.COLD, 0) >= 10
+             and after.get(DamageType.RADIANT, 0) == before,
+             "m4810a3: it learns the cold in a blow of radiant and cold, not the radiant",
+             str(after))
+
+    # -- a shared blow keeps both types.
+    world, me, foe, friend, c = board("m3039a4", "m3039")
+    REGISTRY["m3039a4"].body(c)
+    hurt(world, foe, me)
+    shared = [e.types() for e in world.bus.log
+              if isinstance(e, DamageApplied) and e.target == friend]
+    out.that(shared == [pair], "m3039a4: the half handed on is cold and radiant too",
+             str(shared))
+
+    # -- a gate on the damage context: ignoring fire resistance with a fire attack.
+    got = {}
+    for worn in (False, True):
+        for kinds in ((DamageType.COLD, DamageType.FIRE), (DamageType.FIRE,)):
+            world, me, foe, friend, c = board("i3443x1")
+            if worn:
+                REGISTRY["i3443x1"].body(c)
+            for kind in (DamageType.FIRE, DamageType.COLD):
+                c.resist(10 if kind is DamageType.FIRE else 30, kind, on=foe)
+            got[worn, len(kinds)] = hurt(world, me, foe, kinds=kinds).amount
+    out.that(got == {(False, 2): 30, (True, 2): 35, (False, 1): 30, (True, 1): 35},
+             "i3443x1: five more through fire resistance, with fire or with cold and fire",
+             str(got))
+
+    # -- resistance turned to vulnerability, and one save for both types.
+    world, me, foe, friend, c = board("p15956")
+    for kind, n in zip(pair, (5, 10), strict=True):
+        c.resist(n, kind, on=foe)
+    row = must(REGISTRY["p15956"].on, "p15956's trigger")
+    assert isinstance(row, Trigger)
+    c.trigger = hurt(world, me, foe)
+    plain = hurt(world, me, friend)
+    out.that(row.when(world, me, c.trigger)
+             and not row.when(world, me, plain),
+             "p15956: offered against an enemy that resists the blow, and no other")
+    live = {e.id for e in world.effects.of(foe)}
+    REGISTRY["p15956"].body(c)
+    weak = [world.need(foe, Defences).vulnerable.get(k, 0) for k in pair]
+    bare = [c.resistances(on=foe).get(k, 0) for k in pair]
+    saves = [e for e in world.effects.of(foe)
+             if e.id not in live and e.when is When.SAVE_ENDS]
+    for eff in saves[:1]:
+        world.effects.end(eff, "saved")
+    back = [c.resistances(on=foe).get(k, 0) for k in pair]
+    gone = [world.need(foe, Defences).vulnerable.get(k, 0) for k in pair]
+    out.that((weak, bare, len(saves), back, gone) == ([5, 10], [0, 0], 1, [5, 10], [0, 0]),
+             "**p15956: both resistances turn to weakness, and one save undoes it all**",
+             str((weak, bare, len(saves), back, gone)))
+
+    # -- "you choose one of its types".
+    for ref in ("i1742p1", "i3204p1", "i530p1", "p16174"):
+        world, me, foe, friend, c = board(ref)
+        kinds = (DamageType.COLD, DamageType.FIRE)
+        dull = hurt(world, foe, me, kinds=(DamageType.UNTYPED,))
+        c.trigger = hurt(world, foe, me, kinds=kinds)
+        row = must(REGISTRY[ref].on, f"{ref}'s trigger")
+        assert isinstance(row, Trigger)
+        offered = [row.when(world, me, ev) for ev in (dull, c.trigger)]
+        old = [c.resistances(on=me).get(k, 0) for k in kinds]
+        REGISTRY[ref].body(c)
+        new = [c.resistances(on=me).get(k, 0) for k in kinds]
+        more = sum(b > a for a, b in zip(old, new, strict=True))
+        want = 1 if ref in ("i1742p1", "i530p1") else 2
+        out.that(offered == [False, True] and more == want,
+                 f"{ref}: waits for damage with a type, and turns {want} of the two",
+                 str((offered, old, new)))
+
+    # -- "or until it uses it again".
+    for ref in ("m5173a4", "m5132a5", "m5611a3"):
+        world, me, foe, friend, c = board(ref)
+        old = c.resistances(on=me).get(DamageType.COLD, 0)
+        c.trigger = hurt(world, foe, me, kinds=(DamageType.COLD, DamageType.FIRE))
+        REGISTRY[ref].body(c)
+        mid = c.resistances(on=me).get(DamageType.COLD, 0)
+        c.trigger = hurt(world, foe, me, kinds=(DamageType.LIGHTNING,))
+        REGISTRY[ref].body(c)
+        end = c.resistances(on=me)
+        out.that(mid == max(5, old) > old and end.get(DamageType.COLD, 0) == old
+                 and end.get(DamageType.LIGHTNING, 0) >= 5,
+                 f"{ref}: its second use ends the first", str((old, mid, end)))
+
+
 def a_zone_walks_and_bites_where_it_stands(out: Result) -> None:
     """*"You can move the zone up to 5 squares as a move action."*
 
@@ -245142,6 +245317,8 @@ DRIVERS = {
                   "a cloud blinds everybody in it but its maker (#2388)"),
     "mist": (a_mist_hides_whoever_stands_in_it,
              "an obscured zone hides who is in it, and is no wall (#2388)"),
+    "types_heard": (every_type_of_a_blow_is_heard,
+                    "a blow of two types is heard as both"),
     "both_types": (a_blow_of_two_types_is_both,
                    "a blow printing two damage types is both of them (#2388)"),
     "zones_walk": (a_zone_walks_and_bites_where_it_stands,

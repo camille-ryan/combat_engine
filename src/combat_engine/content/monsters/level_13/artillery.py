@@ -332,7 +332,7 @@ def m195a1(c: Cast) -> None:
         return
 
     def sticks(ev: DamageApplied) -> None:
-        if ev.target == victim and ev.amount > 0 and ev.dtype is DamageType.FIRE:
+        if ev.target == victim and ev.amount > 0 and DamageType.FIRE in ev.types():
             c.ongoing(5, DamageType.FIRE, onto=weakness)
 
     rider = c.watch(

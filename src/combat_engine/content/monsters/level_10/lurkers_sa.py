@@ -1558,7 +1558,7 @@ def m6367a0(c: Cast) -> None:
     c.conceal(on=me, until=When.ENCOUNTER, when=active)
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             c.effect(_M6367_AURA_OFF, on=me, until=When.SONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label=f"{c.ref} glare")

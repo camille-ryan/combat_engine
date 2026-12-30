@@ -141,6 +141,7 @@ from combat_engine.engine.query import (
     flanked_by,
     squares,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, by_power, hit_with
 
@@ -381,16 +382,17 @@ def _element_guard(c: Cast, amount: int) -> None:
     not `c.ref` alone.
     """
     me = c.me
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is None or dtype not in ELEMENTS:
+    kinds = types_of(c.trigger, ELEMENTS)
+    if not kinds:
         return
     tag = f"{c.ref} guard"
     for old in list(c.world.effects.of(me)):
         if old.label == tag:
             c.world.effects.end(old, "a second use replaces it")
-    held = c.resist(amount, dtype, until=When.ENCOUNTER, on=me)
-    if held is not None:
-        held.label = tag
+    for kind in kinds:
+        held = c.resist(amount, kind, until=When.ENCOUNTER, on=me)
+        if held is not None:
+            held.label = tag
 
 
 def _took_an_element(world: World, me: int, ev: Any) -> bool:

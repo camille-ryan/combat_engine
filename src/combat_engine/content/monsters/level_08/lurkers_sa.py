@@ -106,7 +106,13 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import distance_between, has_combat_advantage, team, unseen_by
+from combat_engine.engine.query import (
+    distance_between,
+    has_combat_advantage,
+    team,
+    types_of,
+    unseen_by,
+)
 from combat_engine.engine.triggers import Trigger, about_me, by_melee, by_power, targets_me
 
 # --------------------------------------------------------------------------
@@ -1073,7 +1079,7 @@ _M5173A4_TYPES = (
 
 
 def _hit_by_the_elements(world: World, me: int, ev: DamageApplied) -> bool:
-    return ev.target == me and ev.dtype in _M5173A4_TYPES
+    return ev.target == me and any(d in _M5173A4_TYPES for d in ev.types())
 
 
 _M5173A4_HIT = "it takes acid, cold, fire, lightning, or thunder damage"
@@ -1091,8 +1097,9 @@ _M5173A4_HIT = "it takes acid, cold, fire, lightning, or thunder damage"
     on=Trigger(DamageApplied, _hit_by_the_elements, _M5173A4_HIT),
 )
 def m5173a4(c: Cast) -> None:
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is not None:
+    while c.end_effect(on=c.me, against=c.ref):  # "or until it uses it again"
+        pass
+    for dtype in types_of(c.trigger):
         c.resist(5, dtype, on=c.me, until=When.ENCOUNTER)
 
 
@@ -2597,7 +2604,7 @@ _M6650_TYPES = (DamageType.LIGHTNING, DamageType.THUNDER)
 
 
 def _struck_by_storm(world: World, me: int, ev: DamageApplied) -> bool:
-    return ev.target == me and ev.dtype in _M6650_TYPES
+    return ev.target == me and any(d in _M6650_TYPES for d in ev.types())
 
 
 _M6650A6_HIT = "it takes lightning or thunder damage"

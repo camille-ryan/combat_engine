@@ -365,7 +365,7 @@ def p7697(c: Cast) -> None:
         spent.append(True)
         share = ev.amount // 2
         ev.amount -= share
-        c.flat(share, dtype=ev.dtype, on=victim)
+        c.flat(share, dtypes=ev.types(), on=victim)
 
     c.watch(
         DamageRolled, split, until=When.EONT, window=Window.BEFORE, on=me,

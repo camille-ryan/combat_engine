@@ -514,7 +514,7 @@ def m219a0(c: Cast) -> None:
     me = c.me
 
     def half(ev: DamageRolled) -> None:
-        if ev.target != me or ev.amount <= 0 or ev.dtype is DamageType.FORCE:
+        if ev.target != me or ev.amount <= 0 or DamageType.FORCE in ev.types():
             return
         ev.amount //= 2
 

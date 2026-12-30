@@ -4618,7 +4618,7 @@ def m6108a1(c: Cast) -> None:
     me = c.me
 
     def hot(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype == DamageType.FIRE:
+        if ev.target == me and DamageType.FIRE in ev.types():
             c.bonus("damage", 4, on=me, until=When.EONT, kind="power")
 
     c.watch(DamageApplied, hot, until=When.ENCOUNTER, on=me, label=c.ref)

@@ -853,12 +853,12 @@ def m325a1(c: Cast) -> None:
     lapsed: dict[str, bool] = {}
 
     def soften(ev: DamageRolled) -> None:
-        if ev.target != me or lapsed or ev.dtype is DamageType.FORCE:
+        if ev.target != me or lapsed or DamageType.FORCE in ev.types():
             return
         ev.amount //= 2
 
     def seared(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             lapsed["out"] = True
 
     def mended(ev: TurnStart) -> None:

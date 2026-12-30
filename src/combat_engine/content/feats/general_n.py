@@ -352,7 +352,7 @@ def _scaled(c: Cast, what: str, count: Callable[[dict[str, Any]], int],
        trigger="you take cold or fire damage",
        on=Trigger(DamageApplied, lambda w, me, ev: (
            ev.target == me and ev.amount > 0
-           and ev.dtype in (DamageType.COLD, DamageType.FIRE)
+           and any(d in (DamageType.COLD, DamageType.FIRE) for d in ev.types())
        ), "you take cold or fire damage"))
 def f1348(c: Cast) -> None:
     """`DamageApplied` rather than `DamageRolled`: the printed line is
@@ -369,7 +369,7 @@ def f1348(c: Cast) -> None:
            ), "you hit with a radiant attack"),
            Trigger(DamageApplied, lambda w, me, ev: (
                ev.target == me and ev.amount > 0
-               and ev.dtype is DamageType.RADIANT
+               and DamageType.RADIANT in ev.types()
            ), "you are damaged by radiant damage"),
        ))
 def f1350(c: Cast) -> None:
@@ -2385,7 +2385,7 @@ def f2175(c: Cast) -> None:
     mine = breath_type(c, on=me)
     if mine is None or c.resistances(on=me).get(mine, 0) <= 0:
         return
-    if c.trigger.dtype is not mine:
+    if mine not in c.trigger.types():
         return
     c.restore_use("p1448", on=me)
     # "Considered an arcane attack power": a keyword this invoker's copy

@@ -972,7 +972,7 @@ def m3072a3(c: Cast) -> None:
     expose(opened)
 
     def shifts(ev: DamageApplied) -> None:
-        if ev.target != me or ev.amount <= 0 or not soft or ev.dtype is not soft[0]:
+        if ev.target != me or ev.amount <= 0 or not soft or soft[0] not in ev.types():
             return
         was = soft[0]
         shield(was)

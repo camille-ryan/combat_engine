@@ -29,6 +29,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import DamageRolled, Dropped, Hit, TurnStart
 from combat_engine.engine.movement import stand as get_up
+from combat_engine.engine.query import types_of
 
 STANCE_KW = [Keyword.STANCE]
 
@@ -95,15 +96,14 @@ def p11232(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.PSIONIC],
     trigger="an attack that deals a specific damage type hits you",
-    on=Trigger(DamageRolled, targets_me, "you are about to take typed damage"),
+    on=Trigger(DamageRolled, lambda w, me, ev: ev.target == me and bool(types_of(ev)),
+               "you are about to take typed damage"),
 )
 def p13176(c: Cast) -> None:
     """Declared on the damage rather than on the hit: the type is not known
     until the damage is rolled, and this row is entirely about the type."""
-    kind = getattr(c.trigger, "dtype", None)
-    if kind is None or kind is DamageType.UNTYPED:
-        return
-    c.resist(3 + c.wis_mod, kind, until=When.EONT)
+    for kind in types_of(c.trigger):
+        c.resist(3 + c.wis_mod, kind, until=When.EONT)
 
 
 @power(
@@ -166,19 +166,17 @@ def p13179(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.ELEMENTAL, Keyword.PSIONIC],
     trigger="you take acid, cold, fire, lightning, or thunder damage",
-    on=Trigger(DamageRolled, targets_me, "you are about to take elemental damage"),
+    on=Trigger(DamageRolled,
+               lambda w, me, ev: ev.target == me and bool(types_of(ev, ELEMENTS)),
+               "you are about to take elemental damage"),
 )
 def p16174(c: Cast) -> None:
     """The aftereffect hangs off the first resistance ending, which is the
     only moment "afterwards" happens."""
-    kind = getattr(c.trigger, "dtype", None)
-    if kind not in ELEMENTS:
-        return
-    held = c.resist(5, kind, until=When.SONT)
-    if held is not None:
-        held.on_end.append(
-            lambda: c.resist(3, kind, until=When.ENCOUNTER)
-        )
+    for kind in types_of(c.trigger, ELEMENTS):
+        held = c.resist(5, kind, until=When.SONT)
+        if held is not None:
+            held.on_end.append(lambda k=kind: c.resist(3, k, until=When.ENCOUNTER))
 
 
 @power(

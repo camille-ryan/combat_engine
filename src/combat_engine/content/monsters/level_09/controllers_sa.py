@@ -3826,7 +3826,7 @@ def m6095a0(c: Cast) -> None:
     me = c.me
 
     def rider(ev: DamageApplied) -> None:
-        if ev.target != me or ev.dtype != DamageType.PSYCHIC:
+        if ev.target != me or DamageType.PSYCHIC not in ev.types():
             return
         for foe in enemies(c.world, me):
             if c.in_my_aura(foe, label=c.ref):
@@ -3991,7 +3991,7 @@ def m6095a7(c: Cast) -> None:
 def _last_damage_not_psychic(world: World, me: int) -> bool:
     for logged in reversed(world.bus.log):
         if isinstance(logged, DamageApplied) and logged.target == me:
-            return logged.dtype != DamageType.PSYCHIC
+            return DamageType.PSYCHIC not in logged.types()
     return True
 
 
@@ -4296,7 +4296,7 @@ def m6477a0(c: Cast) -> None:
     me = c.me
 
     def rider(ev: DamageRolled) -> None:
-        if ev.target != me or ev.dtype in (DamageType.FORCE, DamageType.RADIANT):
+        if ev.target != me or any(d in (DamageType.FORCE, DamageType.RADIANT) for d in ev.types()):
             return
         c.halve(ev)
 
@@ -4656,7 +4656,7 @@ def m6543a1(c: Cast) -> None:
     me = c.me
 
     def rider(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype == DamageType.FIRE:
+        if ev.target == me and DamageType.FIRE in ev.types():
             c.ongoing(5, DamageType.FIRE, on=me)
 
     c.watch(DamageApplied, rider, until=When.ENCOUNTER, on=me, label=c.ref)

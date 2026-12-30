@@ -2471,8 +2471,8 @@ def m5869a1(c: Cast) -> None:
     def halve(ev: DamageRolled) -> None:
         if ev.target != me:
             return
-        if ev.dtype in (DamageType.FIRE, DamageType.FORCE, DamageType.RADIANT):
-            if ev.dtype is not DamageType.FORCE:
+        if any(d in (DamageType.FIRE, DamageType.FORCE, DamageType.RADIANT) for d in ev.types()):
+            if DamageType.FORCE not in ev.types():
                 c.effect(label, until=When.SONT, on=me)
             return
         if any(e.label == label for e in c.world.effects.of(me)):

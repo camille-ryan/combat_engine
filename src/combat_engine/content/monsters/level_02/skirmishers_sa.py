@@ -142,6 +142,7 @@ from combat_engine.engine.query import (
     speed,
     squares,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import (
     Trigger,
@@ -2381,8 +2382,7 @@ _M5115_BURNED = "it takes acid, cold, fire, lightning or thunder damage"
 def m5115a4(c: Cast) -> None:
     """The resistance is to whatever came in, so the type is read off the
     triggering event rather than chosen in the header."""
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is not None:
+    for dtype in types_of(c.trigger):
         c.resist(5, dtype, on=c.me, until=When.ENCOUNTER)
 
 

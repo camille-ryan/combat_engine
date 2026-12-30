@@ -2392,7 +2392,7 @@ def m3469a3(c: Cast) -> None:
     me = c.me
 
     def tick(ev: DamageApplied) -> None:
-        if ev.target == victim and ev.dtype == DamageType.FIRE and ev.detail == c.ref:
+        if ev.target == victim and DamageType.FIRE in ev.types() and ev.detail == c.ref:
             c.temp_hp(5, on=me)
 
     c.watch(DamageApplied, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} feed")
@@ -2701,7 +2701,7 @@ def m3476a3(c: Cast) -> None:
     me = c.me
 
     def tick(ev: DamageApplied) -> None:
-        if ev.target == victim and ev.dtype == DamageType.FIRE and ev.detail == c.ref:
+        if ev.target == victim and DamageType.FIRE in ev.types() and ev.detail == c.ref:
             c.temp_hp(5, on=me)
 
     c.watch(DamageApplied, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} feed")

@@ -2561,9 +2561,7 @@ def m5681a0(c: Cast) -> None:
     def shook(ev: DamageApplied) -> None:
         if getattr(ev, "target", None) != me:
             return
-        if getattr(ev, "dtype", None) != DamageType.RADIANT and DamageType.RADIANT not in (
-            getattr(ev, "dtypes", None) or ()
-        ):
+        if DamageType.RADIANT not in ev.types():
             return
         eff = _held_by_me(c, Condition.IMMOBILIZED, Condition.STUNNED)
         if eff is not None:

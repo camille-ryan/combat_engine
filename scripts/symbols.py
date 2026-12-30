@@ -1802,7 +1802,7 @@ READERS: dict[str, list[str]] = {
         "can_flank", "deals_damage", "deals_half", "defence", "difficulty",
         "flanked_by", "flankers", "grants_ca", "grants_ca_beside",
         "has_combat_advantage",
-        "shield_bonus", "takes_half",
+        "shield_bonus", "takes_half", "types_in", "types_of",
     ],
     "what a creature may do": [
         # `action_barred` sits beside `can_act` because it is the half of

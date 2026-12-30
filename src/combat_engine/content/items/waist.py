@@ -110,7 +110,12 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Conjuration
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.grid import STEPS
-from combat_engine.engine.query import squares, struck_with
+from combat_engine.engine.query import (
+    squares,
+    struck_with,
+    types_in,
+    types_of,
+)
 
 ITEM = "item"
 
@@ -161,13 +166,13 @@ def _typed_nonweapon(ctx: dict[str, Any]) -> bool:
 
 def _poison_save(ctx: dict[str, Any]) -> bool:
     """Gate: the effect this save is against is ongoing poison damage."""
-    return ctx.get("dtype") is DamageType.POISON
+    return DamageType.POISON in types_in(ctx)
 
 
 def _took_typed_nonweapon(world: World, me: int, ev: Any) -> bool:
     if getattr(ev, "target", None) != me:
         return False
-    if getattr(ev, "dtype", DamageType.UNTYPED) is DamageType.UNTYPED:
+    if not types_of(ev):
         return False
     row = get(getattr(ev, "detail", "") or "")
     return row is None or Keyword.WEAPON not in row.keywords
@@ -199,7 +204,7 @@ def _would_drop_me(world: World, me: int, ev: Any) -> bool:
 def _my_poison(world: World, me: int, ev: Any) -> bool:
     return (
         getattr(ev, "target", None) == me
-        and getattr(ev, "dtype", None) is DamageType.POISON
+        and DamageType.POISON in types_of(ev)
     )
 
 

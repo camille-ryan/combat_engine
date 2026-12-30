@@ -124,7 +124,7 @@ def p10372(c: Cast) -> None:
             return
         if not beast_row({"power": ev.detail}, world=c.world, who=me):
             return
-        if ev.dtype is DamageType.POISON:
+        if DamageType.POISON in ev.types():
             ev.amount += max(0, c.con_mod)
         elif c.may("make it poison", who=me):
             ev.dtype = DamageType.POISON
@@ -228,7 +228,7 @@ def p12327(c: Cast) -> None:
     me = c.me
 
     def retype(ev: DamageRolled) -> None:
-        if ev.source != me or ev.dtype is kind:
+        if ev.source != me or kind in ev.types():
             return
         p = get(ev.detail)
         if p is None or p.cls != "druid" or not p.is_attack:

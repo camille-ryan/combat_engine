@@ -113,6 +113,7 @@ from combat_engine.engine.query import (
     defence,
     swung,
     team,
+    types_in,
     unseen_by,
 )
 from combat_engine.engine.query import squares as squares_of
@@ -3477,7 +3478,7 @@ def f3683(c: Cast) -> None:
     def mine(ctx: dict[str, Any]) -> bool:
         if ctx.get("conditions", frozenset()) & numbing:
             return True
-        return bool(ctx.get("ongoing")) and ctx.get("dtype") is DamageType.PSYCHIC
+        return bool(ctx.get("ongoing")) and DamageType.PSYCHIC in types_in(ctx)
 
     c.bonus("save", 2, on=me, until=When.ENCOUNTER, kind="feat", when=mine)
 

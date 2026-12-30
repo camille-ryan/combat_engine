@@ -2738,7 +2738,7 @@ def m5829a1(c: Cast) -> None:
     me = c.me
 
     def soften(ev: DamageRolled) -> None:
-        if ev.target == me and ev.dtype is not DamageType.FORCE:
+        if ev.target == me and DamageType.FORCE not in ev.types():
             ev.amount //= 2
 
     c.watch(DamageRolled, soften, until=When.ENCOUNTER, on=me, window=Window.BEFORE, label=c.ref)
