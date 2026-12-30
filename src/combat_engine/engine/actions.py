@@ -821,11 +821,8 @@ SPOT_PURPOSE = "find-hidden"
 #: target's id. Without it a minor action could be spent every round for a
 #: fresh roll, which the page denies.
 #:
-#: "Circumstances change" is not modelled further than this: the key clears
-#: with the rest of `charges` at a rest, and `Cast.unhide` wipes the hider's
-#: recorded result, so a creature that hides *again* is a new question. That
-#: is the honest reading of a clause whose trigger the book leaves to the
-#: DM, and it is said here rather than implied.
+#: What changes is that it hides anew: `Effects._new_hiding` forgets the failure then, and
+#: a rest clears it with the rest of `charges`. #2676.
 def spot_failed(victim: int) -> str:
     return f"spot:failed:{victim}"
 

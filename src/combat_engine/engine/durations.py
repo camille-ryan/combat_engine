@@ -857,6 +857,7 @@ class Effects:
         # them anyway, and the creature kept a modifier with no live effect
         # left to ever take it off. A permanent -2 to attack, from a save-ends
         # effect that had already been saved against.
+        self._new_hiding(eff)
         self._install_state(eff)
 
         # Announced for every effect, not only the ones that impose a
@@ -988,6 +989,25 @@ class Effects:
     # out. Two teardown paths that were *meant* to match is how a modifier
     # gets left on a creature with no effect behind it, which this file has
     # already paid for once.
+
+    def _new_hiding(self, eff: Effect) -> None:
+        """Somebody hides anew, so whoever looked for them and failed may look again.
+
+        New to that watcher, or by a fresh check. The same hiding going on is neither, and
+        `Cast.stays_hidden` doesn't come this way. #2676.
+        """
+        if not any(kind is Relation.HIDDEN_FROM for kind, _, _ in eff.relations):
+            return
+        from .actions import spot_failed
+        from .cast import HIDDEN_BY_CHECK
+        from .components import Powers
+
+        rolled = eff.label.endswith(HIDDEN_BY_CHECK)
+        for kind, who, watcher in eff.relations:
+            looker = self.world.get(watcher, Powers)
+            if kind is Relation.HIDDEN_FROM and looker is not None and (
+                    rolled or not self.world.relations.holds(kind, who, watcher)):
+                looker.charges.pop(spot_failed(who), None)
 
     def _install_state(self, eff: Effect) -> None:
         """Lay the mods and relations. Called before the announce, see `apply`."""

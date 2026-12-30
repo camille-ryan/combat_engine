@@ -16861,6 +16861,34 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
              "and no second spot is offered at that creature",
              f"{len(offers(miss, who2))} offer(s)")
 
+    # 4b. "Unless circumstances change": hiding anew is a change, and going on isn't. #2676.
+    hider = Cast(world=miss, me=quarry2, ref="drivers:hide")
+    other = next(a for a in allies(miss, who2) if a != who2)
+    others = miss.get(other, Powers) or miss.add(other, Powers())
+
+    def looks(label: str, want: bool) -> None:
+        got = bool(offers(miss, who2))
+        out.that(who2 in hidden_from(miss, quarry2) and got is want,
+                 f"after a failed look, {label}: {'look again' if want else 'no new look'}",
+                 f"hidden {who2 in hidden_from(miss, quarry2)}, offered {got}")
+        mine.charges[spot_failed(quarry2)] = others.charges[spot_failed(quarry2)] = 1
+
+    others.charges[spot_failed(quarry2)] = 1
+    miss.relations.clear(Relation.HIDDEN_FROM, quarry2, who2, "it attacked")
+    hider.stays_hidden([who2])
+    looks("it attacks and stays hidden", False)
+    hider.invisible(to=who2, until=When.ENCOUNTER)
+    looks("a card hides it that was hidden already", False)
+    miss.rng.loaded = 20
+    hider.hide(from_=who2, check=True)
+    miss.rng.loaded = None
+    out.that(spot_failed(quarry2) in others.charges,
+             "and somebody it didn't hide from anew has still failed")
+    looks("it rolls a new Stealth check", True)
+    hider.unhide()
+    hider.invisible(to=who2, until=When.ENCOUNTER)
+    looks("it is seen and then hidden by a card", True)
+
     # 5. The row this was built for, and the narrowing it prints.
     ard, caster, _ = _board("p13783", 9)
 
