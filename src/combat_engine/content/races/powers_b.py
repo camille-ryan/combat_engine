@@ -1026,7 +1026,8 @@ def p2485(c: Cast) -> None:
     if not c.feat("f444"):
         c.save(on=c.me, against="ongoing")
     else:
-        c.save(on=c.me)
+        with c.credit("f444"):
+            c.save(on=c.me)
     if c.bloodied(c.me):
         c.heal(amount, on=c.me)
 
