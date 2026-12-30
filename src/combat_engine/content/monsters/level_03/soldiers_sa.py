@@ -1382,6 +1382,7 @@ def m115937a1(c: Cast) -> None:
     the row that shoved. Squeezing through a narrow opening needs nothing --
     the smallest gap the grid has is one square, which this already fits."""
     c.shares_space(difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.resist_forced(99, when=_shoved_by_hand, on=c.me)
 
 
@@ -1692,20 +1693,14 @@ def m3188a3(c: Cast) -> None:
 def m3215a0(c: Cast) -> None:
     """Three clauses after the damage, and two of them share one lifetime.
     "Until the grab ends" is not a `When`, so the burn and the ban on
-    attacking are both hung on the encounter clock and lifted by the escape.
-
-    **The printed "-2 to escape" is a penalty, not a DC**, and it was marked
-    `c.grab(dc=)` for a verb that would not have said it. `escape.py` documents
-    an `escape` modifier key on the struggling creature and `m1877a1` already
-    writes one, so the clause was a line away the whole time."""
+    attacking are both hung on the encounter clock and lifted by the escape."""
     if not c.strike():
         return
     c.hit()
     victim = c.target
     if victim is None:
         return
-    c.grab()
-    c.penalty("escape", 2, on=victim)
+    c.grab(on=victim, escape_penalty=2)
     _until_escape(c, victim, c.ongoing(10, until=When.ENCOUNTER))
     _until_escape(c, victim, c.cannot_attack(on=c.me, until=When.ENCOUNTER))
 
@@ -2827,6 +2822,7 @@ def m5321a1(c: Cast) -> None:
 )
 def m5321a2(c: Cast) -> None:
     c.shares_space(difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.resist_forced(99, when=_shoved_by_hand, on=c.me)
 
 

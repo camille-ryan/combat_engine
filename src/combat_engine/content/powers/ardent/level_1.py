@@ -498,9 +498,7 @@ def p12933(c: Cast) -> None:
     attack=Attack(CHA, vs=AC),
 )
 def p12934(c: Cast) -> None:
-    """Augment 2 is written; Augment 1 is not, and only 2 is offered.
-
-    **Augment 2 is written now that `c.reroll_attack` takes `ev=`.** The
+    """**Augment 2 is written now that `c.reroll_attack` takes `ev=`.** The
     reroll is handed to the next ally who misses, which is a watcher, and a
     watcher has no `c.trigger` -- so the roll has to be named rather than
     inferred. `ev=` does that.
@@ -518,13 +516,9 @@ def p12934(c: Cast) -> None:
     gives a different second sentence, so the +2 is the un-augmented form's
     clause and does not apply at 2.
 
-    Augment 1 is left out of the offer, which is what `augment`'s own
-    docstring says to do: it strips concealment *and* invisibility, and the
-    second half is a `HIDDEN_FROM` relation that only `c.see_invisible`
-    answers -- and that sits on whoever is looking rather than on the
-    creature being looked at, so half the clause has no subject. It stays
-    in `docs/blocked.json`."""
-    spent = augment(c, 2)
+    Augment 1 is two sentences, so two verbs: concealment, total with it, and
+    invisibility."""
+    spent = augment(c, 1, 2)
     victim = c.target
     if victim is None or not c.strike():
         return
@@ -543,6 +537,9 @@ def p12934(c: Cast) -> None:
 
         c.watch(Miss, fumbled, until=When.SONT, label=c.ref)
         return
+    if spent == 1:
+        c.no_conceal(on=victim, total=True, until=When.SONT)
+        c.no_invisibility(on=victim, until=When.SONT)
     pool = set(_friends(c, 1)) | set(_friends(c, 1, of=victim))
     ally = _pick(c, list(pool), "who gains the opening")
     if ally is not None:

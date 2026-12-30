@@ -155,7 +155,7 @@ def p4311(c: Cast) -> None:
     if foe is None or points <= 0:
         return
     die = "d10" if c.level >= 21 else "d8" if c.level >= 11 else "d6"
-    dealt = c.damage(f"{points}{die}", dtype=DamageType.NECROTIC, on=foe)
+    dealt = c.damage(f"{points}{die}", dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC), on=foe)
     clear_tally(c)
     if dealt >= 12:
         raise_tally(c)

@@ -297,7 +297,7 @@ def m2987a3(c: Cast) -> None:
     me = c.me
     start = c.here
     guards = [c.bonus(d, 4, until=When.EOT, on=me, kind="untyped") for d in DEFENCES]
-    c.move(3)
+    c.jump(3)
     c.move(max(0, c.speed_of() - 3))
     for guard in guards:
         if guard is not None:
@@ -311,7 +311,7 @@ def m2987a3(c: Cast) -> None:
         sustain=MINOR,
         height=2,
     )
-    c.burns(blaze, c.roll("2d6") + 3, DamageType.FIRE)
+    c.burns(blaze, "2d6+3", DamageType.FIRE)
     beside = spread({start}, 1) - {start}
 
     def singe(ev: TurnStart) -> None:
@@ -802,7 +802,7 @@ def m4917a1(c: Cast) -> None:
     type, and the blow that caused it is the nearest earlier one.
     """
     blow = _felling_blow(c.world, c.trigger, c.me) if c.trigger is not None else None
-    if blow is not None and blow.dtype is DamageType.FIRE:
+    if blow is not None and DamageType.FIRE in blow.types():
         c.move(c.speed_of())
     for who in sorted(c.within(1, side="other")):
         if c.strike(on=who):

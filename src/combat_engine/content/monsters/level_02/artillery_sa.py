@@ -1078,11 +1078,9 @@ def m5441a1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.FORCE, Keyword.IMPLEMENT],
     attack=Attack(vs=REF, printed=7),
-    damage=Damage("2d6", 6, dtype=DamageType.FIRE, half_on_miss=True),
+    damage=Damage("2d6", 6, dtype=[DamageType.FIRE, DamageType.FORCE], half_on_miss=True),
 )
 def m5441a2(c: Cast) -> None:
-    """Fire *and* force: the header keeps the first type and the keywords carry
-    the pair, which is the convention the level-3 sweep settled."""
     if c.strike():
         c.hit()
     else:

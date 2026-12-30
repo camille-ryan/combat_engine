@@ -57,6 +57,7 @@ from __future__ import annotations
 
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.content.monsters.level_02.skirmishers_sa import _melee_only
+from combat_engine.content.monsters.level_05.skirmishers import _reach_kind
 from combat_engine.content.monsters.level_07.lurkers import _shift_beside
 from combat_engine.content.monsters.level_07.soldiers import _recharge_on
 from combat_engine.content.monsters.level_08.brutes import _is_bloodied
@@ -100,6 +101,7 @@ from combat_engine.engine import (
     TurnStart,
     Usage,
     When,
+    Window,
     World,
     by_melee,
     power,
@@ -383,13 +385,9 @@ def m2948a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m2948a5(c: Cast) -> None:
-    """Deliberately inert, for the reason m2947a5 gives a level down: the
-    engine has no jump, so there is no move for the waiver to apply to.
-    See the report."""
-    c.note("m2948a5: it provokes no opportunity attacks while jumping")
+    c.jumps_safely(on=c.me)
 
 
 # ==========================================================================
@@ -727,18 +725,16 @@ def m76a3(c: Cast) -> None:
 def m76a4(c: Cast) -> None:
     """Four modifiers, because "a +2 bonus to all defenses" is four numbers
     and the engine holds each defence separately -- one modifier named "all
-    defenses" would be a bonus to nothing.
-
-    The other half of the printed line is left as a note. The outcome of an
-    attack is recomputed from `result.natural` and `result.total` once the
-    windows have closed, and the only override on it is `result.forced`,
-    which makes a blow *land*. There is nothing that makes one miss, and
-    rigging the total would be faking a number the log then shows. See the
-    report.
-    """
+    defenses" would be a bonus to nothing."""
+    me = c.me
     for defended in EVERY_DEFENCE:
-        c.bonus(defended, 2, until=When.EONT, on=c.me)
-    c.note("m76a4: noncritical ranged attacks against it automatically miss")
+        c.bonus(defended, 2, until=When.EONT, on=me)
+
+    def wide(ev: Hit) -> None:
+        if ev.target == me and not ev.critical and _reach_kind(ev) == "ranged":
+            c.hit_becomes(False, ev=ev)
+
+    c.watch(Hit, wide, until=When.EONT, on=me, window=Window.BEFORE)
 
 
 @power(

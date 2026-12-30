@@ -329,11 +329,6 @@ def _sear(c: Cast, victim: int, dice: str, after: str = "") -> None:
     attack=Attack(WIS, vs=AC),
 )
 def p3599(c: Cast) -> None:
-    """Cover is worked out from two positions at the moment of the attack
-    and is not a state anything can hold, so the first half of the Effect
-    line is noted rather than approximated; `ignore_cover` is a flag on one
-    swing and this is a standing condition on the creature.
-    """
     victim = c.target
     if c.strike():
         c.damage(c.w(2), c.wis_mod, dtype=DamageType.RADIANT)
@@ -341,8 +336,8 @@ def p3599(c: Cast) -> None:
         c.half_damage(c.w(2), c.wis_mod, dtype=DamageType.RADIANT)
     if victim is None:
         return
-    c.effect(f"{c.ref} exposed", until=When.SAVE_ENDS, on=victim)
-    c.note(f"{c.ref}: {victim} draws no cover or concealment against you short of superior")
+    c.no_cover(on=victim, partial=True, until=When.SAVE_ENDS,
+               when=lambda ctx: ctx.get("attacker") == c.me)
     c.bonus(
         "attack", 1, on=c.me, until=When.ENCOUNTER, kind="untyped",
         when=lambda ctx: ctx.get("target") == victim,

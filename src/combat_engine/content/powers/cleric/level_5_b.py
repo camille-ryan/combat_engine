@@ -278,16 +278,14 @@ def p3634(c: Cast) -> None:
 )
 def p3635(c: Cast) -> None:
     """The Effect line lands whether or not the attack did, which is why the
-    burn sits outside the branch.
-
-    "Ignores concealment and cover" is half a sentence here: `ignore_cover`
-    is the cover, and concealment is not a thing the engine models at all.
-    The other rider -- the target cannot become hidden -- has no spelling
-    either, so a target of this can still hide.
+    burn sits outside the branch. One save ends both.
     """
     if c.strike(ignore_cover=True):
         c.damage("3d6", c.wis_mod, dtype=DamageType.RADIANT)
-    c.ongoing(5, DamageType.RADIANT, until=When.SAVE_ENDS)
+    burn = c.ongoing(5, DamageType.RADIANT, until=When.SAVE_ENDS)
+    seen = c.no_hide(until=When.SAVE_ENDS if burn is None else When.ENCOUNTER)
+    if burn is not None and seen is not None:
+        burn.on_end.append(lambda: c.end_effect(seen))
 
 
 @power(

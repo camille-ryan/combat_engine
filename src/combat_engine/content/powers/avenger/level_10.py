@@ -99,7 +99,7 @@ def p10084(c: Cast) -> None:
 
     def strip(ev: DamageRolled) -> None:
         who = ev.target
-        if ev.dtype is not pick or ev.amount <= 0 or who == me:
+        if pick not in ev.types() or ev.amount <= 0 or who == me:
             return
         if team(c.world, who) is team(c.world, me) or not c.adjacent(who):
             return

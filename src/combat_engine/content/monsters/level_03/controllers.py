@@ -944,10 +944,9 @@ def m499a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m4991a0(c: Cast) -> None:
-    c.note("m4991a0: no Stealth penalty for moving more than 2 squares or for running")
+    c.bonus("stealth:moved", 10, on=c.me, until=When.ENCOUNTER)
 
 
 @power(

@@ -478,11 +478,11 @@ def p5913(c: Cast) -> None:
     if c.target is None:
         return
     if c.strike():
-        c.damage("2d8", c.cha_mod, dtype=DamageType.FIRE)
+        c.damage("2d8", c.cha_mod, dtypes=(DamageType.FIRE, DamageType.LIGHTNING))
         c.vulnerable(5, DamageType.FIRE)
         c.vulnerable(5, DamageType.LIGHTNING)
     else:
-        c.half_damage("2d8", c.cha_mod, dtype=DamageType.FIRE)
+        c.half_damage("2d8", c.cha_mod, dtypes=(DamageType.FIRE, DamageType.LIGHTNING))
 
 
 @power(

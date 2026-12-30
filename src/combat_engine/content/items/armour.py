@@ -137,10 +137,12 @@ from combat_engine.engine import (
     query,
     targets_me,
 )
+from combat_engine.engine.components import Defences
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.events import Bloodied, Event, ForcedMove
 from combat_engine.engine.grid import spread
 from combat_engine.engine.movement import stand as get_up
+from combat_engine.engine.query import types_of
 from combat_engine.engine.triggers import would_hit_me
 from combat_engine.engine.zones import Zone
 
@@ -513,10 +515,22 @@ def _typed_damage_on_me(*types: DamageType):  # noqa: ANN202
 
     def check(world: World, me: int, ev: Event) -> bool:
         return getattr(ev, "target", None) == me and (
-            getattr(ev, "dtype", None) in wanted if wanted else True
+            bool(types_of(ev, wanted)) if wanted else True
         )
 
     return check
+
+
+def _typed_hit_on_me(world: World, me: int, ev: Event) -> bool:
+    return getattr(ev, "target", None) == me and bool(types_of(ev))
+
+
+def _new_type_on_me(world: World, me: int, ev: Event) -> bool:
+    """Hurt by a type the wearer resists none of."""
+    held = world.get(me, Defences)
+    return getattr(ev, "target", None) == me and any(
+        held is None or not held.resist.get(k) for k in types_of(ev)
+    )
 
 
 def _ally_hits(world: World, me: int, ev: Event) -> bool:
@@ -2754,19 +2768,20 @@ def i530x1(c: Cast) -> None:
 @power("i530p1", level=4, cls=ITEM, usage=DAILY, action=REACTION,
        reach=PERSONAL, target=SELF,
        trigger="you take damage of a type this armour does not turn",
-       on=Trigger(DamageApplied, targets_me, "you take damage"),
+       on=Trigger(DamageApplied, _new_type_on_me, "you take damage of a type it does not turn"),
        keywords=[Keyword.AUGMENTABLE])
 def i530p1(c: Cast) -> None:
     """"The armour's resistance changes" is two operations: `i530x1`'s
     hold goes -- `c.resist` files an undo on it, so ending it puts the old
     number back -- and the new one is laid in its place."""
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is None:
+    held = c.resistances(on=c.me)
+    kind = c.choose([k for k in types_of(c.trigger) if not held.get(k)], "which type it turns")
+    if kind is None:
         return
     c.end_effect(on=c.me, against="i530x1")
-    c.resist(5, dtype, until=When.ENCOUNTER)
+    c.resist(5, kind, until=When.ENCOUNTER)
     if c.spend_points(1):
-        c.resist(5, dtype, until=When.EONT)
+        c.resist(5, kind, until=When.EONT)
 
 
 @power("i535x1", level=4, cls=ITEM, action=ActionType.NONE,
@@ -3209,7 +3224,7 @@ def i3425x1(c: Cast) -> None:
 @power("i3425p1", level=5, cls=ITEM, usage=ENCOUNTER, action=REACTION,
        reach=PERSONAL, target=SELF,
        trigger="you take damage that has a type",
-       on=Trigger(DamageApplied, targets_me, "you take damage"))
+       on=Trigger(DamageApplied, _typed_hit_on_me, "you take damage that has a type"))
 def i3425p1(c: Cast) -> None:
     """**Re-pointed: `c.bonus` does carry a damage type.** `dtype=` is on the
     signature and is read for `"damage"` and `"crit_damage"`, so the extra
@@ -3219,7 +3234,7 @@ def i3425p1(c: Cast) -> None:
 
     The guard is the card's own Requirement: "damage that has a type", so an
     untyped blow gives nothing to copy and the row pays nothing. It is asked
-    in the body because `targets_me` is shared with four other rows here.
+    by the trigger, so an untyped blow never offers the row.
 
     **The unspent half is written, and needed no new verb.** `Effects.end`
     emits `EffectExpired(what=str(eff), why=...)` for every non-instant
@@ -3241,8 +3256,8 @@ def i3425p1(c: Cast) -> None:
 
     "The power is not expended" is `c.restore_use`, which hands back the
     use this firing spent."""
-    hurt = getattr(c.trigger, "dtype", None)
-    if hurt is None or hurt is DamageType.UNTYPED:
+    hurt = types_of(c.trigger)
+    if not hurt:
         return
     me, ref = c.me, c.ref
     hold = c.bonus("damage", 0, dice="1d6", dtype=hurt, on=me,
@@ -3254,7 +3269,7 @@ def i3425p1(c: Cast) -> None:
     def unspent(ev: EffectExpired) -> None:
         if ev.what != tag or ev.why != "end of turn":
             return
-        c.damage("1d6", dtype=hurt, on=me)
+        c.damage("1d6", dtypes=hurt, on=me)
         c.restore_use(ref, on=me)
 
     c.watch(EffectExpired, unspent, until=When.ENCOUNTER, on=me,
@@ -3415,15 +3430,17 @@ def i1375x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF, trigger="an enemy hits you",
        on=Trigger(AttackRolled, _rolled_on_me, "an enemy hits you"))
 def i1375p1(c: Cast) -> None:
-    """`c.reroll_attack` sets `critical` from the new face; the card says
-    the second result crits whatever it shows, so the flag is set again
-    afterwards. `AttackRolled` is the window for both: `Hit` is announced
-    with the flag already copied off the result."""
-    if not c.reroll_attack(keep="new"):
-        return
+    """The roll is judged once more after this window, so the critical is put on the `Hit`
+    that comes of it, if one does."""
     result = getattr(c.trigger, "result", None)
-    if result is not None and result.hit:
-        c.crit_becomes(True)
+    if result is None or not c.reroll_attack(keep="new"):
+        return
+
+    def sure(ev: Hit) -> None:
+        if getattr(ev, "result", None) is result:
+            c.crit_becomes(True, ev=ev)
+
+    c.watch(Hit, sure, until=When.EOT, on=c.me, window=Window.BEFORE)
 
 
 @power("i1615p1", level=6, cls=ITEM, usage=AT_WILL, action=MINOR,
@@ -3793,7 +3810,7 @@ def i1892p1(c: Cast) -> None:
 def i2136p1(c: Cast) -> None:
     """Sustain standard, revert free: `c.form` holds the shape and the
     two bars are separate holds on the same clock."""
-    c.form(until=When.SUSTAIN, revert=FREE)
+    c.form(until=When.SUSTAIN, sustain=STANDARD, revert=FREE)
     c.cannot_attack(on=c.me, until=When.SUSTAIN)
     c.bonus("skill:stealth", 5, on=c.me, until=When.SUSTAIN)
 
@@ -3825,8 +3842,7 @@ def i2172p1(c: Cast) -> None:
                                       DamageType.PSYCHIC, DamageType.RADIANT),
                   "you take damage of one of those types"))
 def i2412p1(c: Cast) -> None:
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is not None:
+    for dtype in types_of(c.trigger):
         c.resist(5, dtype, until=When.ENCOUNTER)
 
 
@@ -3971,8 +3987,7 @@ def i808p1(c: Cast) -> None:
                                       DamageType.FIRE, DamageType.LIGHTNING),
                   "you take damage of one of those types"))
 def i1067p1(c: Cast) -> None:
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is not None:
+    for dtype in types_of(c.trigger):
         c.resist(5, dtype, until=When.ENCOUNTER)
 
 
@@ -4140,9 +4155,8 @@ def i2737p1(c: Cast) -> None:
                                       DamageType.THUNDER),
                   "you take lightning or thunder damage"))
 def i2881p1(c: Cast) -> None:
-    dtype = getattr(c.trigger, "dtype", DamageType.UNTYPED)
     for foe in c.within(2, side="enemy"):
-        c.flat(5, dtype=dtype, on=foe)
+        c.flat(5, dtypes=c.trigger.types(), on=foe)
 
 
 @power("i3118x1", level=9, cls=ITEM, action=ActionType.NONE,

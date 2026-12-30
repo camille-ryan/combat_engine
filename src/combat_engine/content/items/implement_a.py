@@ -44,8 +44,8 @@ Three things shape the whole file.
   note said the damage side was thin and that `ranged` lived only on the
   attack side, and two rows in this file were written around a gate that
   is now perfectly readable.
-* **"Class X can use this as a Y implement"** is `c.as_implement`, and the
-  class half is not enforced: the item was dealt to whoever holds it.
+* **"Class X can use this as a Y implement"** is `c.as_implement`, and
+  `only=` is the class half.
 * **`c.enhancement`** is the item's own plus, which a great many of these
   lines are equal to.
 
@@ -84,6 +84,7 @@ from combat_engine.content.features.builds import on_leg
 from combat_engine.content.features.controllers import IMPOSITION_RAISE
 from combat_engine.content.features.strikers import extra_damage
 from combat_engine.content.features.warlock import BOON, BOONS, CURSE
+from combat_engine.content.items.weapon import by_this, with_this
 from combat_engine.engine import (
     AC,
     ANY_FACE,
@@ -155,7 +156,11 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.components import Companion
-from combat_engine.engine.query import adjacent
+from combat_engine.engine.query import (
+    adjacent,
+    types_in,
+    types_of,
+)
 
 ITEM = "item"
 
@@ -239,7 +244,7 @@ def _laid_by(eff: Any) -> Power | None:
 
 def _of_type(dtype: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") == dtype
+        return dtype in types_in(ctx)
 
     return gate
 
@@ -286,14 +291,14 @@ def _ally_crit(world: World, me: int, ev: Event) -> bool:
 def _fire_by_me(world: World, me: int, ev: Event) -> bool:
     return (
         getattr(ev, "source", None) == me
-        and getattr(ev, "dtype", None) == DamageType.FIRE
+        and DamageType.FIRE in types_of(ev)
     )
 
 
 def _psychic_on_me(world: World, me: int, ev: Event) -> bool:
     return (
         getattr(ev, "target", None) == me
-        and getattr(ev, "dtype", None) == DamageType.PSYCHIC
+        and DamageType.PSYCHIC in types_of(ev)
     )
 
 
@@ -655,9 +660,7 @@ def i1587p1(c: Cast) -> None:
     target=SELF,
 )
 def i1647x1(c: Cast) -> None:
-    """The class half is not enforced: the item was dealt to whoever holds
-    it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("arcane",), on=c.me)
 
 
 @power(
@@ -777,6 +780,8 @@ def i1930x1(c: Cast) -> None:
     """"The first ... during an encounter" is `once=True` on the watch."""
 
     def burn(ev: Hit) -> None:
+        if not by_this("i1930x1")(c.world, c.me, ev):
+            return
         if ev.attacker != c.me:
             return
         c.flat(c.wis_mod, dtype=DamageType.FIRE, on=ev.target, hit=ev)
@@ -1051,7 +1056,9 @@ def i2314x1(c: Cast) -> None:
     event that says "you reduced it" rather than "it took damage"."""
 
     def felled(ev: Dropped) -> None:
-        if ev.source == c.me:
+        if not by_this("i2314x1")(c.world, c.me, ev):
+            return
+        if ev.source == c.me and Keyword.DIVINE in _keywords_of(ev.power):
             c.temp_hp(c.enhancement, on=c.me)
 
     c.watch(Dropped, felled, until=When.ENCOUNTER)
@@ -1188,8 +1195,7 @@ def i2407p1(c: Cast) -> None:
     target=SELF,
 )
 def i2601x1(c: Cast) -> None:
-    """The class half is not enforced."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("divine",), on=c.me)
 
 
 @power(
@@ -1452,7 +1458,7 @@ def i2614x1(c: Cast) -> None:
     kinds, so they stack."""
     c.bonus(
         "damage", c.enhancement, on=c.me, until=When.ENCOUNTER, kind="item",
-        when=lambda ctx: ctx.get("power") == "p463",
+        when=with_this(c, lambda ctx: ctx.get("power") == "p463"),
     )
 
 
@@ -1714,8 +1720,7 @@ def i2793p1(c: Cast) -> None:
     target=SELF,
 )
 def i2809x1(c: Cast) -> None:
-    """The class half is not enforced."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("primal",), on=c.me)
 
 
 @power(
@@ -1954,8 +1959,7 @@ def i2962x1(c: Cast) -> None:
     target=SELF,
 )
 def i2982x1(c: Cast) -> None:
-    """The class half is not enforced."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("primal",), on=c.me)
 
 
 @power(
@@ -2061,7 +2065,8 @@ def i3503x1(c: Cast) -> None:
     while holding this symbol is made with it."""
     def divine_ranged(ctx: dict[str, Any]) -> bool:
         row = get(str(ctx.get("why", "")).split(" ", 1)[0])
-        return row is not None and Keyword.DIVINE in row.keywords
+        return (row is not None and Keyword.DIVINE in row.keywords
+                and c.through_implement("i3503", ref=row.ref))
 
     c.no_provoke(on=c.me, until=When.ENCOUNTER, when=divine_ranged)
 
@@ -2116,8 +2121,9 @@ def i577x1(c: Cast) -> None:
         1,
         on=c.me,
         until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("target") is not None
-        and "construct" in c.kinds_of(on=ctx["target"]),
+        when=with_this(c, lambda ctx: Keyword.PRIMAL in _keywords_of(str(ctx.get("power", "")))
+        and ctx.get("target") is not None
+        and "construct" in c.kinds_of(on=ctx["target"])),
     )
 
 
@@ -2176,7 +2182,7 @@ def i928x1(c: Cast) -> None:
     c.bonus(
         "save", 2, kind="item", on=c.me, until=When.ENCOUNTER,
         when=lambda ctx: Keyword.POISON in ctx.get("keywords", ())
-        or ctx.get("dtype") is DamageType.POISON,
+        or DamageType.POISON in types_in(ctx),
     )
 
 
@@ -2251,6 +2257,8 @@ def i1162x1(c: Cast) -> None:
     `once=True`: the penalty is spent by whichever save comes first."""
 
     def held(ev: ConditionApplied) -> None:
+        if not c.through_implement("i1162", ev=ev):
+            return
         if ev.source != c.me or ev.condition not in _HOLDS:
             return
         c.penalty("save", 2, on=ev.target, until=When.ENCOUNTER, once=True)
@@ -2336,7 +2344,7 @@ def i1298x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_with_keywords(Keyword.FIRE, Keyword.IMPLEMENT),
+        when=with_this(c, _with_keywords(Keyword.FIRE, Keyword.IMPLEMENT)),
     )
 
 
@@ -2410,7 +2418,7 @@ def i1345x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_with_keywords(Keyword.FORCE),
+        when=with_this(c, _with_keywords(Keyword.FORCE)),
     )
 
 
@@ -2467,7 +2475,7 @@ def i1534x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_with_keywords(Keyword.FIRE, Keyword.IMPLEMENT),
+        when=with_this(c, _with_keywords(Keyword.FIRE, Keyword.IMPLEMENT)),
     )
 
 
@@ -2666,7 +2674,7 @@ def i1738x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_with_keywords(Keyword.LIGHTNING),
+        when=with_this(c, _with_keywords(Keyword.LIGHTNING)),
     )
 
 
@@ -2705,7 +2713,9 @@ def i1821x1(c: Cast) -> None:
     printed minimum of 2 is the row's own `max(1, wis_mod)` paid twice."""
 
     def again(ev: DamageApplied) -> None:
-        if ev.source == c.me and ev.detail == "p1164 zone" and ev.amount > 0:
+        if ev.source == c.me and (
+                ev.detail == "p1164 zone" and ev.amount > 0
+                and c.through_implement("i1821", ref="p1164")):
             c.flat(max(1, c.wis_mod), dtype=DamageType.FORCE, on=ev.target)
 
     c.watch(DamageApplied, again, until=When.ENCOUNTER)
@@ -2803,7 +2813,7 @@ def i1823x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_is_row("p1333"),
+        when=with_this(c, _is_row("p1333")),
     )
 
 
@@ -2838,6 +2848,8 @@ def i1824x1(c: Cast) -> None:
     the end of that turn."""
 
     def linger(ev: Hit) -> None:
+        if not by_this("i1824x1")(c.world, c.me, ev):
+            return
         if ev.attacker != c.me or ev.power != "p1456":
             return
         c.grants_advantage(on=ev.target, until=When.EONT, to="me", once=True)
@@ -4242,7 +4254,7 @@ def i2622p1(c: Cast) -> None:
 )
 def i2623x1(c: Cast) -> None:
     c.bonus(
-        "damage", c.enhancement, kind="item", on=c.me, until=When.ENCOUNTER
+        "damage", c.enhancement, kind="item", on=c.me, until=When.ENCOUNTER, when=with_this(c)
     )
 
 
@@ -4728,7 +4740,7 @@ def i2876x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_with_keywords(Keyword.IMPLEMENT, Keyword.THUNDER),
+        when=with_this(c, _with_keywords(Keyword.IMPLEMENT, Keyword.THUNDER)),
     )
 
 
@@ -4940,7 +4952,8 @@ def i2899x1(c: Cast) -> None:
             if Condition.SLOWED not in eff.conditions:
                 continue
             row = _laid_by(eff)
-            if row is None or row.cls != "wizard":
+            if (row is None or row.cls != "wizard"
+                    or not c.through_implement("i2899", ref=row.ref)):
                 continue
             if Keyword.COLD not in _keywords_of(row.ref):
                 continue
@@ -5027,7 +5040,7 @@ def i3019x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_with_keywords(Keyword.COLD, Keyword.IMPLEMENT),
+        when=with_this(c, _with_keywords(Keyword.COLD, Keyword.IMPLEMENT)),
     )
 
 
@@ -5064,7 +5077,7 @@ def i3025x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_with_keywords(Keyword.IMPLEMENT, Keyword.PSYCHIC),
+        when=with_this(c, _with_keywords(Keyword.IMPLEMENT, Keyword.PSYCHIC)),
     )
 
 
@@ -5097,7 +5110,7 @@ def i3026x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_with_keywords(Keyword.IMPLEMENT, Keyword.RADIANT),
+        when=with_this(c, _with_keywords(Keyword.IMPLEMENT, Keyword.RADIANT)),
     )
 
 
@@ -5151,7 +5164,7 @@ def i3030x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_with_keywords(Keyword.FORCE, Keyword.IMPLEMENT),
+        when=with_this(c, _with_keywords(Keyword.FORCE, Keyword.IMPLEMENT)),
     )
 
 

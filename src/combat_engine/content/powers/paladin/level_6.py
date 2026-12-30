@@ -327,7 +327,7 @@ def p356(c: Cast) -> None:
         half = ev.amount // 2
         ev.amount -= half
         if half:
-            c.flat(half, dtype=ev.dtype, on=me, unpreventable=True)
+            c.flat(half, dtypes=ev.types(), on=me, unpreventable=True)
 
     bond = c.watch(
         DamageRolled,

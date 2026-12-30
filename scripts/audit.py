@@ -81,7 +81,7 @@ from combat_engine.engine import (
 from combat_engine.engine.dsl import REGISTRY, entry_defect
 from combat_engine.engine.grid import Square
 from combat_engine.engine.movement import place
-from combat_engine.engine.query import alive, can_act, takes_half
+from combat_engine.engine.query import alive, can_act, distance_between, takes_half
 from combat_engine.engine.query import enemies as _foes
 from combat_engine.engine.types import ActionType, Usage
 
@@ -240,6 +240,11 @@ SOMETIMES: dict[str, tuple[str, str]] = {
 
 
 KNOWN_SILENT = {
+    # The speed line prints the same walk, so the creature has it before its trait is read.
+    # Proved by `drivers.ground_walks`. #2669.
+    "m2821a3": "its speed line already gives it the walk this trait spells out",
+    "m2823a3": "its speed line already gives it the walk this trait spells out",
+    "m5544a0": "its speed line already gives it the walk this trait spells out",
     # The board arms all nine of a cleric's domains at once.
     "p14277": "steps 1 square and strikes, and a domain carries this hero 4 squares "
               "off, where the blow is rightly refused. Proved by `drivers.effect_on_a_miss`",
@@ -1866,7 +1871,6 @@ KNOWN_SILENT = {
                "is a copy of the caster",
     "m946a3": "its Requirement is no enemy within 3; the board starts them adjacent",
     # Concealment and cover the bare grid does not provide.
-    "m1167a3": "requires concealment; no terrain here grants any",
     "m3675a2": "requires cover; no terrain here grants any",
     # **Round 10's twelve.** Checked individually against the `_restricted_to`
     # trap first; none of them is that shape. `m822a4` looked like it -- it
@@ -2077,7 +2081,6 @@ KNOWN_SILENT = {
     # `audit` reported it `OUTGROWN`. The light claim may still be true;
     # it is no longer the reason the row is invisible, which is all this
     # list is for.
-    "m3315a5": "stays hidden on a miss; it is not hidden to begin with",
     # **This said "contracts a disease; no disease system exists to carry
     # one" and was wrong twice over.** The disease system exists -- #515
     # built `c.expose`, #948 the dispatcher, and this row exposes `x5_27`
@@ -3138,6 +3141,8 @@ class Result:
     #: one list append per run. `_body_runs` had to build that wrapper to
     #: answer the question once; it reads this field now.
     runs: int = 0
+    #: How many blows were rolled at the owner of a row that waits for one. #2559.
+    struck: int = 0
 
     @property
     def silent(self) -> bool:
@@ -4424,6 +4429,10 @@ def _board(ref: str, seed: int, pose: bool = False,
         # reason `Character.race` gives; naming one the card asked for is
         # a different thing.
         race = worn_race or next(iter(_atoms(gate, "race")), "")
+        # An item asks in its body: "if you are an r4, this bow ...". #2388.
+        if not race and declared.cls == "item":
+            asked = re.search(r'c\.race_of\(on=c\.me\) == "(r\d+)"', _source_of(declared.body, ref))
+            race = asked[1] if asked else ""
         # **Not for a trait.** A trait is credited with whatever effect is
         # live on the caster after arming, and a granted sibling arms at
         # the same moment -- so a trait that installs nothing would pass
@@ -7685,6 +7694,9 @@ def _pose_state(world, caster: int, declared) -> None:  # noqa: ANN001
         x for x in (
             getattr(declared, "requires_text", "") or "",
             getattr(declared, "trigger", "") or "",
+            # "Target: One bloodied creature", which the header holds as a flag.
+            "bloodied creature" if declared.target.bloodied and declared.target.side == "enemy"
+            else "",
         ) if x
     )
     if not req:
@@ -12521,6 +12533,76 @@ def _hit_against_a_defence(world, caster: int, ref: str, cursor: int) -> bool:  
     return False
 
 
+#: What a row watches that waits for a blow, on its owner or near it.
+_BLOW = re.compile(r"\.watch\(\s*(?:events\.)?"
+                   r"(?:AttackDeclared|AttackRolled|Hit|Miss|DamageRolled|DamageApplied"
+                   r"|DamageSpared)\b")
+
+
+def _waits_for_a_blow(ref: str) -> bool:
+    """Does this row's body watch for an attack or for damage?"""
+    declared = get(ref)
+    return declared is not None and bool(
+        _BLOW.search(_without_docstrings(_source_of(declared.body, ref))))
+
+
+def _strike_the_owner(world, caster: int) -> int:  # noqa: ANN001
+    """Have a foe hit, crit and miss the caster, beside it, from range and with each kind
+    of blow in `_KIND_SWINGS`, at full health and badly hurt. How many were rolled. #2559.
+
+    A row that waits for a blow on its owner was laid and never answered one: 344 of them,
+    and one crashed there. **Only a crash counts.** Nothing here is credited to the row, so
+    no verdict can come out better for it, and nothing is caught, or it would not be seen.
+
+    The next foe tries if the row has left the nearest one unable to strike.
+    """
+    from combat_engine.engine.events import AttackRolled
+
+    was = getattr(world.rng, "loaded", None)
+    try:
+        for foe in sorted(_foes(world, caster),
+                          key=lambda f: (distance_between(world, caster, f), f)):
+            cursor = len(world.bus.log)
+            _strikes_from(world, foe, caster)
+            blows = sum(isinstance(e, AttackRolled) and e.target == caster
+                        and e.attacker == foe for e in world.bus.log[cursor:])
+            if blows:
+                return blows
+    finally:
+        world.rng.loaded = was
+    return 0
+
+
+def _strikes_from(world, foe: int, caster: int) -> None:  # noqa: ANN001
+    from combat_engine.engine import Conditions, Health
+
+    health, known = world.get(caster, Health), world.get(foe, Powers)
+    if health is None or known is None:
+        return
+    shots = [r for r in _range_lenders() if (p := get(r)) is not None and p.level][:1]
+    kinds = [lend for lend, *_ in _KIND_SWINGS.values()]
+    for swing in ("mba", *shots, *kinds):
+        lent = swing not in known.known
+        if lent:
+            known.known.append(swing)
+        try:
+            for hurt in (False, True):
+                for face in (20, 17, 2):
+                    _revive_everyone(world, caster)
+                    conds = world.get(caster, Conditions)
+                    if conds is not None:
+                        conds.counts.clear()
+                    health.hp = max(1, health.max_hp // 3) if hurt else health.max_hp
+                    # A reaction that turns blows aside does it once, and the rest land.
+                    if not hurt:
+                        _free_the_immediate(world, caster)
+                    world.rng.loaded = face
+                    _swing_from_reach(world, foe, caster, swing)
+        finally:
+            if lent and swing in known.known:
+                known.known.remove(swing)
+
+
 def _free_the_immediate(world, caster: int) -> None:  # noqa: ANN001
     """Give the caster its immediate action back.
 
@@ -15902,6 +15984,37 @@ VERDICT_SILENT = (
 VERDICT_KNOWN: dict[str, str] = {}
 
 
+def _a_crash_behind_a_blow_is_seen(ref: str = "f2206") -> list[str]:
+    """Lay a watch that crashes once its owner is hit, and one that does nothing. #2559."""
+    from combat_engine.engine.events import Hit
+
+    def breaks(c: Cast) -> None:
+        def struck(ev: Hit) -> None:
+            if ev.target == c.me:
+                raise RuntimeError("behind the blow")
+
+        c.watch(Hit, struck)
+
+    def holds(c: Cast) -> None:
+        c.watch(Hit, lambda _ev: None)
+
+    row, wrong = get(ref), []
+    if row is None:
+        return [f"{ref} is not a declared row"]
+    was = row.body
+    try:
+        for body, seen in ((breaks, True), (holds, False)):
+            row.body = body
+            got = audit(ref)
+            if ("behind the blow" in got.error) is not seen or (got.error and not seen):
+                wrong.append(f"{ref}: a crash when its owner is hit is "
+                             f"{'missed' if seen else 'reported where there is none'} "
+                             f"({got.struck} blows)")
+    finally:
+        row.body = was
+    return wrong
+
+
 def verdicts(refs: tuple[str, ...] = VERDICT_ROWS) -> list[str]:
     """Check the verdict against rows whose right answer is known.
 
@@ -15973,7 +16086,7 @@ def verdicts(refs: tuple[str, ...] = VERDICT_ROWS) -> list[str]:
                 f"{', '.join(sorted(got.events & DID_SOMETHING))}, "
                 f"but the board cannot satisfy it -- see VERDICT_SILENT"
             )
-    return wrong
+    return wrong + _a_crash_behind_a_blow_is_seen()
 
 
 #: Set by `impact.py --record` to the base path for this run's coverage
@@ -16125,7 +16238,7 @@ def audit(ref: str) -> Result:
         object.__setattr__(row, "body_alt", counted_alt)
     object.__setattr__(row, "body", counted)
     try:
-        out = _audit_once(ref)
+        out = _audit_once(ref, runs)
     finally:
         object.__setattr__(row, "body", real)
         if alt is not None:
@@ -16134,7 +16247,7 @@ def audit(ref: str) -> Result:
     return out
 
 
-def _audit_once(ref: str) -> Result:
+def _audit_once(ref: str, runs: list[int] | None = None) -> Result:
     _label_this_row(ref)
     out = Result(ref=ref)
     declared = get(ref)
@@ -16174,6 +16287,7 @@ def _audit_once(ref: str) -> Result:
     # something on this face, the rest re-prove the same thing. Eight of them
     # meant twenty-four boards for every row, and the audit builds a hundred
     # thousand boards.
+    world, caster = None, 0
     for seed, face, posed, held, element, shot, weather, chassis in _attempts(out):
         try:
             world, caster, _armed = board(ref, seed, pose=posed, arm=held,
@@ -16432,6 +16546,15 @@ def _audit_once(ref: str) -> Result:
             out.class_swings = _CLASS_SWINGS_SEEN.get(ref)
             return out
     out.class_swings = _CLASS_SWINGS_SEEN.get(ref)
+    # On the board it was last played on, after everything it is judged by.
+    if world is not None and out.fired and _waits_for_a_blow(ref):
+        ran = len(runs or ())
+        try:
+            out.struck = _strike_the_owner(world, caster)
+        except Exception:  # the traceback is the finding
+            out.error = traceback.format_exc()
+        # What the blows set off is not the row being used.
+        del (runs or [])[ran:]
     return out
 
 
@@ -17036,7 +17159,9 @@ def main() -> int:
     ]
 
     broken, silent, never, known_quiet, outgrown = [], [], [], [], []
+    blows: list[int] = []
     for r in _run_all(chosen, args.jobs):
+        blows.append(r.struck)
         if r.error:
             broken.append(r)
         elif r.fired == 0:
@@ -17306,6 +17431,9 @@ def main() -> int:
                 return NOTHING_IN_SCOPE
         return 1 if awake else 0
     print(f"\n  {ok} of {len(chosen)} rows fire and do something")
+    if any(blows):
+        print(f"  {sum(map(bool, blows))} row(s) that wait for a blow had their owner struck, "
+              f"{sum(blows)} blows in all")
     # **Fires and does something is not the same as finished.** A `dropped=`
     # row is fired and lands in this total, which is honest about what it did
     # and silent about the clause that is missing. Printed on its own line so

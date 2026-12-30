@@ -15,8 +15,6 @@ from combat_engine.engine import (
     DamageApplied,
     Keyword,
     Melee,
-    Relation,
-    RelationCleared,
     When,
     power,
 )
@@ -34,43 +32,17 @@ from combat_engine.engine import (
     attack=Attack(DEX, vs=REF),
 )
 def p9435(c: Cast) -> None:
-    """**The -5 to escape attempts is written now.** The old note said
-    "escapes are not rolled anywhere, so the -5 to them has nothing reading
-    it", and `"escape"` is one of `c.penalty`'s words with fourteen callers
-    already in the tree -- `escape.attempt` is what reads it, and the audit
-    board poses one. #1341.
-
-    The -2 is gated on the attack context's `target`, which
-    is the caster -- the printed line is "against you". The Special (sustain
-    as a minor and lose the effect) is a choice of action cost and has no
-    field for it."""
+    """The Special, sustaining it as a minor action for a plain grab, is a second cost for
+    one sustain and has nowhere to go."""
     victim = c.target
-    if victim is None:
+    if victim is None or not c.strike():
         return
-    if c.strike():
-        c.grab()
-        c.penalty(
-            "attack",
-            2,
-            on=victim,
-            until=When.ENCOUNTER,
-            when=lambda ctx: ctx.get("target") == c.me
-        )
-
-        c.penalty("escape", 5, on=victim, until=When.ENCOUNTER)
-
-        def squeeze() -> None:
-            c.damage("2d10", c.dex_mod, on=victim)
-
-        c.on_sustain(
-            c.effect(c.ref, until=When.SUSTAIN, on=victim, sustain=STANDARD), squeeze
-        )
-
-        def let_go(ev: RelationCleared) -> None:
-            if ev.target == victim and ev.kind_ is Relation.GRABBED_BY:
-                c.damage("1d10", c.dex_mod, on=victim)
-
-        c.watch(RelationCleared, let_go, until=When.ENCOUNTER, once=True)
+    held = c.grab(on=victim, escape_penalty=5)
+    if held is None:
+        return
+    c.penalty("attack", 2, on=victim, onto=held, when=lambda ctx: ctx.get("target") == c.me)
+    c.sustained(held, cost=STANDARD, then=lambda: c.damage("2d10", c.dex_mod, on=victim))
+    held.on_end.append(lambda: c.damage("1d10", c.dex_mod, on=victim))
 
 
 @power(

@@ -113,6 +113,7 @@ from combat_engine.engine.query import (
     defence,
     swung,
     team,
+    types_in,
     unseen_by,
 )
 from combat_engine.engine.query import squares as squares_of
@@ -456,10 +457,8 @@ def _my_charge(world: Any, me: int, ev: Any) -> bool:
 
 
 def _the_aura_bit(world: Any, me: int, ev: Any) -> bool:
-    """`x6_679` is the aura the brief names; `c.damage` stamps the ref of
-    whatever row deals the damage onto `detail`, so this is the hook the
-    day that aura lands."""
-    return ev.source == me and ev.detail == "x6_679"
+    """The aura's burn carries the ref of the power that laid it."""
+    return ev.source == me and ev.detail == "p14074"
 
 
 def _i_bloodied_them(world: Any, me: int, ev: Any) -> bool:
@@ -1034,9 +1033,6 @@ def f3578(c: Cast) -> None:
        trigger="a creature is damaged by your aura",
        on=Trigger(DamageApplied, _the_aura_bit, "your aura damages a creature", creature=True))
 def f3579(c: Cast) -> None:
-    """`p14074` and its aura `x6_679` are refs no file declares yet, so
-    this fires the day they land and not before -- the same bet the tree
-    already takes on a card handed over by ref before it is written."""
     c.weakened(on=c.trigger.target, until=When.EONT)
 
 
@@ -3482,7 +3478,7 @@ def f3683(c: Cast) -> None:
     def mine(ctx: dict[str, Any]) -> bool:
         if ctx.get("conditions", frozenset()) & numbing:
             return True
-        return bool(ctx.get("ongoing")) and ctx.get("dtype") is DamageType.PSYCHIC
+        return bool(ctx.get("ongoing")) and DamageType.PSYCHIC in types_in(ctx)
 
     c.bonus("save", 2, on=me, until=When.ENCOUNTER, kind="feat", when=mine)
 

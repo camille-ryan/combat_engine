@@ -133,7 +133,6 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Melee,
-    Miss,
     Mod,
     Moved,
     Position,
@@ -145,7 +144,6 @@ from combat_engine.engine import (
     UpTo,
     Usage,
     When,
-    Window,
     World,
     both,
     by_melee,
@@ -159,7 +157,7 @@ from combat_engine.engine import (
 from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import AdjacencyGained, ConditionApplied, SavingThrow
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import alive, distance_between, enemies, hidden_from
+from combat_engine.engine.query import alive, distance_between, enemies
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.triggers import Trigger, about_me
 
@@ -484,9 +482,7 @@ def m1003a6(c: Cast) -> None:
     every other double turn in the tree puts one; the independent roll is a
     question about where the slot sits rather than about acting twice.
     "Its ability to take immediate actions refreshes on each of its turns"
-    is `Budget.immediate_round` -- `Encounter.can_spend` refuses one while
-    that stamp equals the round, so clearing it on each `TurnStart` *is* the
-    refresh. `_two_turns` holds both.
+    is everybody's rule. #2670.
     """
     _two_turns(c)
 
@@ -1496,68 +1492,7 @@ def m1609a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m1609a4(c: Cast) -> None:
-    """A shot that misses does not give it away.
-
-    `resolve.attack` clears `HIDDEN_FROM` for whoever swung, and it does so
-    **after** `Hit` and `Miss` are announced -- so hiding again from a `Miss`
-    watch is undone a few lines later, which is a row that looks finished and
-    changes nothing. It was measured that way: seven watchers before the shot
-    and none after.
-
-    The window that runs later is `AttackDeclared`'s AFTER one.
-    `Bus.emit(announced, roll)` runs the BEFORE subscribers, then the whole of
-    the attack as its resolve callback -- the roll, the announcement and the
-    give-away -- and only then the AFTER subscribers. So the set of who could
-    not see it is taken in the BEFORE window, the outcome is read off the
-    `Miss`, and the re-hiding is done in the AFTER window where it survives.
-
-    An empty answer never overwrites a full one: a row that rolls a secondary
-    attack declares twice, and by the second declaration the first swing has
-    already given the creature away.
-    """
-    me = c.me
-    was: dict[str, frozenset[int]] = {"unseeing": frozenset()}
-    shot = {"missed": False}
-
-    def aiming(ev: AttackDeclared) -> None:
-        if ev.attacker != me:
-            return
-        unseeing = frozenset(hidden_from(c.world, me))
-        if unseeing:
-            was["unseeing"] = unseeing
-        shot["missed"] = False
-
-    def landed(ev: Hit) -> None:
-        if ev.attacker == me:
-            shot["missed"] = False
-            was["unseeing"] = frozenset()
-
-    def missed(ev: Miss) -> None:
-        if ev.attacker != me:
-            return
-        swing = get(getattr(ev, "power", "") or "")
-        shot["missed"] = swing is not None and swing.reach.kind == "ranged"
-
-    def resettle(ev: AttackDeclared) -> None:
-        if ev.attacker != me or not shot["missed"] or not was["unseeing"]:
-            return
-        for blind in sorted(was["unseeing"]):
-            c.hide(from_=blind)
-        shot["missed"] = False
-
-    c.watch(
-        AttackDeclared,
-        aiming,
-        until=When.ENCOUNTER,
-        window=Window.BEFORE,
-        on=me,
-        label=f"{c.ref} aiming",
-    )
-    c.watch(Hit, landed, until=When.ENCOUNTER, on=me, label=f"{c.ref} landed")
-    c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label=f"{c.ref} missed")
-    c.watch(
-        AttackDeclared, resettle, until=When.ENCOUNTER, on=me, label=f"{c.ref} unseen"
-    )
+    c.stays_hidden_on_a_miss(reach=("ranged",))
 
 
 @power(
@@ -2889,11 +2824,10 @@ def m5692a2(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.PSYCHIC, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=FORT, printed=17),
-    damage=Damage("2d12", 7, dtype=DamageType.PSYCHIC),
+    damage=Damage("2d12", 7, dtype=[DamageType.PSYCHIC, DamageType.COLD]),
 )
 def m5692a3(c: Cast) -> None:
-    """Two printed damage types and one `Damage`: the header keeps the first
-    and both keywords carry the rest. Going insubstantial is the printed
+    """Going insubstantial is the printed
     Effect and happens whether the shot lands or not."""
     if c.strike():
         c.hit()

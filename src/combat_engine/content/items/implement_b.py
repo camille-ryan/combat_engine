@@ -104,6 +104,7 @@ from typing import Any
 
 from combat_engine.content.feats.paladin import _shaken_off
 from combat_engine.content.features.warlock import FELL, SPREAD
+from combat_engine.content.items.weapon import by_this, with_this
 from combat_engine.content.powers.druid.forms import in_beast_form
 from combat_engine.content.powers.monk.level_0 import FLURRIES
 from combat_engine.engine import (
@@ -183,7 +184,12 @@ from combat_engine.engine.components import Powers
 from combat_engine.engine.dsl import get as _dsl_get
 from combat_engine.engine.events import PowerResolved
 from combat_engine.engine.grid import distance
-from combat_engine.engine.query import charging, creatures, squares
+from combat_engine.engine.query import (
+    charging,
+    creatures,
+    squares,
+    types_in,
+)
 from combat_engine.engine.query import spared_count as _spared_count
 from combat_engine.engine.triggers import beside_me, struck_unbloodied
 from combat_engine.engine.zones import Zone
@@ -479,9 +485,28 @@ def _hit_through(item: str, ev: Any) -> bool:
     return getattr(getattr(ev, "result", None), "implement", "") == item
 
 
+def _laid_through(c: Cast, ev: Any) -> bool:
+    """Was this effect laid by a power cast through this implement? An "ongoing 5 fire"
+    names no power on the event, so the effect itself is asked. #2388."""
+    laid = [e for e in c.world.effects.of(ev.target)
+            if e.source == ev.source and e.label == ev.label]
+    return bool(laid) and c.through_implement(c._my_item, ref=laid[-1].by or "-")
+
+
+def _moved_with(c: Cast, also: Any = None) -> Any:
+    """Gate on `c.forces`: only what a power cast through this implement moves. #2388."""
+    item = c._my_item
+
+    def gate(ctx: dict[str, Any]) -> bool:
+        return (c.through_implement(item, ref=str(ctx.get("power") or "-"))
+                and (also is None or also(ctx)))
+
+    return gate
+
+
 def _of_type(*types: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") in types
+        return any(d in types for d in types_in(ctx))
 
     return gate
 
@@ -543,7 +568,7 @@ def _on_hit_with(c: Cast, ref: str, fn: Any) -> None:
     """
 
     def on_hit(ev: Hit) -> None:
-        if ev.attacker == c.me and ev.power == ref:
+        if ev.power == ref and by_this(c.ref)(c.world, c.me, ev):
             fn(ev)
 
     c.watch(Hit, on_hit, until=When.ENCOUNTER)
@@ -563,7 +588,7 @@ def _on_hit_with(c: Cast, ref: str, fn: Any) -> None:
 def i3033x1(c: Cast) -> None:
     """`partial=True` is exactly the printed narrowing: superior cover
     still costs, and only the penalty for the lesser sort goes."""
-    c.ignore_cover(on=c.me, until=When.ENCOUNTER, partial=True)
+    c.ignore_cover(on=c.me, until=When.ENCOUNTER, partial=True, when=with_this(c))
 
 
 @power(
@@ -659,7 +684,7 @@ def i3174x1(c: Cast) -> None:
     """"You can increase" is written as always increasing: a shove one
     square longer is never a thing the wielder would decline, and asking
     per shove costs a decision for no branch."""
-    c.forces(1, on=c.me, until=When.ENCOUNTER)
+    c.forces(1, on=c.me, until=When.ENCOUNTER, when=_moved_with(c))
 
 
 @power(
@@ -727,6 +752,8 @@ def i3200x1(c: Cast) -> None:
     than of `Miss`, which only ever knows about one target."""
 
     def finished(ev: PowerResolved) -> None:
+        if not c.through_implement("i3200", ev=ev):
+            return
         if ev.actor != c.me or not ev.rolls:
             return
         p = get(ev.power)
@@ -785,7 +812,7 @@ def i3344x1(c: Cast) -> None:
     target=SELF,
 )
 def i3345x1(c: Cast) -> None:
-    c.forces(1, on=c.me, until=When.ENCOUNTER)
+    c.forces(1, on=c.me, until=When.ENCOUNTER, when=_moved_with(c))
 
 
 @power(
@@ -1356,6 +1383,8 @@ def i1015x1(c: Cast) -> None:
     me = c.me
 
     def struck(ev: Any) -> None:
+        if not by_this("i1015x1")(c.world, c.me, ev):
+            return
         foe = getattr(ev, "target", None)
         if not isinstance(foe, int) or getattr(ev, "attacker", None) != me:
             return
@@ -1412,10 +1441,12 @@ def i1085x1(c: Cast) -> None:
     otherwise expire on the first unrelated hit on the board."""
 
     def on_hit(ev: Hit) -> None:
+        if not by_this("i1085x1")(c.world, c.me, ev):
+            return
         if ev.attacker != c.me:
             return
         p = get(ev.power)
-        if p is None or Keyword.FORCE not in p.keywords:
+        if p is None or not {Keyword.FORCE, Keyword.ARCANE} <= set(p.keywords):
             return
         foe = ev.target
         spent: list[int] = []
@@ -1783,6 +1814,8 @@ def i1825x1(c: Cast) -> None:
     me = c.me
 
     def on_hit(ev: Hit) -> None:
+        if not by_this("i1825x1")(c.world, c.me, ev):
+            return
         if ev.attacker != me or ev.power != "cf:warlock-f1c11":
             return
         c.bonus(f"{CURSE} damage", 1, on=me, until=When.EOT)
@@ -1864,6 +1897,8 @@ def i1829x1(c: Cast) -> None:
     the victim is theirs -- `c.marked(by=)` is relational."""
 
     def on_hit(ev: Hit) -> None:
+        if not by_this("i1829x1")(c.world, c.me, ev):
+            return
         if ev.attacker != c.me or ev.power != "p2365":
             return
         foe = ev.target
@@ -1909,7 +1944,7 @@ def i1830x1(c: Cast) -> None:
     than a blanket extra square on everything the wielder shoves."""
     c.forces(
         1, on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("power") == "p4305" and ctx.get("how") == "slide",
+        when=_moved_with(c, lambda ctx: ctx.get("power") == "p4305" and ctx.get("how") == "slide"),
     )
 
 
@@ -1957,6 +1992,8 @@ def i1833x1(c: Cast) -> None:
     me = c.me
 
     def on_hit(ev: Hit) -> None:
+        if not by_this("i1833x1")(c.world, c.me, ev):
+            return
         if ev.attacker != me or ev.power != "p3403":
             return
         foe = ev.target
@@ -2036,6 +2073,8 @@ def i1834x1(c: Cast) -> None:
     me = c.me
 
     def reduced(ev: EffectApplied) -> None:
+        if not c.through_implement("i1834", ev=ev):
+            return
         if ev.source != me or not ev.label.startswith("p7636 damage"):
             return
         victim = ev.target
@@ -2083,7 +2122,7 @@ def i1835x1(c: Cast) -> None:
     would shorten somebody else's shove."""
     c.forces(
         max(0, c.wis_mod - 1), on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("power") == "p4199" and ctx.get("how") == "push",
+        when=_moved_with(c, lambda ctx: ctx.get("power") == "p4199" and ctx.get("how") == "push"),
     )
 
 
@@ -2891,7 +2930,8 @@ def i2324x1(c: Cast) -> None:
         if getattr(ev, "key", "") != FELL:
             return
         row = get(str(getattr(ev, "by", "") or ""))
-        if row is None or row.attack is None:
+        if (row is None or row.attack is None
+                or not c.through_implement("i2324", ref=row.ref)):
             return
         # **`row.keywords`, not this file's `_keywords_of`**, which takes
         # a damage *context* rather than a ref -- a different question
@@ -3005,7 +3045,7 @@ def i2339x1(c: Cast) -> None:
     file -- the damage context does not carry the weapon."""
     breath = c.element()
     if breath is not None:
-        c.deals(breath, on=c.me, until=When.ENCOUNTER, implement=True)
+        c.deals(breath, on=c.me, until=When.ENCOUNTER, implement=True, when=with_this(c))
 
 
 @power(
@@ -3249,7 +3289,10 @@ def i2489x1(c: Cast) -> None:
     """No type word on the card, so the +2 to AC is untyped."""
 
     def on_crit(ev: Hit) -> None:
-        if ev.attacker != c.me or not ev.critical:
+        if not by_this("i2489x1")(c.world, c.me, ev):
+            return
+        row = get(ev.power)
+        if row is None or row.cls != "artificer" or not ev.critical:
             return
         who = c.choose([c.me, *c.within(5, side="ally")], "gains +2 AC")
         if who is not None:
@@ -3309,7 +3352,7 @@ def i2607x1(c: Cast) -> None:
     """`c.forces` lengthens pushes, pulls and slides alike; the card names
     only the first two, and the gate it offers carries `how` and `power`
     but not which the row means at write time."""
-    c.forces(1, on=c.me, until=When.ENCOUNTER)
+    c.forces(1, on=c.me, until=When.ENCOUNTER, when=_moved_with(c))
 
 
 @power(
@@ -4097,7 +4140,7 @@ def i2912x1(c: Cast) -> None:
     def burning(ev: EffectApplied) -> None:
         if ev.source != me or not ev.save_ends:
             return
-        if not ev.label.startswith("ongoing"):
+        if not ev.label.startswith("ongoing") or not _laid_through(c, ev):
             return
         # **"Through this totem" is NOT gated here**, and that is a
         # reading rather than an omission. `#1600`'s key is on the
@@ -4184,7 +4227,7 @@ def i3075x1(c: Cast) -> None:
     ongoing fire damage" narrows: `dtype` is set only for an effect that
     burns. No type word on the card, so untyped."""
     c.bonus("save", 2, on=c.me, until=When.ENCOUNTER,
-            when=lambda ctx: ctx["dtype"] is DamageType.FIRE)
+            when=lambda ctx: DamageType.FIRE in types_in(ctx))
 
 
 @power(
@@ -4269,10 +4312,10 @@ def i3169x1(c: Cast) -> None:
     about the same creature, and the two contexts spell the victim the same
     way now."""
     undead = _target_is(c, "undead")
-    c.forces(1, on=c.me, until=When.ENCOUNTER, when=undead)
+    c.forces(1, on=c.me, until=When.ENCOUNTER, when=_moved_with(c, undead))
     c.bonus(
         "damage", 2, kind="item", on=c.me, until=When.ENCOUNTER,
-        when=undead,
+        when=with_this(c, undead),
     )
 
 
@@ -4297,6 +4340,7 @@ def i3170x1(c: Cast) -> None:
     c.deals(
         DamageType.FIRE, on=c.me, until=When.ENCOUNTER, implement=True,
         from_=DamageType.UNTYPED,
+        when=with_this(c),
     )
 
 
@@ -4613,7 +4657,7 @@ def i3431x1(c: Cast) -> None:
     )
     c.bonus(
         "attack", 2, kind="item", on=c.me, until=When.ENCOUNTER,
-        when=_target_is(c, "elemental"),
+        when=with_this(c, _target_is(c, "elemental")),
     )
 
     def on_blood(ev: DamageApplied) -> None:
@@ -4798,7 +4842,8 @@ def i563p1(c: Cast) -> None:
     target=SELF,
 )
 def i612x1(c: Cast) -> None:
-    c.bonus("crit_range", 1, on=c.me, until=When.ENCOUNTER)
+    c.bonus("crit_range", 1, on=c.me, until=When.ENCOUNTER,
+            when=with_this(c, lambda ctx: bool(ctx.get("weapon"))))
 
 
 @power(
@@ -4920,7 +4965,8 @@ def i698x1(c: Cast) -> None:
         # this replaced carried `on=me` instead, and that is a different
         # question: `on=` filters which creature the watch belongs to,
         # not who dealt the blow.
-        if getattr(ev, "source", None) != me:
+        if (getattr(ev, "source", None) != me
+                or not c.through_implement("i698", ref=ev.detail or "-")):
             return
         foe = getattr(ev, "target", None)
         if not isinstance(foe, int) or not _just_bloodied(c, ev):
@@ -5792,8 +5838,8 @@ def i2768x1(c: Cast) -> None:
     printed narrowing. No type word, so untyped."""
     c.bonus(
         "attack", 1, on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("target") is not None
-        and c.marked(on=ctx["target"]),
+        when=with_this(c, lambda ctx: ctx.get("target") is not None
+        and c.marked(on=ctx["target"])),
     )
 
 
@@ -6040,7 +6086,7 @@ def i3194p3(c: Cast) -> None:
 def i3409x1(c: Cast) -> None:
     c.bonus(
         "attack", 1, kind="item", on=c.me, until=When.ENCOUNTER,
-        when=_has_keyword(Keyword.FEAR, Keyword.CHARM),
+        when=with_this(c, _has_keyword(Keyword.FEAR, Keyword.CHARM)),
     )
 
 
@@ -6090,7 +6136,7 @@ def i3435x1(c: Cast) -> None:
     def scorched(ev: DamageApplied) -> None:
         if ev.target != c.me:
             return
-        if ev.dtype not in (DamageType.ACID, DamageType.FIRE):
+        if not any(d in (DamageType.ACID, DamageType.FIRE) for d in ev.types()):
             return
         c.bonus("speed", 2, kind="item", on=c.me, until=When.EONT)
 

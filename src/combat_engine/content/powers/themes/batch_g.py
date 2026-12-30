@@ -28,6 +28,7 @@ from __future__ import annotations
 from functools import cache
 from typing import Any
 
+from combat_engine.content.powers.druid.forms import in_beast_form
 from combat_engine.engine import (
     AC,
     ANY_CREATURE,
@@ -101,7 +102,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.events import ItemDestroyed
-from combat_engine.engine.query import in_the_shape_of
+from combat_engine.engine.query import began_turn_bloodied, in_the_shape_of
 from combat_engine.engine.types import Light
 
 DEFENCES = (AC, FORT, REF, WILL)
@@ -1996,11 +1997,6 @@ def p12265b(c: Cast) -> None:
     c.weakened(until=When.EONT)
 
 
-def _is_bloodied(world: World, eid: int) -> bool:
-    health = world.get(eid, Health)
-    return health is not None and 0 < health.hp <= health.max_hp // 2
-
-
 @power(
     "p16527",
     level=2,
@@ -2010,28 +2006,20 @@ def _is_bloodied(world: World, eid: int) -> bool:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.HEALING, Keyword.BEAST_FORM],
-    requires=_is_bloodied,
+    requires=began_turn_bloodied,
     requires_text="you must have started this turn bloodied",
 )
 def p16527(c: Cast) -> None:
-    """The requirement is read as "bloodied now" -- nothing records what you
-    were at the top of the turn.
-
-    The grab rides on p16525's second card, which **has a ref now**:
-    `p16525b` was parsed all along and never imported, because only the class
-    pass asked a parent for its extras and this is a theme power.
-
-    "Beast Form" is not one of the engine's keywords, so only Healing is
-    declared.
-    """
+    """The grab rides on `p16525b`, and lasts until the end of your next turn."""
     me = c.me
 
     def caught(ev: Hit) -> None:
         if ev.attacker == me and getattr(ev, "power", "") == "p16525b":
-            c.grab(on=ev.target, by=me)
+            c.grab(on=ev.target, by=me, until=When.EONT)
 
     c.watch(Hit, caught, until=When.ENCOUNTER, on=me, label=c.ref)
-    c.regeneration(2, until=When.ENCOUNTER, on=c.me, while_bloodied=True)
+    c.regeneration(2, until=When.ENCOUNTER, on=c.me, while_bloodied=True,
+                   unless=lambda: not in_beast_form(c.world, c.me))
 
 
 @power(

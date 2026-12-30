@@ -16,10 +16,8 @@ Conventions, inherited from the earlier sweeps:
   the card says "creatures in the burst" outright;
 * `half_on_miss=True` is card data only -- the Miss branch is written by
   hand every time it is declared;
-* a blow of two damage types rolled once keeps the first in the header and
-  is marked `dropped=("Damage(dtypes=)",)`; two separately named amounts of
-  different types are a header blow plus a second `c.flat`, needing no
-  marker;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * "Requirement: must be in <form>" is asked in the body, never `requires=`
   on a trait -- `turns.arm_traits_of` arms a trait once and a Requirement
   that starts false is refused for the whole fight;
@@ -63,7 +61,6 @@ from combat_engine.engine import (
     WILL,
     ActionType,
     Attack,
-    Budget,
     Cast,
     CloseBlast,
     CloseBurst,
@@ -189,6 +186,7 @@ def _swarm_traits(c: Cast) -> None:
     from combat_engine.content.monsters.level_08.brutes import _squeezes_freely
 
     c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
 
     def melee_or_ranged(ctx: dict[str, Any]) -> bool:
         row = get(ctx.get("power", "") or "")
@@ -695,21 +693,8 @@ def m2069a2(c: Cast) -> None:
     """Two turns a round, one set of actions to each head: the shape
     `_double_turn` settled, a second spliced slot ten counts under its own.
 
-    "Immediate actions refresh on each of its turns" is
-    `Budget.immediate_round` -- `can_spend` refuses while that stamp equals
-    the round, so stamping it out of date at the top of each turn is the
-    printed refresh. m193a3 is the worked precedent for the pair."""
-    me = c.me
+    "Immediate actions refresh on each of its turns" is everybody's rule. #2670."""
     _double_turn(c)
-
-    def refresh(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.immediate_round = -1
-
-    c.watch(TurnStart, refresh, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 @power(

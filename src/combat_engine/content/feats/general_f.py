@@ -397,13 +397,10 @@ def f443(c: Cast) -> None:
        trigger="you use p2485",
        on=Trigger(PowerUsed, _used("p2485"), "you use that racial power"))
 def f444(c: Cast) -> None:
-    """Widens what a racial power's saving throw may be made against,
-    and adds to it.
+    """Widens what a racial power's saving throw may be made against, and adds to it.
 
-    The widening is the power's own business -- it is the one that
-    rolls the save, and this row cannot reach inside it. What this row
-    *can* say is the +2, laid as a one-shot save bonus so it is spent
-    on the throw the power is about to make. The widening is dropped.
+    The widening is in `p2485`'s own body, which rolls the save. This is the +2, a
+    one-shot bonus spent on the throw that power is about to make.
     """
     c.bonus("save", 2, on=c.me, until=When.EOT, once=True, kind="feat")
 

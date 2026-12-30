@@ -1071,6 +1071,18 @@ def may_enter(world: World, mover: int, occupant: int, *,
     return mods.total("may_enter", ctx) > 0
 
 
+def may_stay(world: World, mover: int, occupant: int) -> bool:
+    """And may it end its move there? `c.may_enter(stay=True)`. #2650.
+
+    A creature's space only: a conjuration or a wall is not another creature."""
+    mods = world.get(mover, Mods)
+    if mods is None or not mods.items or any(
+            world.get(occupant, what) is not None for what in (Barrier, Conjuration)):
+        return False
+    return (mods.total("may_stay", {"mover": mover, "occupant": occupant}) > 0
+            and not blocks_entry(world, occupant, mover))
+
+
 def opens_to(world: World, mover: int, occupant: int, *,
              stop: bool = False) -> bool:
     """May `mover` walk into this creature's space, with no card involved?
@@ -2643,7 +2655,8 @@ def _can_stop(world: World, eid: int, target: frozenset[Square], *,
             continue
         for who in world.grid.bodies(sq):
             if (who != eid and not shares_space(world, who)
-                    and not opens_to(world, eid, who, stop=True)):
+                    and not opens_to(world, eid, who, stop=True)
+                    and not may_stay(world, eid, who)):
                 return False
     return True
 

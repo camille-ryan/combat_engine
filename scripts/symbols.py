@@ -222,7 +222,7 @@ CATEGORIES: dict[str, dict] = {
                 "fall",
             ]),
             ("how far, and what stops it", [
-                "any_size_manoeuvre", "blocks_entry", "difficult_for",
+                "any_size_manoeuvre", "bull_rush_slide", "blocks_entry", "difficult_for",
                 "after_moving", "either_side", "extend_every", "most_trampled", "must_close",
                 "extend_move", "forces", "ignores_difficult", "ignores_difficult_in",
                 # Beside the two `ignores_difficult` verbs because it is the
@@ -566,6 +566,7 @@ CATEGORIES: dict[str, dict] = {
                 "aftereffect", "arm_trigger", "cancel", "dispel", "end_effect",
                 "extend_effect",
                 "dismissable", "endable", "lingers_label", "on_attack", "on_sustain", "sustained",
+                "sustains_grabs",
                 "suspend_when", "watch", "suspend_trait",
             ]),
         ],
@@ -661,6 +662,8 @@ CATEGORIES: dict[str, dict] = {
                 # move or a condition. Both landed with `#1253`'s wave and
                 # neither was placed, which is what this gate is for.
                 "hides_with_cover", "counts_as_nearest",
+                "hides_with_concealment", "hides_behind_one_square",
+                "hidden_in_the_open", "stays_hidden", "stays_hidden_on_a_miss",
                 # **`c.must_attack` beside `counts_as_nearest` because
                 # they are the two halves of one vocabulary** -- that one
                 # widens whom an attacker MAY pick, this one narrows whom
@@ -1802,7 +1805,7 @@ READERS: dict[str, list[str]] = {
         "can_flank", "deals_damage", "deals_half", "defence", "difficulty",
         "flanked_by", "flankers", "grants_ca", "grants_ca_beside",
         "has_combat_advantage",
-        "shield_bonus", "takes_half",
+        "shield_bonus", "takes_half", "types_in", "types_of",
     ],
     "what a creature may do": [
         # `action_barred` sits beside `can_act` because it is the half of
@@ -1840,7 +1843,7 @@ READERS: dict[str, list[str]] = {
         "area_struck_by",
         "attacked_during_own_turn",
         "resting",
-        "since_turn_began", "turn_began_at", "since_turn_ended",
+        "since_turn_began", "turn_began_at", "since_turn_ended", "began_turn_bloodied",
         "surge_value",
         "taking_ongoing",
     ],

@@ -435,9 +435,9 @@ def p6985(c: Cast) -> None:
     the number and not the dice that made it, so a second result cannot be
     rolled. The attack is written and the rider is in the report."""
     if c.strike():
-        c.damage("2d10", c.wis_mod, dtype=DamageType.RADIANT)
+        c.damage("2d10", c.wis_mod, dtypes=(DamageType.RADIANT, DamageType.THUNDER))
     else:
-        c.half_damage("2d10", c.wis_mod, dtype=DamageType.RADIANT)
+        c.half_damage("2d10", c.wis_mod, dtypes=(DamageType.RADIANT, DamageType.THUNDER))
 
 
 @power(

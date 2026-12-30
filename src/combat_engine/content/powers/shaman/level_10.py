@@ -289,15 +289,12 @@ def p9767(c: Cast) -> None:
     keywords=[*PRIMAL, Keyword.ZONE],
 )
 def p5404(c: Cast) -> None:
-    """`c.grants_in` rather than a plain bonus, because the printed line runs
-    on the geometry: you have it while you stand there and not a moment
-    after. `kind="untyped"` matches what `c.conceal` writes, so a shaman
-    standing in the lights and concealed by something else gets one -2 and
-    not two. Moving the zone 5 squares needs a verb for moving a zone, and
-    the Stealth checks it allows need skills; both are noted."""
+    """A shaman in the lights and concealed by something else gets one -2 and not two."""
     lights = c.zone(c.area(), label=c.ref, until=When.ENCOUNTER)
-    c.grants_in(lights, "concealment", 2, side="team", kind="untyped")
-    c.note(f"{c.ref}: the zone cannot be moved, and no Stealth check is rolled")
+    c.conceal_in(lights)
+    c._while_inside(lights, lambda who: c.hides_with_cover(
+        on=who, until=When.ENCOUNTER), "team")
+    c.grant_action("move_zone", MOVE, squares_=5, zone=lights)
 
 
 @power(

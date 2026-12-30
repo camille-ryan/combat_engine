@@ -141,6 +141,7 @@ from combat_engine.engine.query import (
     flanked_by,
     squares,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, by_power, hit_with
 
@@ -381,16 +382,17 @@ def _element_guard(c: Cast, amount: int) -> None:
     not `c.ref` alone.
     """
     me = c.me
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is None or dtype not in ELEMENTS:
+    kinds = types_of(c.trigger, ELEMENTS)
+    if not kinds:
         return
     tag = f"{c.ref} guard"
     for old in list(c.world.effects.of(me)):
         if old.label == tag:
             c.world.effects.end(old, "a second use replaces it")
-    held = c.resist(amount, dtype, until=When.ENCOUNTER, on=me)
-    if held is not None:
-        held.label = tag
+    for kind in kinds:
+        held = c.resist(amount, kind, until=When.ENCOUNTER, on=me)
+        if held is not None:
+            held.label = tag
 
 
 def _took_an_element(world: World, me: int, ev: Any) -> bool:
@@ -873,8 +875,7 @@ def m115830a2(c: Cast) -> None:
 
     `c.add_target` adds to the use this one is nested *inside*, not to this
     one, so the only way to guarantee that creature is swung at is to walk
-    the list here. A two-type damage line has nowhere to go in the header --
-    `Damage` holds one `dtype` -- so it is rolled in the body and named.
+    the list here.
     """
     foe = _triggering_attacker(c)
     if foe is None:
@@ -885,12 +886,7 @@ def m115830a2(c: Cast) -> None:
     for who in reached:
         if not c.strike(on=who):
             continue
-        c.damage(
-            "2d6",
-            3,
-            dtypes=(DamageType.POISON, DamageType.PSYCHIC),
-            on=who,
-        )
+        c.hit(on=who)
         if who == foe:
             c.stunned(until=When.EOT, on=who)
 
@@ -3532,7 +3528,7 @@ def m4251a2(c: Cast) -> None:
 def m4251a3(c: Cast) -> None:
     if not c.strike():
         return
-    c.damage("2d10", 3, dtypes=(DamageType.RADIANT, DamageType.THUNDER))
+    c.hit()
     c.dazed(until=When.SAVE_ENDS)
 
 
@@ -4010,25 +4006,11 @@ def m5171a1(c: Cast) -> None:
     damage=Damage("2d10", 6, kind=LIMITED),
 )
 def m5171a2(c: Cast) -> None:
-    """A grab that pays out when it is sustained.
-
-    `c.grab` carries no sustain of its own, so a bare hold on the sustain
-    clock is laid beside it and `c.on_sustain` hangs the damage off that --
-    without the second call the payout half of the printed line goes
-    nowhere.
-    """
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab(on=victim)
-    hold = c.effect(
-        f"{c.ref} grip",
-        until=When.SUSTAIN,
-        on=victim,
-        sustain=MINOR,
-    )
-    c.on_sustain(hold, lambda: c.damage("1d10", 4, on=victim))
+    c.sustained(c.grab(on=victim), then=lambda: c.damage("1d10", 4, on=victim))
 
 
 _M5171_SLIPPED = "an enemy adjacent to the m5171 shifts"

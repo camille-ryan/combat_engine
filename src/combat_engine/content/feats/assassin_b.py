@@ -47,6 +47,7 @@ from combat_engine.engine import (
     SELF,
     ActionType,
     AreaBurst,
+    AttackRolled,
     Cast,
     CheckDeclared,
     Condition,
@@ -65,8 +66,14 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.dsl import get
-from combat_engine.engine.events import SkillCheck, ZoneExited
+from combat_engine.engine.events import (
+    MoveEnd,
+    SkillCheck,
+    ZoneExited,
+)
+from combat_engine.engine.query import types_in
 from combat_engine.engine.triggers import beside_me, both
+from combat_engine.engine.types import Cover
 from combat_engine.engine.zones import Zone
 
 #: The class's own shroud power and its shade form, both named by ref in
@@ -348,7 +355,7 @@ def f1810(c: Cast) -> None:
     step = 2 + (c.level >= 11) + (c.level >= 21)
     c.bonus(
         "damage", step, on=me, until=When.ENCOUNTER, kind="feat",
-        when=lambda ctx: ctx.get("dtype") is DamageType.POISON,
+        when=lambda ctx: DamageType.POISON in types_in(ctx),
     )
 
 
@@ -381,12 +388,13 @@ def f1805(c: Cast) -> None:
        trigger="you hit with a melee illusion power",
        on=Trigger(Hit, _my_illusion_melee, "you hit with a melee illusion"))
 def f1806(c: Cast) -> None:
-    """Hiding from that one creature. `c.invisible(to=)` is the engine's
-    form of "it cannot see you" and takes the single watcher, which is
-    what this printed line is -- the Stealth check and the cover it
-    depends on are both out of a fight's reach, so the hide is granted
-    against that target and no other."""
-    c.invisible(to=c.trigger.target, on=c.me, until=When.SONT, how="hidden")
+    foe = c.trigger.target
+
+    def stopped(ev: MoveEnd) -> None:
+        if ev.actor == c.me:
+            c.hide(from_=foe, check=True, need=Cover.PARTIAL)
+
+    c.watch(MoveEnd, stopped, until=When.EOT, on=c.me)
 
 
 @power("f1811", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -676,26 +684,14 @@ def f2226(c: Cast) -> None:
 
 @power("f1793", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       trigger="you use m4421a6 to improve an attack roll",
-       on=Trigger(PowerUsed, _used("m4421a6"), "you use that racial power"))
+       trigger="you use p6186 to improve an attack roll",
+       on=Trigger(PowerUsed, _used("p6186"), "you use that racial power"))
 def f1793(c: Cast) -> None:
-    """Damage to whoever a named racial power's roll was aimed at.
-
-    Finished. Two things had to arrive and both have.
-    `c.triggering_of()` came first: `PowerUsed.trigger` is the event the
-    power was used in answer to, and the racial power answers an attack
-    roll, which carries its own `target`.
-
-    `m4421a6` was the second and was the last hold -- the spec named it
-    `x_m4421a6`, the ETL's mark for a ref it could not resolve, and
-    nothing declared it, so this trigger could never fire. A level-11
-    monster wave declared it as the free action it is, so the trigger
-    now has something to answer and the marker is gone.
-    """
+    """Damage to whoever `p6186`'s roll was aimed at. A saving throw or a check has no
+    target, so nobody is hurt."""
     rolled = getattr(c.trigger, "trigger", None)
-    victim = getattr(rolled, "target", None)
-    if victim is not None:
-        c.flat(c.dex_mod, on=victim)
+    if isinstance(rolled, AttackRolled):
+        c.flat(c.dex_mod, on=rolled.target)
 
 
 @power("f1799", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

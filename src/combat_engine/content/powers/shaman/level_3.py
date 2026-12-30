@@ -191,12 +191,11 @@ def p3789(c: Cast) -> None:
     attack=Attack(WIS, vs=WILL),
 )
 def p3792(c: Cast) -> None:
-    """One lump of damage carries one type here, so the cold half is what
-    is dealt. `c.vulnerable` takes no gate, so the two vulnerabilities go
+    """`c.vulnerable` takes no gate, so the two vulnerabilities go
     to the enemies standing by the spirit as the row goes off."""
     if not c.strike():
         return
-    c.damage("2d6", c.wis_mod, dtype=DamageType.COLD)
+    c.damage("2d6", c.wis_mod, dtypes=(DamageType.COLD, DamageType.FIRE))
     for foe in beside(c, "enemy"):
         c.vulnerable(5, DamageType.COLD, on=foe, until=When.EONT)
         c.vulnerable(5, DamageType.FIRE, on=foe, until=When.EONT)
@@ -214,11 +213,17 @@ def p3792(c: Cast) -> None:
     attack=Attack(WIS, vs=REF),
 )
 def p5395(c: Cast) -> None:
-    """Both riders hand out something there is no verb for -- shifting as a
-    minor action, and rough ground ignored in one patch of the board rather
-    than by label -- so the attack is the whole row."""
-    if c.strike():
-        c.damage("1d10", c.wis_mod, dtype=DamageType.LIGHTNING)
+    """"Any ally adjacent to your spirit companion" is asked when they move, not now: the
+    spirit walks and so do they."""
+    if not c.strike():
+        return
+    c.damage("1d10", c.wis_mod, dtype=DamageType.LIGHTNING)
+    spirit = c.companion()
+    for mate in friends(c):
+        c.bonus("shift as minor", 1, on=mate, until=When.EONT, kind=c.ref,
+                when=lambda _ctx, mate=mate: beside_spirit(c, mate))
+        if spirit is not None and c.build("stalker"):
+            c.ignores_difficult(while_near=(spirit, 1), on=mate, until=When.EONT)
 
 
 @power(

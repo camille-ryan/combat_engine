@@ -187,16 +187,13 @@ def p13952b(c: Cast) -> None:
     rather than the caster's -- which no `reach` can say. So the header takes
     no target and the triggering enemy is read off the event, with the roll
     made from the shadow.
-
-    "Cold and necrotic" is one blow of two types and `c.damage` carries one,
-    so it lands as cold, the way the parent's own line does.
     """
     shade = _my_conjuration(c.world, c.me, "p13952")
     who = getattr(c.trigger, "actor", None)
     if shade is None or who is None:
         return
     if c.strike(on=who, from_=shade):
-        c.flat(10, dtype=DamageType.COLD, on=who)
+        c.flat(10, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=who)
         c.immobilized(on=who, until=When.EOT)
 
 

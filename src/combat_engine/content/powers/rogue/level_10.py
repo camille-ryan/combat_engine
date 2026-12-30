@@ -90,18 +90,11 @@ def _is_hidden(world: World, eid: int) -> bool:
     requires_text="must be hidden",
 )
 def p1396(c: Cast) -> None:
-    """Nothing in this engine gives a hiding creature away for walking --
-    only attacking does, in `resolve.attack` -- so "you remain hidden during
-    the move" is held by reasserting it against whoever could not see the
-    rogue when it set off, rather than left to luck.
-
-    The printed Stealth check and the square with cover to end in are both
-    skill, and the model has neither, so the move is unfiltered.
-    """
+    """One check, and it is seen by whoever that check doesn't beat. Moving doesn't give it
+    away, so only the end of the walk asks for cover."""
     unseeing = sorted(hidden_from(c.world, c.me))
+    c.hide(from_=unseeing, check=True, moved_free=True)
     c.move(c.speed_of())
-    for watcher in unseeing:
-        c.hide(from_=watcher)
 
 
 @power(

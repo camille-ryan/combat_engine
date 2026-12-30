@@ -161,6 +161,7 @@ from combat_engine.engine.query import (
     is_,
     squares,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, about_me, both
 from combat_engine.engine.zones import Zone
@@ -230,7 +231,7 @@ def _burned_me(world: World, me: int, ev: DamageRolled | DamageApplied) -> bool:
     return (
         getattr(ev, "target", None) == me
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) is DamageType.FIRE
+        and DamageType.FIRE in types_of(ev)
     )
 
 
@@ -332,7 +333,8 @@ def m1002a2(c: Cast) -> None:
     me = c.me
     hold = c.effect(c.ref, until=When.SUSTAIN, on=me, sustain=STANDARD)
     c.insubstantial(until=When.SUSTAIN, on=me)
-    c.phasing(until=When.SUSTAIN, on=me)
+    c.may_enter(side="enemy", until=When.SUSTAIN, on=me)
+    c.squeeze_through(until=When.SUSTAIN, on=me)
     struck: set[int] = set()
 
     def began(ev: MoveStart) -> None:
@@ -2274,7 +2276,7 @@ def m5585a0(c: Cast) -> None:
     me = c.me
 
     def soften(ev: DamageRolled) -> None:
-        if ev.target != me or ev.dtype is DamageType.FORCE:
+        if ev.target != me or DamageType.FORCE in ev.types():
             return
         row = get(str(getattr(ev, "detail", "") or ""))
         if row is not None and row.reach_of(0).kind in ("melee", "ranged"):
@@ -2451,7 +2453,7 @@ def m6148a2(c: Cast) -> None:
     because the printed permission is about this movement.
     """
     me = c.me
-    ghost = c.phasing(until=When.EOT, on=me)
+    ghost = c.may_enter(side="enemy", until=When.EOT, on=me)
     try:
         c.shift(max(1, c.speed_of() // 2))
     finally:

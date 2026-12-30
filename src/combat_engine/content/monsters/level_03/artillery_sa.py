@@ -615,11 +615,9 @@ def m3331a0(c: Cast) -> None:
     target=UpTo(2),
     keywords=[Keyword.LIGHTNING, Keyword.NECROTIC, Keyword.WEAPON],
     attack=Attack(vs=FORT, printed=8),
-    damage=Damage("2d6", 3, dtype=DamageType.LIGHTNING),
+    damage=Damage("2d6", 3, dtype=[DamageType.LIGHTNING, DamageType.NECROTIC]),
 )
 def m3331a1(c: Cast) -> None:
-    """Lightning *and* necrotic on one blow: the header keeps the first and
-    the keywords carry the pair."""
     if c.strike():
         c.hit()
         c.weakened()
@@ -1635,7 +1633,7 @@ def m6031a5(c: Cast) -> None:
     target=EACH_OTHER,
     keywords=[Keyword.COLD, Keyword.LIGHTNING],
     attack=Attack(vs=REF, printed=8),
-    damage=Damage("2d6", 4, dtype=DamageType.COLD),
+    damage=Damage("2d6", 4, dtype=[DamageType.COLD, DamageType.LIGHTNING]),
 )
 def m6031a6(c: Cast) -> None:
     """The second attack line is the same roll two points better when the
@@ -1657,7 +1655,8 @@ def m6031a6(c: Cast) -> None:
     target=EACH_CREATURE,
     keywords=[Keyword.FIRE, Keyword.THUNDER],
     attack=Attack(vs=REF, printed=6),
-    damage=Damage("2d10", 4, dtype=DamageType.FIRE, kind=LIMITED, half_on_miss=True),
+    damage=Damage("2d10", 4, dtype=[DamageType.FIRE, DamageType.THUNDER],
+                  kind=LIMITED, half_on_miss=True),
 )
 def m6031a7(c: Cast) -> None:
     if c.strike(plus=2 if _includes_an_ally(c) else 0):

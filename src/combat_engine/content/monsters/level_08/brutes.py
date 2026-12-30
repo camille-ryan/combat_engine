@@ -112,6 +112,7 @@ from combat_engine.engine.query import (
     distance_between,
     flanked_by,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import (
     Trigger,
@@ -1763,7 +1764,7 @@ def _element_struck_me(world: World, me: int, ev: Event) -> bool:
     return (
         getattr(ev, "target", None) == me
         and getattr(ev, "amount", 0) > 0
-        and getattr(ev, "dtype", None) in _M78_ELEMENTS
+        and bool(types_of(ev, _M78_ELEMENTS))
     )
 
 
@@ -1782,6 +1783,5 @@ def m78a3(c: Cast) -> None:
     than chosen: the printed line says "the triggering damage type". A free
     action resolves after the blow, so the first hit of that type is taken in
     full and every later one is not."""
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is not None:
+    for dtype in types_of(c.trigger):
         c.resist(10, dtype, until=When.ENCOUNTER)

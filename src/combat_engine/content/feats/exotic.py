@@ -283,15 +283,22 @@ _swap("f966", "f966b", Swap(9, DAILY))
        attack=Attack(Ability.STR, vs=REF),
        requires=_wielding("w3660"), requires_text="you must be wielding a net")
 def f966b(c: Cast) -> None:
-    """Reach 5 whatever the weapon says, which the header carries rather
-    than the body -- `Melee(5)` is the printed Special line."""
-    if c.strike().hit:
-        c.damage(c.w(1), c.str_mod)
-        c.grab()
-        c.penalty("attack", 5)
-    else:
+    """Reach 5 whatever the weapon says, which is the header's: the printed Special line."""
+    victim = c.target
+    if victim is None:
+        return
+    if not c.strike().hit:
         c.half_damage(c.w(1), c.str_mod)
         c.condition(Condition.IMMOBILIZED, until=When.EONT)
+        return
+    c.damage(c.w(1), c.str_mod)
+    held = c.grab(on=victim, escape_penalty=5, within=5)
+    if held is None:
+        return
+    c.penalty("attack", 5, on=victim, onto=held)
+    bar = c.forbid(weapon="w3660", on=c.me, until=When.ENCOUNTER)
+    held.on_end.append(lambda: c.end_effect(bar))
+    held.on_end.append(lambda: c.slowed(on=victim, until=When.EONT))
 
 
 # -- the whip ---------------------------------------------------------------

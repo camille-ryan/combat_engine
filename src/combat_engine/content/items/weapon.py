@@ -91,6 +91,7 @@ from combat_engine.engine import (
     power,
     query,
 )
+from combat_engine.engine.query import types_in
 from combat_engine.engine.resolve import _implement_for, forecast_ctx
 
 ITEM = "item"
@@ -271,7 +272,7 @@ def _bigger(c: Cast):  # noqa: ANN202
 
 def _of_type(dtype: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") == dtype
+        return dtype in types_in(ctx)
 
     return gate
 
@@ -435,9 +436,7 @@ def i3391x1(c: Cast) -> None:
     target=SELF,
 )
 def i601x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power(
@@ -449,9 +448,7 @@ def i601x1(c: Cast) -> None:
     target=SELF,
 )
 def i602x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power(
@@ -833,9 +830,7 @@ def i1490x1(c: Cast) -> None:
     target=SELF,
 )
 def i1505x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power(
@@ -935,7 +930,7 @@ def i1580x1(c: Cast) -> None:
 
     Written as though every swing is this weapon's, which is this file's
     standing judgement: the attack context carries no weapon."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
     me = c.me
 
     def punish(ev: Any) -> None:
@@ -1128,9 +1123,8 @@ def i1793p1(c: Cast) -> None:
     target=SELF,
 )
 def i2008x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    if c.race_of(on=c.me) == "r4":
+        c.as_implement(only=("warlock",), on=c.me)
 
 
 @power(
@@ -1248,9 +1242,8 @@ def i2008p1(c: Cast) -> None:
     target=SELF,
 )
 def i2009x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    if c.race_of(on=c.me) == "r2":
+        c.as_implement(only=("warlock",), on=c.me)
 
 
 @power(
@@ -1262,9 +1255,8 @@ def i2009x1(c: Cast) -> None:
     target=SELF,
 )
 def i2010x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    if c.race_of(on=c.me) == "r3":
+        c.as_implement(only=("warlock",), on=c.me)
 
 
 @power(
@@ -1617,7 +1609,7 @@ def i2926x1(c: Cast) -> None:
     spirit" is +1. The card states a distance rather than an increase, so
     a hypothetical Melee spirit 2 row would come out at 3; there is no
     such row, and a bonus is the only shape the modifier has."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("shaman",), on=c.me)
     c.bonus("reach", 1, on=c.me, until=When.ENCOUNTER, when=_melee_spirit)
 
 
@@ -1661,7 +1653,7 @@ def i2927x1(c: Cast) -> None:
     `dsl._lenders` is trivially true of one's own square.
 
     `c.as_implement` is the other printed half and is unchanged."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("shaman",), on=c.me)
     c.cast_from(
         c.me, optional=True, companion=True, melee=True,
         until=When.ENCOUNTER,
@@ -1679,7 +1671,7 @@ def i2927x1(c: Cast) -> None:
 def i3011x1(c: Cast) -> None:
     """Skill modifiers are read under `skill:<name>`, so the Stealth
     penalty is an ordinary one."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
     plus = c.enhancement
 
     def on_hit(ev: Hit) -> None:
@@ -1759,9 +1751,7 @@ def i3060p1(c: Cast) -> None:
     target=SELF,
 )
 def i3069x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power(
@@ -2116,16 +2106,22 @@ def i1120x1(c: Cast) -> None:
     cls=ITEM,
     usage=DAILY,
     action=MINOR,
-    reach=Ranged(10),
-    no_provoke=True,
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=SELF,
 )
 def i1139p1(c: Cast) -> None:
-    """The card names no target -- "the next creature you attack" -- and
-    the engine has no way to hold an advantage for a creature not yet
-    chosen. Choosing it when the minor action is spent is the nearest
-    honest reading, and `once=True` keeps it to one attack."""
-    c.grants_advantage(until=When.EOT, once=True)
+    """Whoever this weapon attacks next, so nobody is picked when the action is spent."""
+    first: list[int] = []
+
+    def swung(ev: AttackRolled) -> None:
+        if not first and by_this("i1139p1")(c.world, c.me, ev):
+            first.append(ev.target)
+
+    c.gains_advantage(
+        with_this(c, lambda ctx: not first or ctx.get("target") == first[0]),
+        until=When.EOT, on=c.me,
+    )
+    c.watch(AttackRolled, swung, until=When.EOT, on=c.me)
 
 
 @power(

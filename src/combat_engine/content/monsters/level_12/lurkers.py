@@ -352,7 +352,7 @@ def m4797a2(c: Cast) -> None:
         half = ev.amount // 2
         ev.amount -= half
         if half:
-            c.flat(half, dtype=ev.dtype, on=victim)
+            c.flat(half, dtypes=ev.types(), on=victim)
 
     watcher = c.watch(
         DamageRolled, shared, until=When.ENCOUNTER, window=Window.BEFORE, on=me,

@@ -45,13 +45,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.forms import _shapechange, _shapes
 from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.content.monsters.level_01.skirmishers_sa import _by_hand
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.skirmishers_sa import (
-    _blinding_cloud,
     _pass_route,
     _swings_in_passing,
 )
@@ -117,6 +117,7 @@ from combat_engine.engine import (
     World,
     power,
 )
+from combat_engine.engine.actions import may_hide_from
 from combat_engine.engine.events import (
     AttackDeclared,
     Bloodied,
@@ -142,6 +143,7 @@ from combat_engine.engine.query import (
     enemies,
     has_combat_advantage,
     team,
+    terrain,
 )
 from combat_engine.engine.triggers import (
     Trigger,
@@ -156,6 +158,7 @@ from combat_engine.engine.triggers import (
     targets_me,
     targets_my_side,
 )
+from combat_engine.engine.types import Cover
 
 _ELEMENTS = (
     DamageType.ACID,
@@ -362,12 +365,7 @@ def m1117a3(c: Cast) -> None:
 
 @power("m1117a4", level=6, usage=ENCOUNTER, action=MINOR, reach=CloseBurst(1), target=NO_TARGET)
 def m1117a4(c: Cast) -> None:
-    _blinding_cloud(c, 1)
-
-
-# --------------------------------------------------------------------------
-# m115887
-# --------------------------------------------------------------------------
+    blinding_cloud(c, c.area())
 
 
 @power(
@@ -2641,6 +2639,7 @@ def m5756a1(c: Cast) -> None:
     has no openings between squares to narrow -- the check never comes up,
     so the clause has no combat meaning rather than a missing one."""
     c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.resist_forced(
         99,
         on=c.me,
@@ -2914,12 +2913,7 @@ def m6274a1(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m6274a2(c: Cast) -> None:
-    _blinding_cloud(c, 1)
-
-
-# --------------------------------------------------------------------------
-# m6353
-# --------------------------------------------------------------------------
+    blinding_cloud(c, c.area())
 
 
 @power("m6353a0", level=6, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -3320,6 +3314,11 @@ def m6662a2(c: Cast) -> None:
     _struck(c, "m6662a1", 2)
 
 
+def _wet_and_sheltered(world: World, me: int) -> bool:
+    return terrain(world, "aquatic") and bool(
+        may_hide_from(world, me, need=Cover.PARTIAL))
+
+
 @power(
     "m6662a3",
     level=6,
@@ -3328,12 +3327,11 @@ def m6662a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     once_per_round=True,
+    requires=_wet_and_sheltered,
     requires_text="it must be in water and have cover or concealment",
 )
 def m6662a3(c: Cast) -> None:
-    if not c.terrain("aquatic"):
-        return
-    c.hide(until=When.ENCOUNTER)
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 @power(

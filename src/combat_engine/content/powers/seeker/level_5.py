@@ -131,7 +131,7 @@ def p11478(c: Cast) -> None:
     def catches(ev: DamageApplied) -> None:
         if (
             ev.target != victim
-            or ev.dtype is not DamageType.FIRE
+            or DamageType.FIRE not in ev.types()
             or "ongoing" not in ev.detail
         ):
             return

@@ -112,6 +112,7 @@ from combat_engine.engine.query import (
     enemies,
     struck_with,
     team,
+    types_in,
 )
 from combat_engine.engine.triggers import under_my
 
@@ -1495,7 +1496,7 @@ def f2095(c: Cast) -> None:
     def charm_or_psychic(ctx: dict[str, Any]) -> bool:
         if Keyword.CHARM in ctx.get("keywords", frozenset()):
             return True
-        return bool(ctx.get("ongoing")) and ctx.get("dtype") is DamageType.PSYCHIC
+        return bool(ctx.get("ongoing")) and DamageType.PSYCHIC in types_in(ctx)
 
     c.bonus("save", 5, on=me, until=When.ENCOUNTER, kind="racial",
             when=charm_or_psychic)

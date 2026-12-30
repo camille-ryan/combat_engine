@@ -17,6 +17,7 @@ and the conventions are the ones those files settled:
 
 from __future__ import annotations
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_02.skirmishers import _advantage_rider
 from combat_engine.engine import (
     AC,
@@ -47,7 +48,7 @@ from combat_engine.engine import (
     get,
     power,
 )
-from combat_engine.engine.events import AttackDeclared, DamageRolled, ZoneEntered
+from combat_engine.engine.events import AttackDeclared, DamageRolled
 from combat_engine.engine.monster_math import MINION
 from combat_engine.engine.query import cover_between, distance_between, enemies
 from combat_engine.engine.triggers import Trigger, targets_me
@@ -412,27 +413,10 @@ def m6670a1(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m6670a2(c: Cast) -> None:
-    """The cloud is a zone that blocks sight and blinds whatever stands in it,
-    arrived there or caught by it. A creature that sees without eyes walks
-    through untroubled -- `c.has_sense` is the exemption, asked of whoever is
-    caught rather than of the squares.
-
-    A Close burst 1 is three squares across, so a Medium creature inside it is
-    "entirely in the cloud" by standing there at all.
-    """
-    me = c.me
-    fog = c.area()
-    cloud = c.zone(fog, blocks_sight=True, until=When.EONT, label=f"{c.ref} cloud")
+    """A creature that sees without eyes walks through it untroubled."""
     def eyeless(who: int) -> bool:
-        return (c.has_sense("blindsight", on=who)
-                or c.has_sense("tremorsense", on=who))
+        return c.has_sense("blindsight", on=who) or c.has_sense("tremorsense", on=who)
 
-    for caught in c.in_squares(fog):
-        if caught != me and not eyeless(caught):
-            c.blinded(until=When.EONT, on=caught)
+    blinding_cloud(c, c.area(), unless=eyeless)
 
-    def walked_in(ev: ZoneEntered) -> None:
-        if ev.zone == cloud and ev.actor != me and not eyeless(ev.actor):
-            c.blinded(until=When.EONT, on=ev.actor)
 
-    c.watch(ZoneEntered, walked_in, until=When.EONT, on=me, label=f"{c.ref} cloud")

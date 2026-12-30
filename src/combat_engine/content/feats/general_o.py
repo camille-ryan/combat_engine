@@ -401,7 +401,7 @@ _granted("f2905", "f2905b")
        trigger="an enemy would deal fire or radiant damage to you",
        on=Trigger(DamageRolled, lambda w, me, ev: (
            ev.target == me
-           and ev.dtype in (DamageType.FIRE, DamageType.RADIANT)
+           and any(d in (DamageType.FIRE, DamageType.RADIANT) for d in ev.types())
            and ev.source is not None and ev.source != me
            and team(w, ev.source) != team(w, me)
        ), "an enemy would deal fire or radiant damage to you"))
@@ -1553,16 +1553,15 @@ def f3102(c: Cast) -> None:
 @power("f3106", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f3106(c: Cast) -> None:
-    """"An effect you imposed" is `c.suffering`, which is the only thing
-    that knows who laid what -- and it cannot be asked from a trigger
-    predicate, which is handed `(world, me, event)` and no `Cast`. So
-    this is a trait with a watch rather than a declared trigger."""
+    """"An effect you imposed": `SavingThrow.against` is the effect's own text, so the
+    one that wasn't shaken off is found by it, and says who laid it."""
     me = c.me
 
     def failed(ev: Any) -> None:
-        if ev.saved or ev.actor == me:
+        if ev.saved or ev.actor not in c.enemies():
             return
-        if ev.actor in c.suffering():
+        if any(eff.source == me and str(eff) == ev.against
+               for eff in c.world.effects.of(ev.actor)):
             c.temp_hp(5, on=me)
 
     c.watch(SavingThrow, failed, on=me, until=When.ENCOUNTER)
@@ -1637,31 +1636,12 @@ def f3111(c: Cast) -> None:
 
 @power("f3112", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
-       trigger="you use m4421a6",
-       on=Trigger(PowerUsed, _used("m4421a6"), "you use that racial power"))
+       trigger="you use p6186",
+       on=Trigger(PowerResolved, lambda w, me, ev: ev.actor == me and ev.power == "p6186",
+                  "you use that racial power"))
 def f3112(c: Cast) -> None:
-    """Finished, and the second clause had to be re-aimed to make it so.
-
-    `m4421a6` being declared nowhere was the long hold, so nothing ever
-    emitted the use this row answers. A level-11 monster wave declared
-    it. Driven by hand after that, the shift landed and the temporary hit
-    points never did, which is the reason worth recording:
-
-    **"if the triggering attack roll misses" cannot be asked of the
-    triggering event.** That racial power answers `AttackRolled`, and
-    `PowerUsed` is announced before the attack resolves -- the log order
-    is `AttackRolled`, the use, this row, *then* `Miss`. So reading
-    `isinstance(ev, Miss)` off `c.trigger.trigger` tested an
-    `AttackRolled` and was false every time: a clause that read as
-    written and never ran once.
-
-    So the outcome is waited for instead, matched on the power and target
-    the roll named. A saving throw and a skill check carry their result
-    at emission, so those two are still read directly -- the racial power
-    only ever answers an attack roll today, which is why they are the
-    branch that cannot be exercised rather than the branch that is
-    wrong.
-    """
+    """Answers `PowerResolved`, when the die has been added: a saving throw or a check
+    says then whether it failed. An attack says so later, with its `Miss`."""
     c.shift(1)
     ev = getattr(c.trigger, "trigger", None)
     boon = max(c.int_mod, c.wis_mod)
@@ -2588,7 +2568,8 @@ def f3167(c: Cast) -> None:
         return
     if not c.spend_points(1):
         return
-    c.resist(5, c.trigger.dtype, on=c.me, until=When.SONT)
+    for kind in c.trigger.types():
+        c.resist(5, kind, on=c.me, until=When.SONT)
 
 
 @power("f3168", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

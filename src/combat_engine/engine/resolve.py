@@ -732,7 +732,8 @@ def _implement_for(world, attacker: int, power: str) -> str:  # noqa: ANN001
     if row is None or Keyword.IMPLEMENT not in keywords_of(world, attacker, row):
         return ""
     gear = world.get(attacker, Gear)
-    held = gear.implement if gear is not None else None
+    held = gear.implement_for(
+        {row.cls, *keywords_of(world, attacker, row)}) if gear is not None else None
     if held is None:
         return ""
     # **The magic item if there is one, else the implement's own ref.**
@@ -1754,8 +1755,7 @@ def _ignored_resist(
     necrotic resistance" is a thing the character has, not a thing done to
     the creature in front of them.
 
-    A rider of two types is walked through only as far as both are, which
-    is the same `min` the resistance itself is read with.
+    `deal_damage` asks one type at a time; asked of two, it is the smaller.
     """
     specific = min(
         (_mods(world, source, f"ignore resist {t.value}", ctx) for t in types),
@@ -2515,7 +2515,7 @@ def deal_damage(
         # `c.resist(when=)` were written against that.
         resist_ctx = {**dmg_ctx, "dtype": dtype.value, "dtypes": types}
         for part_types, value in parts:
-            resist = min(_resists(world, target, t, defences, resist_ctx) for t in part_types)
+            floor = 0
             if all(t in defences.immune for t in part_types):
                 # Immunity is not resistance and is not capped with it: a
                 # part the target is immune to is simply not there.
@@ -2527,8 +2527,14 @@ def deal_damage(
                 if becomes is None:
                     ignored += value
                     continue
-                resist = max(resist, becomes)
-            resist = max(0, resist - _ignored_resist(world, source, part_types, dmg_ctx))
+                floor = becomes
+            # Each type by itself, then the weakest: walking through 5 of fire helps a blow of
+            # cold and fire against a creature that resists 10 fire and 30 cold. #2388.
+            resist = min(
+                max(0, max(floor, _resists(world, target, t, defences, resist_ctx))
+                    - _ignored_resist(world, source, (t,), dmg_ctx))
+                for t in part_types
+            )
             worst_vuln = max(
                 worst_vuln,
                 max(defences.vulnerable.get(t, 0) for t in part_types),
@@ -2683,6 +2689,10 @@ def heal(
     health = world.get(target, Health)
     if health is None or amount <= 0:
         return 0
+    # Dead is dead, unless a card raises them: `Cast.reanimate`. One healed in answer to
+    # its own `Dropped` isn't dead yet. #2656.
+    if is_dead(world, target):
+        return 0
     if health.hp <= 0:
         health.hp = 0  # healing from below zero starts at zero, not at the deficit
         _revive(world, target)
@@ -2733,7 +2743,7 @@ def spend_surge(
     would have the two windows disagree about the same field.
     """
     health = world.get(eid, Health)
-    if health is None:
+    if health is None or is_dead(world, eid):
         return False
     # **A lent pool, once this creature's own is empty.** One card prints
     # *"you can spend the target's healing surges as if they were your
@@ -2961,13 +2971,18 @@ def restore_hp(world: World, eid: int, hp: int) -> str:
     return "dropped"
 
 
-def _revive(world: World, eid: int) -> None:
-    """Healing a dying creature clears what dropping it imposed.
+def is_dead(world: World, eid: int) -> bool:
+    """Has it died, and not merely dropped? What `_die` leaves on it. #2656."""
+    from .query import is_
 
-    `"dead"` is cleared here too, so the two are symmetrical -- but note that
-    nothing in this engine *raises* the dead, so in practice this only matters
-    for a creature healed in the same breath as being killed. Resurrection is
-    not modelled and this is not it. #399.
+    return is_(world, eid, Condition.DEAD)
+
+
+def _revive(world: World, eid: int) -> None:
+    """Clears what dropping a creature imposed, and what dying did.
+
+    `heal` never gets here with a dead one (#2656), so "dead" is cleared only for
+    `Cast.reanimate` and for `restore_hp`. #399.
     """
     for eff in world.effects.of(eid):
         if eff.label in ("dropped", "dead"):

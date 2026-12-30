@@ -152,6 +152,8 @@ class Effect:
     #: relation carries no numbers, and one creature can be held by two
     #: grabbers with different printed DCs.
     escape_dc: int = 0
+    #: How far off a grab can be kept, where the card says. 0 is the grabber's reach. #2674.
+    held_within: int = 0
     save_mod: int = 0
     #: Runs on a failed save. This is how "and worsens" powers are written.
     escalate: Callable[[Effect], None] | None = None
@@ -586,8 +588,12 @@ class Effects:
         """However the grab ended: let go of, pulled out, or the holder killed. It isn't
         held then, so what lasts "until it escapes" is over as well. #2607."""
         if ev.kind_ is Relation.GRABBED_BY:
+            pair = (ev.kind_, ev.source, ev.target)
             for eff in list(self.live.values()):
-                if eff.when is When.ESCAPE and (eff.owner, eff.source) == (ev.target, ev.source):
+                # The grab's own effect too, or it is sustained with nobody in it. #2675.
+                if (pair in eff.relations and not eff.suspended) or (
+                        eff.when is When.ESCAPE
+                        and (eff.owner, eff.source) == (ev.target, ev.source)):
                     self.end(eff, "the grab ended")
 
     def _on_escape(self, ev: Escaped) -> None:
@@ -851,6 +857,7 @@ class Effects:
         # them anyway, and the creature kept a modifier with no live effect
         # left to ever take it off. A permanent -2 to attack, from a save-ends
         # effect that had already been saved against.
+        self._new_hiding(eff)
         self._install_state(eff)
 
         # Announced for every effect, not only the ones that impose a
@@ -982,6 +989,25 @@ class Effects:
     # out. Two teardown paths that were *meant* to match is how a modifier
     # gets left on a creature with no effect behind it, which this file has
     # already paid for once.
+
+    def _new_hiding(self, eff: Effect) -> None:
+        """Somebody hides anew, so whoever looked for them and failed may look again.
+
+        New to that watcher, or by a fresh check. The same hiding going on is neither, and
+        `Cast.stays_hidden` doesn't come this way. #2676.
+        """
+        if not any(kind is Relation.HIDDEN_FROM for kind, _, _ in eff.relations):
+            return
+        from .actions import spot_failed
+        from .cast import HIDDEN_BY_CHECK
+        from .components import Powers
+
+        rolled = eff.label.endswith(HIDDEN_BY_CHECK)
+        for kind, who, watcher in eff.relations:
+            looker = self.world.get(watcher, Powers)
+            if kind is Relation.HIDDEN_FROM and looker is not None and (
+                    rolled or not self.world.relations.holds(kind, who, watcher)):
+                looker.charges.pop(spot_failed(who), None)
 
     def _install_state(self, eff: Effect) -> None:
         """Lay the mods and relations. Called before the announce, see `apply`."""
@@ -1455,6 +1481,12 @@ class Effects:
             self.world.bus.off(sub)
         for fn in eff.on_end:
             fn()
+        if eff.when is When.SUSTAIN and eff.sustain_cost is not None:
+            for other in list(self.live.values()):
+                if (other.when is When.SUSTAIN and other.sustain_cost is None and other.by
+                        and (other.source, other.by) == (eff.source, eff.by)
+                        and self._kept_by(other) is None):
+                    self.end(other, why)
         if eff.when is not When.INSTANT:
             self.world.bus.emit(EffectExpired(actor=eff.owner, what=str(eff), why=why))
 
@@ -1875,6 +1907,18 @@ class Effects:
                 if eff.sustained < self.world.round and not eff.ended:
                     self.end(eff, "not sustained")
 
+    def _kept_by(self, eff: Effect) -> Effect | None:
+        """The effect of the same use whose sustaining keeps this one going too.
+
+        "Sustain Minor: the effect persists" is all of it. A row lays the form, the bonus
+        and the listener as three effects, and only one of them has the cost. #2388.
+        """
+        if eff.when is not When.SUSTAIN or eff.sustain_cost is not None:
+            return None
+        return next((e for e in self.live.values()
+                     if e.when is When.SUSTAIN and e.sustain_cost is not None
+                     and e.source == eff.source and e.by and e.by == eff.by), None)
+
     def _warn_sustainless(self, eff: Effect) -> None:
         """A `When.SUSTAIN` effect nobody can sustain lapses after a round.
 
@@ -1885,7 +1929,8 @@ class Effects:
         looking exactly like a duration that was written wrong. Said out
         loud rather than left to be discovered.
         """
-        if eff.when is When.SUSTAIN and eff.sustain_cost is None:
+        if (eff.when is When.SUSTAIN and eff.sustain_cost is None
+                and self._kept_by(eff) is None):
             self.world.bus.emit(
                 Note(text=f"{eff.label or eff} is sustained but costs nothing "
                           "to sustain, so nothing can keep it going")
@@ -1934,7 +1979,7 @@ class Effects:
         """
         cost = eff.sustain_cost
         if cost is None:
-            return False
+            return self._kept_by(eff) is not None
         if eff.sustain_when is not None and not eff.sustain_when(self.world, eff.source):
             return False
         # The row that laid it, so two conjurations from one power share one

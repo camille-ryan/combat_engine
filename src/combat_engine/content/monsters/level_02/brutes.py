@@ -68,7 +68,13 @@ from combat_engine.engine.events import (
     ZoneEntered,
 )
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import adjacent, bloodied, holds_somebody, team
+from combat_engine.engine.query import (
+    adjacent,
+    bloodied,
+    holds_somebody,
+    team,
+    types_of,
+)
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
@@ -229,6 +235,7 @@ def m2830a1(c: Cast) -> None:
     passage is one square and this creature walks into one already.
     """
     c.shares_space()
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     me = c.me
 
     def brace(ev: ForcedMove) -> None:
@@ -884,7 +891,7 @@ _M4810_SCALDED = "the m4810 takes acid, cold, fire, lightning, or thunder damage
 def _scalded(world: World, me: int, ev: DamageApplied) -> bool:
     """None of the ready-made predicates reads a damage type, and this row is
     about nothing else."""
-    return ev.target == me and ev.amount > 0 and ev.dtype in _M4810_ELEMENTS
+    return ev.target == me and ev.amount > 0 and any(d in _M4810_ELEMENTS for d in ev.types())
 
 
 @power(
@@ -902,7 +909,8 @@ def m4810a3(c: Cast) -> None:
     rather than five."""
     ev = c.trigger
     if ev is not None:
-        _resist(c, ev.dtype, 10, until=When.ENCOUNTER)
+        for kind in types_of(ev, _M4810_ELEMENTS):
+            _resist(c, kind, 10, until=When.ENCOUNTER)
 
 
 # -- m4862 ------------------------------------------------------------------
@@ -946,7 +954,7 @@ def m4862a1(c: Cast) -> None:
     me = c.me
 
     def rattle(ev: DamageApplied) -> None:
-        if ev.target != me or ev.dtype is not DamageType.THUNDER or not ev.amount:
+        if ev.target != me or DamageType.THUNDER not in ev.types() or not ev.amount:
             return
         for which in ALL_DEFENCES:
             c.penalty(which, 2, until=When.EONT, on=me)

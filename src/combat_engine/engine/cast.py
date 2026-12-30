@@ -2209,7 +2209,7 @@ class Cast:
             return False
         declared = get(str(ctx.get("power") or ""))
         if declared is not None and Keyword.IMPLEMENT in declared.keywords:
-            arm = gear.implement
+            arm = gear.implement_for({declared.cls, *declared.keywords})
         elif ctx.get("ranged") and gear.aimed:
             arm = gear.aimed
         else:
@@ -2924,7 +2924,7 @@ class Cast:
     def invisible(
         self,
         *,
-        to: int | None = None,
+        to: int | Iterable[int] | None = None,
         on: int | None = None,
         until: When = When.SONT,
         how: str = "invisible",
@@ -2957,7 +2957,8 @@ class Cast:
         word, and `EffectApplied` already carries it.
         """
         who = on or self.me
-        watchers = [to] if to is not None else self.enemies()
+        watchers = (self.enemies() if to is None
+                    else [to] if isinstance(to, int) else sorted(to))
         pairs = [(Relation.HIDDEN_FROM, who, w) for w in watchers if w is not None]
         if not pairs:
             return None
@@ -2971,11 +2972,16 @@ class Cast:
     def hide(
         self,
         *,
-        from_: int | None = None,
+        from_: int | Iterable[int] | None = None,
         until: When = When.ENCOUNTER,
         check: bool = False,
         skill: str = "stealth",
         checked: bool = False,
+        need: Cover | None = None,
+        cover: bool = True,
+        bonus: int = 0,
+        always: int = 0,
+        moved_free: bool = False,
     ) -> Effect | None:
         """Go unseen, and stay that way until something gives you away.
 
@@ -3026,6 +3032,14 @@ class Cast:
 
         `checked=True` is a row that has made the check itself: no second roll, and the
         hide is lost out in the open like any other won by a check. #2637.
+
+        **A check works only on those it has something to hide from behind**
+        (`actions.may_hide_from`): superior cover or total concealment, or what its own
+        cards ask. `need=Cover.PARTIAL` is a card that says *"if it has any cover or
+        concealment"*, `cover=False` one that names concealment alone. `from_` is a card
+        that says from whom, and then only `need` is asked. `bonus` goes on the roll, and
+        `always` is a result given in place of one. `moved_free=True` is *"you take no
+        penalty for the movement"*. #2671.
         """
         # **Refused for a creature under a "cannot become hidden" clause**,
         # and asked here rather than in the row for the reason
@@ -3037,8 +3051,20 @@ class Cast:
         mods = self.world.get(self.me, _Mods)
         if mods is not None and mods.items and mods.total("no_hide", {}) > 0:
             return None
+        from .actions import may_hide_from
+
+        if from_ is not None:
+            from_ = [from_] if isinstance(from_, int) else sorted(from_)
+            if need is not None:
+                from_ = may_hide_from(self.world, self.me, need=need, cover=cover,
+                                      among=from_)
+        elif check or need is not None:
+            from_ = may_hide_from(self.world, self.me, need=need, cover=cover)
+        if from_ is not None and not from_:
+            return None
         if check:
-            return self._stealth_hide(from_=from_, until=until, skill=skill)
+            return self._stealth_hide(from_=from_ or [], until=until, skill=skill,
+                                      bonus=bonus, always=always, moved_free=moved_free)
         # `how="hidden"`, which is what keeps a row watching for *"whenever
         # you become invisible"* from answering a hide -- and from
         # answering the hide it makes in reply. See `c.invisible`.
@@ -3046,7 +3072,8 @@ class Cast:
                               how=HIDDEN_BY_CHECK if checked else "hidden")
 
     def _stealth_hide(
-        self, *, from_: int | None, until: When, skill: str = "stealth"
+        self, *, from_: Iterable[int], until: When, skill: str = "stealth",
+        bonus: int = 0, always: int = 0, moved_free: bool = False,
     ) -> Effect | None:
         """The hide that is a roll: Stealth against what the watchers notice.
 
@@ -3074,16 +3101,17 @@ class Cast:
         """
         from .events import Note
 
-        watchers = [from_] if from_ is not None else self.enemies()
-        watchers = [w for w in watchers if w is not None]
-        if not watchers:
+        # One roll, and each watcher is fooled or not by it: "opposed by" every one's own
+        # passive Perception. The easiest to fool is what the roll has to beat. #2671.
+        eyes = {w: self.passive("perception", of=w) for w in from_}
+        if not eyes:
             return None
-        # The hardest watcher to slip past decides it. One roll against the
-        # best pair of eyes, not a roll per enemy -- the printed check is
-        # one check, and rolling per watcher would hide the creature from
-        # some of a group and not others on a single action.
-        dc = max(self.passive("perception", of=w) for w in watchers)
-        if not self._stealth_roll(dc, skill)[0]:
+        total = always or self._stealth_roll(
+            min(eyes.values()), skill, bonus, moved_free)[1]
+        fooled = [w for w, sees in eyes.items() if sees <= total]
+        for watcher in sorted(eyes.keys() - set(fooled)):       # a check to *stay* hidden
+            self.world.relations.clear(Relation.HIDDEN_FROM, self.me, watcher, "heard")
+        if not fooled:
             self.world.bus.emit(
                 Note(text=f"{self.me} failed to go unseen")
             )
@@ -3092,9 +3120,78 @@ class Cast:
         # passes it: a row watching for *"whenever you become invisible"* must not
         # answer the roll-and-hide form either, and this is the arm `f1785` itself uses
         # in reply. The rest tells `actions.still_hidden` that this one may be lost.
-        return self.invisible(to=from_, until=until, how=HIDDEN_BY_CHECK)
+        return self.invisible(to=fooled, until=until, how=HIDDEN_BY_CHECK)
 
-    def _stealth_roll(self, dc: int, skill: str = "stealth") -> tuple[bool, int]:
+    def stays_hidden(self, from_: Iterable[int]) -> None:
+        """*"It remains hidden"* after attacking, from those it was hidden from before.
+
+        The same hiding goes on: a card's as a card's, and one won by a check still needs
+        cover. Called once the attack is over, with who `query.hidden_from` gave before
+        it. #2671.
+        """
+        from .query import alive
+
+        for watcher in sorted(from_):
+            if alive(self.world, watcher):
+                self.world.relations.set(Relation.HIDDEN_FROM, self.me, watcher)
+
+    def stays_hidden_on_a_miss(
+        self, *, reach: tuple[str, ...] = (), until: When = When.ENCOUNTER,
+    ) -> None:
+        """*"If it misses with an attack while hidden, it remains hidden."*
+
+        `reach` names the kinds of attack the card does; empty is any. An attack on
+        several has to miss them all. Who couldn't see it is taken before the attack, and
+        given back once the attack is over: attacking gives it away in between, which is
+        too late for a `Miss` watch. #390, #2671.
+        """
+        from .dsl import get
+        from .events import AttackDeclared, Hit
+        from .query import hidden_from
+
+        me = self.me
+        was: set[int] = set()
+
+        def before(ev: AttackDeclared) -> None:
+            if ev.attacker != me:
+                return
+            row = get(ev.power)
+            was.clear()
+            if not reach or (row is not None and row.reach.kind in reach):
+                was.update(hidden_from(self.world, me))
+
+        def landed(ev: Hit) -> None:
+            if ev.attacker == me:
+                was.clear()
+
+        def after(ev: AttackDeclared) -> None:
+            if ev.attacker == me and was:
+                self.stays_hidden(was)
+                was.clear()
+
+        self.watch(AttackDeclared, before, until=until, on=me, window=Window.BEFORE,
+                   label=f"{self.ref} sighting")
+        self.watch(Hit, landed, until=until, on=me, label=f"{self.ref} landed")
+        self.watch(AttackDeclared, after, until=until, on=me, window=Window.AFTER,
+                   label=self.ref)
+
+    def hidden_in_the_open(
+        self, *, on: int | None = None, until: When = When.ENCOUNTER,
+        when: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> Effect | None:
+        """*"It remains hidden even if it loses cover or concealment."*
+
+        `when` hears the watcher as `attacker`, and as `walked` whoever just moved. It
+        waives cover and nothing else: attacking still gives it away. #2671.
+        """
+        from .actions import HIDE_OPEN
+
+        return self.bonus(HIDE_OPEN, 1, on=on if on is not None else self.me,
+                          until=until, when=when)
+
+    def _stealth_roll(
+        self, dc: int, skill: str = "stealth", bonus: int = 0, moved_free: bool = False,
+    ) -> tuple[bool, int]:
         """Roll to go unseen or stay so, less for having moved: did it, and the total."""
         from .components import STEALTH_RESULT, Powers
         from .events import SkillCheck
@@ -3104,7 +3201,9 @@ class Cast:
         # -10 for a run, -5 for more than two squares, and the two do not
         # add: running *is* moving more than two, and the card prints the
         # bigger number as a replacement.
-        if ran_this_action(self.world, self.me):
+        if moved_free:
+            penalty = 0
+        elif ran_this_action(self.world, self.me):
             penalty = -10
         elif moved_this_action(self.world, self.me) > 2:
             penalty = -5
@@ -3123,7 +3222,7 @@ class Cast:
         # "the waiver for moving while hiding". Reading the waiver off the
         # substituted skill would have made `f3447`'s +5 silently absent
         # for exactly the rows that substitute.
-        rolled = bool(self.check(skill, dc, bonus=charged))
+        rolled = bool(self.check(skill, dc, bonus=charged + bonus))
         # Read back off the bus rather than from `check`'s return, which
         # answers whether the DC was beaten and not by how much. `SkillCheck`
         # is a `Decision` whose `total` is finished inside the resolve
@@ -3300,6 +3399,7 @@ class Cast:
         ally: bool = False,
         on: int | None = None,
         until: When = When.ENCOUNTER,
+        when: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Effect | None:
         """Hide with any cover, if you moved far enough from where you were.
 
@@ -3375,6 +3475,7 @@ class Cast:
         from .types import Cover
 
         who = on if on is not None else self.me
+        allies = None
         if ally:
             # **A second clause and so a second key.** Both rows printing
             # "you can use cover granted by your allies" print the lowered
@@ -3385,8 +3486,8 @@ class Cast:
             # `query.cover_between` counts creature bodies only for a
             # ranged attack, so a hide check never saw an ally in the way;
             # `actions._hiding` asks it with `ranged=` set from this.
-            self.bonus(HIDE_ALLY_COVER, 1, on=who, until=until)
-        gate = None
+            allies = self.bonus(HIDE_ALLY_COVER, 1, on=who, until=until)
+        gate = when
         if after_moving:
             def far_enough(_ctx: dict[str, Any], eid: int = who,
                            printed: int = after_moving) -> bool:
@@ -3398,10 +3499,35 @@ class Cast:
 
             gate = far_enough
 
-        return self.bonus(
+        held = self.bonus(
             HIDE_COVER, int(Cover.SUPERIOR) - int(Cover.PARTIAL),
             on=who, until=until, when=gate,
         )
+        if ally and held is not None and allies is not None:
+            held.on_end.append(lambda: self.world.effects.end(allies))
+        return held
+
+    def hides_with_concealment(
+        self, *, on: int | None = None, until: When = When.ENCOUNTER,
+        when: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> Effect | None:
+        """*"...when it has concealment instead of needing total concealment."*
+
+        `c.hides_with_cover` for concealment alone: cover must still be superior. #2671.
+        """
+        from .actions import HIDE_CONCEAL
+        from .types import Cover
+
+        return self.bonus(
+            HIDE_CONCEAL, int(Cover.SUPERIOR) - int(Cover.PARTIAL),
+            on=on if on is not None else self.me, until=until, when=when,
+        )
+
+    def hides_behind_one_square(self, *, until: When = When.ENCOUNTER) -> Effect | None:
+        """*"...as long as one square it occupies has superior cover"*, for a big one."""
+        from .actions import HIDE_ONE_SQUARE
+
+        return self.bonus(HIDE_ONE_SQUARE, 1, on=self.me, until=until)
 
     def unhide(self) -> None:
         """Give yourself away deliberately.
@@ -4867,7 +4993,7 @@ class Cast:
             return 0
         keywords = self.keywords_of(p) if p is not None else frozenset()
         if Keyword.IMPLEMENT in keywords:
-            arm = gear.implement
+            arm = gear.implement_for({p.cls if p is not None else "", *keywords})
             if arm is None and gear.lends_enhancement:
                 # **A weapon standing in for an implement lends its
                 # enhancement**, which is a second printed fact and not a
@@ -7879,6 +8005,13 @@ class Cast:
         if not spend_surge(
             self.world, who, source=self.me, power=self.ref, healed=worth
         ):
+            # *"If the healing effect requires you to spend a healing surge but you
+            # have none left, you are restored to 1 hit point"* -- the dying. PHB 295,
+            # #2661. One who may not spend theirs still has them.
+            lent = self.world.get(health.surges_from, Health) if health.surges_from else None
+            spent_out = health.surges <= 0 and (lent is None or lent.surges <= 0)
+            if spent_out and self.is_(Condition.DYING, on=who):
+                return heal(self.world, self.me, who, 1, self.ref)
             return 0
         return heal(self.world, self.me, who, worth, self.ref)
 
@@ -11080,7 +11213,7 @@ class Cast:
     #: constant because three verbs quote it and a fourth will.
     _MANOEUVRE_REACH = 1
 
-    def _manoeuvrable(self, who: int) -> bool:
+    def _manoeuvrable(self, who: int, as_: str = "") -> bool:
         """Is this a creature a basic manoeuvre may be tried on?
 
         The printed size rule, which is the same sentence on bull rush and on
@@ -11105,16 +11238,19 @@ class Cast:
         from .components import Mods as _Mods
 
         mods = self.world.get(self.me, _Mods)
-        allowed = (mods.total("manoeuvre_reach", {})
+        allowed = (mods.total("manoeuvre_reach", {"as_": as_})
                    if mods is not None and mods.items else 0)
         ceiling = max(self._MANOEUVRE_REACH, allowed)
         return order.index(theirs) - order.index(mine) <= ceiling
 
     def any_size_manoeuvre(
         self, *, on: int | None = None, until: When = When.ENCOUNTER,
-        within: int = 0,
+        within: int = 0, when: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Effect | None:
         """"You can bull rush targets of any size."
+
+        `when=` is asked at each try, with `as_` saying which manoeuvre it is:
+        "while you are in beast form" can't be asked once, as the fight starts.
 
         Waives the printed size rule for this creature, which two feats
         grant and which `_manoeuvrable` is the one reader of. A labelled hold
@@ -11133,10 +11269,10 @@ class Cast:
         who = self._who(on)
         if who is None:
             return None
-        if within:
+        if within or when is not None:
             return self.bonus(
-                "manoeuvre_reach", within, on=who, until=until,
-                kind=self.ref,
+                "manoeuvre_reach", within or len(Size), on=who, until=until,
+                kind=self.ref, when=when,
             )
         return self.effect(_ANY_SIZE, on=who, until=until)
 
@@ -11251,7 +11387,7 @@ class Cast:
         could not move anybody is not a hit that moves the attacker.
         """
         who = self._who(on)
-        if who is None or not self._manoeuvrable(who):
+        if who is None or not self._manoeuvrable(who, "bull_rush"):
             return False
         if not self.attack(self.str_, Defense.FORT, on=who, as_="bull_rush"):
             return False
@@ -11277,7 +11413,18 @@ class Cast:
             self.instead_of("push", lambda: self._shove(who, far, follows))
         )
 
-    def _shove(self, who: int, far: int, follows: int) -> bool:
+    def bull_rush_slide(self, *, push: bool = False) -> bool:
+        """"You can slide the target rather than push it", and still follow it.
+
+        `push=True` is the printed push, for a feat whose own condition isn't met.
+        """
+        who = self._who(None)
+        if who is None:
+            return False
+        return self._shove(who, 1 + self.squares_for(MANOEUVRE_BULL_RUSH, 0),
+                           1 + self.squares_for(MANOEUVRE_BULL_RUSH_FOLLOW, 0), slide=not push)
+
+    def _shove(self, who: int, far: int, follows: int, *, slide: bool = False) -> bool:
         """The push half of a bull rush: `far` squares, following `follows`.
 
         **One square at a time, not one push of `far`.** The printed rider on
@@ -11299,7 +11446,7 @@ class Cast:
         for step in range(far):
             was = self.world.get(who, Position)
             vacated = was.square if was is not None else None
-            if not self.push(1, on=who):
+            if not (self.slide(1, on=who) if slide else self.push(1, on=who)):
                 break
             after = self.world.get(who, Position)
             # **Impossible Push, per square.** "If there's no square you can
@@ -11327,7 +11474,7 @@ class Cast:
         from .query import hand_for_a_grab
 
         who = self._who(on)
-        if who is None or not self._manoeuvrable(who):
+        if who is None or not self._manoeuvrable(who, "grab"):
             return False
         if not hand_for_a_grab(self.world, self.me):
             return False
@@ -13030,6 +13177,7 @@ class Cast:
         *,
         sizes: Sequence[Size] = (),
         side: str = "",
+        stay: bool = False,
         when: Callable[[dict[str, Any]], bool] | None = None,
         on: int | None = None,
         until: When = When.ENCOUNTER,
@@ -13064,6 +13212,9 @@ class Cast:
 
         `sizes`, `side` and `when` compound: every one given has to hold,
         which is what a card printing two of them would mean.
+
+        `stay` is *"can occupy the same space as another creature"*: it may end its
+        move there too. #2650.
         """
         from .query import enemies
 
@@ -13088,7 +13239,10 @@ class Cast:
                     return False
             return when is None or bool(when(ctx))
 
-        return self.bonus("may_enter", 1, on=who, until=until, when=allowed)
+        held = self.bonus("may_enter", 1, on=who, until=until, when=allowed)
+        if stay and held is not None:
+            self.bonus("may_stay", 1, on=who, when=allowed, onto=held)
+        return held
 
     def becomes_burst(
         self,
@@ -14044,6 +14198,7 @@ class Cast:
         modes: dict[str, int] | None = None,
         until: When = When.ENCOUNTER,
         revert: ActionType | None = ActionType.MINOR,
+        sustain: ActionType | None = None,
         label: str = "",
         name: str = "",
         mimics: int | None = None,
@@ -14058,6 +14213,9 @@ class Cast:
         **`on=` is who takes the shape**, the caster unless named. "The target becomes a
         Tiny animal" is `on=victim, revert=None`: whoever is in a shape pays `revert` to
         leave it, so somebody shaped against its will must be given no price. #2368.
+
+        `sustain` is what a printed "Sustain Minor" costs, beside `until=When.SUSTAIN`:
+        without it the shape is lost after one round. #2388.
 
         `size` is the size the card gives the shape, and it goes when the shape does.
 
@@ -14088,6 +14246,7 @@ class Cast:
             label=label or self.ref,
             conditions=conditions,
             drop_cost=revert,
+            sustain_cost=sustain,
             # **What makes the hold findable from outside**, which is the
             # whole of `c.end_forms`. `drop_cost` was the obvious marker
             # and means only "you may end this deliberately" -- a
@@ -14569,6 +14728,7 @@ class Cast:
     def grab(
         self, *, on: int | None = None, by: int | None = None, dc: int = 0,
         sustain: ActionType | None = None, until: When = When.ENCOUNTER,
+        escape_penalty: int = 0, within: int = 0,
     ) -> Effect | None:
         """`by=` names the grabber when it is not the caster, as `c.mark`
         does: a summoned creature grabs on its own account, and hanging the
@@ -14600,18 +14760,28 @@ class Cast:
         *another creature's defence* is not this -- that is
         `c.grab(dc_from=)`, its own one-row symbol, because `dc=int` could
         never satisfy it. #421.
+
+        `escape_penalty=5` is *"the target takes a -5 penalty to attempts to escape the
+        grab"*: this grab alone, and for as long as it lasts. `within` is *"you can sustain
+        the grab as long as the target is within 5 squares"*. #2674.
         """
         who = self._who(on)
         if who is None:
             return None
         holder = self.me if by is None else by
-        return self.world.effects.apply(
+        held = self.world.effects.apply(
             who, self.me, until, label=f"{self.ref} grab",
             relations=[(Relation.GRABBED_BY, holder, who)],
             escape_dc=dc,
             sustain_cost=sustain,
             by=self.ref,
         )
+        if held is not None:
+            held.held_within = within
+            if escape_penalty:
+                self.penalty("escape", escape_penalty, on=who, onto=held,
+                             when=lambda ctx: ctx.get("holder") == holder)
+        return held
 
     def swallow(
         self, *, on: int | None = None, by: int | None = None,
@@ -16689,8 +16859,12 @@ class Cast:
         others = [e for e in held if e is not keep]
         whole = keep in held
 
+        grabs = {p for e in held for p in e.relations if p[0] is Relation.GRABBED_BY}
+
         def one_gone() -> None:
-            if not whole and all(e.ended for e in others):
+            # A grab's other parts go with the grab. #2675.
+            if (any(e.ended and grabs & set(e.relations) for e in others)
+                    or (not whole and all(e.ended for e in others))):
                 effects.end(keep, "nothing left of it")
 
         for e in others:
@@ -16699,6 +16873,42 @@ class Cast:
             e.on_end.append(one_gone)
         if then is not None:
             keep.on_sustain.append(then)
+        # Grabbed afresh by the same card: one grab, so one sustain and one lot of harm.
+        for old in list(effects.live.values()):
+            if old not in held and old.by == self.ref and grabs & set(old.relations):
+                effects.end(old, "grabbed again")
+        return keep
+
+    def sustains_grabs(
+        self, then: Callable[[int], object], *, cost: ActionType = ActionType.MINOR,
+    ) -> Effect | None:
+        """*"It sustains all its grabs, and each creature it has grabbed takes 5 damage."*
+
+        One action for them all, however many it holds, and `then` is told each of them.
+        Given back the first time only, so what else sustaining does is added once.
+        Unsustained, it lets go of them all. Called at every grab, and laid once. #2675.
+        """
+        from .escape import holding, let_go
+        from .query import alive
+
+        effects, me = self.world.effects, self.me
+        for old in effects.live.values():
+            if old.owner == me and old.by == self.ref and old.sustain_cost is not None:
+                old.sustained = self.world.round
+                return None
+        keep = effects.apply(
+            me, me, When.SUSTAIN, label=self.ref, sustain_cost=cost, by=self.ref,
+            sustain_when=lambda world, who: bool(holding(world, who)))
+        if keep is None:
+            return None
+
+        def pay() -> None:
+            for who in sorted(holding(self.world, me)):
+                if alive(self.world, who):
+                    then(who)
+
+        keep.on_sustain.append(pay)
+        keep.on_end.append(lambda: let_go(self.world, me, why="not sustained"))
         return keep
 
     def on_sustain(self, effect: Effect | None, fn: Callable[[], None]) -> bool:
@@ -16972,6 +17182,7 @@ class Cast:
             getattr(ev, "dtype", DamageType.UNTYPED), f"{self.ref} (absorbed)",
             from_attack=False,
             unpreventable=raw,
+            dtypes=ev.types() if hasattr(ev, "types") else (),
         )
 
     def reduce(self, amount: int, ev: Any = None) -> int:
@@ -18600,29 +18811,23 @@ class Cast:
         an immediate and an opportunity**, and `Encounter.can_spend` gates
         both on a stamp:
 
-            immediate     refused while `budget.immediate_round == round`
+            immediate     refused while `budget.immediate_round >= 0`
             opportunity   refused while `budget.opportunity_turn == stamp`
 
         So the bar is those two stamps written as *already spent* at the
         start of `during`'s turn. That is narrower than any condition and
         exactly what the sentence asks.
 
-        **`m193a3` is the precedent and it runs the other way**, which is
-        why the shape is known to work: the two-headed solo writes
-        `immediate_round = -1` at the top of each of its turns to *refresh*
-        an immediate the rules would refuse. Same stamp, same `TurnStart`
-        hook, opposite value -- and its note carries the timing that
-        matters here too, that `_begin` emits `TurnStart` **after** the
-        budget is refreshed rather than before, so a stamp written on that
-        event is not undone.
+        `_begin` emits `TurnStart` **after** the budget is refreshed rather than
+        before, so a stamp written on that event is not undone.
 
         Re-stamped every turn rather than once, because the budget is
         refreshed each round and a single write would lapse after one.
 
         **And it is put back at the end of that turn, which the first
-        version did not do.** `immediate_round` is compared against the
-        *round*, not the turn, so stamping it and walking away barred the
-        immediate for every remaining turn of the round -- measured:
+        version did not do.** `immediate_round` stands until the creature's own
+        turn, so stamping it and walking away barred the immediate for every
+        turn until then -- measured:
         `can_spend(IMMEDIATE)` still False on the next creature's turn,
         where the card says the bar is over. `opportunity_turn` did not
         have the fault, because its stamp carries the turn index and stops
@@ -22136,7 +22341,7 @@ class Cast:
                     return piece.plus
         return magic[0].enhancement if magic else 1
 
-    def as_implement(self, *, on: int | None = None) -> None:
+    def as_implement(self, *, only: Collection[str] = (), on: int | None = None) -> None:
         """This weapon counts as an implement for its wielder's powers.
 
         The commonest single property in the magic weapon slot -- 35 item
@@ -22152,17 +22357,22 @@ class Cast:
         this cannot leak into anybody else's sword -- which it would
         have done before that copy existed.
 
-        The **class** half of the printed line -- "*bards* can use this
-        weapon as an implement" -- is not enforced here. The character
-        holding it is the one the item was dealt to, and nothing deals a
-        bard's weapon to a fighter; enforcing it would mean a `requires=`
-        that is true for every creature that will ever hold the thing.
+        `only=` is the class half: "*bards* can use this weapon as an implement for
+        bard powers" is `only=("bard",)`, and "for arcane powers" is `("arcane",)`. It is
+        asked of each power, since magic weapons are dealt to every class. #2388.
+
+        An item's own row marks that item; any other marks the weapon in the main hand.
         """
         gear = self.world.get(self._who(on) or self.me, Gear)
         if gear is None:
             return
-        arm = gear.main
-        if arm is None or arm.group == "implement" or arm.as_implement:
+        arm = next((w for w in gear.weapons if w.item and w.item == self._my_item), gear.main)
+        if arm is None or arm.group == "implement":
+            return
+        if arm.as_implement and not arm.implement_for:
+            return
+        serves = arm.implement_for | set(only) if only else frozenset()
+        if arm.as_implement and serves == arm.implement_for:
             return
         # **A flag, not a rewrite of `group`.** This was
         # `replace(w, group="implement", properties=... | {arm.group})`, so
@@ -22175,7 +22385,7 @@ class Cast:
         # The printed grant **adds** a capability; it does not trade one for
         # the other. #1009.
         gear.weapons = [
-            replace(w, as_implement=True) if w is arm else w
+            replace(w, as_implement=True, implement_for=frozenset(serves)) if w is arm else w
             for w in gear.weapons
         ]
         # **The grant is read by `Gear.implement` and `_enhancement_of`,
@@ -28116,7 +28326,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             if done or rolled.source != attacker or rolled.detail != power:
                 return
             done.append(True)
-            self.flat(rolled.amount, dtype=rolled.dtype, on=who)
+            self.flat(rolled.amount, dtypes=rolled.types(), on=who)
 
         self.watch(
             DamageRolled, echo, until=When.EOT, on=self.me,
@@ -30820,7 +31030,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         if implement and p is not None and Keyword.IMPLEMENT in self.keywords_of(p):
             # Before the reach test, deliberately: an implement power is
             # often ranged, and `gear.ranged` would answer "the bow".
-            through = gear.implement
+            through = gear.implement_for({p.cls, *self.keywords_of(p)})
             if through is not None:
                 return through
         # The *attacker's* reshape, not the caster's: this picks which

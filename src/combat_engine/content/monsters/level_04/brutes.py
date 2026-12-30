@@ -791,6 +791,7 @@ def m4980a1(c: Cast) -> None:
     square this creature already walks into.
     """
     c.shares_space()
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     me = c.me
 
     def refuse(ev: ForcedMove) -> None:
@@ -1354,7 +1355,7 @@ def m3041a2(c: Cast) -> None:
         share = ev.amount // 2
         ev.amount -= share
         if share:
-            c.flat(share, dtype=ev.dtype, on=friend)
+            c.flat(share, dtypes=ev.types(), on=friend)
 
     c.watch(
         DamageRolled, split, until=When.EOT, on=me, once=True, label="m3041a2"
@@ -1704,7 +1705,7 @@ def m672a0(c: Cast) -> None:
     me = c.me
 
     def thin(ev: DamageRolled) -> None:
-        if ev.target != me or ev.dtype is DamageType.FORCE or ev.amount <= 0:
+        if ev.target != me or DamageType.FORCE in ev.types() or ev.amount <= 0:
             return
         ev.amount //= 2
 

@@ -13,11 +13,8 @@ conventions are the ones the level-1 to level-3 sweeps settled:
   compendium's column claims for it;
 * a printed range band of "20/40" takes the **normal** range;
 * a card that prints no range at all is melee 1;
-* a blow of two types rolled once keeps the **first** in the header and
-  carries the rest as keywords, which is all one `Damage` can say
-  (`dropped=("Damage(dtypes=)",)`); a blow printed as "1d6 + 4 **plus** 1d6
-  lightning" is two rolls and needs no marker -- the second is a `c.damage`
-  in the body;
+* a blow of two types is `Damage(dtype=[A, B])`; "1d6 + 4 **plus** 1d6
+  lightning" is two rolls, and the second is a `c.damage` in the body;
 * a close burst or blast whose card names no target set takes **enemies**,
   except where the card says "creatures in the burst" outright;
 * "N damage (N+1 if it has combat advantage)" keeps the base in the header
@@ -2629,15 +2626,10 @@ def m5751a1(c: Cast) -> None:
     damage=Damage("1d8", 3, dtype=[DamageType.FIRE, DamageType.RADIANT]),
 )
 def m5751a2(c: Cast) -> None:
-    """Fire *and* radiant on one roll, which resistance reads as a unit.
-    `c.ongoing` takes `dtypes=` so the burn says both; keeping the blow's
-    number in the header where a rescale can find it costs the radiant half
-    of its type."""
     if c.strike(plus=1 if c.bloodied() else 0):
         c.hit()
         c.ongoing(
             5,
-            DamageType.FIRE,
             dtypes=(DamageType.FIRE, DamageType.RADIANT),
         )
 

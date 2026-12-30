@@ -3411,12 +3411,9 @@ def m5522a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.IMPLEMENT, Keyword.NECROTIC, Keyword.RANGED],
     attack=Attack(vs=REF, printed=16),
-    damage=Damage("2d8", 9, dtype=DamageType.COLD),
+    damage=Damage("2d8", 9, dtype=[DamageType.COLD, DamageType.NECROTIC]),
 )
 def m5522a1(c: Cast) -> None:
-    """"Cold and necrotic damage" is one packet of two types and a `Damage`
-    holds one, so the first printed type is kept -- the approximation the
-    levels below settled on for this shape."""
     if c.strike():
         c.hit()
 
@@ -3480,7 +3477,7 @@ _M5522_LOOKED_AWAY = (
         Keyword.WEAPON,
     ],
     attack=Attack(vs=FORT, printed=18),
-    damage=Damage("3d10", 3, dtype=DamageType.FIRE),
+    damage=Damage("3d10", 3, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
     trigger=_M5522_LOOKED_AWAY,
     on=Trigger(
         AttackDeclared,
@@ -3490,8 +3487,7 @@ _M5522_LOOKED_AWAY = (
 )
 def m5522a4(c: Cast) -> None:
     """The step is a printed Effect and happens before the swing, so it is
-    taken whether or not the blow lands. "Fire and necrotic damage" is one
-    packet of two types and a `Damage` holds one, so the first is kept.
+    taken whether or not the blow lands.
 
     An interrupt rather than a reaction: the card says so, and the step is
     what puts the m5522 in reach of a creature six squares off.

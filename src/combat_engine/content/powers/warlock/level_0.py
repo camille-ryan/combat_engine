@@ -38,9 +38,6 @@ The rest are the weapon rows each pact grants, and every one of them prints
 `requires=holding("<ref>")`. The "Special: you can use this power as a melee
 basic attack" line is still not declared -- what a creature's basic attack
 *is* lives on `Powers.basic`, and the header has no field that sets it.
-
-Two-type damage -- "cold and psychic damage" -- is one roll and the engine
-types a roll once, so the first printed type carries it.
 """
 
 from __future__ import annotations
@@ -210,7 +207,7 @@ def p13671(c: Cast) -> None:
     victim = c.target
     dice = 2 + (c.level >= 13) + (c.level >= 23)
     if c.strike():
-        c.damage(c.w(dice), c.cha_mod, dtype=DamageType.COLD)
+        c.damage(c.w(dice), c.cha_mod, dtypes=(DamageType.COLD, DamageType.PSYCHIC))
     if victim is not None:
         c.invisible(to=victim, on=c.me, until=When.SONT)
 
@@ -623,7 +620,7 @@ def p13964(c: Cast) -> None:
     if c.first:
         c.conceal(on=c.me, until=When.EONT)
     if c.strike():
-        c.damage(c.w(dice), c.cha_mod, dtype=DamageType.NECROTIC)
+        c.damage(c.w(dice), c.cha_mod, dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC))
         c.dazed(until=When.EONT)
 
 
@@ -643,7 +640,7 @@ def p13964(c: Cast) -> None:
 )
 def p13965(c: Cast) -> None:
     flat = 5 * (1 + (c.level >= 13) + (c.level >= 23))
-    c.flat(flat + c.cha_mod, dtype=DamageType.NECROTIC)
+    c.flat(flat + c.cha_mod, dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC))
     c.grants_advantage(until=When.EONT, to="team")
 
 

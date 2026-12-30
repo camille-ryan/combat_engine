@@ -18,10 +18,8 @@ Conventions, inherited from the earlier sweeps:
   `else: c.hit(half=True)`;
 * a range band "X/Y" takes the larger number as the single `Ranged`/
   `MeleeOrRanged` value, matching the one precedent already in the tree;
-* a blow of two damage types rolled as one keeps the first in the header
-  and is marked `dropped=("Damage(dtypes=)",)`; two separately named
-  amounts of different types are a header blow plus a second `c.flat`,
-  needing no marker;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * a Hit/Miss pair that deals the *same* amount either way is written by
   calling the header's own `c.hit()` unconditionally and gating only the
   extra rider on whether the attack actually landed.
@@ -1210,7 +1208,7 @@ def m4398a7(c: Cast) -> None:
     """The flight plays through `c.flee`, and so does the ban now.
 
     No new argument was needed. `Encounter.can_spend` allows an immediate
-    only while `Budget.immediate_round` is not this round and an
+    only while none was taken since its last turn began, and an
     opportunity only while `Budget.opportunity_turn` is not this turn --
     both are one-per-window stamps -- so **consuming** each is the ban.
     `Encounter.spend` is the public door that writes them, which keeps the

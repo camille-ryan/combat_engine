@@ -683,14 +683,12 @@ def m192a0(c: Cast) -> None:
     Both are full turns here, so unlike the solos there is nothing to spend
     out of the second turn's budget.
 
-    The immediate-action half is noted rather than written: `Encounter`
-    already allows one immediate action per round and one opportunity action
-    per other creature's turn, and nothing can raise either ceiling.
+    The immediate action comes back at the start of each of its turns, as everybody's
+    does: two a round, one between turns. #2670.
     """
     init = c.world.get(c.me, Initiative)
     if init is not None:
         c.extra_turn(init.rolled + 10)
-    c.note("m192a0: it may take two immediate actions a round, one between turns")
 
 
 @power(
@@ -1246,32 +1244,12 @@ def m4928a1(c: Cast) -> None:
     damage=Damage("2d8", 5),
 )
 def m4928a2(c: Cast) -> None:
-    """A grab, and one sustain that pays for all of them.
-
-    The printed Sustain Minor keeps every grab going at once, so it is a
-    single hold on the m4928 rather than one per victim -- eight sustains
-    for eight tentacles would be eight minor actions. The grabs themselves
-    hang on the encounter and need no keeping alive; the five damage is the
-    payout half, which is what `c.on_sustain` is for and what used to be
-    dropped from every line of this shape.
-    """
-    me = c.me
     if not c.strike():
         return
     c.hit()
-    if len(_holding(c.world, me)) < _M4928_ARMS:
+    if len(_holding(c.world, c.me)) < _M4928_ARMS:
         c.grab()
-    if any(eff.label == _M4928_SUSTAIN for eff in c.world.effects.of(me)):
-        return
-
-    def squeeze() -> None:
-        for who in sorted(_holding(c.world, me)):
-            c.flat(5, on=who)
-
-    holder = c.world.effects.apply(
-        me, me, When.SUSTAIN, label=_M4928_SUSTAIN, sustain_cost=MINOR
-    )
-    c.on_sustain(holder, squeeze)
+        c.sustains_grabs(lambda who: c.flat(5, on=who))
 
 
 #: The hold m4928a3 keeps on whatever it has wrapped up.
@@ -1368,22 +1346,14 @@ def m4928a4(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m4928a5(c: Cast) -> None:
-    """Churned water that stays where it was made.
+    """Start of turn only, so not `c.burns`, which bites on entering too.
 
-    Not `c.burns`, which bites on entering as well and pays nothing but
-    damage: the printed toll is start-of-turn only and slides the creature
-    as well, so the watch is written out.
-
-    The m4928 is left out of its own churn. "Any creature" read literally
-    includes the thing standing in the middle of it, which would have it
-    paying itself five a round for the whole fight.
-
-    Not written: moving the zone up to 3 squares once a round as a minor
-    action. The card gives that no id of its own and nothing on `Cast`
-    relocates a zone. See the report.
+    The m4928 is left out of its own churn: "any creature" read literally would have it
+    pay five a round for standing in the middle.
     """
     me = c.me
     zid = c.zone(c.area(), until=When.ENCOUNTER, difficult=True)
+    c.grant_action("move_zone", MINOR, squares_=3, zone=zid)
 
     def churn(ev: TurnStart) -> None:
         if ev.ghost or ev.actor == me:
@@ -1394,7 +1364,6 @@ def m4928a5(c: Cast) -> None:
         c.slide(2, on=ev.actor)
 
     c.watch(TurnStart, churn, until=When.ENCOUNTER, on=me, label=c.ref)
-    c.note("m4928a5: once a round, a minor action moves the churn up to 3 squares")
 
 
 @power(

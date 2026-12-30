@@ -25,11 +25,6 @@ So a fork rider is `c.build("<leg>")` and nothing is dropped for want of
 one. Where a clause is still missing it is missing for its own reason and
 says which.
 
-**One damage type per packet.** `DamageType` carries a single type, so a
-line reading "cold and lightning damage" is dealt as the first printed type
-and the second rides in the keywords, which is what every level below
-settled on.
-
 **A d6 table is rolled, not chosen.** `c.roll("1d6")` indexes a tuple of
 types. The `cf:sorcerer-f0s0` and `b:c128-0` riders that let the sorcerer
 pick instead of rolling were named here as "the dropped clauses above";

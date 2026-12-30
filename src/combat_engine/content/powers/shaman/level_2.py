@@ -7,6 +7,7 @@ from typing import Any
 from combat_engine.engine import (
     DAILY,
     ENCOUNTER,
+    FREE,
     INTERRUPT,
     MINOR,
     MOVE,
@@ -123,7 +124,7 @@ def p3834(c: Cast) -> None:
     mine = amount // 2
     ev.amount = amount - mine
     if mine:
-        c.flat(mine, dtype=getattr(ev, "dtype", DamageType.UNTYPED), on=c.me)
+        c.flat(mine, dtypes=ev.types(), on=c.me)
 
 
 @power(
@@ -358,12 +359,24 @@ def p9746(c: Cast) -> None:
     keywords=PRIMAL,
 )
 def p9747(c: Cast) -> None:
-    """The second half spends a free action to end this power early, and
-    there is no verb for spending one, so the standing bonus is the row."""
-    for mate in friends(c, with_me=True):
+    """One hold on the shaman stands for the lot, and ending it ends each bonus."""
+    laid = [
         c.bonus(
             "attack", 1, on=mate, until=When.ENCOUNTER, kind="power",
             when=lambda ctx: (
                 bool(ctx.get("ranged")) and beside_spirit(c, ctx.get("target"))
             ),
         )
+        for mate in friends(c, with_me=True)
+    ]
+
+    def trade() -> None:
+        near = [a for a in friends(c) if c.distance(a) <= 10]
+        mate = c.choose(near, f"{c.ref}: who gets +2") if near else None
+        if mate is not None:
+            c.bonus("attack", 2, on=mate, until=When.EONT,
+                    when=lambda ctx: bool(ctx.get("ranged")))
+
+    hold = c.endable(c.effect(c.ref, until=When.ENCOUNTER, on=c.me), FREE, then=trade)
+    if hold is not None:
+        hold.on_end.extend(lambda eff=eff: c.end_effect(eff) for eff in laid if eff)

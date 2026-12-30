@@ -69,7 +69,6 @@ from combat_engine.engine import (
     Health,
     Keyword,
     Melee,
-    Position,
     Powers,
     Ranged,
     TurnEnd,
@@ -164,13 +163,8 @@ def m417a2(c: Cast) -> None:
     who = c.choose(fallen, "m417a2: which of the fallen rises") if fallen else None
     if who is None:
         return
-    health = c.world.get(who, Health)
-    where = c.world.get(who, Position)
-    if health is None:
-        return
-    c.heal(health.max_hp, on=who)
-    if where is not None:
-        c.teleport(0, who=who, to=where.square, share=True)
+    # Where it fell, or beside that if somebody stands there now.
+    c.reanimate(on=who, hp=c.world.need(who, Health).max_hp)
 
 
 @power(
@@ -183,13 +177,9 @@ def m417a2(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC],
     attack=Attack(vs=FORT, printed=15),
-    damage=Damage("2d6", 3, dtype=DamageType.FIRE),
+    damage=Damage("2d6", 3, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m417a3(c: Cast) -> None:
-    """"Fire and necrotic damage" is one roll of two types and a header holds
-    one, so the first printed type is kept and a creature resistant only to
-    the other takes this in full -- the approximation the levels below
-    settled on for the same shape."""
     if c.strike():
         c.hit()
 

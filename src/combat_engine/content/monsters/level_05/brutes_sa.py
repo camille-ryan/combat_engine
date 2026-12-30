@@ -122,7 +122,11 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import distance_between, team
+from combat_engine.engine.query import (
+    distance_between,
+    team,
+    types_of,
+)
 from combat_engine.engine.triggers import Trigger, about_me, both, by_me, can_be_charged, targets_me
 
 # --------------------------------------------------------------------------
@@ -346,7 +350,7 @@ def _psychic_hurt_me(world: World, me: int, ev: Any) -> bool:
     source = getattr(ev, "source", None)
     if source is None or team(world, source) is team(world, me):
         return False
-    return getattr(ev, "dtype", None) is DamageType.PSYCHIC
+    return DamageType.PSYCHIC in types_of(ev)
 
 
 def _my_rider_surged(world: World, me: int, ev: SurgeSpent) -> bool:
@@ -2236,6 +2240,7 @@ def m5868a2(c: Cast) -> None:
     the swarm, and squeezing freely is the waiver of everything
     `Condition.SQUEEZING` is."""
     c.shares_space(on=c.me, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     _squeezes_freely(c)
 
 

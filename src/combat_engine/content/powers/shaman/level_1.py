@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.powers.wizard.level_1_c import _on_zone
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -49,6 +50,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.types import Light
 
 from ._spirit import (
     at_range,
@@ -408,13 +410,10 @@ def p12867(c: Cast) -> None:
     requires_text="your spirit companion must be present",
 )
 def p12868(c: Cast) -> None:
-    """The zone goes down before the spirit does, since the burst is
-    measured from the spirit. "Heavily obscured" is the sight-blocking
-    flag; `c.burns` also bites on entering the zone, which is the nearest
-    the engine has to "starts its turn within"."""
+    """The zone goes down before the spirit does, since the burst is measured from it."""
     if c.first:
-        fog = c.zone(c.area(), until=When.EONT, blocks_sight=True, sustain=MINOR)
-        c.burns(fog, 5)
+        fog = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR, obscured=Light.DARK)
+        _on_zone(c, fog, lambda who: c.flat(5, on=who), starting=True, side="enemy")
     if c.strike(from_=c.companion()):
         c.blinded(until=When.SAVE_ENDS)
     else:

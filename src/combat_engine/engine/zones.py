@@ -297,7 +297,7 @@ class Zone:
     lit: bool = False
     #: Laid by a creature as it died: what it leaves behind is not ended by that. #2492.
     outlives: bool = False
-    #: Creatures this zone's sight-blocking does not apply to.
+    #: Creatures this zone's sight-blocking and obscurity do not apply to.
     #:
     #: Eight monster cards print a cloud or a darkness that blinds everybody
     #: **except the creature that made it**, and `blocks_sight` is terrain:
@@ -1109,6 +1109,8 @@ class Zones:
         """
         out = []
         for zone in self.dark():
+            if looker in zone.exempt:       # "for all creatures other than you"
+                continue
             which = zone.obscured_for
             if not which:
                 out.append(zone)

@@ -140,11 +140,9 @@ def p12874(c: Cast) -> None:
     requires_text="your spirit companion must be present",
 )
 def p3795(c: Cast) -> None:
-    """One lump of damage carries one type, so the lightning half is what
-    is dealt."""
     if not c.strike(from_=c.companion()):
         return
-    c.damage("2d8", c.wis_mod, dtype=DamageType.LIGHTNING)
+    c.damage("2d8", c.wis_mod, dtypes=(DamageType.LIGHTNING, DamageType.THUNDER))
     mate = c.choose([a for a in beside(c) if a != c.me], "who shifts")
     if mate is not None:
         c.shift(5, who=mate)
@@ -193,13 +191,13 @@ def p3796(c: Cast) -> None:
 def p5399(c: Cast) -> None:
     if not c.strike():
         return
-    c.damage("1d12", c.wis_mod, dtype=DamageType.LIGHTNING)
+    c.damage("1d12", c.wis_mod, dtypes=(DamageType.LIGHTNING, DamageType.THUNDER))
 
     def crack(ev: Any) -> None:
         if ev.attacker not in friends(c, with_me=True):
             return
         if ev.target in c.enemies() and beside_spirit(c, ev.target):
-            c.flat(c.roll("1d6"), dtype=DamageType.LIGHTNING, on=ev.target)
+            c.flat(c.roll("1d6"), dtypes=(DamageType.LIGHTNING, DamageType.THUNDER), on=ev.target)
 
     c.watch(Hit, crack, until=When.EONT, on=c.me)
 

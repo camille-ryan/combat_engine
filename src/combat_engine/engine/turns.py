@@ -223,6 +223,14 @@ def _acts(world: World, eid: int) -> bool:
     return alive(world, eid)
 
 
+def _extra_immediates(world: World, eid: int) -> int:
+    """Immediate actions between its turns beyond the one everybody has. #2670."""
+    from .components import Mods
+
+    mods = world.get(eid, Mods)
+    return mods.total("immediate_actions", {}) if mods is not None else 0
+
+
 class Encounter:
     """One fight. Owns the clock; owns nothing else."""
 
@@ -834,9 +842,9 @@ class Encounter:
         if what in (ActionType.FREE, ActionType.NONE):
             return True
         if what in (ActionType.IMMEDIATE_INTERRUPT, ActionType.IMMEDIATE_REACTION):
-            return (
-                can_react(self.world, eid, ignoring=ignoring)
-                and budget.immediate_round != self.world.round
+            return can_react(self.world, eid, ignoring=ignoring) and (
+                budget.immediate_round < 0
+                or 0 < budget.immediates <= _extra_immediates(self.world, eid)
             )
         if what is ActionType.OPPORTUNITY:
             from .components import Mods
@@ -884,6 +892,7 @@ class Encounter:
             return True
         if what in (ActionType.IMMEDIATE_INTERRUPT, ActionType.IMMEDIATE_REACTION):
             budget.immediate_round = self.world.round
+            budget.immediates += 1
             return True
         if what is ActionType.OPPORTUNITY:
             budget.opportunity_turn = self._turn_stamp()
@@ -999,7 +1008,7 @@ class Encounter:
         exactly as far as the grabber could still swing, which is the
         honest reading of a grab made with a melee attack.
         """
-        from .escape import holding, let_go
+        from .escape import holding, kept_within, let_go
         from .movement import _threat, bring_along
         from .query import distance_between
         from .resolve import _mods
@@ -1009,7 +1018,8 @@ class Encounter:
             return
         far = max(1, _threat(self.world, who))
         for victim in list(holding(self.world, who)):
-            if distance_between(self.world, who, victim) <= far:
+            if distance_between(self.world, who, victim) <= max(
+                    far, kept_within(self.world, who, victim)):
                 continue
             kind = getattr(ev, "kind_", "walk")
             if not (_mods(self.world, who, "hauls", {"target": victim, "kind": kind}) > 0

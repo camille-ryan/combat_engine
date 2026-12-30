@@ -34,6 +34,7 @@ from combat_engine.engine import (
     CloseBurst,
     DamageRolled,
     DamageType,
+    Dropped,
     Event,
     Hit,
     Keyword,
@@ -144,16 +145,13 @@ def p13553(c: Cast) -> None:
     on=Trigger(AttackDeclared, _my_at_will_weapon, AT_WILL_WEAPON),
 )
 def p13815(c: Cast) -> None:
-    """"Cold and necrotic damage" is one number of two types, and both
-    `c.flat` and `c.ongoing` take one; dealing it twice would double the
-    row, so it lands as cold."""
     victim = getattr(c.trigger, "target", None)
     if victim is None:
         return
-    c.flat(_smite(c.level) + c.cha_mod, dtype=DamageType.COLD, on=victim)
+    c.flat(_smite(c.level) + c.cha_mod, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=victim)
     burn = 5 + 5 * (c.level >= 17) + 5 * (c.level >= 27)
     _on_the_triggering_hit(
-        c, victim, lambda: c.ongoing(burn, DamageType.COLD, on=victim)
+        c, victim, lambda: c.ongoing(burn, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=victim)
     )
 
 
@@ -249,12 +247,18 @@ def p13744(c: Cast) -> None:
     a x10_13 instead of a x10_12" -- and with both blocks now rows, the two
     differ: speed 9 against 8 and defences one point higher. The choice was
     empty while neither had numbers.
-
-    The surge lost when the steed drops is still not written: nothing here
-    watches a summon's own `Dropped`."""
+    """
     where = c.origin or _free_square(c, 5)
     steed = c.instead_of("steed", lambda: c.summon("x10_12", at=where, dismiss=MINOR))
     if steed:
+        def lost(ev: Dropped) -> None:
+            if ev.actor != steed:
+                return
+            if not c.spend_surge(on=c.me):
+                c.flat(c.surge_value(of=c.me), on=c.me, from_attack=False)
+            c.forbid(c.ref, on=c.me, until=When.ENCOUNTER)
+
+        c.watch(Dropped, lost, until=When.ENCOUNTER, on=c.me, once=False)
         c.ride(on=steed)
 
 

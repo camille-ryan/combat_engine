@@ -413,14 +413,9 @@ def m3094a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m5054a0(c: Cast) -> None:
-    """A Stealth check made in circumstances that normally forbid one, and
-    the engine rolls no Stealth: hiding here is a relation a row sets, not a
-    check anything makes. Deliberately inert rather than given an invented
-    mechanic."""
-    c.note("m5054a0: can hide with concealment, not only with total concealment")
+    c.hides_with_concealment()
 
 
 @power(
@@ -632,7 +627,7 @@ def m3114a3(c: Cast) -> None:
     windows = c.watch(OpportunityWindow, opened, until=When.EOT, on=me, label=f"{c.ref} open")
     misses = c.watch(Miss, fumbled, until=When.EOT, on=me, label=f"{c.ref} missed")
     try:
-        c.move(4)
+        c.jump(4)
     finally:
         for hold in (guard, windows, misses):
             if hold is not None:

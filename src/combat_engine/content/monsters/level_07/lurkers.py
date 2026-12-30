@@ -54,7 +54,6 @@ from typing import Any
 
 from combat_engine.content.monsters.level_03.skirmishers import _not_grabbing
 from combat_engine.content.monsters.level_04.skirmishers import (
-    _guarded_move,
     _until_the_grab_ends,
 )
 from combat_engine.content.monsters.payback import pay_back
@@ -409,17 +408,12 @@ def m4922a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC, Keyword.MELEE],
     attack=Attack(vs=AC, printed=12),
-    damage=Damage("1d6", 3, dtype=DamageType.PSYCHIC),
+    damage=Damage("1d6", 3),
     requires=_not_grabbing,
     requires_text="the m4922 must not have a creature grabbed",
 )
 def m4922a1(c: Cast) -> None:
     """A jump onto somebody who was not watching, and then it holds on.
-
-    A jump is a move in the engine, so "without provoking opportunity
-    attacks" is the whole of what the printed Effect adds -- and the
-    exemption is handed back as the move ends, so a second move on the same
-    turn provokes as it should.
 
     The printed restriction is per target and the header's `target` field
     cannot say so, so the aim is narrowed here -- and narrowed after the
@@ -431,7 +425,9 @@ def m4922a1(c: Cast) -> None:
     daze off while still held -- so the holds run to the end of the fight
     and are ended by hand when the grab goes.
     """
-    _guarded_move(c, 4)
+    open_ = [foe for foe in c.enemies() if has_combat_advantage(c.world, c.me, foe)]
+    c.jump(4, toward=c.target if c.target in open_ else min(
+        open_, key=c.distance, default=None), no_provoke=True)
     victim = c.target
     if (
         victim is None

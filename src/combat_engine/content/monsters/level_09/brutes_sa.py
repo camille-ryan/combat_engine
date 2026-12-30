@@ -512,24 +512,15 @@ def m115776a2(c: Cast) -> None:
     damage=Damage("4d4", 6),
 )
 def m1471a0(c: Cast) -> None:
-    """"It can't make other attacks while grabbing a target" needs nothing
-    of its own: a creature under this engine's turn structure already
-    spends one standard action a turn."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    grabbed = c.grab(on=victim)
-    pinned = c.immobilized(on=victim, until=When.ENCOUNTER)
-    me = c.me
-
-    def freed(ev: Escaped) -> None:
-        if ev.holder == me and ev.actor == victim and ev.success and pinned is not None:
-            c.world.effects.end(pinned, "the grab ends")
-
-    c.watch(Escaped, freed, until=When.ENCOUNTER, on=me, label=f"{c.ref} {victim}")
-    if grabbed is not None:
-        c.on_sustain(grabbed, lambda v=victim: c.flat(c.roll("4d4") + 6, on=v))
+    c.sustained(
+        c.grab(on=victim),
+        c.immobilized(on=victim, until=When.ESCAPE),
+        c.cannot_attack(on=c.me, until=When.ENCOUNTER),
+        cost=STANDARD, then=lambda: c.damage("4d4", 6, on=victim))
 
 
 @power(
@@ -925,15 +916,8 @@ def m2029a0(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=10),
 )
 def m2029a1(c: Cast) -> None:
-    victim = c.target
-    if victim is None or not c.strike():
-        return
-    c.grab()
-    me = c.me
-    c.penalty(
-        "escape", 5, on=victim, until=When.ENCOUNTER,
-        when=lambda ctx, v=victim: v in c.grabbing(of=me),
-    )
+    if c.strike():
+        c.grab(escape_penalty=5)
 
 
 @power(
@@ -947,15 +931,8 @@ def m2029a1(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=10),
 )
 def m2029a2(c: Cast) -> None:
-    victim = c.target
-    if victim is None or not c.strike():
-        return
-    c.grab()
-    me = c.me
-    c.penalty(
-        "escape", 5, on=victim, until=When.ENCOUNTER,
-        when=lambda ctx, v=victim: v in c.grabbing(of=me),
-    )
+    if c.strike():
+        c.grab(escape_penalty=5)
 
 
 # ==========================================================================
@@ -2476,6 +2453,7 @@ def m5667a0(c: Cast) -> None:
 def m5667a1(c: Cast) -> None:
     me = c.me
     c.shares_space(on=me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
 
     def guard(ctx: dict[str, Any]) -> bool:
         row = get(str(ctx.get("power") or ""))
@@ -3530,6 +3508,7 @@ def m6663a2(c: Cast) -> None:
 def m6685a0(c: Cast) -> None:
     me = c.me
     c.shares_space(on=me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     _squeezes_freely(c)
 
     def guard(ctx: dict[str, Any]) -> bool:

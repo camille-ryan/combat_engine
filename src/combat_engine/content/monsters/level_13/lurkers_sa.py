@@ -106,7 +106,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    Miss,
     Ranged,
     Relation,
     Summon,
@@ -398,7 +397,7 @@ def _shocked(world: Any, me: int, ev: Any) -> bool:
     """"When it takes lightning or thunder damage." Either type, either field."""
     if ev.target != me or ev.amount <= 0:
         return False
-    return ev.dtype in _SPARKS or any(d in _SPARKS for d in ev.dtypes)
+    return any(d in _SPARKS for d in ev.types())
 
 
 # ==========================================================================
@@ -1025,55 +1024,7 @@ def m2304a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2304a5(c: Cast) -> None:
-    """Re-hiding has to happen after the clear, which is one event later than
-    it looks.
-
-    `resolve.attack` ends with `clear_source(HIDDEN_FROM, attacker)`, and
-    that line sits *below* the loop that emits `Hit` and `Miss` -- so a row
-    that hides again from a `Miss` watch is wiped a moment later and reads as
-    a rule that never applies (#390). `AttackDeclared`'s AFTER window runs
-    after the whole of that callback, so it is the first moment the hiding
-    can be put back.
-
-    Who it was hidden from is therefore taken in the BEFORE window, when the
-    answer is still the one the card means, and the outcome is remembered
-    from the announcement in between.
-    """
-    me = c.me
-    was: list[int] = []
-    missed = [False]
-
-    def before(ev: AttackDeclared) -> None:
-        if ev.attacker != me:
-            return
-        was[:] = [w for w in hidden_from(c.world, me)]
-        missed[0] = False
-
-    def landed(ev: Hit) -> None:
-        if ev.attacker == me:
-            missed[0] = False
-
-    def failed(ev: Miss) -> None:
-        if ev.attacker == me:
-            missed[0] = True
-
-    def after(ev: AttackDeclared) -> None:
-        if ev.attacker != me or not missed[0]:
-            return
-        for watcher in was:
-            if alive(c.world, watcher):
-                c.hide(from_=watcher, until=When.ENCOUNTER)
-
-    c.watch(
-        AttackDeclared, before, until=When.ENCOUNTER, window=Window.BEFORE, on=me,
-        label=f"{c.ref} sighting",
-    )
-    c.watch(Hit, landed, until=When.ENCOUNTER, on=me, label=f"{c.ref} hit")
-    c.watch(Miss, failed, until=When.ENCOUNTER, on=me, label=f"{c.ref} miss")
-    c.watch(
-        AttackDeclared, after, until=When.ENCOUNTER, window=Window.AFTER, on=me,
-        label=c.ref,
-    )
+    c.stays_hidden_on_a_miss()
 
 
 # ==========================================================================
@@ -1725,6 +1676,7 @@ def m4157a7(c: Cast) -> None:
     shape = c.form(
         modes={"climb": 6},
         until=When.SUSTAIN,
+        sustain=ActionType.MINOR,
         revert=ActionType.FREE,
         label=c.ref,
     )
@@ -2159,6 +2111,7 @@ def m5998a0(c: Cast) -> None:
     needs nothing -- the smallest gap the grid has is one square.
     """
     c.shares_space(difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.resist_forced(99, when=_shoved_by_hand, on=c.me)
 
 
@@ -2831,44 +2784,17 @@ def m6183a1(c: Cast) -> None:
     damage=Damage("3d8", 7),
 )
 def m6183a2(c: Cast) -> None:
-    """How many targets depends on what it is already holding, which has to
-    be asked before the first grab of this use lands -- so the whole row runs
-    on the first call and the rest return.
-
-    The grip is one sustained hold covering every grab the row made, because
-    the printed Sustain line extends all of them together and pays out per
-    grabbed creature. `When.SUSTAIN` is the clock and the payout is
-    `c.on_sustain`; both read the live set rather than a snapshot, so a
-    victim that escaped in between is not charged.
-    """
+    """How many targets depends on what it is holding, asked before the first grab of
+    this use lands. So the whole row runs on the first call and the rest return."""
     if not c.first:
         return
-    me = c.me
-    room = 1 if c.grabbing(of=me) else 2
-    grip = c.effect(
-        f"{c.ref} grip", on=me, until=When.SUSTAIN, sustain=ActionType.STANDARD
-    )
-    taken: list[int] = []
+    room = 1 if c.grabbing(of=c.me) else 2
     for victim in c.targets[:room]:
-        if not c.strike(on=victim):
-            continue
-        c.hit(on=victim)
-        if c.grab(on=victim, dc=25) is not None:
-            taken.append(victim)
-    if not taken:
-        return
-    c.on_sustain(
-        grip,
-        lambda: [
-            c.flat(15, dtype=DamageType.ACID, on=w)
-            for w in c.grabbing(of=me)
-            if alive(c.world, w)
-        ],
-    )
-    if grip is not None:
-        grip.on_end.append(
-            lambda: [c.escape(on=w, auto=True) for w in c.grabbing(of=me)]
-        )
+        if c.strike(on=victim):
+            c.hit(on=victim)
+            c.grab(on=victim, dc=25)
+            c.sustains_grabs(lambda who: c.flat(15, dtype=DamageType.ACID, on=who),
+                             cost=STANDARD)
 
 
 @power(

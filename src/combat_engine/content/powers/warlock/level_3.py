@@ -40,6 +40,7 @@ from combat_engine.engine import (
     Cast,
     CloseBlast,
     CloseBurst,
+    DamageRolled,
     DamageType,
     Defences,
     Hit,
@@ -197,9 +198,7 @@ def p661(c: Cast) -> None:
     attack=Attack(CHA, vs=WILL),
 )
 def p12309(c: Cast) -> None:
-    """The secondary's granted swing is printed at half damage, which cannot
-    be said: `c.grant_attack` rolls that creature's own row and nothing
-    halves what it deals. The swing is handed over whole."""
+    """The secondary's swing deals half damage: a watch halves it, for that swing only."""
     victim = c.target
     if victim is None:
         return
@@ -215,7 +214,14 @@ def p12309(c: Cast) -> None:
     if second is None or not c.attack(c.cha_, WILL, on=second):
         return
     c.half_damage("1d10", c.cha_mod, dtype=DamageType.PSYCHIC, on=second)
+
+    def weaker(ev: DamageRolled) -> None:
+        if ev.source == second:
+            c.halve(ev)
+
+    held = c.watch(DamageRolled, weaker, until=When.EOT, on=second)
     _turns_on_itself(c, second)
+    c.end_effect(held)
 
 
 def _turns_on_itself(c: Cast, victim: int) -> None:

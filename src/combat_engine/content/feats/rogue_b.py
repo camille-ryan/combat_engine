@@ -225,15 +225,9 @@ def _was_opportunity(ev: Any) -> bool:
 
 
 def _slip_away(c: Cast, squares: int) -> None:
-    """"Shift N squares and make a Stealth check to become hidden."
-
-    The DC is the best passive Perception in the room, rolled against
-    once for the whole room.
-    """
+    """*"Shift N squares and make a Stealth check to become hidden."*"""
     c.shift(squares)
-    watching = [c.passive("perception", of=foe) for foe in c.enemies()]
-    if c.check("stealth", max(watching) if watching else 10):
-        c.hide()
+    c.hide(check=True)
 
 
 # -- reading the class's extra damage from outside --------------------------
@@ -476,7 +470,7 @@ def f2369(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you hit with a martial power, or use an associated power",
        on=(Trigger(Hit, _my_martial_hit, "you hit with a martial power"),
-           Trigger(PowerUsed, used_one_of("p982"),
+           Trigger(PowerUsed, used_one_of("p982", "p550"),
                    "you attack with an associated power")))
 def f2388(c: Cast) -> None:
     """A Perception penalty, and a vanishing act before the shot.
@@ -539,7 +533,7 @@ def f2362(c: Cast) -> None:
     def after(ev: Any) -> None:
         if getattr(ev, "actor", None) != c.me:
             return
-        if getattr(ev, "power", "") != "p4488" or not _holding(c, "light blade"):
+        if getattr(ev, "power", "") not in ("p4488", "p550") or not _holding(c, "light blade"):
             return
         if c.may("shift 2 squares and try to go unseen"):
             _slip_away(c, 2)

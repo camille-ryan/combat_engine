@@ -35,7 +35,6 @@ from combat_engine.engine import (
     ONE_CREATURE,
     REF,
     WILL,
-    YOU_OR_ONE_ALLY,
     Cast,
     CloseBurst,
     Condition,
@@ -61,7 +60,14 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import EffectApplied, InitiativeRolled
-from combat_engine.engine.query import bloodied, creatures, is_, level_term
+from combat_engine.engine.query import (
+    allies,
+    bloodied,
+    creatures,
+    has_combat_advantage,
+    is_,
+    level_term,
+)
 
 MARTIAL = [Keyword.MARTIAL]
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -392,6 +398,10 @@ def p4550(c: Cast) -> None:
         )
 
 
+def _open_to_us(world: World, me: int, foe: int) -> bool:
+    return any(has_combat_advantage(world, who, foe) for who in (me, *allies(world, me)))
+
+
 @power(
     "p4551",
     level=2,
@@ -399,17 +409,14 @@ def p4550(c: Cast) -> None:
     usage=ENCOUNTER,
     action=MINOR,
     reach=CloseBurst(5),
-    target=ONE_CREATURE,
+    target=Target("enemy", 1, label="one enemy granting combat advantage to you or an ally",
+                  fits=_open_to_us),
     keywords=MARTIAL,
 )
 def p4551(c: Cast) -> None:
     """"All your allies" and not you, which `c.grants_advantage(to="team")`
     would include -- so the relations are listed out, one per ally, on the
     single hold that method would have made.
-
-    The printed target is an enemy already granting combat advantage to
-    somebody; the header filters by side and not by state, so that much of
-    the line is not enforced.
     """
     foe = c.target
     friends = c.allies()
@@ -458,7 +465,7 @@ def p4552(c: Cast) -> None:
     usage=ENCOUNTER,
     action=MINOR,
     reach=Melee(1),
-    target=YOU_OR_ONE_ALLY,
+    target=Target("team", 1, label="you or one bloodied ally", bloodied=True),
     keywords=MARTIAL,
 )
 def p4554(c: Cast) -> None:
@@ -467,9 +474,7 @@ def p4554(c: Cast) -> None:
     ally pool "already has the caster in it, which is the whole of the first
     half" -- true when it was written and made false by #364, which left the
     printed "you" with no way to be chosen. #858.
-
-    The bloodied gate on either half is not modelled here: `c.temp_hp` is paid
-    to whoever was offered, and the offer is not narrowed to the bloodied."""
+"""
     c.temp_hp(5 + c.cha_mod)
 
 

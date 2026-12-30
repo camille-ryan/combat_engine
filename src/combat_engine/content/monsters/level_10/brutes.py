@@ -877,14 +877,11 @@ def m4982a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4982a1(c: Cast) -> None:
-    """Only the shove half of the swarm trait.
-
-    Not written: sharing a square with another creature, an enemy entering
-    that square and finding it difficult, and squeezing through gaps. All
-    three are facts about occupancy that the grid decides, and no `Cast`
-    method reaches them -- the same three left out of every swarm below.
-    """
+    """The swarm's four habits."""
     _refuses_the_shove(c)
+    c.shares_space(difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
+    c.squeeze_through(on=c.me)
 
 
 @power(

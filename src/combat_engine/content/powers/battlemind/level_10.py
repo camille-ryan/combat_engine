@@ -148,15 +148,15 @@ def p12428(c: Cast) -> None:
 )
 def p13060(c: Cast) -> None:
     """Printed as a minor action on one weapon, which is not a target the
-    header can name, so it lands on the wielder. The brutal 1 property is
-    dropped -- nothing rerolls low damage dice. The critical rider is the
-    half that can be said, and `c.flat(c.roll(...))` is how an extra die is
+    header can name, so it lands on the wielder. The critical rider's
+    `c.flat(c.roll(...))` is how an extra die is
     added inside a critical without being maximised."""
     def crit(ev: Hit) -> None:
         if ev.attacker == c.me and ev.critical:
             c.flat(c.roll("1d10"), on=ev.target, hit=ev)
 
     c.watch(Hit, crit, until=When.ENCOUNTER, on=c.me)
+    c.gains_property("brutal 1", held=True, on=c.me)
 
 
 @power(

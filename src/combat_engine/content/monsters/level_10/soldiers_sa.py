@@ -169,6 +169,7 @@ from combat_engine.engine.query import (
     distance_between,
     has_combat_advantage,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import Trigger, about_me, by_melee, targets_me
 from combat_engine.engine.zones import Zone
@@ -264,11 +265,12 @@ def _has_ongoing(c: Cast, who: int, dtype: DamageType) -> bool:
 
 def _double_turn(c: Cast) -> None:
     """An elite or solo acting twice a round: a spliced second initiative
-    slot, the shape `m192a0` (a level below) already settled."""
+    slot, the shape `m192a0` (a level below) already settled. "Two immediate actions per
+    round but only one between one turn and the next" needs nothing more: the action
+    comes back at the start of each turn. #2670."""
     init = c.world.get(c.me, Initiative)
     if init is not None:
         c.extra_turn(init.rolled + 10)
-    c.note(f"{c.ref}: it may take two immediate actions a round, one between turns")
 
 
 def _ca_synergy(c: Cast) -> None:
@@ -629,13 +631,11 @@ def m1087a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m1087a5(c: Cast) -> None:
-    """Jumping as though it had a running start is already how `c.jump`
-    works -- nothing gates it on one here -- and nothing in a fight rolls
-    an Athletics check to jump distance for the +5 to have anything to add
-    to, so neither half of this has a combat half to sit beside."""
+    c.running_start(on=c.me)
+    c.bonus("skill:athletics", 5, on=c.me, kind="racial", until=When.ENCOUNTER,
+            when=lambda ctx: ctx.get("purpose") == "jump")
 
 
 @power("m1087a6", level=10, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -1129,7 +1129,7 @@ def m2025a2(c: Cast) -> None:
             ),
             None,
         )
-        if damaged is not None and getattr(damaged, "dtype", None) in _M2025_KILLS:
+        if damaged is not None and types_of(damaged, _M2025_KILLS):
             return
         c.heal(1, on=me)
         if any(eff.label == down for eff in c.world.effects.of(me)):
@@ -1490,7 +1490,7 @@ def m2068a4(c: Cast) -> None:
             ),
             None,
         )
-        if damaged is not None and getattr(damaged, "dtype", None) in _M2068_KILLS:
+        if damaged is not None and types_of(damaged, _M2068_KILLS):
             return
         c.heal(1, on=me)
         if any(eff.label == down for eff in c.world.effects.of(me)):
@@ -2099,7 +2099,7 @@ def m3795a3(c: Cast) -> None:
             ),
             None,
         )
-        if damaged is not None and getattr(damaged, "dtype", None) in _M3795_KILLS:
+        if damaged is not None and types_of(damaged, _M3795_KILLS):
             return
         c.heal(1, on=me)
         if any(eff.label == down for eff in c.world.effects.of(me)):

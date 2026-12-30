@@ -520,7 +520,7 @@ def m177a5(c: Cast) -> None:
         return
     share = whole // 2
     ev.amount = share
-    c.flat(share, dtype=ev.dtype, on=c.me)
+    c.flat(share, dtypes=ev.types(), on=c.me)
 
 
 # ==========================================================================
@@ -1724,6 +1724,7 @@ def m717a1(c: Cast) -> None:
     """
     me = c.me
     c.shares_space(difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.squeeze_through(on=me, until=When.ENCOUNTER)
 
     def refuse(ev: ForcedMove) -> None:

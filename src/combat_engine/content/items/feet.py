@@ -311,7 +311,7 @@ def _half_fall(c: Cast, *, until: When = When.ENCOUNTER) -> None:
 
 def _jumps_better(c: Cast) -> None:
     """*"A +2 item bonus to Athletics checks to jump."* `movement.jump` rolls it."""
-    c.bonus("skill:athletics", 2, on=c.me, kind="item",
+    c.bonus("skill:athletics", 2, on=c.me, until=When.ENCOUNTER, kind="item",
             when=lambda ctx: ctx.get("purpose") == "jump")
 
 

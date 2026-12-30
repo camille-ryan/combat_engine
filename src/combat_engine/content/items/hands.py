@@ -129,7 +129,11 @@ from combat_engine.engine.components import Ident as _Ident
 from combat_engine.engine.components import Powers as _Powers
 from combat_engine.engine.components import Scenery as _Scenery
 from combat_engine.engine.grid import neighbours as _neighbours
-from combat_engine.engine.query import deals_damage, struck_with
+from combat_engine.engine.query import (
+    deals_damage,
+    struck_with,
+    types_in,
+)
 from combat_engine.engine.query import scenery as _scenery
 from combat_engine.engine.query import squares as _squares_of
 
@@ -199,7 +203,7 @@ def _defence_gate(defence: Any) -> Callable[[dict[str, Any]], bool]:
 
 def _dtype_gate(*types: DamageType) -> Callable[[dict[str, Any]], bool]:
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") in types
+        return any(d in types for d in types_in(ctx))
 
     return gate
 
@@ -1246,7 +1250,7 @@ def i3223x1(c: Cast) -> None:
        on=Trigger(DamageApplied,
                   lambda world, me, ev: (
                       ev.source == me
-                      and ev.dtype is DamageType.NECROTIC
+                      and DamageType.NECROTIC in ev.types()
                       and ev.target != me),
                   "you deal necrotic damage"))
 def i3223p1(c: Cast) -> None:

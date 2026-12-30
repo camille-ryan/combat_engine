@@ -28,6 +28,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.powers.druid.forms import in_beast_form
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -107,7 +108,11 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.movement import walk
-from combat_engine.engine.query import in_the_shape_of
+from combat_engine.engine.query import (
+    began_turn_bloodied,
+    in_the_shape_of,
+    types_in,
+)
 from combat_engine.engine.skills import SKILLS
 
 # -- the themes, by alias ref ------------------------------------------------
@@ -1038,8 +1043,9 @@ def p14137(c: Cast) -> None:
         shields = c.world.get(foe, _Defences)
         if shields is None:
             return True
-        kind = ctx.get("dtype")
-        return not (kind is not None and shields.resist.get(kind, 0) > 0)
+        # A blow of two types is resisted only by a creature resisting both.
+        kinds = types_in(ctx)
+        return not (kinds and all(shields.resist.get(k, 0) > 0 for k in kinds))
 
     c.bonus(
         "damage", c.int_mod, on=c.me, until=When.EONT, kind="power",
@@ -1824,18 +1830,19 @@ def p16530b(c: Cast) -> None:
 @power(
     "p16532", level=2, cls=X7_993, usage=ENCOUNTER, action=MINOR,
     reach=PERSONAL, target=SELF, keywords=[Keyword.HEALING, Keyword.BEAST_FORM],
-    requires=lambda world, eid: _bloodied(world, eid),
+    requires=began_turn_bloodied,
     requires_text="you must have started this turn bloodied",
 )
 def p16532(c: Cast) -> None:
-    """Both benefits are printed "while you are in beast form", and the form
-    is a labelled hold, so `c.suffering` is the question -- with
-    `include_self=True`, which it needs because the form is the caster's
-    own."""
-    if c.me not in c.suffering("p16530", include_self=True):
-        return
-    c.mode("climb", max(1, c.speed_of() // 2), until=When.ENCOUNTER)
-    c.regeneration(2, until=When.ENCOUNTER, while_bloodied=True)
+    """Both benefits are printed "while you are in beast form": the climb ends with it, and
+    the regeneration asks each time."""
+    shape = next((e for e in c.world.effects.of(c.me) if e.label == "p16530"), None)
+    if shape is not None:
+        climb = c.mode("climb", max(1, c.speed_of() // 2), until=When.ENCOUNTER, on=c.me)
+        if climb is not None:
+            shape.on_end.append(lambda: c.end_effect(climb))
+    c.regeneration(2, until=When.ENCOUNTER, on=c.me, while_bloodied=True,
+                   unless=lambda: not in_beast_form(c.world, c.me))
 
 
 @power(

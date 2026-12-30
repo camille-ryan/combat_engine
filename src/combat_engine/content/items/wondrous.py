@@ -115,6 +115,10 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.query import (
+    types_in,
+    types_of,
+)
 from combat_engine.engine.types import Light
 
 ITEM = "item"
@@ -206,7 +210,7 @@ def _took(dtype: DamageType) -> Callable[[World, int, Any], bool]:
     def gate(world: World, me: int, ev: Any) -> bool:
         return (
             getattr(ev, "target", None) == me
-            and getattr(ev, "dtype", None) is dtype
+            and dtype in types_of(ev)
             and getattr(ev, "source", None) not in (None, me)
         )
 
@@ -231,7 +235,7 @@ def _keyword_gate(*words: Keyword) -> Callable[[dict[str, Any]], bool]:
 
 def _dtype_gate(*types: DamageType) -> Callable[[dict[str, Any]], bool]:
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") in types
+        return any(d in types for d in types_in(ctx))
 
     return gate
 
@@ -765,9 +769,7 @@ def i2508x1(c: Cast) -> None:
 @power("i2998x1", level=2, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i2998x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power("i2998p1", level=2, cls=ITEM, usage=ENCOUNTER, action=MOVE,
@@ -989,7 +991,7 @@ def i1321x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def i1328x1(c: Cast) -> None:
     """The enhancement bonus and the critical die are columns."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power("i1328p1", level=3, cls=ITEM, usage=DAILY, action=STANDARD,
@@ -1254,7 +1256,7 @@ def i3466p2(c: Cast) -> None:
 def i3557x1(c: Cast) -> None:
     """The paired item is read off what the character is carrying, which is
     what "in the other hand" comes to here."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
     if c.carrying("i3558"):
         c.bonus(AC, 1, on=c.me, until=When.ENCOUNTER, kind="shield")
         c.bonus(REF, 1, on=c.me, until=When.ENCOUNTER, kind="shield")
@@ -1523,7 +1525,7 @@ def i1705x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def i1768x1(c: Cast) -> None:
     """The enhancement bonus and the critical die are columns."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power("i1768p1", level=5, cls=ITEM, usage=DAILY, action=STANDARD,
@@ -1722,8 +1724,7 @@ def i2829x1(c: Cast) -> None:
 @power("i2843x1", level=5, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i2843x1(c: Cast) -> None:
-    """The class half of the line is not enforced."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("wizard",), on=c.me)
 
 
 @power("i2843p1", level=5, cls=ITEM, usage=DAILY, action=MOVE,
@@ -2021,7 +2022,7 @@ def i961x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def i1107x1(c: Cast) -> None:
     """The enhancement bonus and the critical dice are columns."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power("i1107p1", level=7, cls=ITEM, usage=DAILY, action=STANDARD,
@@ -2204,7 +2205,7 @@ def i2502p1(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def i2517x1(c: Cast) -> None:
     """The enhancement bonus and the critical dice are columns."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power("i2517p1", level=7, cls=ITEM, usage=DAILY, action=STANDARD,
@@ -2274,8 +2275,7 @@ def i2834x1(c: Cast) -> None:
 @power("i2996x1", level=7, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i2996x1(c: Cast) -> None:
-    """The class half of the line is not enforced."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power("i2996p1", level=7, cls=ITEM, usage=DAILY, action=STANDARD,
@@ -3351,7 +3351,7 @@ def i1801x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def i1854x1(c: Cast) -> None:
     """The enhancement bonus and the critical dice are columns."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power("i1854p1", level=9, cls=ITEM, usage=DAILY, action=STANDARD,

@@ -640,15 +640,24 @@ def f3695(c: Cast) -> None:
 f3696 = _grants("f3696", "f3696b")
 
 
+def _ally_dropped_one_open(world: World, me: int, ev: Any) -> bool:
+    """... "a creature granting combat advantage to him or her". The blow that did it says
+    so, since the creature is down by now."""
+    if not _ally_dropped(5)(world, me, ev):
+        return False
+    blow = next((e for e in reversed(world.bus.log) if isinstance(e, Hit)
+                 and e.attacker == ev.source and e.target == ev.actor), None)
+    result = getattr(blow, "result", None)
+    return bool(result is not None and result.advantage)
+
+
 @power("f3696b", level=1, cls="", usage=ENCOUNTER, action=FREE,
        reach=CloseBurst(5), target=ONE_ALLY, keywords=DIVINE,
        group=CHANNEL_DIVINITY,
        trigger="an ally within 5 squares of you drops a creature",
-       on=Trigger(Dropped, _ally_dropped(5), "an ally drops a creature", creature=True))
+       on=Trigger(Dropped, _ally_dropped_one_open, "an ally drops a creature", creature=True))
 def f3696b(c: Cast) -> None:
-    """"A creature granting combat advantage to him or her" cannot be
-    asked once it is down: `query.enemies` filters out the dead and the
-    grant went with the creature. Heroic tier, so 5 temporary hit points.
+    """Heroic tier, so 5 temporary hit points.
 
     `c.conceal` with `total` left off is the printed partial kind, and
     `When.EOTNT` is "his or her next turn" -- the ally's, not mine.
@@ -1225,7 +1234,7 @@ def f3720(c: Cast) -> None:
     def hurt(ev: Any) -> None:
         if (
             ev.target == c.me
-            and ev.dtype in ELEMENTS
+            and any(d in ELEMENTS for d in ev.types())
             and ev.source is not None
             and ev.source != c.me
             and team(c.world, ev.source) is not team(c.world, c.me)
@@ -1406,7 +1415,7 @@ def f3733(c: Cast) -> None:
     def hurt(ev: Any) -> None:
         if (
             ev.target == c.me
-            and ev.dtype in ELEMENTS
+            and any(d in ELEMENTS for d in ev.types())
             and ev.source is not None
             and ev.source != c.me
             and team(c.world, ev.source) is not team(c.world, c.me)

@@ -124,13 +124,14 @@ from combat_engine.engine.events import EffectExpired, ZoneExited
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     alive,
-    cover_between,
     creatures,
     distance_between,
     squares,
 )
 from combat_engine.engine.triggers import Trigger
-from combat_engine.engine.types import Cover
+from combat_engine.engine.types import (
+    Light,
+)
 
 #: The four defences, for a printed "a -2 penalty to all defenses".
 EVERY_DEFENCE: tuple[Defense, ...] = (AC, FORT, REF, WILL)
@@ -513,10 +514,6 @@ def m3080a0(c: Cast) -> None:
     """No range is printed, and melee 1 is what a stat block giving none
     means.
 
-    "Ongoing 10 necrotic and poison" is one burn of two types and an effect
-    holds one, so the first printed type is kept -- the approximation every
-    level below settled on for the same shape.
-
     Taking a second wind away is not `c.forbid`: `actions.legal` gates the
     option on `Powers.times("second-wind")` and never looks at
     `Powers.forbidden`, so forbidding it is silently nothing. Spending the
@@ -529,7 +526,8 @@ def m3080a0(c: Cast) -> None:
     if victim is None:
         return
     c.condition(
-        Condition.DAZED, until=When.SAVE_ENDS, on=victim, ongoing=(10, DamageType.NECROTIC)
+        Condition.DAZED, until=When.SAVE_ENDS, on=victim, ongoing=(10, DamageType.NECROTIC),
+        ongoing_types=(DamageType.NECROTIC, DamageType.POISON)
     )
     known = c.world.get(victim, Powers)
     if known is not None:
@@ -852,7 +850,7 @@ def _shocked(world: World, me: int, ev: DamageApplied) -> bool:
     `target`, so it would be false here forever. The damage event is the only
     place the *type* of a packet can be read.
     """
-    return ev.target == me and ev.amount > 0 and ev.dtype is DamageType.LIGHTNING
+    return ev.target == me and ev.amount > 0 and DamageType.LIGHTNING in ev.types()
 
 
 @power(
@@ -944,7 +942,7 @@ def m4869a1(c: Cast) -> None:
     me = c.me
 
     def chilled(ev: DamageApplied) -> None:
-        if ev.target != me or ev.amount <= 0 or ev.dtype is not DamageType.COLD:
+        if ev.target != me or ev.amount <= 0 or DamageType.COLD not in ev.types():
             return
         exposed = c.vulnerable(5, until=When.EONT, on=me)
         if exposed is None:
@@ -1218,24 +1216,7 @@ def m4908a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5020a0(c: Cast) -> None:
-    """Unseen by every enemy whose line to it is well enough blocked.
-
-    There are no skill checks in the engine, so the printed Stealth check is
-    taken as made wherever it could have been tried -- the arrangement
-    of the lower levels, narrowed to the printed cover:
-    superior, not any. Asked at the top of each of its turns, because what is
-    in the way changes as the fight moves.
-    """
-    me = c.me
-
-    def creep(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        for foe in c.enemies():
-            if not c.is_hidden(from_=foe) and cover_between(c.world, foe, me) is Cover.SUPERIOR:
-                c.hide(from_=foe)
-
-    c.watch(TurnStart, creep, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.hides_behind_one_square()
 
 
 @power(
@@ -1319,17 +1300,12 @@ def m5020a4(c: Cast) -> None:
 def m5020a5(c: Cast) -> None:
     """A murk its own kind see through.
 
-    "Lightly obscured" is concealment, which the engine does not hold at all
-    -- `blocks_sight` is a wall rather than a haze, and using it here would
-    cut the line of sight the second half of this row depends on. So the
-    zone is plain and the obscurement is noted.
-
     "Any m5020" is two creatures off the same stat block, which is `Ident.ref`
     and nothing else. The opening is against creatures standing outside the
     zone, which is what the printed line narrows it to.
     """
     me = c.me
-    zone = c.zone(c.area(), label=c.ref, until=When.ENCOUNTER)
+    zone = c.zone(c.area(), label=c.ref, until=When.ENCOUNTER, obscured=Light.DIM)
 
     def peer(ev: TurnStart) -> None:
         if ev.ghost or not _same_stock(c.world, me, ev.actor):
@@ -1341,7 +1317,6 @@ def m5020a5(c: Cast) -> None:
             c.grants_advantage(on=foe, to=ev.actor, until=When.EOT)
 
     c.watch(TurnStart, peer, until=When.ENCOUNTER, on=me, label=c.ref)
-    c.note("m5020a5: the zone is lightly obscured")
 
 
 # ==========================================================================

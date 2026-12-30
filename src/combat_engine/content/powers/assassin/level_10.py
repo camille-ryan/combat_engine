@@ -26,6 +26,7 @@ from combat_engine.engine import (
     hits_me,
     power,
 )
+from combat_engine.engine.types import Light
 
 
 @power(
@@ -64,11 +65,10 @@ def p12455(c: Cast) -> None:
     keywords=[Keyword.SHADOW, Keyword.TELEPORTATION, Keyword.ZONE],
 )
 def p12564(c: Cast) -> None:
-    """The lightly obscured half needs a concealment verb there is none of.
-    The zone itself is the whole of what can be written here, and it is what
-    `p12564b` -- the free action that pulls you back into it when you are
-    hurt -- reads as its Requirement."""
-    c.zone(c.area(), label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    """`p12564b`, which pulls you back into the zone when you are hurt, reads it as its
+    Requirement."""
+    c.zone(c.area(), label=c.ref, until=When.SUSTAIN, sustain=MINOR,
+           obscured=Light.DIM, exempt={c.me})
 
 
 @power(

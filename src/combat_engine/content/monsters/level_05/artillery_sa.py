@@ -16,9 +16,7 @@ Conventions, all inherited from the level-1 to level-4 sweeps:
 * a card that prints no range at all is melee 1;
 * a close burst or blast whose card names no target set takes **enemies**,
   except where the card says "creatures in the burst" outright;
-* a blow of two types rolled once keeps the **first** in the header and carries
-  the rest as keywords, which is all one `Damage` can say
-  (`dropped=("Damage(dtypes=)",)`); a blow whose type is *chosen* keeps the
+* a blow of two types is `Damage(dtype=[A, B])`; a blow whose type is *chosen* keeps the
   header untyped -- that is the data a rescale reads -- and the body deals the
   typed version instead of calling `c.hit`;
 * "+10 vs AC, or +11 against a bloodied target" keeps the printed total in the
@@ -1150,9 +1148,6 @@ def m5886a0(c: Cast) -> None:
     damage=Damage("1d8", 4, dtype=[DamageType.LIGHTNING, DamageType.RADIANT]),
 )
 def m5886a1(c: Cast) -> None:
-    """One roll of two types, which is all one `Damage` can say -- the first
-    stays in the header as the data a rescale reads and the second rides as a
-    keyword. The splash is a second, single-typed blow and needs no marker."""
     if c.strike():
         c.hit()
         victim = c.target

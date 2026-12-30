@@ -77,7 +77,10 @@ from combat_engine.engine.query import (
     hidden_from,
     team,
 )
-from combat_engine.engine.types import ActionType
+from combat_engine.engine.types import (
+    ActionType,
+    Cover,
+)
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL_RANGED = [Keyword.MARTIAL, Keyword.WEAPON, Keyword.RANGED]
@@ -359,14 +362,12 @@ def p10732(c: Cast) -> None:
     requires_text="needs a crossbow, a light blade or a sling",
 )
 def p10733(c: Cast) -> None:
-    """The Stealth check is not rolled -- the model has no skills -- so what
-    is left of it is the concealment it buys."""
     if c.strike():
         c.damage(c.w(1))
     if c.first:
         if c.int_mod > 0:
             c.shift(c.int_mod)
-        c.hide()
+        c.hide(check=True)
 
 
 @power(
@@ -438,7 +439,10 @@ def p10735(c: Cast) -> None:
 )
 def p10736(c: Cast) -> None:
     victim = c.target
-    if not c.strike() or victim is None:
+    unseeing = sorted(hidden_from(c.world, c.me)) if c.build("shadowy") else []
+    landed = c.strike()
+    c.hide(from_=unseeing, check=True, need=Cover.SUPERIOR)
+    if not landed or victim is None:
         return
     c.damage(c.w(1), c.dex_mod)
     beside = sorted(a for a in c.allies() if c.adjacent_to(victim, a))
@@ -480,13 +484,10 @@ def p10737(c: Cast) -> None:
     requires_text="needs a crossbow, a light blade or a sling",
 )
 def p10738(c: Cast) -> None:
-    """Attacking gives a hiding creature away, so "remain hidden" is said by
-    hiding again from whoever could not see the rogue when it swung."""
     unseeing = sorted(hidden_from(c.world, c.me))
     if c.strike():
         c.damage(c.w(1), c.dex_mod)
-    for watcher in unseeing:
-        c.hide(from_=watcher)
+    c.hide(from_=unseeing, check=True)
 
 
 @power(

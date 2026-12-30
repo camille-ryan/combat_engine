@@ -43,6 +43,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _recharge_when_using,
     _triggering_enemy,
@@ -67,6 +68,7 @@ from combat_engine.engine import (
     STANDARD,
     WILL,
     ActionType,
+    AreaBurst,
     Attack,
     Cast,
     CloseBlast,
@@ -102,12 +104,17 @@ from combat_engine.engine.events import (
     SkillChallengeEnded,
     TurnEnd,
     TurnStart,
-    ZoneEntered,
-    ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import distance_between, has_combat_advantage, team, unseen_by
+from combat_engine.engine.query import (
+    distance_between,
+    has_combat_advantage,
+    team,
+    types_of,
+    unseen_by,
+)
 from combat_engine.engine.triggers import Trigger, about_me, by_melee, by_power, targets_me
+from combat_engine.engine.types import Cover
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -306,40 +313,12 @@ def m2483a6(c: Cast) -> None:
     usage=AT_WILL,
     once_per_round=True,
     action=MINOR,
-    reach=PERSONAL,
+    reach=AreaBurst(2, 10),
     target=NO_TARGET,
     keywords=[Keyword.ZONE],
 )
 def m2483a7(c: Cast) -> None:
-    """"Entirely within the area" is approximated as "in the zone at all" --
-    the same broad reading every other zone row here takes, since nothing
-    measures how much of a creature's own square a footprint covers."""
-    me = c.me
-    zone = c.zone(c.area(), blocks_sight=True, until=When.SUSTAIN, sustain=MINOR, label=c.ref)
-    held: dict[int, Effect] = {}
-
-    def arrive(who: int) -> None:
-        if who == me or who in held:
-            return
-        eff = c.blinded(on=who, until=When.ENCOUNTER)
-        if eff is not None:
-            held[who] = eff
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == zone:
-            arrive(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        if ev.zone != zone:
-            return
-        eff = held.pop(ev.actor, None)
-        if eff is not None:
-            c.world.effects.end(eff, "left the dark")
-
-    c.watch(ZoneEntered, entered, until=When.ENCOUNTER, on=me, label=f"{c.ref} in")
-    c.watch(ZoneExited, left, until=When.ENCOUNTER, on=me, label=f"{c.ref} out")
-    for who in c.world.zones.occupants(zone):
-        arrive(who)
+    blinding_cloud(c, c.area(), until=When.SUSTAIN, sustain=MINOR)
 
 
 @power(
@@ -453,7 +432,7 @@ def m2542a2(c: Cast) -> None:
 )
 def m2542a3(c: Cast) -> None:
     c.shift(2)
-    c.hide()
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 # ==========================================================================
@@ -815,15 +794,13 @@ def m3460a0(c: Cast) -> None:
     instead_of_basic="charge",
 )
 def m3460a1(c: Cast) -> None:
-    """"Requires a garrote" is equipment, not tracked. "Escape DC 16" has
-    nowhere to go, the usual simplification across this project."""
+    """The garrote it requires is its own, so nothing asks for it."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    held = c.grab(on=victim)
-    if held is not None:
-        c.on_sustain(held, lambda v=victim: c.flat(c.roll("1d10") + 5, on=v))
+    c.sustained(c.grab(on=victim, escape_penalty=4), cost=STANDARD,
+                then=lambda: c.damage("1d10", 5, on=victim))
 
 
 _M3460_SWING = "it is targeted by a melee or ranged attack"
@@ -1101,7 +1078,7 @@ _M5173A4_TYPES = (
 
 
 def _hit_by_the_elements(world: World, me: int, ev: DamageApplied) -> bool:
-    return ev.target == me and ev.dtype in _M5173A4_TYPES
+    return ev.target == me and any(d in _M5173A4_TYPES for d in ev.types())
 
 
 _M5173A4_HIT = "it takes acid, cold, fire, lightning, or thunder damage"
@@ -1119,8 +1096,9 @@ _M5173A4_HIT = "it takes acid, cold, fire, lightning, or thunder damage"
     on=Trigger(DamageApplied, _hit_by_the_elements, _M5173A4_HIT),
 )
 def m5173a4(c: Cast) -> None:
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is not None:
+    while c.end_effect(on=c.me, against=c.ref):  # "or until it uses it again"
+        pass
+    for dtype in types_of(c.trigger):
         c.resist(5, dtype, on=c.me, until=When.ENCOUNTER)
 
 
@@ -2625,7 +2603,7 @@ _M6650_TYPES = (DamageType.LIGHTNING, DamageType.THUNDER)
 
 
 def _struck_by_storm(world: World, me: int, ev: DamageApplied) -> bool:
-    return ev.target == me and ev.dtype in _M6650_TYPES
+    return ev.target == me and any(d in _M6650_TYPES for d in ev.types())
 
 
 _M6650A6_HIT = "it takes lightning or thunder damage"

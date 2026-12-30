@@ -366,15 +366,17 @@ def f2280(c: Cast) -> None:
     shift that follows it -- the same bargain `p5330` makes for its own
     pull.
 
-    Only the slide is gated on beast form. The Athletics bonus is not: the
-    card prints it as its own sentence before the form clause, and reading
-    the gate onto both would withhold a skill bonus the feat always gives.
+    Only the slide is gated on beast form, and that is asked at each bull rush: a druid
+    changes shape mid-fight.
     """
     c.bonus("skill:athletics", 2, kind="feat", on=c.me, until=When.ENCOUNTER)
-    if not c.in_form("beast"):
-        return
-    c.pre_empt("manoeuvre:bull_rush", "push",
-               lambda using: using.slide(1, on=using.target))
+
+    def rushed(using: Cast) -> bool:
+        if in_beast_form(using.world, using.me):
+            return using.bull_rush_slide()
+        return using.bull_rush_slide(push=True)
+
+    c.pre_empt("manoeuvre:bull_rush", "push", rushed)
 
 
 @power("f1884", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -386,16 +388,13 @@ def f1884(c: Cast) -> None:
     them: the card says "while you are in beast form" once and the comma
     carries it to the second clause.
 
-    The size waiver is `c.any_size_manoeuvre`, which `Cast._manoeuvrable`
-    reads -- the printed rule on a bull rush is "smaller than you, the same
-    size category, or one category larger", and this feat is one of two that
-    waive it.
+    Asked at each bull rush: a druid changes shape mid-fight.
     """
-    if not c.in_form("beast"):
-        return
-    c.bonus("attack", 2, kind="feat", on=c.me, until=When.ENCOUNTER,
-            when=lambda ctx: ctx.get("as_") == "bull_rush")
-    c.any_size_manoeuvre(on=c.me)
+    def as_a_beast(ctx: dict[str, Any]) -> bool:
+        return ctx.get("as_") == "bull_rush" and in_beast_form(c.world, c.me)
+
+    c.bonus("attack", 2, kind="feat", on=c.me, until=When.ENCOUNTER, when=as_a_beast)
+    c.any_size_manoeuvre(on=c.me, when=as_a_beast)
 
 
 @power("f2282", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

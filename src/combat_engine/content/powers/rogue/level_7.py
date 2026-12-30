@@ -47,7 +47,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.query import adjacent, cover_between, hidden_from
+from combat_engine.engine.query import adjacent, hidden_from
 from combat_engine.engine.query import squares as squares_of
 
 from .level_1_b import _rogue_missile
@@ -264,7 +264,11 @@ def p10766(c: Cast) -> None:
         return
     if c.strike():
         c.damage(c.w(3), c.dex_mod)
-        c.shift(1)
+        if c.build("shadowy"):
+            c.shift(c.int_mod)
+            c.hide(check=True)
+        else:
+            c.shift(1)
 
 
 @power(
@@ -354,7 +358,7 @@ def p10770(c: Cast) -> None:
             c.bonus(AC, 5, on=c.me, until=When.EONT, kind="cover", when=shielded)
             c.bonus(REF, 5, on=c.me, until=When.EONT, kind="cover", when=shielded)
     if c.first:
-        c.hide()
+        c.hide(check=True, bonus=c.int_mod if c.build("shadowy") else 0)
 
 
 @power(
@@ -477,9 +481,7 @@ def p4488(c: Cast) -> None:
     moves_first=("shift", lambda c: 1 + c.cha_mod if c.build("trickster") else 2),
 )
 def p4489(c: Cast) -> None:
-    """"If the target could not see you before the shift" is being hidden
-    from it, which is the only way the model records not being seen. The
-    Stealth check after the shift is not rolled; what it buys is."""
+    """"If the target could not see you before the shift" is being hidden from it."""
     victim = c.target
     step = 1 + c.cha_mod if c.build("trickster") else 2
     unseen = victim is not None and c.is_hidden(from_=victim)
@@ -489,9 +491,7 @@ def p4489(c: Cast) -> None:
         return
     c.damage(c.w(1), c.dex_mod)
     c.shift(step)
-    for foe in c.enemies():
-        if cover_between(c.world, foe, c.me, ranged=True) is not Cover.NONE:
-            c.hide(from_=foe)
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 @power(

@@ -67,6 +67,7 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.grid import HUNG
+from combat_engine.engine.made import Share
 from combat_engine.engine.movement import Climb, climb_offers, leaps, risk_along, swim_dc
 from combat_engine.engine.query import (
     alive,
@@ -1202,9 +1203,10 @@ def _forecast(session: Session, action: Action, p) -> dto.ForecastDTO | None:  #
     if actor is None:
         return None
     how = "charge" if action.kind == "charge" else ""  # +1 to hit, and more by some rows. #2219
-    chances = [c for t in action.targets
+    parts: list[list[Share]] = [[] for _ in action.targets]
+    chances = [c for t, into in zip(action.targets, parts, strict=True)
                if (c := p.hit_chance(world, actor, t, action.branch, action.augment,
-                                     weapon=action.weapon, how=how)) is not None]
+                                     weapon=action.weapon, how=how, into=into)) is not None]
     if len(chances) != len(action.targets):
         return None
     mean = sum(chances) / len(chances)
@@ -1228,6 +1230,7 @@ def _forecast(session: Session, action: Action, p) -> dto.ForecastDTO | None:  #
         expected_damage=round(expected, 1),
         kills_likely=kills,
         summary=f"{mean:.0%} to hit"
+                + (f" ({why})" if (why := sums.because(session.wire, parts)) else "")
                 + (f", about {expected:.0f} damage on average" if expected >= 0.5 else "")
                 + (f", and {harm:.0f} to friends" if harm >= 0.5 else ""),
     )

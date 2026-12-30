@@ -1060,6 +1060,7 @@ def m5431a1(c: Cast) -> None:
     `Grid.porous` on a board today, so the line is inert until the map
     dressing arrives."""
     c.shares_space(difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.squeeze_through(on=c.me, until=When.ENCOUNTER)
     c.resist_forced(99, when=_by_hand, on=c.me)
 

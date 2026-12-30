@@ -89,6 +89,7 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED
+from combat_engine.engine.movement import settle as put_down
 from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.query import (
     Cover,
@@ -1588,10 +1589,13 @@ def m5746a3(c: Cast) -> None:
         c.watch(AttackDeclared, unattackable, until=When.ENCOUNTER, on=me,
                 window=Window.BEFORE, label=f"{ref} unattackable"),
         c.no_healing(on=me, until=When.ENCOUNTER),
-        c.shares_space(difficult=True),
+        c.shares_space(difficult=False),
+        c.may_enter(stay=True, on=me, until=When.ENCOUNTER),
     ):
         if held is not None:
             shape.on_end.append(lambda h=held: c.world.effects.end(h, "form ended"))
+    # "Reverts in the nearest unoccupied space", if it ends on top of somebody.
+    shape.on_end.append(lambda: put_down(c.world, me))
 
     def dawn(ev: TurnStart) -> None:
         if ev.actor == me and not ev.ghost and shape in c.world.effects.of(me):

@@ -2919,6 +2919,7 @@ def m6086a1(c: Cast) -> None:
     """
     me = c.me
     c.shares_space(on=me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     # **Squeezing through an opening, written now** -- see `m6640a2`, whose
     # card prints the same sentence. The old note said there was no opening
     # on a board to slip through, and the real gap was that `Grid.blocking`

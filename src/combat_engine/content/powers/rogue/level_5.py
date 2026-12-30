@@ -55,7 +55,6 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import AttackDeclared, MoveStart
 from combat_engine.engine.query import allies as allies_of
-from combat_engine.engine.query import hidden_from
 from combat_engine.engine.query import squares as squares_of
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
@@ -402,14 +401,13 @@ def p10759(c: Cast) -> None:
 def p10760(c: Cast) -> None:
     victim = c.target
     if c.first and victim is not None and c.is_hidden(from_=victim) and c.int_mod > 0:
-        unseeing = sorted(hidden_from(c.world, c.me))
         c.shift(c.int_mod)
-        for watcher in unseeing:
-            c.hide(from_=watcher)
     if c.strike():
         c.damage(c.w(2), c.dex_mod)
         if c.int_mod > 0:
             c.shift(c.int_mod)
+        if c.build("shadowy"):
+            c.hide(check=True)
     else:
         c.half_damage(c.w(2), c.dex_mod)
 

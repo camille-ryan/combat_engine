@@ -128,6 +128,7 @@ from combat_engine.engine.query import (
     distance_between,
     flanked_by,
     team,
+    types_of,
 )
 from combat_engine.engine.triggers import (
     Trigger,
@@ -669,7 +670,7 @@ def m1659a5(c: Cast) -> None:
     `Health`"*, and `m3039a4` does exactly that, one directory away --
 
         ev.amount -= share
-        c.flat(share, dtype=ev.dtype, on=friend)
+        c.flat(share, dtypes=ev.types(), on=friend)
 
     off a `c.watch(DamageRolled, ...)`, with its own docstring explaining
     why it works: `Hit` is announced before the damage is rolled and
@@ -728,10 +729,11 @@ def m1659a5(c: Cast) -> None:
         # rather than written as a 5 twice: `c.resist` above is the one
         # place the number lives, and an all-types resist is expanded to
         # every member, so a plain lookup finds it.
-        soak = c.resistances(on=anchor).get(ev.dtype, 0)
+        held = c.resistances(on=anchor)
+        soak = min(held.get(kind, 0) for kind in ev.types())
         moved, ev.amount = max(0, ev.amount - soak), 0
         if moved:
-            c.flat(moved, dtype=ev.dtype, on=me)
+            c.flat(moved, dtypes=ev.types(), on=me)
 
     c.watch(DamageRolled, onto_the_creature, until=When.ENCOUNTER, on=anchor,
             label=c.ref)
@@ -878,6 +880,7 @@ def m3534a1(c: Cast) -> None:
     nothing -- the narrowest gap the grid has is one square.
     """
     c.shares_space(difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.resist_forced(99, when=_shoved_by_hand, on=c.me)
 
 
@@ -1679,8 +1682,7 @@ def m5140a1(c: Cast) -> None:
 def m5140a2(c: Cast) -> None:
     """The resistance is to whichever type arrived, read off the event rather
     than guessed: the predicate has already made sure it is one of the five."""
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is not None:
+    for dtype in types_of(c.trigger):
         c.resist(10, dtype, until=When.ENCOUNTER, on=c.me)
 
 

@@ -59,6 +59,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from combat_engine.content.items.implement_b import _laid_through
+from combat_engine.content.items.weapon import by_this, with_this
 from combat_engine.content.powers.monk.level_0 import FLURRY_FROM
 from combat_engine.content.powers.paladin.marks import SANCTIONS
 from combat_engine.engine import (
@@ -576,7 +578,7 @@ def i704x1(c: Cast) -> None:
         1,
         on=c.me,
         until=When.ENCOUNTER,
-        when=_bloodied_target(c),
+        when=with_this(c, _bloodied_target(c)),
     )
 
 
@@ -816,13 +818,16 @@ def i859x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_has_keyword(Keyword.PSYCHIC),
+        when=with_this(c, lambda ctx: {Keyword.PSYCHIC, Keyword.ARCANE}
+                       <= _keywords_of(ctx.get("power"))),
     )
 
     def price(ev: Hit) -> None:
+        if not by_this("i859x1")(c.world, c.me, ev):
+            return
         if ev.attacker != c.me:
             return
-        if Keyword.PSYCHIC not in _keywords_of(ev.power):
+        if not {Keyword.PSYCHIC, Keyword.ARCANE} <= _keywords_of(ev.power):
             return
         if c.feat("cf:warlock-f1s5", on=c.me) or c.build("wild", on=c.me):
             return
@@ -1627,7 +1632,7 @@ def i2650x1(c: Cast) -> None:
         on=c.me,
         until=When.ENCOUNTER,
         dtype=DamageType.POISON,
-        when=_is_melee,
+        when=with_this(c, _is_melee),
     )
 
 
@@ -1644,7 +1649,7 @@ def i2650x1(c: Cast) -> None:
     trigger="you deal poison damage with a power cast through this staff",
     on=Trigger(
         DamageApplied,
-        both(by_me, lambda w, me, ev: ev.dtype is DamageType.POISON),
+        both(by_me, lambda w, me, ev: DamageType.POISON in ev.types()),
         "you deal poison damage",
     ),
 )
@@ -1899,7 +1904,8 @@ def i2785x1(c: Cast) -> None:
         # runs out. Invisible until the audit started arming an item's
         # Property beside its Power.
         nonlocal laying
-        if laying or ev.source != c.me or not ev.save_ends:
+        if (laying or ev.source != c.me or not ev.save_ends
+                or not _laid_through(c, ev)):
             return
         label = ev.label
         laying = True
@@ -1974,7 +1980,7 @@ def i2805x1(c: Cast) -> None:
         1,
         on=c.me,
         until=When.ENCOUNTER,
-        when=lambda ctx: c.missing(on=c.me) == 0,
+        when=with_this(c, lambda ctx: c.missing(on=c.me) == 0),
     )
 
 
@@ -2094,6 +2100,8 @@ def i3203x1(c: Cast) -> None:
     attack this answers is the one in hand."""
 
     def wild(ev: PowerUsed) -> None:
+        if not c.through_implement("i3203", ev=ev):
+            return
         if ev.actor != c.me:
             return
         p = get(ev.power)
@@ -2142,7 +2150,8 @@ def i3403x1(c: Cast) -> None:
     me = c.me
 
     def worsen(ev: EffectApplied) -> None:
-        if ev.source != me or not ev.label.startswith("ongoing "):
+        if (ev.source != me or not ev.label.startswith("ongoing ")
+                or not _laid_through(c, ev)):
             return
         c.penalty(
             "save",
@@ -2270,7 +2279,7 @@ def i1063x1(c: Cast) -> None:
         kind="item",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_has_keyword(Keyword.IMPLEMENT),
+        when=with_this(c, _has_keyword(Keyword.IMPLEMENT)),
     )
 
 
@@ -2546,6 +2555,8 @@ def i1577x1(c: Cast) -> None:
     me = c.me
 
     def topped(ev: DamageRolled) -> None:
+        if not by_this("i1577x1")(c.world, c.me, ev):
+            return
         if ev.source != me:
             return
         foe = getattr(ev, "target", None)
@@ -2798,7 +2809,7 @@ def i2310x1(c: Cast) -> None:
         dice="1d8",
         on=c.me,
         until=When.ENCOUNTER,
-        when=_whole_target(c),
+        when=with_this(c, _whole_target(c)),
     )
 
 
@@ -2824,7 +2835,7 @@ def i2321x1(c: Cast) -> None:
             kind="item",
             on=c.me,
             until=When.EONT,
-            when=lambda ctx: ctx.get("target") == who,
+            when=with_this(c, lambda ctx: ctx.get("target") == who),
         )
 
     c.watch(AttackDeclared, mark, until=When.ENCOUNTER)
@@ -3204,9 +3215,7 @@ def i2643p1(c: Cast) -> None:
     target=SELF,
 )
 def i2665x1(c: Cast) -> None:
-    """The class half is not enforced: the item was dealt to whoever holds
-    it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("arcane",), on=c.me)
 
 
 @power(
@@ -3317,7 +3326,7 @@ def i2806x1(c: Cast) -> None:
     me, plus = c.me, c.enhancement
 
     def bitten(ev: DamageApplied) -> None:
-        if ev.source != me or ev.dtype is not DamageType.RADIANT:
+        if ev.source != me or DamageType.RADIANT not in ev.types():
             return
         detail = getattr(ev, "detail", "")
         if plus <= 0 or (detail != "p805" and detail not in SANCTIONS):
@@ -3358,9 +3367,7 @@ def i2806p1(c: Cast) -> None:
     target=SELF,
 )
 def i2812x1(c: Cast) -> None:
-    """The class half is not enforced: the item was dealt to whoever holds
-    it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("primal",), on=c.me)
 
 
 @power(

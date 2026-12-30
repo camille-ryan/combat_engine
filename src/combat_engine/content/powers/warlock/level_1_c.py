@@ -765,30 +765,14 @@ def p7428(c: Cast) -> None:
     granted by the sustain rather than by the use -- the card says *"after
     you sustain this power"*, so a grant laid when the power is first used
     would hand out an extra attack a turn early.
-
-    "Use your Fortitude or Reflex to escape" is the grab's own arithmetic
-    and is not reachable from a row.
     """
     if c.target is not None and c.strike():
         c.damage("1d6", c.cha_mod)
         c.grab()
-    if not c.last:
-        return
-
-    def squeeze() -> None:
-        for foe in c.enemies():
-            if c.is_(Condition.GRABBED, foe):
-                c.damage("1d6", c.cha_mod, on=foe)
-        # **Granted here and not above**, because the printed line is
-        # "after you sustain this power". Until the end of the turn: the
-        # minor is offered on the turn the sustain was paid for and not
-        # banked for a later one.
-        c.grant_row("p7428c0", on=c.me, until=When.EOT)
-
-    hold = c.world.effects.apply(
-        c.me, c.me, When.SUSTAIN, label=c.ref, sustain_cost=STANDARD
-    )
-    c.on_sustain(hold, squeeze)
+        keep = c.sustains_grabs(
+            lambda who: c.damage("1d6", c.cha_mod, on=who), cost=STANDARD)
+        # "After you sustain this power": the minor is for that turn alone.
+        c.on_sustain(keep, lambda: c.grant_row("p7428c0", on=c.me, until=When.EOT))
 
 
 @power(
@@ -822,12 +806,12 @@ def p7428c0(c: Cast) -> None:
     Charisma against Fortitude the parent row does -- one declaration, so
     the two can never disagree.
     """
-    held = [f for f in c.enemies() if c.is_(Condition.GRABBED, f)]
+    held = c.grabbing()
     if not held:
         return
     near = [
         f for f in c.enemies()
-        if not c.is_(Condition.GRABBED, f)
+        if f not in held
         and any(distance_between(c.world, f, caught) <= 2
                 for caught in held)
     ]

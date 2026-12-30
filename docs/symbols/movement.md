@@ -88,10 +88,12 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
 
 - `c.after_moving(self, pay: 'Callable[[], Effect | Iterable[Effect | None] | None]', *, far: 'int' = 0, steps: 'int' = 0, since_turn: 'bool' = False, kinds: 'Sequence[str]' = (), any_turn: 'bool' = False, by_itself: 'bool' = False) -> 'list[Effect]'`
   - "If it ends its move at least 4 squares from where it started, its attacks deal
-- `c.any_size_manoeuvre(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, within: 'int' = 0) -> 'Effect | None'`
+- `c.any_size_manoeuvre(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, within: 'int' = 0, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - "You can bull rush targets of any size."
 - `c.blocks_entry(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - "An enemy cannot enter this creature's space by any means."
+- `c.bull_rush_slide(self, *, push: 'bool' = False) -> 'bool'`
+  - "You can slide the target rather than push it", and still follow it.
 - `c.crosses_liquid(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - Walk on deep liquid as if it were solid ground.
 - `c.difficult_for(self, on: 'int | None' = None, *, zone: 'int | None' = None, until: 'When' = <When.EOTNT: "end of target's next turn">) -> 'Effect | None'`
@@ -112,7 +114,7 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - Cross something that hurts, and take none of it.
 - `c.immovable(self, *, until: 'When' = <When.EONT: "end of source's next turn">, on: 'int | None' = None) -> 'Effect | None'`
   - Cannot be pushed, pulled or slid. The counterpart of `c.no_provoke`.
-- `c.may_enter(self, *, sizes: 'Sequence[Size]' = (), side: 'str' = '', when: 'Callable[[dict[str, Any]], bool] | None' = None, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+- `c.may_enter(self, *, sizes: 'Sequence[Size]' = (), side: 'str' = '', stay: 'bool' = False, when: 'Callable[[dict[str, Any]], bool] | None' = None, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - "Can enter enemies' spaces during its movement" -- the mover's
 - `c.most_trampled(self, ends: 'Iterable[Square]') -> 'list[Square]'`
   - These places to end a trample, the line over the most enemies first.

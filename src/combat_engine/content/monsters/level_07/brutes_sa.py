@@ -282,7 +282,7 @@ def m1192a2(c: Cast) -> None:
             return
         taken = c.halve(ev)
         if taken:
-            c.flat(taken, dtype=ev.dtype, on=victim)
+            c.flat(taken, dtypes=ev.types(), on=victim)
 
     c.watch(TurnStart, burn, until=When.ENCOUNTER, on=me, label=f"{c.ref} burn")
     c.watch(
@@ -506,10 +506,7 @@ def m2027a0(c: Cast) -> None:
 )
 def m2027a1(c: Cast) -> None:
     if c.strike():
-        victim = c.target
-        c.grab()
-        if victim is not None:
-            c.penalty("escape", 5, on=victim, until=When.ENCOUNTER)
+        c.grab(escape_penalty=5)
 
 
 _M2027_DOWN = "the m2027 is reduced to 0 hit points"
@@ -1911,7 +1908,7 @@ def m5373a1(c: Cast) -> None:
     c.penalty("attack", 2, on=me, until=When.ENCOUNTER, when=lambda ctx: c.terrain("sunlight"))
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype is DamageType.RADIANT:
+        if ev.target == me and DamageType.RADIANT in ev.types():
             c.penalty("attack", 2, on=me, until=When.EONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label="m5373a1")
@@ -2251,7 +2248,7 @@ def m5828a0(c: Cast) -> None:
     me = c.me
 
     def ward(ev: DamageRolled) -> None:
-        if ev.target == me and ev.dtype is not DamageType.FORCE:
+        if ev.target == me and DamageType.FORCE not in ev.types():
             c.halve(ev)
 
     c.watch(
@@ -2641,7 +2638,7 @@ def m6112a0(c: Cast) -> None:
     me = c.me
 
     def scorched(ev: DamageApplied) -> None:
-        if ev.target == me and ev.dtype in (DamageType.COLD, DamageType.RADIANT):
+        if ev.target == me and any(d in (DamageType.COLD, DamageType.RADIANT) for d in ev.types()):
             c.forbid("m6112a3", on=me, until=When.EONT)
 
     c.watch(DamageApplied, scorched, until=When.ENCOUNTER, on=me, label="m6112a0")
@@ -2726,7 +2723,10 @@ def m6112a2(c: Cast) -> None:
     this throw and reads the disease's ref out of the save context.
     """
     me = c.me
-    _recharge_on(c, DamageApplied, lambda ev: ev.target == me and ev.dtype is DamageType.LIGHTNING)
+    _recharge_on(
+        c, DamageApplied,
+        lambda ev: ev.target == me and DamageType.LIGHTNING in ev.types(),
+    )
     victim = c.target
     if c.strike():
         c.hit()
@@ -3203,14 +3203,11 @@ def m6644a1(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.cannot_hide()",),
+    dropped=("c.surprises_only(when=)",),
 )
 def m6644a2(c: Cast) -> None:
-    """Narrowing who it can surprise plays nowhere here either: nothing
-    walks a per-creature hearing check. The one clause the engine can be
-    asked -- forbidding this creature from ever hiding -- has no verb,
-    since every hide-related method stops at *doing* or *reading* a hide,
-    never at refusing one."""
+    """Whom it can surprise is settled before the fight, where nobody asks who hears it."""
+    c.no_hide(on=c.me)
 
 
 def _shoved_by_melee_or_ranged(ev: ForcedMove) -> bool:
@@ -3257,6 +3254,7 @@ def m6644a3(c: Cast) -> None:
     sub-creature's size to measure the opening against."""
     me = c.me
     c.shares_space(on=me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
 
     def rooted(ev: ForcedMove) -> None:
         if ev.target == me and _shoved_by_melee_or_ranged(ev):

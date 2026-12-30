@@ -161,6 +161,7 @@ from combat_engine.engine.query import (
     flanked_by,
     has_combat_advantage,
     since_turn_began,
+    types_in,
 )
 from combat_engine.engine.triggers import Window
 
@@ -440,7 +441,7 @@ def f1230(c: Cast) -> None:
     c.bonus(
         "save", 2, on=me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: bool(ctx.get("ongoing"))
-        and ctx.get("dtype") is DamageType.NECROTIC,
+        and DamageType.NECROTIC in types_in(ctx),
     )
 
 
@@ -452,7 +453,7 @@ def f1241(c: Cast) -> None:
     c.bonus(
         "save", 2, on=me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: bool(ctx.get("ongoing"))
-        and ctx.get("dtype") is DamageType.COLD,
+        and DamageType.COLD in types_in(ctx),
     )
 
 
@@ -465,7 +466,7 @@ def f1260(c: Cast) -> None:
     c.bonus(
         "save", c.con_mod, on=me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: Keyword.POISON in ctx.get("keywords", ())
-        or ctx.get("dtype") is DamageType.POISON,
+        or DamageType.POISON in types_in(ctx),
     )
 
 
@@ -488,7 +489,7 @@ def f1292(c: Cast) -> None:
     the damage context carries. The Thievery training is not a fight."""
     c.ignore_resistance(
         5, DamageType.POISON, on=c.me, until=When.ENCOUNTER, immunity=20,
-        when=lambda ctx: ctx.get("dtype") is DamageType.POISON,
+        when=lambda ctx: DamageType.POISON in types_in(ctx),
     )
 
 
@@ -861,15 +862,13 @@ def f1255b(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    if c.strike():
+    hit = c.strike().hit
+    if hit:
         c.damage(c.w(), c.dex_mod)
     else:
         c.half_damage(c.w(), c.dex_mod)
-    c.grab(on=victim)
-    c.penalty("escape", 2, on=victim)
-    hold = c.effect(f"{c.ref} grab", until=When.SUSTAIN, on=victim,
-                    sustain=MINOR)
-    c.on_sustain(hold, lambda: c.damage(c.w(), on=victim))
+    hold = c.sustained(c.grab(on=victim, escape_penalty=2 if hit else 0),
+                       then=lambda: c.damage(c.w(), on=victim))
     # *"Until the target is no longer grabbed, you can slide the target 1
     # square as a minor action."* Hung on this hold's own ending, which is
     # what the printed duration says: the grab and the licence stop
@@ -938,12 +937,13 @@ _swap("f1276", "f1276b", Swap(3, ENCOUNTER))
        requires=_wielding("w3662"),
        requires_text="must be wielding a blowgun")
 def f1276b(c: Cast) -> None:
-    """The Special line -- staying hidden on a miss -- is already true:
-    nothing in `resolve` gives a hidden attacker away, so there is no
-    revealing for the card to undo. The tier steps are out of scope."""
+    """The tier steps are out of scope."""
+    aimed_at, unseen = c.target, c.is_hidden(from_=c.target)
     if c.strike():
         c.damage(c.w(2), c.dex_mod)
         c.dazed()
+    elif unseen and aimed_at is not None:
+        c.stays_hidden([aimed_at])
 
 
 _swap("f1278", "f1278b", Swap(6, utility=True))
@@ -1052,7 +1052,8 @@ def f1288(c: Cast) -> None:
         if ev.kind_ is not Relation.GRABBED_BY or ev.source != me:
             return
         if any(w.ref == "w3663" for w in c.held(on=me)):
-            c.penalty("escape", 2, on=ev.target, until=When.ENCOUNTER)
+            c.penalty("escape", 2, on=ev.target, until=When.ESCAPE,
+                      when=lambda ctx: ctx.get("holder") == me)
 
     def still_holding_it(ctx: dict[str, Any]) -> bool:
         return ctx.get("target") in c.grabbing() and garrote_in_both_hands()
@@ -1139,10 +1140,7 @@ def f1291b(c: Cast) -> None:
         return
     c.damage(c.w(2), c.str_mod)
     c.condition(Condition.DAZED, until=When.SAVE_ENDS, escalate=stun)
-    c.grab(on=victim)
-    hold = c.effect(f"{c.ref} grab", until=When.SUSTAIN, on=victim,
-                    sustain=MINOR)
-    c.on_sustain(hold, lambda: c.flat(c.str_mod, on=victim))
+    c.sustained(c.grab(on=victim), then=lambda: c.flat(c.str_mod, on=victim))
 
 
 # -- the prey chain ---------------------------------------------------------

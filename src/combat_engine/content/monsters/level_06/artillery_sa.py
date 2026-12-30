@@ -2686,6 +2686,7 @@ def m6114a2(c: Cast) -> None:
     from combat_engine.content.monsters.level_03.skirmishers_sa import _shoved_by_hand
 
     c.shares_space(on=c.me, difficult=True, until=When.ENCOUNTER)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.resist_forced(99, on=c.me, until=When.ENCOUNTER, when=_shoved_by_hand)
 
 

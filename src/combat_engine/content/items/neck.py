@@ -116,6 +116,10 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.durations import keywords_of
+from combat_engine.engine.query import (
+    types_in,
+    types_of,
+)
 
 ITEM = "item"
 
@@ -247,7 +251,7 @@ def _saves_against(*conditions: Condition, dtype: DamageType | None = None, keyw
             return True
         if words & set(ctx.get("keywords", ())):
             return True
-        return dtype is not None and ctx.get("dtype") is dtype
+        return dtype is not None and dtype in types_in(ctx)
 
     return gate
 
@@ -264,7 +268,7 @@ def _labelled(ref: str):  # noqa: ANN202
 
 
 def _poisoned_save(ctx: dict[str, Any]) -> bool:
-    return ctx.get("dtype") is DamageType.POISON
+    return DamageType.POISON in types_in(ctx)
 
 
 def _death_save(c: Cast, value: int) -> None:
@@ -422,7 +426,7 @@ def _typed_on_me(*types: DamageType):  # noqa: ANN202
     def check(world: World, me: int, ev: Any) -> bool:
         return (
             getattr(ev, "target", None) == me
-            and getattr(ev, "dtype", None) in wanted
+            and bool(types_of(ev, wanted))
             and getattr(ev, "source", None) not in (None, me)
         )
 
@@ -919,21 +923,23 @@ def i917p1(c: Cast) -> None:
 # -- level 4 ----------------------------------------------------------------
 
 
+_I1095_TYPES = (DamageType.FIRE, DamageType.FORCE, DamageType.LIGHTNING,
+                DamageType.PSYCHIC, DamageType.RADIANT, DamageType.THUNDER)
+
+
 @power("i1095p1", level=4, cls=ITEM, usage=DAILY, action=REACTION,
        reach=PERSONAL, target=SELF,
        trigger="you are hit by a fire, force, lightning, psychic, radiant or "
                "thunder attack",
        on=Trigger(DamageApplied,
-                  _typed_on_me(DamageType.FIRE, DamageType.FORCE,
-                               DamageType.LIGHTNING, DamageType.PSYCHIC,
-                               DamageType.RADIANT, DamageType.THUNDER),
+                  _typed_on_me(*_I1095_TYPES),
                   "one of six damage types reaches you"))
 def i1095p1(c: Cast) -> None:
     """`DamageApplied` rather than `Hit`, because the printed list is of
     damage types and only the damage event carries one."""
-    dtype = getattr(c.trigger, "dtype", None)
-    if dtype is not None:
-        c.resist(5, dtype, on=c.me, until=When.ENCOUNTER)
+    kind = c.choose(list(types_of(c.trigger, _I1095_TYPES)), "which of its types")
+    if kind is not None:
+        c.resist(5, kind, on=c.me, until=When.ENCOUNTER)
 
 
 @power("i1220x1", level=4, cls=ITEM, action=ActionType.NONE,
@@ -1357,7 +1363,7 @@ def i1290x1(c: Cast) -> None:
     creature resisting fire shrugs it off and takes the rest."""
 
     def burned(ev: DamageApplied) -> None:
-        if ev.target != c.me or ev.dtype is not DamageType.FIRE:
+        if ev.target != c.me or DamageType.FIRE not in ev.types():
             return
         if ev.source in (None, c.me):
             return

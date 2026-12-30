@@ -79,7 +79,14 @@ from combat_engine.engine.events import (
     TurnEnd,
 )
 from combat_engine.engine.monster_math import MINION
-from combat_engine.engine.query import adjacent, alive, creatures, distance_between, team
+from combat_engine.engine.query import (
+    adjacent,
+    alive,
+    creatures,
+    distance_between,
+    team,
+    types_of,
+)
 from combat_engine.engine.triggers import Trigger, about_me
 
 # --------------------------------------------------------------------------
@@ -605,13 +612,12 @@ _ELEMENTAL_TYPES = (
     trigger="it takes acid, cold, fire, lightning, or thunder damage",
     on=Trigger(
         DamageApplied,
-        lambda world, me, ev: ev.target == me and ev.dtype in _ELEMENTAL_TYPES,
+        lambda world, me, ev: ev.target == me and any(d in _ELEMENTAL_TYPES for d in ev.types()),
         "it takes acid, cold, fire, lightning, or thunder damage",
     ),
 )
 def m5122a3(c: Cast) -> None:
-    hit_type = getattr(c.trigger, "dtype", None)
-    if hit_type is not None:
+    for hit_type in types_of(c.trigger):
         c.resist(10, hit_type, on=c.me, until=When.ENCOUNTER)
 
 

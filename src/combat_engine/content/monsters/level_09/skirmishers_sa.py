@@ -20,8 +20,8 @@ Conventions, inherited from the eight levels below and from this level's own
   asked -- a monster carries no `Gear`;
 * `c.damage` already maximises its dice on a crit, so a printed "(crit
   1d6+17)" that is just the maximised total needs no body code;
-* a card printing two damage types rolled once keeps the first in the
-  header and carries the rest as a keyword (`dropped=("Damage(dtypes=)",)`);
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * a card asking something of the target that is not its side or size goes on
   the target line where `Target` has a field for it -- `relation=` for a
   position held against the attacker, `conditions=` for a state, `bloodied=`
@@ -2471,8 +2471,8 @@ def m5869a1(c: Cast) -> None:
     def halve(ev: DamageRolled) -> None:
         if ev.target != me:
             return
-        if ev.dtype in (DamageType.FIRE, DamageType.FORCE, DamageType.RADIANT):
-            if ev.dtype is not DamageType.FORCE:
+        if any(d in (DamageType.FIRE, DamageType.FORCE, DamageType.RADIANT) for d in ev.types()):
+            if DamageType.FORCE not in ev.types():
                 c.effect(label, until=When.SONT, on=me)
             return
         if any(e.label == label for e in c.world.effects.of(me)):
@@ -2491,10 +2491,8 @@ def m5869a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5869a2(c: Cast) -> None:
-    """Moving through openings of any size is not asked -- there is
-    nothing that measures a gap by size. Sharing a creature's space and
-    ending its turn there is."""
-    c.shares_space(on=c.me, until=When.ENCOUNTER)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
+    c.squeeze_through(on=c.me, until=When.ENCOUNTER)
 
 
 @power(

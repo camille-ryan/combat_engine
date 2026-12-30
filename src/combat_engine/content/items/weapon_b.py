@@ -125,6 +125,7 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.query import types_in
 from combat_engine.engine.triggers import beside_me
 from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
@@ -187,7 +188,7 @@ def _struck_kind(word: str):  # noqa: ANN202
 
 def _of_type(dtype: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("dtype") == dtype
+        return dtype in types_in(ctx)
 
     return gate
 
@@ -972,9 +973,7 @@ def i1497p1(c: Cast) -> None:
     target=SELF,
 )
 def i1510x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power(
@@ -1257,7 +1256,7 @@ def i1757p1(c: Cast) -> None:
 def i2005x1(c: Cast) -> None:
     """The spite half answers a *declared* attack, not a hit: the card pays
     out whether or not the swing lands."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("warlock",), on=c.me)
     plus = c.enhancement
 
     def on_swing(ev: AttackDeclared) -> None:
@@ -1279,7 +1278,7 @@ def i2005x1(c: Cast) -> None:
     target=SELF,
 )
 def i2006x1(c: Cast) -> None:
-    c.as_implement(on=c.me)
+    c.as_implement(only=("warlock",), on=c.me)
     plus = c.enhancement
 
     def on_swing(ev: AttackDeclared) -> None:
@@ -1301,7 +1300,7 @@ def i2006x1(c: Cast) -> None:
     target=SELF,
 )
 def i2007x1(c: Cast) -> None:
-    c.as_implement(on=c.me)
+    c.as_implement(only=("warlock",), on=c.me)
     plus = c.enhancement
 
     def on_swing(ev: AttackDeclared) -> None:
@@ -1585,9 +1584,7 @@ def i2523p1(c: Cast) -> None:
     target=SELF,
 )
 def i2554x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power(
@@ -1777,9 +1774,7 @@ def i2965p1(c: Cast) -> None:
     target=SELF,
 )
 def i2978x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power(
@@ -1807,9 +1802,7 @@ def i2978p1(c: Cast) -> None:
     target=SELF,
 )
 def i2979x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power(
@@ -2224,7 +2217,7 @@ def i478x1(c: Cast) -> None:
     """Skill modifiers are read under `skill:<name>`, so the check bonus is
     a real modifier rather than an inert note."""
     c.bonus("skill:nature", c.enhancement, kind="item", on=c.me, until=When.ENCOUNTER)
-    c.as_implement(on=c.me)
+    c.as_implement(only=("druid", "shaman"), on=c.me)
 
 
 @power(
@@ -2570,9 +2563,7 @@ def i1096p1(c: Cast) -> None:
     target=SELF,
 )
 def i1174x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power(
@@ -3081,7 +3072,7 @@ def i2185p1(c: Cast) -> None:
 )
 def i2409x1(c: Cast) -> None:
     """A holy symbol is an implement by another name."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("divine", "vampire"), on=c.me)
 
 
 @power(
@@ -3528,7 +3519,7 @@ def i2946x1(c: Cast) -> None:
     """Which burn the save is against *is* readable: `durations.save` hands
     the roll a context naming the ongoing damage and its types, so the
     penalty bites only on the printed one."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
     plus = c.enhancement
 
     def on_hit(ev: Hit) -> None:
@@ -3631,9 +3622,7 @@ def i2959p1(c: Cast) -> None:
     target=SELF,
 )
 def i2990x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("paladin", "avenger"), on=c.me)
 
 
 @power(
@@ -3766,7 +3755,7 @@ def i3059x1(c: Cast) -> None:
     the class's own rows ask, so there was nothing to add."""
     from combat_engine.content.powers.avenger.oath import sworn
 
-    c.as_implement(on=c.me)
+    c.as_implement(only=("avenger",), on=c.me)
     dice = f"{max(1, c.enhancement)}d6"
 
     def on_kill(ev: Dropped) -> None:
@@ -4193,7 +4182,7 @@ def i3486p1(c: Cast) -> None:
 def i3505x1(c: Cast) -> None:
     """The retaliation is armed per heal and torn down with the duration
     the card gives it, so two heals in a round do not compound."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("divine", "primal"), on=c.me)
     plus = c.enhancement
 
     def on_heal(ev: Healed) -> None:
@@ -5167,7 +5156,7 @@ def i3157p1(c: Cast) -> None:
 def i3408x1(c: Cast) -> None:
     """A holy symbol is an implement by another name. The ritual bonus is
     not a fight and is left as a note."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("divine", "vampire"), on=c.me)
     c.note("i3408x1: a bonus to skill checks made as part of a ritual")
 
 
@@ -6292,7 +6281,7 @@ def i1100x1(c: Cast) -> None:
     """A holy symbol is an implement by another name. The extra critical
     damage is a `crit_damage` modifier, which is the same key the printed
     column writes into, and it takes the damage context's gate."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("divine", "vampire"), on=c.me)
     c.bonus(
         "crit_damage",
         0,
@@ -6828,9 +6817,7 @@ def i1890p2(c: Cast) -> None:
     target=SELF,
 )
 def i2030x1(c: Cast) -> None:
-    """The class half of the line is not enforced: the item was dealt to
-    whoever is holding it."""
-    c.as_implement(on=c.me)
+    c.as_implement(only=("bard",), on=c.me)
 
 
 @power(

@@ -75,12 +75,10 @@ def p11321(c: Cast) -> None:
 )
 def p11322(c: Cast) -> None:
     """The secondary burst is an Effect line -- it happens whether or not the
-    primary landed -- and rolls the same attack, so it is folded in. "Force
-    and thunder damage" is dealt as force: `c.damage` carries one type, and
-    both keywords are on the header either way."""
+    primary landed -- and rolls the same attack, so it is folded in."""
     primary = c.target
     if c.strike():
-        c.damage("2d8", c.int_mod, dtype=DamageType.FORCE)
+        c.damage("2d8", c.int_mod, dtypes=(DamageType.FORCE, DamageType.THUNDER))
         c.push(1)
         c.condition(Condition.DEAFENED, until=When.SAVE_ENDS)
     for other in c.within(1, of=primary, side="any"):

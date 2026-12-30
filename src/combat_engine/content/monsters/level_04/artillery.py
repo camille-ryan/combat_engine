@@ -374,14 +374,11 @@ _M2832_DOWN = "the m2832 drops to 0 hit points"
     target=EACH_ENEMY,
     keywords=[Keyword.LIGHTNING, Keyword.THUNDER],
     attack=Attack(vs=FORT, printed=9),
-    damage=Damage("2d6", dtype=DamageType.LIGHTNING),
+    damage=Damage("2d6", dtype=[DamageType.LIGHTNING, DamageType.THUNDER]),
     trigger=_M2832_DOWN,
     on=Trigger(Dropped, when=about_me, text=_M2832_DOWN),
 )
 def m2832a2(c: Cast) -> None:
-    """Lightning *and* thunder: the header keeps the first of the two printed
-    types, which is what the resistance check reads, and both keywords carry
-    the rest."""
     if c.strike():
         c.hit()
         c.push(3)
