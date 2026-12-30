@@ -2704,7 +2704,8 @@ class Director:
         before = [f'- asked "{i.speech}", you said: {i.says}'
                   for b in playing.beats for i in b.intents if i.says]
         voice = f" You speak like this: {npc.voice}." if npc.voice else ""
-        who = f"YOU ARE {npc.name}. {npc.looks}. You want {npc.wants}." + voice
+        who = f"YOU ARE {npc.name}. {npc.looks}." + (
+            f" You want {npc.aims}." if npc.aims else "") + voice
         told = [who]
         system = _ANSWER
         bare = intent.note.removeprefix(f"{npc.name} knows: ")
@@ -3114,7 +3115,7 @@ class Director:
         cast = [n for n in playing.cast() if n.name in speaking] \
             or list(playing.cast())[:1]
         who = [
-            f"{n.name}: wants {n.wants}."
+            f"{n.name}" + (f": wants {n.aims}." if n.aims else ":")
             + (f" Is {n.looks}." if n.looks else "")
             + (f" Speaks {n.voice}." if n.voice else "")
             + ("" if not n.knows else " May say: "
@@ -3567,7 +3568,7 @@ class Director:
                 nearest(" ".join(typed), fresh[n.name]) or fresh[n.name]), ""))
             told.append("\n".join(x for x in (
                 f"WHO ANSWERS: {n.name}" + (f", {n.looks}" if n.looks else ""),
-                f"  wants: {n.wants}" if n.wants else "",
+                f"  wants: {n.aims}" if n.aims else "",
                 f"  speaks like this: {n.voice}" if n.voice else "",
                 "  has never met them, and has just given them this name"
                 if n.name in new_here else "",
@@ -3630,11 +3631,11 @@ class Director:
                 does, says = whosays.clean(
                     npc.name, str(row.get("does", "")), str(row.get("says", "")))
                 says = tabletalk.said(says)
-                near = nearest(says, [*record, *npc.knows, npc.wants, npc.looks])
+                near = nearest(says, [*record, *npc.knows, npc.aims, npc.looks])
                 if does and (whosays.did(does, so_far) or (
                         "beard" in does and "beard" not in npc.looks)):
                     does = ""
-                own = [*npc.knows, npc.wants, npc.looks]
+                own = [*npc.knows, npc.aims, npc.looks]
                 why[npc.name] = (
                     "it was in another alphabet" if in_another_script(does + says)
                     else whosays.wrong(
@@ -4425,7 +4426,7 @@ def one_beat(
                         playing, found.name, speaker=speaker.name if speaker
                         else "somebody here", director=director,
                         looks=speaker.looks if speaker else "",
-                        wants=speaker.wants if speaker else ""))
+                        wants=speaker.aims if speaker else ""))
             # **Two names in one line is a question about the pair**, and
             # it is the question that opened #934: both resolved, and the
             # answer was two separate fact lists with nothing about how
@@ -4460,7 +4461,7 @@ def one_beat(
                     playing, name, speaker=speaker.name if speaker
                     else "somebody here", director=director,
                     looks=speaker.looks if speaker else "",
-                    wants=speaker.wants if speaker else ""))
+                    wants=speaker.aims if speaker else ""))
 
     # **What is held back leaves here and goes only to `settle`.** Something
     # the party has reached nothing about is not mentioned to the DM at all.

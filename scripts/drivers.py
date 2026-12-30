@@ -133757,10 +133757,13 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
                             "voice": voice, "knows": list(knows),
                             "hides": list(hides)}]}]}, Path("<driver>"))
 
+    deeds: list[str] = []
+
     class Quiet(bt.Director):
         picks = "none"
 
-        def match(self, *_a: Any, **_k: Any) -> dict:
+        def match(self, _playing: Any, intents: list[bt.Intent], **_k: Any) -> dict:
+            deeds.extend(i.doing for i in intents)
             return {0: self.picks}
 
     class Talk:
@@ -133902,8 +133905,10 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
                    "I have had it since I was a boy.")
     out.that("asking about" not in got and "Halvard has had" not in got,
              "\"that is me\" is no answer to a question about a ladle", got)
-    got = Talk(scene()).say("is this ladle yours?", "It is Halvard and his mother who own it.")
-    out.that("asking about" not in got, "nor when he does it twice", got)
+    for knows in ((), ("The ladle came from the coast.",)):
+        got = Talk(scene(knows), fits=bool(knows)).say(
+            "is this ladle yours?", "It is Halvard and his mother who own it.")
+        out.that("asking about" not in got, "nor when he does it twice", got)
     got = Talk(scene()).say("is this ladle yours?", "Halvard has the other one too.")
     out.that(got == 'Halvard says, "I have the other one too."',
              "and said twice of himself by name, it is put right", got)
@@ -133913,6 +133918,8 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
              "Hm.", friends=(friend,))
     out.that(list(talk.playing.asked_to) == [1], "played, a whisper reaches the friend",
              f"{talk.playing.asked_to}")
+    out.that("open it" in deeds, "with what was whispered, and not the whispering",
+             f"{deeds[-3:]}")
     party = {1: ("Tolly", "rogue"), 2: ("Wren", "cleric")}
     for line, one in (("I whisper to the wisest of us, \"what do you make of this?\"", True),
                       ("I murmur to the sharpest of us, \"why is he so quiet?\"", True),
@@ -133966,6 +133973,13 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
              "what somebody there is up to is never theirs to say, and the rest is",
              f"{open_} / {shut}")
 
+    for hides, told_it in (((), True), (("the soup is drugged",), False)):
+        for line in ("Good evening to you.", "what do you put in the soup?"):
+            talk = Talk(scene(("The mill burned down.",), hides=hides))
+            talk.say(line, "Good evening.")
+            out.that(bool(talk.sent) and any("peace" in x for x in talk.sent) is told_it,
+                     "what one who hides something is after is not shown to whoever writes "
+                     "their lines" if hides else "with nothing to hide, it is", f"{line}")
     ASIDE = "the fire is far too green for my liking"
     for letter, want in {"N": (True, []), "F": (False, [1]), "S": (False, []),
                          "D": (False, []), "": (False, [])}.items():
