@@ -192,7 +192,7 @@ def m135a3(c: Cast) -> None:
     )
     who = c.choose(fallen, "which of the fallen rises") if fallen else None
     if who is not None:
-        c.heal(c.surge_value(of=who), on=who)
+        c.reanimate(hp=c.surge_value(of=who), on=who)
 
 
 # --------------------------------------------------------------------------

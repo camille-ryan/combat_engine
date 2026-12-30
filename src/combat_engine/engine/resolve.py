@@ -2675,6 +2675,10 @@ def heal(
     health = world.get(target, Health)
     if health is None or amount <= 0:
         return 0
+    # Dead is dead, unless a card raises them: `Cast.reanimate`. One healed in answer to
+    # its own `Dropped` isn't dead yet. #2656.
+    if is_dead(world, target):
+        return 0
     if health.hp <= 0:
         health.hp = 0  # healing from below zero starts at zero, not at the deficit
         _revive(world, target)
@@ -2725,7 +2729,7 @@ def spend_surge(
     would have the two windows disagree about the same field.
     """
     health = world.get(eid, Health)
-    if health is None:
+    if health is None or is_dead(world, eid):
         return False
     # **A lent pool, once this creature's own is empty.** One card prints
     # *"you can spend the target's healing surges as if they were your
@@ -2953,13 +2957,18 @@ def restore_hp(world: World, eid: int, hp: int) -> str:
     return "dropped"
 
 
-def _revive(world: World, eid: int) -> None:
-    """Healing a dying creature clears what dropping it imposed.
+def is_dead(world: World, eid: int) -> bool:
+    """Has it died, and not merely dropped? What `_die` leaves on it. #2656."""
+    from .query import is_
 
-    `"dead"` is cleared here too, so the two are symmetrical -- but note that
-    nothing in this engine *raises* the dead, so in practice this only matters
-    for a creature healed in the same breath as being killed. Resurrection is
-    not modelled and this is not it. #399.
+    return is_(world, eid, Condition.DEAD)
+
+
+def _revive(world: World, eid: int) -> None:
+    """Clears what dropping a creature imposed, and what dying did.
+
+    `heal` never gets here with a dead one (#2656), so "dead" is cleared only for
+    `Cast.reanimate` and for `restore_hp`. #399.
     """
     for eff in world.effects.of(eid):
         if eff.label in ("dropped", "dead"):
