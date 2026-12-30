@@ -63,6 +63,7 @@ failing when nobody is serving.
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 import urllib.error
@@ -267,7 +268,7 @@ def roles_for(campaign_id: str = "") -> dict[str, Role]:
 
 
 def _ollama(role: Role, messages: list[dict], schema: dict | None,
-            usage: dict | None = None) -> str:
+            usage: dict | None = None, *, odds: list[dict] | None = None) -> str:
     """One turn against an ollama host.
 
     `format` takes a JSON Schema outright, which is what makes a small model
@@ -291,6 +292,9 @@ def _ollama(role: Role, messages: list[dict], schema: dict | None,
         body["think"] = role.think
     if schema is not None:
         body["format"] = schema
+    if odds is not None:
+        body |= {"logprobs": True, "top_logprobs": 12}
+        options["num_predict"] = 1
     request = urllib.request.Request(
         f"{role.base_url.rstrip('/')}/api/chat",
         data=json.dumps(body).encode(),
@@ -324,6 +328,9 @@ def _ollama(role: Role, messages: list[dict], schema: dict | None,
         ) from exc
     said = got.get("message") or {}
     text = str(said.get("content", ""))
+    if odds is not None:
+        odds += (got.get("logprobs") or [{}])[0].get("top_logprobs") or []
+        return text
     # **ollama's own counts, and `done_reason` is the one that matters.**
     # It is `"length"` when the cap cut the reply and `"stop"` when the
     # model finished -- so whether a budget binds is a fact the server
@@ -724,6 +731,29 @@ def structured(role: Role, messages: list[dict], schema: dict,
     except json.JSONDecodeError:
         return {}
     return got if isinstance(got, dict) else {}
+
+
+def odds(role: Role, messages: list[dict], letters: tuple[str, ...]) -> dict[str, float]:
+    """How likely each letter is as the answer, adding up to 1. `{}` without an answer.
+
+    A hosted model shows no odds: what it says gets nearly all of them.
+    """
+    shown: list[dict] = []
+    if role.local:
+        started = time.monotonic()
+        text = _ollama(role, messages, None, odds=shown)
+        if CAPTURE:
+            record("match", role, messages, text, time.monotonic() - started)
+    else:
+        got = structured(role, messages, {"type": "object", "properties": {"letter": {
+            "type": "string", "enum": list(letters)}}, "required": ["letter"]}, tag="match")
+        shown = [{"token": str(got.get("letter", "")), "logprob": 0.0}]
+    out = dict.fromkeys(letters, 1e-6)
+    for x in shown:
+        if (token := str(x.get("token", "")).strip().upper()) in out:
+            out[token] += math.exp(float(x.get("logprob", -99)))
+    whole = sum(out.values())
+    return {k: v / whole for k, v in out.items()} if whole > .01 else {}
 
 
 # -- running several at once ------------------------------------------------

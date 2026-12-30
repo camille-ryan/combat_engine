@@ -58,7 +58,7 @@ from typing import Any
 from combat_engine.dc import dc as dc_for
 from combat_engine.engine.skills import CheckResult
 
-from . import heard, llm, tabletalk, whosays
+from . import heard, llm, meant, tabletalk, whosays
 from .graph import Fact
 from .module import SETS_OFF, START_FIGHT, Affordance, Scene
 from .table import Table
@@ -1405,14 +1405,6 @@ Bring in no names, no numbers, no secrets, no hidden things, no danger, no
 treasure and no way in or out. Nobody speaks, and nothing changes. Do not name
 anybody in the party, and do not write what they say, think or feel."""
 
-_NOTICING = """\
-Read this line from a role-playing game. What is it?
-
-"noticing": the hero looks, listens, smells, touches or tastes, or wonders about something in
-front of them: a noise, a smell, a mark, how a person looks.
-"talking": the hero says it to somebody: a question for them, an opinion, news, a plan."""
-_NOTICES = ("noticing", "talking")
-
 _KIND = """\
 Somebody asks a person a question. Which kind of question is it?
 - "small talk": food and drink, the weather, clothes, pets, daily work, habits,
@@ -2212,6 +2204,8 @@ class Director:
     fell_back: int = 0
     #: What was wrong with each line sent back, in order.
     refused: list[str] = field(default_factory=list)
+    #: Whom each typed line was taken to be for, so that it is asked once. #2638.
+    meant_for: dict[tuple[str, str], str] = field(default_factory=dict)
 
     # -- declaring ---------------------------------------------------------
 
@@ -2884,18 +2878,20 @@ class Director:
                                  near if system == _PARTLY else [])
         return replace(intent, says=sentence(says), answered_by=npc.name)
 
-    def noticing(self, line: str) -> bool:
-        """Is it something the hero sees or hears for themselves, and says to nobody? #2638.
+    def for_whom(self, playing: Playing, typed: Intent, friends: list[str]) -> str:
+        """Whom a typed line is meant for, where no rule says: see `meant`. #2638.
 
-        Asked only where `heard` can't tell. On 120 lines nobody had read, 33 of 40
-        looks were taken for one, where the rules took 19, and no line for somebody there.
+        `""` where nobody asks a model, or in a scene that runs by rules of its own.
         """
-        got = llm.structured(self.roles["match"], [
-            {"role": "system", "content": _NOTICING},
-            {"role": "user", "content": f"THE LINE: {line}"},
-        ], {"type": "object", "properties": {"is": {
-            "type": "string", "enum": list(_NOTICES)}}, "required": ["is"]})
-        return got.get("is") == _NOTICES[0]
+        scene = playing.scene
+        line = heard.in_order(typed.speech, typed.doing).strip()
+        if self.scripted or not line or scene.vignette is not None or playing.options:
+            return ""
+        if (line, scene.id) not in self.meant_for:
+            self.meant_for[line, scene.id] = meant.whom(
+                self.roles["match"], line, tabletalk.told(scene.seen),
+                [f"{n.name}, {n.looks}" for n in playing.cast()], friends)
+        return self.meant_for[line, scene.id]
 
     def small_talk(self, asks: str) -> bool:
         """Is it a small thing, which they may make up an answer to? #2639."""
@@ -4253,6 +4249,11 @@ def one_beat(
                            or not re.search(rf"\b{re.escape(w.lower())}\b", about)]
                     for slot, ws in askable(scene, actors).items()},
                     [n.name for n in playing.cast()])] if x]
+                if not asks and director.for_whom(playing, typed, [
+                        a.name for a in actors if a.slot != actor.slot]) == meant.FRIENDS:
+                    asks = [heard.Asked(
+                        tuple(sorted(askable(scene, actors))),
+                        f"{speech} {doing}".strip(" ,.!?"), True)]
             way, why, whom = _handed(
                 playing, table, actors, director, typed, asks[0]) if asks else (None, "", None)
             if whom is None and playing.takes is None:
@@ -4472,10 +4473,10 @@ def one_beat(
             here = [x.name for x in playing.cast()]
             if asks and heard.wonders(said, intent.doing, here):
                 beat.intents[n], asks = replace(intent, looks=asks), ""
-            elif here and scene.vignette is None and not director.scripted and not any(
+            elif here and not any(
                     r.slot == intent.slot and r.affordance and r.affordance != "none"
-                    for r in beat.rulings) and heard.to_nobody_named(said, intent.doing, here) \
-                    and director.noticing(f"{said} {intent.doing}".strip()):
+                    for r in beat.rulings) and director.for_whom(playing, intent, [
+                        a.name for a in actors if a.slot != intent.slot]) == meant.NOBODY:
                 beat.intents[n], asks = replace(
                     intent, looks=asks or intent.doing or said), ""
         if asks:

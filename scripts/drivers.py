@@ -133705,7 +133705,7 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
 
     from combat_engine.story import beat as bt
     from combat_engine.story import graph as gr
-    from combat_engine.story import heard, llm, whosays
+    from combat_engine.story import heard, llm, meant, whosays
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import table as tbl
@@ -133768,8 +133768,8 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
 
         def __init__(self, module: mod.Module, *, match: str = "none",
                      small: bool = False, fits: bool = False,
-                     clash: bool = False, notices: bool = False) -> None:
-            self.notices, self.asked_it = notices, 0
+                     clash: bool = False, letter: str = "") -> None:
+            self.letter, self.asked_it = letter, 0
             self.playing = bt.Playing(scene=module.scene("t"), canon=gr.Graph(),
                                       told=gr.Graph(), party={"Sten": "a human fighter"})
             self.small, self.fits, self.clash = small, fits, clash
@@ -133792,9 +133792,6 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
                 if "lines" in has:
                     self.sent.append(text)
                     return {"lines": [{"who": "Halvard", "does": "", "says": next_one()}]}
-                if "is" in has:
-                    self.asked_it += 1
-                    return {"is": bt._NOTICES[0 if self.notices else 1]}
                 if "kind" in has:
                     return {"kind": bt._KINDS[0 if self.small else 1]}
                 if "note" in has:
@@ -133811,8 +133808,13 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
                 if messages[0]["content"] == bt._RETELL:
                     return text.rpartition("THE FACT: ")[2]
                 return next_one()
+
+            def odds(_role: Any, _messages: list[dict], letters: tuple[str, ...]) -> dict:
+                self.asked_it += 1
+                return {x: 1. if x == self.letter else 1e-6 for x in letters} \
+                    if self.letter else {}
             typed = heard.read_line(line)
-            with patch.object(Quiet, "picks", self.match), \
+            with patch.object(Quiet, "picks", self.match), patch.object(llm, "odds", odds), \
                     patch.object(llm, "structured", form), patch.object(llm, "chat", chat):
                 beat = bt.one_beat(
                     self.playing, self.board, [
@@ -133963,19 +133965,35 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
              "what somebody there is up to is never theirs to say, and the rest is",
              f"{open_} / {shut}")
 
-    out.that(not heard.to_nobody_named("", "I ask the old cook about the fire"),
-             "and somebody asked in so many words is somebody")
-    for line, put in {"why is the fire so green": True,
-                      "I touch the rope to see if it holds": True,
-                      "why are you so quiet?": False,
-                      "Halvard, why is the fire green?": False}.items():
-        for notices in (True, False):
-            talk = Talk(scene(), notices=notices)
-            got = talk.say(line, "The flames burn green at the edge.")
-            out.that(bool(talk.asked_it) is put and bool(
-                [i for i in talk.playing.beats[-1].intents if i.looks]) is (put and notices),
-                f"{'asked whether it is a look' if put else 'never asked'}, and the answer "
-                f"{notices} is kept to: {line}", got)
+    ASIDE = "the fire is far too green for my liking"
+    for letter, want in {"N": (True, []), "F": (False, [1]), "S": (False, []),
+                         "D": (False, []), "": (False, [])}.items():
+        talk = Talk(scene(), letter=letter)
+        got = talk.say(ASIDE, "The flames burn green at the edge.", friends=(friend,))
+        looks = any(i.looks for i in talk.playing.beats[-1].intents if not i.played)
+        out.that((looks, list(talk.playing.asked_to)) == want and talk.asked_it <= 2,
+                 f"no rule says whom it is for, the model says {letter or 'nothing'}, asked once",
+                 f"{looks} {talk.playing.asked_to} {talk.asked_it}: {got}")
+    talk = Talk(scene(), letter="S")
+    talk.say(LOOK, "You see a long scratch across the base.")
+    out.that(any(i.looks for i in talk.playing.beats[-1].intents),
+             "what a rule can settle isn't the model's to change", "")
+
+    def sorted_as(line: str, **odds: float) -> str:
+        with patch.object(llm, "odds", lambda *_a: {
+                x: odds.get(x, 1e-6) for x in ("F", "S", "N", "D")}):
+            return meant.whom(llm.ROLES["match"], line, "A kitchen.", ["Halvard, a cook"],
+                              ["Tolly"])
+    even = {"F": .3, "S": .3, "N": .3}
+    for line, who in {"Halvard, do you like it here?": meant.THEM,
+                      "stay behind me, all of you two, and let's be quick": meant.FRIENDS,
+                      "I sniff at the pot. is it burnt?": meant.NOBODY}.items():
+        out.that(sorted_as(line, **even) == who,
+                 f"where the model can't choose, the line's own words do: {line}",
+                 sorted_as(line, **even))
+    out.that(sorted_as("lift the pot with Tolly", F=.7, D=.3) == meant.DEED,
+             "what may well be a deed is not handed to a friend",
+             sorted_as("lift the pot with Tolly", F=.7, D=.3))
     talk = Talk(scene())
     talk.say("*nudges Tolly* thoughts?", "Hm.", friends=(friend,))
     out.that(list(talk.playing.asked_to) == [1], "and played, it is the friend who answers",
@@ -245964,6 +245982,7 @@ def main() -> int:
     # so posing a board is not what decides this -- all 431 call sites get
     # the draw `audit.py` intends whatever the calling rule wants after.
     from combat_engine import chargen as _chargen
+    from combat_engine.story import llm as _llm
 
     production = True
     results = []
@@ -245984,6 +246003,9 @@ def main() -> int:
             print(f"  {name} -- {what}")
         out = Result(name, scored=name not in UNSCORED_DRAW)
         _chargen.SCORED_CHOICES = name not in UNSCORED_DRAW
+        # Whom a typed line is for is asked of a model. A rule that is about that says what
+        # it answers; in every other one nobody answers, and the plain rules decide. #2638.
+        _llm.odds = lambda *_a, **_k: {}
         began = time.perf_counter()
         # **A raising rule is a finding, not the end of the run.** This was
         # a bare `try/finally`, so an exception anywhere in a rule body

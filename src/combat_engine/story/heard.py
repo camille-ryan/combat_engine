@@ -441,14 +441,6 @@ def wonders(speech: str, doing: str, here: Collection[str] = ()) -> bool:
         r"who(?:'s|se| is)? (?:in|on|under|behind|there|inside|outside))", put, re.I)))
 
 
-def to_nobody_named(speech: str, doing: str, here: Collection[str] = ()) -> bool:
-    """May it be put to nobody: no "you", no name called, and nobody told or asked? #2638."""
-    whole = " ".join(f"{speech} {doing}".replace("\u2019", "'").split())
-    names = "|".join(re.escape(w) for n in here for w in n.split() if len(w) > 3) or "(?!)"
-    return bool(whole) and not (_YOU.search(whole) or _SPEAKS.search(doing) or re.search(
-        rf"^\W*(?:{names})\b(?!')|,\s*(?:{names})\W*$", whole, re.I))
-
-
 #: "I murmur to ...", "I lean over to ...": whichever verb it is. #2638.
 _TOWARD = r"(?:to|at|with|beside)"
 
