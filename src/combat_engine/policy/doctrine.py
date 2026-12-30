@@ -1706,7 +1706,7 @@ def threatens_from(world: Any, actor: int) -> int:
     return worst
 
 
-def best_from(world: Any, actor: int, origin: Any) -> float:
+def best_from(world: Any, actor: int, origin: Any, charge: bool = True) -> float:
     """The best expected damage this creature could do from `origin`.
 
     A share of the enemy side's health, so it is the same currency as
@@ -1726,11 +1726,14 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
     It makes the figure a **step** rather than a gradient: non-zero inside charge
     range, zero outside it, flat within. That is the distinction worth having and it
     cannot saturate the way squares-travelled did, because there is only one step.
+
+    It only counts squares, so it is a hope for the next turn. `charge=False` leaves it out,
+    and `best_now` asks for one that can really be made.
     """
     from combat_engine.engine.components import Powers
 
     store = T.memo(world, BEST)
-    key = (_round(world), actor, origin)
+    key = (_round(world), actor, origin, charge)
     hit = store.get(key)
     if hit is not None:
         return hit
@@ -1758,7 +1761,7 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
         best = max(best, hit * caught)
     # The charge, if this square is one it could charge from. Its damage is the
     # basic attack's, since that is what a charge swings.
-    span = charge_reach(world, actor)
+    span = charge_reach(world, actor) if charge else 0
     if span:
         from combat_engine.engine.grid import distance
 
@@ -1778,6 +1781,24 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
     # tactical reason whatever.
     store[key] = best
     return best
+
+
+def best_now(world: Any, actor: int) -> float:
+    """The best expected damage it could do this turn without walking first: a blow from
+    where it stands, or a charge if there is one to make. #2626.
+
+    `best_from` says yes to a charge with somebody in the way, or from two squares off.
+    """
+    from combat_engine.engine.charge import runs
+
+    here, budget = _square_of(world, actor), world.get(actor, Budget)
+    struck, hoped = best_from(world, actor, here, charge=False), best_from(world, actor, here)
+    if hoped <= struck or budget is None or budget.standard <= 0 or budget.move <= 0:
+        return struck
+    store, key = T.memo(world, BEST), (_round(world), actor, "a charge")
+    if key not in store:
+        store[key] = bool(runs(world, actor))
+    return hoped if store[key] else struck
 
 
 def fights_in_melee(world: Any, actor: int) -> bool:
@@ -3276,6 +3297,9 @@ def doctrine_features(
             # Only while the attack is still to come. A charge is the attack, and a
             # second move is paid for with it. #2084.
             gained = best_from(world, actor, dest) - best_from(world, actor, here)
+            if (blow := best_from(world, actor, dest, charge=False)) > 0:
+                # There it can strike this turn, and from here perhaps not. #2626.
+                gained = max(gained, blow - best_now(world, actor))
             if swapped:
                 # A friend is moved as well. What it loses counts and what it gains does
                 # not: a wizard hits harder from the front and should not be put there.
@@ -4136,14 +4160,14 @@ class DoctrinePolicy:
             if second and not mindless(world, actor) and not best_from(world, actor, action.dest) \
                     and not _can_charge_from(world, actor, action.dest):
                 f["closes_distance"] = 0.0
-        if action.kind == "total_defence" and best_from(world, actor, _square_of(world, actor)):
+        if action.kind == "total_defence" and best_now(world, actor):
             # **Camille's rule: total defence is what you do when you have closed as
             # far as you can and still cannot reach anybody.** So it is worth nothing
             # while an attack is available from where the creature already stands --
-            # `best_from` is exactly that question and is already memoised.
+            # `best_now` is exactly that question.
             #
             # Deliberately *not* gated on a charge being available: a charge scores in
-            # the tens and wins on its own merits. Gating on `best_from` alone keeps
+            # the tens and wins on its own merits. Gating on `best_now` alone keeps
             # this one predicate rather than a second copy of the approach rules.
             f["is_total_defence"] = 0.0
         f.update(doctrine_features(world, encounter, actor, action))

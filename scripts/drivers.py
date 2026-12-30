@@ -129993,6 +129993,97 @@ def a_swap_costs_what_the_book_says(out: Result) -> None:
              f"{seen} of {len(menu)} ways to")
 
 
+def it_does_not_count_on_a_charge_it_cannot_make(out: Result) -> None:
+    """Walking up to a foe is worth the blow, when there is no charge from here. #2626.
+
+    The AI only counted squares: near enough was a charge, friends in the way or not. So the
+    walk gained nothing, and a fighter stood still beside a dying friend to the last round.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Budget
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    pol = D.DoctrinePolicy()
+    BESIDE, NEARER = (8, 4), (5, 4)
+
+    def posed(foe: tuple, *friends: tuple) -> tuple:
+        """A fighter's turn at (5, 5), with a foe and some friends standing there."""
+        threat.clear()
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("fighter", 3, [], race="r7"), (5, 5))
+        for at in friends:
+            chargen.spawn(w, chargen.Character("fighter", 3, [], race="r7"), at)
+        spawn(w, "m80", foe)
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(9):
+            if w.turn == me:
+                break
+            enc.advance()
+        threat.keep_up(w)
+        return w, enc, me
+
+    def gain(pose: tuple, dest: tuple) -> float | None:
+        """What walking there adds to its blow. `None`: it can't walk there."""
+        w, enc, me = pose
+        got = [pol.weighed(w, enc, me, a).get("reach_gained", 0.0) for a in legal(w, enc, me)
+               if a.kind == "move" and a.dest == dest]
+        return got[0] if got else None
+
+    def charges(pose: tuple) -> bool:
+        return any(a.kind == "charge" and a.available for a in legal(*pose))
+
+    def near(got: float | None, want: float) -> bool:
+        return got is not None and abs(got - want) < 1e-6
+
+    # Friends on every square a charge at it could end in.
+    shut = posed((8, 5), (7, 4), (7, 5), (7, 6))
+    w, _, me = shut
+    blow = D.best_from(w, me, BESIDE, charge=False)
+    out.that(blow > 0 and not charges(shut) and D.best_from(w, me, (5, 5)) > 0,
+             "three squares off with friends in the way there is no charge, and the count of"
+             " squares alone says there is", f"{blow}, {D.best_from(w, me, (5, 5))}")
+    got = gain(shut, BESIDE)
+    out.that(near(got, blow), "walking round to the foe is worth the whole blow",
+             f"{got}, {blow}")
+    got = gain(shut, NEARER)
+    out.that(near(got, 0.0), "a step to where it still can't strike is worth no blow", f"{got}")
+    idle = next(a for a in legal(*shut) if a.kind == "total_defence")
+    out.that(pol.weighed(*shut, idle).get("is_total_defence") == 1.0,
+             "and defending itself is worth something, as it can strike nobody from here")
+
+    # The same without the friends: it can charge, so the walk adds nothing.
+    open_ = posed((8, 5))
+    got = gain(open_, BESIDE)
+    out.that(charges(open_) and near(got, 0.0),
+             "with nobody in the way it can charge, and walking there adds nothing", f"{got}")
+    idle = next(a for a in legal(*open_) if a.kind == "total_defence")
+    out.that(pol.weighed(*open_, idle).get("is_total_defence") == 0.0,
+             "nor is defending itself worth anything then")
+
+    # A charge covers two squares at least, so nobody charges a foe two squares off.
+    close = posed((7, 5))
+    w, _, me = close
+    got, blow = gain(close, (6, 5)), D.best_from(w, me, (6, 5), charge=False)
+    out.that(not charges(close) and blow > 0 and near(got, blow),
+             "nor is there one at a foe two squares off, and a step up is worth the blow",
+             f"{got}, {blow}")
+
+    # Beside the foe already, a step round it gains nothing.
+    beside = posed((6, 5))
+    got = gain(beside, (6, 4))
+    out.that(near(got, 0.0), "beside the foe, another square beside it adds nothing", f"{got}")
+
+    # Its walk used up, there is no charge left either.
+    open_[0].need(open_[2], Budget).move = 0
+    out.that(D.best_now(open_[0], open_[2]) == 0.0,
+             "and with its walk used up it can't charge any more")
+
+
 def mending_by_turns_is_worth_something(out: Result) -> None:
     """Regeneration is worth the hit points it gives back, to one who can still use them. #2617.
 
@@ -238852,6 +238943,11 @@ DRIVERS = {
         the_ai_takes_a_stance_worth_having,
         "the AI takes a stance for what it adds to its blows, stays in it, and does"
         " not spend a daily just to be in one (#1923)",
+    ),
+    "no_charge_there": (
+        it_does_not_count_on_a_charge_it_cannot_make,
+        "walking up to a foe is worth the blow where no charge can be made from here,"
+        " for friends in the way or too short a run (#2626)",
     ),
     "mends_by_turns": (
         mending_by_turns_is_worth_something,
