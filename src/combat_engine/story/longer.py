@@ -33,10 +33,20 @@ _STAGE = re.compile(r"^\W*(?:stage|hour|day|phase|part|step)\s+\d+\b(?=\s*[:,.(]
                     re.I | re.M)
 _HARD = re.compile(r"^\W*complexity\s*:", re.I | re.M)
 #: "Collapse: A wall begins to fall."
-_NAMED = re.compile(r"^(?P<name>[A-Z][a-z]+(?: [A-Z]?[a-z]+){0,3}): (?=[\"\u201cA-Z])", re.M)
+_NAMED = re.compile(r"^(?P<name>(?:I )?[A-Z][a-z]+(?: [A-Z]?[a-z]+){0,3}): "
+                    r"(?=[\"\u201cA-Z])", re.M)
 #: "sprint away (DC 12 Athletics check)", or with two skills.
 _WAY = re.compile(r"(?P<how>[^,.(]+)\(\s*DC\s*(?P<dc>[\dIlSO]{1,2})\s+"
                   r"(?P<skills>[A-Z]\w+(?: or [A-Z]\w+)*)\s+checks?\s*\)")
+#: "Bluff (DC 10)": the other way round, as a page prints what the party may set going itself.
+_BY = re.compile(r"\b(?P<skill>[A-Z][a-z]+)\s*\(\s*DC\s*(?P<dc>[\dIlSO]{1,2})\s*\)")
+#: That the page pays for such a thing.
+_PAYS = re.compile(r"\bgains?\s+(?:1|one)\s+or\s+more\s+successes", re.I)
+#: What the players are told first, so it reads as an offer and not as done.
+CHANCE = "You see a chance to turn your enemies on each other, or to lead them astray."
+_THEY = re.compile(r"^(?:while [^,]+, )?the (?:characters|adventurers|heroes|PCs|party) ", re.I)
+_SAY = re.compile(r"^(?:or\s+)?(?:they|the (?:characters|adventurers|heroes|PCs|party))?\s*"
+                  r"(?:(?:can|could|might|may)\s+)?(?:use|try|using)?\s+", re.I)
 _TOGETHER = re.compile(r"group\s+(?:skill\s+)?check|at least half", re.I)
 _CAN = re.compile(r"^.*\b(?:could|might|can|may)\b(?: quickly| also| instead)?\s+|"
                   r"^\s*(?:or|and)\s+", re.I)
@@ -138,7 +148,9 @@ def is_long(text: str) -> bool:
 def _joined(pages: list[str]) -> str:
     """The pages as one text, without a box that stands in the middle of a sentence."""
     out = []
-    pages = [_FOOT.sub("", t).replace("\ufffe", "\u00ad").strip() for t in pages]
+    # A scan reads a W as "\\V".
+    pages = [_FOOT.sub("", t).replace("\ufffe", "\u00ad").replace("\\V", "W").strip()
+             for t in pages]
     for text in pages:
         for box in _BOX.finditer(text):
             before = text[:box.start()].rstrip()
@@ -188,6 +200,38 @@ def _hurdles(text: str) -> list[dict[str, Any]]:
     return out
 
 
+def _tricks(text: str) -> list[dict[str, Any]]:
+    """What the party may set going itself, where the page pays successes for it. #2633.
+
+    A page leaves how many to the DM: each is one, as any check here is. Missing it is a
+    failure, as any check here is.
+    """
+    if not _PAYS.search(" ".join(text.split())):
+        return []
+    out = []
+    for _m, said in _parts(text, _NAMED):
+        # Letters off the edge of a scanned page, which stand alone in the line.
+        said = " ".join(w for w in said.split()
+                        if w in "AaI" or re.search(r"\w\w|\d", w) or w[-1:] in ",;.")
+        if not (they := _THEY.match(said)):
+            continue
+        does = re.split(r"(?<=[.!?])\s+", said[they.end():])[0].strip(" .")
+        rows: dict[str, dict[str, Any]] = {}
+        for bit in re.split(r"(?<=[.!?])\s+|,\s+(?=or they\b)", said):
+            found = [(s, w) for w in _BY.finditer(bit) if (s := _skill(w["skill"]))]
+            how = _SAY.sub("", re.sub(r"\s+", " ", re.sub(
+                r"^\s*to\s+", "", _BY.sub("", bit[found[0][1].start():])))) if found else ""
+            # One skill in a sentence says what it is for. A list of them does not.
+            how = re.split(r"\s*\.(?:\s|$)", how)[0].strip(" ,")
+            what = how if len(found) == 1 and len(how) > 12 else does
+            for skill, way in found:
+                rows.setdefault(skill, {"skill": skill, "dc": int(way["dc"].translate(_SCANNED)),
+                                        "what": what})
+        if rows and does:
+            out.append({"sets": f"{CHANCE} The party could {does}.", "primary": [*rows.values()]})
+    return out
+
+
 def read(pages: list[str], level: int, limit: int = FAILURES) -> dict[str, Any]:
     """What the pages say about it as it goes on: `hurdles`, `steps`, `escapes`, `more`,
     and how many `surprises`, where the page says."""
@@ -206,7 +250,7 @@ def read(pages: list[str], level: int, limit: int = FAILURES) -> dict[str, Any]:
         steps.append(step)
     flat = " ".join(text.split())
     more = _MORE.search(flat)
-    return {"hurdles": _hurdles(text), "steps": steps,
+    return {"hurdles": _hurdles(text), "tricks": _tricks(text), "steps": steps,
             "escapes": bool(_GETS_AWAY.search(flat)),
             "surprises": (_COUNT.get(said["n"].lower()) or int(said["n"])
                           if (said := _HOW_MANY.search(flat)) else None),
@@ -311,12 +355,13 @@ def put_in(raw: dict[str, Any], page_text: Callable[[int], str],
             say(f"p{page}: A LONG CHALLENGE PLAYED IN ONE GO: the page runs it through the "
                 "adventure, and prints nothing in the way that could be read")
             continue
+        printed = _mixed(got["hurdles"], got["tricks"])
         together = sum(any("group" in r for r in h["primary"]) for h in got["hurdles"])
         most = SURPRISES if got["surprises"] is None else got["surprises"]
-        more = ours(scene, len(got["hurdles"]) - max(0, together - most), len(spans) * MOST)
+        more = ours(scene, len(printed) - max(0, together - most), len(spans) * MOST)
         if together:
             scene["surprises"] = most
-        scene["spans"], scene["hurdles"] = spans, _mixed(got["hurdles"], more)
+        scene["spans"], scene["hurdles"] = spans, _mixed(printed, more)
         if got["steps"]:
             scene["steps"] = got["steps"]
         if got["escapes"]:
@@ -330,7 +375,8 @@ def put_in(raw: dict[str, Any], page_text: Callable[[int], str],
         for key in ("on_success", "on_failure"):
             scene.pop(key, None)
         say(f"p{page}: a long challenge, through {len(spans)} scenes. The page prints "
-            f"{len(got['hurdles'])} things in the way, and what "
+            f"{len(got['hurdles'])} things in the way, {len(got['tricks'])} tricks the party may "
+            f"try (HOW MUCH ONE IS WORTH IS OURS: one success), and what "
             f"{', '.join(str(s['at']) for s in got['steps']) or 'no'} failure(s) do. "
             f"{len(more)} more things in the way ARE OURS, and WHICH SCENES IT COVERS")
         if together > most and got["surprises"] is None:

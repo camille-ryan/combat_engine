@@ -133404,6 +133404,42 @@ def a_page_can_print_a_long_challenge(out: Result) -> None:
         4: first.replace("continues throughout their stay", "is short"), 5: second}.get(n, ""),
         said.append)
     out.that(plain == book(), "a challenge that isn't long is left as it was")
+    # -- what the party may set going itself, #2633 -------------------------------
+    paid = ("The party can set the two mills against each other. It might gain 1 or more\n"
+            "successes this way.\n"
+            "Bad Flour: The characters talk to a miller, hoping to start\na quarrel. This needs "
+            "Bluff (DC 1O) or Diplomacy (DC 15) to work at all. It is loud.\n"
+            "I Saw It: \\Vhile at the mill, the heroes drop a sack they\nfound UJ. They can use "
+            "Thievery (DC 10) to make it Z seem lost, or they might try calling out using "
+            "Bluff (DC 15) to draw a dog away . UJ\n"
+            "Hours: The mill opens at dawn.\n"
+            "Porridge: The characters eat (DC 10 Endurance check).\n")
+    tricks = [h for h in longer.put_in(book(), lambda n: {
+        4: first, 5: second.replace("WHAT FAILURE", f"{paid}WHAT FAILURE")}.get(n, ""),
+        said.append)["scenes"][1]["hurdles"]]
+    got = [h for h in tricks if h["sets"].startswith(longer.CHANCE)]
+    out.that([h["sets"].removeprefix(longer.CHANCE) for h in got] == [
+        " The party could talk to a miller, hoping to start a quarrel.",
+        " The party could drop a sack they found UJ."],
+        "a trick the page pays successes for comes up as a chance, and other text does not",
+        str([h["sets"] for h in got]))
+    quarrel = "talk to a miller, hoping to start a quarrel"
+    out.that([[(r["skill"], r["dc"], r["what"], "group" in r) for r in h["primary"]]
+              for h in got] == [
+        [("bluff", 10, quarrel, False), ("diplomacy", 15, quarrel, False)],
+        [("thievery", 10, "make it seem lost", False), ("bluff", 15, "draw a dog away", False)]],
+        "at the page's numbers, for one hero, each way in its own words where it has some",
+        str([h["primary"] for h in got]))
+    out.that(len(tricks) == 6 and tricks[0]["sets"] == hurdles[0]["sets"],
+             "each takes the place of one of ours, and what is in the way comes first",
+             str([h["sets"][:30] for h in tricks]))
+    out.that(any("2 tricks" in s and "IS OURS" in s for s in said),
+             "and the import says that what one is worth is ours")
+    free = longer.put_in(book(), lambda n: {
+        4: first, 5: second.replace("WHAT FAILURE", paid.replace("1 or more", "some")
+                                    + "WHAT FAILURE")}.get(n, ""), said.append)
+    out.that(not any(h["sets"].startswith(longer.CHANCE) for h in free["scenes"][1]["hurdles"]),
+             "a page that pays nothing for them has none")
     unsaid = book()
     for s in unsaid["scenes"]:
         s.pop("_pages")
