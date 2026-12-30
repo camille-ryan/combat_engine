@@ -2,26 +2,14 @@
 
 **Changed files only, and that is the whole design.** Pointed at `engine/`
 alone this reports **113** diagnostics, nearly all of them standing debt from
-before it existed; pointed at `scripts/drivers.py` it reports **372**. Fixing
-that backlog is a project and suppressing it is noise, so neither is what this
-is for.
+before it existed. Fixing that backlog is a project and suppressing it is
+noise, so neither is what this is for.
 
-**That drivers figure is a moving target by design** -- `#1398` is working it
-down in slices on Camille's *"carry on"*, and it also grows when the rule
-suite does, so it has read 166, 1,002, 455, 441, 434 and now 372 at different
-times. Do not quote it from here; the command is below and takes seconds.
-
-**The drivers figure said 40 until 2026-12-01, which is 11x out and was the
-most misleading number in this file** -- a reader pricing `#1398` off it would
-have taken a project for an afternoon. It is not drift in the checker: the
-file has grown past 48,000 lines since the figure was taken, and its baseline
-entry still holds **0**. Measured with `typecheck.py scripts/drivers.py`,
-which is one command and the only honest way to quote it. The `113` above is
-left as it was found: pointing this at `src/combat_engine/engine` checks one
-unit and reports *"14 carried, at or below baseline"*, so that number could
-not be reproduced to confirm or correct it -- do not quote it either without
-re-measuring. What it is for is the file you just edited, where the count is normally
-zero and anything it says is yours.
+**`scripts/drivers.py` is clean, and stays at 0.** `#1398` worked it down from
+over 1,000, and the last batch found rules that had asserted nothing: boards
+nobody stood on, and a line of sight asked of a square. What may be missing
+goes through `must`, and a stand-in through `untyped`. The `113` above is left
+as it was found; re-measure before quoting it.
 
 **It paid for itself in its first minute**, which is the measurement that
 justifies it being here. Three bugs in `features/sorcerer.py`, all committed
@@ -37,8 +25,7 @@ them: the branches only run on a `TurnStart` or a `Miss` while the creature
 is in one particular phase, which its board never reaches. That is the gap
 this fills -- not "is the row written", but "would the code run at all".
 
-Not a gate on the backlog. `--all` exists to look at the standing debt
-deliberately, and it is expected to be red.
+`--all` asks the whole project, against what `fixtures/types.json` carries.
 """
 
 from __future__ import annotations
