@@ -842,16 +842,12 @@ def m3007a4(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.RANGED],
     attack=Attack(vs=REF, printed=11),
-    damage=Damage("2d6", 4, dtype=DamageType.NECROTIC),
+    damage=Damage("2d6", 4, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m406a0(c: Cast) -> None:
     """No range printed; read at the reach the m406's other ranged row
     prints, which is 10.
 
-    "Fire and necrotic damage" is one blow of two types and `Damage` carries
-    one. Necrotic is the one written, both are declared as keywords, and a
-    creature resistant to fire alone will therefore take it in full where
-    the printed rule would let the resistance apply.
     """
     if c.strike():
         c.hit()

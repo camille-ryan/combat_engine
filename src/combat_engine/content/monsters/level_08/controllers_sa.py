@@ -2321,13 +2321,13 @@ def m3447a5(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.MELEE],
     attack=Attack(vs=FORT, printed=12),
-    damage=Damage("1d6", 5, dtype=DamageType.FIRE),
+    damage=Damage("1d6", 5, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m3469a0(c: Cast) -> None:
     """A push-and-prone rider reads as a physical, melee strike rather than
     the ranged distance `a1` borrows."""
     if c.strike():
-        c.damage("1d6", 5, dtypes=(DamageType.FIRE, DamageType.NECROTIC))
+        c.hit()
         c.push(2)
         c.prone()
 
@@ -2341,12 +2341,12 @@ def m3469a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.RANGED],
     attack=Attack(vs=REF, printed=12),
-    damage=Damage("1d6", 5, dtype=DamageType.FIRE),
+    damage=Damage("1d6", 5, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m3469a1(c: Cast) -> None:
     if not c.strike():
         return
-    c.damage("1d6", 5, dtypes=(DamageType.FIRE, DamageType.NECROTIC))
+    c.hit()
     c.slide(2)
     victim = c.target
     if victim is None:
@@ -2632,11 +2632,11 @@ def m3472a6(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.MELEE],
     attack=Attack(vs=FORT, printed=12),
-    damage=Damage("1d6", 5, dtype=DamageType.FIRE),
+    damage=Damage("1d6", 5, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m3476a0(c: Cast) -> None:
     if c.strike():
-        c.damage("1d6", 5, dtypes=(DamageType.FIRE, DamageType.NECROTIC))
+        c.hit()
         c.push(2)
         c.prone()
 
@@ -2650,12 +2650,12 @@ def m3476a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.RANGED],
     attack=Attack(vs=REF, printed=12),
-    damage=Damage("1d6", 5, dtype=DamageType.FIRE),
+    damage=Damage("1d6", 5, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m3476a1(c: Cast) -> None:
     if not c.strike():
         return
-    c.damage("1d6", 5, dtypes=(DamageType.FIRE, DamageType.NECROTIC))
+    c.hit()
     c.slide(2)
     victim = c.target
     if victim is None:

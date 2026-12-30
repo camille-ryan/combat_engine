@@ -899,11 +899,10 @@ def m3049a1(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=[Keyword.NECROTIC, Keyword.POISON],
     attack=Attack(vs=FORT, printed=16),
-    damage=Damage("5d6", 5, dtype=DamageType.NECROTIC, kind=LIMITED),
+    damage=Damage("5d6", 5, dtype=[DamageType.NECROTIC, DamageType.POISON], kind=LIMITED),
 )
 def m3049a2(c: Cast) -> None:
-    """Necrotic *and* poison: the header keeps the first of the two printed
-    types and both keywords carry the rest. The two weaknesses are two
+    """The two weaknesses are two
     holds, because a vulnerability is named per damage type and a creature
     can be open to both at once."""
     if c.first:

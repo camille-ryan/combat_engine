@@ -1335,7 +1335,7 @@ def m5817a3(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.DISEASE, Keyword.NECROTIC, Keyword.POISON],
     attack=Attack(vs=REF, printed=13),
-    damage=Damage("3d12", 8, dtype=DamageType.NECROTIC, kind=LIMITED),
+    damage=Damage("3d12", 8, dtype=[DamageType.NECROTIC, DamageType.POISON], kind=LIMITED),
     requires=_m5817_in_head_form,
     requires_text="the m5817 must be in head form",
     recharge_while=_m5817_hidden_from_all,

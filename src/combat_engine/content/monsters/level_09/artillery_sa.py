@@ -18,10 +18,8 @@ Conventions, inherited from the earlier sweeps:
   `else: c.hit(half=True)`;
 * a range band "X/Y" takes the larger number as the single `Ranged`/
   `MeleeOrRanged` value, matching the one precedent already in the tree;
-* a blow of two damage types rolled as one keeps the first in the header
-  and is marked `dropped=("Damage(dtypes=)",)`; two separately named
-  amounts of different types are a header blow plus a second `c.flat`,
-  needing no marker;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * a Hit/Miss pair that deals the *same* amount either way is written by
   calling the header's own `c.hit()` unconditionally and gating only the
   extra rider on whether the attack actually landed.

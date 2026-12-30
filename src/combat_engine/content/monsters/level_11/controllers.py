@@ -516,10 +516,6 @@ def m3080a0(c: Cast) -> None:
     """No range is printed, and melee 1 is what a stat block giving none
     means.
 
-    "Ongoing 10 necrotic and poison" is one burn of two types and an effect
-    holds one, so the first printed type is kept -- the approximation every
-    level below settled on for the same shape.
-
     Taking a second wind away is not `c.forbid`: `actions.legal` gates the
     option on `Powers.times("second-wind")` and never looks at
     `Powers.forbidden`, so forbidding it is silently nothing. Spending the
@@ -532,7 +528,8 @@ def m3080a0(c: Cast) -> None:
     if victim is None:
         return
     c.condition(
-        Condition.DAZED, until=When.SAVE_ENDS, on=victim, ongoing=(10, DamageType.NECROTIC)
+        Condition.DAZED, until=When.SAVE_ENDS, on=victim, ongoing=(10, DamageType.NECROTIC),
+        ongoing_types=(DamageType.NECROTIC, DamageType.POISON)
     )
     known = c.world.get(victim, Powers)
     if known is not None:

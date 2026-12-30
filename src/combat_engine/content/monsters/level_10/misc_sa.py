@@ -540,7 +540,7 @@ def m790a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.FIRE, Keyword.LIGHTNING],
     attack=Attack(vs=ANY, printed=13),
-    damage=Damage("1d8", 6),
+    damage=Damage("1d8", 6, dtype=[DamageType.COLD, DamageType.FIRE, DamageType.LIGHTNING]),
 )
 def m790a1(c: Cast) -> None:
     """"+13 vs. Any ... the beam hits if it hits any defence" is one roll
@@ -554,15 +554,9 @@ def m790a1(c: Cast) -> None:
     condition -- so a creature whose Reflex was being penalised was still
     attacked on whatever it was weakest at before the fight started.
     `query.defence` resolves `ANY` with all three in. #360.
-
-    The damage stays in the body and this row stays in #420's population:
-    it is one roll of three types, `c.hit` forwards `d.dtype` alone, and
-    `Damage` has one field for it."""
+    """
     if c.strike():
-        c.damage(
-            "1d8", 6,
-            dtypes=(DamageType.COLD, DamageType.FIRE, DamageType.LIGHTNING),
-        )
+        c.hit()
 
 
 @power(

@@ -174,8 +174,7 @@ def p10439(c: Cast) -> None:
 def p10440(c: Cast) -> None:
     """`DamageApplied` names its dealer `source`, which nothing the dispatcher
     reads picks up, so the target is taken off the event rather than trusted
-    to the default aim. The printed line is force *and* psychic in one
-    instance; a damage instance carries one type, so it lands as force."""
+    to the default aim."""
     # **Asks what a feat lent it.** This card prints no Augment line, so
     # nothing in its header or its body knows the option exists --
     # `f3170` lends one, and `c.lend_augment`'s own rule is that the
@@ -191,7 +190,7 @@ def p10440(c: Cast) -> None:
     foe = getattr(ev, "source", None)
     if foe is None:
         return
-    c.flat(ev.amount, dtype=DamageType.FORCE, on=foe)
+    c.flat(ev.amount, dtypes=(DamageType.FORCE, DamageType.PSYCHIC), on=foe)
 
 
 @power(

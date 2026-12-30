@@ -2777,12 +2777,12 @@ def m6168a2(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.FEAR, Keyword.IMPLEMENT, Keyword.NECROTIC],
     attack=Attack(vs=WILL, printed=11),
-    damage=Damage("1d10", 8, kind=LIMITED),
+    damage=Damage("1d10", 8, dtype=[DamageType.COLD, DamageType.NECROTIC], kind=LIMITED),
 )
 def m6168a3(c: Cast) -> None:
     if not c.strike():
         return
-    c.damage("1d10", 8, dtypes=(DamageType.COLD, DamageType.NECROTIC))
+    c.hit()
     victim = c.target
     if victim is None:
         return

@@ -28,11 +28,7 @@ in: a saving throw against "the most recent hold standing on it", a form
 that a creature can take and shed, and a conjured companion with no stat
 block. Each is written once, below, and called from every row that needs it.
 
-A few clauses genuinely have no verb. `c.aftereffect()` (an automatic
-consequence once a hold ends, no new roll) and `Damage(dtypes=)` (one roll of
-two damage types) are both reused from elsewhere in the tree rather than
-invented fresh, per `scripts/blocked.py --group`. The others are named at the
-point they come up.
+A clause with no verb is named at the point it comes up.
 """
 
 from __future__ import annotations
@@ -1777,14 +1773,15 @@ def m5602a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.IMPLEMENT, Keyword.NECROTIC, Keyword.POISON],
     attack=Attack(vs=AC, printed=10),
-    damage=Damage("1d8", 2, dtype=DamageType.POISON),
+    damage=Damage("1d8", 2, dtype=[DamageType.NECROTIC, DamageType.POISON]),
 )
 def m5602a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.condition(
-            Condition.SLOWED, Condition.WEAKENED, until=When.SAVE_ENDS,
+            Condition.SLOWED, until=When.SAVE_ENDS,
             ongoing=(5, DamageType.NECROTIC),
+            ongoing_types=(DamageType.NECROTIC, DamageType.POISON),
         )
 
 

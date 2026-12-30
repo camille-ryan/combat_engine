@@ -804,15 +804,10 @@ def m762a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC],
     attack=Attack(vs=REF, printed=10),
-    damage=Damage("1d8", 3, dtype=DamageType.FIRE),
+    damage=Damage("1d8", 3, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m762a1(c: Cast) -> None:
-    """"Fire and necrotic damage" is one roll of two types and a header holds
-    one, so the first printed type is kept and a creature resistant only to
-    the other takes this in full. The same approximation the level below
-    settled on.
-
-    The ally's bonus is gated on who it is swinging at -- "against the
+    """The ally's bonus is gated on who it is swinging at -- "against the
     target" -- and spends itself on the first roll that reads it, which is
     what `once` is for.
     """

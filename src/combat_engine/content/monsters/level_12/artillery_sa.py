@@ -2889,11 +2889,10 @@ def m5692a2(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.PSYCHIC, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=FORT, printed=17),
-    damage=Damage("2d12", 7, dtype=DamageType.PSYCHIC),
+    damage=Damage("2d12", 7, dtype=[DamageType.PSYCHIC, DamageType.COLD]),
 )
 def m5692a3(c: Cast) -> None:
-    """Two printed damage types and one `Damage`: the header keeps the first
-    and both keywords carry the rest. Going insubstantial is the printed
+    """Going insubstantial is the printed
     Effect and happens whether the shot lands or not."""
     if c.strike():
         c.hit()

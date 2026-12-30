@@ -586,21 +586,13 @@ def m2073a2(c: Cast) -> None:
     damage=Damage("4d10", 6, dtype=[DamageType.NECROTIC, DamageType.POISON], kind=LIMITED),
 )
 def m2073a3(c: Cast) -> None:
-    """One blow of two types, which the header cannot say: `Damage` takes a
-    single `dtype`, so the poison half is declared and the necrotic half is
-    the dropped clause. The burn beside it has the same shape and is carried
-    on the same symbol.
-
-    "Save ends both" is one hold carrying the burn and the condition together,
-    which is what `_burn_and_hold` is for -- it also keeps the printed
-    highest-only rule for ongoing damage of a type already standing.
-    """
+    """"Save ends both" is one hold carrying the burn and the condition together."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
     _burn_and_hold(
-        c, victim, 10, DamageType.POISON, conditions=(Condition.WEAKENED,)
+        c, victim, 10, (DamageType.POISON, DamageType.NECROTIC), conditions=(Condition.WEAKENED,)
     )
 
 

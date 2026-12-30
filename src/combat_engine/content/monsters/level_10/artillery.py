@@ -177,13 +177,9 @@ def m417a2(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC],
     attack=Attack(vs=FORT, printed=15),
-    damage=Damage("2d6", 3, dtype=DamageType.FIRE),
+    damage=Damage("2d6", 3, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m417a3(c: Cast) -> None:
-    """"Fire and necrotic damage" is one roll of two types and a header holds
-    one, so the first printed type is kept and a creature resistant only to
-    the other takes this in full -- the approximation the levels below
-    settled on for the same shape."""
     if c.strike():
         c.hit()
 

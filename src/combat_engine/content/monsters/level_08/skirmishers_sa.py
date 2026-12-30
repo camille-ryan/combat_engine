@@ -25,8 +25,8 @@ Conventions, inherited from the seven levels below and from this level's own
   defences is lower" are both read off the board at the moment of the swing
   with a bare `c.attack`, with the printed line's first number kept in the
   header;
-* a card printing two damage types rolled once keeps the first in the header
-  and carries the rest as a keyword (`dropped=("Damage(dtypes=)",)`).
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body.
 
 Two cards print a ref other than their own block's as the actor -- `m2077a4`
 and `m2077a5` say `r36`, the same shape `level_06` and `level_08`'s first

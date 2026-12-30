@@ -24,11 +24,6 @@ both", so the second is ended from the first's `on_end` rather than given a
 duration of its own. The reappearance hangs there too, because the end of
 the hold is the only moment that can be seen, however it ended.
 
-**A printed damage line of two types has nowhere to go in the header.**
-`Damage` holds one `dtype`, so those rows declare none and roll in the body
-with `dtypes=`, and name `Damage(dtypes=)` -- the arrangement
-`soldiers_sa.py` settled on at this level.
-
 **"Takes half damage from everything except force" is the attacker's
 waiver**, not the defender's resistance: `c.insubstantial` halves every
 blow and the exception has to be handed to whoever swings, which is
@@ -2716,16 +2711,9 @@ def _not_dominating(world: World, eid: int) -> bool:
     damage=Damage("2d8", 11, dtype=[DamageType.FORCE, DamageType.NECROTIC]),
 )
 def m5235a0(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header -- `Damage`
-    holds one `dtype` -- so it is rolled in the body as one blow of two
-    types, which is what resistance reads as a unit."""
     if not c.strike():
         return
-    c.damage(
-        "2d8", 11,
-        dtypes=(DamageType.FORCE, DamageType.NECROTIC),
-        detail=c.ref,
-    )
+    c.hit()
     c.slide(3)
 
 
@@ -3134,21 +3122,14 @@ def m5761a0(c: Cast) -> None:
     damage=Damage("2d6", 8, dtype=[DamageType.NECROTIC, DamageType.POISON]),
 )
 def m5761a1(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header, so it is
-    rolled here as one blow of two types.
-
-    "If the target is granting combat advantage" is read off the result of
+    """"If the target is granting combat advantage" is read off the result of
     the swing rather than asked of the board again: a one-shot grant has
     already been spent by the time the blow lands, which is exactly the case
     the rider exists for.
     """
     if not c.strike():
         return
-    c.damage(
-        "2d6", 8,
-        dtypes=(DamageType.NECROTIC, DamageType.POISON),
-        detail=c.ref,
-    )
+    c.hit()
     if c.result is not None and c.result.advantage:
         c.ongoing(10)
 

@@ -14,16 +14,7 @@ the normal one is what `Range` holds; a printed immediate action is that
 action whatever the database's action column says; and a helper written for
 an earlier level is imported rather than copied.
 
-Seven things this file had to settle.
-
-**A burn inside a "save ends both" hold has to obey the highest-only rule
-by hand.** `c.ongoing` enforces it and `Effects.apply` does not, so
-`_held_and_softened` -- which is the only way to get one saving throw for
-two printed halves -- would happily lay a second poison beside a standing
-one. m337a2 swings the same poisoned blade twice at one creature, which is
-exactly the case the rule exists for, so `_burn_and_hold` here checks what
-is standing first: a weaker burn is ended and replaced, a stronger one is
-left alone and the hold carries the condition only.
+What this file had to settle.
 
 **Escaping a grab is `RelationCleared`.** There is no escape action and no
 escape event; a grab is `Relation.GRABBED_BY` and the relation going away
@@ -49,12 +40,6 @@ all reach zero on the same blow. The mirrored packet is dealt with
 `from_attack=False`: it is the damage that already came off the pool, and
 running it through resistance and weakened a second time would count both
 twice. It arms once for the whole group, guarded by its own label.
-
-**Two printed damage types, one `Damage`.** "Ongoing 10 fire and poison
-damage" and "3d6 + 6 poison and psychic damage" are each one packet of two
-types and a header holds one, so the first printed type is kept and a
-creature resistant only to the other takes it in full -- the approximation
-the levels below settled on for the same shape.
 
 **Two elites and no second initiative count.** m2921 and m337 are both
 elite and neither prints a row that acts twice, so neither takes
@@ -153,42 +138,21 @@ def _burn_and_hold(
     c: Cast,
     victim: int,
     amount: int,
-    dtype: DamageType,
+    dtype: DamageType | tuple[DamageType, ...],
     *,
     conditions: tuple[Condition, ...] = (),
     attack: int = 0,
     escalate: Callable[[Effect], None] | None = None,
-) -> Effect:
-    """A "save ends both" hold whose burn obeys the highest-only rule.
+) -> Effect | None:
+    """"Save ends both", where one half is ongoing damage, of one type or of several.
 
-    `c.ongoing` refuses a weaker burn of a type already standing and
-    supersedes a stronger one; `Effects.apply` -- which is the only door to
-    a hold carrying a burn *and* a condition on one saving throw -- does
-    neither. So the check is made here: a weaker standing burn is ended, a
-    stronger one is left where it is and this hold carries the rest of the
-    printed line without a second burn beside it.
+    The highest-only rule is `Effects.apply`'s: a burn that loses to a worse one is
+    dropped, and the rest of the printed line still lands.
     """
-    standing = [
-        eff
-        for eff in c.world.effects.of(victim)
-        if eff.ongoing is not None and eff.ongoing[1] is dtype
-    ]
-    worst = max((eff.ongoing[0] for eff in standing), default=0)
-    if worst >= amount:
-        burn = None
-    else:
-        for eff in standing:
-            c.world.effects.end(eff, "superseded by worse of the same type")
-        burn = (amount, dtype)
-    # `#1326`: `c.condition` composes the conditions, the burn and the
-    # escalate, and `c.penalty(onto=)` joins the modifier -- so the whole
-    # printed sentence is one hold and one saving throw, which is this
-    # helper's own invariant.
-    #
-    # `ongoing=burn` takes `None` for the superseded case above, so one
-    # call serves both branches and the helper still returns the hold.
+    types = dtype if isinstance(dtype, tuple) else (dtype,)
     hold = c.condition(*conditions, until=When.SAVE_ENDS, on=victim,
-                       ongoing=burn, escalate=escalate, label=c.ref)
+                       ongoing=(amount, types[0]), ongoing_types=types,
+                       escalate=escalate, label=c.ref)
     if hold is None:
         return None
     if attack:
@@ -280,10 +244,7 @@ def m269a0(c: Cast) -> None:
     damage=Damage("1d8", 4),
 )
 def m269a1(c: Cast) -> None:
-    """"Ongoing 10 fire and poison damage" is one burn of two types and a
-    hold carries one, so the first printed type is kept.
-
-    "It can use this attack against a target it has grabbed" is a
+    """"It can use this attack against a target it has grabbed" is a
     clarification rather than a rule here: a melee 1 row already reaches
     something the m269 is holding, and nothing in the engine takes the
     swing away for having hold of somebody.
@@ -293,7 +254,7 @@ def m269a1(c: Cast) -> None:
         return
     c.hit()
     _burn_and_hold(
-        c, victim, 10, DamageType.FIRE, conditions=(Condition.WEAKENED,)
+        c, victim, 10, (DamageType.FIRE, DamageType.POISON), conditions=(Condition.WEAKENED,)
     )
 
 
@@ -591,8 +552,7 @@ def m2921a1(c: Cast) -> None:
     moments -- the turn opening, which is the only place the range it began
     at can be noted; any attack roll it makes, which is where "against the
     m2921" is answered; and the turn ending, which is when both halves are
-    judged. Ten fire and necrotic is one packet of two types and the first
-    printed one is kept.
+    judged.
 
     Cover and concealment are computed between two positions at the moment
     of the attack, and `ignore_cover` is an argument to one roll rather
@@ -623,7 +583,7 @@ def m2921a1(c: Cast) -> None:
         watched["armed"] = False
         away = distance_between(c.world, me, victim) > watched["at"]
         if away or not watched["swung"]:
-            c.flat(10, dtype=DamageType.FIRE, on=victim)
+            c.flat(10, dtypes=(DamageType.FIRE, DamageType.NECROTIC), on=victim)
 
     for event, fn, tag in (
         (TurnStart, opened, "turn"),
@@ -974,13 +934,10 @@ def m337a2(c: Cast) -> None:
     ),
     keywords=[Keyword.GAZE, Keyword.POISON, Keyword.PSYCHIC],
     attack=Attack(vs=WILL, printed=19),
-    damage=Damage("3d6", 6, dtype=DamageType.POISON),
+    damage=Damage("3d6", 6, dtype=[DamageType.POISON, DamageType.PSYCHIC]),
 )
 def m337a3(c: Cast) -> None:
-    """"Poison and psychic damage" is one roll of two types and a header holds
-    one, so the first printed type is kept.
-
-    The daze and the weakness are one hold: applied separately the victim
+    """The daze and the weakness are one hold: applied separately the victim
     would get two saving throws against one printed sentence.
     """
     if not c.strike():

@@ -23,9 +23,8 @@ file, are kept:
   one could never be offered at all;
 * `half_on_miss=True` is card data only, so the Miss line is written out as
   `else: c.hit(half=True)` as well;
-* a blow of two or more damage types rolled once keeps the first in the
-  header and is marked `dropped=("Damage(dtypes=)",)`; two separately named
-  amounts are two packets and need no marker;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * a parenthetical "(+N while bloodied)" beside a printed attack total is one
   attack line with two numbers, so the header keeps the printed one -- which
   is what rescales -- and the difference is handed to `c.strike(plus=...)`;

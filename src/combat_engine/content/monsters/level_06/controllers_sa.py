@@ -2371,11 +2371,7 @@ def m3499a0(c: Cast) -> None:
     damage=Damage("1d10", 5, dtype=[DamageType.NECROTIC, DamageType.PSYCHIC], kind=LIMITED),
 )
 def m3499a1(c: Cast) -> None:
-    """One roll of two types; the header keeps the first and the second
-    rides as a keyword, the same trade `level_05/artillery_sa.py`'s
-    `m5886a1` already makes.
-
-    "Moves its speed and makes a basic attack against a target of the
+    """"Moves its speed and makes a basic attack against a target of the
     m3499's choice": the quarry is chosen first so `c.run_at` can walk the
     victim into reach of it -- `c.move` would hand the destinations to the
     decider unordered -- and the swing is still gated on reach, because the

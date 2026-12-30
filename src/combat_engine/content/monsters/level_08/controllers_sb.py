@@ -1289,12 +1289,12 @@ def m5617a0(c: Cast) -> None:
     target=UpTo(2),
     keywords=[Keyword.COLD, Keyword.IMPLEMENT, Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=13),
-    damage=Damage("2d6", 5, dtype=DamageType.COLD),
+    damage=Damage("2d6", 5, dtype=[DamageType.COLD, DamageType.NECROTIC]),
 )
 def m5617a1(c: Cast) -> None:
     if not c.strike():
         return
-    c.damage("2d6", 5, dtypes=(DamageType.COLD, DamageType.NECROTIC))
+    c.hit()
     c.slowed(until=When.EONT)
 
 
@@ -1526,12 +1526,12 @@ def m5757a1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.IMPLEMENT, Keyword.RADIANT],
     attack=Attack(vs=FORT, printed=11),
-    damage=Damage("3d6", 6, dtype=DamageType.COLD),
+    damage=Damage("3d6", 6, dtype=[DamageType.COLD, DamageType.RADIANT]),
 )
 def m5757a2(c: Cast) -> None:
     if not c.strike():
         return
-    c.damage("3d6", 6, dtypes=(DamageType.COLD, DamageType.RADIANT))
+    c.hit()
     _no_sight_past(c, 3)
 
 
@@ -2427,12 +2427,12 @@ def m6075a1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC, Keyword.PSYCHIC],
     attack=Attack(vs=REF, printed=12),
-    damage=Damage("2d8", 5, dtype=DamageType.PSYCHIC),
+    damage=Damage("2d8", 5, dtype=[DamageType.NECROTIC, DamageType.PSYCHIC]),
 )
 def m6075a2(c: Cast) -> None:
     if not c.strike():
         return
-    c.damage("2d8", 5, dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC))
+    c.hit()
     _grief_stricken(c, c.target)
 
 
@@ -2562,7 +2562,7 @@ def m6233a2(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=[Keyword.LIGHTNING, Keyword.THUNDER, Keyword.ZONE],
     attack=Attack(vs=FORT, printed=11),
-    damage=Damage("2d6", 5, dtype=DamageType.LIGHTNING, kind=LIMITED),
+    damage=Damage("2d6", 5, dtype=[DamageType.LIGHTNING, DamageType.THUNDER], kind=LIMITED),
 )
 def m6233a3(c: Cast) -> None:
     """"Lightly obscured to creatures outside it" -- a dim zone, one way.

@@ -222,19 +222,15 @@ def p4900(c: Cast) -> None:
     attack=Attack(WIS, vs=FORT),
 )
 def p4902(c: Cast) -> None:
-    """"Cold **and** necrotic damage" is one roll of two types, and damage
-    here carries one; it is dealt as cold, with both keywords on the row so
-    an immunity to either still reads the card.
-
-    "Immobilized until it escapes, and the zone uses your defences" is an
+    """"Immobilized until it escapes, and the zone uses your defences" is an
     escape check against a zone, which nothing here rolls; a saving throw is
     the closest clock the engine has.
     """
     landed = bool(c.strike())
     if landed:
-        c.damage("2d10", c.wis_mod, dtype=DamageType.COLD)
+        c.damage("2d10", c.wis_mod, dtypes=(DamageType.COLD, DamageType.NECROTIC))
     else:
-        c.half_damage("2d10", c.wis_mod, dtype=DamageType.COLD)
+        c.half_damage("2d10", c.wis_mod, dtypes=(DamageType.COLD, DamageType.NECROTIC))
     victim = c.target
     if victim is None:
         return

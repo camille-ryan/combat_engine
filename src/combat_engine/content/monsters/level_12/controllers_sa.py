@@ -3239,22 +3239,14 @@ def m2348a5(c: Cast) -> None:
     damage=Damage("2d6", 4, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m2522a0(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header -- `Damage`
-    holds one `dtype` -- so it is rolled in the body as one blow of two types,
-    which is what resistance reads as a unit.
-
-    "Invisible to the target until she attacks" is one creature's blindness
+    """"Invisible to the target until she attacks" is one creature's blindness
     and not a general veil, so `to=` names it; the roll is what gives her
     away whether or not it lands, which is why the watch is on `AttackRolled`
     and is torn down with the veil.
     """
     if not c.strike():
         return
-    c.damage(
-        "2d6", 4,
-        dtypes=(DamageType.FIRE, DamageType.NECROTIC),
-        detail=c.ref,
-    )
+    c.hit()
     victim = c.target
     if victim is None:
         return
@@ -5153,9 +5145,7 @@ def m4641a2(c: Cast) -> None:
                   kind=LIMITED, half_on_miss=True),
 )
 def m4641a3(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header -- `Damage`
-    holds one `dtype` -- so it is rolled in the body as one blow of two types,
-    which is what resistance reads as a unit. The Miss line is the same blow
+    """The Miss line is the same blow
     halved, which is what `c.half_damage` is for."""
     if c.strike():
         c.hit()
@@ -5978,9 +5968,7 @@ def m5758a2(c: Cast) -> None:
     damage=Damage("4d8", 2, dtype=[DamageType.COLD, DamageType.THUNDER], kind=LIMITED),
 )
 def m5758a3(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header -- `Damage`
-    holds one `dtype` -- so it is rolled in the body as one blow of two types,
-    which is what resistance reads as a unit. The burn is only for a target
+    """The burn is only for a target
     already held, asked before this row lays nothing of the sort."""
     victim = c.target
     if victim is None:
@@ -5990,12 +5978,7 @@ def m5758a3(c: Cast) -> None:
     )
     if not c.strike(on=victim):
         return
-    c.damage(
-        "4d8", 2,
-        dtypes=(DamageType.COLD, DamageType.THUNDER),
-        on=victim,
-        detail=c.ref,
-    )
+    c.hit(on=victim)
     if stuck:
         c.ongoing(10, DamageType.COLD, on=victim)
 
@@ -6385,16 +6368,9 @@ def m5831a2(c: Cast) -> None:
     damage=Damage("3d6", 5, dtype=[DamageType.COLD, DamageType.RADIANT]),
 )
 def m5831a3(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header -- `Damage`
-    holds one `dtype` -- so it is rolled in the body as one blow of two types,
-    which is what resistance reads as a unit."""
     if not c.strike():
         return
-    c.damage(
-        "3d6", 5,
-        dtypes=(DamageType.COLD, DamageType.RADIANT),
-        detail=c.ref,
-    )
+    c.hit()
     c.slowed(until=When.SAVE_ENDS)
 
 
@@ -6602,15 +6578,8 @@ def m6537a1(c: Cast) -> None:
     damage=Damage("2d8", 11, dtype=[DamageType.COLD, DamageType.FIRE]),
 )
 def m6537a2(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header -- `Damage`
-    holds one `dtype` -- so it is rolled in the body as one blow of two
-    types."""
     if c.strike():
-        c.damage(
-            "2d8", 11,
-            dtypes=(DamageType.COLD, DamageType.FIRE),
-            detail=c.ref,
-        )
+        c.hit()
 
 
 @power(
@@ -6625,14 +6594,8 @@ def m6537a2(c: Cast) -> None:
     damage=Damage("2d8", 11, dtype=[DamageType.COLD, DamageType.FIRE]),
 )
 def m6537a3(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header, so it is
-    rolled in the body as one blow of two types."""
     if c.strike():
-        c.damage(
-            "2d8", 11,
-            dtypes=(DamageType.COLD, DamageType.FIRE),
-            detail=c.ref,
-        )
+        c.hit()
         c.slowed(until=When.SAVE_ENDS)
 
 

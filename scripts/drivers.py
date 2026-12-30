@@ -81336,6 +81336,181 @@ def a_mist_hides_whoever_stands_in_it(out: Result) -> None:
              == [False], "m5930a3 lays its zone where it aims it")
 
 
+def a_blow_of_two_types_is_both(out: Result) -> None:
+    """*"2d6 + 5 cold and lightning damage"* is one blow, and it is both.
+
+    About 80 rows dealt the first type alone, so a creature that resists only that one
+    shrugged off a blow the card says it can't. Each row's code is read against its card,
+    so a new row can't do it again. #2388.
+    """
+    import ast
+    import inspect
+    import re
+
+    from combat_engine import chargen, db
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import AttackDeclared, DamageApplied, TurnStart
+    from combat_engine.engine.types import DamageType, Defense, Relation
+
+    word = "|".join(t.value for t in DamageType if t is not DamageType.UNTYPED)
+    # A card that prints the words for something else, or pays them from another row.
+    elsewhere = {
+        "cf:warlock-f1s0": "p4311's own line", "cf:warlock-f1s1": "a list to choose from",
+        "f1231": "added on the roll", "f1639": "written in p8278", "f2319": "four resistances",
+        "m5440a0": "five resistances", "i3569p1": "a table of eggs",
+        "m3844a0": "a name for the three", "m3844a3": "a name for the three",
+        "p16285": "a name for the two", "p11698": "handed to a helper",
+    }
+    specs: dict[str, str] = {}
+    book = db.game()
+    for table in ("power", "feat", "item_block", "monster_power", "class_feature"):
+        specs.update({r[0]: re.sub(r"\s+", " ", r[1] or "")
+                      for r in book.execute(f"SELECT ref, spec FROM {table}")})
+
+    def pairs(node: ast.AST) -> set[frozenset[str]]:
+        """Every group of damage types written side by side in this code."""
+        got = set()
+        for n in ast.walk(node):
+            if isinstance(n, (ast.Tuple, ast.List)):
+                names = {getattr(e, "attr", getattr(e, "id", "")).lower() for e in n.elts}
+                got.add(frozenset(x for x in names if re.fullmatch(word, x)))
+        return got
+
+    trees: dict[str, ast.Module] = {}
+    short, beside, read = [], [], 0
+    for ref, row in sorted(REGISTRY.items()):
+        printed = {frozenset(re.findall(word, m)) for m in re.findall(
+            rf"\b(?:(?:{word}),? )+and (?:{word}) damage", specs.get(ref, ""))}
+        if not printed or ref in elsewhere or row.unfinished:
+            continue
+        read += 1
+        path = inspect.getsourcefile(row.body) or ""
+        if path not in trees:
+            trees[path] = ast.parse(Path(path).read_text())
+        fn = next((n for n in ast.walk(trees[path]) if isinstance(n, ast.FunctionDef)
+                   and n.name == getattr(row.body, "__name__", "")), None)
+        if fn is None:
+            continue
+        lacks = printed - pairs(fn)
+        if lacks:
+            short.append((ref, [sorted(x) for x in lacks]))
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Call):
+                kw = {k.arg: k.value for k in n.keywords}
+                many = kw.get("dtypes")
+                if isinstance(many, ast.Tuple) and len(many.elts) == 1:
+                    beside.append(ref)
+    out.that(read > 150, "premise: there are cards that print two types", str(read))
+    out.that(not short, "**every blow of two types is written as both**", str(short[:12]))
+    out.that(not beside, "**and nobody gives the second type alone in `dtypes`**, which drops "
+                         "the first", str(beside))
+
+    def board(ref: str, n: int = 1, cls: str = "invoker"):  # noqa: ANN202
+        world = World(Grid(24, 14), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character(cls, 10, [], race="r7"), (6, 6))
+        foes = [loader.spawn(world, "m75", (7, 5 + k), team=Team.ENEMY) for k in range(n)]
+        for who in (me, *foes):
+            hp = world.need(who, Health)
+            hp.max_hp = hp.hp = 500
+        world.encounter = Encounter(world)
+        world.rng.loaded = 19
+        return world, me, foes
+
+    def burning(world: World, who: int) -> list[tuple[int, frozenset[DamageType]]]:
+        return [(e.ongoing[0], frozenset(e.ongoing_types or (e.ongoing[1],)))
+                for e in world.effects.of(who) if e.ongoing]
+
+    # -- a creature that resists one of the two takes all of it.
+    for ref in ("p13939", "m3085a1", "m5602a1"):
+        blows = []
+        kinds = pairs(ast.parse(inspect.getsource(REGISTRY[ref].body)))
+        first = next(iter(sorted(next((k for k in kinds if len(k) == 2), {"fire"}))))
+        for guard in (False, True):
+            world, me, (foe,) = board(ref, cls="cleric")
+            c = Cast(world=world, me=me, ref=ref, origin=(6, 6), target=foe, targets=[foe])
+            if guard:
+                c.resist(50, DamageType(first), on=foe)
+            REGISTRY[ref].body(c)
+            for who_turn in (foe,):
+                world.bus.emit(TurnStart(actor=who_turn, round=1))
+            blows.append([(e.amount, e.dtypes) for e in world.bus.log
+                          if isinstance(e, DamageApplied) and len(e.dtypes) > 1])
+        out.that(bool(blows[0]) and blows[0] == blows[1],
+                 f"{ref}: resisting one of its two types stops nothing", str(blows))
+
+    # -- p11289: the burn goes by how many were hit.
+    for n, amount in ((1, 15), (2, 10), (3, 5), (4, 5)):
+        world, me, foes = board("p11289", n)
+        world.turn = me
+        Cast(world=world, me=me, ref="p11289", origin=(6, 6)).grant_row("p11289", on=me)
+        out.that(use(world, me, "p11289", targets=foes, spend=False), "(p11289 is used)")
+        both = frozenset({DamageType.FIRE, DamageType.RADIANT})
+        out.that([burning(world, f) for f in foes] == [[(amount, both)]] * n,
+                 f"p11289: {n} hit, ongoing {amount} fire and radiant",
+                 str([burning(world, f) for f in foes]))
+
+    # -- "save ends all" is one hold.
+    world, me, (foe,) = board("i3337p1")
+    c = Cast(world=world, me=me, ref="i3337p1", origin=(6, 6), target=foe, targets=[foe])
+    REGISTRY["i3337p1"].body(c)
+    rel = world.relations
+    cold = frozenset({DamageType.COLD, DamageType.NECROTIC})
+    out.that(burning(world, foe) == [(5, cold)] and c.heal(10, on=foe) == 0
+             and me in rel.targets(Relation.GRANTS_CA_TO, foe),
+             "i3337p1: one burn of 5, no healing, and an opening for its thrower",
+             str(burning(world, foe)))
+    world.effects.end(next(e for e in world.effects.of(foe) if e.ongoing), "saved")
+    world.need(foe, Health).hp = 100
+    c.heal(10, on=foe)
+    out.that(world.need(foe, Health).hp > 100
+             and me not in rel.targets(Relation.GRANTS_CA_TO, foe),
+             "**i3337p1: one save ends all of it**")
+
+    # -- m5941a1: so does the save, and so does m5941 turning on it.
+    for how in ("saves", "is attacked"):
+        world, me, (foe,) = board("m5941a1")
+        c = Cast(world=world, me=me, ref="m5941a1", origin=(6, 6), target=foe, targets=[foe])
+        REGISTRY["m5941a1"].body(c)
+
+        def held(world: World = world, me: int = me, foe: int = foe) -> bool:
+            ev = AttackDeclared(attacker=foe, target=me, power="m75a0", vs=Defense.AC)
+            world.bus.emit(ev)
+            return ev.cancelled
+
+        out.that(held() and len(burning(world, foe)) == 1, "m5941a1: burning, and barred")
+        if how == "saves":
+            world.effects.end(next(e for e in world.effects.of(foe) if e.ongoing), "saved")
+        else:
+            world.bus.emit(AttackDeclared(attacker=me, target=foe, power="m5941a0",
+                                          vs=Defense.AC))
+        out.that(not held() and not burning(world, foe), f"m5941a1: over when it {how}")
+
+    # -- m964a3: the hand is sustained, so the hand is what squeezes.
+    world, me, (foe,) = board("m964a3")
+    c = Cast(world=world, me=me, ref="m964a3", origin=(6, 6), target=foe, targets=[foe])
+    REGISTRY["m964a3"].body(c)
+    before = world.need(foe, Health).hp
+    for eff in list(world.effects.live.values()):
+        if eff.sustain_cost is not None:
+            world.effects.sustain(eff)
+    out.that(world.need(foe, Health).hp < before, "**m964a3: sustaining the hand hurts**")
+
+    # -- a worse burn takes the burn, and leaves what else the first hold carried.
+    from combat_engine.content.monsters.level_13.soldiers import _burn_and_hold
+    from combat_engine.engine import Condition
+
+    world, me, (foe,) = board("m269a1")
+    c = Cast(world=world, me=me, ref="m269a1", origin=(6, 6), target=foe, targets=[foe])
+    _burn_and_hold(c, foe, 5, DamageType.FIRE, conditions=(Condition.WEAKENED,))
+    _burn_and_hold(c, foe, 10, DamageType.FIRE, attack=2)
+    out.that(c.is_(Condition.WEAKENED, on=foe) and [n for n, _t in burning(world, foe)] == [10],
+             "**a worse burn puts out the burn, and not the weakness beside it**",
+             str(burning(world, foe)))
+
+
 def a_zone_walks_and_bites_where_it_stands(out: Result) -> None:
     """*"You can move the zone up to 5 squares as a move action."*
 
@@ -244967,6 +245142,8 @@ DRIVERS = {
                   "a cloud blinds everybody in it but its maker (#2388)"),
     "mist": (a_mist_hides_whoever_stands_in_it,
              "an obscured zone hides who is in it, and is no wall (#2388)"),
+    "both_types": (a_blow_of_two_types_is_both,
+                   "a blow printing two damage types is both of them (#2388)"),
     "zones_walk": (a_zone_walks_and_bites_where_it_stands,
                    "a zone moves for its printed action and bites where it stands (#2388)"),
     "after_the_charge": (a_flurry_follows_the_charge,

@@ -103,10 +103,10 @@ def _oath_rider(c: Cast, fn: Any) -> None:
     c.watch(Hit, landed, until=When.ENCOUNTER, on=me, label=f"{c.ref} oath")
 
 
-def _extra(c: Cast, dtype: DamageType) -> None:
+def _extra(c: Cast, *dtypes: DamageType) -> None:
     """"Your avenger encounter attack powers deal 3 extra <type> damage
     against your oath of enmity target"."""
-    _oath_rider(c, lambda ev: c.flat(3, dtype=dtype, on=ev.target))
+    _oath_rider(c, lambda ev: c.flat(3, dtypes=dtypes, on=ev.target))
 
 
 @power(
@@ -224,13 +224,8 @@ def p11695(c: Cast) -> None:
     attack=Attack(WIS, vs=REF),
 )
 def p11698(c: Cast) -> None:
-    """"3 extra lightning and thunder damage" is one packet of two types,
-    which `DamageType` cannot hold. Dealt as the first of the two printed
-    rather than as two packets, which would double it -- the same call
-    `paladin/level_9.py` made for its necrotic and psychic row.
-    """
     _swing(c)
-    _extra(c, DamageType.LIGHTNING)
+    _extra(c, DamageType.LIGHTNING, DamageType.THUNDER)
 
 
 @power(

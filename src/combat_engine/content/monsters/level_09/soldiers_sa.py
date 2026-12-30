@@ -2646,7 +2646,7 @@ def m5877a3(c: Cast) -> None:
     cold stays there as the data a rescale reads, and the body deals the
     real two-typed version instead of calling `c.hit`."""
     if c.strike():
-        c.damage("3d6", 7, dtypes=(DamageType.COLD, DamageType.NECROTIC))
+        c.hit()
         c.slowed(until=When.EONT)
 
 
@@ -2658,7 +2658,7 @@ def m5877a3(c: Cast) -> None:
 )
 def m5877a4(c: Cast) -> None:
     if c.strike():
-        c.damage("3d6", 7, dtypes=(DamageType.COLD, DamageType.NECROTIC))
+        c.hit()
         c.immobilized(until=When.EONT)
 
 
@@ -2828,7 +2828,7 @@ def m5926a3(c: Cast) -> None:
 )
 def m5962a0(c: Cast) -> None:
     if c.strike():
-        c.damage("3d6", 6, dtypes=(DamageType.FIRE, DamageType.PSYCHIC))
+        c.hit()
     c.mark()
 
 
@@ -2844,9 +2844,9 @@ def m5962a1(c: Cast) -> None:
     but the only reading with a fact behind it."""
     victim = c.target
     if c.strike():
-        c.damage("3d10", 5, dtypes=(DamageType.FIRE, DamageType.PSYCHIC))
+        c.hit()
     else:
-        c.half_damage("3d10", 5, dtypes=(DamageType.FIRE, DamageType.PSYCHIC))
+        c.hit(half=True)
     if victim is None:
         return
     here = _square_of(c, victim)

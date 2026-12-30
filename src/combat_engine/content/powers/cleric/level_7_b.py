@@ -8,11 +8,6 @@ Three notes apply across the batch.
 nothing reads one, so the rows printed with it are declared with the
 keywords the engine has.
 
-**A packet of two damage types.** "Lightning and thunder damage" and "cold
-and radiant damage" are each one packet, and `DamageType` holds one type;
-each is dealt as the first of the two printed rather than as two packets,
-which would double it. `paladin/level_3.py` settled that reading.
-
 **Compulsory opportunity attacks** -- two rows print one -- go through
 `c.provoke`, which opens the window a controller answers. The engine never
 decides what goes in one, so on a board with no policy installed these open
@@ -148,7 +143,7 @@ def p12640(c: Cast) -> None:
     """
     victim = c.target
     if c.strike():
-        c.damage(c.w(2, ranged=False), c.wis_mod, dtype=DamageType.LIGHTNING)
+        c.damage(c.w(2, ranged=False), c.wis_mod, dtypes=(DamageType.LIGHTNING, DamageType.THUNDER))
     if victim is None:
         return
     landing = sorted(
@@ -315,7 +310,8 @@ def p14264(c: Cast) -> None:
         if ev.target != c.me and ev.target not in c.allies():
             return
         spent.append(True)
-        c.flat(5 + c.wis_mod, dtype=DamageType.COLD, on=victim, from_attack=False)
+        c.flat(5 + c.wis_mod, dtypes=(DamageType.COLD, DamageType.RADIANT),
+               on=victim, from_attack=False)
 
     hold = c.watch(Hit, backlash, until=When.EOTNT, on=victim, label=c.ref)
     hold.subs.append(c.world.bus.on(Miss, backlash, owner=c.me))

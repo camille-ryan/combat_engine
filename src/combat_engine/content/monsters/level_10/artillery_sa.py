@@ -16,10 +16,8 @@ Conventions, inherited from the earlier sweeps:
 * a printed range band "X/Y" takes the **first** number;
 * `half_on_miss=True` is card data only -- a Miss line is also written as
   `else: c.hit(half=True)`;
-* a blow of two damage types rolled once keeps the first in the header and
-  is marked `dropped=("Damage(dtypes=)",)`; two separately named amounts of
-  different types are a header blow plus a second `c.flat`, needing no
-  marker;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * "Requirement: must be in <form>" is asked in the body, never `requires=`
   on a trait -- `turns.arm_traits_of` arms a trait once and a Requirement
   that starts false is refused for the whole fight.

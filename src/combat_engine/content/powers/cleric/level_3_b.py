@@ -17,9 +17,7 @@ A **second ending** -- "until an ally misses with a melee attack" -- is a
 second watch that ends the first thing, since only one duration can sit on
 an effect.
 
-`p14263`'s "cold and radiant" is one packet of two types, which `DamageType`
-cannot hold; it is dealt as the first of the two printed, the reading
-`paladin/level_3.py` settled. `p14300`'s weapon clause asks for a category
+`p14300`'s weapon clause asks for a category
 `Gear` does not record; see the report.
 """
 
@@ -363,7 +361,7 @@ def p14250(c: Cast) -> None:
 )
 def p14263(c: Cast) -> None:
     if c.strike():
-        c.damage(c.w(2), c.wis_mod, dtype=DamageType.COLD)
+        c.damage(c.w(2), c.wis_mod, dtypes=(DamageType.COLD, DamageType.RADIANT))
     c.slowed(until=When.EONT)
 
 

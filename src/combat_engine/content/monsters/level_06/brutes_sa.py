@@ -3296,7 +3296,7 @@ _M6115_DOWN = "the m6115 drops to 0 hit points"
     target=EACH_ENEMY,
     keywords=[Keyword.NECROTIC, Keyword.POISON],
     attack=Attack(vs=FORT, printed=9),
-    damage=Damage("", 6, kind=MINION),
+    damage=Damage("", 6, dtype=[DamageType.NECROTIC, DamageType.POISON], kind=MINION),
     trigger=_M6115_DOWN,
     on=Trigger(Dropped, about_me, _M6115_DOWN),
 )

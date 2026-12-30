@@ -20,8 +20,8 @@ Conventions, inherited from the level 1-8 lurker sweeps:
   relation to the caster and not a condition anybody carries;
 * a printed escape DC has nowhere to go -- every grab here is
   `dropped=("c.grab(dc=)",)`;
-* a blow of two damage types rolled once keeps the first in the header and
-  carries the rest as a keyword, marked `dropped=("Damage(dtypes=)",)`;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * "alters its physical form... retains its statistics" is a disguise with
   no mechanical change at all, declared `out_of_combat=True`.
 

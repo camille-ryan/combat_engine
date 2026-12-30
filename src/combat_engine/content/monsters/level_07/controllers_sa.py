@@ -258,7 +258,7 @@ def _forbid_everything(c: Cast, victim: int, *, until: When) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.RANGED],
     attack=Attack(vs=REF, printed=11),
-    damage=Damage("2d6", 4, dtype=DamageType.NECROTIC),
+    damage=Damage("2d6", 4, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m1108a0(c: Cast) -> None:
     """No range printed; read at the reach `a1` prints, the way
@@ -815,7 +815,7 @@ def m1831a4(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.RANGED],
     attack=Attack(vs=REF, printed=11),
-    damage=Damage("2d6", 4, dtype=DamageType.NECROTIC),
+    damage=Damage("2d6", 4, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m2244a0(c: Cast) -> None:
     if c.strike():
@@ -2718,12 +2718,9 @@ def m3999a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.POISON, Keyword.MELEE],
     attack=Attack(vs=AC, printed=12),
-    damage=Damage("1d10", 5, dtype=DamageType.FIRE),
+    damage=Damage("1d10", 5, dtype=[DamageType.FIRE, DamageType.POISON]),
 )
 def m3999a1(c: Cast) -> None:
-    """One roll of two types via `c.hit()`; fire stays in the header,
-    poison rides as a keyword, the same judgment call this level's
-    `controllers.py` makes for `m406a0`."""
     if c.strike():
         c.hit()
 
@@ -3976,7 +3973,7 @@ def m5833a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC, Keyword.MELEE],
     attack=Attack(vs=REF, printed=10),
-    damage=Damage("3d6", 5, dtype=DamageType.FIRE),
+    damage=Damage("3d6", 5, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m5833a1(c: Cast) -> None:
     if c.strike():
@@ -3994,7 +3991,7 @@ def m5833a1(c: Cast) -> None:
     target=UpTo(2),
     keywords=[Keyword.NECROTIC, Keyword.PSYCHIC, Keyword.RANGED],
     attack=Attack(vs=WILL, printed=10),
-    damage=Damage("3d6", 5, dtype=DamageType.NECROTIC),
+    damage=Damage("3d6", 5, dtype=[DamageType.NECROTIC, DamageType.PSYCHIC]),
 )
 def m5833a2(c: Cast) -> None:
     if not c.strike():

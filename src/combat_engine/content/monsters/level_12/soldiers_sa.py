@@ -873,8 +873,7 @@ def m115830a2(c: Cast) -> None:
 
     `c.add_target` adds to the use this one is nested *inside*, not to this
     one, so the only way to guarantee that creature is swung at is to walk
-    the list here. A two-type damage line has nowhere to go in the header --
-    `Damage` holds one `dtype` -- so it is rolled in the body and named.
+    the list here.
     """
     foe = _triggering_attacker(c)
     if foe is None:
@@ -885,12 +884,7 @@ def m115830a2(c: Cast) -> None:
     for who in reached:
         if not c.strike(on=who):
             continue
-        c.damage(
-            "2d6",
-            3,
-            dtypes=(DamageType.POISON, DamageType.PSYCHIC),
-            on=who,
-        )
+        c.hit(on=who)
         if who == foe:
             c.stunned(until=When.EOT, on=who)
 
@@ -3532,7 +3526,7 @@ def m4251a2(c: Cast) -> None:
 def m4251a3(c: Cast) -> None:
     if not c.strike():
         return
-    c.damage("2d10", 3, dtypes=(DamageType.RADIANT, DamageType.THUNDER))
+    c.hit()
     c.dazed(until=When.SAVE_ENDS)
 
 

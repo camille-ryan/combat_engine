@@ -14,9 +14,8 @@ The conventions of the eleven levels below are kept:
   `EACH_CREATURE`; one naming no target set at all takes **enemies**;
 * `half_on_miss=True` is card data only, so the Miss line is written out as
   `else: c.hit(half=True)` as well;
-* a blow of two damage types rolled once keeps the first in the header and is
-  marked `dropped=("Damage(dtypes=)",)`; two separately named amounts are two
-  packets and need no marker;
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * a helper written for an earlier level is imported rather than copied, and
   the four written for `controllers.py` beside this file are imported too.
 
@@ -1862,8 +1861,7 @@ def m2615a2(c: Cast) -> None:
     ),
 )
 def m2615a3(c: Cast) -> None:
-    """One blow of five types. The header holds one of them; the printed
-    parenthetical repeats the base attack total rather than raising it, which
+    """The printed parenthetical repeats the base attack total rather than raising it, which
     is the card re-totalling and not a second modifier."""
     if c.strike():
         c.hit()

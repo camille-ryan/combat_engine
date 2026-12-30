@@ -22,9 +22,7 @@ ones that decide most rows here:
   still has nowhere to live -- `Target` filters side, count and size -- so
   `_restricted_to` redirects and the marker is
   `dropped=("Target.condition",)`;
-* a two-type damage line has nowhere to live in the header, since `Damage`
-  holds one `dtype`, so it is rolled in the body as one blow of two types
-  and marked `dropped=("Damage(dtypes=)",)`;
+* a blow of two types is `Damage(dtype=[A, B])`;
 * an Aftereffect is `dropped=("c.aftereffect()",)`: it is a second hold that
   lands when the first one *ends by a save*, and `on_end` fires for the
   encounter teardown too, so writing it there would pay out on a creature
@@ -1337,16 +1335,10 @@ def m1570a1(c: Cast) -> None:
     damage=Damage("2d8", 7, dtype=[DamageType.FIRE, DamageType.NECROTIC]),
 )
 def m1570a2(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header -- `Damage`
-    holds one `dtype` -- so it is rolled in the body as one blow of two
-    types, which is what resistance reads as a unit. An area burst with no
+    """An area burst with no
     printed target set catches everybody standing in it."""
     if c.strike():
-        c.damage(
-            "2d8", 7,
-            dtypes=(DamageType.FIRE, DamageType.NECROTIC),
-            detail=c.ref,
-        )
+        c.hit()
 
 
 @power(
@@ -3311,16 +3303,9 @@ def m3929a1(c: Cast) -> None:
     damage=Damage("1d10", 6, dtype=[DamageType.COLD, DamageType.FIRE]),
 )
 def m3929a2(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header -- `Damage`
-    holds one `dtype` -- so it is rolled in the body as one blow of two
-    types, which is what resistance reads as a unit."""
     if not c.strike():
         return
-    c.damage(
-        "1d10", 6,
-        dtypes=(DamageType.COLD, DamageType.FIRE),
-        detail=c.ref,
-    )
+    c.hit()
     c.slide(3)
     c.dazed(until=When.SAVE_ENDS)
 
@@ -3347,11 +3332,7 @@ def m3929a3(c: Cast) -> None:
     burst, which is what `c.last` guards.
     """
     if c.strike():
-        c.damage(
-            "3d10", 6,
-            dtypes=(DamageType.COLD, DamageType.FIRE),
-            detail=c.ref,
-        )
+        c.hit()
     if c.last:
         c.teleport(20)
 
@@ -3716,14 +3697,8 @@ def m4038a0(c: Cast) -> None:
     damage=Damage("2d8", 6, dtype=[DamageType.PSYCHIC, DamageType.COLD]),
 )
 def m4038a1(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header, so it is
-    rolled in the body as one blow of two types."""
     if c.strike():
-        c.damage(
-            "2d8", 6,
-            dtypes=(DamageType.PSYCHIC, DamageType.COLD),
-            detail=c.ref,
-        )
+        c.hit()
         c.push(2)
 
 
@@ -3786,7 +3761,7 @@ def m4038a3(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=[Keyword.LIGHTNING, Keyword.PSYCHIC],
     attack=Attack(vs=AC, printed=18),
-    damage=Damage("1d10", 6, kind=LIMITED),
+    damage=Damage("1d10", 6, dtype=[DamageType.LIGHTNING, DamageType.PSYCHIC], kind=LIMITED),
     trigger=_M4038_SHOVED,
     on=Trigger(ForcedMove, targets_me, _M4038_SHOVED),
 )
@@ -4125,15 +4100,11 @@ def m5221a0(c: Cast) -> None:
     damage=Damage("2d10", 10, dtype=[DamageType.COLD, DamageType.NECROTIC]),
 )
 def m5221a1(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header. "Until the end
+    """"Until the end
     of **its** next turn" is the victim's clock, which is `When.EOTNT` and not
     `EONT`."""
     if c.strike():
-        c.damage(
-            "2d10", 10,
-            dtypes=(DamageType.COLD, DamageType.NECROTIC),
-            detail=c.ref,
-        )
+        c.hit()
         c.slowed(until=When.EOTNT)
 
 
@@ -5278,17 +5249,13 @@ def m6587a0(c: Cast) -> None:
     damage=Damage("2d8", 6, dtype=[DamageType.COLD, DamageType.FORCE]),
 )
 def m6587a1(c: Cast) -> None:
-    """A two-type damage line has nowhere to go in the header. "Vulnerable 5
+    """"Vulnerable 5
     to all damage" is `c.vulnerable` with no type, and the opening is the
     whole enemy side of the victim, which from this creature's side is
     `team`."""
     if not c.strike():
         return
-    c.damage(
-        "2d8", 6,
-        dtypes=(DamageType.COLD, DamageType.FORCE),
-        detail=c.ref,
-    )
+    c.hit()
     c.grants_advantage(until=When.EONT, to="team")
     c.vulnerable(5, until=When.EONT)
 
@@ -5302,7 +5269,8 @@ def m6587a1(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=[Keyword.COLD, Keyword.THUNDER, Keyword.ZONE],
     attack=Attack(vs=FORT, printed=16),
-    damage=Damage("3d6", 15, dtype=DamageType.COLD, kind=LIMITED, half_on_miss=True),
+    damage=Damage("3d6", 15, dtype=[DamageType.COLD, DamageType.THUNDER],
+                  kind=LIMITED, half_on_miss=True),
 )
 def m6587a2(c: Cast) -> None:
     """The miss line is written out, because `half_on_miss=True` is declared

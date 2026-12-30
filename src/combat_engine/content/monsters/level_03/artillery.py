@@ -7,11 +7,7 @@ out of the attack and rescales the damage.
 
 Two things this file had to settle that level 2 never met.
 
-**Damage of two types.** `Damage(dtype=...)` holds one, and two rows here
-print "cold and lightning" and "fire and thunder". Both keywords go in
-`keywords`, so anything reading the kind of attack it was still sees both;
-the header keeps the first printed type, which is what the resistance check
-reads. See the report: the field wants a set.
+**Damage of two types** is `Damage(dtype=[A, B])`, with both words in `keywords`.
 
 **"Includes an ally in the blast or burst."** A modifier's gate is handed
 the attacker, the target and the power ref, and never the rest of the
@@ -363,13 +359,12 @@ def m2824a5(c: Cast) -> None:
     reach=CloseBlast(3),
     target=EACH_OTHER,
     keywords=[Keyword.COLD, Keyword.LIGHTNING],
-    damage=Damage("2d6", 5, dtype=DamageType.COLD, kind=LIMITED, half_on_miss=True),
+    damage=Damage("2d6", 5, dtype=[DamageType.COLD, DamageType.LIGHTNING],
+                  kind=LIMITED, half_on_miss=True),
     attack=Attack(vs=REF, printed=6),
 )
 def m2824a6(c: Cast) -> None:
-    """Cold *and* lightning: the header keeps the first of the two printed
-    types and both keywords carry the rest. Only the hit dazes; the miss is
-    the half damage and nothing else."""
+    """Only the hit dazes; the miss is the half damage and nothing else."""
     if c.strike():
         c.hit()
         c.dazed(until=When.EONT)
@@ -386,7 +381,7 @@ def m2824a6(c: Cast) -> None:
     target=EACH_CREATURE,
     keywords=[Keyword.FIRE, Keyword.THUNDER, Keyword.AREA],
     attack=Attack(vs=REF, printed=6),
-    damage=Damage("1d10", 4, dtype=DamageType.FIRE),
+    damage=Damage("1d10", 4, dtype=[DamageType.FIRE, DamageType.THUNDER]),
 )
 def m2824a7(c: Cast) -> None:
     """Creatures in the burst, not enemies: it catches its own side as

@@ -19,8 +19,8 @@ Conventions, inherited from `level_09/controllers_sa.py` and this level's own
   `EACH_CREATURE`;
 * "Hit: X. Effect: Y" with the Effect on its own line is unconditional --
   it happens on a miss too;
-* a blow of two printed types rolled once keeps the first in the header
-  and the rest as keywords (`dropped=("Damage(dtypes=)",)`);
+* a blow of two damage types is `Damage(dtype=[A, B])` in the header and
+  `dtypes=(A, B)` in the body;
 * "+N vs <defence>, no roll at all" -- a card with no attack line and no
   defence to roll against lays its conditions outright
   (`dropped=("compendium.attack_line",)`), the established defect -- the
@@ -1857,7 +1857,7 @@ def m3253a2(c: Cast) -> None:
 def m3253a3(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.ongoing(5, DamageType.FIRE)
+        c.ongoing(5, dtypes=(DamageType.FIRE, DamageType.RADIANT))
     else:
         c.hit(half=True)
 
@@ -3251,7 +3251,7 @@ def m5631a2(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.IMPLEMENT, Keyword.PSYCHIC],
     attack=Attack(vs=FORT, printed=13),
-    damage=Damage("3d8", 6, dtype=DamageType.COLD, half_on_miss=True),
+    damage=Damage("3d8", 6, dtype=[DamageType.COLD, DamageType.PSYCHIC], half_on_miss=True),
 )
 def m5631a3(c: Cast) -> None:
     victim = c.target
@@ -3259,7 +3259,7 @@ def m5631a3(c: Cast) -> None:
     if not c.strike():
         c.hit(half=True)
         if victim is not None:
-            c.ongoing(5, DamageType.COLD, on=victim)
+            c.ongoing(5, dtypes=(DamageType.COLD, DamageType.PSYCHIC), on=victim)
         return
     c.hit()
     if victim is None:
@@ -3269,14 +3269,14 @@ def m5631a3(c: Cast) -> None:
     # conditions happily; the verb is about the HOLD, not the word.
     hold = c.condition(
         on=victim, until=When.SAVE_ENDS,
-        relations=[(Relation.GRANTS_CA_TO, victim, c.me)],
-        ongoing=(5, DamageType.COLD),
+        relations=[(Relation.GRANTS_CA_TO, victim, who) for who in (c.me, *c.allies())],
+        ongoing=(5, DamageType.COLD), ongoing_types=(DamageType.COLD, DamageType.PSYCHIC),
     )
 
     def nearby(ev: TurnStart) -> None:
         if hold.ended or ev.actor not in c.enemies() or not adjacent(c.world, ev.actor, victim):
             return
-        c.flat(5, dtype=DamageType.COLD, on=ev.actor)
+        c.flat(5, dtypes=(DamageType.COLD, DamageType.PSYCHIC), on=ev.actor)
 
     hold.subs.append(c.world.bus.on(TurnStart, nearby, owner=c.me))
 
@@ -5204,7 +5204,7 @@ def m6692a0(c: Cast) -> None:
         return
     c.hit()
     victim = c.target
-    burn = c.ongoing(5, DamageType.FIRE)
+    burn = c.ongoing(5, dtypes=(DamageType.FIRE, DamageType.NECROTIC))
     if victim is None or burn is None:
         return
     me, label = c.me, str(burn)
@@ -5401,7 +5401,7 @@ def m964a2(c: Cast) -> None:
 
     def tick(ev: TurnStart) -> None:
         if ev.actor in c.in_squares(area, side="any"):
-            c.flat(5, dtype=DamageType.COLD, on=ev.actor)
+            c.flat(5, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=ev.actor)
 
     c.conceal_in(zone, side="any")
 
@@ -5437,16 +5437,16 @@ def m964a3(c: Cast) -> None:
     c.hit()
     if victim is None:
         return
-    hold = c.grab(on=victim)
-    conjured = c.conjure(label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    c.grab(on=victim)
+    hand = c.conjure(label=c.ref, until=When.SUSTAIN, sustain=MINOR)
 
     def resustain() -> None:
         if victim in c.grabbing(of=c.me):
-            c.flat(c.roll("1d8") + 8, dtype=DamageType.COLD, on=victim)
+            c.flat(c.roll("1d8") + 8, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=victim)
 
-    if hold is not None:
-        c.on_sustain(hold, resustain)
-    _ = conjured
+    # The hand is what is sustained, and not the grab.
+    held = next((e for e in c.world.effects.of(hand) if e.label == c.ref), None) if hand else None
+    c.on_sustain(held, resustain)
 
 
 @power(

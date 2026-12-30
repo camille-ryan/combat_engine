@@ -1803,10 +1803,7 @@ def m3558a2(c: Cast) -> None:
     keywords=[Keyword.FIRE, Keyword.NECROTIC],
 )
 def m3558a3(c: Cast) -> None:
-    """The rider pays one type, as the attack it rides does: `c.damage` takes
-    `dtypes` but the helper every one of these traits shares takes one, and a
-    second copy of the rider would pay twice for one printed sentence."""
-    _typed_advantage_rider(c, "1d8", dtype=DamageType.FIRE)
+    _typed_advantage_rider(c, "1d8", dtype=(DamageType.FIRE, DamageType.NECROTIC))
 
 
 # --------------------------------------------------------------------------

@@ -247,13 +247,9 @@ def m173a2(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.THUNDER],
     attack=Attack(vs=AC, printed=14),
-    damage=Damage("1d8", 2, dtype=DamageType.COLD),
+    damage=Damage("1d8", 2, dtype=[DamageType.COLD, DamageType.THUNDER]),
 )
 def m2938a0(c: Cast) -> None:
-    """"Cold and thunder damage" is one roll of two types and a header holds
-    one, so the first printed type is kept and a creature resistant only to
-    the other takes this in full. The approximation the level below settled
-    on for the same shape."""
     if c.strike():
         c.hit()
 
@@ -281,7 +277,7 @@ def _has_quarry(world: World, eid: int) -> bool:
     target=Target("enemy", 1, label="its quarry", relation=Relation.QUARRY_OF),
     keywords=[Keyword.COLD, Keyword.THUNDER],
     attack=Attack(vs=AC, printed=14),
-    damage=Damage("2d12", 5, dtype=DamageType.COLD),
+    damage=Damage("2d12", 5, dtype=[DamageType.COLD, DamageType.THUNDER]),
     requires=_has_quarry,
     requires_text="the m2938 must have a quarry",
 )
@@ -310,7 +306,7 @@ def m2938a1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.THUNDER],
     attack=Attack(vs=WILL, printed=12),
-    damage=Damage("2d6", 5, dtype=DamageType.COLD, kind=LIMITED),
+    damage=Damage("2d6", 5, dtype=[DamageType.COLD, DamageType.THUNDER], kind=LIMITED),
 )
 def m2938a2(c: Cast) -> None:
     """The printed recharge is a sentence rather than a die, and the database

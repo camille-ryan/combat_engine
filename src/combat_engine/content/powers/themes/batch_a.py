@@ -571,7 +571,7 @@ def p15900(c: Cast) -> None:
     c.condition(
         on=foe,
         until=When.SAVE_ENDS,
-        ongoing=(10, DamageType.COLD),
+        ongoing=(10, DamageType.COLD), ongoing_types=(DamageType.COLD, DamageType.NECROTIC),
         escalate=_knocks_down(c, foe),
     )
 
