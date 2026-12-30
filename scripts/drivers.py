@@ -130084,6 +130084,61 @@ def it_does_not_count_on_a_charge_it_cannot_make(out: Result) -> None:
              "and with its walk used up it can't charge any more")
 
 
+def it_sees_what_an_area_does_for_those_inside(out: Result) -> None:
+    """An aura that guards friends, or hinders enemies, is worth something. #2629.
+
+    The AI asked who stood in the power's own reach, and for an aura that is only its user.
+    So the friends beside it counted for nothing, and enemies inside never did.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import Action
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.zones import Zone
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    #: +2 to every defence of allies beside it; -2 to hit for enemies within 2, but not
+    #: against its user; +2 to its AC and its friends', for one round.
+    SHIELD, HERD, CLOSE = "p16068", "p14181", "p14148"
+
+    def posed(mate: tuple, foe: tuple) -> tuple:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(24, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), mate)
+        spawn(w, "m80", foe)
+        Encounter(w).start()
+        threat.keep_up(w)
+        return w, me
+
+    def worth(pose: tuple, ref: str) -> float:
+        return D.guarded_inside(*pose, Action(kind="power", ref=ref, cost=get(ref).action))
+
+    near, far = posed((5, 6), (6, 6)), posed((5, 9), (6, 9))
+    got = threat.inside(*near, SHIELD)
+    out.that(got is not None and got.around == 1 and set(got.up.values()) == {2}
+             and len(got.up) == 4, "the aura gives a friend beside it 2 on every defence",
+             f"{got}")
+    here, there = worth(near, SHIELD), worth(far, SHIELD)
+    out.that(here > 0, "with a friend beside it and a foe at that friend, it is worth hit points",
+             f"{here}")
+    out.that(there == 0, "and with the friend four squares off it is worth nothing", f"{there}")
+    here, there = worth(near, HERD), worth(far, HERD)
+    out.that(here > 0 and there == 0,
+             "one that hinders enemies inside counts those inside, and no others",
+             f"{here}, {there}")
+    long, short = threat.inside(*near, SHIELD), threat.inside(*near, CLOSE)
+    out.that(long is not None and short is not None and long.rounds > short.rounds == 1,
+             "and it counts for as long as the area lasts, not the bonus in it",
+             f"{long and long.rounds}, {short and short.rounds}")
+    w, _, _ = threat._bench(*near)
+    out.that(not list(w.each(Zone)), "trying it leaves no area behind on the practice board")
+    out.that(threat.inside(*near, "mba") is None, "a plain blow makes no area")
+
+
 def it_walks_to_a_friend_who_is_down(out: Result) -> None:
     """Walking to a dying friend is worth the help it can give once it is there. #2627.
 
@@ -239073,6 +239128,10 @@ DRIVERS = {
         the_ai_takes_a_stance_worth_having,
         "the AI takes a stance for what it adds to its blows, stays in it, and does"
         " not spend a daily just to be in one (#1923)",
+    ),
+    "worth_inside": (
+        it_sees_what_an_area_does_for_those_inside,
+        "a power that helps friends or hinders enemies inside its area is worth it (#2629)",
     ),
     "walks_to_help": (
         it_walks_to_a_friend_who_is_down,

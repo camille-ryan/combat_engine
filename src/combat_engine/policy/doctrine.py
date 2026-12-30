@@ -1264,11 +1264,13 @@ def lifted_blows(world: Any, actor: int, action: Action) -> float:
     if action.kind != "power" or not action.ref or not T.may_lift(action.ref) or running(
             world, actor, action.ref):
         return 0.0
-    ours = {a for a in allies(world, actor)
-            if a != actor and alive(world, a) and not _is_down(world, a)}
+    ours, filled = {a for a in allies(world, actor)
+                    if a != actor and alive(world, a) and not _is_down(world, a)}, None
     named, row = [t for t in action.targets if t in ours], get(action.ref)
     if named:
         ours = set(named)
+    elif (filled := T.inside(world, actor, action.ref, action.branch)) is not None:
+        ours = {a for a in ours if stands_in(world, actor, action, filled, a)}
     else:
         area = area_of(world, actor, row, action.origin, action.branch, action.augment)
         ours = {a for a in ours if not area.isdisjoint(squares(world, a))}
@@ -1276,6 +1278,8 @@ def lifted_blows(world: Any, actor: int, action: Action) -> float:
     for mate in sorted(ours):
         better, harder, rounds = T.lifted(
             world, actor, action.ref, mate, bool(named), action.branch)
+        if not named and filled is not None:
+            rounds = min(rounds, filled.rounds)     # Its area may be gone sooner. #2629.
         ref = T._plain_blow(world, mate) if better > 0 or harder > 0 else ""
         if not ref:
             continue
@@ -1290,6 +1294,45 @@ def lifted_blows(world: Any, actor: int, action: Action) -> float:
                     - T.expected_vs(world, mate, ref, foe) + lands * harder)
             best = max(best, min(T.output(world, foe), T.risked(world, foe, more)))
         got += best * min(rounds, T.rounds_left(world, mate))
+    return got
+
+
+def stands_in(world: Any, actor: int, action: Action, filled: T.Inside, who: int) -> bool:
+    """Would `who` be inside the area this power makes? #2629."""
+    from combat_engine.engine.dsl import area_of
+
+    if filled.around is not None:
+        return world.grid.apart(squares(world, actor), squares(world, who)) <= filled.around
+    area = area_of(world, actor, get(action.ref), action.origin, action.branch, action.augment)
+    return not area.isdisjoint(squares(world, who))
+
+
+def guarded_inside(world: Any, actor: int, action: Action) -> float:
+    """What a power does for friends inside its area by what it keeps off them, and by what
+    it does to enemies inside. #2629.
+
+    A friend is counted for as long as the area lasts. An enemy for one round, as it can
+    walk out.
+    """
+    if action.kind != "power" or not action.ref or running(world, actor, action.ref):
+        return 0.0
+    filled = T.inside(world, actor, action.ref, action.branch)
+    if filled is None:
+        return 0.0
+    got = 0.0
+    if filled.up or filled.off:
+        for mate in allies(world, actor):
+            # `guard` has seen to the user, if the power is aimed at it.
+            if (_is_down(world, mate) or not alive(world, mate)
+                    or (mate == actor and guards(world, actor, action))
+                    or not stands_in(world, actor, action, filled, mate)):
+                continue
+            got += T.risked(world, mate, T.less_taken(world, mate, filled.up, filled.off)
+                            * min(filled.rounds, T.rounds_left(world, mate)))
+    for foe in foes(world, actor) if filled.foes else ():
+        if stands_in(world, actor, action, filled, foe):
+            got += (T.potential(world, foe) * T.denial(world, foe, filled.foes)
+                    + T.enabled(world, foe, filled.foes))
     return got
 
 
@@ -3272,7 +3315,8 @@ def doctrine_features(
             and (now := world.effects.stance_of(actor)) is not None):
         stance -= T.risked(world, actor, mended(world, actor, now.by or now.label, actor))
     if not blind:
-        stance += later_blows(world, actor, action) + lifted_blows(world, actor, action)
+        stance += (later_blows(world, actor, action) + lifted_blows(world, actor, action)
+                   + guarded_inside(world, actor, action))
     if stance:
         f["stance_gain"] = stance
     if action.kind == "power" and is_shape(world, actor, action.ref):
@@ -4177,7 +4221,8 @@ class DoctrinePolicy:
         # Nor does it see an attack somebody else makes. With nobody who can, idle it is.
         idle = idle and not (action.ref and not mindless(world, actor)
                              and lent_blows(world, actor, action)
-                             + lifted_blows(world, actor, action) > 0)
+                             + lifted_blows(world, actor, action)
+                             + guarded_inside(world, actor, action) > 0)
         if action.ref and (idle or on_already or nobody):
             # **An inert row is not a power, for scoring purposes.** `is_power` is a
             # flat +6.0, which made any row beat any alternative -- so a row that can

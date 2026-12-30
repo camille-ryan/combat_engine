@@ -2059,6 +2059,11 @@ def kept_off_a_round(world: Any, eid: int, ref: str) -> float:
     best attack hits, and how much less it does. An enemy with others in reach may well
     go for them."""
     up, off, _ = guard(world, eid, ref)
+    return less_taken(world, eid, up, off)
+
+
+def less_taken(world: Any, eid: int, up: dict[Any, int], off: dict[Any, int]) -> float:
+    """The damage that so much more defence, and so much off each kind, saves in a round."""
     if not (up or off):
         return 0.0
     saved = 0.0
@@ -2513,6 +2518,99 @@ def lifted(world: Any, eid: int, ref: str, mate: int, named: bool,
             store[key] = (after - before) * 20, hurt, max(helps)
     except Exception:
         store[key] = none
+    finally:
+        _afresh(w, me, foe)
+    return store[key]
+
+
+@dataclass(frozen=True)
+class Inside:
+    """What a power does for those who stand inside its area. #2629."""
+
+    #: How far it reaches from its user, for an aura. `None`: it stays where it was put.
+    around: int | None
+    rounds: float
+    #: What a friend inside gets: defences, and what comes off each kind of damage.
+    up: dict[Any, int]
+    off: dict[Any, int]
+    #: What lies on an enemy inside.
+    foes: tuple[Laid, ...]
+
+
+@cache
+def may_fill(ref: str) -> bool:
+    """Could this row, with no attack of its own, do something for whoever stands inside an
+    area? Read off its text, so that only those are tried."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    if p is None or p.body is None or p.attack is not None or p.triggers:
+        return False
+    try:
+        text = inspect.getsource(p.body)
+    except (OSError, TypeError):
+        return False
+    return ".grants_in(" in text or ".resist_in(" in text
+
+
+def inside(world: Any, eid: int, ref: str, branch: int = 0) -> Inside | None:
+    """What this row does inside its area. Tried with a friend and an enemy both in it, and
+    `None` for a row that makes no such area. #2629."""
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.zones import Zone
+
+    if not may_fill(ref):
+        return None
+    store, key = memo(world, LIFTED), (eid, ref, branch, "inside")
+    if key in store:
+        return store[key]
+    store[key] = None
+    made = _bench(world, eid)
+    if made is None:
+        return None
+    w, me, foe = made
+    row = get(ref)
+    _afresh(w, me, foe)
+    had, w._next = w._next, _beside(me) - 1
+    pal = w.spawn(*[copy.deepcopy(c) for c in world.components_of(eid)])
+    w._next = had
+    place(w, pal, (HOME[1][0], HOME[1][1] + 1))
+    stood, old = set(w.effects.live), {z for z, _ in w.each(Zone)}
+    w.rng = _Always(10)
+    try:
+        defences, resists = _guards_of(w, pal)
+        (row.body_of(branch) or row.body)(
+            Cast(world=w, me=me, ref=ref, target=foe, targets=[foe], branch=branch))
+        laid = [z for i, z in w.each(Zone) if i not in old and z.effect is not None
+                and {me, pal, foe} & set(w.zones.occupants(i))]
+        if laid:
+            now, less = _guards_of(w, pal)
+            hit = {"source": foe, "attacker": foe, "target": pal, "from_attack": True}
+            struck = {"source": pal, "attacker": pal, "target": foe, "from_attack": True}
+            # Harder to see is harder to hit, whatever is aimed at.
+            veil = sum(m.value for e in w.effects.of(pal) for who, m in e.mods
+                       if who == pal and m.what == "concealment" and m.applies(hit))
+            on = []
+            for eff in [e for i, e in w.effects.live.items() if i not in stood]:
+                mods = tuple(m for who, m in eff.mods if who == foe and m.applies(
+                    struck if m.what in DEFENCES else hit))
+                if mods:
+                    on.append(Laid(when=When.EONT, mods=mods, defences=tuple(
+                        (m.what, m.value) for m in mods if m.what in DEFENCES)))
+            zone = laid[0]
+            store[key] = Inside(
+                around=zone.aura if zone.aura is not None and zone.owner == me else None,
+                # Kept up for a small action it goes on; for the main one it isn't worth it.
+                rounds=max(ROUNDS_OF[When.SUSTAIN if z.effect.sustain_cost in (
+                    ActionType.MINOR, ActionType.FREE) else z.effect.when] for z in laid),
+                up={d: n + veil - defences[d] for d, n in now.items()
+                    if n + veil > defences[d]},
+                off={t: n - resists[t] for t, n in less.items() if n > resists[t]},
+                foes=tuple(on))
+    except Exception:
+        store[key] = None
     finally:
         _afresh(w, me, foe)
     return store[key]
