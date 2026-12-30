@@ -205,7 +205,7 @@ def pay_extra(c: Cast, label: str, dice: str, *, on: int,
     if c.latched(label, per_turn=per_turn):
         return False
     c.latch(label, per_turn=per_turn)
-    rolled = c.dice_for(label, dice, {"target": on})
+    rolled = c.dice_for(label, dice, {**(hit.ctx if hit else {}), "target": on})
     # **The feats that buy a clause with one of these dice**, taken before
     # the roll because afterwards the number is already summed. #606.
     rolled = _forgo(c, label, rolled, on)

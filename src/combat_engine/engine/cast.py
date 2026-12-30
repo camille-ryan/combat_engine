@@ -13690,6 +13690,7 @@ class Cast:
     def range_to(
         self, who: int, *, on: int | None = None,
         until: When = When.ENCOUNTER,
+        when: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Effect | None:
         """*"Until the end of the encounter, this target is considered
         half as far away for the purpose of ranged attacks made with
@@ -13713,10 +13714,13 @@ class Cast:
 
         Halving only. That is the one form any card prints, and a
         general factor would be a parameter with no caller.
+
+        `when` narrows it to some powers: its context has `power` and `range_kind`.
         """
         return self.bonus(
             "range_halved", 1, on=on if on is not None else self.me,
-            until=until, when=lambda ctx, w=who: ctx.get("target") == w,
+            until=until,
+            when=lambda ctx, w=who: ctx.get("target") == w and (when is None or when(ctx)),
             label=f"{self.ref} half as far",
         )
 

@@ -91,7 +91,9 @@ from combat_engine.engine import (
     power,
     query,
 )
-from combat_engine.engine.query import types_in
+from combat_engine.engine.dsl import keywords_of
+from combat_engine.engine.events import Targeting
+from combat_engine.engine.query import swung, types_in
 from combat_engine.engine.resolve import _implement_for, forecast_ctx
 
 ITEM = "item"
@@ -231,6 +233,100 @@ def by_this(ref: str) -> Callable[[World, int, Any], bool]:
         return _is_it(world, me, item, swung, through)
 
     return check
+
+
+def through_this(ref: str, *words: Keyword, of: tuple[Keyword, ...] = (),
+                 ) -> Callable[[World, int, Any], bool]:
+    """Predicate: I attacked with this implement. For a declaration, a hit, a miss, damage,
+    a condition laid, a kill, or a power used. #1986.
+
+    Cast through it, or, for a staff, struck with it. The power has every one of `words`
+    and, where given, one `of` those: "a **primal implement** power using this totem". A
+    swing has no `Keyword.IMPLEMENT`.
+    """
+    item = ref.split("x")[0].split("p")[0]
+
+    def check(world: World, me: int, ev: Any) -> bool:
+        who = getattr(ev, "attacker", getattr(ev, "source", None))
+        if who is None and isinstance(ev, (PowerUsed, Targeting)):
+            who = ev.actor
+        used = getattr(ev, "power", "") or getattr(ev, "detail", "") or ""
+        return who == me and _through(world, me, item, used, getattr(ev, "ctx", None) or {},
+                                      words, of)
+
+    return check
+
+
+def cast_with(c: Cast, *words: Keyword, also: Callable[[dict[str, Any]], bool] | None = None,
+              ) -> Callable[[dict[str, Any]], bool]:
+    """`through_this`, as a gate on a bonus: the context names the power. #1986."""
+    world, me, item = c.world, c.me, c._my_item
+
+    def gate(ctx: dict[str, Any]) -> bool:
+        return (_through(world, me, item, str(ctx.get("power") or ""), ctx, words, ())
+                and (also is None or also(ctx)))
+
+    return gate
+
+
+def laid_with_this(c: Cast, ev: EffectApplied) -> bool:
+    """Was this effect laid by an attack with this item? "Ongoing 5 fire" names no power
+    on the event, so the effect is asked, and it knows the weapon as well. #1986."""
+    laid = [e for e in c.world.effects.of(ev.target)
+            if e.source == ev.source and e.label == ev.label]
+    if not laid:
+        return False
+    ctx = {"weapon": laid[-1].weapon} if laid[-1].weapon else {}
+    return _through(c.world, c.me, c._my_item, laid[-1].by or "", ctx, (), ())
+
+
+def recoloured(c: Cast, dtype: DamageType, *, implement: bool = False,
+               from_: DamageType | None = None,
+               also: Callable[[dict[str, Any]], bool] | None = None) -> Any:
+    """`c.deals` for this item's own blows, in place of this row's last use.
+
+    Two holds with a gate stand side by side, so a second use would outlive the free
+    action that "returns the damage to normal".
+    """
+    for eff in list(c.world.effects.of(c.me)):
+        if eff.by == c.ref and eff.label.startswith("deals:"):
+            c.end_effect(eff)
+    return c.deals(dtype, on=c.me, until=When.ENCOUNTER, implement=implement, from_=from_,
+                   when=cast_with(c, also=also))
+
+
+def _through(world: World, me: int, item: str, used: str, ctx: dict[str, Any],
+             words: tuple[Keyword, ...], of: tuple[Keyword, ...]) -> bool:
+    """Is `used` a power with those words, made with that implement?"""
+    row = get(used)
+    if row is None:
+        return False
+    has = keywords_of(world, me, row)
+    if not all(w in has for w in words) or (of and not any(w in has for w in of)):
+        return False
+    through = ctx.get("implement") or _implement_for(world, me, used)
+    if through == item:
+        return True
+    arm = None if through else swung(world, me, {**ctx, "power": used})
+    gear = world.get(me, Gear)
+    if gear is None or not any(w.item == item for w in gear.weapons):
+        return bool(through) or arm is not None  # nothing known to be it, as in `_is_it`
+    return arm is not None and arm.item == item
+
+
+def struck_at(vs: Defense) -> Callable[[World, int, Any], bool]:
+    """Predicate: "an attack that hits the target's Will"."""
+    return lambda world, me, ev: getattr(ev, "vs", None) == vs
+
+
+def struck_within(far: int) -> Callable[[World, int, Any], bool]:
+    """Predicate: "you hit an enemy within 3 squares of you"."""
+    return lambda world, me, ev: query.distance_between(world, me, ev.target) <= far
+
+
+def struck_kind(kind: str) -> Callable[[World, int, Any], bool]:
+    """Predicate: "you hit an aberrant creature"."""
+    return lambda world, me, ev: kind in query.kinds_of(world, ev.target)
 
 
 def with_this(

@@ -5591,7 +5591,7 @@ def candidates(
         reach = _reach_of(world, actor, shape, p.ref)
         nearer = {
             c for c in pool
-            if c != actor and _apparent(world, actor, c) <= reach
+            if c != actor and _apparent(world, actor, c, p.ref, shape.kind) <= reach
         }
     after = reached_after(world, actor, p, pool, branch, augment)
 
@@ -6723,7 +6723,7 @@ def _stands_right(world: World, actor: int, aim: Target, target: int, ref: str =
 _DEPARTING = ("AdjacencyLost", "MoveStart", "MoveEnd", "Moved")
 
 
-def _apparent(world: World, actor: int, target: int) -> int:
+def _apparent(world: World, actor: int, target: int, power: str = "", kind: str = "") -> int:
     """How far away that creature counts as, for this creature's ranges.
 
     *"Until the end of the encounter, this target is considered half as
@@ -6750,7 +6750,8 @@ def _apparent(world: World, actor: int, target: int) -> int:
     if mods is None or not mods.items:
         return gap
     for _ in range(min(
-        mods.total("range_halved", {"target": target, "actor": actor}), 4,
+        mods.total("range_halved", {
+            "target": target, "actor": actor, "power": power, "range_kind": kind}), 4,
     )):
         gap //= 2
     return gap
@@ -6827,7 +6828,7 @@ def _within_reach(
     # borrowed or a companion origin is a different creature's distance
     # and the card is about this one's.
     return any(
-        (_apparent(world, actor, target) if eye == actor
+        (_apparent(world, actor, target, p.ref, r.kind) if eye == actor
          else distance_between(world, eye, target)) <= far
         for eye in origins(world, actor, r, p)
     ) or target in reached_after(world, actor, p, [target], branch, augment)
@@ -6968,7 +6969,7 @@ def _no_targets(world: World, actor: int, p: Power) -> str:
             # A charge covers ground first, and `_can_land` allows it the same run.
             run = speed(world, actor, {"charge": True, "target": c}) if p.charges else 0
             away = min(
-                (_apparent(world, actor, c)
+                (_apparent(world, actor, c, p.ref, r.kind)
                  if eye == actor and r.kind in ("melee", "ranged")
                  else distance_between(world, eye, c)) - run
                 for eye in eyes

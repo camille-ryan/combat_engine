@@ -2134,7 +2134,7 @@ def conditional_crit(out: Result) -> None:
 
     # --- the premise: an item with no second expression is untouched ----
     world, me, foes, laid = rider("")
-    out.that(len(laid) == 1 and laid[0].when is None,
+    out.that(len(laid) == 1 and laid[0].applies({}) and laid[0].applies({"power": "mba"}),
              "an item printing one crit expression lays one ungated rider",
              f"{len(laid)} rider(s), when={laid[0].when if laid else None}")
 
@@ -9059,13 +9059,8 @@ def an_orbs_raise_narrows_to_what_it_struck(out: Result) -> None:
     gate narrows correctly and is *not* evidence the timing works; only
     the third arm is.
 
-    **The attacking object is staged, and that is a stand-in said
-    outright.** The dealt character's only at-will attacks are its
-    basics, which go through its *weapon* -- measured, `w3611` carrying
-    item `i528` -- so nothing it holds lands a blow through the holy
-    symbol. Writing the item's ref onto the object the basics use poses
-    the case the card is about without inventing an event, and the
-    unstaged board is kept as the negative arm.
+    **A spell through the orb, and a swing of the weapon beside it**, by the
+    same hero with both in hand.
     """
     from combat_engine.content.features.controllers import (
         ORB_CARD,
@@ -9073,7 +9068,7 @@ def an_orbs_raise_narrows_to_what_it_struck(out: Result) -> None:
     )
     from combat_engine.engine import dsl as _dsl
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Gear, Health
+    from combat_engine.engine.components import Health
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import (
         EffectApplied,
@@ -9099,19 +9094,13 @@ def an_orbs_raise_narrows_to_what_it_struck(out: Result) -> None:
         """
         world, me, _ = _board(REF, 1)
         c = Cast(world=world, me=me, ref="drv")
-        gear = world.need(me, Gear)
-        if through_mine and gear.weapons:
-            # The object the basics swing becomes the item's own, which is
-            # what "an attack made through this implement" comes to for a
-            # character whose attacks all go through one object.
-            from dataclasses import replace as _replace
-
-            gear.weapons = [_replace(gear.weapons[0], item="i1986"),
-                            *gear.weapons[1:]]
+        _lend(world, me, "i1986")
+        c.grant_row("p1167", on=me)
         struck = sorted(c.enemies())[0]
         landed = False
         for _ in range(8):
-            _dsl.use(world, me, "mba", targets=[struck], spend=False)
+            _dsl.use(world, me, "p1167" if through_mine else "mba",
+                     targets=[struck], spend=False)
             if any(isinstance(e, Hit) and e.attacker == me
                    and e.target == struck for e in world.bus.log):
                 landed = True
@@ -84337,6 +84326,8 @@ def what_a_card_asks_of_the_hit_is_asked_at_the_hit(out: Result) -> None:
         world.need(me, Powers).known.append(ref)
         if ref == "p16538":
             dummy.spawn(world, 10, (7, 7), team=Team.PC)
+        if ref in ("i3185p1", "i1953p1"):
+            _lend(world, me, ref[:-2])
         world.encounter = enc = Encounter(world)
         enc.start()
         world.turn = foe if on_me else me
@@ -84361,12 +84352,12 @@ def what_a_card_asks_of_the_hit_is_asked_at_the_hit(out: Result) -> None:
             ("f3299", "mba", under("p2475"), {"on_me": True, "miss": True}),
             # An answer has to reach its foe when it comes, so these stay beside them.
             ("i1473p1", "mba", close, {"on_me": True, "stays": True}),
-            ("i3185p1", "mba", close, {"stays": True}),
+            ("i3185p1", "p6981", close, {"stays": True}),
             ("i3432p1", "mba", close, {"stays": True}), ("i998p1", "mba", whole, {}),
             ("p16385", "mba", hurt, {}), ("p16538", "p16535b", close, {}),
             ("f2080", "mba", cursed, {}), ("f2761", "mba", cursed, {}),
             ("f2763", "mba", cursed, {}), ("f3324", "p11269", unseen, {}),
-            ("m1077a2", "mba", unseen, {}), ("i1953p1", "mba", held(burn=False), {})):
+            ("m1077a2", "mba", unseen, {}), ("i1953p1", "p6981", held(burn=False), {})):
         got = [answers(ref, power, turn, so, **more) for so in (True, False)]
         out.that(got == [True, False], f"**{ref} asks at the hit, not after it**", f"{got}")
 
@@ -94613,6 +94604,7 @@ def a_range_that_is_longer_than_printed(out: Result) -> None:
         aim_points,
         area_of,
     )
+    from combat_engine.engine.durations import When
     from combat_engine.engine.query import distance_between, enemies
     from combat_engine.engine.types import Keyword
 
@@ -94642,6 +94634,7 @@ def a_range_that_is_longer_than_printed(out: Result) -> None:
         world.grid.lift(foe)
         world.need(foe, Position).square = there
         world.grid.place(foe, frozenset({there}))
+        _lend(world, me, "i2771")
         return world, me, foe
 
     def reaches(on_row: str, row: str, gap: int, arm: str):  # noqa: ANN202
@@ -94779,8 +94772,8 @@ def a_range_that_is_longer_than_printed(out: Result) -> None:
             return far, len(area_of(world, me, p))
 
         was = shape()
-        c = Cast(world=world, me=me, ref=arm)
-        REGISTRY[arm].body(c)
+        c = Cast(world=world, me=me, ref=arm or "drv")
+        (REGISTRY[arm].body if arm else lengthen)(c)
         return was, shape(), c
 
     def burst(cls: str, within: int) -> str:
@@ -94795,7 +94788,16 @@ def a_range_that_is_longer_than_printed(out: Result) -> None:
     # The two rows are each other's negative control: the wizard burst is
     # arcane, the cleric burst is divine, and each feat moves one of them.
     arcane10, arcane20 = burst("wizard", 10), burst("wizard", 20)
-    divine10 = burst("cleric", 10)
+    divine10 = next(  # cast through the symbol: it has the implement word
+        d.ref for d in REGISTRY.values()
+        if d.cls == "cleric" and Keyword.IMPLEMENT in d.keywords
+        and d.reach_of().kind == "area_burst" and d.reach_of().within == 10
+    )
+
+    def lengthen(c: Cast) -> None:
+        """Two squares more for an area line. No card up to level 10 does it to a wall."""
+        c.bonus("within", 2, on=c.me, until=When.ENCOUNTER,
+                when=lambda ctx: ctx.get("range_kind") == "wall")
 
     for row, printed, grant in ((arcane10, 10, 2), (arcane20, 20, 5)):
         was, now, _ = areas(board_row, row, "f1995")
@@ -94843,9 +94845,14 @@ def a_range_that_is_longer_than_printed(out: Result) -> None:
              f"{divine10}: {was} -> {now}, plus {plus}")
 
     was, now, _ = areas(board_row, "p2860", "i2771x1")
+    out.that(Keyword.IMPLEMENT not in REGISTRY["p2860"].keywords and was == now,
+             "a prayer without the implement word is not delivered with the symbol, and"
+             " goes no further for it. #1986", f"{was} -> {now}")
+    plus = 2
+    was, now, _ = areas(board_row, "p2860", "")
     out.that(now[0] == was[0] + plus and now[1] > was[1],
-             'a divine **wall** is lengthened too, because the card says'
-             ' "area" and a wall is the other area kind. Here the second'
+             'a **wall** is lengthened too when something says "area",'
+             ' since a wall is the other area kind. Here the second'
              " number IS the placement set rather than a radius, so it"
              " grows where the burst's stayed still",
              f"p2860: {was} -> {now}")
@@ -94856,7 +94863,7 @@ def a_range_that_is_longer_than_printed(out: Result) -> None:
              " other direction of the same pair",
              f"{arcane10}: {was} -> {now}")
 
-    def wall_reach(arm: str) -> int:
+    def wall_reach(*, longer: bool) -> int:
         """The furthest square `c.wall` offers to stand a divine wall at.
 
         **The third reader, and the one a plant proved uncovered.** Removing
@@ -94874,8 +94881,8 @@ def a_range_that_is_longer_than_printed(out: Result) -> None:
         world, me, _foe = posed(board_row, 1)
         world.grid.width = world.grid.height = 80
         here = world.need(me, Position).square
-        if arm:
-            REGISTRY[arm].body(Cast(world=world, me=me, ref=arm))
+        if longer:
+            lengthen(Cast(world=world, me=me, ref="drv"))
         seen: list[tuple[int, int]] = []
 
         def record(_actor: int, _kind: str, options: list, prompt: str = ""):  # noqa: ANN202
@@ -94887,7 +94894,7 @@ def a_range_that_is_longer_than_printed(out: Result) -> None:
         Cast(world=world, me=me, ref="p2860").wall(size=1)
         return max(max(abs(x - here[0]), abs(y - here[1])) for x, y in seen)
 
-    bare, armed = wall_reach(""), wall_reach("i2771x1")
+    bare, armed = wall_reach(longer=False), wall_reach(longer=True)
     out.that(bare == 10 and armed == 10 + plus,
              "and `c.wall` itself offers the further square, not only the"
              " two readers that light the interface up. It is the third"
@@ -102910,8 +102917,11 @@ def through_this_implement_is_narrowed(out: Result) -> None:
         ("i1093p1", "_through_this"),
         ("i2317p1", "_through_this"),
         ("i2717x1", "_hit_through"), ("i1303x1", "_hit_through"),
-        ("i1260p1", "_hit_through"), ("i1303p1", "_hit_through"),
-        ("i1828x1", "_hit_through"), ("i2317x1", "_hit_through"),
+        ("i1828x1", "_hit_through"),
+        # These two print "primal" as well. The third watches damage, whose event carries
+        # no result, so `_hit_through` said no to every blow. #1986.
+        ("i1260p1", "through_this"), ("i1303p1", "through_this"),
+        ("i2317x1", "through_this"),
     ):
         tree = ast.parse(textwrap.dedent(
             inspect.getsource(REGISTRY[ref].body)))
@@ -112765,14 +112775,6 @@ def a_set_clause_counts_what_the_creature_wears(out: Result) -> None:
                  " of its condition",
                  f"{now}")
 
-    def _Gear_for_sets():  # noqa: ANN202
-        from combat_engine.engine.components import Gear
-        return Gear
-
-    def _Weapon_for_sets():  # noqa: ANN202
-        from combat_engine.engine.components import Weapon
-        return Weapon
-
     #: An implement power, so `_implement_for` has a keyword to answer on.
     _AN_IMPLEMENT_POWER = "p259"
 
@@ -112805,17 +112807,14 @@ def a_set_clause_counts_what_the_creature_wears(out: Result) -> None:
         # **set** clause, and a `Healed` from no implement is a board the
         # row is right to decline. Same staging
         # `drivers.implement_consequence_rows` does, for the same reason.
-        gear = w.get(caster, _Gear_for_sets())
-        if gear is not None:
-            symbol = _Weapon_for_sets()(ref="w3610", group="implement",
-                                        item=entry_of(ref))
-            gear.held.append(symbol)
-            gear.weapons.append(symbol)
+        _lend(w, caster, entry_of(ref))
+        # A prayer of the caster's gives the friend more than this row does, and hides it.
+        res = w.need(friend, Defences)
+        res.resist.clear()
         dsl.use(w, caster, ref, spend=False)
         w.bus.emit(Healed(source=caster, target=friend, amount=5, hp=5,
                           power=_AN_IMPLEMENT_POWER))
-        res = w.get(friend, Defences)
-        return max(res.resist.values()) if res and res.resist else None
+        return max(res.resist.values(), default=None)
 
     # -- THROUGH THE ROWS, which is the half the reader cannot stand in for
     #
@@ -120451,6 +120450,24 @@ def a_watch_that_acts_waits_for_the_hit(out: Result) -> None:
             REGISTRY.pop(ref, None)
 
 
+def _lend(world: World, me: int, item: str) -> None:
+    """Put this magic implement in the creature's hand, in place of any other. #1986."""
+    import json
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.db import game
+    from combat_engine.engine.components import Gear
+
+    row = game().execute("select base from item where ref = ?", (item,)).fetchone()
+    kind = json.loads(row["base"])[0].replace(" ", "-")
+    gear = world.get(me, Gear)
+    if gear is None:
+        world.add(me, gear := Gear())
+    gear.weapons = [*(w for w in gear.weapons if w.group != "implement"),
+                    replace(chargen.IMPLEMENTS[f"w:{kind}"], item=item)]
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -120461,7 +120478,7 @@ def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     from combat_engine.content import dummy
     from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
     from combat_engine.engine.components import Powers
-    from combat_engine.engine.dsl import REGISTRY, provokes_for
+    from combat_engine.engine.dsl import REGISTRY, provokes_for, use
     from combat_engine.engine.events import OpportunityWindow
     from combat_engine.engine.types import Team
 
@@ -120486,6 +120503,8 @@ def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     out.that(asked > 1000 and not wrong,
              f"of {asked} rows that draw a free attack, each card prints a range", str(wrong[:20]))
 
+    prayer = "p6981"  # a prayer at arm's length, which draws none itself
+
     def drawn(ref: str) -> bool:
         """Somebody beside a foe hits, and answers with this item."""
         world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
@@ -120496,7 +120515,12 @@ def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
         fight.start()
         world.turn = me
         world.rng.loaded = 19
-        Cast(world=world, me=me, ref="drivers:x").basic(on=foe)
+        if ref == "i2778p1":
+            _lend(world, me, "i2778")
+            world.need(me, Powers).known.append(prayer)
+            use(world, me, prayer, targets=[foe], spend=False)
+        else:
+            Cast(world=world, me=me, ref="drivers:x").basic(on=foe)
         log = world.bus.log
         used = any(getattr(e, "power", "") == ref for e in log)
         out.that(used, f"premise: {ref} answers the hit")
@@ -157308,7 +157332,7 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
 
     FEAT, ORB = "f3782", "i1997p1"
     ARCANE_BURST, PLAIN_BURST = "p10187", "p9400"
-    ARCANE_RANGED, PSIONIC_BURST = "p10189", "p10272"
+    ARCANE_RANGED, PSIONIC_BURST = "p10189", "p13326"
 
     def staged(ref: str) -> tuple[World, int, Square, list[int]]:
         """The caster, an ally beside it, and a second ally two away.
@@ -157324,6 +157348,8 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
         for eff in list(world.effects.of(me)):
             if eff.by == ref:
                 world.effects.end(eff)
+        if ref == ORB:
+            _lend(world, me, "i1997")
         here = world.need(me, Position).square
         mates = sorted(Cast(world=world, me=me, ref="drv").allies())
         must(mates, "the character has allies")
@@ -193651,6 +193677,274 @@ def a_spirit_strikes_through_a_hero(out: Result) -> None:
         except mod.ModuleError as why:
             bad.append("'grips'" in str(why))
     out.that(bad == [True] * 3, "and a spirit without its numbers or words is refused", "")
+
+
+def blows_through_an_implement(out: Result) -> None:
+    """Cards for an orb, a rod or the like that say "using this orb" answer to it. #1986.
+
+    Each card is asked about three blows: one through its own implement, one through
+    another, and a swing of the sword in the other hand.
+    """
+    import json
+    import re
+    from dataclasses import replace
+    from itertools import product
+
+    from combat_engine import chargen
+    from combat_engine.content.items.weapon import cast_with, laid_with_this
+    from combat_engine.db import game
+    from combat_engine.engine import AC, Gear, When, equipment
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Magic, Mods
+    from combat_engine.engine.dsl import REGISTRY, _apparent
+    from combat_engine.engine.events import (
+        AttackDeclared,
+        AttackRolled,
+        ConditionApplied,
+        DamageApplied,
+        DamageRolled,
+        Dropped,
+        EffectApplied,
+        Hit,
+        Miss,
+        PowerUsed,
+        Rerolled,
+        Targeting,
+    )
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Condition, DamageType, Defense, Keyword
+
+    says = re.compile(r"(with|using|through) (this|the) (implement|holy symbol|orb|rod|staff"
+                      r"|wand|tome|totem|symbol)")
+    cards = {b["ref"]: (" ".join(b["spec"].lower().split()), json.loads(b["base"] or "[]"))
+             for b in game().execute(
+                 "select b.ref, b.spec, i.base from item_block b join item i "
+                 "on i.ref = b.item_ref where i.slot = 'implement' and i.base_level <= 10 "
+                 "and i.base not like '%ki focus%'")
+             if b["ref"] in REGISTRY and says.search(" ".join((b["spec"] or "").split()))}
+
+    world, me, _ = _board("i849x1", 1)
+    foe = enemies(world, me)[0]
+    gear = world.need(me, Gear)
+    blade = next(w for w in gear.weapons if w.item == "i849")
+
+    def holding(item: str, kind: str) -> None:
+        mine = replace(chargen.IMPLEMENTS[f"w:{kind.replace(' ', '-')}"], item=item)
+        gear.weapons = [blade, mine]
+
+    spells = [(ref, p) for ref, p in sorted(REGISTRY.items())
+              if ref.startswith("p") and p.attack is not None
+              and Keyword.IMPLEMENT in p.keywords and Keyword.WEAPON not in p.keywords]
+    words = {w.value: w for w in Keyword}
+
+    def event(kind: Any, power: str, ctx: dict[str, Any], crit: bool) -> Any:
+        if kind is Hit:
+            ev = Hit(attacker=me, target=foe, power=power, critical=crit)
+        elif kind is Miss:
+            ev = Miss(attacker=me, target=foe, power=power)
+        elif kind is AttackDeclared:
+            ev = AttackDeclared(attacker=me, target=foe, power=power, vs=AC)
+        elif kind is AttackRolled:
+            ev = AttackRolled(attacker=me, target=foe, power=power, vs=AC, natural=10, bonus=0,
+                              total=10, defence=10, advantage=False)
+        elif kind is DamageRolled:
+            ev = DamageRolled(source=me, target=foe, amount=5, dtype=DamageType.UNTYPED,
+                              detail=power)
+        elif kind is DamageApplied:
+            ev = DamageApplied(source=me, target=foe, amount=5, dtype=DamageType.POISON,
+                               absorbed=0, hp=5, detail=power)
+        elif kind is Dropped:
+            ev = Dropped(actor=foe, source=me, power=power)
+        elif kind is ConditionApplied:
+            ev = ConditionApplied(source=me, target=foe, condition=Condition.DAZED,
+                                  duration="", power=power)
+        elif kind is Targeting:
+            ev = Targeting(actor=me, power=power)
+        elif kind is PowerUsed:
+            ev = PowerUsed(actor=me, power=power, targets=[foe])
+        else:
+            return None
+        if ctx and kind in (Hit, Miss, AttackRolled, DamageRolled):
+            ev.ctx = ctx
+        return ev
+
+    # Whatever else a card asks (a bloodied foe, one within 3 squares) can say no to the
+    # first of these. So each is asked about every spell with its words.
+    wrong_blade, wrong_spell, deaf, asked = [], [], [], 0
+    for ref, (text, base) in sorted(cards.items()):
+        row = REGISTRY[ref]
+        on: Any = row.on if isinstance(row.on, (tuple, list)) else [row.on]
+        own = [t for t in on if t is not None and t.event in (
+            Hit, Miss, AttackDeclared, AttackRolled, DamageRolled, DamageApplied, Dropped,
+            ConditionApplied, Targeting, PowerUsed)]
+        if not own or len(base) != 1 or row.todo or re.match(r"trigger: an? (enemy|ally)", text):
+            continue
+        item = ref.split("x")[0].split("p")[0]
+        head = text.split("effect:")[0]
+        if not says.search(head):
+            continue
+        asked += 1
+        want = {words[w] for w in ("arcane", "divine", "primal", "psionic", "fire", "cold",
+                                   "charm", "force", "lightning", "radiant", "poison",
+                                   "psychic") if w in head and " or " not in head}
+        named = [r for r in re.findall(r"\bp\d+\b", head) if r in REGISTRY]
+        fits = [(r, REGISTRY[r]) for r in named] or [
+            (r, p) for r, p in spells if want <= set(p.keywords)]
+        seen: dict[str, Any] = {}
+        for ref_, p in fits:
+            kind = (p.reach.kind, p.usage, frozenset(p.keywords), p.attack.vs if p.attack else "")
+            seen.setdefault(str(kind), ref_)
+        holding(item, base[0])
+        mine, other = {"implement": item}, {"implement": "w:tome" if base[0] != "tome" else "w:orb"}
+
+        def answers(power: str, ctx: dict[str, Any], own: Any = own) -> bool:
+            for t, crit, vs in product(own, (True, False), (Defense.FORT, Defense.WILL)):
+                ev = event(t.event, power, ctx, crit)
+                ev.vs = vs
+                if t.when(world, me, ev):
+                    return True
+            return False
+
+        if answers("mba", {"power": "mba", "weapon": blade.ref}):
+            wrong_blade.append(ref)
+        heard = any(answers(r, {"power": r, **mine}) for r in seen.values())
+        # The other implement is really in hand: some events carry no context.
+        gear.weapons = [blade, replace(chargen.IMPLEMENTS[other["implement"]], item="i0")]
+        gear.weapons.append(replace(blade, item=item, ref="w0"))  # so it is known where mine is
+        if any(answers(r, {"power": r, "implement": "i0"}) for r in seen.values()):
+            wrong_spell.append(ref)
+        if not heard:
+            deaf.append(ref)
+    out.that(asked > 100 and not wrong_blade,
+             "a swing of a sword sets off no card that says with this orb, rod or the like",
+             f"{asked} {wrong_blade}")
+    out.that(not wrong_spell, "nor does a spell through something else", f"{wrong_spell}")
+    # What these ask besides cannot be shown by an event made by hand.
+    needs = {"i1583p1", "i1811p1", "i1953p1", "i1986p1", "i2339p1", "i2341p1", "i2345p1",
+             "i2756p1", "i726p1"}
+    out.that(not set(deaf) - needs, "and a power of the kind it names, through it, does",
+             f"{sorted(deaf)}")
+
+    # And four that do pay once the board has what they ask.
+    from combat_engine.engine.types import Relation
+
+    def told(ref: str, power: str) -> bool:
+        item = ref.split("p")[0]
+        holding(item, cards[ref][1][0])
+        on: Any = REGISTRY[ref].on
+        return on.when(world, me, event(on.event, power, {"power": power, "implement": item},
+                                        True))
+
+    def of_a_kind(*want: Keyword) -> str:
+        return next(r for r, p in spells if set(want) <= set(p.keywords))
+
+    any_spell = spells[0][0]
+    c = Cast(world=world, me=me, ref="posed")
+    before = [told("i1811p1", any_spell), told("i2756p1", any_spell), told("i1953p1", any_spell),
+              told("i2341p1", any_spell)]
+    for word in ("aberrant", "elemental"):
+        c.effect(f"posed origin:{word}", until=When.ENCOUNTER, on=foe)
+    c.condition(Condition.INSUBSTANTIAL, on=foe, until=When.ENCOUNTER)
+    world.relations.set(Relation.CURSED_BY, me, foe)
+    after_ = [told("i1811p1", any_spell), told("i2756p1", any_spell), told("i1953p1", any_spell),
+              told("i2341p1", any_spell)]
+    out.that(not any(before) and all(after_),
+             "one about an aberrant, elemental, insubstantial or cursed foe waits for that foe",
+             f"{before} {after_}")
+
+    # Damage that a resistance took some of: the event for it has no roll on it.
+    holding("i2317", "rod")
+    c = Cast(world=world, me=me, ref="i2317x1")
+    c.resist(10, DamageType.RADIANT, on=foe, until=When.ENCOUNTER)
+    REGISTRY["i2317x1"].body(c)
+    invoked = next(r for r, p in spells if p.cls == "invoker")
+    left = []
+    for power in ("mba", invoked):
+        ev = event(DamageApplied, power, {}, False)
+        ev.dtype, ev.resisted = DamageType.RADIANT, 10
+        world.bus.emit(ev)
+        left.append(c.resistances(on=foe).get(DamageType.RADIANT, 0))
+    out.that(left[0] == 10 and left[1] < 10,
+             "a rod that wears a resistance down does it for its own invocations", f"{left}")
+
+    # A critical hit "with this rod" throws one of its extra dice again.
+    holding("i2299", "rod")
+    c = Cast(world=world, me=me, ref="i2299x1")
+    REGISTRY["i2299x1"].body(c)
+    allowed = [equipment._may_reroll_a_crit_die(world, me, blow)[0] for blow in (
+        {"power": any_spell}, {"power": "mba", "weapon": blade.ref})]
+    equipment._lay_crit(world, me, world.need(me, Mods), Magic(ref="i2299", plus=1), "1d6")
+    rider = world.need(me, Mods).items[-1]
+    thrown = []
+    for blow in ({"power": any_spell}, {"power": "mba", "weapon": blade.ref}):
+        since = len(world.bus.log)
+        if rider.applies(blow):
+            rider.amount()
+        thrown.append(sum(isinstance(e, Rerolled) for e in world.bus.log[since:]))
+    out.that(allowed == [1, 0] and thrown == [1, 0],
+             "a rod's own critical hit throws a die again and the sword's does not",
+             f"{allowed} {thrown}")
+
+    # The same as a gate on a bonus.
+    holding("i1202", "totem")
+    c = Cast(world=world, me=me, ref="i1202p1")
+    druidic = next(r for r, p in spells if Keyword.PRIMAL in p.keywords)
+    gate = cast_with(c)
+    out.that(gate({"power": druidic}) and not gate({"power": "mba", "weapon": blade.ref}),
+             "a bonus to blows with it is paid on a spell and not on the sword")
+    REGISTRY["i1202p1"].body(c)
+    mods = world.need(me, Mods)
+    paid = [m for m in mods.items if m.label.startswith("i1202p1")]
+    out.that(len(paid) == 1 and paid[0].applies({"power": druidic})
+             and not paid[0].applies({"power": "mba", "weapon": blade.ref}),
+             "and i1202p1's is one of those")
+
+    # "Considered half as far away for ranged attacks made with this orb."
+    holding("i1949", "orb")
+    c = Cast(world=world, me=me, ref="i1949p1")
+    c.target = foe
+    place(world, me, (2, 2))
+    place(world, foe, (8, 2))
+    plain = _apparent(world, me, foe)
+    REGISTRY["i1949p1"].body(c)
+    shot = next(r for r, p in spells if p.reach.kind == "ranged" and p.cls == "wizard")
+    far = (_apparent(world, me, foe, shot, "ranged"), _apparent(world, me, foe, "mba", "melee"))
+    out.that(plain >= 2 and far == (plain // 2, plain),
+             "a foe is half as far for the orb's own shots, and as far as ever for a swing",
+             f"{plain} {far}")
+
+    # "All damage is radiant", taken twice and then put out.
+    holding("i2719", "holy symbol")
+    prayer = next(r for r, p in spells if Keyword.DIVINE in p.keywords)
+    for _ in range(2):
+        c = Cast(world=world, me=me, ref="i2719p1")
+        REGISTRY["i2719p1"].body(c)
+    held = [e for e in world.effects.of(me) if e.by == "i2719p1" and e.label.startswith("deals")]
+    typed = Cast(world=world, me=me, ref=prayer, target=foe)._typed(DamageType.FIRE)
+    swung = Cast(world=world, me=me, ref="mba", target=foe)._typed(DamageType.UNTYPED)
+    for eff in held:
+        world.effects.end(eff, "put out")
+    after = Cast(world=world, me=me, ref=prayer, target=foe)._typed(DamageType.FIRE)
+    out.that(len(held) == 1 and DamageType.RADIANT in typed and DamageType.RADIANT not in swung
+             and DamageType.RADIANT not in after,
+             "a symbol that makes damage radiant does it for its own prayers, and one free "
+             "action ends it however often it was used", f"{len(held)} {typed} {swung} {after}")
+
+    # The penalty to the first save against what this weapon laid.
+    world, me, _ = _board("i997x1", 1)
+    foe = enemies(world, me)[0]
+    item = next(w for w in world.need(me, Gear).weapons if w.item == "i997")
+    heard = []
+    c = Cast(world=world, me=me, ref="i997x1")
+    world.bus.on(EffectApplied, lambda ev: heard.append(laid_with_this(c, ev))
+                 if ev.save_ends else None)
+    world.need(me, Gear).weapons.append(replace(item, item="", ref="w0"))
+    for arm in (item.ref, "w0"):
+        world.effects.apply(foe, me, When.SAVE_ENDS, label="mba slowed", by="mba", weapon=arm,
+                            conditions=[Condition.SLOWED])
+    out.that(heard == [True, False], "an effect is known for the weapon's that laid it",
+             f"{heard}")
 
 
 def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
@@ -247217,6 +247511,10 @@ DRIVERS = {
     "gripped": (
         a_spirit_strikes_through_a_hero,
         "a spirit that got into a hero strikes at a friend, once (#2029)",
+    ),
+    "blows_through_an_implement": (
+        blows_through_an_implement,
+        "cards that say using this orb answer to that orb and nothing else (#1986)",
     ),
     "with_this_weapon": (
         with_this_weapon_is_not_with_a_spell,

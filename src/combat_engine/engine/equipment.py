@@ -221,7 +221,8 @@ def _defence_mods(world, eid: int, magic: Magic) -> None:  # noqa: ANN001
         )
 
 
-def _may_reroll_a_crit_die(world, eid: int) -> tuple[int, str]:  # noqa: ANN001
+def _may_reroll_a_crit_die(world, eid: int,  # noqa: ANN001
+                           blow: dict[str, Any]) -> tuple[int, str]:
     """How many of a critical's extra dice this creature may reroll, and
     which row grants it.
 
@@ -239,13 +240,16 @@ def _may_reroll_a_crit_die(world, eid: int) -> tuple[int, str]:  # noqa: ANN001
     The granting ref comes back with it because the announcement needs a
     `by` -- a `Rerolled` nobody can attribute is a row that audits SILENT
     while working, which is `#1183`'s shape.
+
+    `blow` is the damage context, for "a critical hit **with this rod**". #1986.
     """
     mods = world.get(eid, Mods)
     if mods is None:
         return 0, ""
     count, by = 0, ""
     for mod in mods.items:
-        if mod.what == "reroll_damage_pick:crit#n" and mod.value > count:
+        if (mod.what == "reroll_damage_pick:crit#n" and mod.value > count
+                and mod.applies(blow)):
             count, by = mod.value, (mod.label or "")
     return count, by
 
@@ -625,12 +629,19 @@ def _lay_crit(world, eid: int, mods: Mods, magic: Magic,  # noqa: ANN001
     given the 43 conditional riders a quietly different reroll story.
     """
     plus = magic.plus
+    blow: dict[str, Any] = {}
+
+    def struck(ctx: dict[str, Any]) -> bool:
+        # Asked just before `roll`, which is handed nothing.
+        blow.clear()
+        blow.update(ctx)
+        return when is None or when(ctx)
 
     def roll() -> int:
         rolled = [world.rng.roll(dice) for _ in range(plus)]
         faces = [f for r in rolled for f in r.dice]
         flat = sum(r.bonus for r in rolled)
-        allow, by = _may_reroll_a_crit_die(world, eid)
+        allow, by = _may_reroll_a_crit_die(world, eid, blow)
         size = re.search(r"d(\d+)", str(dice))
         if allow and faces and size:
             from .events import Rerolled
@@ -659,7 +670,7 @@ def _lay_crit(world, eid: int, mods: Mods, magic: Magic,  # noqa: ANN001
         return sum(faces) + flat
 
     mods.items.append(
-        Mod(what="crit_damage", value=0, kind="untyped", roll=roll, when=when,
+        Mod(what="crit_damage", value=0, kind="untyped", roll=roll, when=struck,
             dice=(str(dice),) * plus, dtype=dtype, label=f"{_LABEL}{magic.ref}{suffix}")
     )
 

@@ -50,6 +50,7 @@ import argparse
 import ast
 import contextlib
 import inspect
+import json
 import os
 import re
 import textwrap
@@ -883,18 +884,6 @@ KNOWN_SILENT = {
     # `drivers.the_marshals_two_choices` asserts this ref is the *fixed*
     # answer, 8 assertions. What is missing is a third state here, which is
     # the same gap as the `never` bucket having no report at all.
-    # "You hit a cursed target with an arcane power using this rod." The row
-    # is correct and `_pose_cursed` below now curses every enemy, verified at
-    # the moment it is laid -- but the one creature the provocation swings at
-    # has lost the relation by the time the body runs, while the effect that
-    # laid it is still standing and `Effects.end` is never called for it:
-    #
-    #   foe=2 cursed=False enemies=[(2, False), (3, True), (4, True), (5, True), (6, True)]
-    #
-    # #822. The pose is kept rather than reverted: it is right for the other
-    # 45 of the 46 `c.cursed(` read sites, and reverting it would hide this.
-    "i2339p1": "the posed curse is gone from foes[0] by the time the body"
-               " runs, with its effect still standing -- #822",
     # **The two rows #703 wrote, and the board cannot pose either.** Both
     # answer a `DamageRolled` -- `c.trigger` is `None` when the auditor
     # fires them, so `c.reroll_faces` is handed no event and there is
@@ -1653,7 +1642,6 @@ KNOWN_SILENT = {
     # reported working; `i3527p1` I read rather than drove, and its three
     # guards -- the kill, adjacency, and the target not being a minion --
     # are plainly what the card prints.
-    "i1875p1": "swaps a prepared power; the board's spellbook is empty",
     "i2582p1": "escapes a grab; nothing on the board grabs the caster",
     "i3045p1": "cures surprised or unconscious; the board produces neither",
     "i608p1": "its Requirement is being marked, and nobody here marks",
@@ -1682,10 +1670,6 @@ KNOWN_SILENT = {
                 " pull clause is what puts one there, over a round the"
                 " board does not play; driven by drivers.granted_rows",
     "i3527p1": "wants an adjacent non-minion killed; the board's deaths are neither",
-    "i2304p1": "the same sentence as i1927p1, off a rod rather than a symbol",
-    # Driven by hand too: with a `CHANNEL_DIVINITY` row spent, `Powers.used`
-    # goes 1 -> 0; with nothing spent it touches nothing.
-    "i2772p1": "the same sentence again, off a holy symbol",
     # `i3036p1` was excused here -- "its bonus is f650b's, and the board's
     # wielder has no f650b" -- and the excuse has **outlived its subject**:
     # the row fires and lays an effect on this board now. Checked rather
@@ -4046,6 +4030,48 @@ class CasterFacts(NamedTuple):
     leg_ref: str
 
 
+#: Who casts through each kind of implement, and who does where the card names a source.
+_CASTS_THROUGH = {
+    "holy symbol": {"": "cleric"},
+    "totem": {"": "druid"},
+    "rod": {"": "warlock", "divine": "invoker"},
+    "wand": {"": "wizard"},
+    "tome": {"": "wizard"},
+    "orb": {"": "wizard", "psionic": "psion"},
+    "staff": {"": "wizard", "divine": "invoker", "primal": "druid", "psionic": "psion"},
+}
+
+
+#: A card about the wielder's own attacks or powers. The rest ("an enemy hits you", "use
+#: this symbol as a totem") stay on the hero they always had.
+_OWN_CASTING = re.compile(
+    r"^(?!trigger: an (?:enemy|ally))"
+    r".*(?:\byou (?:hit|miss|use|make|attack|score|reduce|deal|drop|daze)\b|\byour\b|"
+    r"\b(?:powers?|attacks?|made|dealt) (?:through|using|with)\b|\battack with\b)", re.S)
+
+
+@cache
+def _caster_through(ref: str) -> str:
+    """The class to try an implement's card on: one that casts through it, or "".
+
+    They all went to a fighter or a ranger with two blades, who holds no orb and knows
+    no spell. So a card that answers "a hit with this orb" was only ever tried with a
+    sword, and passed. #1986.
+    """
+    from combat_engine.db import game
+
+    row = game().execute(
+        "SELECT i.base, b.spec FROM item_block b JOIN item i ON i.ref = b.item_ref "
+        "WHERE b.ref = ? AND i.slot = 'implement'", (ref,)).fetchone()
+    kinds = json.loads(row["base"] or "[]") if row is not None else []
+    casters = _CASTS_THROUGH.get(kinds[0], {}) if kinds else {}
+    said = (row["spec"] or "").lower() if casters else ""
+    if not _OWN_CASTING.search(said):
+        return ""
+    return next((cls for source, cls in casters.items() if source and source in said),
+                casters.get("", ""))
+
+
 def caster_facts(ref: str, declared: Any) -> CasterFacts:
     """Which class `_board` fields a row on, and the flags it reads with it.
 
@@ -4190,7 +4216,7 @@ def caster_facts(ref: str, declared: Any) -> CasterFacts:
             if (found := getattr(other, "leg", "")):
                 gate_leg, leg_ref = found, named
                 break
-    legged = _class_of_leg(gate_leg)
+    legged = _class_of_leg(gate_leg) or (_caster_through(ref) if carried else "")
     cls = (not carried and not racial and not themed and not skilled
            and not diseased and not dosed and declared.cls) or (
         gated or legged

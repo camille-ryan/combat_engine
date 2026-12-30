@@ -54,7 +54,13 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features.racial import vs_bloodied
-from combat_engine.content.items.weapon import by_this, with_this
+from combat_engine.content.items.weapon import (
+    by_this,
+    cast_with,
+    recoloured,
+    through_this,
+    with_this,
+)
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -291,23 +297,11 @@ def _my_melee_lightning(world: World, me: int, ev: AttackDeclared) -> bool:
     )
 
 
-def _lightning_hit_by_me(world: World, me: int, ev: Hit) -> bool:
-    return ev.attacker == me and Keyword.LIGHTNING in _keywords_of(ev.power)
-
-
 def _advantaged_hit_by_me(world: World, me: int, ev: Hit) -> bool:
     """`AttackResult` rides on the event as a plain attribute, which is the
     only place the advantage of a spent one-shot survives."""
     result = getattr(ev, "result", None)
     return ev.attacker == me and bool(getattr(result, "advantage", False))
-
-
-def _arcane_noncrit_by_me(world: World, me: int, ev: Hit) -> bool:
-    return (
-        ev.attacker == me
-        and not ev.critical
-        and Keyword.ARCANE in _keywords_of(ev.power)
-    )
 
 
 def _crit_near_me(world: World, me: int, ev: Hit) -> bool:
@@ -812,7 +806,9 @@ def i3201x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.LIGHTNING],
     trigger="you hit a target with a lightning attack using this wand",
-    on=Trigger(Hit, _lightning_hit_by_me, "you hit with a lightning attack", creature=True),
+    on=Trigger(
+        Hit, through_this("i3201p1", Keyword.LIGHTNING),
+        "you hit with a lightning power using this wand", creature=True),
 )
 def i3201p1(c: Cast) -> None:
     """"Each creature adjacent to the target" is everybody, not only your
@@ -897,7 +893,9 @@ def i3461p1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.COLD],
     trigger="you reduce a target to 0 hit points with this holy symbol",
-    on=Trigger(Dropped, _my_kill, "you drop an enemy", creature=True),
+    on=Trigger(
+        Dropped, through_this("i668p1"),
+        "you drop an enemy with this holy symbol", creature=True),
 )
 def i668p1(c: Cast) -> None:
     """The creature that fell is measured from while its square is still
@@ -927,7 +925,9 @@ def i668p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with an implement attack using this symbol",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i738p1", Keyword.IMPLEMENT),
+        "you hit with an implement power using this holy symbol", creature=True),
 )
 def i738p1(c: Cast) -> None:
     foe = _struck(c)
@@ -947,7 +947,7 @@ def i738p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, through_this("i929p1"), "you hit with this holy symbol", creature=True),
 )
 def i929p1(c: Cast) -> None:
     """"Move his place in the initiative order to directly after your own"
@@ -1010,7 +1010,9 @@ def i1280x1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.TELEPORTATION],
     trigger="you hit an enemy with a primal implement power using this totem",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i1280p1", Keyword.PRIMAL, Keyword.IMPLEMENT),
+        "you hit with a primal implement power using this totem", creature=True),
 )
 def i1280p1(c: Cast) -> None:
     c.teleport(c.enhancement)
@@ -1274,9 +1276,11 @@ def i1953x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an insubstantial enemy with an attack using this orb",
-    on=Trigger(Hit, lambda w, me, ev: (
-        by_me(w, me, ev) and is_(w, ev.target, Condition.INSUBSTANTIAL)
-    ), "you hit an insubstantial enemy with this orb", creature=True),
+    on=Trigger(
+        Hit,
+        both(through_this("i1953p1"),
+             lambda w, me, ev: is_(w, ev.target, Condition.INSUBSTANTIAL)),
+        "you hit with this orb", creature=True),
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1953p1(c: Cast) -> None:
@@ -1514,14 +1518,10 @@ def i2317x1(c: Cast) -> None:
     trigger exactly. The payout is a negative `c.resist`, clamped to what
     is standing so the rod cannot drive a resistance below zero, and the
     class is read off `detail` -- the ref of the row that rolled it."""
-    from combat_engine.content.items.implement_b import _hit_through
-
     me, plus = c.me, c.enhancement
 
     def blunted(ev: DamageApplied) -> None:
-        if ev.source != me or ev.resisted <= 0:
-            return
-        if not _hit_through("i2317", ev):
+        if ev.resisted <= 0 or not through_this("i2317x1")(c.world, me, ev):
             return
         p = get(ev.detail)
         if p is None or p.cls != "invoker":
@@ -1812,7 +1812,7 @@ def i2804p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=HIT_BY_ME,
+    on=Trigger(Hit, through_this("i2807p1"), "you hit with this holy symbol", creature=True),
 )
 def i2807p1(c: Cast) -> None:
     """"Cannot make opportunity attacks" is `c.threatens(0)`: how far a
@@ -1924,7 +1924,9 @@ def i2908x1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a primal implement power using this totem",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i2908p1", Keyword.PRIMAL, Keyword.IMPLEMENT),
+        "you hit with a primal implement power using this totem", creature=True),
 )
 def i2908p1(c: Cast) -> None:
     """*"The enemy cannot use teleportation powers or be the target of
@@ -1958,7 +1960,9 @@ def i2908p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a primal cold power using this totem",
-    on=Trigger(Hit, both(by_me, by_keyword(Keyword.COLD)), "you hit with cold", creature=True),
+    on=Trigger(
+        Hit, through_this("i2913p1", Keyword.PRIMAL, Keyword.COLD),
+        "you hit with a primal cold power using this totem", creature=True),
 )
 def i2913p1(c: Cast) -> None:
     """"Grants combat advantage" with nobody named is the whole side, which
@@ -1979,7 +1983,9 @@ def i2913p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you reduce an enemy to 0 hit points with this totem",
-    on=Trigger(Dropped, _my_kill, "you drop an enemy", creature=True),
+    on=Trigger(
+        Dropped, through_this("i2920p1", Keyword.PRIMAL),
+        "you drop an enemy with a primal power using this totem", creature=True),
 )
 def i2920p1(c: Cast) -> None:
     c.extra_action(MOVE, on=c.me)
@@ -2204,12 +2210,10 @@ def i1303p1(c: Cast) -> None:
     """"The next power ... during this turn" is latched on the first ref
     seen, so the burn rides every target of that one power and nothing
     after it. Paragon numbers are out of scope."""
-    from combat_engine.content.items.implement_b import _hit_through
-
     latch: list[str] = []
 
     def kindle(ev: Hit) -> None:
-        if ev.attacker != c.me or not _hit_through("i1303", ev):
+        if not through_this("i1303", Keyword.PRIMAL)(c.world, c.me, ev):
             return
         if not latch:
             latch.append(ev.power)
@@ -2568,7 +2572,8 @@ def i2467p1(c: Cast) -> None:
     from dataclasses import replace
 
     c.bonus(
-        "attack", 2, kind="power", on=c.me, until=When.ENCOUNTER, once=True
+        "attack", 2, kind="power", on=c.me, until=When.ENCOUNTER, once=True,
+        when=cast_with(c, also=lambda ctx: _reach_of(ctx.get("power")) == "area_burst"),
     )
     held = c.reshape_area(
         lambda r: replace(r, size=0),
@@ -2639,8 +2644,7 @@ def i2595p1(c: Cast) -> None:
     two free actions on it means.
     """
     c.endable(
-        c.deals(DamageType.ACID, until=When.ENCOUNTER, on=c.me,
-                implement=True, from_=DamageType.FIRE),
+        recoloured(c, DamageType.ACID, implement=True, from_=DamageType.FIRE),
         FREE,
     )
 
@@ -2658,8 +2662,7 @@ def i2595p1(c: Cast) -> None:
 def i2595p2(c: Cast) -> None:
     """The same swap the other way; see `i2595p1`."""
     c.endable(
-        c.deals(DamageType.FIRE, until=When.ENCOUNTER, on=c.me,
-                implement=True, from_=DamageType.ACID),
+        recoloured(c, DamageType.FIRE, implement=True, from_=DamageType.ACID),
         FREE,
     )
 
@@ -2702,7 +2705,9 @@ def i2608p1(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.HEALING],
     trigger="you hit with a primal attack power using this totem",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i2674p1", Keyword.PRIMAL),
+        "you hit with a primal power using this totem", creature=True),
 )
 def i2674p1(c: Cast) -> None:
     """"As if you had spent a healing surge" costs no surge, so this is the
@@ -2720,7 +2725,9 @@ def i2674p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit an enemy with a divine attack power using this symbol",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i2787p1", Keyword.DIVINE),
+        "you hit with a divine power using this holy symbol", creature=True),
 )
 def i2787p1(c: Cast) -> None:
     """`c.cannot_attack(against=)` bars one creature rather than all of
@@ -2779,7 +2786,9 @@ def i2905p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with a primal attack power using this totem",
-    on=HIT_BY_ME,
+    on=Trigger(
+        Hit, through_this("i2909p1", Keyword.PRIMAL),
+        "you hit with a primal power using this totem", creature=True),
 )
 def i2909p1(c: Cast) -> None:
     """The companion is measured from as well as the caster, which is the
@@ -3338,7 +3347,11 @@ def i3553p2(c: Cast) -> None:
     target=SELF,
     trigger="you hit with an arcane implement attack and do not score a "
     "critical hit",
-    on=Trigger(Hit, _arcane_noncrit_by_me, "you hit with an arcane power", at_once=True),
+    on=Trigger(
+        Hit,
+        both(through_this("i3553p3", Keyword.ARCANE, Keyword.IMPLEMENT),
+             lambda w, me, ev: not ev.critical),
+        "you hit with an arcane implement power using this staff", at_once=True, creature=True),
 )
 def i3553p3(c: Cast) -> None:
     """`c.maximise` is the next damage rolled coming out maximum, which is
@@ -3559,7 +3572,9 @@ def i509x1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.SUMMONING],
     trigger="you drop a Small or Medium enemy with an implement attack",
-    on=Trigger(Dropped, _my_small_kill, "you drop a small or medium enemy", creature=True),
+    on=Trigger(
+        Dropped, both(through_this("i509p1", Keyword.IMPLEMENT), _my_small_kill),
+        "you drop a small or medium enemy with an implement power using this tome", creature=True),
     summon=Summon(speed=4, defences=0),
     dropped=("Summon.hp(bloodied)", "Summon.immune", "content.m509c0a0"),
 )
