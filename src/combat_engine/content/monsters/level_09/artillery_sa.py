@@ -354,7 +354,7 @@ def m1583a1(c: Cast) -> None:
     level=9,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14),
@@ -826,7 +826,7 @@ def m3791a0(c: Cast) -> None:
     level=9,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=16),
     damage=Damage("1d4", 4),
@@ -2098,7 +2098,9 @@ def m6440a3(c: Cast) -> None:
         ):
             c.flat(5, dtypes=(DamageType.FIRE, DamageType.NECROTIC), on=ev.actor)
 
-    c.watch(TurnEnd, toll, until=When.EONT, on=me, label=f"{c.ref} zone toll")
+    c.grant_action("move_zone", MOVE, squares_=3, zone=zone)
+    c.sustained(
+        zone, c.watch(TurnEnd, toll, until=When.EONT, on=me, label=f"{c.ref} zone toll"))
 
 
 _M6440_HIT = "it is hit by an attack"

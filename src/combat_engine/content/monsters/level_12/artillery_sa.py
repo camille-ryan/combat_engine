@@ -863,15 +863,13 @@ def m1099a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=19),
     damage=Damage("1d10", 5),
 )
 def m1099a1(c: Cast) -> None:
-    """Range 20/40: the header carries the short range, which is the only one
-    the engine measures."""
     if c.strike():
         c.hit()
 
@@ -1418,14 +1416,13 @@ def m1609a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=19),
     damage=Damage("1d6", 5),
 )
 def m1609a1(c: Cast) -> None:
-    """Range 10/20: the header carries the short range."""
     victim = c.target
     if victim is None or not c.strike():
         return

@@ -221,8 +221,8 @@ def in_play(world: World, eid: int) -> bool:
 
 
 #: What could cut a move short: may it move, may it move *this* way, is it
-#: prone, is it slowed.
-Gait = tuple[bool, bool, bool, bool]
+#: prone, is it slowed, and how often it was told to stop.
+Gait = tuple[bool, bool, bool, bool, int]
 
 
 def _gait(world: World, eid: int, kind: str) -> Gait:
@@ -230,8 +230,10 @@ def _gait(world: World, eid: int, kind: str) -> Gait:
 
     may = {"shift": can_shift, "walk": can_walk, "charge": can_walk,
            "run": can_run}.get(kind, can_move)
+    mv = world.get(eid, Movement)
     return (can_move(world, eid), may(world, eid),
-            is_(world, eid, Condition.PRONE), is_(world, eid, Condition.SLOWED))
+            is_(world, eid, Condition.PRONE), is_(world, eid, Condition.SLOWED),
+            mv.halts if mv is not None else 0)
 
 
 def _stopped(world: World, eid: int, kind: str, was: Gait) -> bool:
@@ -246,7 +248,7 @@ def _stopped(world: World, eid: int, kind: str, was: Gait) -> bool:
     now = _gait(world, eid, kind)
     if now == was:
         return False
-    if (was[0] and not now[0]) or (was[1] and not now[1]):
+    if (was[0] and not now[0]) or (was[1] and not now[1]) or was[4] != now[4]:
         return True
     if kind == "shift":         # not made with its speed, nor on its feet
         return False
@@ -315,6 +317,14 @@ def step_back(world: World, eid: int) -> None:
         step(world, eid, mv.stepped_from, kind="place", room=STOP)
 
 
+def halt(world: World, eid: int) -> None:
+    """*"The target stops moving."* The move it is making ends in the square it is in; any
+    other it makes later is its own. #2630."""
+    mv = world.get(eid, Movement)
+    if mv is not None:
+        mv.halts += 1
+
+
 def stop_here(world: World, eid: int) -> None:
     """Whatever move it is making, by choice or not, ends in this square: a pit. #2573."""
     mv = world.get(eid, Movement)
@@ -325,7 +335,8 @@ def stop_here(world: World, eid: int) -> None:
 def _still(world: World, eid: int, kind: str, was: Gait) -> Gait:
     """`was`, less what the creature has shaken off since. Laid again, it is new. #1896."""
     now = _gait(world, eid, kind)
-    return (was[0] or now[0], was[1] or now[1], was[2] and now[2], was[3] and now[3])
+    return (was[0] or now[0], was[1] or now[1], was[2] and now[2], was[3] and now[3],
+            was[4])
 
 
 def _off_its_path(world: World, eid: int, to: Square) -> bool:
@@ -481,7 +492,9 @@ def step(
     from_ = pos.square
 
     for sq in sorted(pos.squares):
-        world.bus.emit(LeaveSquare(actor=eid, square=sq))
+        world.bus.emit(LeaveSquare(actor=eid, square=sq, kind_=kind, into_=target))
+    if was is not None and _stopped(world, eid, kind, was):
+        return False
 
     if kind not in _SAFE:
         # **"If an enemy leaves a square adjacent to you, you can make an opportunity

@@ -578,14 +578,13 @@ def m1815a0(c: Cast) -> None:
     level=7,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("2d6", 3),
 )
 def m1815a1(c: Cast) -> None:
-    """A printed band, "5/10" -- the shorter, normal number."""
     if c.strike():
         c.hit()
 
@@ -708,7 +707,7 @@ def m1831a0(c: Cast) -> None:
     level=7,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=13),
@@ -2554,14 +2553,13 @@ def m3989a0(c: Cast) -> None:
     level=7,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d10", 5),
 )
 def m3989a1(c: Cast) -> None:
-    """A printed band, "20/40" -- the shorter, normal number."""
     if not c.strike():
         return
     c.hit()
@@ -2579,7 +2577,7 @@ def m3989a1(c: Cast) -> None:
     level=7,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=10),
@@ -2639,7 +2637,7 @@ def m3990a0(c: Cast) -> None:
     level=7,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=12),
@@ -2663,7 +2661,7 @@ def m3990a1(c: Cast) -> None:
     level=7,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=10),
@@ -4198,16 +4196,16 @@ def m5874a1(c: Cast) -> None:
 )
 def m5874a2(c: Cast) -> None:
     if c.first:
-        ring = c.zone(c.area(), until=When.ENCOUNTER, sustain=MINOR, label=c.ref)
-        squares_ = frozenset(c.area())
+        ring = c.zone(c.area(), until=When.ENCOUNTER, label=c.ref)
+        c.grant_action("move_zone", MINOR, squares_=2, zone=ring)
+        c.grants_in(ring, "sight_range", 3, side="any", kind="sight_range")
         me = c.me
 
         def buzz(ev: TurnStart) -> None:
-            if not ev.ghost and ev.actor in c.in_squares(squares_, side="any"):
+            if not ev.ghost and ev.actor in c.world.zones.occupants(ring):
                 c.flat(5, on=ev.actor)
 
         c.watch(TurnStart, buzz, until=When.ENCOUNTER, on=me, label=f"{c.ref} zone")
-        _ = ring
     if c.strike():
         c.hit()
 

@@ -563,15 +563,13 @@ def m2853a0(c: Cast) -> None:
     level=7,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d6", 6),
 )
 def m2853a1(c: Cast) -> None:
-    """Range 10/20: the header carries the short range, which is the only one
-    the engine measures."""
     if c.strike():
         c.hit()
 

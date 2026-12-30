@@ -36,23 +36,11 @@ DEFENCES = (AC, FORT, REF, WILL)
     keywords=[Keyword.DIVINE, Keyword.ZONE],
 )
 def p11378(c: Cast) -> None:
-    """The zone's bonus is handed out on entry and to whoever is already
-    inside; it runs its duration rather than ending when somebody steps
-    out.
-
-    **`c.grants_in(until=)` now, where this hand-rolled it.** `#1121`:
-    the shape was a loop over whoever was inside plus a `ZoneEntered`
-    watcher doing the same thing -- the two halves `_while_inside`
-    already has, with the exit half left out deliberately. `p11375` is
-    the same migration one level down.
-
-    `side="ally"` plus `c.me`, because `_side("ally")` excludes the
-    caster and the printed zone sharpens the runepriest too."""
     area = c.area()
     zid = c.zone(area, until=When.EONT, sustain=MINOR)
-    c.bonus("attack", 2, on=c.me, until=When.EONT, kind="power")
-    c.grants_in(zid, "attack", 2, side="ally", kind="power",
-                until=When.EONT)
+    c.grants_in(zid, "attack", 2, side="ally", kind="power")
+    c.bonus("attack", 2, on=c.me, until=When.ENCOUNTER, kind="power",
+            when=lambda _ctx: c.me in c.world.zones.occupants(zid))
 
 
 @power(

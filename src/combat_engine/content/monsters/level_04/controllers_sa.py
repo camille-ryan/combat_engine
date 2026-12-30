@@ -3780,18 +3780,14 @@ def m6575a1(c: Cast) -> None:
     damage=Damage("2d6", 0, kind=LIMITED),
 )
 def m6575a2(c: Cast) -> None:
-    """The zone, its toll and the short sight it imposes all play. What is
-    dropped is the minor action that walks it: `c.move_zone` exists and
-    `c.grant_action` knows four words, none of them this one, so nothing ever
-    offers the move."""
+    """The zone, its toll, the short sight it imposes and the minor action that walks it."""
     if c.first:
         area = c.area()
-        c.zone(area, until=When.ENCOUNTER, label=c.ref)
+        zone = c.zone(area, until=When.ENCOUNTER, label=c.ref)
         # "move the zone 2 squares as a minor action" -- a standing option on every later
         # turn, offered through the action menu now that
         # `move_zone` has a reader. #583
-        c.grant_action("move_zone", ActionType.MINOR, squares_=2,
-                       on=c.me, until=When.ENCOUNTER)
+        c.grant_action("move_zone", ActionType.MINOR, squares_=2, zone=zone)
 
         def choked(who: int) -> None:
             c.flat(5, on=who)

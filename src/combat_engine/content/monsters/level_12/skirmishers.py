@@ -266,15 +266,13 @@ def m2948a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d8", 7),
 )
 def m2948a1(c: Cast) -> None:
-    """Range 10/20: the header carries the short range, which is the only
-    one `Range` holds and the one this can throw at without a penalty."""
     if c.strike():
         c.hit()
 
@@ -698,15 +696,13 @@ def m76a1(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d4", 6),
 )
 def m76a2(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is the only one
-    `Range` holds."""
     if c.strike():
         c.hit()
 

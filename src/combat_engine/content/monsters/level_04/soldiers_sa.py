@@ -1178,15 +1178,13 @@ def m3770a0(c: Cast) -> None:
     level=4,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d6", 5),
 )
 def m3770a1(c: Cast) -> None:
-    """"Ranged 10/20" takes the normal range; the long one is a penalty the
-    engine works out from the same number."""
     if c.strike():
         c.hit()
 
@@ -1315,15 +1313,13 @@ def m4117a0(c: Cast) -> None:
     level=4,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d8", 3),
 )
 def m4117a1(c: Cast) -> None:
-    """A bare "15/30" is a thrown or ranged band; the normal range is the one
-    written."""
     if c.strike():
         c.hit()
 
@@ -1687,7 +1683,7 @@ def m5411a0(c: Cast) -> None:
     usage=ENCOUNTER,
     uses=2,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),

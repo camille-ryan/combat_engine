@@ -1000,10 +1000,9 @@ cannot go from absent to present is not a marker.
 The gap in each was narrower than the spelling suggested. `c.extra_turn(at)`
 exists and wants an initiative count handed to it -- what is missing is any way to
 roll a *second independent* one, so the symbol is `c.second_initiative()`. And
-`actions._granted` is only ever read for five words (`instinctive`, `command`,
-`stand`, `escape`, `shift`), so granting `move_zone` lays something nothing
-consults -- `c.grant_action(move_zone)`, with no `what=`, names the unread word
-and does not resolve.
+nothing read `move_zone` when that row was marked, so the symbol was
+`c.grant_action(move_zone)`, which names the unread word and does not resolve. (It is
+read now: `c.grant_action("move_zone", MOVE, squares_=5, zone=zone)`.)
 
 So: after writing a marker, **check it answers False**:
 

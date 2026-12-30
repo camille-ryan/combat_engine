@@ -643,15 +643,13 @@ def m2716a0(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),
     damage=Damage(bonus=7, kind=MINION),
 )
 def m2716a1(c: Cast) -> None:
-    """A printed "10/20" is a normal range and a long one; `Range` holds the
-    normal one."""
     if c.strike():
         c.hit()
 
@@ -809,7 +807,7 @@ def m4030a0(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16),

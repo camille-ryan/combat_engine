@@ -771,7 +771,7 @@ def m1163a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=MINOR,
-    reach=Ranged(6),
+    reach=Ranged(6, long=12),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=16),
@@ -2975,16 +2975,12 @@ def m5476a4(c: Cast) -> None:
     keywords=[Keyword.ILLUSION, Keyword.ZONE, Keyword.AREA],
 )
 def m5476a5(c: Cast) -> None:
-    """The zone, its exemption and the on-end slide are written. Nothing
-    offers "move the zone" as a chooseable minor action later in the
-    fight -- the symbol that does not resolve, per the module docstring."""
     area = frozenset(c.area())
     zone = c.zone(area, until=When.ENCOUNTER, difficult=True, label=c.ref)
     # "move the zone 4 squares as a minor action" -- a standing option on every later
     # turn, offered through the action menu now that
     # `move_zone` has a reader. #583
-    c.grant_action("move_zone", ActionType.MINOR, squares_=4,
-                   on=c.me, until=When.ENCOUNTER)
+    c.grant_action("move_zone", ActionType.MINOR, squares_=4, zone=zone)
     for friend in {c.me, *c.allies()}:
         c.ignores_difficult(c.ref, on=friend, until=When.ENCOUNTER)
 
@@ -3619,8 +3615,7 @@ def m5787a7(c: Cast) -> None:
     # "move the zone 4 squares as a minor action" -- a standing option on every later
     # turn, offered through the action menu now that
     # `move_zone` has a reader. #583
-    c.grant_action("move_zone", ActionType.MINOR, squares_=4,
-                   on=c.me, until=When.ENCOUNTER)
+    c.grant_action("move_zone", ActionType.MINOR, squares_=4, zone=zone)
     for friend in {c.me, *c.allies()}:
         c.ignores_difficult(c.ref, on=friend, until=When.ENCOUNTER)
 

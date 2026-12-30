@@ -296,24 +296,26 @@ def m1038a3(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.dazed(on=victim, until=When.EONT)
     hold = c.grab(on=victim)
+    c.condition(Condition.DAZED, Condition.IMMOBILIZED, until=When.ESCAPE, on=victim)
     me = c.me
     vpos = c.world.get(victim, Position)
+    # It stays in there, so neither is made to step out when its turn ends.
+    together = [c.shares_space(on=who, difficult=False) for who in (me, victim)]
     if vpos is not None:
         c.shift(to=vpos.square, share=True)
-    c.immobilized(on=me, until=When.EONT)
+    stuck = c.immobilized(on=me, until=When.EONT)
 
-    def sustain_more() -> None:
+    def inside(_world: Any, _who: int) -> bool:
         here = c.world.get(me, Position)
         there = c.world.get(victim, Position)
-        if here is None or there is None or here.square != there.square:
-            return
-        c.flat(10, dtype=DamageType.NECROTIC, on=victim)
-        c.immobilized(on=me, until=When.EONT)
+        return here is not None and there is not None and here.square == there.square
 
     if hold is not None:
-        c.on_sustain(hold, sustain_more)
+        c.sustained(hold, stuck, cost=STANDARD, needs=inside,
+                    then=lambda: c.flat(10, dtype=DamageType.NECROTIC, on=victim))
+        hold.on_end.extend(lambda e=e: c.end_effect(e, why="grab ended")
+                           for e in (stuck, *together) if e is not None)
 
 
 # ==========================================================================
@@ -983,7 +985,7 @@ def m1756a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -1052,7 +1054,7 @@ def m3321a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -1069,7 +1071,7 @@ def m3321a1(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=4,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -1090,7 +1092,7 @@ def m3321a2(c: Cast) -> None:
     level=8,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.COLD, Keyword.TELEPORTATION, Keyword.WEAPON],
     attack=Attack(vs=REF, printed=13),
@@ -1414,7 +1416,7 @@ def m5231a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -2226,7 +2228,7 @@ def m6547a1(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -2259,7 +2261,7 @@ def m6547a3(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=6,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),

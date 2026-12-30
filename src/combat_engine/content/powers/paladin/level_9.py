@@ -156,7 +156,7 @@ def p11051(c: Cast) -> None:
         for foe in sorted(f for f in c.within(1, side="enemy") if f != ev.target):
             c.flat(max(0, c.wis_mod), dtype=DamageType.RADIANT, on=foe, from_attack=False)
 
-    c.watch(Hit, splash, until=When.EONT, on=me, label=f"{c.ref} backwash")
+    c.sustained(c.watch(Hit, splash, until=When.EONT, on=me, label=f"{c.ref} backwash"))
 
 
 def _no_friends_near(world: World, eid: int) -> bool:
@@ -185,7 +185,7 @@ def p1264(c: Cast) -> None:
             if not ev.ghost and ev.actor in c.enemies() and c.adjacent(ev.actor):
                 c.slowed(on=ev.actor)
 
-        c.watch(TurnStart, dawn, until=When.ENCOUNTER, on=me, label=c.ref)
+        c.sustained(c.watch(TurnStart, dawn, until=When.EONT, on=me, label=c.ref))
     if c.strike():
         c.damage("2d8", c.cha_mod, dtype=DamageType.RADIANT)
 
@@ -216,10 +216,15 @@ def p1269(c: Cast) -> None:
     c.damage("1d10", c.cha_mod, dtype=DamageType.RADIANT)
     if victim is None:
         return
-    for foe in sorted(e for e in c.within(1, of=victim, side="enemy") if e != victim):
-        if c.attack(c.cha_, FORT, on=foe):
-            c.damage("1d10", c.cha_mod, dtype=DamageType.RADIANT, on=foe)
-            c.push(3, on=foe)
+
+    def splash() -> None:
+        for foe in sorted(e for e in c.within(1, of=victim, side="enemy") if e != victim):
+            if c.attack(c.cha_, FORT, on=foe):
+                c.damage("1d10", c.cha_mod, dtype=DamageType.RADIANT, on=foe)
+                c.push(3, on=foe)
+
+    splash()
+    c.sustained(then=splash)
 
 
 @power(

@@ -494,15 +494,13 @@ def m2517a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
     damage=Damage("1d10", 8),
 )
 def m2517a1(c: Cast) -> None:
-    """20/40 is a normal range and a long one, and `Range` holds one
-    number."""
     if c.strike():
         c.hit()
 
@@ -765,7 +763,7 @@ def m3262a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
@@ -835,7 +833,7 @@ def m3262a2(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=4,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=UpTo(2),
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
@@ -901,7 +899,7 @@ def m3937a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
@@ -918,7 +916,7 @@ def m3937a1(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=5,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=UpTo(2),
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
@@ -971,7 +969,7 @@ def m4126a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(3),
+    reach=Ranged(3, long=6),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
@@ -979,10 +977,9 @@ def m4126a0(c: Cast) -> None:
     dropped=("c.retrieve()",),
 )
 def m4126a1(c: Cast) -> None:
-    """3/6 is a normal range and a long one. The printed Effect names a row
-    belonging to another stat block and is plainly about this one; having to
-    pick the thrown weapon up again is the dropped half, because a stat block
-    carries no gear, nothing lands on the ground and `c.forbid` would need a
+    """The printed Effect names a row belonging to another stat block and is plainly about
+    this one; having to pick the thrown weapon up again is the dropped half, because a
+    stat block carries no gear, nothing lands on the ground and `c.forbid` would need a
     duration the card does not print."""
     if c.strike():
         c.hit()
@@ -1745,7 +1742,7 @@ def m6057a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=UpTo(2),
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
@@ -1762,7 +1759,7 @@ def m6057a1(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=5,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),

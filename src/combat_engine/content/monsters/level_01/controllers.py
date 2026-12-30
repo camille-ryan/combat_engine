@@ -485,16 +485,13 @@ def m675a0(c: Cast) -> None:
     level=1,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=5),
     damage=Damage(bonus=4, kind=MINION),
 )
 def m675a1(c: Cast) -> None:
-    """10/20 is a thrown weapon's short and long range; the engine has one
-    range band and the long one costs a penalty it does not model, so the row
-    reaches 10."""
     if c.strike():
         c.hit()
 

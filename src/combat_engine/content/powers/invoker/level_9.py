@@ -334,7 +334,7 @@ def p7188(c: Cast) -> None:
     this row charges on starting a turn and on leaving."""
     if c.first:
         storm = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR)
-        c.grant_action("move_zone", MOVE, squares_=5, on=c.me, until=When.ENCOUNTER)
+        c.grant_action("move_zone", MOVE, squares_=5, zone=storm)
 
         def shock(ev: TurnStart, z: int = storm) -> None:
             if not ev.ghost and ev.actor in c.world.zones.occupants(z):

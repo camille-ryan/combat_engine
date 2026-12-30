@@ -167,15 +167,13 @@ def m130a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("1d4", 5),
 )
 def m130a1(c: Cast) -> None:
-    """5/10 is a normal range and a long one, and `Range` holds one number,
-    so the normal range is written."""
     if c.strike():
         c.hit()
 

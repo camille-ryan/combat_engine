@@ -428,7 +428,7 @@ def m2923a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=10),
@@ -442,9 +442,6 @@ def m2923a1(c: Cast) -> None:
     print it. The fire die is a second damage type on the same hit, which
     `Damage` cannot say either -- it holds one type -- so the weapon die is
     `c.hit()` and the fire is its own small roll.
-
-    The printed range is 20/40; `Range` holds one number and the engine has
-    no long-range penalty to apply, so the normal band is what is written.
     """
     bonus = c.world.scaling.trim(10, c.level)
     for _ in range(2):
@@ -646,7 +643,7 @@ def m4793a0(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=12),
@@ -693,7 +690,7 @@ def m4793a2(c: Cast) -> None:
     level=5,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=FORT, printed=10),
@@ -829,7 +826,7 @@ def m4803a2(c: Cast) -> None:
     level=5,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=FORT, printed=10),

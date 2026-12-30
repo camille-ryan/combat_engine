@@ -744,15 +744,13 @@ def m2963a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.NECROTIC, Keyword.RANGED],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d10", 6, dtype=DamageType.NECROTIC),
 )
 def m2963a1(c: Cast) -> None:
-    """10/20 is a normal range and a long one, and `Range` holds one number,
-    so the normal range is written."""
     if c.strike():
         c.hit()
 
@@ -762,7 +760,7 @@ def m2963a1(c: Cast) -> None:
     level=13,
     usage=ENCOUNTER,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.PSYCHIC, Keyword.RELIABLE, Keyword.RANGED],
     attack=Attack(vs=WILL, printed=16),
@@ -913,15 +911,13 @@ def m337a0(c: Cast) -> None:
     level=13,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d10", 5),
 )
 def m337a1(c: Cast) -> None:
-    """20/40 is a normal range and a long one, and `Range` holds one
-    number."""
     if c.strike():
         c.hit()
         c.ongoing(10, DamageType.POISON)

@@ -169,8 +169,7 @@ def p16143(c: Cast) -> None:
     if not c.last:
         return
     zone = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR)
-    c.grant_action("move_zone", MOVE, squares_=3, on=c.me,
-                   until=When.ENCOUNTER)
+    c.grant_action("move_zone", MOVE, squares_=3, zone=zone)
     herded: dict[int, int] = {}
 
     def nudge(ev: ZoneEntered) -> None:

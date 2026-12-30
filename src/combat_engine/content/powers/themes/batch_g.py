@@ -919,13 +919,16 @@ def p14130(c: Cast) -> None:
     shapes = _tiny_natural_beasts()
     pick = c.choose(sorted(shapes), f"{c.ref}: which shape") if shapes else None
     modes, senses = shapes.get(pick or "", ({}, ""))
-    c.form(until=When.EONT, revert=MINOR, label=c.ref, modes=modes or None)
-    c.cannot_attack(on=c.me, until=When.EONT)
+    shape = c.form(until=When.EONT, revert=MINOR, label=c.ref, modes=modes or None)
+    parts = [c.cannot_attack(on=c.me, until=When.EONT)]
     # "You have the senses of your chosen form." Two of the nine print
     # low-light vision and none prints darkvision or blindsight, so this is
     # the only sense there is to gain from the pool.
     if "low-light" in senses.lower():
-        c.low_light(on=c.me, until=When.EONT)
+        parts.append(c.low_light(on=c.me, until=When.EONT))
+    c.sustained(shape, *parts)
+    # Back in its own shape, it can attack again and sees as it did.
+    shape.on_end.extend(lambda e=e: c.end_effect(e, why="its own shape") for e in parts if e)
 
 
 # ---------------------------------------------------------------- x7_862

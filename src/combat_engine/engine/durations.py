@@ -723,6 +723,10 @@ class Effects:
                 conditions = []
 
         self._next += 1
+        # A card that can be sustained prints the first round as "until the end of your next
+        # turn". Clocked as that, it ended there however often it was paid for. #2622.
+        if sustain_cost is not None and when is When.EONT:
+            when = When.SUSTAIN
         clock = owner if when in _TARGET_CLOCKED else source
         # Before the first turn there is none to end, so the source's stands in.
         if when is When.EOT and self.world.turn is not None:
@@ -1930,6 +1934,8 @@ class Effects:
         """
         cost = eff.sustain_cost
         if cost is None:
+            return False
+        if eff.sustain_when is not None and not eff.sustain_when(self.world, eff.source):
             return False
         # The row that laid it, so two conjurations from one power share one
         # action. `by` falls back to the label for an effect that reached

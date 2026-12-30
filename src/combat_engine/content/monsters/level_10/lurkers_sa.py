@@ -90,8 +90,6 @@ from combat_engine.engine.events import (
     Hit,
     Miss,
     TurnStart,
-    ZoneEntered,
-    ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import enemies, hidden_from, level_term, unseen_by
@@ -530,7 +528,7 @@ def m2508a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -830,7 +828,7 @@ def m3315a0(c: Cast) -> None:
     level=10,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
@@ -1486,20 +1484,9 @@ def m5910a1(c: Cast) -> None:
     attack=Attack(vs=REF, printed=13),
 )
 def m5910a2(c: Cast) -> None:
-    me = c.me
     if c.first:
         ring = c.zone(c.area(), until=When.EONT, sustain=MINOR, label=c.ref)
-
-        def blind(ev: ZoneEntered) -> None:
-            if ev.zone == ring:
-                c.blinded(on=ev.actor, until=When.EONT)
-
-        def cure(ev: ZoneExited) -> None:
-            if ev.zone == ring and ev.actor != me:
-                c.cure(Condition.BLINDED, on=ev.actor)
-
-        c.watch(ZoneEntered, blind, until=When.EONT, on=me, label=f"{c.ref} in")
-        c.watch(ZoneExited, cure, until=When.EONT, on=me, label=f"{c.ref} out")
+        c.zone_condition(ring, Condition.BLINDED)
     if c.strike():
         c.blinded(until=When.EONT)
 

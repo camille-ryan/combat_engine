@@ -36,10 +36,9 @@ def _hits_ally(world: World, me: int, ev: Event) -> bool:
     keywords=[Keyword.ARCANE, Keyword.TELEPORTATION],
 )
 def p12515(c: Cast) -> None:
-    """The lasting half -- "can teleport 1 square as a minor action" -- is
-    dropped: it is a new action the target owns, and nothing grants one."""
     if c.target is not None:
         c.teleport(6, who=c.target)
+        c.teleport_as(MINOR, 1, on=c.target, until=When.ENCOUNTER)
 
 
 @power(

@@ -27,6 +27,7 @@ from combat_engine.engine import (
     EACH_ENEMY,
     ENCOUNTER,
     INTERRUPT,
+    MOVE,
     ONE_CREATURE,
     STANDARD,
     STR,
@@ -342,15 +343,15 @@ def p10635(c: Cast) -> None:
 )
 def p10704(c: Cast) -> None:
     """The standing area is a zone, laid once for the whole burst rather than
-    once per creature caught in it. Moving it with a move action is not
-    written -- nothing relocates a zone once it is placed -- and is in the
-    report."""
+    once per creature caught in it. Only a creature that moves in is shot at, not one the
+    area is moved over."""
     if c.first:
         zone = c.zone(c.area(), until=When.ENCOUNTER, label=c.ref)
+        c.grant_action("move_zone", MOVE, squares_=3, zone=zone)
         me = c.me
 
         def loose(ev: ZoneEntered) -> None:
-            if ev.zone != zone or ev.actor == me:
+            if ev.zone != zone or ev.actor == me or ev.carried:
                 return
             if c.may("take the shot", who=me):
                 c.basic(on=ev.actor, ranged=True)

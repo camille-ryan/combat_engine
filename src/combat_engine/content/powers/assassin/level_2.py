@@ -30,14 +30,17 @@ from combat_engine.engine import (
     Event,
     Keyword,
     Miss,
+    Moved,
     Trigger,
+    TurnStart,
     When,
     World,
     power,
     spread,
     targets_me,
 )
-from combat_engine.engine.query import enemies, hidden_from
+from combat_engine.engine.query import enemies, hidden_from, light_level, squares
+from combat_engine.engine.types import Light
 
 
 def must_be_hidden(world: World, eid: int) -> bool:
@@ -165,6 +168,10 @@ def p9416(c: Cast) -> None:
             c.invisible(to=foe, on=c.me, until=When.EONT)
 
 
+def _unlit(world: World, me: int) -> bool:
+    return any(light_level(world, sq) is not Light.BRIGHT for sq in squares(world, me))
+
+
 @power(
     "p9417",
     level=2,
@@ -174,12 +181,28 @@ def p9416(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     keywords=[Keyword.SHADOW],
+    requires=_unlit,
+    requires_text="you must be in dim light or darkness",
+    dropped=("c.on_space_entered()",),
 )
 def p9417(c: Cast) -> None:
-    """The Requirement (dim light or darkness), the silence, and all three
-    ways the effect ends early -- moving far, bright light, somebody walking
-    into your space -- need a lighting model the engine has not got."""
-    c.invisible(on=c.me, until=When.EONT)
+    """Being silent is nothing a fight asks about. What is missing is somebody trying to
+    walk into the space of a creature they can't see."""
+    veil = c.sustained(c.invisible(on=c.me, until=When.EONT), cost=STANDARD)
+    gone = [0]
+
+    def fresh(_ev: TurnStart) -> None:
+        gone[0] = 0
+
+    def stepped(ev: Moved) -> None:
+        if ev.actor != c.me or veil is None:
+            return
+        gone[0] += c.world.turn == c.me
+        if gone[0] > 2 or not c.unlit():
+            c.end_effect(veil, why="it moved too far, or into bright light")
+
+    c.watch(TurnStart, fresh, until=When.ENCOUNTER, on=c.me)
+    c.watch(Moved, stepped, until=When.ENCOUNTER, on=c.me)
 
 
 @power(

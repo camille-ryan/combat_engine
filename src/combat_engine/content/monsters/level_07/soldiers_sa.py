@@ -135,7 +135,14 @@ from combat_engine.engine.grid import Square, footprint, spread
 from combat_engine.engine.grid import distance as square_distance
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.movement import _line
-from combat_engine.engine.query import distance_between, enemies, is_, squares, team
+from combat_engine.engine.query import (
+    distance_between,
+    enemies,
+    is_,
+    provoked_by_moving,
+    squares,
+    team,
+)
 from combat_engine.engine.triggers import Trigger, about_me, by_melee
 
 # --------------------------------------------------------------------------
@@ -1610,15 +1617,20 @@ def m4212a1(c: Cast) -> None:
 
 @power(
     "m4212a2", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL,
-    target=NO_TARGET, dropped=("c.halt(on=)",),
+    target=NO_TARGET,
 )
 def m4212a2(c: Cast) -> None:
-    """The attack bonus plays. Stopping the struck creature's move outright
-    has no verb -- `c.halt(on=)` is the gap."""
     c.bonus(
         "attack", 3, on=c.me, until=When.ENCOUNTER,
         when=lambda ctx: bool(ctx.get("opportunity")),
     )
+    me = c.me
+
+    def held(ev: Hit) -> None:
+        if ev.attacker == me and ev.opportunity and provoked_by_moving(c.world, me, ev.target):
+            c.stops_moving(on=ev.target)
+
+    c.watch(Hit, held, until=When.ENCOUNTER, on=me)
 
 
 @power("m4212a3", level=7, usage=AT_WILL, action=MINOR, reach=PERSONAL, target=NO_TARGET)
@@ -1653,7 +1665,7 @@ def m4253a0(c: Cast) -> None:
 
 
 @power(
-    "m4253a1", level=7, usage=ENCOUNTER, action=STANDARD, reach=Ranged(5),
+    "m4253a1", level=7, usage=ENCOUNTER, action=STANDARD, reach=Ranged(5, long=10),
     target=ONE_CREATURE, keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14), damage=Damage("1d4", 6, kind=LIMITED),
 )

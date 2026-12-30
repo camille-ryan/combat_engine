@@ -1966,15 +1966,14 @@ def m4988a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(15),
+    reach=Ranged(15, long=30),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d8", 5),
 )
 def m4988a1(c: Cast) -> None:
-    """Range 15/30: the header carries the short range, which is the only one
-    the engine measures. An Effect line, so the mark is laid on a miss too."""
+    """An Effect line, so the mark is laid on a miss too."""
     if c.strike():
         c.hit()
     c.mark()

@@ -820,7 +820,7 @@ def m1584a2(c: Cast) -> None:
 
 
 @power(
-    "m1584a3", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(10),
+    "m1584a3", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(10, long=20),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14), damage=Damage("1d6", 5),
 )
@@ -1833,7 +1833,7 @@ def m4749a0(c: Cast) -> None:
 
 
 @power(
-    "m4749a1", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(10),
+    "m4749a1", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(10, long=20),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11), damage=Damage("1d8", 8),
 )
@@ -1871,7 +1871,7 @@ def m4749a3(c: Cast) -> None:
 
 @power(
     "m4749a4", level=8, usage=Usage.RECHARGE, recharge=5, action=STANDARD,
-    reach=Ranged(10), target=ONE_CREATURE, keywords=[Keyword.WEAPON],
+    reach=Ranged(10, long=20), target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=11), damage=Damage("2d8", 8, kind=LIMITED),
 )
 def m4749a4(c: Cast) -> None:
@@ -3829,7 +3829,7 @@ def m6546a0(c: Cast) -> None:
 
 
 @power(
-    "m6546a1", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(5),
+    "m6546a1", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(5, long=10),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13), damage=Damage("2d6", 9),
 )
@@ -4100,7 +4100,7 @@ def m954a2(c: Cast) -> None:
 
 
 @power(
-    "m954a3", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(15),
+    "m954a3", level=8, usage=AT_WILL, action=STANDARD, reach=Ranged(15, long=30),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13), damage=Damage("2d8", 7),
 )

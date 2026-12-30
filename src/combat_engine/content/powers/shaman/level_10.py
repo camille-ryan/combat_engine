@@ -11,6 +11,7 @@ from combat_engine.engine import (
     FORT,
     FREE,
     MINOR,
+    MOVE,
     NO_TARGET,
     ONE_ALLY,
     ONE_CREATURE,
@@ -33,6 +34,7 @@ from combat_engine.engine import (
     When,
     power,
 )
+from combat_engine.engine.types import Light
 
 from ._spirit import beside, beside_spirit, friends, near_spirit, spirit_present
 
@@ -64,9 +66,8 @@ def p5402(c: Cast) -> None:
     keywords=[Keyword.PRIMAL, Keyword.ZONE],
 )
 def p5403(c: Cast) -> None:
-    """Moving the zone as a move action has no verb, so the zone stays
-    where it was put."""
     rocks = c.zone(c.area(), until=When.ENCOUNTER)
+    c.grant_action("move_zone", MOVE, squares_=5, zone=rocks)
     for mate in c.allies():
         for what in (AC, FORT):
             c.bonus(
@@ -176,13 +177,11 @@ def p12534(c: Cast) -> None:
     requires_text="your spirit companion must be present",
 )
 def p12876(c: Cast) -> None:
-    """Lightly obscured is concealment, which has no verb -- the engine's
-    sight flag blocks a line outright rather than softening it -- so the
-    insubstantial half is the row."""
     mate = c.target
     c.dismiss_companion()
     if mate is not None:
         c.insubstantial(on=mate, until=When.EONT)
+        c.aura(1, on=mate, until=When.EONT, label=c.ref, obscured=Light.DIM)
 
 
 @power(

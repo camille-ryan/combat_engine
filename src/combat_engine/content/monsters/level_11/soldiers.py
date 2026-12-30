@@ -843,15 +843,13 @@ def m2947a2(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d8", 5),
 )
 def m2947a3(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is the only one
-    `Range` holds and the one this can shoot at without a penalty."""
     if c.strike():
         c.hit()
         c.prone()

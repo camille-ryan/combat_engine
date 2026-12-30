@@ -235,13 +235,6 @@ def p10417(c: Cast) -> None:
     if cold is None:
         return
     cold.difficult = True
-    if cold.effect is not None:
-        # `c.aura(on=...)` makes the creature the aura follows its source as
-        # well, so "until the end of *your* next turn" would be measured off
-        # the target's turn. The zone is the wizard's; it merely rides.
-        cold.effect.source = c.me
-        cold.effect.clock = c.me
-        cold.effect.latch = c.world.turn == c.me
     _teeth(c, ring, 5, DamageType.COLD)
 
     def tripped(ev: TurnEnd) -> None:

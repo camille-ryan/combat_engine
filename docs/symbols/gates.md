@@ -58,6 +58,7 @@ Both this and `weapon` below, because a card names one weapon as often as a fami
 
 Written by `resolve._group_of`, which looks it up on the attacker rather than taking it from the call site -- `Gear.weapons` holds per-character `replace(w)` copies, so it reads whatever `c.improvised` or `c.weapon_group` has done to the weapon. On the damage context too since #1276. #1276.
 - `ctx['hand']` -- which hand the weapon is in.
+- `ctx['holder']` -- who holds the creature trying to get out of a grab: `escape.attempt`.
 - `ctx['how']` -- the kind of forced movement -- push, pull, slide.
 - `ctx['ignore_cover']` -- was this swing told to ignore cover OUTRIGHT, as an argument to `c.strike` rather than through a standing waiver.
 

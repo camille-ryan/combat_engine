@@ -658,15 +658,13 @@ def m5028a0(c: Cast) -> None:
     level=1,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=6),
     damage=Damage("1d4", 3),
 )
 def m5028a1(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is what it can
-    be aimed at without the long-range penalty."""
     if c.strike():
         c.hit()
 
@@ -763,7 +761,7 @@ def m665a1(c: Cast) -> None:
     level=1,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(10),
+    reach=Ranged(10, long=20),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=6),

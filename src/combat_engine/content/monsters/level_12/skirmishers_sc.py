@@ -935,15 +935,13 @@ def m1908a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),
     damage=Damage("1d4", 5),
 )
 def m1908a1(c: Cast) -> None:
-    """Range 5/10: the header carries the short range, which is the only one
-    `Range` holds and the one it can throw at without a penalty."""
     if c.strike():
         c.hit()
         c.ongoing(5, DamageType.POISON)
@@ -1111,7 +1109,7 @@ def m2053a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
@@ -1807,17 +1805,16 @@ def m2341a1(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=NO_TARGET,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d4", 5),
 )
 def m2341a2(c: Cast) -> None:
-    """The brief runs two cards together -- "makes two melee attacks" and a
-    ranged line with its own numbers. The numbers are the ranged ones, so
-    that is the row: two shots at the printed range, damage per hit. Range
-    5/10 takes the short number."""
+    """The brief runs two cards together -- "makes two melee attacks" and a ranged line
+    with its own numbers. The numbers are the ranged ones, so that is the row: two shots
+    at the printed range, damage per hit."""
     for _ in range(2):
         foe = _foe_within(c, 5, c.ref)
         if foe is None:
@@ -2679,7 +2676,7 @@ def m3936a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(5),
+    reach=Ranged(5, long=10),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),

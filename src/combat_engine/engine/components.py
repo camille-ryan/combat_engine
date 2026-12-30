@@ -729,6 +729,9 @@ class Movement:
     sent_back: bool = False
     #: Or held where that step ends: a pit it fell into. #2573.
     ends_here: bool = False
+    #: How often it was told to stop where it is, by `movement.halt`. A move compares it
+    #: with what it was as the move began. #2630.
+    halts: int = 0
     #: Who is granting this creature a **running start** it has not run up
     #: for, by ref. Truthy means it has one however little it moved.
     #:

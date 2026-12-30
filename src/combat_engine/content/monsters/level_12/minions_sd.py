@@ -796,15 +796,13 @@ def m4035a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(20),
+    reach=Ranged(20, long=40),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=19),
     damage=Damage(bonus=5, kind=MINION),
 )
 def m4035a1(c: Cast) -> None:
-    """Ranged 20/40: the header carries the short range, which is the only one
-    the engine measures."""
     if c.strike():
         c.hit()
 
@@ -867,21 +865,18 @@ def m4130a0(c: Cast) -> None:
     level=12,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Ranged(3),
+    reach=Ranged(3, long=6),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=AC, printed=17),
     damage=Damage(bonus=6, kind=MINION),
 )
 def m4130a1(c: Cast) -> None:
-    """Ranged 3/6: the header carries the short range.
-
-    The printed Effect names a row belonging to another stat block and is
+    """The printed Effect names a row belonging to another stat block and is
     plainly about this one. Having to go and pick the thrown weapon up again
     cannot be said: a stat block carries no `Gear`, so there is nothing on the
     ground and nothing to retrieve, and `c.forbid` would need a duration the
-    card does not print. See the report.
-    """
+    card does not print. See the report."""
     if c.strike():
         c.hit()
 

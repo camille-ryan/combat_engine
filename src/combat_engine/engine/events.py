@@ -425,6 +425,10 @@ class MoveStart(Decision):
 class LeaveSquare(Event):
     actor: int
     square: Square
+    #: How it goes, as on `Moved`, and the squares it will be in: a big creature is still
+    #: in some of those it "leaves".
+    kind_: str = field(default="", repr=False, kw_only=True)
+    into_: frozenset[Square] = field(default=frozenset(), repr=False, kw_only=True)
 
 
 @dataclass
@@ -3434,8 +3438,11 @@ class DoorMoved(Event):
 
 @dataclass
 class ZoneEntered(Event):
+    """`carried` is the zone having been moved over them, not a step of theirs."""
+
     zone: int
     actor: int
+    carried: bool = False
 
 
 @dataclass

@@ -26,6 +26,8 @@ from combat_engine.engine import (
     EACH_OTHER,
     FORT,
     INTERRUPT,
+    MINOR,
+    MOVE,
     ONE_CREATURE,
     REF,
     STANDARD,
@@ -44,7 +46,6 @@ from combat_engine.engine import (
     TurnStart,
     UpTo,
     When,
-    ZoneEntered,
     both,
     enemy_within,
     power,
@@ -446,9 +447,7 @@ def p5849(c: Cast) -> None:
     attack=Attack(CHA, vs=REF),
 )
 def p5850(c: Cast) -> None:
-    """The Insight and Perception bonus is narrative -- nothing rolls either
-    -- and "as a move action you can move the zone 3 squares" is the gap
-    every zone row of this class records."""
+    """The Insight and Perception bonus is narrative: a fight has nothing to use it on."""
     if c.strike():
         c.damage("3d6", c.cha_mod, dtype=DamageType.RADIANT)
     if not c.first:
@@ -456,17 +455,8 @@ def p5850(c: Cast) -> None:
     area = c.area()
     if not area:
         return
-    light = c.zone(area, label=c.ref, until=When.EONT)
-
-    def expose(who: int) -> None:
-        if who in c.enemies():
-            c.grants_advantage(on=who, to="team", until=When.EONT)
-
-    for foe in c.in_squares(c.zone_area(light), side="enemy"):
-        expose(foe)
-
-    def walked_in(ev: ZoneEntered) -> None:
-        if ev.zone == light:
-            expose(ev.actor)
-
-    c.watch(ZoneEntered, walked_in, until=When.EONT, on=c.me, label=f"{c.ref} glare")
+    light = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    c.grant_action("move_zone", MOVE, squares_=3, zone=light)
+    for foe in c.enemies():
+        c.grants_advantage(on=foe, to="team", until=When.ENCOUNTER,
+                           when=lambda _ctx, w=foe: w in c.world.zones.occupants(light))
