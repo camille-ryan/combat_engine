@@ -3423,6 +3423,8 @@ class Afflictions:
     """
 
     contracted: dict[str, int] = field(default_factory=dict)
+    #: The saving throw each of `pending` still owes: `Cast.settles_exposures`. #2388.
+    throws: dict[str, Callable[[], None]] = field(default_factory=dict)
 
     #: Caught but not settled: the disease's ref mapped to the stage it
     #: would be contracted at, while the end-of-encounter saving throw is

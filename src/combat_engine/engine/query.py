@@ -4936,6 +4936,12 @@ def revealed(world: World, who: int) -> bool:
 CONCEALED_FROM_AREA = "concealment:area"
 
 
+def no_action_points(world: World, eid: int) -> bool:
+    """Whether something stops it from gaining or using action points: `c.no_action_points`."""
+    mods = world.get(eid, Mods)
+    return mods is not None and mods.total("no_action_points") > 0
+
+
 def concealment_of(
     world: World, target: int, ctx: dict[str, Any] | None = None, *,
     what: str = "concealment",

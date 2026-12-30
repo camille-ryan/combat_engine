@@ -132,6 +132,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - How many squares this creature entered during its current move action.
 - `query.moving_as(world: 'World', eid: 'int', mode: 'str') -> 'bool'`
   - Is this creature moving that way right now?
+- `query.no_action_points(world: 'World', eid: 'int') -> 'bool'`
+  - Whether something stops it from gaining or using action points: `c.no_action_points`.
 - `query.on_the_ground(world: 'World', eid: 'int') -> 'bool'`
   - Is this creature in contact with the floor?
 - `query.openings_drawn(world: 'World', eid: 'int') -> 'int'`

@@ -1878,11 +1878,11 @@ _M4362_FELLED = "it is reduced to 0 hit points"
     keywords=[Keyword.DISEASE],
     attack=Attack(vs=FORT, printed=13),
     damage=Damage("2d10", 5),
-    dropped=("etl.monster.inline_disease()",),
 )
 def m4362a0(c: Cast) -> None:
     if c.strike():
         c.hit()
+        c.expose("x5_18")
 
 
 @power(
@@ -1896,12 +1896,12 @@ def m4362a0(c: Cast) -> None:
     keywords=[Keyword.DISEASE],
     attack=Attack(vs=FORT, printed=13),
     damage=Damage("2d10", 5, kind=LIMITED),
-    dropped=("etl.monster.inline_disease()",),
 )
 def m4362a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.ongoing(10)
+        c.expose("x5_18")
 
 
 @power(
@@ -1913,24 +1913,15 @@ def m4362a1(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=[Keyword.DISEASE],
     attack=Attack(vs=REF, printed=13),
-    dropped=("etl.monster.inline_disease()",),
     trigger=_M4362_FELLED,
     on=Trigger(Dropped, when=about_me, text=_M4362_FELLED),
 )
 def m4362a2(c: Cast) -> None:
     """No damage on the hit line: the burn and the disease are the whole of
-    it, so nothing calls `c.hit` and the header declares none.
-
-    **Correction: the contraction mechanism exists.** `c.contract(ref,
-    stage=)` and the 69-page `disease` table both landed in #389, and the
-    stage track outlives the fight. What this row actually lacks is a disease
-    *ref* to hand it: the printed disease name contains this creature's name,
-    `etl/monster.py`'s own-name scrub runs first and leaves a hybrid, so
-    `_cross_reference` never resolves it to `x5_N`. The marker is right; the
-    reasoning above it was not. #504.
-    """
+    it, so nothing calls `c.hit` and the header declares none."""
     if c.strike():
         c.ongoing(10)
+        c.expose("x5_18")
 
 
 # ==========================================================================

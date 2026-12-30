@@ -762,7 +762,6 @@ def m2827a5(c: Cast) -> None:
 
 _M289_FELLED = "the m289 drops to 0 hit points"
 _M289_HELD = "a condition is laid on the m289"
-_M289_ROT = "m289a3 rot"
 
 
 @power(
@@ -847,16 +846,8 @@ def m289a2(c: Cast) -> None:
     on=Trigger(Dropped, when=about_me, text=_M289_FELLED),
 )
 def m289a3(c: Cast) -> None:
-    """A death throe, and the contagion is the whole of the hit.
-
-    The dispatcher offers it to a creature that is no longer alive, which is
-    the only way a row of this shape fires. A disease track is not something
-    the engine models, so it is a named hold on the save-ends clock rather
-    than an invented condition -- which is what `c.effect` is for, and what a
-    row reading it would look for.
-    """
     if c.strike():
-        c.effect(_M289_ROT, until=When.SAVE_ENDS)
+        c.contract("x5_38")
 
 
 @power(

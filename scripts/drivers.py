@@ -79925,15 +79925,15 @@ def a_disease_a_bite_gives_does_something(out: Result) -> None:
     from combat_engine.engine.query import defence, has_combat_advantage, is_
     from combat_engine.engine.resolve import deal_damage
     from combat_engine.engine.turns import Encounter, arm_afflictions
-    from combat_engine.engine.types import Condition, DamageType, Defense, Team
+    from combat_engine.engine.types import Condition, DamageType, Defense, Keyword, Team
 
     named = {d for ref, spec in db.game().execute("select ref, spec from monster_power")
              if ref in REGISTRY
              for d in re.findall(r"(?:contracts|exposed to) (x5_\d+)", spec or "")}
+    named |= {"x5_13", "x5_16", "x5_44", "x5_50"}      # m5100a2's four, and m5057's
     none = sorted(d for d in named if d not in REGISTRY)
-    out.that(len(named) > 30 and none == ["x5_17"],
-             "every disease a creature hands on has a row, but x5_17, which nothing "
-             "fielded gives", f"{len(named)} {none}")
+    out.that(len(named) > 30 and none == [],
+             "every disease a creature hands on has a row", f"{len(named)} {none}")
 
     def board(ref: str, stage: int, arm: bool = True) -> tuple[Any, int, int]:
         world = World(Grid(20, 12), Rng(3), Bus())
@@ -79965,6 +79965,7 @@ def a_disease_a_bite_gives_does_something(out: Result) -> None:
         ("x5_30", 1, (0, 0, 0, -2, 0, 0)), ("x5_30", 3, (0, 0, 0, -4, 0, 0)),
         ("x5_31", 1, (0, 0, -4, 0, 0, 0)),
         ("x5_38", 1, (0, 0, 0, 0, 0, -5)), ("x5_56", 1, (0, 0, 0, 0, 0, -5)),
+        ("x5_13", 1, (-1, 0, 0, 0, 0, 0)), ("x5_50", 2, (-2, 0, 0, 0, 0, 0)),
     ):
         got = tuple(a - b for a, b in zip(felt(ref, stage), well, strict=True))
         out.that(got == want, f"**{ref} at stage {stage}: surges, AC, Will, Reflex, harm and "
@@ -80036,6 +80037,142 @@ def a_disease_a_bite_gives_does_something(out: Result) -> None:
     got = world.get(me, Afflictions)
     out.that(got is not None and got.contracted.get("x5_35") == 1 and not got.pending,
              "**and one who still has it at the end throws, and can catch it**", str(got))
+
+    # Five that m2006, m5057 and m5100 hand on. #2388.
+    from combat_engine.engine import actions
+    from combat_engine.engine.components import ActionPoints
+    from combat_engine.engine.query import concealment_of, speed
+    from combat_engine.engine.resolve import spend_surge
+    from combat_engine.engine.types import Cover
+
+    world, me, foe = board("x5_13", 2)
+    near = loader.spawn(world, "m75", (14, 5), team=Team.ENEMY)
+    late = loader.spawn(world, "m75", (17, 5), team=Team.ENEMY)
+    world.encounter.start()
+    while world.round < 2:
+        world.encounter.advance()
+    seen = [concealment_of(world, who, {"attacker": me}) for who in (foe, near, late)]
+    out.that(seen == [Cover.NONE, Cover.NONE, Cover.PARTIAL]
+             and concealment_of(world, late, {"attacker": foe}) is Cover.NONE,
+             "**x5_13 at stage 2: more than 10 squares off is a blur, to that hero**", str(seen))
+    world, me, _ = board("x5_13", 3)
+    out.that(is_(world, me, Condition.BLINDED), "**and at stage 3 nothing is seen**")
+
+    world, me, foe = board("x5_16", 1)
+    deal_damage(world, foe, me, world.need(me, Health).hp * 2 // 3, DamageType.UNTYPED,
+                from_attack=False)
+    out.that(is_(world, me, Condition.DAZED), "**x5_16: a hero who is bloodied laughs**")
+    can = []
+    for stage in (1, 2):
+        world, me, _ = board("x5_16", stage)
+        world.encounter.start()
+        while world.turn != me or world.encounter.surprise_round:
+            world.encounter.advance()
+        pool = world.get(me, ActionPoints) or world.add(me, ActionPoints())
+        pool.points = 1
+        c = Cast(world=world, me=me, ref="x5_0")
+        can.append((bool(actions._action_points(world, world.encounter, me)),
+                    c.grant_action_point(on=me), c.action_point()))
+    out.that(can == [(True, 1, True), (False, 0, False)],
+             "**at stage 2 no action point is gained or spent**", str(can))
+    world, me, _ = board("x5_16", 3)
+    out.that(is_(world, me, Condition.UNCONSCIOUS), "**and at stage 3 it does nothing at all**")
+
+    healing = next(r for r, p in REGISTRY.items() if p.cls == "cleric"
+                   and Keyword.HEALING in p.keywords)
+    plain = next(r for r, p in REGISTRY.items() if p.cls == "fighter"
+                 and p.level and Keyword.HEALING not in p.keywords)
+    got = []
+    for stage in (0, 1, 2):
+        world, me, foe = board("x5_17", stage)
+        world.need(me, Health).hp -= 20
+        fort = defence(world, me, Defense.FORT)
+        got.append((Cast(world=world, me=me, ref=healing).heal(5, on=me),
+                    Cast(world=world, me=me, ref=plain).heal(5, on=me), fort))
+    fort = got[0][2]
+    out.that(got == [(5, 5, fort), (0, 5, fort), (5, 5, fort - 2)],
+             "**x5_17: healing powers do nothing at stage 1, and at 2 it costs Fortitude**",
+             str(got))
+
+    base = speed(*board("", 0)[:2])
+    got = []
+    for stage in (1, 2, 3):
+        world, me, _ = board("x5_44", stage)
+        got.append((speed(world, me), is_(world, me, Condition.SLOWED),
+                    is_(world, me, Condition.IMMOBILIZED)))
+    out.that(got[0] == (base - 1, False, False) and got[1][1:] == (True, False)
+             and got[2][1:] == (False, True),
+             "**x5_44: a square slower, then slowed, then stuck**", str(got))
+
+    world, me, _ = board("x5_50", 1)
+    c = Cast(world=world, me=me, ref="x5_0")
+    world.need(me, Health).hp -= 25
+    free = c.heal(10, on=me)
+    spend_surge(world, me, healed=10)
+    paid, after = c.heal(10, on=me), c.heal(1, on=me)
+    out.that((free, paid, after) == (10, 5, 1),
+             "**x5_50 at stage 1: a healing surge heals half, and other healing all of it**",
+             f"{free} {paid} {after}")
+
+    for ref, gives, sure in (("m289a3", "x5_38", True), ("m1969a4", "x5_38", True),
+                             ("m5057a1", "x5_50", False), ("m5057a2", "x5_50", False),
+                             ("m5058a1", "x5_50", False), ("m4362a0", "x5_18", False),
+                             ("m4362a1", "x5_18", False), ("m4362a2", "x5_18", False)):
+        world, me, _ = bitten(ref, 19)
+        ill = world.get(me, Afflictions)
+        out.that(ill is not None and (ill.contracted if sure else ill.pending) == {gives: 1},
+                 f"**{ref}: {'gives' if sure else 'exposes to'} {gives}**", str(ill))
+    given = set()
+    for face in (1, 2, 3, 4):
+        world, me, _ = board("", 0)
+        it = loader.spawn(world, "m5100", (6, 5), team=Team.ENEMY)
+        world.need(me, Health).hp = world.need(me, Health).max_hp = 500
+        c = Cast(world=world, me=it, ref="m5100a2", target=me, targets=[me])
+        monkey: Any = c                 # so that a low die on the card's d4 still hits
+        monkey.strike = lambda *_a, **_k: True
+        monkey.roll = lambda _d, face=face, **_k: face
+        REGISTRY["m5100a2"].body(c)
+        given |= {(face, r) for r in must(world.get(me, Afflictions), "ill").pending}
+    out.that(given == {(1, "x5_38"), (2, "x5_13"), (3, "x5_16"), (4, "x5_44")},
+             "**m5100a2: a d4 says which of the four**", str(given))
+
+    ends = []
+    for at, face in (((6, 5), 2), ((6, 5), 19), ((15, 5), 2)):
+        world, me, _ = board("", 0)
+        it = loader.spawn(world, "m5100", at, team=Team.ENEMY)
+        world.need(me, Health).hp = world.need(me, Health).max_hp = 900
+        world.encounter.start()
+        Cast(world=world, me=it, ref="m5057a1").expose("x5_50", on=me)
+        world.rng.loaded = face
+        while world.round < 2:
+            world.encounter.advance()
+        ill = must(world.get(me, Afflictions), "ill")
+        then = dict(ill.contracted), dict(ill.pending)
+        world.rng.loaded = 2
+        world.effects.end_encounter()
+        ends.append((*then, dict(ill.contracted)))
+    out.that(ends == [({"x5_50": 1}, {}, {"x5_50": 1}), ({}, {}, {}),
+                      ({}, {"x5_50": 1}, {"x5_50": 1})],
+             "**m5100a0: whoever ends a turn beside it throws then, and only once**", str(ends))
+
+    # Onto the sheet, the way a story does it. #2677.
+    from combat_engine import story
+
+    party = story.Party(sheets=[
+        story.Sheet(cls="fighter", level=5, build="", chassis="", race="r1")])
+    world, me, foe = board("", 0)
+    world.encounter.start()
+    c = Cast(world=world, me=foe, ref="m289a3")
+    c.contract("x5_38", on=me)
+    c.contract("x5_13", on=me)
+    world.effects.end(next(e for e in world.effects.of(me) if e.label.endswith("x5_13")), "cured")
+    c.expose("x5_50", on=me)
+    world.rng.loaded = 2
+    world.encounter.finish()
+    story.harvest(world, party)
+    out.that(party.sheets[0].afflictions == {"x5_38": 1, "x5_50": 1},
+             "**what is caught in a fight is still there after it, and what was cured isn't**",
+             str(party.sheets[0].afflictions))
 
 
 def notes_that_said_it_could_not_be_done(out: Result) -> None:

@@ -2135,12 +2135,7 @@ def m1969a3(c: Cast) -> None:
     on=Trigger(Dropped, about_me, _M1969_FELLED),
 )
 def m1969a4(c: Cast) -> None:
-    """A death throe whose only printed consequence is a disease, and there
-    is no contraction mechanism -- so nothing at all works here and the
-    marker is `todo` rather than `dropped`, which would count a row that does
-    nothing inside the audit's `ok`."""
     if c.strike():
-        c.note(f"{c.ref}: the target would contract this stat block's disease")
         c.contract("x5_38")
 
 
@@ -3922,33 +3917,19 @@ def m4329a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.disease_check()",),
+    dropped=("c.disease_check()",),
 )
 def m5100a0(c: Cast) -> None:
-    """The whole trait is about disease, and `c.contract` is not enough for it.
-
-    Re-aimed. A creature *can* be infected now (#389), so the state both
-    halves ask after exists -- what is missing is two things the recording
-    verb does not do:
-
-    * **"must make an Endurance check against the disease as if it had just
-      completed an extended rest."** This card forces the stage check inside
-      a fight, which is the one place `c.contract`'s note says the stage never
-      advances. The table carries `check_skills`, `worsen_dc` and
-      `improve_dc` now, so the check is writable -- it wants a verb.
-    * ~~**"exposed to a disease" is not "infected".**~~ **Landed**, #515:
-      `Afflictions.pending` is the state this asked for and
-      `c.exposed(pending=True)` reads it. The distinction this row named was
-      right and was costing more than this row -- the trait reads
-      "exposed", so before the split it was asking after a dict that only
-      filled in after a throw nothing rolled, and could essentially never
-      find a target.
-
-    The aura is laid because it is what the trait's range *is*. One clause
-    to go: the check itself, which is the verb that forces a stage check
-    inside a fight.
-    """
+    """Whoever is infected already makes the check of a night's rest here, and no fight can
+    move a disease yet."""
+    me = c.me
     c.aura(2, label=c.ref, until=When.ENCOUNTER)
+
+    def lingers(ev: TurnEnd) -> None:
+        if not ev.ghost and ev.actor in c.enemies() and c.distance(ev.actor) <= 2:
+            c.settles_exposures(on=ev.actor)
+
+    c.watch(TurnEnd, lingers, until=When.ENCOUNTER, on=me)
 
 
 @power(
@@ -4002,20 +3983,13 @@ def m5100a1(c: Cast) -> None:
     keywords=[Keyword.DISEASE, Keyword.POISON],
     attack=Attack(vs=FORT, printed=16),
     damage=Damage("2d10", 10, dtype=DamageType.POISON, kind=LIMITED),
-    dropped=("etl.disease_in_list()",),
 )
 def m5100a2(c: Cast) -> None:
-    """The poison is exact. The d4 picks among four diseases and **only one of
-    the four resolves to a ref** -- the card prints them as a numbered list,
-    and the ETL resolves a disease after "contracts" or "exposed to" and not
-    in a list, so three arrive as prose.
-
-    Rolling the d4 and contracting the one that resolves would be wrong three
-    times in four, so the roll is still not made. Re-aimed at the resolver
-    position rather than at the verb, which exists now."""
+    """"Endurance DC 23/18/17" beside the first is what its page works out from the level of
+    whoever gave it, and no rest can roll that yet: `x5_38` carries the marker."""
     if c.strike():
         c.hit()
-        c.note(f"{c.ref}: the target would be exposed to one of this card's diseases")
+        c.expose(("x5_38", "x5_13", "x5_16", "x5_44")[c.roll("1d4") - 1])
 
 
 @power(

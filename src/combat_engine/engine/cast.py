@@ -19012,7 +19012,9 @@ class Cast:
             # paths, and says nothing about coming back. `c.form` registers
             # the pair for the same reason. Caught by the driver asserting
             # resume, which is the half it is easy not to assert.
-            on_suspend=[lambda: caught.contracted.pop(ref, None)],
+            # The end of the fight cures nobody: the sheet is written after it. #2677.
+            on_suspend=[lambda: None if self.world.effects.closing
+                        else caught.contracted.pop(ref, None)],
             on_resume=[lambda: caught.contracted.__setitem__(ref, stage)],
             by=self.ref,
         )
@@ -19020,6 +19022,17 @@ class Cast:
             return None
         caught.contracted[ref] = stage
         return effect
+
+    def settles_exposures(self, *, on: int | None = None) -> None:
+        """Make now the saving throws against infection that the end of the fight would ask
+        for, and no second time then. #2388."""
+        from .components import Afflictions
+
+        who = self._who(on)
+        caught = self.world.get(who, Afflictions) if who is not None else None
+        if caught is not None:
+            for ref in sorted(caught.pending):
+                caught.throws[ref]()
 
     @property
     def stage(self) -> int:
@@ -19143,14 +19156,23 @@ class Cast:
         caught.pending[ref] = stage
         effects = self.world.effects
 
+        def throw() -> None:
+            caught.pending.pop(ref, None)
+            if not self.save(on=who, bare=True, against=ref, bonus=bonus):
+                self.contract(ref, on=who, stage=stage)
+
+        caught.throws[ref] = throw
+
         def settle() -> None:
+            caught.throws.pop(ref, None)
+            if ref not in caught.pending:
+                return      # Thrown already.
             caught.pending.pop(ref, None)
             # Only the fight ending settles it. A hold broken early, or a
             # body leaving the board, takes the exposure with it unsettled.
             if not effects.closing:
                 return
-            if not self.save(on=who, bare=True, against=ref, bonus=bonus):
-                self.contract(ref, on=who, stage=stage)
+            throw()
 
         return effects.apply(
             who, self.me, When.ENCOUNTER,
@@ -28990,6 +29012,9 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         spender = self.me if who is None else who
         if self.world.encounter is not None and self.world.encounter.surprise_round:
             return False
+        from .query import no_action_points
+        if no_action_points(self.world, spender):
+            return False
         pool = self._points(spender)
         free = pool.free > 0
         if not free and (pool.points <= 0 or pool.spent >= pool.limit):
@@ -29004,6 +29029,12 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         self.world.bus.emit(ActionPointSpent(actor=spender, cost=cost, free=free))
         return True
 
+    def no_action_points(
+        self, *, on: int | None = None, until: When = When.ENCOUNTER,
+    ) -> Effect | None:
+        """*"The target cannot gain or use action points."* #2388."""
+        return self.bonus("no_action_points", 1, on=self._who(on), until=until, kind="untyped")
+
     def grant_action_point(self, count: int = 1, *, on: int | None = None) -> int:
         """"The target gains 1 action point", outside the encounter's limit.
 
@@ -29013,6 +29044,9 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         """
         who = self._who(on)
         if who is None or count <= 0:
+            return 0
+        from .query import no_action_points
+        if no_action_points(self.world, who):
             return 0
         pool = self._points(who)
         pool.free += count

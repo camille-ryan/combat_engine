@@ -1400,9 +1400,11 @@ def _action_points(world: World, encounter: Encounter, actor: int) -> list[Actio
     modelled end to end with no menu entry.
     """
     from .components import ActionPoints
+    from .query import no_action_points
 
     pool = world.get(actor, ActionPoints)
-    if pool is None or pool.available <= 0 or encounter.surprise_round:
+    if (pool is None or pool.available <= 0 or encounter.surprise_round
+            or no_action_points(world, actor)):
         return []
     # **One a round, whoever you are**, a creature with two points included.
     if pool.spent_round == world.round:

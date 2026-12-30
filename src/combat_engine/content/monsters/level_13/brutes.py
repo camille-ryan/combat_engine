@@ -602,12 +602,9 @@ def m5057a0(c: Cast) -> None:
     damage=Damage("2d10", 10),
 )
 def m5057a1(c: Cast) -> None:
-    """The disease it carries is a row on another stat block, and the engine
-    holds no diseases and no track to move along, so being exposed to it is
-    noted."""
     if c.strike():
         c.hit()
-        c.note("m5057a1: the target is exposed to the m5057's rot")
+        c.expose("x5_50")
 
 
 def _a_living_enemy_adjacent(world: Any, eid: int) -> bool:
@@ -658,7 +655,7 @@ def m5057a2(c: Cast) -> None:
     victim = c.choose(near, "m5057a2: which of them it breathes on") if near else None
     if victim is None or not c.strike(on=victim):
         return
-    c.note("m5057a2: the target is exposed to the m5057's rot")
+    c.expose("x5_50", on=victim)
 
     def stunned(eff: Effect) -> None:
         c.world.effects.end(eff, "the second save failed")
@@ -744,4 +741,4 @@ def m5058a1(c: Cast) -> None:
     """
     if c.strike():
         c.hit()
-        c.note("m5058a1: the target is exposed to the m5058's rot")
+        c.expose("x5_50")
