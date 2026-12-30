@@ -37,7 +37,7 @@ gets credit for it here, and can't when the lines were written before.
 
 - A coin decides which way comes first, and nobody tells Camille.
 - Both answer at the same speed, the quicker one held back. Otherwise the wait gives it away.
-- The second time through they know the scene. So they're asked after each one, before the
+- The second time through they know the scene. So they are asked after each one, before the
   next, and again at the end.
 
 **Part two, three short pairs.** Three more scenes, six typed lines each, written before anything
