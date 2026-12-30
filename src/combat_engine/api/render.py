@@ -1050,6 +1050,7 @@ _KIND_WORDS = {
     "shield_off": "take off your shield",
     "shield_on": "put on your shield",
     "use_second_wind": "help an ally use their second wind",
+    "burn_body": "burn the body for good",
 }
 
 
@@ -1512,6 +1513,13 @@ _HOLDING = {
              "against Fortitude: if it fails, nobody moves."),
 }
 
+#: Beside a monster that is down and will get up. #2690.
+_LYING = {
+    "burn_body": ("Burn the body", ActionType.STANDARD,
+                  "This one gets up again on its next turn. Burn it and it stays down. "
+                  "No roll."),
+}
+
 
 def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
     """The actions that are not powers, with a reason on the ones not offered.
@@ -1529,7 +1537,8 @@ def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
         for kind, (label, cost, text) in (
             _BASICS | (_AT_A_DOOR if session.world.grid.doors else {})
             | (_HOLDING if any(alive(session.world, e) for e in session.world.relations.targets(
-                Relation.GRABBED_BY, actor)) else {})).items()
+                Relation.GRABBED_BY, actor)) else {})
+            | (_LYING if "burn_body" in offered else {})).items()
     ]
 
 

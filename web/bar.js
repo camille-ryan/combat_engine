@@ -22,8 +22,8 @@ const TURN = [["standard", "Standard"], ["move", "Move"], ["minor", "Minor"]];
 /** Not worth an icon each: the bar has better ways, or nobody presses them. */
 const LEFT_OUT = new Set(["power", "move", "run", "shift", "jump", "climb", "end", "delay"]);
 const MOVES = new Set(["stand", "escape", "mount", "dismount"]);
-const FIGHTS = new Set(["charge", "bull_rush", "grab", "drag", "coup_de_grace"]);
-const FRONT = new Set(["walk", "second_wind", "action_point"]);
+const FIGHTS = new Set(["charge", "bull_rush", "grab", "drag", "coup_de_grace", "burn_body"]);
+const FRONT = new Set(["walk", "second_wind", "action_point", "burn_body"]);
 /** These say nothing by their kind alone: what an icon is called with more than one behind it. #2572. */
 const SAYS_ITSELF = { drop: "End something early", sustain: "Keep something going" };
 const COLUMNS = 6;
