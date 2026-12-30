@@ -333,12 +333,11 @@ def _steam(c: Cast, dice: str) -> None:
     exemption for "any creature other than you". A plain zone plus a
     `TurnStart` watch says both.
 
-    The watch is clocked on the encounter and gated on the zone still
-    standing, because sustaining refreshes the *zone's* clock and would
-    leave a watch clocked on the same duration to lapse under it.
     """
     area = c.area()
-    zone = c.zone(area, until=When.EONT, sustain=MINOR)
+    zone = c.zone(area, until=When.EONT)
+    # "You must be within 10 squares of the zone to sustain it."
+    c.sustained(zone, needs=lambda _world, _who: c.here in spread(c.zone_area(zone), 10))
     c.cover_in(zone, side="any")
 
     def burn(ev: TurnStart) -> None:

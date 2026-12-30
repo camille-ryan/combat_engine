@@ -26,7 +26,6 @@ from combat_engine.engine import (
     TurnStart,
     When,
     Window,
-    ZoneEntered,
     get,
     power,
 )
@@ -176,9 +175,7 @@ def p11403(c: Cast) -> None:
     **only close and area attacks**. A flat version would shrug off every
     arrow as well, which is a stronger card than the one printed.
 
-    Both halves are read live, so stepping out of the zone drops the
-    resistance -- unlike the AC bonus beside it, which is handed out on
-    entry and runs its own duration.
+    Both halves are read live, so stepping out of the zone drops them.
     """
     if c.strike():
         c.damage(c.w(), c.str_mod, dtype=DamageType.RADIANT)
@@ -199,22 +196,12 @@ def p11403(c: Cast) -> None:
         # `lint.py` caught it -- seventeen files already import this.
         return dealt is not None and dealt.reach.kind in AREA_OR_CLOSE
 
-    for who in [c.me, *c.in_squares(c.zone_area(zid), side="ally")]:
-        c.bonus(AC, 2, on=who, until=When.EONT, kind="power")
+    c.grants_in(zid, AC, 2, side="team", kind="power")
+    for who in [c.me, *c.allies()]:
         c.resist(
-            5, None, on=who, until=When.EONT,
+            5, None, on=who, until=When.ENCOUNTER,
             when=lambda ctx, w=who: shielded(ctx, w),
         )
-
-    def ward(ev: Any, z: int = zid) -> None:
-        if ev.zone == z and ev.actor in [c.me, *c.allies()]:
-            c.bonus(AC, 2, on=ev.actor, until=When.EONT, kind="power")
-            c.resist(
-                5, None, on=ev.actor, until=When.EONT,
-                when=lambda ctx, w=ev.actor: shielded(ctx, w),
-            )
-
-    c.watch(ZoneEntered, ward, until=When.EONT)
 
 
 @power(
@@ -260,21 +247,11 @@ def p15992(c: Cast) -> None:
     attack=Attack(STR, vs=AC),
 )
 def p16499(c: Cast) -> None:
-    """The aura's bonus is handed out on entry and to whoever is already
-    standing in it, and runs the aura's duration."""
     if c.strike():
         c.damage(c.w(3), c.str_mod)
     if not c.first:
         return
     ring = c.aura(1, until=When.EONT)
-    for ally in c.within(1, side="ally"):
-        for defence in DEFENCES:
-            c.bonus(defence, 2, on=ally, until=When.EONT, kind="power")
-
-    def ward(ev: Any, z: int = ring) -> None:
-        if ev.zone != z or ev.actor not in c.allies():
-            return
-        for defence in DEFENCES:
-            c.bonus(defence, 2, on=ev.actor, until=When.EONT, kind="power")
-
-    c.watch(ZoneEntered, ward, until=When.EONT)
+    c.sustained(ring)
+    for defence in DEFENCES:
+        c.grants_in(ring, defence, 2, side="ally", kind="power")

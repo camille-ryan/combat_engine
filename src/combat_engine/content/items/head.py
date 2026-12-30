@@ -98,7 +98,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.basic import RANGED as RANGED_BASIC
 from combat_engine.engine.components import Gear, Mods, Powers
-from combat_engine.engine.durations import keywords_of
+from combat_engine.engine.durations import Effect, keywords_of
 
 ITEM = "item"
 
@@ -1087,18 +1087,27 @@ def i1371p1(c: Cast) -> None:
        )
 def i1816p1(c: Cast) -> None:
     """"Intelligence, Wisdom, or Charisma" is a choice with no downside,
-    so it is the best of the three and needs no verb of its own. The
-    sustain repeats the attack, which `c.on_sustain` runs with no target of
-    its own.
+    so it is the best of the three and needs no verb of its own. A
+    miss when it is repeated maintains nothing.
 
     The borrowed sight is granted **only on a hit**, and for as long as the
     blindness it is borrowed from: the card hangs it on "while the target is
     blinded". Its own half -- not suffering the negatives of blindness -- is
     already true of the caster, who is not the one blinded."""
     best = max(c.int_mod, c.wis_mod, c.cha_mod)
-    if c.attack(best + c.level // 2 + 2, WILL).hit:
-        c.blinded(until=When.EONT)
-        c.darkvision(on=c.me, until=When.EONT)
+    victim = c.target
+
+    def swing() -> bool:
+        return bool(c.attack(best + c.level // 2 + 2, WILL, on=victim).hit)
+
+    def again() -> None:
+        if hold is not None and not swing():
+            c.end_effect(hold, why="the attack to maintain it missed")
+
+    hold: Effect | None = None
+    if swing():
+        hold = c.sustained(
+            c.blinded(until=When.EONT), c.darkvision(on=c.me, until=When.EONT), then=again)
 
 
 @power("i2372x1", level=8, cls=ITEM, usage=AT_WILL, action=ActionType.NONE,

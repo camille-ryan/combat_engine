@@ -1323,7 +1323,7 @@ def m6191a3(c: Cast) -> None:
         zone = c.aura(5, label="m6191a3 light", until=When.EONT, on=me, sustain=MINOR)
         for foe in c.enemies():
             c.penalty(
-                "save", 2, on=foe, until=When.EONT,
+                "save", 2, on=foe, until=When.ENCOUNTER,
                 when=lambda _ctx, z=zone, f=foe: f in c.world.zones.occupants(z),
             )
 

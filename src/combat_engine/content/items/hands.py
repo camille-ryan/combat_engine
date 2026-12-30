@@ -2071,7 +2071,7 @@ def i1481p1(c: Cast) -> None:
             Condition.RESTRAINED, on=ev.actor, until=When.EONT, escape_dc=20,
         )
 
-    c.watch(ZoneEntered, thorns, until=When.EONT)
+    c.sustained(zone, c.watch(ZoneEntered, thorns, until=When.EONT))
 
 
 @power("i1597x1", level=9, cls=ITEM, action=ActionType.NONE,

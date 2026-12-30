@@ -1477,6 +1477,7 @@ def _m4878_zone(c: Cast) -> None:
     """
     me = c.me
     zone_id = c.zone(c.area(), label=c.ref, until=When.SUSTAIN, sustain=MINOR)
+    c.grant_action("move_zone", MOVE, squares_=4, zone=zone_id)
     held = dict(c.world.zones.all()).get(zone_id)
     anchor = held.effect if held is not None else None
     struck: dict[int, int] = {}
@@ -1526,10 +1527,6 @@ def _m4878_zone(c: Cast) -> None:
 def m4878a4(c: Cast) -> None:
     """The Effect line is printed beside the attack rather than under a hit,
     so the zone is laid on the first pass whether or not anybody was in it.
-
-    Moving the zone as a move action is not written: a row cannot offer a
-    second action of its own, and nothing else on the zone can. It is noted.
-    See the report.
     """
     if c.first:
         _m4878_zone(c)

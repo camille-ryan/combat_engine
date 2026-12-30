@@ -394,7 +394,7 @@ def m5543a3(c: Cast) -> None:
     `c.zone` -- the one shape in `Cast` that already moves with its owner.
     "Only against attacks from outside it" is asked of the ring's own
     occupants rather than left unsaid."""
-    ring = c.aura(1, until=When.ENCOUNTER, sustain=MINOR)
+    ring = c.aura(1, until=When.EONT, sustain=MINOR)
 
     def outside(ctx: dict) -> bool:
         attacker = ctx.get("attacker")

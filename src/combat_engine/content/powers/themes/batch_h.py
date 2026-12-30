@@ -813,7 +813,7 @@ def p15894(c: Cast) -> None:
     known in prose and is not data. `story.rest(hours=)` is the gap.
     """
     me = c.me
-    c.aura(1, until=When.EONT, sustain=MINOR)
+    c.aura(1, label=c.ref, until=When.EONT, sustain=MINOR)
     # **"Against those enemies"**, which is the narrowing the brutal clause
     # was dropped for. The old note had the verb right -- `below=3` with
     # `keyword=WEAPON` *is* "reroll any weapon damage die that shows 1 or
@@ -823,7 +823,7 @@ def p15894(c: Cast) -> None:
     # `c.in_my_aura` is the same reader the slow below already uses, so a
     # sustained aura keeps rerolling and a lapsed one stops.
     c.reroll_ones(
-        below=3, keyword=Keyword.WEAPON, on=me, until=When.EONT,
+        below=3, keyword=Keyword.WEAPON, on=me, until=When.ENCOUNTER,
         when=lambda ctx: (ctx.get("target") is not None
                           and c.in_my_aura(ctx["target"], label=c.ref)),
     )
@@ -1107,15 +1107,15 @@ def p14140(c: Cast) -> None:
     def hold(who: int) -> list[Any]:
         if not c.is_kind(word, who):
             return []
-        held = [c.penalty("attack", 2, on=who, until=When.EONT)]
+        held = [c.penalty("attack", 2, on=who, until=When.ENCOUNTER)]
         held += [
-            c.penalty(defence, 2, on=who, until=When.EONT)
+            c.penalty(defence, 2, on=who, until=When.ENCOUNTER)
             for defence in DEFENCES
         ]
         # "and deal half damage" -- ungated, because `hold` is only called
         # for a creature of the chosen origin standing in the zone, which
         # is the whole of the printed condition.
-        held.append(c.deals_half(on=who, until=When.EONT))
+        held.append(c.deals_half(on=who, until=When.ENCOUNTER))
         return [eff for eff in held if eff is not None]
 
     _while_in(c, zone, hold)
@@ -1925,7 +1925,7 @@ def p16597(c: Cast) -> None:
             return []
         return [
             c.bonus(
-                defensive, 3, on=who, until=When.EONT, kind="power",
+                defensive, 3, on=who, until=When.ENCOUNTER, kind="power",
                 when=lambda ctx: c.is_trap(ctx.get("attacker")),
             )
             for defensive in DEFENCES
@@ -2206,7 +2206,7 @@ def p16027(c: Cast) -> None:
             return []
         return [
             c.penalty(
-                "damage", penalty, on=who, until=When.EONT,
+                "damage", penalty, on=who, until=When.ENCOUNTER,
                 when=lambda ctx: ctx.get("target") != c.me,
             )
         ]

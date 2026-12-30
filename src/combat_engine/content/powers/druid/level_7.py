@@ -47,6 +47,10 @@ PRIMAL_IMPLEMENT = [Keyword.PRIMAL, Keyword.IMPLEMENT]
 BEAST_FORM = "you must be in beast form"
 
 
+def _bites(c: Cast, victim: int | None) -> bool:
+    return in_beast_form(c.world, c.me) and c.grabbing() == [victim]
+
+
 @power(
     "p12835",
     level=7,
@@ -76,6 +80,15 @@ def p12835(c: Cast) -> None:
     if c.strike():
         c.damage("1d8", c.wis_mod)
         held = c.grab()
+        victim = c.target
+        if held is not None:
+            # "Sustain Move: ... you can move the target at half your speed without making a
+            # Strength attack." The hold itself needs no keeping up here. #2622.
+            for what, gate in (
+                ("drag as move", lambda _ctx: _bites(c, victim)),
+                ("drag unopposed", lambda ctx: ctx.get("target") == victim and _bites(c, victim)),
+            ):
+                c.bonus(what, 1, on=c.me, until=When.ENCOUNTER, kind=c.ref, when=gate)
         if held and c.build("f1s0"):
             c.grants_advantage(until=When.ENCOUNTER, to="team")
 

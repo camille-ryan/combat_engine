@@ -2098,7 +2098,9 @@ def m6440a3(c: Cast) -> None:
         ):
             c.flat(5, dtypes=(DamageType.FIRE, DamageType.NECROTIC), on=ev.actor)
 
-    c.watch(TurnEnd, toll, until=When.EONT, on=me, label=f"{c.ref} zone toll")
+    c.grant_action("move_zone", MOVE, squares_=3, zone=zone)
+    c.sustained(
+        zone, c.watch(TurnEnd, toll, until=When.EONT, on=me, label=f"{c.ref} zone toll"))
 
 
 _M6440_HIT = "it is hit by an attack"

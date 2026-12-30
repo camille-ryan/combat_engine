@@ -442,10 +442,6 @@ def p3034(c: Cast) -> None:
     is in `actions.GRANTABLE`, the action menu has read it since, and
     several monster rows grant it exactly this way.
 
-    `until=ENCOUNTER` rather than the zone's own `EONT` because the zone is
-    Sustain Minor and may stand for the whole fight -- and the menu gates
-    the entry on a live, non-aura zone of this creature's, so the grant
-    offers nothing once the wind is gone. #1342.
     """
     if c.strike():
         c.damage("2d6", c.cha_mod, dtype=DamageType.THUNDER)
@@ -465,7 +461,7 @@ def p3034(c: Cast) -> None:
         if not ev.ghost and ev.actor in c.world.zones.occupants(wind):
             c.flat(bite, dtype=DamageType.THUNDER, on=ev.actor)
 
-    c.watch(TurnStart, gust, until=When.EONT, on=c.me, label=f"{c.ref} wind")
+    c.sustained(wind, c.watch(TurnStart, gust, until=When.EONT, on=c.me, label=f"{c.ref} wind"))
 
 
 @power(

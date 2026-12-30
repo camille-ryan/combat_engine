@@ -273,7 +273,7 @@ def p12871(c: Cast) -> None:
     exists only while the zone does -- and the zone, labelled with this ref,
     is the whole of what that row asks for."""
     if c.first:
-        c.zone(c.area(), until=When.EONT)
+        c.sustained(c.zone(c.area(), until=When.EONT))
     if c.strike(from_=c.companion()):
         c.damage("2d6", c.wis_mod)
         c.slide(3)
@@ -296,26 +296,22 @@ def p12871(c: Cast) -> None:
     requires_text="your spirit companion must be present",
 )
 def p16501(c: Cast) -> None:
-    """Concealment is not something a creature can be barred from using --
-    there is no verb for it -- so the half of the rider that can be said is
-    the combat advantage."""
     if c.first:
         gloom = c.zone(c.area(), until=When.EONT)
-        for foe in c.enemies():
-            c.penalty(
-                "attack", 2, on=foe, until=When.EONT,
-                when=lambda ctx, f=foe: f in c.world.zones.occupants(gloom),
-            )
+        c.grants_in(gloom, "attack", -2, side="enemy", kind="untyped")
 
         def sting(ev: Any) -> None:
             who = getattr(ev, "actor", None)
             if who in c.enemies() and who in c.world.zones.occupants(gloom):
                 c.flat(5, dtype=DamageType.PSYCHIC, on=who)
 
-        c.watch(TurnEnd, sting, until=When.EONT, on=c.me)
+        c.sustained(gloom, c.watch(TurnEnd, sting, until=When.EONT, on=c.me))
     if c.strike(from_=c.companion()):
         c.damage("1d10", c.wis_mod, dtype=DamageType.PSYCHIC)
-        c.grants_advantage(until=When.SAVE_ENDS, to="team")
+        bare = c.no_conceal(until=When.SAVE_ENDS, total=True)
+        seen = c.grants_advantage(until=When.ENCOUNTER, to="team")
+        if bare is not None and seen is not None:
+            bare.on_end.append(lambda: c.end_effect(seen, why="saved against"))
     if c.last:
         c.dismiss_companion()
 

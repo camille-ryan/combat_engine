@@ -220,10 +220,11 @@ def p9766(c: Cast) -> None:
     victim = c.target
     where = free_square_beside(c, c.there)
     spirit = c.conjure(at=where, until=When.EONT, sustain=None, speed=5)
+    parts: list[Any] = [spirit] if spirit else []
     if where is not None:
-        c.zone(spread({where}, 2), until=When.EONT, difficult=c.ref)
+        parts.append(c.zone(spread({where}, 2), until=When.EONT, difficult=c.ref))
         for mate in dict.fromkeys([c.me, *c.allies()]):
-            c.ignores_difficult(c.ref, on=mate, until=When.EONT)
+            parts.append(c.ignores_difficult(c.ref, on=mate, until=When.EONT))
     mended: set[int] = set()
 
     def mend(ev: Any) -> None:
@@ -237,8 +238,9 @@ def p9766(c: Cast) -> None:
         mended.add(mate)
         c.heal(5, on=mate)
 
-    c.watch(Hit, mend, until=When.EONT, on=c.me)
-    c.watch(RoundStart, lambda ev: mended.clear(), until=When.EONT, on=c.me)
+    parts.append(c.watch(Hit, mend, until=When.EONT, on=c.me))
+    parts.append(c.watch(RoundStart, lambda ev: mended.clear(), until=When.EONT, on=c.me))
+    c.sustained(*parts)
     if victim is None:
         return
     if c.strike(on=victim, from_=spirit or None):

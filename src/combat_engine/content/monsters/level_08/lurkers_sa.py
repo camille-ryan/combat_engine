@@ -423,7 +423,7 @@ def m2542a1(c: Cast) -> None:
     damage=Damage("2d10", 5, kind=LIMITED),
 )
 def m2542a2(c: Cast) -> None:
-    """Sustain pays out 5, or 10 against an immobilized target -- "a target
+    """Sustaining it attacks again, for 5, or 10 against an immobilized target -- "a target
     he hit during his last turn" narrows *which* target the sustain can
     pick, which this plays the simpler way: whoever is still standing where
     the hold landed."""
@@ -436,11 +436,11 @@ def m2542a2(c: Cast) -> None:
     held = c.dazed(on=victim, until=When.EONT)
 
     def sustain_more() -> None:
-        amount = 10 if c.is_(Condition.IMMOBILIZED, on=victim) else 5
-        c.flat(amount, on=victim)
+        if c.strike(on=victim):
+            c.flat(10 if c.is_(Condition.IMMOBILIZED, on=victim) else 5, on=victim)
 
     if held is not None:
-        c.on_sustain(held, sustain_more)
+        c.sustained(held, then=sustain_more)
 
 
 @power(

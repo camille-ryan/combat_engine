@@ -11389,6 +11389,10 @@ class Cast:
         # with the victim as a positional.
         if who is None or who not in self.grabbing():
             return False
+        # "You can move the target without making a Strength attack": p12835. #2622.
+        mods = self.world.get(self.me, Mods)
+        if mods is not None and mods.total("drag unopposed", {"target": who}) > 0:
+            return True
         # `bool(...)` and not the result itself: `self.attack` answers an
         # `AttackResult` and this signature promises a `bool`. It read
         # correctly only through `AttackResult.__bool__`, which returns
@@ -16613,6 +16617,60 @@ class Cast:
             "forcing", squares_, on=on if on is not None else self.me,
             until=until, kind="untyped", when=when,
         )
+
+    def sustained(
+        self,
+        *parts: Effect | int | None,
+        cost: ActionType = ActionType.MINOR,
+        then: Callable[[], None] | None = None,
+        needs: Callable[[Any, int], bool] | None = None,
+    ) -> Effect | None:
+        """"Sustain Minor: the effect persists", of everything one card laid.
+
+        `parts` are the effects, or the zones and conjurations by id, laid until the end of
+        your next turn. One action keeps them all, and they end together. `then` is what
+        else sustaining does, and `needs` is asked `(world, who)` where the card says who
+        can: "you must be within 10 squares of the zone". With no parts there is only the
+        sustaining. #2622.
+        """
+        from .components import Conjuration
+        from .zones import Zone as _Zone
+
+        effects = self.world.effects
+
+        def hold_of(thing: int) -> Effect | None:
+            zone, conj = self.world.get(thing, _Zone), self.world.get(thing, Conjuration)
+            if zone is not None:
+                return zone.effect
+            return effects.live.get(conj.effect or -1) if conj is not None else None
+
+        laid = [hold_of(p) if isinstance(p, int) else p for p in parts]
+        held = [e for e in laid if e is not None and not e.ended]
+        if parts and not held:
+            return None
+        zones = [e for e, p in zip(laid, parts, strict=True) if isinstance(p, int) and e in held]
+        if zones or len(held) == 1:
+            keep = (zones or held)[0]
+            keep.when, keep.sustain_cost = When.SUSTAIN, cost
+            keep.sustain_when, keep.latch = needs, False
+        else:
+            keep = effects.apply(self.me, self.me, When.SUSTAIN, label=self.ref,
+                                 sustain_cost=cost, sustain_when=needs, by=self.ref)
+        assert keep is not None
+        others = [e for e in held if e is not keep]
+        whole = keep in held
+
+        def one_gone() -> None:
+            if not whole and all(e.ended for e in others):
+                effects.end(keep, "nothing left of it")
+
+        for e in others:
+            e.when, e.latch, e.sustain_cost = When.ENCOUNTER, False, None
+            keep.on_end.append(lambda e=e: effects.end(e, "no longer sustained"))
+            e.on_end.append(one_gone)
+        if then is not None:
+            keep.on_sustain.append(then)
+        return keep
 
     def on_sustain(self, effect: Effect | None, fn: Callable[[], None]) -> bool:
         """What happens each time this effect is sustained.

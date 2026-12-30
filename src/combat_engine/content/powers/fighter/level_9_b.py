@@ -258,8 +258,16 @@ def p10511(c: Cast) -> None:
                 c.world.effects.end(effect, c.ref)
         c.world.relations.clear(Relation.GRABBED_BY, victim, me, c.ref)
 
-    c.watch(ConditionApplied, shrug_off, until=When.EONT, on=me, label=f"{c.ref} braced")
-    c.watch(RelationSet, slip, until=When.EONT, on=me, label=f"{c.ref} braced")
+    def turn_to() -> None:
+        nonlocal victim
+        near = c.within(1, side="enemy")
+        if near:
+            victim = c.choose(near, f"{c.ref}: who is held off")
+
+    c.sustained(
+        c.watch(ConditionApplied, shrug_off, until=When.EONT, on=me, label=f"{c.ref} braced"),
+        c.watch(RelationSet, slip, until=When.EONT, on=me, label=f"{c.ref} braced"),
+        then=turn_to)
 
 
 @power(

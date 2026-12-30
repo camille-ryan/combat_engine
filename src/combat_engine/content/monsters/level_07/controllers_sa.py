@@ -4198,16 +4198,16 @@ def m5874a1(c: Cast) -> None:
 )
 def m5874a2(c: Cast) -> None:
     if c.first:
-        ring = c.zone(c.area(), until=When.ENCOUNTER, sustain=MINOR, label=c.ref)
-        squares_ = frozenset(c.area())
+        ring = c.zone(c.area(), until=When.ENCOUNTER, label=c.ref)
+        c.grant_action("move_zone", MINOR, squares_=2, zone=ring)
+        c.grants_in(ring, "sight_range", 3, side="any", kind="sight_range")
         me = c.me
 
         def buzz(ev: TurnStart) -> None:
-            if not ev.ghost and ev.actor in c.in_squares(squares_, side="any"):
+            if not ev.ghost and ev.actor in c.world.zones.occupants(ring):
                 c.flat(5, on=ev.actor)
 
         c.watch(TurnStart, buzz, until=When.ENCOUNTER, on=me, label=f"{c.ref} zone")
-        _ = ring
     if c.strike():
         c.hit()
 

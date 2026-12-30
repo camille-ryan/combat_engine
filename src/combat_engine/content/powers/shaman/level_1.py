@@ -332,6 +332,15 @@ def p11363(c: Cast) -> None:
             when=lambda ctx: beside_spirit(c, ctx.get("target")),
         )
 
+    def again() -> None:
+        spirit = c.companion()
+        near = c.within(1, of=spirit, side="enemy") if spirit is not None else []
+        foe = c.choose(near, f"{c.ref}: who is attacked again", optional=True) if near else None
+        if foe is not None and c.attack(c.wis_, WILL, on=foe, from_=spirit):
+            c.damage("2d6", c.wis_mod, dtype=DamageType.PSYCHIC, on=foe)
+
+    c.sustained(cost=STANDARD, then=again)
+
 
 @power(
     "p12866",
