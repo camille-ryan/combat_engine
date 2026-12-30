@@ -3257,6 +3257,7 @@ def m6644a3(c: Cast) -> None:
     sub-creature's size to measure the opening against."""
     me = c.me
     c.shares_space(on=me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
 
     def rooted(ev: ForcedMove) -> None:
         if ev.target == me and _shoved_by_melee_or_ranged(ev):

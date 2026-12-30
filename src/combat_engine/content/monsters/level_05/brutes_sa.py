@@ -2236,6 +2236,7 @@ def m5868a2(c: Cast) -> None:
     the swarm, and squeezing freely is the waiver of everything
     `Condition.SQUEEZING` is."""
     c.shares_space(on=c.me, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     _squeezes_freely(c)
 
 

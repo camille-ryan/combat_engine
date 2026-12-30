@@ -791,6 +791,7 @@ def m4980a1(c: Cast) -> None:
     square this creature already walks into.
     """
     c.shares_space()
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     me = c.me
 
     def refuse(ev: ForcedMove) -> None:

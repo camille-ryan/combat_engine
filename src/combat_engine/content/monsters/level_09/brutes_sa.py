@@ -2476,6 +2476,7 @@ def m5667a0(c: Cast) -> None:
 def m5667a1(c: Cast) -> None:
     me = c.me
     c.shares_space(on=me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
 
     def guard(ctx: dict[str, Any]) -> bool:
         row = get(str(ctx.get("power") or ""))
@@ -3530,6 +3531,7 @@ def m6663a2(c: Cast) -> None:
 def m6685a0(c: Cast) -> None:
     me = c.me
     c.shares_space(on=me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     _squeezes_freely(c)
 
     def guard(ctx: dict[str, Any]) -> bool:

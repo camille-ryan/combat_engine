@@ -906,6 +906,7 @@ def m115936a1(c: Cast) -> None:
     square, which this creature already fits.
     """
     c.shares_space(difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.resist_forced(99, when=_shoved_by_hand, on=c.me)
 
 

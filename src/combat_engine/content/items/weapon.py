@@ -2116,16 +2116,22 @@ def i1120x1(c: Cast) -> None:
     cls=ITEM,
     usage=DAILY,
     action=MINOR,
-    reach=Ranged(10),
-    no_provoke=True,
-    target=ONE_CREATURE,
+    reach=PERSONAL,
+    target=SELF,
 )
 def i1139p1(c: Cast) -> None:
-    """The card names no target -- "the next creature you attack" -- and
-    the engine has no way to hold an advantage for a creature not yet
-    chosen. Choosing it when the minor action is spent is the nearest
-    honest reading, and `once=True` keeps it to one attack."""
-    c.grants_advantage(until=When.EOT, once=True)
+    """Whoever this weapon attacks next, so nobody is picked when the action is spent."""
+    first: list[int] = []
+
+    def swung(ev: AttackRolled) -> None:
+        if not first and by_this("i1139p1")(c.world, c.me, ev):
+            first.append(ev.target)
+
+    c.gains_advantage(
+        with_this(c, lambda ctx: not first or ctx.get("target") == first[0]),
+        until=When.EOT, on=c.me,
+    )
+    c.watch(AttackRolled, swung, until=When.EOT, on=c.me)
 
 
 @power(

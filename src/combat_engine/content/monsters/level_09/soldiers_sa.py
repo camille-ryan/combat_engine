@@ -2625,10 +2625,8 @@ def m5877a1(c: Cast) -> None:
 
 @power("m5877a2", level=9, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m5877a2(c: Cast) -> None:
-    """"Openings of any size" has no verb beside `c.phasing`, which is the
-    closest real approximation of moving through what would otherwise
-    block it -- entering another creature's space."""
-    c.phasing(on=c.me, until=When.ENCOUNTER)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
+    c.squeeze_through(on=c.me, until=When.ENCOUNTER)
 
 
 @power(
@@ -3125,6 +3123,7 @@ def m6375a1(c: Cast) -> None:
     """Squeezing through an opening sized for one of its own component
     creatures has no verb beside the two that do play."""
     c.shares_space(difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     _refuses_the_shove(c)
 
 

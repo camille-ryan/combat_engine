@@ -2491,10 +2491,8 @@ def m5869a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5869a2(c: Cast) -> None:
-    """Moving through openings of any size is not asked -- there is
-    nothing that measures a gap by size. Sharing a creature's space and
-    ending its turn there is."""
-    c.shares_space(on=c.me, until=When.ENCOUNTER)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
+    c.squeeze_through(on=c.me, until=When.ENCOUNTER)
 
 
 @power(

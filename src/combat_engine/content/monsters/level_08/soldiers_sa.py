@@ -3036,6 +3036,7 @@ def m5818a1(c: Cast) -> None:
     zone shoving it is rarer than the melee/ranged case this is really
     about, and the approximation is the generous direction."""
     c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.resist_forced(99, on=c.me, until=When.ENCOUNTER)
 
 

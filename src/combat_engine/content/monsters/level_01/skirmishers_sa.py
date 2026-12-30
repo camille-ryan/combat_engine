@@ -981,6 +981,7 @@ def m4602a1(c: Cast) -> None:
     leaves a close burst's shove standing.
     """
     c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.resist_forced(
         99, on=c.me, until=When.ENCOUNTER,
         when=lambda ctx: _by_hand(str(ctx.get("power") or "")),

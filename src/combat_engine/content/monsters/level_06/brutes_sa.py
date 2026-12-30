@@ -2702,6 +2702,7 @@ def m5645a0(c: Cast) -> None:
 )
 def m5645a1(c: Cast) -> None:
     c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     _squeezes_freely(c)
 
     def melee_or_ranged(ctx: dict[str, Any]) -> bool:

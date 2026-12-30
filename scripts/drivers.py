@@ -30655,13 +30655,7 @@ def m5870a2_may_enter_other_creatures_spaces(out: Result) -> None:
     and the permission reads True before the body is called -- the same
     pre-set that made `drag_bonus`'s first draft read 10 instead of 5.
 
-    The **ending** half is not asserted and is still marked. `movement`'s
-    own note draws the line: *"`share` applies to the last square only ...
-    on the final square it means something else -- ending on top of
-    somebody, which only a melding power may do"*, and `_can_stop`
-    consults `shares_space` and the per-move `share` flag and not
-    `may_enter`. `#1396`'s sibling gap, marked
-    `movement._can_stop(may_end_on=)`.
+    The ending half is `a_swarm_stops_in_somebody_elses_square`.
     """
     from combat_engine.engine import dsl, movement
     from combat_engine.engine.cast import Cast
@@ -30688,15 +30682,8 @@ def m5870a2_may_enter_other_creatures_spaces(out: Result) -> None:
              f" engine could not do ({permitted(True)})")
 
     row = dsl.REGISTRY.get("m5870a2")
-    owed = tuple(row.todo or ()) + tuple(row.dropped or ()) if row else ()
-    out.that(
-        not any("move_through" in sym for sym in owed),
-        f"the marker no longer names a verb that was never the gap ({owed})",
-    )
-    out.that(
-        any("_can_stop" in sym for sym in owed),
-        f"and names the ending half, which is genuinely absent ({owed})",
-    )
+    out.that(row is not None and not row.todo and not row.dropped,
+             "and it may stop there as well, so nothing is owed. #2650")
 
 
 def m4388a3_sharpens_only_the_drag_of_a_small_enough_creature(out: Result) -> None:
@@ -80417,6 +80404,74 @@ def an_attack_on_the_unseen_takes_minus_five(out: Result) -> None:
         totals.append(rolled[0].total if rolled else None)
     out.that(None not in totals and totals[0] - totals[1] == 5,
              "**a basic attack rolls 5 less at one it can't see**", str(totals))
+
+
+def a_swarm_stops_in_somebody_elses_square(out: Result) -> None:
+    """*"The swarm can occupy the same space as another creature, and an enemy can enter
+    its space."* Two sentences: the swarm may stop on others, and they on it. #2650."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.movement import reachable, walk
+    from combat_engine.engine.types import Condition, Team
+
+    def pair(ref: str = "", wall: bool = False) -> tuple[World, int, int, Cast]:
+        world = World(Grid(20, 12), Rng(3), Bus())
+        me = loader.spawn(world, "m75", (5, 5), team=Team.ENEMY)
+        hero = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (7, 5))
+        if wall:
+            world.grid.blocking |= {(6, y) for y in range(12)}
+        c = Cast(world=world, me=me, ref=ref or "drivers", target=me, targets=[me])
+        if ref:
+            REGISTRY[ref].body(c)
+        return world, me, hero, c
+
+    def onto(ref: str, wall: bool = False) -> bool:
+        world, me, _, _ = pair(ref, wall)
+        return (7, 5) in reachable(world, me, 4)
+
+    out.that(not onto(""), "nobody else stops in a hero's square")
+    for ref in ("m717a1", "m3063a2", "m6375a1", "m4982a1", "m6079a1", "m5746a3",
+                "m5869a2", "m5870a2", "m5877a2"):
+        out.that(onto(ref), f"**{ref} may stop in a hero's square**")
+        out.that(not onto(ref, wall=True), f"and {ref} doesn't go through a wall to it")
+
+    world, me, hero, c = pair("m717a1")
+    went = walk(world, me, reachable(world, me, 4)[(7, 5)])
+    out.that(went == 2 and world.need(me, Position).square == (7, 5),
+             "**it walks in**", str(world.need(me, Position).square))
+    out.that(sorted(world.grid.bodies((7, 5))) == sorted((me, hero)), "and both stand there",
+             str(world.grid.bodies((7, 5))))
+    theirs = Cast(world=world, me=hero, ref="drivers", target=me, targets=[me])
+    out.that(theirs.basic(who=hero, on=me) is not None and theirs.adjacent(me),
+             "the hero can hit what stands on it")
+    went = walk(world, hero, reachable(world, hero, 3)[(9, 5)])
+    out.that(went > 0 and world.grid.bodies((7, 5)) == [me],
+             "the hero walks out, and the swarm is still there",
+             str(world.grid.bodies((7, 5))))
+
+    world, me, hero, c = pair("m5746a3")
+    walk(world, me, reachable(world, me, 4)[(7, 5)])
+    for hold in [e for e in world.effects.of(me) if e.label.endswith("shapeless")]:
+        world.effects.end(hold, "it reverts")
+    out.that(world.grid.bodies((7, 5)) == [hero]
+             and world.grid.bodies(world.need(me, Position).square) == [me],
+             "**m5746a3 reverts beside the hero, not on top**",
+             str(world.need(me, Position).square))
+
+    # Leave to walk through isn't leave to stop.
+    world, me, hero, c = pair()
+    c.may_enter(on=me)
+    out.that((7, 5) not in reachable(world, me, 4), "**leave to pass isn't leave to stop**")
+
+    # One that may enter only whom it holds still.
+    world, me, hero, c = pair("m5738a0")
+    out.that((7, 5) not in reachable(world, me, 4), "m5738a0 can't enter a free enemy's space")
+    c.condition(Condition.SLOWED, on=hero)
+    out.that((7, 5) in reachable(world, me, 4), "**and can when it has slowed that enemy**")
 
 
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
@@ -242730,6 +242785,8 @@ DRIVERS = {
                    "what a first initiative roll starts is done (#2637)"),
     "unseen_costs_five": (an_attack_on_the_unseen_takes_minus_five,
                           "an attack on somebody unseen takes -5 (#2644)"),
+    "swarm_on_top": (a_swarm_stops_in_somebody_elses_square,
+                     "a swarm may stop in somebody else's square (#2650)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

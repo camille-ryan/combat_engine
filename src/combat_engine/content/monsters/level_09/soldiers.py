@@ -376,7 +376,7 @@ def m3063a1(c: Cast) -> None:
 def m3063a2(c: Cast) -> None:
     _refuses_the_shove(c)
     c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=True)
-    c.may_enter(on=c.me)
+    c.may_enter(stay=True, on=c.me)
     c.squeeze_through(on=c.me)
 
 

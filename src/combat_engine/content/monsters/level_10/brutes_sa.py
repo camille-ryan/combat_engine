@@ -189,6 +189,7 @@ def _swarm_traits(c: Cast) -> None:
     from combat_engine.content.monsters.level_08.brutes import _squeezes_freely
 
     c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
 
     def melee_or_ranged(ctx: dict[str, Any]) -> bool:
         row = get(ctx.get("power", "") or "")

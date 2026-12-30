@@ -332,7 +332,8 @@ def m1002a2(c: Cast) -> None:
     me = c.me
     hold = c.effect(c.ref, until=When.SUSTAIN, on=me, sustain=STANDARD)
     c.insubstantial(until=When.SUSTAIN, on=me)
-    c.phasing(until=When.SUSTAIN, on=me)
+    c.may_enter(side="enemy", until=When.SUSTAIN, on=me)
+    c.squeeze_through(until=When.SUSTAIN, on=me)
     struck: set[int] = set()
 
     def began(ev: MoveStart) -> None:
@@ -2451,7 +2452,7 @@ def m6148a2(c: Cast) -> None:
     because the printed permission is about this movement.
     """
     me = c.me
-    ghost = c.phasing(until=When.EOT, on=me)
+    ghost = c.may_enter(side="enemy", until=When.EOT, on=me)
     try:
         c.shift(max(1, c.speed_of() // 2))
     finally:

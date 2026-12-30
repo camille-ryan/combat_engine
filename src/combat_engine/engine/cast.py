@@ -13030,6 +13030,7 @@ class Cast:
         *,
         sizes: Sequence[Size] = (),
         side: str = "",
+        stay: bool = False,
         when: Callable[[dict[str, Any]], bool] | None = None,
         on: int | None = None,
         until: When = When.ENCOUNTER,
@@ -13064,6 +13065,9 @@ class Cast:
 
         `sizes`, `side` and `when` compound: every one given has to hold,
         which is what a card printing two of them would mean.
+
+        `stay` is *"can occupy the same space as another creature"*: it may end its
+        move there too. #2650.
         """
         from .query import enemies
 
@@ -13088,7 +13092,10 @@ class Cast:
                     return False
             return when is None or bool(when(ctx))
 
-        return self.bonus("may_enter", 1, on=who, until=until, when=allowed)
+        held = self.bonus("may_enter", 1, on=who, until=until, when=allowed)
+        if stay and held is not None:
+            self.bonus("may_stay", 1, on=who, when=allowed, onto=held)
+        return held
 
     def becomes_burst(
         self,

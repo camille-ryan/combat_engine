@@ -2641,6 +2641,7 @@ def m5756a1(c: Cast) -> None:
     has no openings between squares to narrow -- the check never comes up,
     so the clause has no combat meaning rather than a missing one."""
     c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     c.resist_forced(
         99,
         on=c.me,

@@ -229,6 +229,7 @@ def m2830a1(c: Cast) -> None:
     passage is one square and this creature walks into one already.
     """
     c.shares_space()
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
     me = c.me
 
     def brace(ev: ForcedMove) -> None:

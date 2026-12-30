@@ -2672,6 +2672,7 @@ def m6640a2(c: Cast) -> None:
     carries enough to tell from a burst."""
     me = c.me
     c.shares_space(on=me, until=When.ENCOUNTER)
+    c.may_enter(stay=True, on=c.me, until=When.ENCOUNTER)
 
     def refuse(ev: ForcedMove) -> None:
         if ev.target != me:

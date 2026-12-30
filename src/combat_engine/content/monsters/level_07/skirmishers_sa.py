@@ -2642,7 +2642,10 @@ def m5738a0(c: Cast) -> None:
     """Two halves: standing permission to walk through a slowed or
     immobilized enemy's square, and immunity from that same enemy's own
     opportunity attacks."""
-    c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=False)
+    c.may_enter(
+        stay=True, side="enemy", on=c.me, until=When.ENCOUNTER,
+        when=lambda ctx: _slowed_or_immobilized_by_me(c, ctx.get("occupant")),
+    )
     c.no_provoke(
         on=c.me, until=When.ENCOUNTER,
         when=lambda ctx: _slowed_or_immobilized_by_me(c, ctx.get("actor")),
