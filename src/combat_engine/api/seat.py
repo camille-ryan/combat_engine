@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from combat_engine.engine import Action, Encounter, World, legal, perform
 from combat_engine.engine.components import Health, Side, Team
 from combat_engine.engine.query import alive, can_act, mind
-from combat_engine.policy import spending
+from combat_engine.policy import spending, threat
 from combat_engine.story import Shape, away, corners_of, ways_through
 from combat_engine.story.plain import listed
 from combat_engine.story.seat import Tally, Way
@@ -368,8 +368,13 @@ class Seat:
 
     def _ask_first(self, world: World, mine: frozenset[int]) -> None:
         """Of heroes the computer plays from the start, before anybody moves."""
-        wire = Wire.of(world)
-        for eid, one in self.unsaid(world, wire).items():
+        # No trait is armed yet. What a power is worth now must not be kept for the fight.
+        kept = threat.other_stores(world, "before the fight")
+        try:
+            open_ = self.unsaid(world, Wire.of(world))
+        finally:
+            threat.put_stores(world, kept)
+        for eid, one in open_.items():
             if eid not in mine:
                 said = self.story.gate.ask_free(0, "spend", "", [one])
                 self.allow(world, eid, said == 0)
