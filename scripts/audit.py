@@ -81,7 +81,7 @@ from combat_engine.engine import (
 from combat_engine.engine.dsl import REGISTRY, entry_defect
 from combat_engine.engine.grid import Square
 from combat_engine.engine.movement import place
-from combat_engine.engine.query import alive, can_act, takes_half
+from combat_engine.engine.query import alive, can_act, distance_between, takes_half
 from combat_engine.engine.query import enemies as _foes
 from combat_engine.engine.types import ActionType, Usage
 
@@ -3149,7 +3149,7 @@ class Result:
     #: one list append per run. `_body_runs` had to build that wrapper to
     #: answer the question once; it reads this field now.
     runs: int = 0
-    #: How many blows were aimed at the owner of a row that waits for one. #2559.
+    #: How many blows were rolled at the owner of a row that waits for one. #2559.
     struck: int = 0
 
     @property
@@ -12549,20 +12549,37 @@ def _waits_for_a_blow(ref: str) -> bool:
 
 def _strike_the_owner(world, caster: int) -> int:  # noqa: ANN001
     """Have a foe hit, crit and miss the caster, beside it, from range and with each kind
-    of blow in `_KIND_SWINGS`, at full health and badly hurt. How many blows. #2559.
+    of blow in `_KIND_SWINGS`, at full health and badly hurt. How many were rolled. #2559.
 
     A row that waits for a blow on its owner was laid and never answered one: 344 of them,
     and one crashed there. **Only a crash counts.** Nothing here is credited to the row, so
     no verdict can come out better for it, and nothing is caught, or it would not be seen.
+
+    The next foe tries if the row has left the nearest one unable to strike.
     """
+    from combat_engine.engine.events import AttackRolled
+
+    was = getattr(world.rng, "loaded", None)
+    try:
+        for foe in sorted(_foes(world, caster),
+                          key=lambda f: (distance_between(world, caster, f), f)):
+            cursor = len(world.bus.log)
+            _strikes_from(world, foe, caster)
+            blows = sum(isinstance(e, AttackRolled) and e.target == caster
+                        and e.attacker == foe for e in world.bus.log[cursor:])
+            if blows:
+                return blows
+    finally:
+        world.rng.loaded = was
+    return 0
+
+
+def _strikes_from(world, foe: int, caster: int) -> None:  # noqa: ANN001
     from combat_engine.engine import Conditions, Health
 
-    health, foe = world.get(caster, Health), _nearest_foe(world, caster)
-    known = world.get(foe, Powers) if foe is not None else None
-    if health is None or foe is None or known is None:
-        return 0
-    blows = 0
-    was = getattr(world.rng, "loaded", None)
+    health, known = world.get(caster, Health), world.get(foe, Powers)
+    if health is None or known is None:
+        return
     shots = [r for r in _range_lenders() if (p := get(r)) is not None and p.level][:1]
     kinds = [lend for lend, *_ in _KIND_SWINGS.values()]
     for swing in ("mba", *shots, *kinds):
@@ -12577,15 +12594,14 @@ def _strike_the_owner(world, caster: int) -> int:  # noqa: ANN001
                     if conds is not None:
                         conds.counts.clear()
                     health.hp = max(1, health.max_hp // 3) if hurt else health.max_hp
-                    _free_the_immediate(world, caster)
+                    # A reaction that turns blows aside does it once, and the rest land.
+                    if not hurt:
+                        _free_the_immediate(world, caster)
                     world.rng.loaded = face
                     _swing_from_reach(world, foe, caster, swing)
-                    blows += 1
         finally:
-            world.rng.loaded = was
             if lent and swing in known.known:
                 known.known.remove(swing)
-    return blows
 
 
 def _free_the_immediate(world, caster: int) -> None:  # noqa: ANN001

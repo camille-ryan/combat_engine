@@ -25,6 +25,7 @@ _WORD = {
     "mark": "marked by somebody else",
     "miss": "takes nothing from a miss",
     "range": "long range",
+    "unseen": "can't see the target",
     "water": "under water",
     "zone": "what it was aimed through",
 }
