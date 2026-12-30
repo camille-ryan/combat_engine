@@ -2070,17 +2070,12 @@ def m5128a2(c: Cast) -> None:
     requires=_hands_free, requires_text="it must not have a creature grabbed",
 )
 def m5128a3(c: Cast) -> None:
-    """The grab is conditional on where the pull leaves the target, and the
-    printed "-4 penalty to attempts to escape" is a **penalty, not a DC** --
-    marked `c.grab(dc=)` for a verb that would not have said it. `escape.py`'s
-    `escape` modifier key is what it wanted."""
     victim = c.target
     if c.strike():
         c.hit()
         c.pull(1)
         if victim is not None and c.adjacent(victim):
-            c.grab()
-            c.penalty("escape", 4, on=victim)
+            c.grab(on=victim, escape_penalty=4)
 
 
 @power(

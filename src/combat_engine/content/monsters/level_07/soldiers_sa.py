@@ -2030,16 +2030,12 @@ def m5598a3(c: Cast) -> None:
         c.hit(half=True)
         return
     c.hit()
-    if victim is None:
-        return
-    c.grab(on=victim, dc=16)
-    squeeze = c.effect(c.ref, on=victim, until=When.SUSTAIN, sustain=MINOR)
 
     def crush() -> None:
         c.flat(10, on=victim)
         c.dazed(until=When.EONT, on=victim)
 
-    c.on_sustain(squeeze, crush)
+    c.sustained(c.grab(on=victim, dc=16), then=crush)
 
 
 @power(

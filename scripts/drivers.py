@@ -81585,6 +81585,144 @@ def a_grab_that_is_over_costs_nothing_more(out: Result) -> None:
              "and a grab set aside for a while comes back")
 
 
+def a_grab_pays_only_while_it_holds(out: Result) -> None:
+    """Every card that grabs and does something each time it is sustained. #2675, #2674.
+
+    Nineteen kept the sustain in an effect of its own, so it went on without the grab, or
+    could not be sustained at all.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World, actions, escape
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import DamageApplied, Moved
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.resolve import _mods
+
+    def board(ref: str):  # noqa: ANN202
+        world = World(Grid(24, 14), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        row = REGISTRY[ref]
+        hero = chargen.Character("fighter" if ref[0] == "m" else row.cls or "rogue",
+                                 10, [], race="r7")
+        if ref[0] == "m":
+            me = loader.spawn(world, ref.partition("a")[0], (9, 7), team=Team.ENEMY)
+            foe = chargen.spawn(world, hero, (8, 7))
+        else:
+            me = chargen.spawn(world, hero, (9, 7))
+            foe = loader.spawn(world, "m75", (8, 7), team=Team.ENEMY)
+        world.need(foe, Health).hp = 500
+        world.encounter.start()
+        return world, me, foe
+
+    def use(world: World, ref: str, me: int, foe: int) -> None:
+        world.rng.loaded = 20
+        REGISTRY[ref].body(Cast(world=world, me=me, ref=ref, target=foe, targets=[foe],
+                                origin=(8, 7)))
+        world.rng.loaded = 1
+
+    def after(world: World, me: int, foe: int) -> tuple[bool, int]:
+        """Over the next round: was a sustain offered, and how often was the target hurt?"""
+        enc = world.encounter
+        assert enc is not None
+        hurts: list[DamageApplied] = []
+        world.bus.on(DamageApplied, lambda ev: hurts.append(ev) if ev.target == foe else None)
+        offered, until = False, world.round + 2
+        while world.round < until and enc.advance() is not None:
+            offered |= any(a.kind == "sustain" for a in actions._sustaining(world, enc, me))
+        return offered, len(hurts)
+
+    def out_of(world: World, foe: int) -> None:
+        for holder in list(escape.holders(world, foe)):
+            escape.attempt(world, foe, holder=holder, auto=True)
+
+    ALL_AT_ONCE = ("p7428", "m4460a4", "m4928a2", "m5335a2", "m6183a2")
+    for ref in ("p9435", "p7502", "p13793", "f1255b", "f1291b", "m6395a3", "m1740a3",
+                "m1471a0", "m6684a0", "m5598a3", "m976a2", "m3460a1", "m1999a1", "m5932a3",
+                "m5171a2", "m4939a2", "m3258a2", "m3771a2", *ALL_AT_ONCE):
+        world, me, foe = board(ref)
+        use(world, ref, me, foe)
+        held = escape.holders(world, foe) == [me]
+        offered, once = after(world, me, foe)
+        world, me, foe = board(ref)
+        use(world, ref, me, foe)
+        out_of(world, foe)
+        free = after(world, me, foe)
+        world, me, foe = board(ref)
+        use(world, ref, me, foe)
+        use(world, ref, me, foe)
+        _, twice = after(world, me, foe)
+        out.that(held and offered and once > 0 and free == (False, 0) and twice == once,
+                 f"{ref}: hurts while it holds, not once it is escaped, and no more for"
+                 " being used again",
+                 f"held {held}, offered {offered}, {once}; free {free}; twice {twice}")
+
+    world, me, foe = board("m4928a2")
+    other = chargen.spawn(world, chargen.Character("fighter", 10, [], race="r7"), (10, 7))
+    use(world, "m4928a2", me, foe)
+    use(world, "m4928a2", me, other)
+    was = world.need(other, Health).hp
+    _, lost = after(world, me, foe)
+    out.that(lost == 1 and was - world.need(other, Health).hp == 5,
+             "m4928a2: one minor action, and each of the two it holds takes 5")
+
+    def price(world: World, me: int, foe: int) -> int:
+        """What the grab takes off, beside what the hero has against anybody."""
+        return (_mods(world, foe, "escape", {"actor": foe, "holder": me, "skill": "athletics"})
+                - _mods(world, foe, "escape", {"actor": foe, "holder": -1, "skill": "athletics"}))
+
+    for ref, hard in {"m1096a0": 4, "m1877a1": 5, "m2027a1": 5, "m2029a1": 5, "m2029a2": 5,
+                      "m3563a1": 5, "m5128a3": 4, "m5499a1": 4, "m4942a2": 5, "m3822a3": 2,
+                      "m3215a0": 2, "m3460a1": 4, "p9435": 5, "f1255b": 2, "f966b": 5,
+                      "f970b": 5, "f3487b": 2}.items():
+        world, me, foe = board(ref)
+        if ref == "m1096a0":
+            world.rng.loaded = 20
+            c = Cast(world=world, me=me, ref=ref, target=foe, targets=[foe])
+            c.may = lambda *_a, **_k: True
+            REGISTRY[ref].body(c)
+        else:
+            use(world, ref, me, foe)
+        stranger = loader.spawn(world, "m75", (7, 7), team=Team.ENEMY)
+        mine, theirs = price(world, me, foe), price(world, stranger, foe)
+        out_of(world, foe)
+        out.that((mine, theirs, price(world, me, foe)) == (-hard, 0, 0),
+                 f"{ref}: -{hard} to get out of its grab, and of no other, while it lasts",
+                 f"{mine} {theirs} {price(world, me, foe)}")
+
+    world, me, foe = board("m467a1")
+    prices = []
+    for _ in range(4):
+        use(world, "m467a1", me, foe)
+        prices.append(price(world, me, foe))
+    gate = REGISTRY["m467a1"].requires
+    assert gate is not None
+    out.that(prices == [0, -2, -4, -6] and not gate(world, me),
+             "m467a1: -2 for each limb after the first, and four limbs are all it has",
+             str(prices))
+
+    world, me, foe = board("m6018a0")
+    use(world, "m6018a0", me, foe)
+    Cast(world=world, me=me, ref="m6018a1").grab(on=foe)
+    alone = price(world, me, foe)
+    twin = loader.spawn(world, "m6018", (8, 8), team=Team.ENEMY)
+    use(world, "m6018a0", twin, foe)
+    beside = price(world, me, foe)
+    place(world, twin, (20, 12))
+    out.that((alone, beside, price(world, me, foe)) == (-2, -4, -2),
+             "m6018a0: -2 for each of its kind beside the target, as they come and go",
+             f"{alone} {beside} {price(world, me, foe)}")
+
+    for within in (0, 5):
+        world, me, foe = board("p9435")
+        Cast(world=world, me=me, ref="p9435").grab(on=foe, within=within)
+        place(world, me, (12, 7))
+        world.bus.emit(Moved(actor=me, from_=(9, 7), to=(12, 7), kind_="walk"))
+        out.that((escape.holders(world, foe) == [me]) is bool(within),
+                 f"a grab {'kept within 5 squares holds' if within else 'lets go'} at 4 squares")
+
+
 def a_printed_walk_crosses_its_ground(out: Result) -> None:
     """*"Speed 6 (forest walk)"*: trees and underbrush don't slow it. #2669.
 
@@ -91559,7 +91697,7 @@ def moving_an_attack_onto_somebody_else(out: Result) -> None:
     out.that(c.grabbing() == [foes[0]],
              "`m976a2` grabs its target",
              f"{c.grabbing()}")
-    holds = [e for e in world.effects.of(me) if "tentacle" in e.label]
+    holds = [e for e in world.effects.of(me) if e.sustain_cost is not None]
     out.that(len(holds) == 1, "and lays one sustained hold", f"{len(holds)}")
 
     def burn() -> list[int]:
@@ -245826,6 +245964,8 @@ DRIVERS = {
              "an obscured zone hides who is in it, and is no wall (#2388)"),
     "grab_over": (a_grab_that_is_over_costs_nothing_more,
                   "a grab that was escaped is not sustained and does no harm"),
+    "grab_pays": (a_grab_pays_only_while_it_holds,
+                  "a sustained grab hurts while it holds, and is as hard to escape as printed"),
     "ground_walks": (a_printed_walk_crosses_its_ground,
                      "a printed ice, forest, swamp or earth walk (#2669)"),
     "no_good_unseen": (no_good_from_being_hard_to_see,

@@ -566,6 +566,7 @@ CATEGORIES: dict[str, dict] = {
                 "aftereffect", "arm_trigger", "cancel", "dispel", "end_effect",
                 "extend_effect",
                 "dismissable", "endable", "lingers_label", "on_attack", "on_sustain", "sustained",
+                "sustains_grabs",
                 "suspend_when", "watch", "suspend_trait",
             ]),
         ],

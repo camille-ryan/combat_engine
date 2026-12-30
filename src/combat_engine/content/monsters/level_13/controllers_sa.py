@@ -467,9 +467,7 @@ def m1096a0(c: Cast) -> None:
 
     The size restriction is on the rider and not on the attack: it can slam
     a Huge creature and simply cannot move or hold one, so the test is in
-    the body rather than `Target(max_size=)`. The escape penalty is a
-    modifier on the victim's check, which is where `escape.attempt` reads
-    its bonuses from. Holding the second prisoner bans this row until one is
+    the body rather than `Target(max_size=)`. Holding the second prisoner bans this row until one is
     let go -- see `_cap_grabs`.
     """
     if not c.strike():
@@ -481,8 +479,7 @@ def m1096a0(c: Cast) -> None:
     if len(c.grabbing()) >= 2 or not c.may("hold it instead of shoving it", on=victim):
         c.slide(1, on=victim)
         return
-    c.grab(on=victim)
-    c.penalty("escape", 4, on=victim, until=When.ENCOUNTER)
+    c.grab(on=victim, escape_penalty=4)
     _cap_grabs(c, 2)
 
 

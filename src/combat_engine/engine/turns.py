@@ -1008,7 +1008,7 @@ class Encounter:
         exactly as far as the grabber could still swing, which is the
         honest reading of a grab made with a melee attack.
         """
-        from .escape import holding, let_go
+        from .escape import holding, kept_within, let_go
         from .movement import _threat, bring_along
         from .query import distance_between
         from .resolve import _mods
@@ -1018,7 +1018,8 @@ class Encounter:
             return
         far = max(1, _threat(self.world, who))
         for victim in list(holding(self.world, who)):
-            if distance_between(self.world, who, victim) <= far:
+            if distance_between(self.world, who, victim) <= max(
+                    far, kept_within(self.world, who, victim)):
                 continue
             kind = getattr(ev, "kind_", "walk")
             if not (_mods(self.world, who, "hauls", {"target": victim, "kind": kind}) > 0

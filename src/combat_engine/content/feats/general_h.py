@@ -862,15 +862,13 @@ def f1255b(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    if c.strike():
+    hit = c.strike().hit
+    if hit:
         c.damage(c.w(), c.dex_mod)
     else:
         c.half_damage(c.w(), c.dex_mod)
-    c.grab(on=victim)
-    c.penalty("escape", 2, on=victim)
-    hold = c.effect(f"{c.ref} grab", until=When.SUSTAIN, on=victim,
-                    sustain=MINOR)
-    c.on_sustain(hold, lambda: c.damage(c.w(), on=victim))
+    hold = c.sustained(c.grab(on=victim, escape_penalty=2 if hit else 0),
+                       then=lambda: c.damage(c.w(), on=victim))
     # *"Until the target is no longer grabbed, you can slide the target 1
     # square as a minor action."* Hung on this hold's own ending, which is
     # what the printed duration says: the grab and the licence stop
@@ -1054,7 +1052,8 @@ def f1288(c: Cast) -> None:
         if ev.kind_ is not Relation.GRABBED_BY or ev.source != me:
             return
         if any(w.ref == "w3663" for w in c.held(on=me)):
-            c.penalty("escape", 2, on=ev.target, until=When.ENCOUNTER)
+            c.penalty("escape", 2, on=ev.target, until=When.ESCAPE,
+                      when=lambda ctx: ctx.get("holder") == me)
 
     def still_holding_it(ctx: dict[str, Any]) -> bool:
         return ctx.get("target") in c.grabbing() and garrote_in_both_hands()
@@ -1141,10 +1140,7 @@ def f1291b(c: Cast) -> None:
         return
     c.damage(c.w(2), c.str_mod)
     c.condition(Condition.DAZED, until=When.SAVE_ENDS, escalate=stun)
-    c.grab(on=victim)
-    hold = c.effect(f"{c.ref} grab", until=When.SUSTAIN, on=victim,
-                    sustain=MINOR)
-    c.on_sustain(hold, lambda: c.flat(c.str_mod, on=victim))
+    c.sustained(c.grab(on=victim), then=lambda: c.flat(c.str_mod, on=victim))
 
 
 # -- the prey chain ---------------------------------------------------------

@@ -600,27 +600,12 @@ def m4942a1(c: Cast) -> None:
     damage=Damage("1d8", 4),
 )
 def m4942a2(c: Cast) -> None:
-    """A hold that has to be paid for every turn to keep, and pays out when
-    it is: the grab goes on a `When.SUSTAIN` clock with the printed cost, so
-    not sustaining is what lets go, and `c.on_sustain` carries the acid.
-    """
-    if not c.strike():
+    victim = c.target
+    if victim is None or not c.strike():
         return
     c.hit()
-    victim = c.target
-    if victim is None:
-        return
-    held = c.world.effects.apply(
-        victim,
-        c.me,
-        When.SUSTAIN,
-        label=f"{c.ref} grab",
-        sustain_cost=STANDARD,
-        relations=[(Relation.GRABBED_BY, c.me, victim)],
-    )
-    if held is not None:
-        c.penalty("escape", 5, on=victim, onto=held)
-    c.on_sustain(held, lambda: c.flat(15, dtype=DamageType.ACID, on=victim))
+    c.sustained(c.grab(on=victim, escape_penalty=5), cost=STANDARD,
+                then=lambda: c.flat(15, dtype=DamageType.ACID, on=victim))
 
 
 @power(

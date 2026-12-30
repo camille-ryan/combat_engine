@@ -1197,28 +1197,16 @@ def m1999a0(c: Cast) -> None:
     damage=Damage("2d8", 12, kind=LIMITED),
 )
 def m1999a1(c: Cast) -> None:
-    """"Each round that the m1999 sustains the grab" is a sustain and not a
-    save: `c.on_sustain` is the only thing that pays out per sustain, and a
-    `When.SAVE_ENDS` hold would hand the victim a roll the card never
-    offers. The payout is asked of the relation each time, because a grab can
-    be broken between one sustain and the next.
-
-    `victim` is still held in a local because the sustain closure outlives the
-    body, where `c.target` does not."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
-    grip = c.effect(f"{c.ref} grip", until=When.SUSTAIN, sustain=MINOR, on=c.me)
 
     def each_round() -> None:
-        if victim not in c.grabbing(of=c.me):
-            return
         c.flat(15, on=victim)
         c.weakened(until=When.EONT, on=victim)
 
-    c.on_sustain(grip, each_round)
+    c.sustained(c.grab(on=victim), then=each_round)
 
 
 @power(
@@ -2362,24 +2350,9 @@ def m3822a2(c: Cast) -> None:
     damage=Damage("1d4", 5),
 )
 def m3822a3(c: Cast) -> None:
-    """The blow, the grab, and the -2 all play.
-
-    **There was somewhere to hang it after all.** `escape.attempt` adds a
-    `grab_defence` modifier read off the *grabber* to the number the check
-    must beat, which is the same arithmetic from the other end: two points
-    harder to beat is a two-point penalty to beating it. The key is there
-    for exactly this sentence -- a rider on the hold rather than on the
-    holder in general -- and `items/hands.py` and one level-4 brute already
-    lay it.
-
-    `stacks=False`, because the hold is a floor and this is an at-will
-    attack line: a monster that swings three times would otherwise be
-    carrying +6 by the end of the fight.
-    """
     if c.strike():
         c.hit()
-        c.grab()
-        c.bonus("grab_defence", 2, on=c.me, until=When.ENCOUNTER, stacks=False)
+        c.grab(escape_penalty=2)
 
 
 @power(
@@ -2816,25 +2789,13 @@ def m5335a1(c: Cast) -> None:
     damage=Damage("2d6", 5),
 )
 def m5335a2(c: Cast) -> None:
-    """"One blinded creature" is `Target.conditions`, so the pool holds only
-    blinded creatures and the row is simply not offered otherwise.
-
-    The Sustain line pays out per sustain, which only `c.on_sustain` does,
-    and it is asked of the relation each time: a grab can be broken between
-    one sustain and the next, and the card sustains *each* of them.
-    """
+    """"One blinded creature" is `Target.conditions`, so the row isn't offered otherwise."""
     if not c.strike():
         return
     c.hit()
     if len(c.grabbing(of=c.me)) < 2:
         c.grab()
-    grip = c.effect(f"{c.ref} grip", until=When.SUSTAIN, sustain=MINOR, on=c.me)
-
-    def each_sustain() -> None:
-        for who in sorted(c.grabbing(of=c.me)):
-            c.damage("2d6", 5, on=who, detail=c.ref)
-
-    c.on_sustain(grip, each_sustain)
+        c.sustains_grabs(lambda who: c.damage("2d6", 5, on=who, detail=c.ref))
 
 
 @power(
@@ -3331,10 +3292,6 @@ def m5932a2(c: Cast) -> None:
     requires_text="the m5932 must be invisible",
 )
 def m5932a3(c: Cast) -> None:
-    """The Sustain line pays out per sustain, which only `c.on_sustain` does,
-    and the grab it keeps is asked of the relation each time rather than
-    remembered.
-    """
     me = c.me
     _recharge_on(
         c, PowerUsed, lambda ev: ev.actor == me and ev.power == "m5932a2"
@@ -3346,14 +3303,8 @@ def m5932a3(c: Cast) -> None:
         return
     c.hit(on=victim)
     c.pull(5, on=victim)
-    c.grab(on=victim, dc=20)
-    grip = c.effect(f"{c.ref} grip", until=When.SUSTAIN, sustain=STANDARD, on=me)
-
-    def each_sustain() -> None:
-        if victim in c.grabbing(of=me):
-            c.damage("3d10", 6, on=victim, detail=c.ref)
-
-    c.on_sustain(grip, each_sustain)
+    c.sustained(c.grab(on=victim, dc=20), cost=STANDARD,
+                then=lambda: c.damage("3d10", 6, on=victim, detail=c.ref))
 
 
 # ==========================================================================

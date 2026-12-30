@@ -611,8 +611,7 @@ def f3487(c: Cast) -> None:
        requires_text="it must be wielding the printed weapon")
 def f3487b(c: Cast) -> None:
     """"Miss: this power is not expended" is the reliable keyword and is
-    declared in the header rather than written in the body. The -2 to
-    escape is a penalty on the grabbed creature's own check; the slide
+    declared in the header rather than written in the body. The slide
     that follows the grabber is a watch on `Moved`, which is the only
     event carrying both ends of a step.
 
@@ -625,8 +624,7 @@ def f3487b(c: Cast) -> None:
     foe = c.target
     if foe is None:
         return
-    c.grab(on=foe)
-    c.penalty("escape", 2, on=foe, until=When.ENCOUNTER)
+    c.grab(on=foe, escape_penalty=2)
     me = c.me
 
     def broke(ev: Escaped) -> None:

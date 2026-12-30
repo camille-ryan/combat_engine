@@ -506,10 +506,7 @@ def m2027a0(c: Cast) -> None:
 )
 def m2027a1(c: Cast) -> None:
     if c.strike():
-        victim = c.target
-        c.grab()
-        if victim is not None:
-            c.penalty("escape", 5, on=victim, until=When.ENCOUNTER)
+        c.grab(escape_penalty=5)
 
 
 _M2027_DOWN = "the m2027 is reduced to 0 hit points"

@@ -1244,32 +1244,12 @@ def m4928a1(c: Cast) -> None:
     damage=Damage("2d8", 5),
 )
 def m4928a2(c: Cast) -> None:
-    """A grab, and one sustain that pays for all of them.
-
-    The printed Sustain Minor keeps every grab going at once, so it is a
-    single hold on the m4928 rather than one per victim -- eight sustains
-    for eight tentacles would be eight minor actions. The grabs themselves
-    hang on the encounter and need no keeping alive; the five damage is the
-    payout half, which is what `c.on_sustain` is for and what used to be
-    dropped from every line of this shape.
-    """
-    me = c.me
     if not c.strike():
         return
     c.hit()
-    if len(_holding(c.world, me)) < _M4928_ARMS:
+    if len(_holding(c.world, c.me)) < _M4928_ARMS:
         c.grab()
-    if any(eff.label == _M4928_SUSTAIN for eff in c.world.effects.of(me)):
-        return
-
-    def squeeze() -> None:
-        for who in sorted(_holding(c.world, me)):
-            c.flat(5, on=who)
-
-    holder = c.world.effects.apply(
-        me, me, When.SUSTAIN, label=_M4928_SUSTAIN, sustain_cost=MINOR
-    )
-    c.on_sustain(holder, squeeze)
+        c.sustains_grabs(lambda who: c.flat(5, on=who))
 
 
 #: The hold m4928a3 keeps on whatever it has wrapped up.

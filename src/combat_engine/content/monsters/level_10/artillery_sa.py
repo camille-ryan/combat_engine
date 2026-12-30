@@ -537,28 +537,17 @@ def m1740a2(c: Cast) -> None:
     dropped=("c.restrict_targets()",),
 )
 def m1740a3(c: Cast) -> None:
-    """The grab, the pull into its own space and the restrained condition
-    all play; `c.shares_space` is what "pulled into the m1740's space"
-    asks for, used on the grabber's own square rather than invented.
-    "Can only target the m1740" while held has nowhere to attach -- there
-    is no way to narrow what a creature may choose to attack, only ways
-    to forbid a row or an action outright."""
+    """"Can only target the m1740" while held has nowhere to go: a creature can be kept
+    from a row or an action, and not from choosing somebody."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab()
+    held = c.grab(on=victim)
     c.shares_space(on=c.me, until=When.ENCOUNTER)
     c.pull(1, on=victim, to=c.here)
-    held = c.condition(Condition.RESTRAINED, until=When.ENCOUNTER, on=victim)
-    me = c.me
-
-    def sustained() -> None:
-        c.flat(10, on=victim)
-
-    if held is not None:
-        c.on_sustain(held, sustained)
-    del me
+    c.sustained(held, c.condition(Condition.RESTRAINED, until=When.ENCOUNTER, on=victim),
+                then=lambda: c.flat(10, on=victim))
 
 
 # ==========================================================================

@@ -152,6 +152,8 @@ class Effect:
     #: relation carries no numbers, and one creature can be held by two
     #: grabbers with different printed DCs.
     escape_dc: int = 0
+    #: How far off a grab can be kept, where the card says. 0 is the grabber's reach. #2674.
+    held_within: int = 0
     save_mod: int = 0
     #: Runs on a failed save. This is how "and worsens" powers are written.
     escalate: Callable[[Effect], None] | None = None

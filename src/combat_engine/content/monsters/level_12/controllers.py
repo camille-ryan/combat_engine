@@ -984,8 +984,15 @@ def _held_by(world: World, eid: int) -> list[int]:
     ]
 
 
+def _arms_on(world: World, eid: int, victim: int | None = None) -> int:
+    """How many of its limbs are holding on, to `victim` or to anybody."""
+    return sum(
+        kind is Relation.GRABBED_BY and who == eid and victim in (None, held)
+        for eff in world.effects.live.values() for kind, who, held in eff.relations)
+
+
 def _an_arm_free(world: World, eid: int) -> bool:
-    return len({*_held_by(world, eid)}) < _M467_ARMS
+    return _arms_on(world, eid) < _M467_ARMS
 
 
 def _is_grabbing(world: World, eid: int) -> bool:
@@ -1027,15 +1034,12 @@ def m467a1(c: Cast) -> None:
     using the row at all.
 
     A second limb on the same creature is a second grab, which is how the
-    row below counts them. The escape penalty per extra limb is not written:
-    there are no escape checks in the engine, so there is no number to
-    penalise. See the report.
+    row below counts them.
     """
     if not c.strike():
         return
     c.hit()
-    c.grab()
-    c.note("m467a1: each extra limb on one creature is -2 to its escape check")
+    c.grab(on=c.target, escape_penalty=2 * _arms_on(c.world, c.me, c.target))
 
 
 @power(

@@ -1444,29 +1444,12 @@ def m6395a2(c: Cast) -> None:
     damage=Damage("2d8", 3),
 )
 def m6395a3(c: Cast) -> None:
-    """"Sustain Standard" has a payout as well as a clock, and the clock alone
-    is what this shape used to carry -- without `c.on_sustain` the damage half
-    of the printed Sustain line goes nowhere. The hold is separate from the
-    grab because `c.grab` takes no duration of its own: re-laying it each time
-    the row is sustained is what "the grab persists" means.
-
-    The printed escape DC is the dropped half; `c.grab` takes no number.
-
-    "Granting combat advantage to it" is the target line now, so the `requires=`
-    gate and the body's re-pick both came out. #401.
-    """
     victim = c.target
     if not c.strike():
         return
     c.hit()
-    c.grab(by=c.me, dc=14)
-    held = c.effect(c.ref, until=When.SUSTAIN, on=c.me, sustain=STANDARD)
-
-    def again() -> None:
-        c.damage("2d8", 3, on=victim)
-        c.grab(on=victim, by=c.me, dc=14)
-
-    c.on_sustain(held, again)
+    c.sustained(c.grab(on=victim, dc=14), cost=STANDARD,
+                then=lambda: c.damage("2d8", 3, on=victim))
 
 
 @power(

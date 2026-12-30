@@ -14728,6 +14728,7 @@ class Cast:
     def grab(
         self, *, on: int | None = None, by: int | None = None, dc: int = 0,
         sustain: ActionType | None = None, until: When = When.ENCOUNTER,
+        escape_penalty: int = 0, within: int = 0,
     ) -> Effect | None:
         """`by=` names the grabber when it is not the caster, as `c.mark`
         does: a summoned creature grabs on its own account, and hanging the
@@ -14759,18 +14760,28 @@ class Cast:
         *another creature's defence* is not this -- that is
         `c.grab(dc_from=)`, its own one-row symbol, because `dc=int` could
         never satisfy it. #421.
+
+        `escape_penalty=5` is *"the target takes a -5 penalty to attempts to escape the
+        grab"*: this grab alone, and for as long as it lasts. `within` is *"you can sustain
+        the grab as long as the target is within 5 squares"*. #2674.
         """
         who = self._who(on)
         if who is None:
             return None
         holder = self.me if by is None else by
-        return self.world.effects.apply(
+        held = self.world.effects.apply(
             who, self.me, until, label=f"{self.ref} grab",
             relations=[(Relation.GRABBED_BY, holder, who)],
             escape_dc=dc,
             sustain_cost=sustain,
             by=self.ref,
         )
+        if held is not None:
+            held.held_within = within
+            if escape_penalty:
+                self.penalty("escape", escape_penalty, on=who, onto=held,
+                             when=lambda ctx: ctx.get("holder") == holder)
+        return held
 
     def swallow(
         self, *, on: int | None = None, by: int | None = None,
@@ -16848,8 +16859,12 @@ class Cast:
         others = [e for e in held if e is not keep]
         whole = keep in held
 
+        grabs = {p for e in held for p in e.relations if p[0] is Relation.GRABBED_BY}
+
         def one_gone() -> None:
-            if not whole and all(e.ended for e in others):
+            # A grab's other parts go with the grab. #2675.
+            if (any(e.ended and grabs & set(e.relations) for e in others)
+                    or (not whole and all(e.ended for e in others))):
                 effects.end(keep, "nothing left of it")
 
         for e in others:
@@ -16858,6 +16873,42 @@ class Cast:
             e.on_end.append(one_gone)
         if then is not None:
             keep.on_sustain.append(then)
+        # Grabbed afresh by the same card: one grab, so one sustain and one lot of harm.
+        for old in list(effects.live.values()):
+            if old not in held and old.by == self.ref and grabs & set(old.relations):
+                effects.end(old, "grabbed again")
+        return keep
+
+    def sustains_grabs(
+        self, then: Callable[[int], object], *, cost: ActionType = ActionType.MINOR,
+    ) -> Effect | None:
+        """*"It sustains all its grabs, and each creature it has grabbed takes 5 damage."*
+
+        One action for them all, however many it holds, and `then` is told each of them.
+        Given back the first time only, so what else sustaining does is added once.
+        Unsustained, it lets go of them all. Called at every grab, and laid once. #2675.
+        """
+        from .escape import holding, let_go
+        from .query import alive
+
+        effects, me = self.world.effects, self.me
+        for old in effects.live.values():
+            if old.owner == me and old.by == self.ref and old.sustain_cost is not None:
+                old.sustained = self.world.round
+                return None
+        keep = effects.apply(
+            me, me, When.SUSTAIN, label=self.ref, sustain_cost=cost, by=self.ref,
+            sustain_when=lambda world, who: bool(holding(world, who)))
+        if keep is None:
+            return None
+
+        def pay() -> None:
+            for who in sorted(holding(self.world, me)):
+                if alive(self.world, who):
+                    then(who)
+
+        keep.on_sustain.append(pay)
+        keep.on_end.append(lambda: let_go(self.world, me, why="not sustained"))
         return keep
 
     def on_sustain(self, effect: Effect | None, fn: Callable[[], None]) -> bool:

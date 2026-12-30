@@ -1529,11 +1529,6 @@ def m4886a2(c: Cast) -> None:
     row is used on its own turn and nothing has broken the concealment yet
     unless it has already attacked, which is the only case the two readings
     differ on, and the relation is the only thing that can be asked.
-
-    Not written: the -2 to getting free of the grab. Nothing in the
-    engine to penalise -- nothing anywhere rolls one. The other half of that
-    sentence is, as `Condition.PINNED` on the encounter's clock, ended with
-    the grab.
     """
     victim = c.target
     if victim is None or not c.world.relations.holds(
@@ -1544,7 +1539,7 @@ def m4886a2(c: Cast) -> None:
         return
     c.hit()
     c.prone()
-    c.grab()
+    c.grab(on=victim, escape_penalty=2)
     _until_the_grab_ends(
         c, victim, c.condition(Condition.PINNED, until=When.ENCOUNTER)
     )

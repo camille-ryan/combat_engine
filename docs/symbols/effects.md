@@ -159,5 +159,7 @@ Things that persist on the board or on a creature, and the windows that fire whi
   - Switch an effect off when something happens, and back on later.
 - `c.sustained(self, *parts: 'Effect | int | None', cost: 'ActionType' = <ActionType.MINOR: 'minor'>, then: 'Callable[[], None] | None' = None, needs: 'Callable[[Any, int], bool] | None' = None) -> 'Effect | None'`
   - "Sustain Minor: the effect persists", of everything one card laid.
+- `c.sustains_grabs(self, then: 'Callable[[int], object]', *, cost: 'ActionType' = <ActionType.MINOR: 'minor'>) -> 'Effect | None'`
+  - *"It sustains all its grabs, and each creature it has grabbed takes 5 damage."*
 - `c.watch(self, event: 'type[Event]', fn: 'Callable[[Any], None]', *, until: 'When' = <When.EONT: "end of source's next turn">, window: 'Window' = <Window.AFTER: 2>, on: 'int | None' = None, once: 'bool' = False, label: 'str' = '', late: 'bool' = False, action: 'ActionType | None' = None, waits: 'bool | Callable[[Any], Any]' = False) -> 'Effect'`
   - Arm a trigger that expires with a duration.

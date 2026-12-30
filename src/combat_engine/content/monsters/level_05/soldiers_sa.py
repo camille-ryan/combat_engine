@@ -1276,10 +1276,7 @@ def m1877a0(c: Cast) -> None:
 )
 def m1877a1(c: Cast) -> None:
     if c.strike():
-        c.grab()
-        victim = c.target
-        if victim is not None:
-            c.penalty("escape", 5, on=victim)
+        c.grab(escape_penalty=5)
 
 
 @power(

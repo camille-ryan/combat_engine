@@ -4006,25 +4006,11 @@ def m5171a1(c: Cast) -> None:
     damage=Damage("2d10", 6, kind=LIMITED),
 )
 def m5171a2(c: Cast) -> None:
-    """A grab that pays out when it is sustained.
-
-    `c.grab` carries no sustain of its own, so a bare hold on the sustain
-    clock is laid beside it and `c.on_sustain` hangs the damage off that --
-    without the second call the payout half of the printed line goes
-    nowhere.
-    """
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    c.grab(on=victim)
-    hold = c.effect(
-        f"{c.ref} grip",
-        until=When.SUSTAIN,
-        on=victim,
-        sustain=MINOR,
-    )
-    c.on_sustain(hold, lambda: c.damage("1d10", 4, on=victim))
+    c.sustained(c.grab(on=victim), then=lambda: c.damage("1d10", 4, on=victim))
 
 
 _M5171_SLIPPED = "an enemy adjacent to the m5171 shifts"

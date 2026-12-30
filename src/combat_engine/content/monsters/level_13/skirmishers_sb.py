@@ -1734,30 +1734,14 @@ def m3258a1(c: Cast) -> None:
     requires_text="requires the weapon this stat block carries",
 )
 def m3258a2(c: Cast) -> None:
-    """The printed Requirement names the weapon the block already carries, so
-    it is satisfied by construction and a `Gear` gate would refuse the row
-    forever -- a monster has none.
-
-    The size limit is a membership test: `Size` is a `StrEnum`, so comparing
-    two of them sorts words. The sustain hold is what the payout hangs from;
-    the grab itself needs no sustaining in this engine, which keeps it until
-    somebody escapes.
-    """
+    """The weapon it requires is the one its block carries, so nothing asks for it."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
     if c.size_of(on=victim) not in _LARGE_OR_SMALLER:
         return
-    c.grab(on=victim)
-    # Not `f"{ref} grab"`: that is the label `c.grab` already uses, and two
-    # holds of one name on one creature make the payout unfindable.
-    held = c.effect(f"{c.ref} squeeze", until=When.SUSTAIN, on=victim, sustain=MINOR)
-
-    def squeeze() -> None:
-        c.damage("2d4", 10, on=victim)
-
-    c.on_sustain(held, squeeze)
+    c.sustained(c.grab(on=victim), then=lambda: c.damage("2d4", 10, on=victim))
 
 
 @power(
@@ -3636,26 +3620,18 @@ def m5916a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6018a0(c: Cast) -> None:
-    """"-2 for each one of them adjacent to it" is laid once per creature
-    rather than counted: each copy of this stat block arms its own trait, so
-    each lays its own -2 and the total is the count the card asks for.
-    Counting them here would multiply the penalty by the number of traits
-    armed.
-
-    `escape` is the modifier key the escape action reads -- deliberately not
-    a skill, because a bonus to getting out of a grab is not a bonus to
-    tumbling.
-    """
     me = c.me
 
+    def beside(who: int) -> int:
+        """Itself and its kind, next to `who`."""
+        return sum(c.adjacent_to(one, who) for one in (me, *c.allies())
+                   if one == me or _same_stock(c.world, me, one))
+
     def held(ev: ConditionApplied) -> None:
-        if ev.condition is not Condition.GRABBED:
-            return
-        if ev.source != me and not _same_stock(c.world, me, ev.source):
-            return
-        if not c.adjacent(ev.target):
-            return
-        c.penalty("escape", 2, on=ev.target, until=When.ENCOUNTER)
+        if ev.condition is Condition.GRABBED and ev.source == me:
+            victim = ev.target
+            c.penalty("escape", 0, roll=lambda: -2 * beside(victim), on=victim,
+                      until=When.ESCAPE, when=lambda ctx: ctx.get("holder") == me)
 
     c.watch(ConditionApplied, held, until=When.ENCOUNTER, on=me, label=c.ref)
 

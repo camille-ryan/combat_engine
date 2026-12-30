@@ -1507,26 +1507,14 @@ def m5492a1(c: Cast) -> None:
     damage=Damage("2d8", 5, dtype=DamageType.NECROTIC),
 )
 def m5492a2(c: Cast) -> None:
-    """"If it has combat advantage" is read off the live result rather than
-    asked of the board again: a one-shot grant has already been spent by the
-    time the blow is announced.
-
-    The -5 is "to attempts to escape the grab", so it goes with the grab and
-    comes off with it rather than running on a clock of its own. `escape` is
-    the key `escape.attempt` totals.
-    """
+    """The combat advantage is read off the result: a grant for one attack is spent by the
+    time the blow is announced."""
     result = c.strike()
     if not result:
         return
     c.hit()
-    if not result.advantage:
-        return
-    held = c.grab()
-    sagging = c.penalty("escape", 5, until=When.ENCOUNTER)
-    if held is not None and sagging is not None:
-        held.on_end.append(
-            lambda: c.world.effects.end(sagging, "the grip is gone")
-        )
+    if result.advantage:
+        c.grab(escape_penalty=5)
 
 
 @power(

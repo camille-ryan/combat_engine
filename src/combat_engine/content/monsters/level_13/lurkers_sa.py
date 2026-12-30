@@ -2784,44 +2784,17 @@ def m6183a1(c: Cast) -> None:
     damage=Damage("3d8", 7),
 )
 def m6183a2(c: Cast) -> None:
-    """How many targets depends on what it is already holding, which has to
-    be asked before the first grab of this use lands -- so the whole row runs
-    on the first call and the rest return.
-
-    The grip is one sustained hold covering every grab the row made, because
-    the printed Sustain line extends all of them together and pays out per
-    grabbed creature. `When.SUSTAIN` is the clock and the payout is
-    `c.on_sustain`; both read the live set rather than a snapshot, so a
-    victim that escaped in between is not charged.
-    """
+    """How many targets depends on what it is holding, asked before the first grab of
+    this use lands. So the whole row runs on the first call and the rest return."""
     if not c.first:
         return
-    me = c.me
-    room = 1 if c.grabbing(of=me) else 2
-    grip = c.effect(
-        f"{c.ref} grip", on=me, until=When.SUSTAIN, sustain=ActionType.STANDARD
-    )
-    taken: list[int] = []
+    room = 1 if c.grabbing(of=c.me) else 2
     for victim in c.targets[:room]:
-        if not c.strike(on=victim):
-            continue
-        c.hit(on=victim)
-        if c.grab(on=victim, dc=25) is not None:
-            taken.append(victim)
-    if not taken:
-        return
-    c.on_sustain(
-        grip,
-        lambda: [
-            c.flat(15, dtype=DamageType.ACID, on=w)
-            for w in c.grabbing(of=me)
-            if alive(c.world, w)
-        ],
-    )
-    if grip is not None:
-        grip.on_end.append(
-            lambda: [c.escape(on=w, auto=True) for w in c.grabbing(of=me)]
-        )
+        if c.strike(on=victim):
+            c.hit(on=victim)
+            c.grab(on=victim, dc=25)
+            c.sustains_grabs(lambda who: c.flat(15, dtype=DamageType.ACID, on=who),
+                             cost=STANDARD)
 
 
 @power(

@@ -595,19 +595,22 @@ def p4410(c: Cast) -> None:
     requires_text="needs two melee weapons",
 )
 def p7502(c: Cast) -> None:
-    """The grab lands; what sustaining it pays out does not.
-
-    `c.grab` is encounter-clocked and carries no sustain cost, so nothing
-    ever sustains it and `c.on_sustain` would never fire -- and the -2 to
-    escape attempts has nothing to modify, because escaping a grab is not an
-    action the engine has. Both are in the report.
-    """
-    landed = 0
+    victim, landed = c.target, 0
     for swing in range(2):
         if c.strike():
             landed += 1
             c.damage(c.w(1, hand="off" if swing else "main"), c.str_mod)
         else:
             c.half_damage(c.w(1, hand="off" if swing else "main"), c.str_mod)
-    if landed == 2:
-        c.grab()
+    if landed < 2:
+        return
+
+    def squeeze() -> None:
+        for hand in ("main", "off"):
+            c.damage(c.w(1, hand=hand), c.str_mod, on=victim)
+
+    c.sustained(
+        c.grab(on=victim, escape_penalty=2 if c.is_quarry(on=victim) else 0),
+        # "You cannot otherwise attack with your weapons while you sustain the grab."
+        c.forbid(keyword=Keyword.WEAPON, attacks_only=True, on=c.me, until=When.ENCOUNTER),
+        then=squeeze)

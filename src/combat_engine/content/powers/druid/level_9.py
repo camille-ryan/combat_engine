@@ -428,7 +428,7 @@ def _p5377_instinct(c: Cast, who: int) -> None:
     """
 
     def hold(foe: int) -> None:
-        c.grab(on=foe, by=who)
+        c.grab(on=foe, by=who, escape_penalty=3)
 
     held = [f for f in c.grabbing(of=who) if f in c.enemies()]
     if held:
@@ -455,12 +455,11 @@ def _p5377_instinct(c: Cast, who: int) -> None:
 def p5377(c: Cast) -> None:
     """The grab is the creature's own -- `by=` -- because its instinctive
     effect attacks "the creature it's grabbing" and the relation is the
-    only record of what that is. The -3 to escape checks has no check to
-    modify, and the block prints Large while the creature arrives Medium.
+    only record of what that is. The block prints Large while the creature arrives Medium.
     """
     made = c.summon_inline(get(c.ref).summon)
     if made and c.command(made, on=c.target):
-        c.grab(on=c.target, by=made)
+        c.grab(on=c.target, by=made, escape_penalty=3)
 
 
 def _p7414_instinct(c: Cast, who: int) -> None:

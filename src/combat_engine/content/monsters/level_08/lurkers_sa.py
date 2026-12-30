@@ -794,15 +794,13 @@ def m3460a0(c: Cast) -> None:
     instead_of_basic="charge",
 )
 def m3460a1(c: Cast) -> None:
-    """"Requires a garrote" is equipment, not tracked. "Escape DC 16" has
-    nowhere to go, the usual simplification across this project."""
+    """The garrote it requires is its own, so nothing asks for it."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    held = c.grab(on=victim)
-    if held is not None:
-        c.on_sustain(held, lambda v=victim: c.flat(c.roll("1d10") + 5, on=v))
+    c.sustained(c.grab(on=victim, escape_penalty=4), cost=STANDARD,
+                then=lambda: c.damage("1d10", 5, on=victim))
 
 
 _M3460_SWING = "it is targeted by a melee or ranged attack"
