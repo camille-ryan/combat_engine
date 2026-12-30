@@ -134508,7 +134508,7 @@ def somebody_with_a_name_is_what_the_page_says(out: Result) -> None:
 
 
 @contextlib.contextmanager
-def _blunt() -> Iterator[None]:
+def _blunt() -> Generator[None]:
     """Story fights where whoever can strike an enemy does, and only the others think.
 
     For a rule about what happens around a fight. Never for one about what anybody
