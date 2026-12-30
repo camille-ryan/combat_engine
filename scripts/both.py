@@ -47,8 +47,8 @@ TOGETHER = (
     ("leaks", "leaks-modules"),
     ("api",),
 )
-#: Files no commit holds that a check reads: the names, and the adventures' text.
-SEND = ("localization/names.json", "localization/product_identity.txt")
+#: Files no commit holds that a check reads: the cards, the names, and the adventures' text.
+SEND = ("data/game.db", "localization/names.json", "localization/product_identity.txt")
 
 
 def _sha() -> str:
@@ -81,7 +81,7 @@ echo ALL SENT
     if "ALL SENT" not in out or not all(line in out for line in here.splitlines()):
         print(out, file=sys.stderr)
         return 1
-    print(f"# sent: {len(SEND)} name files and the adventures' text")
+    print("# sent: the cards, the names and the adventures' text")
     remote.launch("sweep", ["--only", ",".join(_theirs())])
     return 0
 
