@@ -133724,7 +133724,7 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
             "I look at the statue and ask the room. is it old?": False,
             "I do not look away. where is he?": False,
             "I kneel at the lock. Quietly. Do not force it.": False,
-            "I look at the lock. do not force it": False,
+            "I look at the lock. \"do not force it\"": False,
             "I watch the doorway. how long before they notice?": False,
             "I peek under the lid. whats in it": True,
             "I look at the statue.": False}.items():
