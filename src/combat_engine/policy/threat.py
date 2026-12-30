@@ -50,7 +50,7 @@ import contextlib
 import copy
 import inspect
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cache, partial
@@ -2930,8 +2930,27 @@ def capacity(world: Any, of: Team) -> float:
 #: candidate action per target.
 
 
+@contextlib.contextmanager
+def _blindfold(world: Any, eid: int) -> Iterator[None]:
+    """The creature as if it were blind, for one question to the engine. #2649.
+
+    What that costs is the engine's to say: not every attack pays, and it doesn't add to
+    cover. Nothing is told of it, and it is off again before anybody acts.
+    """
+    conds = world.get(eid, Conditions)
+    if conds is None:
+        yield
+        return
+    conds.add(Condition.BLINDED)
+    try:
+        yield
+    finally:
+        conds.remove(Condition.BLINDED)
+
+
 def expected_vs(world: Any, eid: int, ref: str, target: int,
-                *, attack: int = 0, arm: Arm = None, how: str = "") -> float:
+                *, attack: int = 0, arm: Arm = None, how: str = "",
+                blind: bool = False) -> float:
     """What one row would deal to a **real** target, in hit points.
 
     `row_damage` prices a row against the baseline, which is what makes two rows
@@ -2947,23 +2966,24 @@ def expected_vs(world: Any, eid: int, ref: str, target: int,
     would invent damage or forgive it.
 
     `how` is "charge" or "opportunity" for a blow struck as one, whose chance to land
-    is its own. #2219.
+    is its own. #2219. `blind` asks what it would deal if it couldn't see. #2649.
 
     A row with no attack line at all is damage that does not need to land, so it
     is returned unscaled rather than being scaled by a hit chance of `None`.
     """
     store = memo(world, VS)
-    key = (getattr(world, "round", 0), eid, _with(ref, arm), target, attack, how)
+    key = (getattr(world, "round", 0), eid, _with(ref, arm), target, attack, how, blind)
     seen = store.get(key)
     if seen is not None:
         return seen
-    got = _expected_vs(world, eid, ref, target, attack=attack, arm=arm, how=how)
+    got = _expected_vs(world, eid, ref, target, attack=attack, arm=arm, how=how, blind=blind)
     store[key] = got
     return got
 
 
 def _expected_vs(world: Any, eid: int, ref: str, target: int,
-                 *, attack: int = 0, arm: Arm = None, how: str = "") -> float:
+                 *, attack: int = 0, arm: Arm = None, how: str = "",
+                 blind: bool = False) -> float:
     """`expected_vs` without the memo. Split so the cache has one entry point."""
     from combat_engine.engine.dsl import get
 
@@ -2971,7 +2991,11 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
     if dmg <= 0:
         return 0.0
     p = get(ref)
-    live = chance(world, eid, target, p, arm, how)
+    if blind:
+        with _blindfold(world, eid):
+            live = _chance(world, eid, target, p, arm, how)     # not kept as what is true
+    else:
+        live = chance(world, eid, target, p, arm, how)
     base = _baseline_hit(world, eid, ref, arm, _sort_for(world, eid, ref, target))
     if live is None or base is None or base <= 0:
         return dmg
@@ -3116,7 +3140,7 @@ class Pinned:
     one_action: bool = False
     #: Somebody else chooses what it does, and makes it hit its own friends. #2587.
     turned: bool = False
-    #: It sees nobody, which spoils the aim of some blows and not of others: `_unsighted`.
+    #: It sees nobody, which spoils the aim of some blows and not of others: `_blindfold`.
     blind: bool = False
 
 
@@ -3263,27 +3287,6 @@ def per_round(world: Any, eid: int, pin: Pinned | None = None,
     return got
 
 
-def _unsighted(world: Any, eid: int, ref: str, target: int) -> int:
-    """What going blind would take off this blow's roll. #2649.
-
-    As much as not seeing the target costs, which only a melee or a ranged attack pays.
-    It doesn't add to cover, and who can't see this one already pays it already.
-    """
-    from combat_engine.engine.dsl import get
-    from combat_engine.engine.query import cover_between
-    from combat_engine.engine.types import Cover
-
-    p = get(ref)
-    if p is None or p.reach is None or p.reach.kind in (
-            "close_burst", "close_blast", "area_burst", "wall"):
-        return 0
-    if unseen_by(world, eid, target):
-        return 0
-    paid = cover_between(world, eid, target, ranged=p.reach.kind.startswith("ranged"),
-                         melee=p.reach.kind.startswith("melee"))
-    return max(0, int(Cover.SUPERIOR) - int(paid))
-
-
 def _per_round(world: Any, eid: int, pin: Pinned | None,
                *, anywhere: bool, where: Any = None) -> float:
     """`per_round` without the memo. Split so the cache has one entry point."""
@@ -3332,9 +3335,8 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
     for top, times, ref, target in tries:
         if top <= best:
             break
-        off = 0 if pin is None else pin.attack - (
-            _unsighted(world, eid, ref, target) if pin.blind else 0)
-        got = expected_vs(world, eid, ref, target, attack=off) * times
+        got = expected_vs(world, eid, ref, target, attack=pin.attack if pin else 0,
+                          blind=pin is not None and pin.blind) * times
         best = max(best, got)
     # `Rules.weakened`: the damage it deals is halved
     return best / 2 if pin is not None and pin.weakened else best

@@ -131458,14 +131458,15 @@ def it_counts_what_blinding_spoils(out: Result) -> None:
     """Going blind costs -5 with a melee or ranged attack, and nothing with an area. #2649.
 
     The AI read a flat penalty off the condition, and the condition has none any more:
-    the -5 is for a target one can't see. #2644.
+    the -5 is for a target one can't see. #2644. Now it asks the engine for the chance to
+    hit as if blind.
     """
     from combat_engine import chargen
     from combat_engine.content.loader import spawn
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine.components import Powers
     from combat_engine.engine.durations import When
-    from combat_engine.engine.query import cover_between
+    from combat_engine.engine.query import cover_between, is_
     from combat_engine.engine.types import Condition, Cover
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat
@@ -131487,7 +131488,11 @@ def it_counts_what_blinding_spoils(out: Result) -> None:
             Cast(w, foe, "driver:hides").condition(
                 Condition.BLINDED, on=me, until=When.ENCOUNTER)
         threat.keep_up(w)
-        return threat.denial(w, me, [threat.Laid(when=When.EONT, **laid)])
+        was = is_(w, me, Condition.BLINDED)
+        got = threat.denial(w, me, [threat.Laid(when=When.EONT, **laid)])
+        out.that(is_(w, me, Condition.BLINDED) == was == hidden,
+                 "asking blinds nobody, and gives nobody their sight back")
+        return got
 
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mod
