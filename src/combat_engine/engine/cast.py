@@ -7879,6 +7879,13 @@ class Cast:
         if not spend_surge(
             self.world, who, source=self.me, power=self.ref, healed=worth
         ):
+            # *"If the healing effect requires you to spend a healing surge but you
+            # have none left, you are restored to 1 hit point"* -- the dying. PHB 295,
+            # #2661. One who may not spend theirs still has them.
+            lent = self.world.get(health.surges_from, Health) if health.surges_from else None
+            spent_out = health.surges <= 0 and (lent is None or lent.surges <= 0)
+            if spent_out and self.is_(Condition.DYING, on=who):
+                return heal(self.world, self.me, who, 1, self.ref)
             return 0
         return heal(self.world, self.me, who, worth, self.ref)
 

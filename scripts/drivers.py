@@ -80568,6 +80568,53 @@ def a_heal_does_nothing_for_the_dead(out: Result) -> None:
                  str(world.need(body, Health).hp))
 
 
+def the_dying_with_no_surges_get_one_hit_point(out: Result) -> None:
+    """PHB 295: *"If the healing effect requires you to spend a healing surge but you have
+    none left, you are restored to 1 hit point."* #2661."""
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.types import Condition
+
+    def hurt(by: int | None, surges: int) -> tuple[Cast, int, Health, int]:
+        """A friend this far below 0, or just hurt, with so many surges."""
+        world = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("cleric", 5, [], race="r7"), (5, 5))
+        mate = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (6, 5))
+        c = Cast(world=world, me=me, ref="drivers", target=mate, targets=[mate])
+        hp = world.need(mate, Health)
+        hp.surges = surges
+        c.flat(10 if by is None else hp.hp + by, on=mate)
+        return c, mate, hp, me
+
+    c, mate, hp, _ = hurt(3, 0)
+    out.that(c.is_(Condition.DYING, on=mate) and hp.hp == -3, "the friend is dying", str(hp.hp))
+    out.that(c.surge(on=mate) == 1 and hp.hp == 1 and not c.is_(Condition.DYING, on=mate),
+             "**dying, with no surges: up at 1 hit point**", str(hp.hp))
+    c, mate, hp, _ = hurt(3, 1)
+    c.surge(on=mate)
+    out.that(hp.hp > 1 and hp.surges == 0, "with one left they spend it, and get its worth",
+             str(hp.hp))
+    c, mate, hp, _ = hurt(None, 0)
+    was = hp.hp
+    out.that(c.surge(on=mate) == 0 and hp.hp == was, "**hurt but up, with none: nothing**")
+    c, mate, hp, _ = hurt(3, 2)
+    c.no_surges(on=mate)
+    out.that(c.surge(on=mate) == 0 and hp.hp == -3 and hp.surges == 2,
+             "**one who may not spend theirs gets nothing**", f"{hp.hp} {hp.surges}")
+    c, mate, hp, me = hurt(3, 0)
+    hp.surges_from = me
+    mine = c.world.need(me, Health)
+    had = mine.surges
+    c.surge(on=mate)
+    out.that(hp.hp > 1 and mine.surges == had - 1, "one who may use a friend's uses it",
+             str(hp.hp))
+    c, mate, hp, _ = hurt(hp.max_hp * 3, 0)
+    was = hp.hp
+    out.that(c.surge(on=mate) == 0 and hp.hp == was, "and the dead stay dead")
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -242895,6 +242942,8 @@ DRIVERS = {
                      "a swarm may stop in somebody else's square (#2650)"),
     "dead_is_dead": (a_heal_does_nothing_for_the_dead,
                      "a heal does nothing for the dead (#2656)"),
+    "no_surges_left": (the_dying_with_no_surges_get_one_hit_point,
+                       "the dying with no surges left get 1 hit point (#2661)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (
