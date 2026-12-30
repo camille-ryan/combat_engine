@@ -160624,6 +160624,7 @@ def everybody_speaks_for_themselves(out: Result) -> None:
     The writer is stood in for: each reply it "sends" is one a small model has sent. What
     the player reads must have none of its faults in it, whatever comes back.
     """
+    import threading
     from unittest.mock import patch
 
     from combat_engine.story import beat as bt
@@ -160659,6 +160660,7 @@ def everybody_speaks_for_themselves(out: Result) -> None:
             self.playing = bt.Playing(scene=where or scene(), party={
                 "Sten": "a dwarf fighter", "Mira": "an elf wizard"})
             self.retold, self.declares = retold, declares
+            self.typing: Any = lambda: None
             talk = self
 
             class Of(bt.Director):
@@ -160669,7 +160671,8 @@ def everybody_speaks_for_themselves(out: Result) -> None:
                 def declare(self, actor: Any, playing: Any, situation: str) -> Any:
                     del playing, situation
                     return bt.Intent(actor.slot, actor.name, played=True,
-                                     speech=talk.declares[0], doing=talk.declares[1])
+                                     speech=talk.declares[0], doing=talk.declares[1],
+                                     wants="see it done")
 
             self.director = Of(roles=llm.ROLES)
             self.director.sorts = ("cleric", "wizard", "fighter", "elf", "dwarf")
@@ -160701,7 +160704,7 @@ def everybody_speaks_for_themselves(out: Result) -> None:
                     [bt.Actor(0, "Sten", "fighter", "human"),
                      bt.Actor(1, "Mira", "wizard", "ai")],
                     self.director, party_level=1,
-                    ask_human=lambda _a, _s: (line, "")).reaction
+                    ask_human=lambda _a, _s: (self.typing(), (line, ""))[1]).reaction
 
     board = table_mod.lay(Party.of(["fighter", "wizard"], 1, seed=3), seed=5)
     good = ("Halvard", "wipes his hands on a rag", "Good day to you.")
@@ -160854,12 +160857,16 @@ def everybody_speaks_for_themselves(out: Result) -> None:
 
     # -- the companions
     # A friend's own business waits its turn: after the answer, every second time. #2654
+    told: list[str] = []
     aye, later = ("Halvard", "", "Aye."), ("Halvard", "", "That it is.")
 
     def friend(own: str, sorts: Any = None) -> tuple[str, str, Talk]:
         talk = Talk([good, aye, later], declares=(own, ""))
         if sorts is not None:
             talk.director.sorts = sorts
+        heard_of = threading.Event()
+        talk.director.wanting = lambda _slot, what: (told.append(what), heard_of.set())
+        talk.typing = lambda: heard_of.wait(0.5) if talk.playing.beats else None
         return talk.says("Hello."), talk.says("A fine mill you have."), talk
 
     first, second, talk = friend("Is the wheel old?")
@@ -160880,6 +160887,15 @@ def everybody_speaks_for_themselves(out: Result) -> None:
     third = talk.says("And a fine pond.")
     out.that("Mira" not in third, "and the time after that the friend is quiet", third)
 
+    # And only with something put to somebody there, or a try of their own.
+    out.that(told == ["see it done"], "the page is told once what a friend wants", str(told))
+    told.clear()
+    _, second, talk = friend("I'll check the walls, just in case.")
+    out.that(not told, "and not of one who will stay quiet", str(told))
+    out.that("walls" not in second and len(talk.asked) == 2
+             and [i.name for i in talk.playing.beats[-1].intents] == ["Sten"],
+             "a friend with nothing to put to anybody stays quiet", second)
+
     # What a scene leaves to the player is not settled by a friend nobody asked. #2658
     pond = [{"id": "drain", "what": "drain the pond; let the water out",
              "win": "the pond is empty"},
@@ -160888,7 +160904,7 @@ def everybody_speaks_for_themselves(out: Result) -> None:
 
     def settles(slot: int | None, way: str, *lines: str) -> tuple[Any, Talk]:
         talk = Talk([good, aye, later, later, later], scene(affordances=pond),
-                    declares=("Let the water out.", "opens the sluice"))
+                    declares=("I can see to that.", "opens the sluice"))
         talk.director.match = (  # ty: ignore[invalid-assignment]
             lambda _p, i: {x.slot: way for x in i if slot in (x.slot, None)})
         for line in lines:
@@ -160899,9 +160915,10 @@ def everybody_speaks_for_themselves(out: Result) -> None:
     playing, _ = settles(1, "drain", *two)
     out.that("drain" not in playing.spent and "drain" not in playing.found,
              "a friend nobody asked doesn't settle the scene's choice", str(playing.spent))
-    playing, _ = settles(1, "climb", *two)
-    out.that("climb" in playing.spent, "CONTROL: a try with a roll in it they may make",
-             str(playing.spent))
+    playing, talk = settles(1, "climb", *two)
+    out.that("climb" in playing.spent and "I can see to that." in
+             playing.beats[-1].reaction, "CONTROL: a try with a roll in it they may make, "
+             "and it's told", f"{playing.spent} {playing.beats[-1].reaction}")
     playing, talk = settles(0, "drain", *two)
     out.that("drain" in playing.found, "CONTROL: the player settles it",
              str(playing.found))
@@ -160917,8 +160934,8 @@ def everybody_speaks_for_themselves(out: Result) -> None:
                        ("I'm Wizard.", "I'm Mira."),
                        ("I am an elf, and proud of it.", "I am an elf, and proud of it."),
                        ("I am Mira.", "I am Mira.")):
-        got = friend(own)[1]
-        out.that(f'Mira says, "{heard}"' in got,
+        got = friend(f"{own} Is that a mill?")[1]
+        out.that(f'Mira says, "{heard} Is that a mill?"' in got,
                  f"a companion who says \"{own}\" is heard to say \"{heard}\"", got)
     for line, bad in (("Good day.", "Orsa is not here, I am sorry."),
                       ("Good day.", "Orsa isn't with me."),
@@ -160932,11 +160949,11 @@ def everybody_speaks_for_themselves(out: Result) -> None:
     talk.says("Hello there.")
     got = talk.says("We came to see the smith.")
     out.that("No, she is not here." in got, "CONTROL: but of somebody else they may", got)
-    got = friend("I am glad to be out of the rain.", ())[1]
-    out.that('Mira says, "I am glad to be out of the rain."' in got,
+    got = friend("I am glad to be out of the rain, Halvard.", ())[1]
+    out.that('Mira says, "I am glad to be out of the rain, Halvard."' in got,
              "with no trades to look for, a line is as it was", got)
-    got = friend("I nod slowly. We should look at the wheel.")[1]
-    out.that('\n\nMira says, "We should look at the wheel."' in got,
+    got = friend("I nod slowly. Should we look at the wheel?")[1]
+    out.that('\n\nMira says, "Should we look at the wheel?"' in got,
              "a companion's words stand under their own name, without the stage "
              "direction", got)
 

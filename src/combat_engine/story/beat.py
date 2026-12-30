@@ -988,6 +988,13 @@ def deed(what: str) -> str:
                  and not _QUESTION.match(part)), "")
 
 
+def _put_to(playing: Playing, intent: Intent) -> bool:
+    """Whether what a companion says is put to somebody there. #2654."""
+    return "?" in intent.speech or any(
+        re.search(rf"\b{re.escape(w)}\b", intent.speech)
+        for n in playing.cast() for w in n.name.split() if w[0].isupper())
+
+
 def _besides(playing: Playing, beat: Beat) -> list[str]:
     """What was tried and known in an exchange somebody answered in."""
     typed = {i.slot for i in beat.intents if not i.played}
@@ -4243,7 +4250,8 @@ def one_beat(
 
     def think(actor: Actor) -> Intent:
         got = director.declare(actor, playing, situation)
-        if director.wanting is not None and not answered:
+        if director.wanting is not None and not answered and (
+                not apart or _put_to(playing, got)):
             director.wanting(actor.slot, got.wants)
         return got
 
@@ -4541,9 +4549,15 @@ def one_beat(
     playing.learnt += [r.fact for r in opened if r.knew]
 
     # -- react
-    everything = beat.intents, beat.rulings
     business = [i for i in beat.intents if apart and i.played and i.slot not in playing.asked_to]
-    if business:
+    # "I'll check the walls", said into a talk, got an answer from the shopkeeper. What is
+    # put to nobody and tries nothing the scene has is left out.
+    tried = {r.slot for r in beat.rulings if r.affordance and r.affordance != "none"}
+    idle = {i.slot for i in business if i.slot not in tried and not _put_to(playing, i)}
+    beat.intents = [i for i in beat.intents if i.slot not in idle]
+    beat.rulings = [r for r in beat.rulings if r.slot not in idle]
+    everything = beat.intents, beat.rulings
+    if business := [i for i in business if i.slot not in idle]:
         beat.intents = [i for i in beat.intents if i not in business]
         theirs = [r for r in beat.rulings if any(r.slot == i.slot for i in business)]
         beat.rulings = [r for r in beat.rulings if r not in theirs]
