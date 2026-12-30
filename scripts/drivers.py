@@ -131505,8 +131505,13 @@ def a_long_challenge_runs_between_the_scenes(out: Result) -> None:
         def react(self, *_a: Any, **_k: Any) -> str:
             return "The rain goes on."
 
-    rows = [{**easy, "what": "read the marks"}, {**hopeless, "what": "tell a tale"}]
+    rows = [{**easy, "what": "read the marks", "win": "the marks give way"},
+            {**hopeless, "what": "tell a tale"}]
     typed = book(primary=rows, secondary=[])
+    _c, alone = through(typed, saved=True)
+    out.that([said(m).count("the marks give way") for _a, one, _o, m in alone if "~" in one]
+             == [1, 0, 0, 0], "what a success means is told once, not at each thing in the way",
+             str([said(m)[-80:] for *_x, m in alone]))
     camp = run_mod.begin(typed, seed=3)
     camp.control = ["human"] + ["ai"] * 3
     lines = iter(["look about", "read the marks"] * 20)
@@ -131523,10 +131528,12 @@ def a_long_challenge_runs_between_the_scenes(out: Result) -> None:
                                         director=Typed(roles=llm.ROLES), ask_human=types)
         if "~" in made.scene.id:
             seen.append((made.scene.id, asked - was, len(made.challenge_tries),
-                         sum(ln.kind == "roll" for ln in made.lines)))
-    out.that(seen == [("a~1", 2, 1, 1), ("a~2", 2, 1, 1)],
+                         sum(ln.kind == "roll" for ln in made.lines),
+                         said(made).count("the marks give way")))
+    out.that([s[:4] for s in seen] == [("a~1", 2, 1, 1), ("a~2", 2, 1, 1)],
              "a player may look first for free, one try settles it, and no old roll is "
              "shown again", str(seen))
+    out.that([s[4] for s in seen] == [1, 0], "and it is told once to them too", str(seen))
 
 
 def a_failure_in_a_long_challenge_bites_when_it_happens(out: Result) -> None:
@@ -131893,15 +131900,26 @@ def a_page_can_print_a_long_challenge(out: Result) -> None:
              "or a fight that only a choice leads to", str(whole.get("spans")))
     out.that(any("ARE OURS" in s for s in said), "and the import says that part is ours", str(said))
     every = whole.get("hurdles") or [{"sets": "", "primary": []}] * 2
-    hurdles = [h for h in every if "primary" in h]
+    made_up = {text for two in longer.TROUBLE.values() for text in two}
+    hurdles = [h for h in every if h["sets"] not in made_up]
     blank = {"sets": "", "primary": [{"skill": "", "dc": 0, "what": ""}]}
     hurdles += [blank] * (2 - len(hurdles))
-    out.that(len(every) == 6 and "primary" in every[0] and "primary" not in every[1],
+    out.that(len(every) == 6 and every[0] == hurdles[0] and every[1]["sets"] in made_up,
              "where the page prints too few to settle it there are some of ours between them, "
              "two for each scene at most", str([h["sets"][:20] for h in every]))
     out.that(len({h["sets"] for h in every}) == 6, "and no two are the same")
     out.that({*longer.TROUBLE} == {*printed_challenge.TRY},
              "there is trouble for every skill a page can list")
+    ways = {h["sets"]: [(r["skill"], r["dc"]) for r in h.get("primary", ())]
+            for h in every if h["sets"] in made_up}
+    out.that([ways.get(longer.TROUBLE[s][n]) for s, n in (
+        ("stealth", 0), ("insight", 0), ("bluff", 0))] == [
+        [("stealth", 12), ("bluff", 12)], [("bluff", 12), ("insight", 12)], []],
+        "**what is ours takes the skills that make sense there**, at the page's numbers, or any "
+        "on the list if that leaves only one", str(ways))
+    out.that(all({*also.split()} <= {*longer.TROUBLE} - {skill}
+                 for skill, two in longer.ALSO.items() for also in two)
+             and {*longer.ALSO} == {*longer.TROUBLE}, "and each of those is a skill")
     out.that([h["sets"] for h in hurdles] == [
         "Three dogs run up the lane, barking. You smell of ham, and your lamp is out.",
         "It pours. You are wet to the skin."],

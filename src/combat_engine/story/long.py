@@ -48,6 +48,7 @@ def keep(run: ch.Running, was: dict[str, Any]) -> dict[str, Any]:
         "spent": sorted(run.spent), "opened": sorted(run.opened),
         "won_with": dict(run.won_with), "raised": dict(run.cap_bonus),
         "unlisted": sorted([slot, skill] for slot, skill in run.unlisted),
+        "said": sorted(run.said),
         "tries": [[a.slot, a.skill, a.counted, a.natural, a.rolled_by] for a in run.attempts],
         "used": list(was["used"]), "left": dict(was["left"]),
         "over": was["over"], "bitten": was["bitten"], "fed": list(was["fed"]),
@@ -72,6 +73,7 @@ def again(scene: Scene, was: dict[str, Any], *, party_level: int,
     run.spent, run.opened = set(was["spent"]), set(was["opened"])
     run.won_with, run.cap_bonus = dict(was["won_with"]), dict(was["raised"])
     run.unlisted = {(slot, skill) for slot, skill in was["unlisted"]}
+    run.said = set(was["said"])
     run.attempts = [ch.Attempt(slot=slot, cls="", skill=skill, band="-", dc=0, counted=counted,
                                natural=natural, rolled_by=by)
                     for slot, skill, counted, natural, by in was["tries"]]

@@ -199,16 +199,48 @@ def read(pages: list[str], level: int, limit: int = FAILURES) -> dict[str, Any]:
             "more": {"one": 1, "two": 2}.get(more[1].lower(), 0) or int(more[1]) if more else 0}
 
 
+#: What else would get somebody past each of those, besides the skill itself.
+ALSO: dict[str, tuple[str, str]] = {
+    "acrobatics": ("athletics dungeoneering", "athletics dungeoneering"),
+    "arcana": ("thievery religion perception dungeoneering", "stealth bluff religion"),
+    "athletics": ("acrobatics dungeoneering", "endurance acrobatics dungeoneering"),
+    "bluff": ("diplomacy intimidate streetwise", "intimidate stealth streetwise history"),
+    "diplomacy": (
+        "bluff intimidate streetwise history insight",
+        "bluff intimidate insight stealth"),
+    "dungeoneering": (
+        "perception nature history streetwise",
+        "perception acrobatics athletics"),
+    "endurance": ("heal nature athletics", "stealth perception"),
+    "heal": ("diplomacy religion stealth", "endurance nature bluff"),
+    "history": ("dungeoneering religion streetwise", "dungeoneering perception streetwise"),
+    "insight": ("diplomacy bluff streetwise perception", "diplomacy bluff perception stealth"),
+    "intimidate": ("diplomacy bluff streetwise athletics", "diplomacy bluff stealth"),
+    "nature": ("stealth intimidate athletics", "endurance stealth"),
+    "perception": ("stealth insight nature", "stealth streetwise bluff athletics"),
+    "religion": ("diplomacy history bluff insight", "diplomacy history bluff stealth"),
+    "stealth": ("bluff athletics acrobatics perception", "perception bluff athletics"),
+    "streetwise": ("history perception dungeoneering", "bluff diplomacy insight"),
+    "thievery": ("athletics acrobatics", "perception acrobatics dungeoneering"),
+}
+
+
 def ours(scene: dict[str, Any], printed: int, room: int) -> list[dict[str, Any]]:
     """Trouble of our own, as much as it takes to win or lose the challenge.
 
-    One for each skill the page lists, then a second for each. Any skill on the page's list
-    may meet it, at the page's number.
+    One for each skill the page lists, then a second for each. The skills on the page's list
+    that make sense there may meet it, at the page's numbers. If that leaves fewer than two,
+    any on the list may, so nobody is held up for want of one skill.
     """
     needs = complexity_table()[scene["complexity"]][0]
     want = min(needs + scene.get("failures", FAILURES) - 1, room) - printed
     listed = [r["skill"] for r in scene["primary"] if r["skill"] in TROUBLE]
-    return [{"sets": TROUBLE[skill][turn]} for turn in (0, 1) for skill in listed][:max(0, want)]
+    out: list[dict[str, Any]] = []
+    for turn, skill in [(turn, skill) for turn in (0, 1) for skill in listed][:max(0, want)]:
+        fits = {skill, *ALSO[skill][turn].split()}
+        rows = [dict(r) for r in scene["primary"] if r["skill"] in fits]
+        out.append({"sets": TROUBLE[skill][turn], **({"primary": rows} if len(rows) > 1 else {})})
+    return out
 
 
 def _mixed(few: list[Any], many: list[Any]) -> list[Any]:

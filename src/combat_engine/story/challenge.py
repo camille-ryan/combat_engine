@@ -370,6 +370,8 @@ class Running:
     attacked: bool = False
     #: Skills the page does not list that somebody was let try, by slot. #2365.
     unlisted: set[tuple[int, str]] = field(default_factory=set)
+    #: What a roll meant, once told: true once, however long the challenge lasts. #932.
+    said: set[str] = field(default_factory=set)
     #: Stop for now once this many checks have counted. None is played to the end. #2374.
     pause: int | None = None
     #: Advantages left, and who is asked what to do with one. #2375.

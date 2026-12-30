@@ -2760,7 +2760,6 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     from . import challenge as ch
 
     step.watch(run)
-    meant: set[str] = set()
     people = actors_for(campaign)
     options = _challenge_options(scene)
     mine_slots = {a.slot for a in people if not a.played}
@@ -2809,8 +2808,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         if made.rolled:
             said = scene.means(made.skill, won=made.success) or (
                 "" if made.dc else dict(scene.fails).get(made.skill, ""))
-            if said and said not in meant:
-                meant.add(said)
+            if said and said not in run.said:
+                run.said.add(said)
                 fact = said
         # **The roll is rebuilt, not synthesised.** `Attempt` flattens the
         # check into `natural`/`total`/`dc`/`success`, and `Ruling.roll`
@@ -3255,7 +3254,6 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     else:
         if tension.footing(campaign.record):
             step.say(tension.says(campaign.record), "note")
-        meant_already: set[str] = set()
         shown = before
 
         # Said as each check happens, so a player who chooses the next one
@@ -3275,8 +3273,8 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
                 # the sand three times, which reads as three braziers.
                 if made.rolled:
                     meant = scene.means(made.skill, won=made.success)
-                    if meant and meant not in meant_already:
-                        meant_already.add(meant)
+                    if meant and meant not in run.said:
+                        run.said.add(meant)
                         step.say(f"    {meant}", "scene")
             shown = len(run.attempts)
             step.watch(run)
