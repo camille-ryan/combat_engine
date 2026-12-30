@@ -80411,7 +80411,7 @@ def an_attack_on_the_unseen_takes_minus_five(out: Result) -> None:
              str(cost(world, me, foe)))
 
     # And in a real swing, with the odds told beforehand.
-    totals = []
+    totals: list[Any] = []
     for hidden in (False, True):
         world, me, foe, mine, theirs = pair()
         if hidden:
@@ -80493,7 +80493,8 @@ def a_heal_does_nothing_for_the_dead(out: Result) -> None:
 
     # Healed in answer to the blow, before the death is settled.
     world, enc, me, mate, c = pair()
-    world.bus.on(Dropped, lambda ev: c.heal(9, on=ev.actor) if ev.actor == mate else None)
+    world.bus.on(Dropped, untyped(
+        lambda ev: c.heal(9, on=ev.actor) if ev.actor == mate else None))
     hp = world.need(mate, Health)
     c.flat(hp.max_hp * 3, on=mate)
     out.that(alive(world, mate) and hp.hp == 9 and not c.is_(Condition.DEAD, on=mate),
@@ -131637,7 +131638,7 @@ def it_counts_what_blinding_spoils(out: Result) -> None:
     from combat_engine.engine.components import Mod
     from combat_engine.engine.dsl import get
 
-    blind = {"conditions": (Condition.BLINDED,)}
+    blind: dict[str, Any] = {"conditions": (Condition.BLINDED,)}
     SWING, BURST = "mba", "p1710"
     def minus(n: int) -> dict[str, Any]:
         return {"mods": (Mod("attack", -n),)}
@@ -131645,7 +131646,8 @@ def it_counts_what_blinding_spoils(out: Result) -> None:
     three, eight = (lost(SWING, **minus(n)) for n in (3, 8))
     out.that(0 < three < eight, "each point still counts: the hero hits often enough",
              f"{three:.3f}, {eight:.3f}")
-    out.that(get(BURST).reach.kind == "close_burst", "the area attack is a close burst")
+    out.that(must(get(BURST), BURST).reach.kind == "close_burst",
+             "the area attack is a close burst")
 
     got, five = lost(SWING, **blind), lost(SWING, **minus(5))
     out.that(got > 0 and abs(got - five) < 1e-6,
@@ -131734,10 +131736,11 @@ def it_sees_what_an_area_does_for_those_inside(out: Result) -> None:
         return w, me
 
     def worth(pose: tuple, ref: str) -> float:
-        return D.guarded_inside(*pose, Action(kind="power", ref=ref, cost=get(ref).action))
+        return D.guarded_inside(
+            *pose, Action(kind="power", ref=ref, cost=must(get(ref), ref).action))
 
     near, far = posed((5, 6), (6, 6)), posed((5, 9), (6, 9))
-    got = threat.inside(*near, SHIELD)
+    got = untyped(threat.inside)(*near, SHIELD)
     out.that(got is not None and got.around == 1 and set(got.up.values()) == {2}
              and len(got.up) == 4, "the aura gives a friend beside it 2 on every defence",
              f"{got}")
@@ -131749,13 +131752,13 @@ def it_sees_what_an_area_does_for_those_inside(out: Result) -> None:
     out.that(here > 0 and there == 0,
              "one that hinders enemies inside counts those inside, and no others",
              f"{here}, {there}")
-    long, short = threat.inside(*near, SHIELD), threat.inside(*near, CLOSE)
+    long, short = untyped(threat.inside)(*near, SHIELD), untyped(threat.inside)(*near, CLOSE)
     out.that(long is not None and short is not None and long.rounds > short.rounds == 1,
              "and it counts for as long as the area lasts, not the bonus in it",
              f"{long and long.rounds}, {short and short.rounds}")
-    w, _, _ = threat._bench(*near)
+    w, _, _ = must(threat._bench(*near), "a practice board")
     out.that(not list(w.each(Zone)), "trying it leaves no area behind on the practice board")
-    out.that(threat.inside(*near, "mba") is None, "a plain blow makes no area")
+    out.that(untyped(threat.inside)(*near, "mba") is None, "a plain blow makes no area")
 
 
 def it_walks_to_a_friend_who_is_down(out: Result) -> None:
@@ -134692,17 +134695,17 @@ def a_long_challenge_runs_between_the_scenes(out: Result) -> None:
         ended.append(kw["won"])
         return real(**kw)
 
-    ch.SkillChallengeEnded = rings          # type: ignore[assignment,misc]
+    untyped(ch).SkillChallengeEnded = rings
     try:
         through(built)
         through(book(primary=[{**easy, "group": "half"}]))
     finally:
-        ch.SkillChallengeEnded = real       # type: ignore[misc]
+        untyped(ch).SkillChallengeEnded = real
     out.that(ended == [True, True],
              "a trait that waits for the end of a challenge hears of one, not four", str(ended))
 
     cost = {"cost": [{"what": "surge", "each": 1, "says": "It will wear you down."}]}
-    beaten, lost = through(book(**cost), "bluff")
+    beaten, lost = through(book(**untyped(cost)), "bluff")
     out.that(met(lost) == [("b", "a~1"), ("c", "a~2"), ("c", "a~3")]
              and lost[-1][1] == "f",
              "a miss leaves more to do in the scenes left, and three end it, and the plot "
@@ -134721,7 +134724,7 @@ def a_long_challenge_runs_between_the_scenes(out: Result) -> None:
              str([[str(a) for a in one] for one in helped]))
     both = {"primary": [easy, {"skill": "stealth", "dc": 1}, {"skill": "bluff", "dc": 1}],
             "caps": {"arcana": 1}}
-    most = tries(through(book(**both), "arcana arcana stealth")[1])
+    most = tries(through(book(**untyped(both)), "arcana arcana stealth")[1])
     out.that([[(a.skill, a.counted) for a in one] for one in most[:2]]
              == [[("arcana", "success")], [("arcana", "skill capped"), ("stealth", "success")]],
              "a skill good for one success is spent for all that follows",
@@ -134772,7 +134775,7 @@ def a_long_challenge_runs_between_the_scenes(out: Result) -> None:
                        ({"on_failure": "c"}, "on_failure"),
                        ({"hurdles": [{"primary": ["arcana"]}]}, "'sets'")):
         try:
-            book(**more)
+            book(**untyped(more))
             refused.append(f"{more} loads")
         except mod.ModuleError as exc:
             refused += [] if word in str(exc) else [str(exc)[:200]]
@@ -134805,19 +134808,19 @@ def a_long_challenge_runs_between_the_scenes(out: Result) -> None:
     camp = run_mod.begin(typed, seed=3)
     camp.control = ["human"] + ["ai"] * 3
     lines = iter(["look about", "read the marks"] * 20)
-    asked = 0
+    typed_ = 0
 
     def types(_actor: Any, _situation: str) -> tuple[str, str]:
-        nonlocal asked
-        asked += 1
+        nonlocal typed_
+        typed_ += 1
         return "", next(lines)
 
     seen = []
     while camp.scene != "d":
-        was, made = asked, run_mod.step(camp, typed, record=False,
+        was, made = typed_, run_mod.step(camp, typed, record=False,
                                         director=Typed(roles=llm.ROLES), ask_human=types)
         if "~" in made.scene.id:
-            seen.append((made.scene.id, asked - was, len(made.challenge_tries),
+            seen.append((made.scene.id, typed_ - was, len(made.challenge_tries),
                          sum(ln.kind == "roll" for ln in made.lines),
                          said(made).count("the marks give way")))
     out.that([s[:4] for s in seen] == [("a~1", 2, 1, 1), ("a~2", 2, 1, 1)],
@@ -134977,7 +134980,7 @@ def a_failure_in_a_long_challenge_bites_when_it_happens(out: Result) -> None:
                        ({"steps": [{"at": 1, "says": "x"}]}, "about"),
                        ({"steps": [{**talk, "zz": 1}]}, "a step takes")):
         try:
-            book(**more)
+            book(**untyped(more))
             refused.append(f"{more} loads")
         except mod.ModuleError as exc:
             refused += [] if word in str(exc) else [str(exc)[:200]]
@@ -135189,10 +135192,10 @@ def a_page_can_print_a_long_challenge(out: Result) -> None:
              "it runs through what comes after, one scene to a page, but not a rest, the end, "
              "or a fight that only a choice leads to", str(whole.get("spans")))
     out.that(any("ARE OURS" in s for s in said), "and the import says that part is ours", str(said))
-    every = whole.get("hurdles") or [{"sets": "", "primary": []}] * 2
+    every: list[Any] = whole.get("hurdles") or [{"sets": "", "primary": []}] * 2
     made_up = {text for two in longer.TROUBLE.values() for text in two}
-    hurdles = [h for h in every if h["sets"] not in made_up]
-    blank = {"sets": "", "primary": [{"skill": "", "dc": 0, "what": ""}]}
+    hurdles: list[Any] = [h for h in every if h["sets"] not in made_up]
+    blank: dict[str, Any] = {"sets": "", "primary": [{"skill": "", "dc": 0, "what": ""}]}
     hurdles += [blank] * (2 - len(hurdles))
     out.that(len(every) == 6 and every[0] == hurdles[0] and every[1]["sets"] in made_up,
              "where the page prints too few to settle it there are some of ours between them, "
@@ -135248,13 +135251,13 @@ def a_page_can_print_a_long_challenge(out: Result) -> None:
     tally = {}
     for told in ("They run", "Use at least three surprises. They run",
                  "Spring one of the following surprises. They run"):
-        held, longer.SURPRISES = longer.SURPRISES, 2 if "Spring" in told else 1
+        held, untyped(longer).SURPRISES = longer.SURPRISES, 2 if "Spring" in told else 1
         try:
             one = longer.put_in(book(), lambda n, told=told: {
                 4: first, 5: second.replace("Then they go on", f"{told} on")}.get(n, ""),
                 said.append)["scenes"][1]
         finally:
-            longer.SURPRISES = held
+            untyped(longer).SURPRISES = held
         tally[told] = (one["surprises"], len(one["hurdles"]))
     out.that([*tally.values()] == [(1, 7), (3, 6), (2, 6)],
              "where the page says how many, the page wins, and one at a time is no number; one "
@@ -135309,7 +135312,7 @@ def a_page_can_print_a_long_challenge(out: Result) -> None:
     unsaid = book()
     for s in unsaid["scenes"]:
         s.pop("_pages")
-    at = {s["id"]: (int(s["_pages"].split("-")[0]),) * 2 for s in book()["scenes"]}
+    at: Any = {s["id"]: (int(s["_pages"].split("-")[0]),) * 2 for s in book()["scenes"]}
     unsaid = longer.put_in(unsaid, lambda n: pages.get(n, ""), said.append, at)
     out.that([s["spans"] for s in unsaid["scenes"] if s.get("spans")] == [whole["spans"]],
              "scenes that don't say their page are gone by where the book places them")
