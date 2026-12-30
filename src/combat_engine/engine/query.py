@@ -101,6 +101,27 @@ def since_turn_began(world: World, eid: int) -> list[Any]:
     return out
 
 
+def began_turn_bloodied(world: World, eid: int) -> bool:
+    """"You must have started this turn bloodied." Three rows print it. #2388.
+
+    The first change to its hit points since then, undone; with none, as it is now.
+    """
+    from .events import DamageApplied, Healed
+
+    health = world.get(eid, Health)
+    if health is None:
+        return False
+    began = health.hp
+    for ev in since_turn_began(world, eid):
+        if isinstance(ev, DamageApplied) and ev.target == eid:
+            began = ev.hp + ev.amount
+            break
+        if isinstance(ev, Healed) and ev.target == eid and not ev.cancelled:
+            began = ev.hp - ev.amount
+            break
+    return 0 < began <= health.max_hp // 2
+
+
 def my_hits_this_turn(world: World, eid: int) -> list[Any]:
     """Every blow this creature has landed since its own turn began.
 

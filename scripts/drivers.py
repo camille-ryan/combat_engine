@@ -80993,6 +80993,126 @@ def every_row_listened_for_exists(out: Result) -> None:
     out.that(not lost, "**every row listened for exists**", ", ".join(lost))
 
 
+def the_beast_heals_only_as_a_beast(out: Result) -> None:
+    """Three theme powers: "you must have started this turn bloodied", and regeneration
+    "while you are bloodied and in beast form". #2388."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Movement
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Hit, TurnStart
+    from combat_engine.engine.query import began_turn_bloodied
+    from combat_engine.engine.types import Relation, Team
+
+    def board() -> tuple[World, int, int, Health, Cast]:
+        world = World(Grid(24, 16), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(world, "m75", (6, 5), team=Team.ENEMY)
+        return world, me, foe, world.need(me, Health), Cast(
+            world=world, me=me, ref="drivers", target=me, targets=[me])
+
+    for start, change, want in ((40, 0, False), (10, 0, True), (40, -35, False), (10, 30, True)):
+        world, me, foe, hp, c = board()
+        hp.max_hp, hp.hp = 50, start
+        world.bus.emit(TurnStart(actor=me, round=1))
+        if change < 0:
+            c.flat(-change, on=me)
+        elif change:
+            c.heal(change, on=me)
+        out.that(began_turn_bloodied(world, me) is want,
+                 f"from {start} of 50, then {change:+}: began the turn "
+                 f"{'bloodied' if want else 'unhurt enough'}", str(hp.hp))
+    for ref in ("p16527", "p16532", "p16537"):
+        out.that(REGISTRY[ref].requires is began_turn_bloodied, f"{ref} asks that")
+
+    for form, ref in (("p16525", "p16527"), ("p16530", "p16532"), ("p16535", "p16537")):
+        world, me, foe, hp, c = board()
+        hp.max_hp, hp.hp = 50, 10
+        row = Cast(world=world, me=me, ref=form, target=me, targets=[me])
+        REGISTRY[form].body(row)
+        REGISTRY[ref].body(Cast(world=world, me=me, ref=ref, target=me, targets=[me]))
+        world.bus.emit(TurnStart(actor=me, round=1))
+        out.that(hp.hp == 12, f"{ref} heals the bloodied beast", str(hp.hp))
+        if ref == "p16532":
+            out.that(bool(world.need(me, Movement).modes.get("climb")), "and p16532's climbs")
+        for eff in [e for e in world.effects.of(me) if e.label == form]:
+            c.end_effect(eff)
+        world.bus.emit(TurnStart(actor=me, round=2))
+        out.that(hp.hp == 12, f"**{ref} heals nobody out of the form**", str(hp.hp))
+        if ref == "p16532":
+            out.that(not world.need(me, Movement).modes.get("climb"), "**nor climbs**")
+
+    world, me, foe, hp, c = board()
+    REGISTRY["p16527"].body(Cast(world=world, me=me, ref="p16527", target=me, targets=[me]))
+    world.bus.emit(Hit(attacker=me, target=foe, power="p16525b", critical=False))
+    held = [e for e in world.effects.of(foe)
+            if any(r[0] is Relation.GRABBED_BY for r in e.relations)]
+    out.that(bool(held) and all(e.when is When.EONT for e in held),
+             "**p16527's grab lasts to the end of your next turn**", str(held))
+
+
+def feats_of_the_bull_rush(out: Result) -> None:
+    """f2280 and f1884 pay in beast form only, asked at each try, and f2592 always. A slide
+    in the push's place is still followed. #2388."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.content.powers.druid.forms import BEAST, take_beast_form
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mods, Position, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import ForcedMove
+    from combat_engine.engine.types import Size, Team
+
+    def rush(feat: str, beast: str, variant: int = 0) -> tuple[Cast, int, list[str]]:
+        world = World(Grid(24, 16), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        me = chargen.spawn(world, chargen.Character("druid", 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(world, "m75", (6, 5), team=Team.ENEMY)
+        world.need(me, Powers).known.append(feat)
+        REGISTRY[feat].body(Cast(world=world, me=me, ref=feat, target=me, targets=[me]))
+        own = Cast(world=world, me=me, ref="p5032", target=me, targets=[me])
+        if beast == "druid":
+            take_beast_form(own)
+        elif beast:
+            REGISTRY[beast].body(Cast(world=world, me=me, ref=beast, target=me, targets=[me]))
+        ways: list[str] = []
+        world.bus.on(ForcedMove, lambda ev: ways.append(ev.how.value))
+        c = Cast(world=world, me=me, ref="manoeuvre:bull_rush", target=foe, targets=[foe])
+        c.variant = variant
+        return c, foe, ways
+
+    for feat, beast, way in (("f2280", "druid", "slide"), ("f2280", "p16525", "slide"),
+                             ("f2280", "", "push"), ("f2592", "", "slide")):
+        c, foe, ways = rush(feat, beast, 1)
+        c.world.rng.loaded = 20
+        stood = c.world.need(foe, Position).square
+        c.bull_rush(on=foe)
+        said = f"{feat}, {'as a beast' if beast else 'in no form'} ({beast or '-'})"
+        out.that(bool(ways) and all(way in w for w in ways), f"**{said}: a {way}**", str(ways))
+        out.that(c.world.need(c.me, Position).square == stood,
+                 f"{said}: and the shover steps after", str(c.world.need(c.me, Position).square))
+
+    for beast, want in (("druid", True), ("p16525", True), ("", False)):
+        c, foe, _ = rush("f1884", beast)
+        c.resize(Size.GARGANTUAN, on=foe)
+        out.that(c._manoeuvrable(foe, "bull_rush") is want,
+                 f"**f1884, {beast or 'in no form'}: a giant {'can' if want else 'cannot'} "
+                 "be rushed**")
+        out.that(not c._manoeuvrable(foe, "grab"), "and never grabbed by it")
+        paid = c.world.need(c.me, Mods).total("attack", {"as_": "bull_rush"})
+        out.that(paid == (2 if want else 0), "**f1884's +2 goes with it**", str(paid))
+    c, foe, _ = rush("f1884", "druid")
+    c.resize(Size.GARGANTUAN, on=foe)
+    for eff in [e for e in c.world.effects.of(c.me) if e.label == BEAST]:
+        c.end_effect(eff)
+    out.that(not c._manoeuvrable(foe, "bull_rush"), "**nor once the form has ended**")
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -243330,6 +243450,10 @@ DRIVERS = {
                        "f1793 and f3112 answer the power they name (#2388)"),
     "listened_for": (every_row_listened_for_exists,
                      "a row listens only for rows there are (#2388)"),
+    "beast_heals": (the_beast_heals_only_as_a_beast,
+                    "three theme powers ask how the turn began, and for the form (#2388)"),
+    "rush_feats": (feats_of_the_bull_rush,
+                   "three feats change a bull rush, two only as a beast (#2388)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

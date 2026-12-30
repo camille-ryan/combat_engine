@@ -88,10 +88,12 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
 
 - `c.after_moving(self, pay: 'Callable[[], Effect | Iterable[Effect | None] | None]', *, far: 'int' = 0, steps: 'int' = 0, since_turn: 'bool' = False, kinds: 'Sequence[str]' = (), any_turn: 'bool' = False, by_itself: 'bool' = False) -> 'list[Effect]'`
   - "If it ends its move at least 4 squares from where it started, its attacks deal
-- `c.any_size_manoeuvre(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, within: 'int' = 0) -> 'Effect | None'`
+- `c.any_size_manoeuvre(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, within: 'int' = 0, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - "You can bull rush targets of any size."
 - `c.blocks_entry(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - "An enemy cannot enter this creature's space by any means."
+- `c.bull_rush_slide(self, *, push: 'bool' = False) -> 'bool'`
+  - "You can slide the target rather than push it", and still follow it.
 - `c.crosses_liquid(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - Walk on deep liquid as if it were solid ground.
 - `c.difficult_for(self, on: 'int | None' = None, *, zone: 'int | None' = None, until: 'When' = <When.EOTNT: "end of target's next turn">) -> 'Effect | None'`

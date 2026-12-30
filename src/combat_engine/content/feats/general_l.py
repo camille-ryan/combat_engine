@@ -3336,7 +3336,7 @@ def f2592(c: Cast) -> None:
     anybody.
     """
     c.pre_empt("manoeuvre:bull_rush", "push",
-               lambda using: using.slide(1, on=using.target))
+               lambda using: using.bull_rush_slide())
 
 
 @power("f2607", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

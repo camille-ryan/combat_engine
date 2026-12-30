@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.powers.druid.forms import in_beast_form
 from combat_engine.engine import (
     AC,
     ANY_CREATURE,
@@ -100,7 +101,7 @@ from combat_engine.engine.events import (
     TurnEnd,
 )
 from combat_engine.engine.grid import spread
-from combat_engine.engine.query import adjacent, allies, in_the_shape_of
+from combat_engine.engine.query import adjacent, allies, began_turn_bloodied, in_the_shape_of
 
 X7_654 = "x7_654"
 X7_676 = "x7_676"
@@ -2129,7 +2130,7 @@ def p16535b(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     keywords=[Keyword.HEALING, Keyword.BEAST_FORM],
-    requires=_bloodied,
+    requires=began_turn_bloodied,
     requires_text="you must have started this turn bloodied",
 )
 def p16537(c: Cast) -> None:
@@ -2157,9 +2158,9 @@ def p16537(c: Cast) -> None:
     lines and out of scope.
     """
     c.bonus("speed", 1, on=c.me, until=When.ENCOUNTER,
-            when=lambda ctx: c.in_form("beast", on=c.me))
+            when=lambda ctx: in_beast_form(c.world, c.me))
     c.regeneration(2, until=When.ENCOUNTER, on=c.me, while_bloodied=True,
-                   unless=lambda: not c.in_form("beast", on=c.me))
+                   unless=lambda: not in_beast_form(c.world, c.me))
 
 
 @power(

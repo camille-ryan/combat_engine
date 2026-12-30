@@ -3266,7 +3266,7 @@ def _charges(world: World, encounter: Encounter, actor: int) -> list[Action]:
         if r.ref != SHOVE:
             out.append(Action(kind="charge", cost=ActionType.STANDARD, ref=r.ref,
                               targets=(r.foe,), dest=r.dest, path=r.path))
-        elif shover._manoeuvrable(r.foe):
+        elif shover._manoeuvrable(r.foe, "bull_rush"):
             out.append(Action(kind="bull_rush", cost=ActionType.STANDARD, ref=r.ref,
                               targets=(r.foe,), dest=r.dest, path=r.path))
     return out

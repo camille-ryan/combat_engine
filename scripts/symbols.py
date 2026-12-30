@@ -222,7 +222,7 @@ CATEGORIES: dict[str, dict] = {
                 "fall",
             ]),
             ("how far, and what stops it", [
-                "any_size_manoeuvre", "blocks_entry", "difficult_for",
+                "any_size_manoeuvre", "bull_rush_slide", "blocks_entry", "difficult_for",
                 "after_moving", "either_side", "extend_every", "most_trampled", "must_close",
                 "extend_move", "forces", "ignores_difficult", "ignores_difficult_in",
                 # Beside the two `ignores_difficult` verbs because it is the
@@ -1840,7 +1840,7 @@ READERS: dict[str, list[str]] = {
         "area_struck_by",
         "attacked_during_own_turn",
         "resting",
-        "since_turn_began", "turn_began_at", "since_turn_ended",
+        "since_turn_began", "turn_began_at", "since_turn_ended", "began_turn_bloodied",
         "surge_value",
         "taking_ongoing",
     ],

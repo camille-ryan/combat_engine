@@ -352,6 +352,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Has this creature declared an attack since its own turn began?
 - `query.attacked_since(world: 'World', victim: 'int', by: 'int', *, since: 'int | None' = None, opportunity: 'bool' = False) -> 'bool'`
   - Has that creature attacked this one since the boundary?
+- `query.began_turn_bloodied(world: 'World', eid: 'int') -> 'bool'`
+  - "You must have started this turn bloodied." Three rows print it. #2388.
 - `query.bloodied(world: 'World', eid: 'int', *, asked_by: 'int' = -1) -> 'bool'`
   - Is this creature bloodied -- by its hit points, or by a card saying so.
 - `query.damaged_since(world: 'World', victim: 'int', by: 'int', *, since: 'int | None' = None, or_an_ally: 'bool' = False) -> 'bool'`

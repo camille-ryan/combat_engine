@@ -53,6 +53,8 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import Hit, PowerUsed, ZoneExited
+from combat_engine.engine.query import in_form as in_a_form
+from combat_engine.engine.query import shaped
 from combat_engine.engine.types import ActionType
 from combat_engine.engine.zones import Zone
 
@@ -64,8 +66,13 @@ BEAST = "druid beast form"
 
 
 def in_beast_form(world: World, eid: int) -> bool:
-    """A printed Beast Form keyword, as a Requirement the interface reads."""
-    return any(e.label == BEAST for e in world.effects.of(eid))
+    """A printed Beast Form keyword, as a Requirement the interface reads.
+
+    Three themes give the shape too. The engine's `in_form` alone says yes to somebody
+    who has taken no shape at all, so `shaped` stands beside it.
+    """
+    return (any(e.label == BEAST for e in world.effects.of(eid))
+            or (shaped(world, eid) and in_a_form(world, eid, "beast")))
 
 
 def out_of_beast_form(world: World, eid: int) -> bool:

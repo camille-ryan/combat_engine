@@ -11087,7 +11087,7 @@ class Cast:
     #: constant because three verbs quote it and a fourth will.
     _MANOEUVRE_REACH = 1
 
-    def _manoeuvrable(self, who: int) -> bool:
+    def _manoeuvrable(self, who: int, as_: str = "") -> bool:
         """Is this a creature a basic manoeuvre may be tried on?
 
         The printed size rule, which is the same sentence on bull rush and on
@@ -11112,16 +11112,19 @@ class Cast:
         from .components import Mods as _Mods
 
         mods = self.world.get(self.me, _Mods)
-        allowed = (mods.total("manoeuvre_reach", {})
+        allowed = (mods.total("manoeuvre_reach", {"as_": as_})
                    if mods is not None and mods.items else 0)
         ceiling = max(self._MANOEUVRE_REACH, allowed)
         return order.index(theirs) - order.index(mine) <= ceiling
 
     def any_size_manoeuvre(
         self, *, on: int | None = None, until: When = When.ENCOUNTER,
-        within: int = 0,
+        within: int = 0, when: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Effect | None:
         """"You can bull rush targets of any size."
+
+        `when=` is asked at each try, with `as_` saying which manoeuvre it is:
+        "while you are in beast form" can't be asked once, as the fight starts.
 
         Waives the printed size rule for this creature, which two feats
         grant and which `_manoeuvrable` is the one reader of. A labelled hold
@@ -11140,10 +11143,10 @@ class Cast:
         who = self._who(on)
         if who is None:
             return None
-        if within:
+        if within or when is not None:
             return self.bonus(
-                "manoeuvre_reach", within, on=who, until=until,
-                kind=self.ref,
+                "manoeuvre_reach", within or len(Size), on=who, until=until,
+                kind=self.ref, when=when,
             )
         return self.effect(_ANY_SIZE, on=who, until=until)
 
@@ -11258,7 +11261,7 @@ class Cast:
         could not move anybody is not a hit that moves the attacker.
         """
         who = self._who(on)
-        if who is None or not self._manoeuvrable(who):
+        if who is None or not self._manoeuvrable(who, "bull_rush"):
             return False
         if not self.attack(self.str_, Defense.FORT, on=who, as_="bull_rush"):
             return False
@@ -11284,7 +11287,18 @@ class Cast:
             self.instead_of("push", lambda: self._shove(who, far, follows))
         )
 
-    def _shove(self, who: int, far: int, follows: int) -> bool:
+    def bull_rush_slide(self, *, push: bool = False) -> bool:
+        """"You can slide the target rather than push it", and still follow it.
+
+        `push=True` is the printed push, for a feat whose own condition isn't met.
+        """
+        who = self._who(None)
+        if who is None:
+            return False
+        return self._shove(who, 1 + self.squares_for(MANOEUVRE_BULL_RUSH, 0),
+                           1 + self.squares_for(MANOEUVRE_BULL_RUSH_FOLLOW, 0), slide=not push)
+
+    def _shove(self, who: int, far: int, follows: int, *, slide: bool = False) -> bool:
         """The push half of a bull rush: `far` squares, following `follows`.
 
         **One square at a time, not one push of `far`.** The printed rider on
@@ -11306,7 +11320,7 @@ class Cast:
         for step in range(far):
             was = self.world.get(who, Position)
             vacated = was.square if was is not None else None
-            if not self.push(1, on=who):
+            if not (self.slide(1, on=who) if slide else self.push(1, on=who)):
                 break
             after = self.world.get(who, Position)
             # **Impossible Push, per square.** "If there's no square you can
@@ -11334,7 +11348,7 @@ class Cast:
         from .query import hand_for_a_grab
 
         who = self._who(on)
-        if who is None or not self._manoeuvrable(who):
+        if who is None or not self._manoeuvrable(who, "grab"):
             return False
         if not hand_for_a_grab(self.world, self.me):
             return False
