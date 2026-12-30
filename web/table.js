@@ -492,7 +492,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       if (s.still) continue;
       for (const up of [0.1, 0.4, 0.75]) {
         for (const across of [-0.7, 0, 0.7]) {
-          const spot = s.root.position.clone().addScaledVector(side, across * s.radius);
+          const spot = s.root.position.clone().add(s.spot.position).addScaledVector(side, across * s.radius);
           spot.y += up * (s.down ? 0.4 : s.tall) + (s.raised || 0);
           const to = spot.clone().sub(camera.position);
           look.far = to.length();
@@ -614,6 +614,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       return tween(380, (t) => {
         view.yaw = from + (ease(t) * quarters * Math.PI) / 2;
         aim();
+        sideBySide();
       });
     });
   }
@@ -760,13 +761,16 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const radius = 0.45 * span;
     const tall = TALL[actor.size] || TALL.medium;
     const root = new THREE.Group();
+    // Moved from the middle of its square where somebody else stands there too.
+    const spot = new THREE.Group();
+    root.add(spot);
     const yaw = new THREE.Group();
     // Tipping happens round the back edge of the base, not its middle.
     const tip = new THREE.Group();
     tip.position.z = -radius;
     const upright = new THREE.Group();
     upright.position.z = radius;
-    root.add(yaw);
+    spot.add(yaw);
     yaw.add(tip);
     tip.add(upright);
 
@@ -790,7 +794,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     glow.rotation.x = -Math.PI / 2;
     glow.position.y = 0.03;
     glow.visible = false;
-    root.add(glow);
+    spot.add(glow);
 
     const paper = tall * MINI_HEIGHT;
     const plane = new THREE.PlaneGeometry(paper * MINI_ASPECT, paper);
@@ -810,7 +814,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     // Turned to the viewer apart from the figure, which faces where it is going.
     const tray = new THREE.Group();
     tray.rotation.y = view.yaw;
-    root.add(tray);
+    spot.add(tray);
     root.traverse((o) => {
       o.userData.actor = actor.id;
     });
@@ -818,6 +822,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     return {
       id: actor.id,
       root,
+      spot,
       yaw,
       tip,
       card,
@@ -866,6 +871,36 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   /** Whoever is on this one's back goes where it goes. */
   function carry(s) {
     for (const up of ridersOf(s)) up.root.position.copy(s.root.position);
+  }
+
+  /**
+   * Two of a size in one square stand side by side and a little smaller, and a small one in
+   * a big one's squares stands in front of it, on its base: from wherever the board is
+   * looked at. `root` stays in the middle of the square, for all that measures. #2660.
+   */
+  function sideBySide() {
+    const [sin, cos] = [Math.sin(view.yaw), Math.cos(view.yaw)];
+    const here = [...stands.values()].filter((s) => s.spot && !actors.get(s.id)?.rides && !actors.get(s.id)?.dead)
+      .sort((a, b) => (a.id < b.id ? -1 : 1));
+    const apart = [];
+    for (const s of here) {
+      const mine = new Set((actors.get(s.id)?.squares || []).map(String));
+      const others = here.filter((o) => o !== s && (actors.get(o.id)?.squares || []).some((sq) => mine.has(String(sq))));
+      const big = others.find((o) => o.span > s.span);
+      const row = here.filter((o) => o === s || (others.includes(o) && o.span === s.span));
+      const n = row.indexOf(s);
+      let across = (n - (row.length - 1) / 2) * 0.5 * s.span;
+      let near = row.length > 1 ? n * 0.1 : 0;
+      if (big) near += Math.max(0, 0.25 + (big.root.position.x - s.root.position.x) * sin + (big.root.position.z - s.root.position.z) * cos);
+      s.spot.position.set(across * cos + near * sin, (big ? BASE_THICK : 0) + n * 0.012, near * cos - across * sin);
+      s.spot.scale.setScalar(row.length > 1 ? 0.75 : 1);
+      if (big || row.length > 1) apart.push(`${s.id}:${s.spot.position.x.toFixed(2)},${s.spot.position.z.toFixed(2)}`);
+      for (const up of ridersOf(s)) {
+        up.spot.position.copy(s.spot.position);
+        up.spot.scale.copy(s.spot.scale);
+      }
+    }
+    host.dataset.apart = apart.join(" ");
   }
 
   function dress(s, actor) {
@@ -1426,6 +1461,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       .map((s) => `${s.id}:${s.counters.join(",").replace(/ /g, "_")}`)
       .join(" ");
     makeRoom();
+    sideBySide();
     seeThrough();
   }
 
@@ -1491,7 +1527,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   const above = (s) => (s.down ? 0.7 : s.tall + 0.25) + (s.raised || 0);
 
   function say(s, text, colour, ms, up = 0) {
-    write(text, colour, s.root.position, s.root.position.y + above(s) + up, 0.7, ms * 5);
+    const at = s.spot ? s.root.position.clone().add(s.spot.position) : s.root.position;
+    write(text, colour, at, s.root.position.y + above(s) + up, 0.7, ms * 5);
   }
 
   /** Words in the air over a spot, rising by `rise` and then fading. */
@@ -1942,9 +1979,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const key = p && worldToSquare(p.x, p.z).join();
     if (figure && lit((figure.actor || figure.thing).squares) && !clickable.has(key)) return figure;
     const actor = [...actors.values()].find((a) => (a.squares || []).some((sq) => sq.join() === key));
-    // A rider and its mount share the square: whichever figure is pointed at is meant.
-    const pair = figure?.actor && actor && (figure.actor.rides === actor.id || actor.rides === figure.actor.id);
-    if (actor) return pair ? figure : { actor };
+    // Two can share a square, a rider and its mount too: whichever figure is pointed at is meant.
+    const theirs = figure?.actor && ((figure.actor.squares || []).some((sq) => sq.join() === key)
+      || figure.actor.rides === actor?.id || actor?.rides === figure.actor.id);
+    if (actor) return theirs ? { ...figure, sure: true } : { actor };
     // The edge round a trap, whose tile is smaller than its square, still means the trap.
     const thing = [...overlay.children, ...doorLeaves(), ...grown.map((l) => l.model)].map((o) => o.userData.thing)
       .find((o) => !o?.line && (o?.squares || []).some((sq) => sq.join() === key));
@@ -1982,7 +2020,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     return theirs.length ? nearestSquare(theirs, p.x, p.z) : behind || null;
   }
 
-  function pointAt(square) {
+  function pointAt(square, found) {
     const was = host.dataset.over || "";
     const now = square ? square.join() : "";
     host.dataset.over = now;
@@ -1992,7 +2030,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       cursor.position.set(x, 0.074 + level.at(x, z), z);
     }
     if (now !== was) draw();
-    if (onPoint) onPoint(square);
+    if (onPoint) onPoint(square, found?.sure ? found.actor.id : null);
   }
 
   host.addEventListener("pointerdown", (ev) => {
@@ -2005,7 +2043,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       const on = ev.target === renderer.domElement;
       const found = on ? under(ev) : null;
       onHover(found, ev);
-      pointAt(on ? squareAt(found) : null);
+      pointAt(on ? squareAt(found) : null, found);
       return;
     }
     if (!drag.moved && Math.hypot(ev.clientX - drag.from[0], ev.clientY - drag.from[1]) < DRAG) return;
@@ -2026,8 +2064,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const clicked = drag && !drag.moved;
     drag = null;
     if (!clicked || !onPick) return;
-    const square = squareAt(under(ev));
-    if (square) onPick(square);
+    const found = under(ev);
+    const square = squareAt(found);
+    if (square) onPick(square, found?.sure ? found.actor.id : null);
   });
   host.addEventListener("pointercancel", () => (drag = null));
   host.addEventListener("pointerleave", (ev) => {

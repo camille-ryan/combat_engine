@@ -116,7 +116,7 @@ let freeform = readFreeform();
 // you choose, exactly like attacking is.
 let aiming = null;
 // The square under the pointer. What the hint says when nobody is there, and what is picked.
-let pointed = null;
+let [pointed, onWhom] = [null, null];
 let [hint, inHand] = ["", ""];
 // Options that all fit the last thing pressed or clicked, waiting for a choice between them.
 let offered = null;
@@ -1023,11 +1023,12 @@ function openToPick() {
 }
 
 /** A click while they are picked: one more, or one taken back. The last one uses it. */
-function pickAt(square) {
+function pickAt(square, who = null) {
   const at = key(square);
   const o = state.options[picking.index];
-  const back = picking.who.find((id) => standsOn([id], at));
-  const more = openToPick().find((id) => standsOn([id], at));
+  const first = (ids) => ids.find((id) => id === who) || ids.find((id) => standsOn([id], at));
+  const back = first(picking.who);
+  const more = back === who && back ? null : first(openToPick());
   // Two can share a square, a rider and its mount: the second click takes the other one.
   if (more) picking.who = [...picking.who, more];
   else if (back) picking.who = picking.who.filter((id) => id !== back);
@@ -1208,13 +1209,19 @@ function pickedName(entries) {
   return picked && aiming.doing ? `${picked}, ${aiming.doing}` : picked || "";
 }
 
-/** The ways a click on this square would use what is picked. */
-function waysAt(square) {
-  if (typeof aiming === "object") return (aiming?.options || []).filter((i) => reaches(state.options[i], square));
+/** Of these options, the ones on whoever was pointed at, where two stand in one square. #2660. */
+function onThem(ways, who) {
+  const theirs = who ? ways.filter((i) => usableOn(state.options[i]).includes(who)) : [];
+  return theirs.length ? theirs : ways;
+}
+
+/** The ways a click on this square, or on this one's figure, would use what is picked. */
+function waysAt(square, who = null) {
+  if (typeof aiming === "object") return onThem((aiming?.options || []).filter((i) => reaches(state.options[i], square)), who);
   const power = isMoveMode(aiming) ? null : state.roster?.[aiming];
   if (!power) return [];
   // One click can fit several ways of using it: with more power points, or on a pair.
-  const fits = distinct(power.option_indices.filter((i) => reaches(state.options[i], square)));
+  const fits = onThem(distinct(power.option_indices.filter((i) => reaches(state.options[i], square))), who);
   // Up close if that will do. From afar has to be asked for, where it costs something.
   const close = fits.filter((i) => state.options[i].way === "melee");
   return close.length ? close : fits;
@@ -1222,7 +1229,7 @@ function waysAt(square) {
 
 /** The hint over the table: the odds of a click where the pointer is, or what to click. #2659 */
 function sayHint() {
-  const ways = hint && pointed ? distinct(waysAt(pointed)).map((i) => state.options[i]) : [];
+  const ways = hint && pointed ? distinct(waysAt(pointed, onWhom)).map((i) => state.options[i]) : [];
   const odds = new Set(ways.map((o) => o.forecast?.summary || ""));
   const cost = warned(ways).slice(2);
   const [first] = odds;
@@ -2402,16 +2409,18 @@ anim.init({
 //
 // Both boards end here with an engine square: the flat one works it out from the
 // pointer, the 3D one from the camera.
-function pick([x, y]) {
+function pick([x, y], who = null) {
   if (!state || busy) return;
   // A question turns the board into the answer sheet, in both modes. The
   // squares each answer covers came from the server — a Large creature fills
   // four of them and working out which four is a rule — so this is a lookup
   // and not a reading of the board.
   if (state.pending) {
-    const found = (state.pending.answers || []).filter((a) =>
+    const there = (state.pending.answers || []).filter((a) =>
       (a.squares || []).some((s) => s[0] === x && s[1] === y),
     );
+    const theirs = there.filter((a) => who && a.actor === who);
+    const found = theirs.length ? theirs : there;
     if (found.length > 1) say("More than one is on that square. Pick by name.", "warn");
     else if (found.length) answer(state.pending.chooser, found[0].index);
     else say("Nothing to choose on that square.", "warn");
@@ -2419,7 +2428,7 @@ function pick([x, y]) {
   }
   if (!state.awaiting_input) return;
   if (picking) {
-    pickAt([x, y]);
+    pickAt([x, y], who);
     return;
   }
   if (aiming === null) {
@@ -2453,7 +2462,7 @@ function pick([x, y]) {
     return;
   }
   if (typeof aiming === "object") {
-    settle(waysAt(square), "Nothing to do there.", square);
+    settle(waysAt(square, who), "Nothing to do there.", square);
     return;
   }
   const power = (state.roster || [])[aiming];
@@ -2461,22 +2470,24 @@ function pick([x, y]) {
   if (targets.length && here(power.squares) && !here(targets)) {
     say("There is nobody there to aim at. Click a brightly lit creature.", "warn");
   } else if (power && here(power.squares)) {
-    const ways = waysAt(square);
+    const ways = waysAt(square, who);
     if (ways.length > 1) settle(ways, "", square);
     else if (ways.length && power.two_ways && warned([state.options[ways[0]]])) {
       offered = Object.assign(ways, { at: square });
       render();
       relight();
     } else if (state.options[ways[0]]?.pool?.length > 1) choose(ways[0], square);
+    // The server is told only the square, so one of two there goes by the option.
+    else if (waysAt(square).length > ways.length) choose(ways[0], square);
     else aimAt(square, aiming);
   }
   else say("That power cannot be aimed there.", "warn");
 }
 
 /** The pointer is on this square, or on none. */
-function point(square) {
-  if (String(square) !== String(pointed)) {
-    pointed = square;
+function point(square, who = null) {
+  if (String(square) !== String(pointed) || who !== onWhom) {
+    [pointed, onWhom] = [square, who];
     sayHint();
   }
   if (!square) {
