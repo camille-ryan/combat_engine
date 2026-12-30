@@ -3705,8 +3705,8 @@ class Director:
         # asked: I peek in, anyone moving? "Nothing stands out", in a house on fire.
         # Asked what it smells of, the way it looks is no answer.
         sense = next((x for x in (_HEARS, _SMELLS) if x.search(words)), None)
-        plain = next((sentence(x) for x in nearest(words, seen) if whosays.touches(x, words)
-                      and (sense is None or sense.search(x))), "")
+        plain = next((sentence(x) for x in nearest(words, seen)
+                      if sense is None or sense.search(x)), "")
         if (got := self._which(near, asks)) and self._fits(near[got - 1], asks):
             return plain or "You can't tell that from here."
         told = [f"THE PLACE: {tabletalk.told(scene.seen)}"]

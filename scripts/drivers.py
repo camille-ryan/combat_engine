@@ -133724,6 +133724,7 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
             "I look at the statue and ask the room. is it old?": False,
             "I do not look away. where is he?": False,
             "I kneel at the lock. Quietly. Do not force it.": False,
+            "I look at the lock. do not force it": False,
             "I watch the doorway. how long before they notice?": False,
             "I peek under the lid. whats in it": True,
             "I look at the statue.": False}.items():
@@ -133838,6 +133839,12 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
     again = talk.say("I look at the statue again. is the scratch deep?", "It is shallow.")
     out.that(any("long scratch" in x for x in talk.sent[1:]),
              "so the next look is told of it", f"{again!r}")
+    for thing in ("pot", "ladle", "stove", "ceiling"):
+        talk.say(f"I look at the {thing}. is it clean?", f"The {thing} is clean.")
+    talk.say("I look at the scratch across the base. is it deep?", "It is shallow.")
+    out.that("long scratch" in talk.sent[-1], "and so is one long after", talk.sent[-1][-300:])
+    out.that(heard.aside("Halvard, may we sit down?", "I nudge Tolly", {1: ("Tolly",)}, here)
+             is None, "called by name, it is for them whoever is nudged", "")
     for bad in ("You find a hidden switch in the base.", "You see gold under the base.",
                 "You count nine marks on it.", "The wear suggests long use.",
                 "You see a scratch, as if somebody had been in a hurry.",
