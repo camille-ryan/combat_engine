@@ -93266,6 +93266,35 @@ def a_group_check_scores_the_party_once_against_a_threshold(out: Result) -> None
         f"half {[ch.needed_of('half', n) for n in (1, 2, 3, 4, 5)]}",
     )
 
+    # -- which one they go for is what suits everybody. #2632 ------------
+    # One hero is a master of the first and nobody else can do it. All can do the second.
+    table = tbl.lay(party, seed=4)
+    skilled = {"athletics": (15, -2, -3, -3), "history": (4, 6, 4, 4)}
+    table.modifier = lambda slot, skill: skilled[skill][slot]  # ty: ignore[invalid-assignment]
+    both = [{"skill": s, "dc": 13, "group": "half"} for s in ("athletics", "history")]
+    everybody = ch.open_challenge(built({"primary": both}), party_level=2)
+    single = ch.open_challenge(built({"primary": [
+        {"skill": s, "dc": 13} for s in ("athletics", "history")]}), party_level=2)
+    mixed = ch.open_challenge(built({"primary": [both[0], {"skill": "history", "dc": 13}]}),
+                              party_level=2)
+    out.that(
+        ch.leading(everybody, table)[1] == "history"
+        and ch.leading(single, table) == (0, "athletics"),
+        "a party nobody plays goes for what suits everybody where everybody rolls, and "
+        "for what its best hero does best where one does",
+        f"{ch.leading(everybody, table)} {ch.leading(single, table)}",
+    )
+    out.that(
+        ch.leading(mixed, table)[1] == "history",
+        "and weighs a check by everybody against one hero's by the odds of each",
+        f"{ch.leading(mixed, table)}",
+    )
+    said = [ch.way(everybody, table, i, among=(1, 2, 3)) for i in range(4)]
+    out.that(said == ["history"] * 4, "a companion says the same, whoever it is", f"{said}")
+    hard = ch.open_challenge(built({"primary": [{**b, "dc": 22} for b in both]}), party_level=2)
+    said = [ch.way(hard, table, i, among=(1, 2, 3)) for i in range(4)]
+    out.that(said[1:] == [said[1]] * 3 and said[1], "also when no way is likely", f"{said}")
+
     # -- the parse refusals ----------------------------------------------
     def refuses(scene: dict, because: str) -> tuple[bool, str]:
         try:
@@ -167343,6 +167372,12 @@ def a_player_chooses_in_a_challenge(out: Result) -> None:
              "and one whose player keeps them out of it stays out")
     late = ch.open_challenge(scene, party_level=1)
     late.won_with, late.spent = {"bluff": 2, "athletics": 1}, {"insight", "heal"}
+    out.that([o.kind for o in ch.offers(late, table, mine)]
+             == ["lead", "together", "help"] and ch.leading(late, table) == (3, "arcana"),
+             "one good hero with help is chosen over a check by everybody with worse odds",
+             f"{ch.offers(late, table, mine)}")
+    table.modifier = lambda slot, skill: (
+        -6 if slot == mine else 12 if skill == "endurance" else 4)
     out.that([o.kind for o in ch.offers(late, table, mine)]
              == ["lead", "together"] and ch.leading(late, table)[1] == "endurance",
              "where the whole party would roll there is nobody to help",
