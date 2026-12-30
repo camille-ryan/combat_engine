@@ -165,6 +165,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Companion
 from combat_engine.engine.query import (
     adjacent,
+    saving_from,
     types_in,
     types_of,
 )
@@ -874,16 +875,14 @@ def i1951p1(c: Cast) -> None:
     target=SELF,
 )
 def i1975p1(c: Cast) -> None:
-    """"Against one effect until that effect ends" is one saving throw's
-    worth, which is `once=True`."""
-    c.bonus(
-        "save",
-        c.enhancement,
-        kind="power",
-        on=_pick(c, 5),
-        until=When.ENCOUNTER,
-        once=True,
-    )
+    """"Until that effect ends", so every throw against it, and no throw against another."""
+    borne = [e for a in (c.me, *c.within(5, side="ally"))
+             for e in c.world.effects.of(a) if e.when is When.SAVE_ENDS]
+    against = c.choose(borne, f"{c.ref}: which effect to shake off")
+    if against is None:
+        return
+    c.bonus("save", c.enhancement, kind="power", on=against.owner,
+            until=When.ENCOUNTER, when=saving_from(against))
 
 
 @power(
@@ -2274,7 +2273,9 @@ def i1162x1(c: Cast) -> None:
             return
         if ev.source != c.me or ev.condition not in _HOLDS:
             return
-        c.penalty("save", 2, on=ev.target, until=When.ENCOUNTER, once=True)
+        c.penalty("save", 2, on=ev.target, until=When.ENCOUNTER, once=True,
+                  when=lambda ctx, held=ev.condition: held in ctx.get("conditions", ())
+                  and getattr(ctx.get("effect"), "source", None) == c.me)
 
     c.watch(ConditionApplied, held, until=When.ENCOUNTER)
 

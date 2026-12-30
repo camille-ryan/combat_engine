@@ -115,8 +115,10 @@ from combat_engine.engine import (
     query,
     targets_me,
 )
-from combat_engine.engine.durations import keywords_of
+from combat_engine.engine.durations import Effect, keywords_of
 from combat_engine.engine.query import (
+    saving_from,
+    saving_from_row,
     types_in,
     types_of,
 )
@@ -252,17 +254,6 @@ def _saves_against(*conditions: Condition, dtype: DamageType | None = None, keyw
         if words & set(ctx.get("keywords", ())):
             return True
         return dtype is not None and dtype in types_in(ctx)
-
-    return gate
-
-
-def _labelled(ref: str):  # noqa: ANN202
-    """Save gate: this is a save against something *that power* laid. The
-    save context carries the effect's label, and a hold laid by a row is
-    labelled with the row's ref."""
-
-    def gate(ctx: dict[str, Any]) -> bool:
-        return ctx.get("label") == ref
 
     return gate
 
@@ -690,11 +681,23 @@ def i488x1(c: Cast) -> None:
        on=Trigger(EffectApplied, _my_save_ends_effect,
                   "a save-ends effect of yours lands"))
 def i489p1(c: Cast) -> None:
-    """"Each target of the power" is read as everybody currently carrying
-    one of my holds: the trigger fires once per target, and the daily
-    should not have to be spent once per target to cover them all."""
-    for who in c.suffering():
-        c.penalty("save", c.enhancement, on=who, until=When.SAVE_ENDS, once=True)
+    """"Each target of the power": the trigger is the first one's effect, and the
+    others' land after it, so they are waited for."""
+    first = getattr(c.trigger, "effect", None)
+    if first is None:
+        return
+
+    def worsen(eff: Effect) -> None:
+        c.penalty("save", c.enhancement, on=eff.owner, until=When.ENCOUNTER, once=True,
+                  when=saving_from(eff))
+
+    def landed(ev: EffectApplied) -> None:
+        eff = getattr(ev, "effect", None)
+        if eff is not None and ev.save_ends and ev.source == c.me and eff.by == first.by:
+            worsen(eff)
+
+    worsen(first)
+    c.watch(EffectApplied, landed, until=When.EOT, on=c.me)
 
 
 @power("i496x1", level=2, cls=ITEM, action=ActionType.NONE,
@@ -1226,9 +1229,8 @@ def i499p1(c: Cast) -> None:
 @power("i502x1", level=5, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i502x1(c: Cast) -> None:
-    """"A charm effect I imposed" is askable now: `EffectApplied` names the
-    source, and its label is the ref of the row that laid the hold, which
-    `keywords_of` turns back into keywords.
+    """"A charm effect I imposed": the event names the source and carries the
+    effect, which `keywords_of` turns into the keywords of its row.
 
     `once=True` on a `save` modifier is spent by the holder's next saving
     throw -- the one branch of `c.bonus` that watches `SavingThrow` -- so
@@ -1237,12 +1239,12 @@ def i502x1(c: Cast) -> None:
     c.bonus("skill:diplomacy", 2, on=c.me, until=When.ENCOUNTER, kind="item")
 
     def charmed(ev: EffectApplied) -> None:
-        label = ev.label or ""
+        held = getattr(ev, "effect", None)
         if (ev.source != c.me or not ev.save_ends
-                or Keyword.CHARM not in keywords_of(label)):
+                or Keyword.CHARM not in keywords_of(held)):
             return
         c.penalty("save", 2, on=ev.target, until=When.ENCOUNTER,
-                  once=True, when=_labelled(label))
+                  once=True, when=saving_from(held))
 
     c.watch(EffectApplied, charmed, until=When.ENCOUNTER, on=c.me)
 
@@ -1423,9 +1425,7 @@ def i2406x1(c: Cast) -> None:
 @power("i2818x1", level=7, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i2818x1(c: Cast) -> None:
-    """"Ongoing effects of the power" is narrowed on the save context's
-    label: a hold laid by a row is labelled with that row's ref, so the
-    penalty reaches the fear power's own effects and nothing else."""
+    """Only against what the fear power itself laid."""
 
     def feared(ev: PowerUsed) -> None:
         if ev.actor != c.me:
@@ -1435,7 +1435,7 @@ def i2818x1(c: Cast) -> None:
             return
         for who in ev.targets:
             c.penalty("save", 1, on=who, until=When.ENCOUNTER,
-                      when=_labelled(ev.power))
+                      when=saving_from_row(ev.power, c.me))
 
     c.watch(PowerUsed, feared, until=When.ENCOUNTER, on=c.me)
 

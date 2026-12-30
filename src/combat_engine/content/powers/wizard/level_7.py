@@ -50,7 +50,6 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
-    SavingThrow,
     TurnEnd,
     TurnStart,
     UpTo,
@@ -294,9 +293,7 @@ def p12548(c: Cast) -> None:
 def p12745(c: Cast) -> None:
     """No attack roll: the whole row is its Effect line.
 
-    The saving throw is a bare one -- nothing is being shaken off, so `c.save`
-    has no effect to answer -- and is therefore rolled and announced here so a
-    row that meddles with saves still sees it. Turning the blow aside is
+    The saving throw is a bare one: nothing is being shaken off. Turning the blow aside is
     `ev.target` on the declaration, which `resolve.attack` reads back; the
     extra five is a one-shot damage bonus gated on the new victim, which is
     exactly "if it hits one of its allies".
@@ -309,13 +306,7 @@ def p12745(c: Cast) -> None:
     def wavers(ev: AttackDeclared) -> None:
         if ev.attacker != victim:
             return
-        roll = c.world.rng.d20().total
-        rolled = c.world.bus.emit(
-            SavingThrow(
-                actor=victim, against=c.ref, natural=roll, bonus=0, saved=roll >= 10
-            )
-        )
-        if rolled.cancelled or rolled.saved or not c.able(ActionType.FREE):
+        if c.save(on=victim, bare=True) or not c.able(ActionType.FREE):
             return
         others = [x for x in c.within(5, of=victim) if x not in (victim, ev.target)]
         picked = c.choose(sorted(others), f"{c.ref}: who the blow finds instead")

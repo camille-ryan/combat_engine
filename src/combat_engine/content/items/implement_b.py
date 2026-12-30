@@ -4193,7 +4193,7 @@ def i2912x1(c: Cast) -> None:
         # has no power block of its own at all -- `i2912` carries only
         # this Property -- so there is no row here to put it on.
         c.penalty(
-            "save", c.enhancement, on=ev.target, until=When.SAVE_ENDS,
+            "save", c.enhancement, on=ev.target, until=When.ENCOUNTER,
             when=ends_my_primal_burn,
         )
 

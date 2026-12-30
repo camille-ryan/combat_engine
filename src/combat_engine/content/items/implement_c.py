@@ -141,6 +141,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.grid import distance as grid_distance
+from combat_engine.engine.query import saving_from
 
 ITEM = "item"
 
@@ -1911,16 +1912,15 @@ def i2785x1(c: Cast) -> None:
         if (laying or ev.source != c.me or not ev.save_ends
                 or not _laid_through(c, ev)):
             return
-        label = ev.label
         laying = True
         try:
             c.penalty(
                 "save",
                 2,
                 on=ev.target,
-                until=When.SAVE_ENDS,
+                until=When.ENCOUNTER,
                 once=True,
-                when=lambda ctx: ctx.get("label") == label,
+                when=saving_from(getattr(ev, "effect", None)),
             )
         finally:
             laying = False
@@ -2164,8 +2164,8 @@ def i3403x1(c: Cast) -> None:
             "save",
             2,
             on=ev.target,
-            until=When.SAVE_ENDS,
-            when=lambda ctx: bool(ctx.get("ongoing")),
+            until=When.ENCOUNTER,
+            when=saving_from(getattr(ev, "effect", None)),
         )
 
     c.watch(EffectApplied, worsen, until=When.ENCOUNTER, on=me, label=c.ref)

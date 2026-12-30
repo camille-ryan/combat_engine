@@ -144,13 +144,10 @@ def f1490(c: Cast) -> None:
 
     A damage modifier rather than a `c.flat` on the `Hit`: the extra damage
     is part of the triggering attack's own blow, and the `Hit` window runs
-    before the body deals it. `once=True` is that one attack. It can outlive
-    its roll by a turn -- a boosted swing that *misses* deals no damage, so
-    nothing reads the modifier and it stands until the turn ends -- which
-    only pays twice if a second attack reaches the same sworn enemy in the
-    same turn.
+    before the body deals it. `once=True` is that one attack, and a
+    miss ends it, or the next swing at the same foe would have it. #2685
     """
-    from combat_engine.engine.events import Boosted
+    from combat_engine.engine.events import Boosted, Miss
 
     me = c.me
 
@@ -164,8 +161,15 @@ def f1490(c: Cast) -> None:
         if shot is None or shot.attacker != me or not sworn(c.world, me, shot.target):
             return
         foe = shot.target
-        c.bonus("damage", ev.amount, on=me, until=When.EOT, once=True,
-                when=lambda ctx: ctx.get("target") == foe)
+        extra = c.bonus("damage", ev.amount, on=me, until=When.EOT, once=True,
+                        when=lambda ctx: ctx.get("target") == foe)
+        blow = getattr(ev, "result", None)
+
+        def missed(miss: Any) -> None:
+            if miss.result is blow and extra is not None:
+                c.end_effect(extra, why="the attack missed")
+
+        c.watch(Miss, missed, until=When.EOT, on=me)
 
     c.watch(Boosted, paid, on=me, until=When.ENCOUNTER)
 

@@ -1314,8 +1314,14 @@ def f3046(c: Cast) -> None:
         if getattr(ev, "roll_kind", "") != "attack":
             return
 
+        # That very attack: a boosted miss pays nothing, and nor does the next hit. #2685
+        blow = getattr(ev, "result", None)
+        mate = ev.rolled_by
+        if mate == me or mate not in c.allies():
+            return
+
         def landed(hit: Any) -> None:
-            if getattr(hit, "attacker", None) == me:
+            if hit.result is not blow:
                 return
             c.damage(dice, dtype=DamageType.POISON, on=hit.target)
 

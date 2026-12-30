@@ -2148,7 +2148,7 @@ def _into_hindering(
     False on a failure, and the creature enters -- whatever the terrain
     does to it then is the zone's own business. #1545.
     """
-    from .durations import When
+    from .durations import When, asked
     from .events import SavingThrow
     from .falling import SAVE_BEATS
     from .query import hindering_at
@@ -2161,22 +2161,22 @@ def _into_hindering(
         # and nothing is rolled on clear ground.
         return False
     natural = world.rng.roll("1d20").total
-    plus = _mods(
-        world, target, "save",
+    ctx = (
         # The same keys `catches_itself` passes, and for the reason its
         # note gives: a gate subscripting an absent key raises inside the
         # kernel. A terrain save is against no effect.
         {"actor": target, "label": "hindering", "conditions": frozenset(),
          "ongoing": False, "dtype": None, "dtypes": (),
          "keywords": frozenset(), "effect": None,
-         "when_": "edge", "granted_via": power, "granted_by": -1},
+         "when_": "edge", "granted_via": power, "granted_by": -1}
     )
+    plus = _mods(world, target, "save", ctx)
     saved = world.bus.emit(
-        SavingThrow(
+        asked(SavingThrow(
             actor=target, against="hindering terrain", natural=natural,
             bonus=plus, saved=natural + plus >= SAVE_BEATS, when_="edge",
             granted_via=power, keywords=(),
-        )
+        ), ctx)
     ).saved
     if saved and prone and not _keeps_its_feet(world, target):
         # **Prone, which is the printed success.** The creature is left at

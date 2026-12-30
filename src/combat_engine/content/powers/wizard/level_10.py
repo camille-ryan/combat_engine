@@ -77,7 +77,6 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
-    SavingThrow,
     Square,
     Summon,
     Target,
@@ -521,13 +520,7 @@ def p14561(c: Cast) -> None:
             return
         if ev.actor not in c.world.zones.occupants(zone):
             return
-        roll = c.world.rng.d20().total
-        rolled = c.world.bus.emit(
-            SavingThrow(
-                actor=ev.actor, against=c.ref, natural=roll, bonus=0, saved=roll >= 10
-            )
-        )
-        if rolled.cancelled or rolled.saved:
+        if c.save(on=ev.actor, bare=True, avoiding=[Condition.IMMOBILIZED]):
             return
         c.condition(Condition.IMMOBILIZED, until=When.SOTNT, on=ev.actor)
         ev.cancel("held by the thicket")

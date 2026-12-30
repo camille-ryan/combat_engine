@@ -99,6 +99,7 @@ from combat_engine.engine import (
 from combat_engine.engine.basic import RANGED as RANGED_BASIC
 from combat_engine.engine.components import Gear, Mods, Powers
 from combat_engine.engine.durations import Effect, keywords_of
+from combat_engine.engine.query import saving_from_row
 
 ITEM = "item"
 
@@ -880,7 +881,8 @@ def i2047x1(c: Cast) -> None:
     def rolled(ev: Any) -> None:
         if ev.attacker != c.me or ev.vs is not WILL:
             return
-        c.penalty("save", 1, on=ev.target, until=When.ENCOUNTER, once=True)
+        c.penalty("save", 1, on=ev.target, until=When.ENCOUNTER, once=True,
+                  when=saving_from_row(ev.power, c.me))
 
     c.watch(AttackRolled, rolled, until=When.ENCOUNTER, on=c.me)
 

@@ -2658,8 +2658,15 @@ def f1351(c: Cast) -> None:
             return
         if not c.is_kind("immortal", foe):
             return
-        c.bonus("damage", ev.amount, on=me, until=When.EOT, once=True,
-                when=lambda ctx: ctx.get("target") == foe)
+        extra = c.bonus("damage", ev.amount, on=me, until=When.EOT, once=True,
+                        when=lambda ctx: ctx.get("target") == foe)
+        blow = getattr(ev, "result", None)
+
+        def missed(miss: Any) -> None:
+            if miss.result is blow and extra is not None:
+                c.end_effect(extra, why="the attack missed")
+
+        c.watch(Miss, missed, until=When.EOT, on=me)
 
     c.watch(Boosted, paid, on=me, until=When.ENCOUNTER)
 

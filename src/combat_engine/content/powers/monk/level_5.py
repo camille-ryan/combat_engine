@@ -43,6 +43,7 @@ from combat_engine.engine.events import (
     PowerResolved,
     TurnEnd,
 )
+from combat_engine.engine.query import saving_from
 
 from .level_0 import FLURRIES
 
@@ -251,7 +252,8 @@ def p13157(c: Cast) -> None:
 
     def nag(ev: Hit) -> None:
         if ev.attacker == c.me and ev.target == victim:
-            c.penalty("save", 2, on=victim, until=When.SAVE_ENDS, once=True)
+            c.penalty("save", 2, on=victim, until=When.ENCOUNTER, once=True,
+                      when=saving_from(held))
 
     watcher = c.watch(Hit, nag, until=When.ENCOUNTER)
     held.on_end.append(lambda: c.world.effects.end(watcher, "vulnerability ended"))

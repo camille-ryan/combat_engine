@@ -506,6 +506,15 @@ def _with_weapon(ev: ConditionApplied, eff: Effect) -> ConditionApplied:
     return ev
 
 
+def asked(ev: SavingThrow, ctx: dict[str, Any]) -> SavingThrow:
+    """The throw, carrying what its bonuses were asked with, as an attack roll does.
+
+    A one-shot bonus is spent only by a throw it counted for. Kept off the wire. #2686
+    """
+    ev.ctx = ctx  # ty: ignore[unresolved-attribute]
+    return ev
+
+
 def keywords_of(which: object) -> frozenset:
     """The keywords of the row that laid an effect.
 
@@ -878,6 +887,8 @@ class Effects:
         landed.credit = getattr(eff, "credit", "")  # ty: ignore[missing-attribute]
         # For `triggers._shrugging`: which of them would stop its owner answering.
         landed.conditions = tuple(eff.conditions)  # ty: ignore[missing-attribute]
+        # The hold itself, for "the first saving throw against the effect". #2686
+        landed.effect = eff  # ty: ignore[missing-attribute]
         self.world.bus.emit(landed)
         # A save made as it landed: laid now, its conditions would have nothing left to
         # take them off again. #2490.
@@ -2090,7 +2101,7 @@ class Effects:
         # Read back. The outcome is announced first so a listener can
         # change it -- "the target automatically fails the saving throw" is
         # a printed line and had nowhere to go -- and then acted on.
-        rolled = self.world.bus.emit(
+        rolled = self.world.bus.emit(asked(
             SavingThrow(
                 actor=saver,
                 against=str(eff),
@@ -2120,8 +2131,9 @@ class Effects:
                 # `eff.conditions` 55 lines up and already read at the
                 # `saves_twice` test, so this costs nothing. #1391.
                 conditions=tuple(sorted(ctx["conditions"])),
-            )
-        )
+            ),
+            ctx,
+        ))
         # Refusing it is not the same as failing it. A cancelled save never
         # happened: the effect stays and nothing escalates, where a failed
         # one worsens. Making this a `Decision` and reading only `saved`

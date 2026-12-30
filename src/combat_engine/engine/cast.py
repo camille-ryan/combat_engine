@@ -2410,7 +2410,7 @@ class Cast:
             from .events import SavingThrow
 
             natural = self.world.rng.roll("1d20").total
-            from .durations import keywords_of
+            from .durations import asked, keywords_of
 
             label = against or self.ref
             # **Find the effect this save is against, so its keywords are
@@ -2434,34 +2434,33 @@ class Cast:
             # -- the two spellings of the same question disagreeing by
             # branch. A bare save is never against a burn, so `()` is both
             # the honest value and the one that makes the key safe to read.
-            plus = bonus + self.total(
-                "save", who, {"actor": who, "label": label,
-                              "conditions": frozenset(shunned),
-                              "ongoing": False,
-                              "dtype": None,
-                              "dtypes": (),
-                              "keywords": words,
-                              "when_": when_,
-                              "granted_via": self.ref,
-                              "granted_by": self.me,
-                              # `None`: a bare save is against no effect,
-                              # which is the whole of what makes it bare.
-                              # Present rather than absent, so the four
-                              # save contexts now carry one key set --
-                              # `durations`, here, `falling` and the death
-                              # save -- and a gate cannot read False in one
-                              # branch and raise in another. #1391.
-                              "effect": held}
-            )
+            ctx = {"actor": who, "label": label,
+                   "conditions": frozenset(shunned),
+                   "ongoing": False,
+                   "dtype": None,
+                   "dtypes": (),
+                   "keywords": words,
+                   "when_": when_,
+                   "granted_via": self.ref,
+                   "granted_by": self.me,
+                   # `None`: a bare save is against no effect,
+                   # which is the whole of what makes it bare.
+                   # Present rather than absent, so the four
+                   # save contexts now carry one key set --
+                   # `durations`, here, `falling` and the death
+                   # save -- and a gate cannot read False in one
+                   # branch and raise in another. #1391.
+                   "effect": held}
+            plus = bonus + self.total("save", who, ctx)
             ev = self.world.bus.emit(
-                SavingThrow(
+                asked(SavingThrow(
                     actor=who, against=against or self.ref, natural=natural,
                     bonus=plus, saved=natural + plus >= 10,
                     when_=when_, granted_via=self.ref,
                     keywords=tuple(sorted(set(words))),
                     conditions=tuple(sorted(shunned)),
                     granted_by=self.me,
-                )
+                ), ctx)
             )
             # **Refusing it is not the same as failing it**, which is
             # `durations.save`'s own wording and its own behaviour -- and
@@ -10184,7 +10183,7 @@ class Cast:
             # *attack*" test could not be satisfied by the one feature that
             # pays for both. #679.
             return self._boosted(amount, "attack",
-                                 getattr(ev, "attacker", self.me))
+                                 getattr(ev, "attacker", self.me), result)
 
         if hasattr(ev, "saved") and kind in ("", "save"):
             ev.bonus += amount
@@ -10372,7 +10371,8 @@ class Cast:
         said.replaced = True
         self.world.bus.emit(said)
 
-    def _boosted(self, amount: int, kind: str, whose: int) -> bool:
+    def _boosted(self, amount: int, kind: str, whose: int,
+                 result: Any = None) -> bool:
         """Say that a roll already made was added to, and return True.
 
         All three of `boost_roll`'s paths come through here -- an attack, a
@@ -10385,10 +10385,11 @@ class Cast:
         the other two say `actor`. `actor` on the event emitted stays the
         **payer**, which is what a rider keyed to its own caster reads.
         """
-        self.world.bus.emit(
-            Boosted(actor=self.me, amount=amount, by=self.ref,
-                    roll_kind=kind, rolled_by=whose)
-        )
+        said = Boosted(actor=self.me, amount=amount, by=self.ref,
+                       roll_kind=kind, rolled_by=whose)
+        # Which attack it was, as `Rerolled` says, so a rider can wait for that one. #2685
+        said.result = result  # ty: ignore[unresolved-attribute]
+        self.world.bus.emit(said)
         return True
 
     def terrain(self, word: str) -> bool:
@@ -22114,7 +22115,9 @@ class Cast:
                 from .events import SavingThrow
 
                 def spend_save(ev: SavingThrow) -> None:
-                    if ev.actor == who:
+                    # Only a throw it counted for: "the first saving throw against
+                    # **this effect**" was used up by a throw against another. #2686
+                    if ev.actor == who and mod.applies(getattr(ev, "ctx", None) or {}):
                         self.world.effects.end(effect, "used")
 
                 effect.subs.append(

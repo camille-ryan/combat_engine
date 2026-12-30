@@ -120468,6 +120468,262 @@ def _lend(world: World, me: int, item: str) -> None:
                     replace(chargen.IMPLEMENTS[f"w:{kind}"], item=item)]
 
 
+def the_save_a_penalty_is_for(out: Result) -> None:
+    """"-2 to its first saving throw **against this effect**" waits for that throw. #2686.
+
+    Any throw at all used it up. And a penalty the card doesn't call "save ends" was laid
+    as one, so the target threw a save to be rid of the penalty itself.
+    """
+    import ast
+    import inspect
+    import re
+
+    from combat_engine.db import game
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Build, Defences, Health, Position
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import EffectApplied, SavingThrow
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import allies, enemies, saving_from
+    from combat_engine.engine.types import Condition, DamageType, Keyword
+
+    def posed(ref: str) -> tuple[World, int, list[int]]:
+        world, me, _ = _board(ref, 1)
+        foes = enemies(world, me)
+        for foe in foes:
+            health = world.need(foe, Health)
+            health.hp = health.max_hp = 500
+        return world, me, foes
+
+    def shaken(world: World, eff: Any) -> int:
+        """The bonus or penalty on one throw against this effect, which fails."""
+        seen: list[int] = []
+        world.bus.on(SavingThrow, lambda ev: seen.append(ev.bonus))
+        world.rng.loaded = 1
+        world.effects.save(eff)
+        world.rng.loaded = None
+        return seen[0]
+
+    def held(world: World, who: int, ref: str) -> Any:
+        return next(e for e in world.effects.of(who) if e.by == ref and e.when is When.SAVE_ENDS)
+
+    def saves_owed(world: World, who: int) -> int:
+        return sum(e.when is When.SAVE_ENDS for e in world.effects.of(who))
+
+    # -- the engine: one penalty, two effects ------------------------------
+    world, me, _ = _board("m145a0", 1)
+    foe = enemies(world, me)[0]
+    c = Cast(world, me, "drivers")
+    one = must(c.effect("one", on=foe), "an effect")
+    two = must(c.effect("two", on=foe), "another")
+    c.penalty("save", 2, on=foe, until=When.ENCOUNTER, once=True, when=saving_from(one))
+    got = [shaken(world, two), shaken(world, one), shaken(world, one)]
+    out.that(got == [0, -2, 0], "a throw against another effect neither pays nor uses it up",
+             f"{got}")
+
+    # -- p13157: the vulnerability, and a second effect beside it ----------
+    world, me, (foe, *_) = posed("p13157")
+    other = must(Cast(world, me, "drivers").effect("other", on=foe), "an effect")
+    world.rng.loaded = 15
+    before = saves_owed(world, foe)
+    stood = [(who, world.need(who, Position).square) for who in (me, foe)]
+    use(world, me, "p13157", targets=[foe])
+    for who, at in stood:
+        place(world, who, at)
+    assert use(world, me, "mba", targets=[foe]), "a second blow"
+    weak = held(world, foe, "p13157")
+    owed = saves_owed(world, foe) - before
+    got = [shaken(world, other), shaken(world, weak), shaken(world, weak)]
+    out.that(got == [0, -2, 0] and owed == 1,
+             "p13157: only the save against its vulnerability is harder, and the penalty"
+             " is nothing to save against", f"{got}, {owed} saves owed")
+
+    # -- p10378: everything goes, on one save, and comes back --------------
+    world, me, (foe, *_) = posed("p10378")
+    shell = world.get(foe, Defences) or world.add(foe, Defences())
+    shell.resist.clear()
+    shell.resist[DamageType.FIRE] = 10
+    shell.immune.add(DamageType.POISON)
+    shell.immune_keywords = frozenset({Keyword.FEAR})
+    shell.immune_conditions = frozenset({Condition.DAZED})
+
+    def shields() -> tuple[Any, ...]:
+        return ({k: v for k, v in shell.resist.items() if v}, set(shell.immune),
+                shell.immune_keywords, shell.immune_conditions)
+
+    before = shields()
+    world.need(me, Build).choices.add("infernal")
+    other = must(Cast(world, me, "drivers").effect("other", on=foe), "an effect")
+    world.rng.loaded = 15
+    use(world, me, "p10378", targets=[foe])
+    gone, owed = shields(), saves_owed(world, foe)
+    bare = held(world, foe, "p10378")
+    pact = Cast(world, me, "p10378").build("infernal")
+    got = [shaken(world, other), shaken(world, bare), shaken(world, bare)]
+    world.effects.end(bare, "saved")
+    out.that(not any(gone) and owed == 2 and shields() == before,
+             "p10378: one save holds every resistance and immunity, and gives them back",
+             f"{gone}, {owed} saves owed, then {shields()}")
+    out.that(pact and got == [0, -2, 0],
+             "p10378: and that save is the harder one", f"{pact} {got}")
+
+    # -- the cards that watch for an effect to land -------------------------
+    for ref, power in (("i489p1", "p10378"), ("i502x1", "p451")):
+        world, me, (a, b, *_) = posed(ref)
+        # Somebody else's, or i489p1 would answer it.
+        other = must(Cast(world, b, "drivers").effect("other", on=a), "an effect")
+        word = REGISTRY[power].keywords
+        landed: list[Any] = []
+        world.bus.on(EffectApplied, landed.append)
+        if ref == "i502x1":
+            use(world, me, ref)
+        mine = Cast(world, me, power)
+        first = must(mine.ongoing(5, DamageType.PSYCHIC, on=a), "a burn")
+        if ref == "i489p1":
+            use(world, me, ref, trigger=landed[0])
+        second = must(mine.ongoing(5, DamageType.PSYCHIC, on=b), "a burn on the next")
+        got = [shaken(world, other), shaken(world, first), shaken(world, first),
+               shaken(world, second)]
+        out.that(got[0] == got[2] == 0 and got[1] == got[3] < 0,
+                 f"{ref}: the first save of each target against what the power laid",
+                 f"{got}, {power} is {sorted(word)}")
+
+    # -- i1975p1: one effect, for as long as it lasts -----------------------
+    world, me, _ = _board("i1975p1", 1)
+    lent = Cast(world, enemies(world, me)[0], "drivers")
+    pair = [must(lent.effect(x, on=me), "an effect") for x in ("one", "two")]
+    world.decider = lambda actor, kind, options, prompt="": (
+        pair[1] if pair[1] in options else options[0] if options else None)
+    bare = [shaken(world, one) for one in pair]
+    use(world, me, "i1975p1")
+    got = [shaken(world, pair[0]), shaken(world, pair[1]), shaken(world, pair[1])]
+    out.that(got[0] == bare[0] and got[1] == got[2] > bare[1],
+             "i1975p1: every save against the effect you name, and no other", f"{bare}, then {got}")
+
+    # -- p2828: a throw it doesn't help leaves nothing behind ---------------
+    world, me, _ = _board("p2828", 1)
+    mate = allies(world, me)[0]
+    Cast(world, enemies(world, me)[0], "drivers").effect("plain", on=mate)
+    world.rng.loaded = 1
+    before = saves_owed(world, mate)
+    use(world, me, "p2828", targets=[mate])
+    left = [e.label for e in world.effects.of(mate) if e.by == "p2828"]
+    out.that(not left and saves_owed(world, mate) == before > 0,
+             "p2828: a bonus for that throw is gone after it",
+             f"{left}, {before} owed, then {saves_owed(world, mate)}")
+
+    # -- no card's penalty to saves is a thing to save against, unless it says so
+    texts: dict[str, str] = {}
+    for table in ("power", "feat", "monster_power", "item_block"):
+        texts.update({r["ref"]: r["spec"] or ""
+                      for r in game().execute(f"select ref, spec from {table}")})
+    wrong, read = [], 0
+    for ref, p in REGISTRY.items():
+        body = p.body
+        if body is None or ref not in texts:
+            continue
+        code = inspect.getsource(body)
+        if "penalty(" not in code or '"save"' not in code:
+            continue
+        for call in ast.walk(ast.parse(code)):
+            if not (isinstance(call, ast.Call) and getattr(call.func, "attr", "") == "penalty"
+                    and call.args and getattr(call.args[0], "value", "") == "save"):
+                continue
+            read += 1
+            said = re.search(r"penalty to[^.]*sav(es|ing throws)[^.]*save ends", texts[ref])
+            if not said and any(k.arg == "until" and ast.unparse(k.value) == "When.SAVE_ENDS"
+                                for k in call.keywords):
+                wrong.append(ref)
+    out.that(read > 60 and not wrong,
+             "no penalty to saves is itself saved against where the card doesn't say so",
+             f"{read} read, wrong: {wrong}")
+
+
+def only_the_attack_that_was_boosted(out: Result) -> None:
+    """"When an ally hits with an attack benefiting from" a boost: that attack. #2685.
+
+    A boosted miss left the cards waiting, and the next hit by anybody paid them.
+    """
+    from combat_engine.content.powers.avenger.oath import OATH
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mods, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import (
+        AttackRolled,
+        Boosted,
+        DamageApplied,
+        Miss,
+        ShortRested,
+    )
+    from combat_engine.engine.query import adjacent, allies, enemies
+
+    def played(*, own: bool, first: int) -> list[str]:
+        """The artificer banks a charge, its holder swings, then somebody else hits."""
+        world, me, _ = _board("cf:artificer-f0s0", 1)
+        mates = allies(world, me)
+        holder = me if own else next(
+            m for m in mates if any(adjacent(world, m, f) for f in enemies(world, me)))
+        world.need(me, Powers).known.extend(["f3046", "f3029"])
+        world.decider = lambda actor, kind, options, prompt="": (
+            holder if holder in options else options[0] if options else None)
+        world.bus.emit(ShortRested(actor=me))
+        use(world, me, "f3046")
+        use(world, me, "f3029")
+        paid: list[str] = []
+        boosts: list[Any] = []
+        world.bus.on(Boosted, boosts.append)
+        world.bus.on(DamageApplied, lambda ev: paid.append(ev.detail))
+        foe = next((f for f in enemies(world, me) if adjacent(world, holder, f)),
+                   enemies(world, me)[0])
+        world.rng.loaded = first
+        use(world, holder, "mba", targets=[foe])
+        early = [d for d in paid if d in ("f3046", "f3029")]
+        assert len(boosts) == 1, boosts
+        world.rng.loaded = 19
+        use(world, foe, "mba", targets=[mates[0]])
+        for mate in mates:
+            use(world, mate, "mba", targets=[foe])
+        assert "mba" in paid, paid
+        return [*early, "then", *(d for d in paid if d in ("f3046", "f3029"))][:9]
+
+    hit = played(own=False, first=15)
+    out.that(sorted(hit[:2]) == ["f3029", "f3046"] and len(hit) == 5,
+             "an ally's boosted hit pays both, once", f"{hit}")
+    miss = played(own=False, first=2)
+    out.that(miss == ["then"], "a boosted miss pays nothing, and nor does the next hit", f"{miss}")
+    mine = played(own=True, first=15)
+    out.that(mine == ["then"], "the artificer's own boosted attack pays nothing, then or later",
+             f"{mine}")
+
+    # -- the same for a damage bonus: f1490 on the caster's own roll ---------
+    def after(first: int) -> list[Any]:
+        world, me, _ = _board("f1490", 1)
+        foe = enemies(world, me)[0]
+        Cast(world, me, "p3069").effect(OATH, on=foe, until=When.ENCOUNTER)
+        use(world, me, "f1490")
+        seen: list[bool] = []
+
+        def boost(ev: AttackRolled) -> None:
+            Cast(world, me, "p6186").boost_roll(1, ev=ev)
+            seen.append(any(m.what == "damage" and m.label == "f1490"
+                            for m in world.need(me, Mods).items))
+
+        world.bus.on(AttackRolled, boost)
+        missed: list[Any] = []
+        world.bus.on(Miss, missed.append)
+        world.rng.loaded = first
+        use(world, me, "mba", targets=[foe])
+        assert bool(missed) is (first == 1), (first, missed)
+        return [*seen, *(m.value for m in world.need(me, Mods).items
+                         if m.what == "damage" and m.label == "f1490")]
+
+    got = [after(15), after(1)]
+    out.that(got == [[True], [True]],
+             "f1490: laid at the boost, and gone after the attack, hit or miss", f"{got}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -248752,6 +249008,14 @@ DRIVERS = {
     "gripped": (
         a_spirit_strikes_through_a_hero,
         "a spirit that got into a hero strikes at a friend, once (#2029)",
+    ),
+    "the_save_a_penalty_is_for": (
+        the_save_a_penalty_is_for,
+        "a penalty to the save against one effect waits for that save (#2686)",
+    ),
+    "only_the_attack_that_was_boosted": (
+        only_the_attack_that_was_boosted,
+        "a card about a boosted attack answers to that attack only (#2685)",
     ),
     "blows_through_an_implement": (
         blows_through_an_implement,
