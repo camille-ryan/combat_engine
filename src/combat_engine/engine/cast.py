@@ -6155,6 +6155,9 @@ class Cast:
         if target is None or not (last or alive(self.world, who)):
             return False
         known = self.world.get(who, Powers)
+        # A trap can be aimed at, and so be told to swing. It has nothing to swing with. #2673.
+        if known is None and self.world.get(who, Stats) is None:
+            return False
         from .basic import MELEE
 
         # **A named row that does not exist is loud.** The fallback is for

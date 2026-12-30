@@ -179451,6 +179451,42 @@ def a_card_cannot_order_terrain_to_attack(out: Result) -> None:
              f"fired {fired}")
     out.that(made == 0, "and terrain makes no attack", f"{made} swings")
 
+    # A trap with hit points can be aimed at, and so told to swing at its neighbour. #2673.
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Defenses, Powers, Trap
+
+    def told(trap: bool) -> tuple[int, int]:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character("psion", 5, []), (5, 5))
+        loader.spawn(w, "m80", (10, 5), team=Team.ENEMY)
+        if trap:
+            it = terrain.arm(w, (9, 5), level=5, ref="t:931")
+            w.need(it, Trap).found = True
+        else:
+            it = loader.spawn(w, "m80", (9, 5), team=Team.ENEMY)
+        w.need(me, Powers).known.append("p8235")
+        for d in w.need(it, Defenses).values:
+            w.need(it, Defenses).values[d] = -50
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(9):
+            if w.turn == me:
+                break
+            enc.advance()
+        can = [a for a in legal(w, enc, me) if a.ref == "p8235" and it in a.targets]
+        mark = len(w.bus.log)
+        for a in can[:1]:
+            perform(w, enc, me, a)
+        now = [e.attacker for e in w.bus.log[mark:] if isinstance(e, AttackRolled)]
+        return now.count(me), now.count(it)
+
+    mine, its = told(trap=False)
+    out.that(mine == 1 and its == 1, "a monster hit by `p8235` swings at whoever is beside it",
+             f"{mine}, {its}")
+    mine, its = told(trap=True)
+    out.that(mine == 1 and its == 0, "a trap hit by it does nothing, and the fight goes on",
+             f"{mine}, {its}")
+
 
 def a_weapon_pays_for_its_own_hits_and_not_the_other_hands(out: Result) -> None:
     """`f963`: you "hit with a weapon attack using a net". `f959`: "with your bola".
