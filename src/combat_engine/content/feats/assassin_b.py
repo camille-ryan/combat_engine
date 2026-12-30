@@ -47,6 +47,7 @@ from combat_engine.engine import (
     SELF,
     ActionType,
     AreaBurst,
+    AttackRolled,
     Cast,
     CheckDeclared,
     Condition,
@@ -676,26 +677,14 @@ def f2226(c: Cast) -> None:
 
 @power("f1793", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       trigger="you use m4421a6 to improve an attack roll",
-       on=Trigger(PowerUsed, _used("m4421a6"), "you use that racial power"))
+       trigger="you use p6186 to improve an attack roll",
+       on=Trigger(PowerUsed, _used("p6186"), "you use that racial power"))
 def f1793(c: Cast) -> None:
-    """Damage to whoever a named racial power's roll was aimed at.
-
-    Finished. Two things had to arrive and both have.
-    `c.triggering_of()` came first: `PowerUsed.trigger` is the event the
-    power was used in answer to, and the racial power answers an attack
-    roll, which carries its own `target`.
-
-    `m4421a6` was the second and was the last hold -- the spec named it
-    `x_m4421a6`, the ETL's mark for a ref it could not resolve, and
-    nothing declared it, so this trigger could never fire. A level-11
-    monster wave declared it as the free action it is, so the trigger
-    now has something to answer and the marker is gone.
-    """
+    """Damage to whoever `p6186`'s roll was aimed at. A saving throw or a check has no
+    target, so nobody is hurt."""
     rolled = getattr(c.trigger, "trigger", None)
-    victim = getattr(rolled, "target", None)
-    if victim is not None:
-        c.flat(c.dex_mod, on=victim)
+    if isinstance(rolled, AttackRolled):
+        c.flat(c.dex_mod, on=rolled.target)
 
 
 @power("f1799", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

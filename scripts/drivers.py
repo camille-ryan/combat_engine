@@ -80892,6 +80892,64 @@ def four_feats_do_their_whole_card(out: Result) -> None:
                  else "**f3696b doesn't answer one struck without**")
 
 
+def the_feats_of_p6186_hear_it(out: Result) -> None:
+    """f1793 and f3112 name the hero's power, and waited for a monster's instead. #2388."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied, Hit, PowerUsed
+    from combat_engine.engine.types import Condition, Team
+
+    def play(feat: str, natural: int, save: bool = False) -> tuple[bool, bool, int, int]:
+        """Did p6186 get used, did the roll do it, what f1793 dealt, and what f3112 gave."""
+        world = World(Grid(24, 16), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        me = chargen.spawn(
+            world, chargen.Character("rogue" if feat == "f1793" else "wizard", 5, ["p6186"],
+                                     feats=[feat], race="r35"), (5, 5))
+        foe = loader.spawn(world, "m75", (6, 5), team=Team.ENEMY)
+        world.need(foe, Health).hp = world.need(foe, Health).max_hp = 200
+        world.encounter.start()
+        world.need(me, Health).temp = 0
+        world.decider = lambda who, kind, options, *_: options[0]
+        used: list[str] = []
+        hits: list[int] = []
+        world.bus.on(PowerUsed, lambda ev: used.append(ev.power))
+        world.bus.on(Hit, lambda ev: hits.append(ev.target))
+        c = Cast(world=world, me=me, ref="drivers", target=foe, targets=[foe])
+        world.rng.loaded = natural
+        start = len(world.bus.log)
+        if save:
+            Cast(world=world, me=foe, ref="mba", target=me, targets=[me]).condition(
+                Condition.SLOWED, on=me, until=When.SAVE_ENDS)
+            worked = c.save(on=me)
+        else:
+            c.basic(on=foe)
+            worked = bool(hits)
+        dealt = sum(e.amount for e in world.bus.log[start:]
+                    if isinstance(e, DamageApplied) and e.detail == feat)
+        return "p6186" in used, worked, dealt, world.need(me, Health).temp
+
+    used, hit, dealt, _ = play("f1793", 15)
+    out.that(used and hit, "p6186 is used on an attack that then hits", f"{used} {hit}")
+    out.that(dealt > 0, "**f1793 hurts the one that attack was aimed at**", str(dealt))
+    out.that(play("f1793", 3, save=True)[2] == 0, "and nobody when it was a saving throw")
+    used, hit, _, temp = play("f3112", 2)
+    out.that(used and not hit and temp > 0, "**f3112 pays when the attack misses all the same**",
+             f"{used} {hit} {temp}")
+    used, hit, _, temp = play("f3112", 15)
+    out.that(used and hit and temp == 0, "and not when it hits", f"{used} {hit} {temp}")
+    used, saved, _, temp = play("f3112", 2, save=True)
+    out.that(used and not saved and temp > 0, "**and when a saving throw fails all the same**",
+             f"{used} {saved} {temp}")
+    used, saved, _, temp = play("f3112", 9, save=True)
+    out.that(used and saved and temp == 0, "**but not when the die turned it into a success**",
+             f"{used} {saved} {temp}")
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -243225,6 +243283,8 @@ DRIVERS = {
                           "hero rows do what their notes said they could not (#2388)"),
     "whole_feats": (four_feats_do_their_whole_card,
                     "f444, f1030, f3106 and f3696b do their whole card (#2388)"),
+    "feats_of_p6186": (the_feats_of_p6186_hear_it,
+                       "f1793 and f3112 answer the power they name (#2388)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

@@ -1636,31 +1636,12 @@ def f3111(c: Cast) -> None:
 
 @power("f3112", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
-       trigger="you use m4421a6",
-       on=Trigger(PowerUsed, _used("m4421a6"), "you use that racial power"))
+       trigger="you use p6186",
+       on=Trigger(PowerResolved, lambda w, me, ev: ev.actor == me and ev.power == "p6186",
+                  "you use that racial power"))
 def f3112(c: Cast) -> None:
-    """Finished, and the second clause had to be re-aimed to make it so.
-
-    `m4421a6` being declared nowhere was the long hold, so nothing ever
-    emitted the use this row answers. A level-11 monster wave declared
-    it. Driven by hand after that, the shift landed and the temporary hit
-    points never did, which is the reason worth recording:
-
-    **"if the triggering attack roll misses" cannot be asked of the
-    triggering event.** That racial power answers `AttackRolled`, and
-    `PowerUsed` is announced before the attack resolves -- the log order
-    is `AttackRolled`, the use, this row, *then* `Miss`. So reading
-    `isinstance(ev, Miss)` off `c.trigger.trigger` tested an
-    `AttackRolled` and was false every time: a clause that read as
-    written and never ran once.
-
-    So the outcome is waited for instead, matched on the power and target
-    the roll named. A saving throw and a skill check carry their result
-    at emission, so those two are still read directly -- the racial power
-    only ever answers an attack roll today, which is why they are the
-    branch that cannot be exercised rather than the branch that is
-    wrong.
-    """
+    """Answers `PowerResolved`, when the die has been added: a saving throw or a check
+    says then whether it failed. An attack says so later, with its `Miss`."""
     c.shift(1)
     ev = getattr(c.trigger, "trigger", None)
     boon = max(c.int_mod, c.wis_mod)
