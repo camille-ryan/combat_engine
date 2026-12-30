@@ -1427,6 +1427,7 @@ _BIG = re.compile(
 _CLUE = re.compile(
     r"\b(?:(?:foot|hoof|paw|boot)?(?:prints?|steps)|footfalls?|tracks?|trails?|traces?|claw\w*|"
     r"blood\w*|stains?|cry|cries|scream\w*|howl\w*|growl\w*|moan\w*|sobs?|sobbing|chant\w*|"
+    r"wail\w*|weep\w*|shriek\w*|groan\w*|indent\w*|notch\w*|"
     r"locks?|locked|mechanisms?|levers?|doors?|doorways?|hatch|writing|written|letters?|runes?|"
     r"symbols?|sigils?|carv\w+|engrav\w+|inscri\w+|voices?|whisper\w*|laugh\w*|figures?|"
     r"shadows?|somebody|someone|suddenly|leading|heading|recent(?:ly)?|fresh)\b", re.I)
@@ -3701,8 +3702,10 @@ class Director:
         near = nearest(words, kept)
         # The book's own line on the thing they look at, if it has one. #2638.
         # asked: I peek in, anyone moving? "Nothing stands out", in a house on fire.
-        plain = next((sentence(x) for x in nearest(words, seen)
-                      if whosays.touches(x, words)), "")
+        # Asked what it smells of, the way it looks is no answer.
+        sense = next((x for x in (_HEARS, _SMELLS) if x.search(words)), None)
+        plain = next((sentence(x) for x in nearest(words, seen) if whosays.touches(x, words)
+                      and (sense is None or sense.search(x))), "")
         if (got := self._which(near, asks)) and self._fits(near[got - 1], asks):
             return plain or "You can't tell that from here."
         told = [f"THE PLACE: {tabletalk.told(scene.seen)}"]

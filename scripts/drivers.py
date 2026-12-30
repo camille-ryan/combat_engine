@@ -133840,6 +133840,7 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
                 "You see a scratch, as if somebody had been in a hurry.",
                 "You see small prints in the dust, off to the north.",
                 "You hear a faint cry from the far side.",
+                "You hear a faint wail from the far side.",
                 "You and your companions come to the base.",
                 "You follow the wall round to the far side."):
         talk = Talk(scene())
@@ -133999,7 +134000,8 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
     out.that(list(talk.playing.asked_to) == [1], "and played, it is the friend who answers",
              f"{talk.playing.asked_to}")
     for line, says in {"I listen. can I hear anything?": "You listen, and hear nothing",
-                       "I sniff the air. does it smell of anything?": "You smell nothing"}.items():
+                       "I sniff the air. does it smell of anything?": "You smell nothing",
+                       "I sniff at the statue. does it smell?": "You smell nothing"}.items():
         got = Talk(scene()).say(line, "You see gold under the base.")
         out.that(says in got, f"with nothing to tell, it is about that sense: {line}", got)
     got = Talk(scene(), small=True).say("what do you do for fun?", "I play \u4e50\u8da3.")
