@@ -55,7 +55,7 @@ from .query import (
     team,
 )
 from .resolve import _mods
-from .types import Ability, ActionType, Condition, Relation, Usage
+from .types import Ability, ActionType, Condition, Cover, Relation, Usage
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -654,13 +654,36 @@ def _hiding(world: World, encounter: Encounter, actor: int) -> list[Action]:
     opposition and the two movement penalties -- so this is a narrow gap in
     an updated subsystem, not a stale one. #997.
     """
-    from .query import concealment_of, cover_between, enemies, hidden_from
-    from .resolve import _mods
-    from .types import Cover
-
     if not encounter.can_spend(actor, ActionType.MINOR):
         return []
-    unseeing = hidden_from(world, actor)
+    hideable = may_hide_from(world, actor)
+    if not hideable:
+        return []
+    return [Action(kind="hide", cost=ActionType.MINOR, targets=tuple(hideable))]
+
+
+def may_hide_from(
+    world: World, actor: int, *, need: Cover | None = None, cover: bool = True,
+    among: Iterable[int] | None = None,
+) -> list[int]:
+    """The enemies this creature has enough between it and them to hide from. #2671.
+
+    Superior cover or total concealment, or what its own cards ask instead. `need` is a
+    card that says how much this once, and `cover=False` one that asks for concealment
+    alone. `among` asks about those, also where they can't see it already.
+
+    Standing in the dark is concealment like any other.
+    """
+    from .query import (
+        concealment_of,
+        cover_between,
+        enemies,
+        hidden_from,
+        light_concealment,
+        squares,
+    )
+    from .resolve import _mods
+
     # **The degree is a creature's own, defaulting to the printed one.**
     # One card lowers it -- *"You can make a Stealth check to become hidden
     # if you have any concealment or any cover"* -- and the threshold was a
@@ -681,8 +704,12 @@ def _hiding(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # "any cover", and no card prints "with no cover at all" -- a creature
     # standing in the open may not vanish. A row that did print that wants
     # its own clause, not a bigger number here.
-    need = max(Cover.PARTIAL,
-               Cover.SUPERIOR - _mods(world, actor, HIDE_COVER, {}))
+    if need is None:
+        blocked = max(int(Cover.PARTIAL),
+                      Cover.SUPERIOR - _mods(world, actor, HIDE_COVER, {}))
+        veiled = max(int(Cover.PARTIAL), blocked - _mods(world, actor, HIDE_CONCEAL, {}))
+    else:
+        blocked = veiled = int(need)
     # **"You can use cover granted by your allies to become hidden."**
     # `cover_between` counts creature bodies only for a *ranged* attack --
     # its own note says somebody in your way is cover your side gave you --
@@ -694,17 +721,25 @@ def _hiding(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # It is **not** the same gap as the threshold, and lowering that alone
     # would have reported both rows ready with this still unsayable.
     bodies = _mods(world, actor, HIDE_ALLY_COVER, {}) > 0
-    hideable = [
-        e
-        for e in sorted(enemies(world, actor))
-        if alive(world, e)
-        and e not in unseeing
-        and (cover_between(world, e, actor, ranged=bodies) >= need
-             or concealment_of(world, actor) >= need)
-    ]
-    if not hideable:
-        return []
-    return [Action(kind="hide", cost=ActionType.MINOR, targets=tuple(hideable))]
+    #: "As long as one square it occupies has superior cover."
+    spots = (sorted(squares(world, actor))
+             if _mods(world, actor, HIDE_ONE_SQUARE, {}) > 0 else [None])
+    if among is None:
+        unseeing = hidden_from(world, actor)
+        among = [e for e in enemies(world, actor) if e not in unseeing]
+
+    def behind(foe: int) -> bool:
+        ctx = {"attacker": foe, "target": actor}
+        return (
+            concealment_of(world, actor, ctx) >= veiled
+            or any(light_concealment(world, foe, actor, target_at=at) >= veiled
+                   for at in spots)
+            or (cover and any(
+                cover_between(world, foe, actor, ranged=bodies, target_at=at) >= blocked
+                for at in spots))
+        )
+
+    return [e for e in sorted(among) if alive(world, e) and behind(e)]
 
 #: How many grades of cover a creature needs **less** than the printed
 #: rule, to make a Stealth check and become hidden.
@@ -719,6 +754,17 @@ def _hiding(world: World, encounter: Encounter, actor: int) -> list[Action]:
 #: this pointed: that verb lays the held state or rolls the check, and
 #: neither consults a degree.
 HIDE_COVER = "hide:cover"
+
+#: The same for concealment alone: *"when it has concealment instead of needing total
+#: concealment"*. Cover is asked in full. #2671.
+HIDE_CONCEAL = "hide:concealment"
+
+#: A big creature hides if **one** of its squares is covered enough. #2671.
+HIDE_ONE_SQUARE = "hide:one square"
+
+#: It stays hidden from this watcher with nothing between them. Read by `still_hidden`,
+#: with `attacker` for the watcher and `walked` for whoever just moved. #2671.
+HIDE_OPEN = "hide:in the open"
 
 #: Whether an **ally's body** counts as cover for becoming hidden.
 #:
@@ -4444,7 +4490,9 @@ def still_hidden(world: World, walked: int | None = None) -> None:
                              if k is Relation.HIDDEN_FROM and s == who}
         bodies = _mods(world, who, HIDE_ALLY_COVER, {}) > 0
         for watcher in sorted(watchers):
-            if not (cover_between(world, watcher, who, ranged=bodies)
+            ctx = {"attacker": watcher, "target": who, "walked": walked}
+            if not (_mods(world, who, HIDE_OPEN, ctx) > 0
+                    or cover_between(world, watcher, who, ranged=bodies)
                     or concealment_of(world, who, {"attacker": watcher, "target": who})
                     or light_concealment(world, watcher, who)):
                 world.relations.clear(

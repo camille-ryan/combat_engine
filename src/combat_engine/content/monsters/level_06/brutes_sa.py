@@ -96,7 +96,6 @@ from combat_engine.engine import (
     CloseBlast,
     CloseBurst,
     Condition,
-    Cover,
     Damage,
     DamageType,
     Keyword,
@@ -134,7 +133,6 @@ from combat_engine.engine.events import (
 from combat_engine.engine.grid import distance
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import (
-    concealment_of,
     distance_between,
     enemies,
     flanked_by,
@@ -3348,26 +3346,7 @@ def m6343a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6343a1(c: Cast) -> None:
-    """The check and the hide both play, and **`c.hide(when=)` was a marker
-    for nothing**: the clause it named is written, by hand, in the watch
-    below. `c.hide` taking no standing gate is a fact about the verb's shape
-    and not a missing clause -- the printed sentence is "if it has partial
-    concealment it can make a check to become hidden", and that is the gate
-    asked, the check rolled and the hide laid, all of it.
-
-    A marker is for a clause that does not play. This one plays.
-    """
-    me = c.me
-
-    def try_hide(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me or c.is_hidden():
-            return
-        if concealment_of(c.world, me) is not Cover.PARTIAL:
-            return
-        if c.check("stealth"):
-            c.hide(until=When.ENCOUNTER)
-
-    c.watch(TurnStart, try_hide, until=When.ENCOUNTER, on=me, label="m6343a1")
+    c.hides_with_concealment()
 
 
 @power(

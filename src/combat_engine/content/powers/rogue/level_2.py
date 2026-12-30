@@ -70,14 +70,8 @@ _BLUFF_DISLIKED = "you dislike the result of a check you just made"
     keywords=MARTIAL,
 )
 def p1038(c: Cast) -> None:
-    """Move your speed, then go unseen.
-
-    The printed row waives the movement penalty on the check and keeps the
-    normal requirements to hide; neither is rolled here, so what is left is
-    the walk and the concealment `c.hide()` holds until something breaks it.
-    """
     c.move(c.speed_of())
-    c.hide()
+    c.hide(check=True, moved_free=True)
 
 
 @power(

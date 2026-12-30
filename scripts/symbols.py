@@ -661,6 +661,8 @@ CATEGORIES: dict[str, dict] = {
                 # move or a condition. Both landed with `#1253`'s wave and
                 # neither was placed, which is what this gate is for.
                 "hides_with_cover", "counts_as_nearest",
+                "hides_with_concealment", "hides_behind_one_square",
+                "hidden_in_the_open", "stays_hidden", "stays_hidden_on_a_miss",
                 # **`c.must_attack` beside `counts_as_nearest` because
                 # they are the two halves of one vocabulary** -- that one
                 # widens whom an attacker MAY pick, this one narrows whom

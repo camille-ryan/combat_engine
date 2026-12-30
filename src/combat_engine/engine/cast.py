@@ -2924,7 +2924,7 @@ class Cast:
     def invisible(
         self,
         *,
-        to: int | None = None,
+        to: int | Iterable[int] | None = None,
         on: int | None = None,
         until: When = When.SONT,
         how: str = "invisible",
@@ -2957,7 +2957,8 @@ class Cast:
         word, and `EffectApplied` already carries it.
         """
         who = on or self.me
-        watchers = [to] if to is not None else self.enemies()
+        watchers = (self.enemies() if to is None
+                    else [to] if isinstance(to, int) else sorted(to))
         pairs = [(Relation.HIDDEN_FROM, who, w) for w in watchers if w is not None]
         if not pairs:
             return None
@@ -2971,11 +2972,16 @@ class Cast:
     def hide(
         self,
         *,
-        from_: int | None = None,
+        from_: int | Iterable[int] | None = None,
         until: When = When.ENCOUNTER,
         check: bool = False,
         skill: str = "stealth",
         checked: bool = False,
+        need: Cover | None = None,
+        cover: bool = True,
+        bonus: int = 0,
+        always: int = 0,
+        moved_free: bool = False,
     ) -> Effect | None:
         """Go unseen, and stay that way until something gives you away.
 
@@ -3026,6 +3032,14 @@ class Cast:
 
         `checked=True` is a row that has made the check itself: no second roll, and the
         hide is lost out in the open like any other won by a check. #2637.
+
+        **A check works only on those it has something to hide from behind**
+        (`actions.may_hide_from`): superior cover or total concealment, or what its own
+        cards ask. `need=Cover.PARTIAL` is a card that says *"if it has any cover or
+        concealment"*, `cover=False` one that names concealment alone. `from_` is a card
+        that says from whom, and then only `need` is asked. `bonus` goes on the roll, and
+        `always` is a result given in place of one. `moved_free=True` is *"you take no
+        penalty for the movement"*. #2671.
         """
         # **Refused for a creature under a "cannot become hidden" clause**,
         # and asked here rather than in the row for the reason
@@ -3037,8 +3051,20 @@ class Cast:
         mods = self.world.get(self.me, _Mods)
         if mods is not None and mods.items and mods.total("no_hide", {}) > 0:
             return None
+        from .actions import may_hide_from
+
+        if from_ is not None:
+            from_ = [from_] if isinstance(from_, int) else sorted(from_)
+            if need is not None:
+                from_ = may_hide_from(self.world, self.me, need=need, cover=cover,
+                                      among=from_)
+        elif check or need is not None:
+            from_ = may_hide_from(self.world, self.me, need=need, cover=cover)
+        if from_ is not None and not from_:
+            return None
         if check:
-            return self._stealth_hide(from_=from_, until=until, skill=skill)
+            return self._stealth_hide(from_=from_ or [], until=until, skill=skill,
+                                      bonus=bonus, always=always, moved_free=moved_free)
         # `how="hidden"`, which is what keeps a row watching for *"whenever
         # you become invisible"* from answering a hide -- and from
         # answering the hide it makes in reply. See `c.invisible`.
@@ -3046,7 +3072,8 @@ class Cast:
                               how=HIDDEN_BY_CHECK if checked else "hidden")
 
     def _stealth_hide(
-        self, *, from_: int | None, until: When, skill: str = "stealth"
+        self, *, from_: Iterable[int], until: When, skill: str = "stealth",
+        bonus: int = 0, always: int = 0, moved_free: bool = False,
     ) -> Effect | None:
         """The hide that is a roll: Stealth against what the watchers notice.
 
@@ -3074,16 +3101,17 @@ class Cast:
         """
         from .events import Note
 
-        watchers = [from_] if from_ is not None else self.enemies()
-        watchers = [w for w in watchers if w is not None]
-        if not watchers:
+        # One roll, and each watcher is fooled or not by it: "opposed by" every one's own
+        # passive Perception. The easiest to fool is what the roll has to beat. #2671.
+        eyes = {w: self.passive("perception", of=w) for w in from_}
+        if not eyes:
             return None
-        # The hardest watcher to slip past decides it. One roll against the
-        # best pair of eyes, not a roll per enemy -- the printed check is
-        # one check, and rolling per watcher would hide the creature from
-        # some of a group and not others on a single action.
-        dc = max(self.passive("perception", of=w) for w in watchers)
-        if not self._stealth_roll(dc, skill)[0]:
+        total = always or self._stealth_roll(
+            min(eyes.values()), skill, bonus, moved_free)[1]
+        fooled = [w for w, sees in eyes.items() if sees <= total]
+        for watcher in sorted(eyes.keys() - set(fooled)):       # a check to *stay* hidden
+            self.world.relations.clear(Relation.HIDDEN_FROM, self.me, watcher, "heard")
+        if not fooled:
             self.world.bus.emit(
                 Note(text=f"{self.me} failed to go unseen")
             )
@@ -3092,9 +3120,78 @@ class Cast:
         # passes it: a row watching for *"whenever you become invisible"* must not
         # answer the roll-and-hide form either, and this is the arm `f1785` itself uses
         # in reply. The rest tells `actions.still_hidden` that this one may be lost.
-        return self.invisible(to=from_, until=until, how=HIDDEN_BY_CHECK)
+        return self.invisible(to=fooled, until=until, how=HIDDEN_BY_CHECK)
 
-    def _stealth_roll(self, dc: int, skill: str = "stealth") -> tuple[bool, int]:
+    def stays_hidden(self, from_: Iterable[int]) -> None:
+        """*"It remains hidden"* after attacking, from those it was hidden from before.
+
+        The same hiding goes on: a card's as a card's, and one won by a check still needs
+        cover. Called once the attack is over, with who `query.hidden_from` gave before
+        it. #2671.
+        """
+        from .query import alive
+
+        for watcher in sorted(from_):
+            if alive(self.world, watcher):
+                self.world.relations.set(Relation.HIDDEN_FROM, self.me, watcher)
+
+    def stays_hidden_on_a_miss(
+        self, *, reach: tuple[str, ...] = (), until: When = When.ENCOUNTER,
+    ) -> None:
+        """*"If it misses with an attack while hidden, it remains hidden."*
+
+        `reach` names the kinds of attack the card does; empty is any. An attack on
+        several has to miss them all. Who couldn't see it is taken before the attack, and
+        given back once the attack is over: attacking gives it away in between, which is
+        too late for a `Miss` watch. #390, #2671.
+        """
+        from .dsl import get
+        from .events import AttackDeclared, Hit
+        from .query import hidden_from
+
+        me = self.me
+        was: set[int] = set()
+
+        def before(ev: AttackDeclared) -> None:
+            if ev.attacker != me:
+                return
+            row = get(ev.power)
+            was.clear()
+            if not reach or (row is not None and row.reach.kind in reach):
+                was.update(hidden_from(self.world, me))
+
+        def landed(ev: Hit) -> None:
+            if ev.attacker == me:
+                was.clear()
+
+        def after(ev: AttackDeclared) -> None:
+            if ev.attacker == me and was:
+                self.stays_hidden(was)
+                was.clear()
+
+        self.watch(AttackDeclared, before, until=until, on=me, window=Window.BEFORE,
+                   label=f"{self.ref} sighting")
+        self.watch(Hit, landed, until=until, on=me, label=f"{self.ref} landed")
+        self.watch(AttackDeclared, after, until=until, on=me, window=Window.AFTER,
+                   label=self.ref)
+
+    def hidden_in_the_open(
+        self, *, on: int | None = None, until: When = When.ENCOUNTER,
+        when: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> Effect | None:
+        """*"It remains hidden even if it loses cover or concealment."*
+
+        `when` hears the watcher as `attacker`, and as `walked` whoever just moved. It
+        waives cover and nothing else: attacking still gives it away. #2671.
+        """
+        from .actions import HIDE_OPEN
+
+        return self.bonus(HIDE_OPEN, 1, on=on if on is not None else self.me,
+                          until=until, when=when)
+
+    def _stealth_roll(
+        self, dc: int, skill: str = "stealth", bonus: int = 0, moved_free: bool = False,
+    ) -> tuple[bool, int]:
         """Roll to go unseen or stay so, less for having moved: did it, and the total."""
         from .components import STEALTH_RESULT, Powers
         from .events import SkillCheck
@@ -3104,7 +3201,9 @@ class Cast:
         # -10 for a run, -5 for more than two squares, and the two do not
         # add: running *is* moving more than two, and the card prints the
         # bigger number as a replacement.
-        if ran_this_action(self.world, self.me):
+        if moved_free:
+            penalty = 0
+        elif ran_this_action(self.world, self.me):
             penalty = -10
         elif moved_this_action(self.world, self.me) > 2:
             penalty = -5
@@ -3123,7 +3222,7 @@ class Cast:
         # "the waiver for moving while hiding". Reading the waiver off the
         # substituted skill would have made `f3447`'s +5 silently absent
         # for exactly the rows that substitute.
-        rolled = bool(self.check(skill, dc, bonus=charged))
+        rolled = bool(self.check(skill, dc, bonus=charged + bonus))
         # Read back off the bus rather than from `check`'s return, which
         # answers whether the DC was beaten and not by how much. `SkillCheck`
         # is a `Decision` whose `total` is finished inside the resolve
@@ -3300,6 +3399,7 @@ class Cast:
         ally: bool = False,
         on: int | None = None,
         until: When = When.ENCOUNTER,
+        when: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Effect | None:
         """Hide with any cover, if you moved far enough from where you were.
 
@@ -3375,6 +3475,7 @@ class Cast:
         from .types import Cover
 
         who = on if on is not None else self.me
+        allies = None
         if ally:
             # **A second clause and so a second key.** Both rows printing
             # "you can use cover granted by your allies" print the lowered
@@ -3385,8 +3486,8 @@ class Cast:
             # `query.cover_between` counts creature bodies only for a
             # ranged attack, so a hide check never saw an ally in the way;
             # `actions._hiding` asks it with `ranged=` set from this.
-            self.bonus(HIDE_ALLY_COVER, 1, on=who, until=until)
-        gate = None
+            allies = self.bonus(HIDE_ALLY_COVER, 1, on=who, until=until)
+        gate = when
         if after_moving:
             def far_enough(_ctx: dict[str, Any], eid: int = who,
                            printed: int = after_moving) -> bool:
@@ -3398,10 +3499,35 @@ class Cast:
 
             gate = far_enough
 
-        return self.bonus(
+        held = self.bonus(
             HIDE_COVER, int(Cover.SUPERIOR) - int(Cover.PARTIAL),
             on=who, until=until, when=gate,
         )
+        if ally and held is not None and allies is not None:
+            held.on_end.append(lambda: self.world.effects.end(allies))
+        return held
+
+    def hides_with_concealment(
+        self, *, on: int | None = None, until: When = When.ENCOUNTER,
+        when: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> Effect | None:
+        """*"...when it has concealment instead of needing total concealment."*
+
+        `c.hides_with_cover` for concealment alone: cover must still be superior. #2671.
+        """
+        from .actions import HIDE_CONCEAL
+        from .types import Cover
+
+        return self.bonus(
+            HIDE_CONCEAL, int(Cover.SUPERIOR) - int(Cover.PARTIAL),
+            on=on if on is not None else self.me, until=until, when=when,
+        )
+
+    def hides_behind_one_square(self, *, until: When = When.ENCOUNTER) -> Effect | None:
+        """*"...as long as one square it occupies has superior cover"*, for a big one."""
+        from .actions import HIDE_ONE_SQUARE
+
+        return self.bonus(HIDE_ONE_SQUARE, 1, on=self.me, until=until)
 
     def unhide(self) -> None:
         """Give yourself away deliberately.

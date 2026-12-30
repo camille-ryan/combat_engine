@@ -824,23 +824,7 @@ def m4201a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4201a4(c: Cast) -> None:
-    """Whether it was hidden has to be recorded before the roll, because
-    `resolve.attack` breaks the hiding of whoever swung -- by the time `Miss`
-    is announced the state the row is about is already gone. `AttackDeclared`
-    is the window in which it is still true."""
-    me = c.me
-    was = [False]
-
-    def before(ev: AttackDeclared) -> None:
-        if ev.attacker == me:
-            was[0] = bool(hidden_from(c.world, me))
-
-    def missed(ev: Miss) -> None:
-        if ev.attacker == me and was[0] and _reach_kind(ev.power) == "ranged":
-            c.hide()
-
-    c.watch(AttackDeclared, before, until=When.ENCOUNTER, on=me, label=f"{c.ref} seen")
-    c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.stays_hidden_on_a_miss(reach=("ranged",))
 
 
 # ==========================================================================

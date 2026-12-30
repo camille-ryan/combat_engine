@@ -71,7 +71,6 @@ from combat_engine.engine import (
     CloseBlast,
     CloseBurst,
     Condition,
-    Cover,
     Damage,
     DamageType,
     Effect,
@@ -92,6 +91,7 @@ from combat_engine.engine import (
     spread,
     use,
 )
+from combat_engine.engine.actions import HIDE_ALLY_COVER
 from combat_engine.engine.events import (
     AttackDeclared,
     AttackRolled,
@@ -112,7 +112,7 @@ from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     adjacent,
     allies,
-    cover_between,
+    cover_granters,
     enemies,
     flanked_by,
     has_combat_advantage,
@@ -1205,29 +1205,21 @@ def m3022a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3022a2(c: Cast) -> None:
-    """Out of sight behind its own kind.
-
-    `cover_between` counts bodies only on a ranged line and only the
-    target's own allies -- somebody in your way is cover your side gave you
-    -- so asking it that way is as close as the engine comes to "cover from
-    other m3022s". It cannot say *which* body provided it, so terrain in the
-    way counts here too. There is no Stealth check to roll: wherever it
-    could have tried, it has.
-    """
+    """Out of sight behind its own kind: tried at the top of each of its turns."""
     me = c.me
+    c.bonus(HIDE_ALLY_COVER, 1, on=me, until=When.ENCOUNTER)
 
-    def conceal() -> None:
-        for foe in c.enemies():
-            if not c.is_hidden(from_=foe) and cover_between(
-                c.world, foe, me, ranged=True
-            ) is not Cover.NONE:
-                c.hide(from_=foe)
+    def slip() -> None:
+        c.hide(check=True, from_=[
+            foe for foe in c.enemies() if not c.is_hidden(from_=foe)
+            and any("m3022a2" in c.world.need(ally, Powers).known
+                    for ally in cover_granters(c.world, foe, me))])
 
     def each_turn(ev: TurnStart) -> None:
         if ev.actor == me and not ev.ghost:
-            conceal()
+            slip()
 
-    conceal()
+    slip()
     c.watch(TurnStart, each_turn, until=When.ENCOUNTER, on=me, label="m3022a2")
 
 

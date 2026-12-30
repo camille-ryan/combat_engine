@@ -24,15 +24,16 @@ from typing import Any
 from combat_engine.engine import *
 from combat_engine.engine.grid import spread
 from combat_engine.engine.query import (
-    concealment_of,
-    cover_between,
     distance_between,
     flanked_by,
     has_combat_advantage,
     squares,
     struck_with,
 )
-from combat_engine.engine.types import ActionType
+from combat_engine.engine.types import (
+    ActionType,
+    Cover,
+)
 
 MARTIAL = [Keyword.MARTIAL]
 BASICS = (MELEE, RANGED)
@@ -179,13 +180,8 @@ def p12714(c: Cast) -> None:
     keywords=MARTIAL,
 )
 def p12715(c: Cast) -> None:
-    """There are no skill checks, so the Stealth check succeeds; its
-    precondition is not narrative and is asked of the board."""
     c.move(max(1, c.speed_of() - 2), who=c.me)
-    if int(concealment_of(c.world, c.me)) or any(
-        int(cover_between(c.world, foe, c.me)) for foe in c.enemies()
-    ):
-        c.hide()
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 @power(

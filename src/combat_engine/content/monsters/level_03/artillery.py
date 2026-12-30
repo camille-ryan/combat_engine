@@ -49,7 +49,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Ranged,
-    Relation,
     Target,
     Usage,
     When,
@@ -59,9 +58,7 @@ from combat_engine.engine import (
 from combat_engine.engine.events import (
     ConditionApplied,
     Hit,
-    Miss,
     PowerUsed,
-    RelationCleared,
     SurgeSpent,
 )
 from combat_engine.engine.monster_math import LIMITED
@@ -563,30 +560,7 @@ def m4789a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4789a1(c: Cast) -> None:
-    """Shooting from hiding and missing does not give it away.
-
-    Attacking clears hidden for whoever swung, so this is written as the
-    exemption it is printed as: the miss is noted while the creature is
-    still unseen, and the break is undone as it happens.
-    """
-    me = c.me
-    spared: set[int] = set()
-
-    def missed(ev: Miss) -> None:
-        if ev.attacker != me or _reach_of(ev.power) != "ranged":
-            return
-        if c.is_hidden(from_=ev.target):
-            spared.add(ev.target)
-
-    def broke(ev: RelationCleared) -> None:
-        if ev.kind_ is not Relation.HIDDEN_FROM or ev.source != me:
-            return
-        if ev.why == "attacked" and ev.target in spared:
-            spared.discard(ev.target)
-            c.world.relations.set(Relation.HIDDEN_FROM, me, ev.target)
-
-    c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label="m4789a1")
-    c.watch(RelationCleared, broke, until=When.ENCOUNTER, on=me, label="m4789a1 keep")
+    c.stays_hidden_on_a_miss(reach=("ranged",))
 
 
 @power(

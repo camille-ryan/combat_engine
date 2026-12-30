@@ -24,6 +24,7 @@ from combat_engine.engine import (
     When,
     power,
 )
+from combat_engine.engine.types import Cover
 
 
 @power(
@@ -74,8 +75,7 @@ def p9420(c: Cast) -> None:
     if c.strike():
         c.damage("2d6", c.dex_mod, dtype=DamageType.COLD)
     if c.last and c.may("slip out of sight", who=c.me):
-        for seen_by in c.targets:
-            c.hide(from_=seen_by, until=When.EOT)
+        c.hide(from_=c.targets, check=True, need=Cover.PARTIAL)
 
 
 @power(

@@ -193,31 +193,8 @@ def p16508(c: Cast) -> None:
     on=Trigger(MoveEnd, _move_ended_with_cover, "you end a move action"),
 )
 def p9341(c: Cast) -> None:
-    """One roll, against the hardest pair of eyes, extended to the printed
-    set by hand.
-
-    `c.hide(check=True)` takes a single watcher and makes the check against
-    its passive Perception, which is the printed arrangement -- so the
-    hardest of the covered creatures is rolled against and the rest are laid
-    with `c.invisible` off that one success. Calling it per creature would
-    be a check each, and the card prints one.
-
-    **The skill is a parameter now.** `_stealth_hide` rolled
-    `c.check("stealth", ...)` outright, so the card's whole benefit -- the
-    substitution -- was unsayable and the row was marked for it.
-    `c.hide(skill=)` threads it to the roll and changes nothing else: the
-    passive-Perception DC, the movement penalty and its `"stealth:moved"`
-    waiver key all describe the circumstance rather than the roll, so a
-    creature that ran is still easier to spot whichever skill it uses."""
-    covered = _covered_against(c.world, c.me)
-    if not covered:
-        return
-    hardest = max(covered, key=lambda f: c.passive("perception", of=f))
-    if c.hide(from_=hardest, check=True, skill="streetwise") is None:
-        return
-    for foe in covered:
-        if foe != hardest:
-            c.invisible(to=foe, on=c.me, until=When.ENCOUNTER, how="hidden")
+    """One Streetwise roll in place of Stealth, against everybody it has cover from."""
+    c.hide(from_=_covered_against(c.world, c.me), check=True, skill="streetwise")
 
 
 @power(

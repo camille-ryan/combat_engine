@@ -124,14 +124,12 @@ from combat_engine.engine.events import EffectExpired, ZoneExited
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     alive,
-    cover_between,
     creatures,
     distance_between,
     squares,
 )
 from combat_engine.engine.triggers import Trigger
 from combat_engine.engine.types import (
-    Cover,
     Light,
 )
 
@@ -1218,24 +1216,7 @@ def m4908a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5020a0(c: Cast) -> None:
-    """Unseen by every enemy whose line to it is well enough blocked.
-
-    There are no skill checks in the engine, so the printed Stealth check is
-    taken as made wherever it could have been tried -- the arrangement
-    of the lower levels, narrowed to the printed cover:
-    superior, not any. Asked at the top of each of its turns, because what is
-    in the way changes as the fight moves.
-    """
-    me = c.me
-
-    def creep(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        for foe in c.enemies():
-            if not c.is_hidden(from_=foe) and cover_between(c.world, foe, me) is Cover.SUPERIOR:
-                c.hide(from_=foe)
-
-    c.watch(TurnStart, creep, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.hides_behind_one_square()
 
 
 @power(

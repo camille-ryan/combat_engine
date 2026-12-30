@@ -133,7 +133,6 @@ from combat_engine.engine.events import (
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     allies,
-    concealment_of,
     defence,
     distance_between,
     enemies,
@@ -473,13 +472,7 @@ def m1167a2(c: Cast) -> None:
     requires_text="it must have cover or concealment",
 )
 def m1167a3(c: Cast) -> None:
-    """"Cover or concealment" is read as concealment -- the only one of
-    the two that is a fact about this creature rather than a line to an
-    attacker who may not even be there yet."""
-    if concealment_of(c.world, c.me) is Cover.NONE:
-        return
-    c.check("stealth", bonus=2)
-    c.hide(until=When.ENCOUNTER)
+    c.hide(check=True, need=Cover.PARTIAL, bonus=2)
 
 
 @power("m1167a4", level=8, usage=ENCOUNTER, action=MINOR, reach=PERSONAL, target=NO_TARGET)

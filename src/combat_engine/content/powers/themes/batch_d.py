@@ -110,6 +110,7 @@ from combat_engine.engine.query import (
     in_the_shape_of,
     types_of,
 )
+from combat_engine.engine.types import Cover
 
 X7_654 = "x7_654"
 X7_676 = "x7_676"
@@ -1326,29 +1327,10 @@ def p14176(c: Cast) -> None:
     keywords=[Keyword.MARTIAL],
 )
 def p14177(c: Cast) -> None:
-    """The gate is asked per enemy rather than per square, because every one
-    of its three halves is a fact about who is looking: `query.cover_between`
-    traces corner to corner from the attacker, `query.light_concealment` is
-    cancelled by that attacker's own senses, and `query.concealment_of` reads
-    the attack context. So "a square with partial cover or partial
-    concealment" is asked of each nonadjacent enemy and `c.hide(from_=)`
-    lays the hide against the ones it is true of -- which is also the
-    printed narrowing to nonadjacent enemies."""
-    from combat_engine.engine.types import Cover
-
     c.shift(1, who=c.me)
     c.move(c.speed_of(c.me), who=c.me)
-    for foe in c.enemies():
-        if c.distance(foe) <= 1:
-            continue
-        hidden = (
-            query.cover_between(c.world, foe, c.me) >= Cover.PARTIAL
-            or query.light_concealment(c.world, foe, c.me) >= Cover.PARTIAL
-            or query.concealment_of(c.world, c.me, {"attacker": foe})
-            >= Cover.PARTIAL
-        )
-        if hidden:
-            c.hide(from_=foe)
+    c.hide(from_=[foe for foe in c.enemies() if c.distance(foe) > 1],
+           check=True, need=Cover.PARTIAL)
 
 
 @power(

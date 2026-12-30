@@ -100,6 +100,7 @@ from combat_engine.engine import (
     spread,
     use,
 )
+from combat_engine.engine.actions import may_hide_from
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackDeclared,
@@ -109,6 +110,7 @@ from combat_engine.engine.events import (
     Died,
     Hit,
     Moved,
+    MoveEnd,
     RelationCleared,
     RelationSet,
     TurnEnd,
@@ -120,6 +122,7 @@ from combat_engine.engine.query import (
     distance_between,
     enemies,
     flanked_by,
+    hidden_from,
     squares,
 )
 from combat_engine.engine.triggers import (
@@ -136,7 +139,10 @@ from combat_engine.engine.triggers import (
     hits_me,
     targets_me,
 )
-from combat_engine.engine.types import Size
+from combat_engine.engine.types import (
+    Cover,
+    Size,
+)
 
 #: The ranges a printed "melee attack" covers. A close burst is a melee
 #: attack in the rules and `Range.kind` spells the three separately.
@@ -1886,15 +1892,24 @@ def m318a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4901a0(c: Cast) -> None:
-    """The first half is what `_hides_with_cover` says: there is no
-    requirement in the engine to lower and no skill check to roll, so
-    wherever it could try, it has.
-
-    The second half needs nothing written. Moving into the open does not
-    give a creature away here -- only attacking does, in `resolve.attack` --
-    so "remains hidden from those creatures" is already how it behaves.
-    """
+    """What it walks away from keeps it hidden until its next turn, and no longer."""
     _hides_with_cover(c)
+    me = c.me
+    left: set[int] = set()
+
+    def stopped(ev: MoveEnd) -> None:
+        if ev.actor == me:
+            unseeing = hidden_from(c.world, me)
+            left.update(unseeing - set(may_hide_from(
+                c.world, me, need=Cover.PARTIAL, among=unseeing)))
+
+    def turned(ev: TurnStart) -> None:
+        if ev.actor == me:
+            left.clear()
+
+    c.hidden_in_the_open(on=c.me, when=lambda ctx: ctx.get("attacker") in left)
+    c.watch(MoveEnd, stopped, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(TurnStart, turned, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 @power(

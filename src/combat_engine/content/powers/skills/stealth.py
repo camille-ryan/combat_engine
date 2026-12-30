@@ -193,10 +193,8 @@ def p9338(c: Cast) -> None:
     requires_text="you must have cover or concealment",
 )
 def p11593(c: Cast) -> None:
-    """"You make a Stealth check" is the hide *action*, bought here for a
-    minor instead of being folded into a move -- so `check=True`, which is
-    the one call that rolls it and charges the movement penalty."""
-    c.hide(check=True)
+    """The hide *action*, bought here on its own terms: any cover or concealment."""
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 @power(

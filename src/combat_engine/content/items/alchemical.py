@@ -1783,7 +1783,7 @@ def i1311p1(c: Cast) -> None:
             "tremorsense", on=c.target
         ):
             return
-        c.hide(from_=c.target, until=When.EOT)
+        c.hide(from_=c.target, check=True, bonus=4, until=When.EOT)
 
 
 @power("i1691p1", level=8, cls=ITEM, usage=DAILY, action=MINOR,

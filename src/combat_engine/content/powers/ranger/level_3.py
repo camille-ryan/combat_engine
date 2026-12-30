@@ -48,7 +48,10 @@ from combat_engine.engine.events import (
     MoveStart,
     ZoneEntered,
 )
-from combat_engine.engine.query import cover_between, team
+from combat_engine.engine.query import (
+    hidden_from,
+    team,
+)
 from combat_engine.engine.triggers import Trigger, both, can_be_charged
 
 #: The printed Target line of a quarry-only row, spelled the same way
@@ -315,19 +318,11 @@ def p10611(c: Cast) -> None:
     requires_text="needs a ranged weapon",
 )
 def p10612(c: Cast) -> None:
-    """`resolve.attack` breaks the attacker's hiding, so staying hidden is
-    hiding again afterwards -- the idiom `c.hide` documents. The Stealth
-    check is not rolled; having cover is the condition that stands in for
-    it, since the engine holds no DCs."""
-    victim = c.target
-    lurking = victim is not None and c.is_hidden(from_=victim)
-    hidden = (
-        lurking and cover_between(c.world, c.me, victim, ranged=True) is not Cover.NONE
-    )
+    """Any cover or concealment is enough, from each of those it was hidden from."""
+    unseeing = sorted(hidden_from(c.world, c.me))
     if c.strike():
         c.damage(c.w(2), c.dex_mod)
-    if hidden:
-        c.hide(from_=victim)
+    c.hide(from_=unseeing, check=True, need=Cover.PARTIAL)
 
 
 @power(

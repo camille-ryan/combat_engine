@@ -637,7 +637,7 @@ def p16545(c: Cast) -> None:
     c.shift(c.speed_of())
     if _beside(c) is not None:
         c.bonus("stealth:moved", 5, on=c.me, until=When.INSTANT)
-        c.hide(check=True)
+        c.hide(from_=[f for f in c.enemies() if c.distance(f) > 1], check=True)
 
 
 # -- answering an attack ------------------------------------------------------

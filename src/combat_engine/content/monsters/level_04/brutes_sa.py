@@ -42,7 +42,6 @@ from combat_engine.content.monsters.level_02.misc_sa import (
     _square_of,
     _step_into_vacated,
 )
-from combat_engine.content.monsters.level_02.skirmishers import _hides_with_cover
 from combat_engine.content.monsters.level_02.skirmishers_sa import (
     _two_swings,
     _until_escape,
@@ -2237,7 +2236,7 @@ def m6190a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6341a0(c: Cast) -> None:
-    _hides_with_cover(c)
+    c.hides_with_concealment()
 
 
 @power(
@@ -2294,7 +2293,7 @@ def m6341a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6342a0(c: Cast) -> None:
-    _hides_with_cover(c)
+    c.hides_with_concealment()
 
 
 @power(

@@ -466,7 +466,8 @@ def m115779a2(c: Cast) -> None:
         return
     insub = c.insubstantial(on=c.me, until=When.ENCOUNTER)
     vuln = c.vulnerable(5, DamageType.RADIANT, on=c.me, until=When.ENCOUNTER)
-    for eff in (insub, vuln):
+    low = c.hides_with_cover()
+    for eff in (insub, vuln, low):
         if eff is not None:
             anchor.on_end.append(lambda e=eff: c.world.effects.end(e, "the form ended"))
 

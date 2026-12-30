@@ -660,8 +660,7 @@ def f719(c: Cast) -> None:
     Narrowed to p377's own hold: `clear_source` wipes the relation and
     leaves the `Effect` standing, so the label still names the row that
     laid it and this no longer preserves concealment from any source.
-    Put back on p377's clock rather than `c.hide`'s default, which would
-    outlive the power it is protecting.
+    The same hold goes on, so it ends when p377 does.
     """
     me = c.me
     kept: list[int] = []
@@ -678,8 +677,7 @@ def f719(c: Cast) -> None:
     def restore(ev: Any) -> None:
         if ev.attacker != me:
             return
-        for watcher in kept:
-            c.hide(from_=watcher, until=When.EONT)
+        c.stays_hidden(kept)
         kept.clear()
 
     c.watch(AttackDeclared, remember, on=me, until=When.ENCOUNTER,
@@ -2227,35 +2225,7 @@ def f1066(c: Cast) -> None:
 @power("f1026", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f1026(c: Cast) -> None:
-    """`resolve.attack` clears `Relation.HIDDEN_FROM` after it emits the
-    `Miss` and still **inside** the `roll` callback, so the AFTER window
-    of `AttackDeclared` is on the far side of the clear. Noting the
-    concealment on the miss and putting it back there brackets the
-    clear -- the same bracket `f719` uses -- where a watcher on `Miss`
-    alone is undone a line later.
-
-    `kept` is filled only by a miss, so a hit leaves the restore with
-    nothing to do; it clears the list either way, which is what stops a
-    stale miss from hiding the caster after a later swing."""
-    me = c.me
-    kept: list[int] = []
-
-    def missed(ev: Any) -> None:
-        row = get(ev.power)
-        if ev.attacker == me and row is not None and row.reach.kind in (
-            "ranged", "area_burst", "wall"
-        ):
-            kept.extend(hidden_from(c.world, me))
-
-    def restore(ev: Any) -> None:
-        if ev.attacker != me:
-            return
-        for watcher in kept:
-            c.hide(from_=watcher)
-        kept.clear()
-
-    c.watch(Miss, missed, on=me, until=When.ENCOUNTER)
-    c.watch(AttackDeclared, restore, on=me, until=When.ENCOUNTER)
+    c.stays_hidden_on_a_miss(reach=("ranged", "area_burst", "wall"))
 
 
 @power("f1106", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

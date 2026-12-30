@@ -1974,12 +1974,9 @@ def m4801a5(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m4993a0(c: Cast) -> None:
-    """A Stealth check penalty the engine does not levy, so there is nothing
-    to waive. Declared inert rather than given an invented mechanic."""
-    c.note("m4993a0: takes no Stealth penalty for moving quickly or running")
+    c.bonus("stealth:moved", 10, on=c.me, until=When.ENCOUNTER)
 
 
 @power(
@@ -2003,7 +2000,7 @@ def m4993a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if was_unseen:
-            c.hide(from_=victim, until=When.ENCOUNTER)
+            c.stays_hidden([victim])
     c.mark()
 
 

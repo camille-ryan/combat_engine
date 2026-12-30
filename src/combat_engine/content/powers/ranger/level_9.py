@@ -51,12 +51,16 @@ from combat_engine.engine import (
     get,
     power,
 )
+from combat_engine.engine.actions import may_hide_from
 from combat_engine.engine.dsl import REGISTRY
 from combat_engine.engine.events import AdjacencyGained, Hit, ZoneEntered
 from combat_engine.engine.movement import walk
 from combat_engine.engine.query import hidden_from, team
 from combat_engine.engine.query import squares as squares_of
-from combat_engine.engine.types import ActionType
+from combat_engine.engine.types import (
+    ActionType,
+    Cover,
+)
 
 MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 MARTIAL_RANGED = [Keyword.MARTIAL, Keyword.WEAPON, Keyword.RANGED]
@@ -503,22 +507,20 @@ def p4407(c: Cast) -> None:
 )
 def p4409(c: Cast) -> None:
     """The printed Target is a creature that cannot see it coming, which no
-    `Target` can filter on, so the restriction is on the card only.
-
-    Staying hidden afterwards is `c.hide` again, and only worth doing if the
-    ranger was hidden from this creature to begin with -- `resolve` gives an
-    attacker away, so a row that keeps its concealment has to say so.
-    """
+    `Target` can filter on, so the restriction is on the card only."""
     victim = c.target
     was_hidden = victim is not None and c.me in hidden_from(c.world, victim)
     if c.strike():
         c.damage(c.w(3), c.attack_mod + c.wis_mod)
         c.shift(2)
+        if was_hidden and victim is not None:
+            c.stays_hidden(
+                may_hide_from(c.world, c.me, need=Cover.PARTIAL, among=[victim]))
     else:
         c.half_damage(c.w(3), c.attack_mod + c.wis_mod)
         c.shift(1)
-    if was_hidden and victim is not None:
-        c.hide(from_=victim)
+        if was_hidden:
+            c.hide(from_=victim, check=True, need=Cover.PARTIAL, bonus=2)
 
 
 @power(

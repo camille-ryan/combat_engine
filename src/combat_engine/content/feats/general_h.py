@@ -939,12 +939,13 @@ _swap("f1276", "f1276b", Swap(3, ENCOUNTER))
        requires=_wielding("w3662"),
        requires_text="must be wielding a blowgun")
 def f1276b(c: Cast) -> None:
-    """The Special line -- staying hidden on a miss -- is already true:
-    nothing in `resolve` gives a hidden attacker away, so there is no
-    revealing for the card to undo. The tier steps are out of scope."""
+    """The tier steps are out of scope."""
+    aimed_at, unseen = c.target, c.is_hidden(from_=c.target)
     if c.strike():
         c.damage(c.w(2), c.dex_mod)
         c.dazed()
+    elif unseen and aimed_at is not None:
+        c.stays_hidden([aimed_at])
 
 
 _swap("f1278", "f1278b", Swap(6, utility=True))

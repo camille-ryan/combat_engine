@@ -114,6 +114,7 @@ from combat_engine.engine.query import (
     unseen_by,
 )
 from combat_engine.engine.triggers import Trigger, about_me, by_melee, by_power, targets_me
+from combat_engine.engine.types import Cover
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -431,7 +432,7 @@ def m2542a2(c: Cast) -> None:
 )
 def m2542a3(c: Cast) -> None:
     c.shift(2)
-    c.hide()
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 # ==========================================================================

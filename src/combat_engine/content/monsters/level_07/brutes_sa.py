@@ -3206,14 +3206,11 @@ def m6644a1(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.cannot_hide()",),
+    dropped=("c.surprises_only(when=)",),
 )
 def m6644a2(c: Cast) -> None:
-    """Narrowing who it can surprise plays nowhere here either: nothing
-    walks a per-creature hearing check. The one clause the engine can be
-    asked -- forbidding this creature from ever hiding -- has no verb,
-    since every hide-related method stops at *doing* or *reading* a hide,
-    never at refusing one."""
+    """Whom it can surprise is settled before the fight, where nobody asks who hears it."""
+    c.no_hide(on=c.me)
 
 
 def _shoved_by_melee_or_ranged(ev: ForcedMove) -> bool:

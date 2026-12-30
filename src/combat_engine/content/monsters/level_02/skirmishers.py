@@ -69,9 +69,7 @@ from combat_engine.engine.events import (
     DamageApplied,
     Dropped,
     Hit,
-    Miss,
     MoveEnd,
-    RelationCleared,
     ZoneEntered,
     ZoneExited,
 )
@@ -156,32 +154,8 @@ def _hides_with_cover(c: Cast) -> None:
 
 
 def _still_hidden_on_a_miss(c: Cast, reaches: tuple[str, ...]) -> None:
-    """Missing from hiding does not give the creature away.
-
-    Attacking normally breaks hidden -- `resolve.attack` clears it for
-    whoever swung -- so this is written as the exemption it is printed as
-    rather than as a special case inside the engine. The miss is noted while
-    the creature is still unseen, and the break is undone as it happens.
-    """
-    me = c.me
-    spared: set[int] = set()
-
-    def missed(ev: Miss) -> None:
-        p = get(ev.power)
-        if ev.attacker != me or p is None or p.reach.kind not in reaches:
-            return
-        if c.is_hidden(from_=ev.target):
-            spared.add(ev.target)
-
-    def broke(ev: RelationCleared) -> None:
-        if ev.kind_ is not Relation.HIDDEN_FROM or ev.source != me:
-            return
-        if ev.why == "attacked" and ev.target in spared:
-            spared.discard(ev.target)
-            c.world.relations.set(Relation.HIDDEN_FROM, me, ev.target)
-
-    c.watch(Miss, missed, until=When.ENCOUNTER, on=me, label=f"{c.ref} keeps cover")
-    c.watch(RelationCleared, broke, until=When.ENCOUNTER, on=me, label=f"{c.ref} keeps cover")
+    """Missing from hiding does not give the creature away."""
+    c.stays_hidden_on_a_miss(reach=reaches)
 
 
 def _advantage_rider(c: Cast, dice: str, reaches: tuple[str, ...] = ()) -> None:

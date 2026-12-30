@@ -81511,6 +81511,219 @@ def a_blow_of_two_types_is_both(out: Result) -> None:
              str(burning(world, foe)))
 
 
+def hiding_works_on_those_it_can(out: Result) -> None:
+    """A Stealth check hides you from an enemy you have superior cover or total
+    concealment from, one roll against each one's own passive Perception. #2671.
+
+    It hid from everybody once one of them could be hidden from, the roll had to beat the
+    sharpest eyes of all, and many cards hid with no roll.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mods, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        MoveEnd,
+        RelationCleared,
+        SkillCheck,
+        TurnStart,
+    )
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import hidden_from
+    from combat_engine.engine.resolve import attack
+    from combat_engine.engine.triggers import Trigger
+    from combat_engine.engine.types import Cover, Defense, Light, Relation, Team
+
+    def board(d20: int = 20, me_as: str = "rogue"):  # noqa: ANN202
+        """Somebody at a wall, a foe behind it and another in plain view."""
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        w.grid.blocking.update((x, 6) for x in range(4, 13))
+        if me_as == "rogue":
+            me = chargen.spawn(w, chargen.Character("rogue", 6, [], race="r7"), (8, 7))
+        else:
+            me = loader.spawn(w, me_as, (8, 7), team=Team.PC)
+        behind = loader.spawn(w, "m75", (8, 3), team=Team.ENEMY)
+        plain = loader.spawn(w, "m75", (8, 11), team=Team.ENEMY)
+        w.encounter = Encounter(w)
+        w.rng.loaded = d20
+        rolls: list[SkillCheck] = []
+        w.bus.on(SkillCheck, lambda ev: rolls.append(ev) if ev.skill == "stealth" else None)
+        return w, Cast(world=w, me=me, ref="p1"), behind, plain, rolls
+
+    def bare(w: World) -> None:
+        w.grid.blocking.clear()
+
+    w, c, behind, plain, rolls = board()
+    out.that(actions.may_hide_from(w, c.me) == [behind], "the wall is between it and one foe")
+    c.hide(check=True)
+    out.that(hidden_from(w, c.me) == {behind} and len(rolls) == 1,
+             "**it hides from that one, and not from the one in plain view**",
+             str(hidden_from(w, c.me)))
+
+    w, c, behind, plain, rolls = board()
+    bare(w)
+    out.that(c.hide(check=True) is None and not rolls, "with nothing between, no roll at all")
+
+    w, c, behind, plain, rolls = board(10)
+    c.conceal(on=c.me, total=True, until=When.ENCOUNTER)
+    Cast(world=w, me=plain, ref="p1").bonus("skill:perception", 40, on=plain)
+    c.hide(check=True)
+    out.that(hidden_from(w, c.me) == {behind} and len(rolls) == 1,
+             "**one roll, and it fools the dull one and not the sharp one**",
+             str(hidden_from(w, c.me)))
+
+    w, c, behind, plain, rolls = board()
+    bare(w)
+    foes = [behind, plain]
+    w.grid.light[(8, 7)] = Light.DARK
+    out.that(set(actions.may_hide_from(w, c.me)) <= set(foes)
+             and len(actions.may_hide_from(w, c.me)) == 2, "the dark hides who stands in it")
+    w.grid.light[(8, 7)] = Light.DIM
+    out.that(not actions.may_hide_from(w, c.me), "and dim light isn't dark enough")
+
+    w, c, behind, plain, rolls = board()
+    bare(w)
+    c.conceal(on=c.me, until=When.ENCOUNTER)
+    before = actions.may_hide_from(w, c.me)
+    c.hides_with_concealment()
+    out.that(not before and actions.may_hide_from(w, c.me) == foes,
+             "plain concealment is enough for a card that says so")
+    w, c, behind, plain, rolls = board()
+    c.hide(check=True)
+    bare(w)
+    c.conceal(on=c.me, until=When.ENCOUNTER)
+    actions.still_hidden(w)
+    out.that(behind in hidden_from(w, c.me) and not actions.may_hide_from(w, c.me),
+             "**plain concealment keeps it hidden, and is too little to become hidden**")
+    w, c, behind, plain, rolls = board()
+    bare(w)
+    c.conceal(on=c.me, until=When.ENCOUNTER)
+    c.hides_with_concealment()
+    out.that(not actions.may_hide_from(w, c.me, need=Cover.SUPERIOR) and
+             actions.may_hide_from(w, c.me, need=Cover.PARTIAL, cover=False) == foes,
+             "a card's own words come before that")
+
+    w, c, behind, plain, rolls = board()
+    c.world.relations.set(Relation.HIDDEN_FROM, c.me, plain)
+    w.rng.loaded = 1
+    Cast(world=w, me=plain, ref="p1").bonus("skill:perception", 40, on=plain)
+    c.hide(from_=[plain], check=True)
+    out.that(plain not in hidden_from(w, c.me), "a failed check to stay hidden shows it")
+
+    def swing(w: World, me: int, foe: int, lands: bool, power: str = "p87") -> set[int]:
+        for one in (behind, plain):
+            w.relations.set(Relation.HIDDEN_FROM, me, one)
+        w.rng.loaded = 19 if lands else 1
+        attack(w, me, foe, 60 if lands else -60, Defense.AC, power=power)
+        return hidden_from(w, me)
+
+    w, c, behind, plain, rolls = board()
+    gone = swing(w, c.me, plain, False)
+    c.stays_hidden_on_a_miss(reach=("ranged",))
+    melee = swing(w, c.me, plain, False, "p4488")
+    out.that(not gone and not melee, "a miss shows it, and so does one of another kind")
+    c.stays_hidden_on_a_miss()
+    out.that(swing(w, c.me, plain, False) == {behind, plain},
+             "**it misses, and stays hidden from everybody it was hidden from**")
+    out.that(not swing(w, c.me, plain, True), "a hit still shows it")
+
+    def walk(w: World, me: int, to: tuple[int, int]) -> None:
+        place(w, me, to)
+        w.bus.emit(MoveEnd(actor=me, at=to))
+        actions.still_hidden(w)
+
+    for ref, stays in (("m4901a0", True), ("m4992a0", False)):
+        w, c, behind, plain, rolls = board(me_as=ref.rsplit("a", 1)[0])
+        c = Cast(world=w, me=c.me, ref=ref)
+        REGISTRY[ref].body(c)
+        c.hide(check=True)
+        hid = behind in hidden_from(w, c.me)
+        walk(w, c.me, (3, 7))
+        w.grid.blocking.clear()
+        walk(w, c.me, (3, 5))
+        still = behind in hidden_from(w, c.me)
+        w.bus.emit(TurnStart(actor=c.me, round=2))
+        actions.still_hidden(w)
+        out.that(hid and still is stays and behind not in hidden_from(w, c.me),
+                 f"{ref}: out in the open it is " + (
+                     "hidden until its next turn" if stays else "seen at once"),
+                 str((hid, still)))
+
+    for d20, keeps in ((20, True), (1, False)):
+        w, c, behind, plain, rolls = board(20)
+        Cast(world=w, me=behind, ref="p1").bonus("skill:perception", 8, on=behind)
+        c.hide(check=True)
+        w.rng.loaded = d20
+        bare(w)
+        cleared: list[RelationCleared] = []
+        w.bus.on(RelationCleared, cleared.append)
+        actions.still_hidden(w)
+        ev = cleared[0]
+        trigger = REGISTRY["p1506"].on
+        assert isinstance(trigger, Trigger)
+        heard = trigger.when(w, c.me, ev)
+        REGISTRY["p1506"].body(Cast(world=w, me=c.me, ref="p1506", trigger=ev))
+        actions.still_hidden(w)
+        out.that(bool(heard) and (behind in hidden_from(w, c.me)) is keeps,
+                 f"p1506: in the open, and a roll of {d20} "
+                 + ("keeps it hidden" if keeps else "does not"))
+
+    for ref in ("p1038", "p12715", "p14228", "m1167a3", "m5588a5", "m2542a3"):
+        w, c, behind, plain, rolls = board()
+        w.add(c.me, w.get(c.me, Powers) or Powers())
+        c = Cast(world=w, me=c.me, ref=ref, origin=(8, 7))
+        REGISTRY[ref].body(c)
+        sure = len(rolls)
+        if ref in ("p14228", "m1167a3", "m5588a5"):
+            out.that(sure == 1 and hidden_from(w, c.me) == {behind},
+                     f"{ref}: one roll, and hidden behind the wall")
+        w, c, *_rest, none = board()
+        bare(w)
+        c = Cast(world=w, me=c.me, ref=ref, origin=(8, 7))
+        REGISTRY[ref].body(c)
+        out.that(sure <= 1 and not none and not hidden_from(w, c.me),
+                 f"{ref}: no hiding in the open", str((sure, len(none))))
+
+    w, c, behind, plain, rolls = board()
+    bare(w)
+    REGISTRY["p3601"].body(Cast(world=w, me=c.me, ref="p3601", target=plain,
+                                targets=[plain]))
+    apart = actions.may_hide_from(w, c.me)
+    place(w, c.me, (8, 10))
+    w.zones.refresh()
+    out.that(not apart and actions.may_hide_from(w, c.me) == [behind, plain],
+             "p3601: inside its zone the concealment is enough to hide in")
+
+    for wet, walled in ((True, True), (True, False), (False, True)):
+        w, c, behind, plain, rolls = board()
+        if wet:
+            w.terrain.add("aquatic")
+        if not walled:
+            bare(w)
+        gate = REGISTRY["m6662a3"].requires
+        assert gate is not None
+        out.that(bool(gate(w, c.me)) is (wet and walled),
+                 f"m6662a3 may {'' if wet and walled else 'not '}try:"
+                 f" {'in' if wet else 'out of'} the water,"
+                 f" {'behind a wall' if walled else 'in the open'}")
+
+    for ref in ("m4991a0", "m4992a1", "m4993a0"):
+        w, c, *_rest = board(me_as=ref.rsplit("a", 1)[0])
+        REGISTRY[ref].body(Cast(world=w, me=c.me, ref=ref))
+        out.that(w.need(c.me, Mods).total("stealth:moved", {}) == 10,
+                 f"{ref} runs and hides with no penalty")
+
+    w, c, behind, plain, rolls = board()
+    friend = chargen.spawn(w, chargen.Character("rogue", 6, [], race="r7"), (9, 8))
+    REGISTRY["p11724"].body(Cast(world=w, me=c.me, ref="p11724", target=friend,
+                                 targets=[friend]))
+    out.that(len(rolls) == 1 and rolls[0].actor == friend,
+             "p11724: the ally makes its own check", str([r.actor for r in rolls]))
+
+
 def an_immediate_action_comes_back_on_your_turn(out: Result) -> None:
     """After an immediate action, no other *"until the start of its next turn"*.
 
@@ -208599,18 +208812,21 @@ def lurker_attempts_the_hide_it_used_to_be_given(out: Result) -> None:
     the predicate changes.
     """
     from combat_engine.engine import actions
-    from combat_engine.engine.actions import HIDE_COVER
+    from combat_engine.engine.actions import HIDE_CONCEAL, HIDE_COVER
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.resolve import _mods
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Cover
 
-    #: The nine that pose on the audit board. `m6341a0` is the tenth and is
+    #: The six that pose on the audit board. `m6341a0` is the tenth and is
     #: `defect=` for an unrelated reason -- the card defers its statistics
     #: and the compendium entry prints no block -- so it is refused in play
     #: and cannot be posed. Named rather than silently dropped. `m1126a6` prints the
     #: check for the first initiative roll alone: `first_roll` asks about it. #2637.
     ROWS = ("m4886a0", "m4901a0", "m4992a0", "m4995a0",
-            "m5026a0", "m5053a0", "m6342a0", "m6552a0")
+            "m5026a0", "m6552a0")
+    #: These print concealment alone, and cover has to be superior still. #2671.
+    VEILED = ("m5053a0", "m6342a0")
     LOWERED = int(Cover.SUPERIOR) - int(Cover.PARTIAL)
 
     def seen(ref: str) -> tuple[int, list[str]]:
@@ -208628,6 +208844,17 @@ def lurker_attempts_the_hide_it_used_to_be_given(out: Result) -> None:
                  f"{ref} is OFFERED the hide rather than given it, so it"
                  f" costs the minor `actions._hiding` prices it at",
                  f"actions offered: {offered}")
+
+    for ref in VEILED:
+        world, me, _ = _board(ref)
+        by = [int(_mods(world, me, key, {})) for key in (HIDE_COVER, HIDE_CONCEAL)]
+        out.that(by == [0, LOWERED],
+                 f"{ref} needs only plain concealment, and as much cover as anybody",
+                 str(by))
+        Cast(world=world, me=me, ref="drivers").conceal(on=me)
+        acts = actions._hiding(world, Encounter(world), me)
+        out.that([a.kind for a in acts] == ["hide"],
+                 f"{ref} is offered the hide once it is concealed", str(acts))
 
     # -- the control: a stat block that lowers nothing ---------------------
     plain, plain_offered = seen("m145a0")
@@ -208665,16 +208892,20 @@ def hide_skill(out: Result) -> None:
     world.bus.on(SkillCheck, lambda ev: rolled.append(
         str(getattr(ev, "skill", ""))))
 
+    hider = Cast(world=world, me=me, ref="drivers")
+    hider.conceal(on=me, total=True)
+    hider.unhide()
     rolled.clear()
-    Cast(world=world, me=me, ref="drivers").hide(check=True)
+    hider.hide(check=True)
     out.that(
         "stealth" in rolled,
         "the default still rolls Stealth, so no row already written moves",
         f"rolled {rolled}",
     )
 
+    hider.unhide()
     rolled.clear()
-    Cast(world=world, me=me, ref="drivers").hide(check=True, skill="streetwise")
+    hider.hide(check=True, skill="streetwise")
     out.that(
         "streetwise" in rolled,
         "and `skill=` rolls the named skill instead -- the substitution the"
@@ -245395,6 +245626,8 @@ DRIVERS = {
                   "a cloud blinds everybody in it but its maker (#2388)"),
     "mist": (a_mist_hides_whoever_stands_in_it,
              "an obscured zone hides who is in it, and is no wall (#2388)"),
+    "hides_from": (hiding_works_on_those_it_can,
+                   "a Stealth check works on those you have cover from (#2671)"),
     "immediates": (an_immediate_action_comes_back_on_your_turn,
                    "an immediate action comes back at the start of your turn (#2670)"),
     "types_heard": (every_type_of_a_blow_is_heard,

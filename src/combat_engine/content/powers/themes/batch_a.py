@@ -91,6 +91,7 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.query import distance_between, team
+from combat_engine.engine.types import Cover
 
 WILD = "wild talent"
 PSIONIC = [Keyword.PSIONIC]
@@ -664,16 +665,9 @@ def _mine(world: World, me: int, ev: Event) -> bool:
     on=Trigger(InitiativeRolled, _mine, "you roll initiative"),
 )
 def p14228(c: Cast) -> None:
-    """The printed Trigger has a second half -- cover or concealment -- that
-    is a state rather than an event, so it is asked in the body. Concealment
-    is a modifier the caster holds; cover is measured between two squares, so
-    what stands in for it is an enemy that has to shoot past something."""
-    if c.total("concealment", on=c.me) <= 0:
-        return
-    seekers = [e for e in c.enemies() if c.can_see(e)]
-    dc = max((c.passive("perception", of=e) for e in seekers), default=0)
-    if c.check("stealth", dc):
-        c.hide(until=When.ENCOUNTER)
+    """The printed Trigger has a second half, any cover or concealment, which is a state
+    rather than an event, so the hide asks it."""
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 @power(

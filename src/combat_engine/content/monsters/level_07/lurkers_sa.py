@@ -81,22 +81,18 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import (
-    AttackDeclared,
     Bloodied,
     Died,
     Hit,
-    Miss,
     Moved,
     PowerUsed,
     TurnStart,
-    Window,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import (
     bloodied,
     distance_between,
     has_combat_advantage,
-    hidden_from,
     moving_as,
 )
 from combat_engine.engine.triggers import Trigger, about_me, by_power
@@ -835,59 +831,7 @@ def m3782a2(c: Cast) -> None:
 
 @power("m3782a3", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m3782a3(c: Cast) -> None:
-    """Stays hidden when one of its ranged attacks misses.
-
-    **Three watches, and the obvious one-watch version is inert.**
-    `resolve.attack` ends with
-    `clear_source(HIDDEN_FROM, attacker, "attacked")` and that line sits
-    *below* the loop emitting `Hit` and `Miss` -- so hiding laid from a `Miss`
-    listener is wiped a moment later. Driven on four seeds this read
-    `hidden-from 8 -> 0` every time, including the miss it exists for, and it
-    carried no marker: a row that looked finished and never applied. #390.
-
-    **Moving the clear above the emit was tried and refused by `replay`.** Six
-    fixtures were the reordering alone and `level-5-full` was not: a
-    combat-advantage rider fires on `Hit` and asks whether the attacker has it,
-    being hidden is what grants it, and clearing first made a rogue silently
-    lose its feature damage (`amount=8, detail='cf:rogue-scoundrel-f4'` became
-    `amount=10, detail='mba'`). So the ordering stays and this row keeps the
-    windows it needs -- #446 is the real fix.
-
-    `AttackDeclared`'s AFTER window is the first moment after that clear, so
-    the work goes there. Who it was hidden from has to be taken in the BEFORE
-    window, because by the AFTER window the answer is already none --
-    `m2304a5` at level 13 settled this shape.
-    """
-    me = c.me
-    was: list[int] = []
-    missed = [False]
-
-    def before(ev: AttackDeclared) -> None:
-        if ev.attacker == me:
-            was[:] = list(hidden_from(c.world, me))
-            missed[0] = False
-
-    def failed(ev: Miss) -> None:
-        if ev.attacker != me:
-            return
-        row = get(ev.power or "")
-        missed[0] = row is not None and row.reach.kind == "ranged"
-
-    def after(ev: AttackDeclared) -> None:
-        if ev.attacker != me or not missed[0]:
-            return
-        for watcher in was:
-            c.hide(from_=watcher, until=When.ENCOUNTER)
-
-    c.watch(
-        AttackDeclared, before, until=When.ENCOUNTER, window=Window.BEFORE,
-        on=me, label=f"{c.ref} sighting",
-    )
-    c.watch(Miss, failed, until=When.ENCOUNTER, on=me, label=f"{c.ref} miss")
-    c.watch(
-        AttackDeclared, after, until=When.ENCOUNTER, window=Window.AFTER,
-        on=me, label=c.ref,
-    )
+    c.stays_hidden_on_a_miss(reach=("ranged",))
 
 
 @power(

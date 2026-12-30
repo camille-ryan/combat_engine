@@ -106,7 +106,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    Miss,
     Ranged,
     Relation,
     Summon,
@@ -1025,55 +1024,7 @@ def m2304a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m2304a5(c: Cast) -> None:
-    """Re-hiding has to happen after the clear, which is one event later than
-    it looks.
-
-    `resolve.attack` ends with `clear_source(HIDDEN_FROM, attacker)`, and
-    that line sits *below* the loop that emits `Hit` and `Miss` -- so a row
-    that hides again from a `Miss` watch is wiped a moment later and reads as
-    a rule that never applies (#390). `AttackDeclared`'s AFTER window runs
-    after the whole of that callback, so it is the first moment the hiding
-    can be put back.
-
-    Who it was hidden from is therefore taken in the BEFORE window, when the
-    answer is still the one the card means, and the outcome is remembered
-    from the announcement in between.
-    """
-    me = c.me
-    was: list[int] = []
-    missed = [False]
-
-    def before(ev: AttackDeclared) -> None:
-        if ev.attacker != me:
-            return
-        was[:] = [w for w in hidden_from(c.world, me)]
-        missed[0] = False
-
-    def landed(ev: Hit) -> None:
-        if ev.attacker == me:
-            missed[0] = False
-
-    def failed(ev: Miss) -> None:
-        if ev.attacker == me:
-            missed[0] = True
-
-    def after(ev: AttackDeclared) -> None:
-        if ev.attacker != me or not missed[0]:
-            return
-        for watcher in was:
-            if alive(c.world, watcher):
-                c.hide(from_=watcher, until=When.ENCOUNTER)
-
-    c.watch(
-        AttackDeclared, before, until=When.ENCOUNTER, window=Window.BEFORE, on=me,
-        label=f"{c.ref} sighting",
-    )
-    c.watch(Hit, landed, until=When.ENCOUNTER, on=me, label=f"{c.ref} hit")
-    c.watch(Miss, failed, until=When.ENCOUNTER, on=me, label=f"{c.ref} miss")
-    c.watch(
-        AttackDeclared, after, until=When.ENCOUNTER, window=Window.AFTER, on=me,
-        label=c.ref,
-    )
+    c.stays_hidden_on_a_miss()
 
 
 # ==========================================================================

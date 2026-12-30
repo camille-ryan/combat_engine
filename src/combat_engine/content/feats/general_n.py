@@ -639,13 +639,8 @@ def f2243b(c: Cast) -> None:
            ev.actor == me and ev.saved
        ), "you succeed on a saving throw"))
 def f2245(c: Cast) -> None:
-    """The hide is conditioned on the cover you already have, which
-    `query.concealment_of` answers -- superior concealment is the -5
-    that `c.conceal(total=True)` sets, and the printed line wants that
-    or superior cover."""
     c.shift(1)
-    if concealment_of(c.world, c.me) is Cover.SUPERIOR:
-        c.hide()
+    c.hide(check=True)
 
 
 @power("f2255", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

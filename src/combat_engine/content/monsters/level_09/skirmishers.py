@@ -54,7 +54,6 @@ levels 2 to 8 and are imported rather than copied.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from combat_engine.content.monsters.level_02.skirmishers import _shed
@@ -89,7 +88,6 @@ from combat_engine.engine import (
     Cast,
     CloseBurst,
     Condition,
-    Cover,
     Damage,
     DamageType,
     Effect,
@@ -123,13 +121,11 @@ from combat_engine.engine.events import (
     DamageApplied,
     EnterSquare,
     MoveStart,
-    RoundStart,
     TurnEnd,
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     bloodied,
-    cover_between,
     creatures,
     distance_between,
     flanked_by,
@@ -201,26 +197,6 @@ def _free_square_within(c: Cast, of: int, radius: int, *, mover: int | None = No
             for part in footprint(sq, size)
         )
     )
-
-
-def _at_the_off(c: Cast, fn: Callable[[], None]) -> None:
-    """Run something once, when the fight is under way rather than while it
-    is being set up.
-
-    Two traits here ask whether the creature has cover, and a trait arms
-    while `Encounter.start` is still walking the initiative order -- before
-    anyone has taken a step. `RoundStart` is emitted after arming and before
-    the first turn, which is the moment the printed "when it rolls
-    initiative" names.
-    """
-    done: list[bool] = []
-
-    def once(_ev: RoundStart) -> None:
-        if not done:
-            done.append(True)
-            fn()
-
-    c.watch(RoundStart, once, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} at the off")
 
 
 # ==========================================================================
@@ -1533,22 +1509,7 @@ def m5018a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5018a1(c: Cast) -> None:
-    """Hidden behind anything that hides it properly.
-
-    Superior cover only -- `Cover.SUPERIOR` is what the grid calls it -- so
-    the partial cover of a corner is not enough, which is the difference
-    between this trait and the one on m2976. Total concealment is the same
-    state and the grid has no second way to say it.
-    """
-
-    def slip_away() -> None:
-        for foe in c.enemies():
-            if not c.is_hidden(from_=foe) and (
-                cover_between(c.world, foe, c.me) is Cover.SUPERIOR
-            ):
-                c.hide(from_=foe)
-
-    _at_the_off(c, slip_away)
+    c.hides_behind_one_square()
 
 
 @power(

@@ -117,6 +117,7 @@ from combat_engine.engine import (
     World,
     power,
 )
+from combat_engine.engine.actions import may_hide_from
 from combat_engine.engine.events import (
     AttackDeclared,
     Bloodied,
@@ -142,6 +143,7 @@ from combat_engine.engine.query import (
     enemies,
     has_combat_advantage,
     team,
+    terrain,
 )
 from combat_engine.engine.triggers import (
     Trigger,
@@ -156,6 +158,7 @@ from combat_engine.engine.triggers import (
     targets_me,
     targets_my_side,
 )
+from combat_engine.engine.types import Cover
 
 _ELEMENTS = (
     DamageType.ACID,
@@ -3311,6 +3314,11 @@ def m6662a2(c: Cast) -> None:
     _struck(c, "m6662a1", 2)
 
 
+def _wet_and_sheltered(world: World, me: int) -> bool:
+    return terrain(world, "aquatic") and bool(
+        may_hide_from(world, me, need=Cover.PARTIAL))
+
+
 @power(
     "m6662a3",
     level=6,
@@ -3319,12 +3327,11 @@ def m6662a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     once_per_round=True,
+    requires=_wet_and_sheltered,
     requires_text="it must be in water and have cover or concealment",
 )
 def m6662a3(c: Cast) -> None:
-    if not c.terrain("aquatic"):
-        return
-    c.hide(until=When.ENCOUNTER)
+    c.hide(check=True, need=Cover.PARTIAL)
 
 
 @power(

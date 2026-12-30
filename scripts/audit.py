@@ -1866,7 +1866,6 @@ KNOWN_SILENT = {
                "is a copy of the caster",
     "m946a3": "its Requirement is no enemy within 3; the board starts them adjacent",
     # Concealment and cover the bare grid does not provide.
-    "m1167a3": "requires concealment; no terrain here grants any",
     "m3675a2": "requires cover; no terrain here grants any",
     # **Round 10's twelve.** Checked individually against the `_restricted_to`
     # trap first; none of them is that shape. `m822a4` looked like it -- it
@@ -2077,7 +2076,6 @@ KNOWN_SILENT = {
     # `audit` reported it `OUTGROWN`. The light claim may still be true;
     # it is no longer the reason the row is invisible, which is all this
     # list is for.
-    "m3315a5": "stays hidden on a miss; it is not hidden to begin with",
     # **This said "contracts a disease; no disease system exists to carry
     # one" and was wrong twice over.** The disease system exists -- #515
     # built `c.expose`, #948 the dispatcher, and this row exposes `x5_27`

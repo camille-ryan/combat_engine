@@ -105,6 +105,7 @@ from combat_engine.engine.triggers import (
     by_ranged,
     targets_me,
 )
+from combat_engine.engine.types import Cover
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -892,9 +893,7 @@ def m3315a4(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3315a5(c: Cast) -> None:
-    """`c.unhide` is never called by the engine on its own, so a miss while
-    hidden already leaves the m3315 hidden -- there is nothing this row
-    needs to do that is not already true."""
+    c.stays_hidden_on_a_miss()
 
 
 @power(
@@ -1148,7 +1147,7 @@ def m5188a3(c: Cast) -> None:
     if dark is None:
         return
     c.conceal(on=me, until=When.ENCOUNTER, when=lambda _ctx: not _m5188_lit(c.world, me))
-    c.hide(until=When.ENCOUNTER)
+    c.hide(check=True, need=Cover.PARTIAL, cover=False)
 
 
 _M5188_MISSED = "an attack misses the m5188"

@@ -1874,6 +1874,9 @@ def i3273p1(c: Cast) -> None:
         held = c.conceal(on=who, total=True, until=When.ENCOUNTER)
         if held is None:
             return
+        steady = c.bonus("stealth:moved", 10, on=who, until=When.ENCOUNTER)
+        if steady is not None:
+            held.on_end.append(lambda: c.end_effect(steady, on=who))
         _ends_when_you_attack(c, held, who)
 
         def strand() -> None:

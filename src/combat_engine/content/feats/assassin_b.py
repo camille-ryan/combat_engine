@@ -66,9 +66,14 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.dsl import get
-from combat_engine.engine.events import SkillCheck, ZoneExited
+from combat_engine.engine.events import (
+    MoveEnd,
+    SkillCheck,
+    ZoneExited,
+)
 from combat_engine.engine.query import types_in
 from combat_engine.engine.triggers import beside_me, both
+from combat_engine.engine.types import Cover
 from combat_engine.engine.zones import Zone
 
 #: The class's own shroud power and its shade form, both named by ref in
@@ -383,12 +388,13 @@ def f1805(c: Cast) -> None:
        trigger="you hit with a melee illusion power",
        on=Trigger(Hit, _my_illusion_melee, "you hit with a melee illusion"))
 def f1806(c: Cast) -> None:
-    """Hiding from that one creature. `c.invisible(to=)` is the engine's
-    form of "it cannot see you" and takes the single watcher, which is
-    what this printed line is -- the Stealth check and the cover it
-    depends on are both out of a fight's reach, so the hide is granted
-    against that target and no other."""
-    c.invisible(to=c.trigger.target, on=c.me, until=When.SONT, how="hidden")
+    foe = c.trigger.target
+
+    def stopped(ev: MoveEnd) -> None:
+        if ev.actor == c.me:
+            c.hide(from_=foe, check=True, need=Cover.PARTIAL)
+
+    c.watch(MoveEnd, stopped, until=When.EOT, on=c.me)
 
 
 @power("f1811", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
