@@ -131631,12 +131631,12 @@ def it_looks_before_it_strikes(out: Result) -> None:
     from combat_engine import chargen
     from combat_engine.content.loader import spawn
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
-    from combat_engine.engine.actions import legal, perform, spot_failed
+    from combat_engine.engine.actions import Action, legal, perform, spot_failed
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import STEALTH_RESULT, Budget, Mod, Powers
     from combat_engine.engine.durations import When
     from combat_engine.engine.query import hidden_from
-    from combat_engine.engine.types import Relation
+    from combat_engine.engine.types import ActionType, Relation
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat
 
@@ -131721,6 +131721,9 @@ def it_looks_before_it_strikes(out: Result) -> None:
     got = picks(spent)
     out.that(got.kind != "spot" and not blows([got], prey),
              "with only the main action left, it isn't spent on looking", str(got))
+    out.that(D.at_the_unfound(w, me, Action(kind="charge", ref="mba", targets=(prey,),
+                                            cost=ActionType.STANDARD)) == {prey},
+             "a charge is aimed as well")
     # A burst takes in who is there, seen or not.
     w, enc, me, prey = posed("hero", "wizard", tried=True, knows=("mba", "p13741"))
     did = [a for a in legal(w, enc, me) if a.ref == "p13741" and prey in a.targets]
