@@ -51,7 +51,7 @@ _MORE = re.compile(r"need\s+(\d|one|two)\s+additional\s+success", re.I)
 #: What a failure can do, by the page's words for it: what the players are told, and what
 #: it changes. The worst that a paragraph names is the one that counts.
 _DOES: tuple[tuple[re.Pattern[str], str, str, bool], ...] = (
-    (re.compile(r"\baware\s+of\s+the\s+(?:party|characters|adventurers)|warpath|\bhunt",
+    (re.compile(r"\baware\s+of\s+the\s+(?:party|characters|adventurers)|\bhunt",
                 re.I),
      "They know about you now, and they are looking for you.", "the hunt for the party", True),
     (re.compile(r"\balert\b|\bguard\b|surprise rounds?|patrol", re.I),
