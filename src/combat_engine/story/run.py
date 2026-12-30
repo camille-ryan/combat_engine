@@ -6986,7 +6986,10 @@ def step(
     campaign.encounters += scene.counts_toward(module.party_level)
     if campaign.milestones > before:
         for i, sheet in enumerate(campaign.party.sheets):
-            sheet.action_points += campaign.milestones - before
+            if affliction.gains_points(sheet):
+                sheet.action_points += campaign.milestones - before
+            else:
+                made.say(f"{_who(campaign, i)} is too ill to gain an action point.", "note")
             was, sheet.weak = sheet.weak, max(0, sheet.weak - campaign.milestones + before)
             if was and not sheet.weak:
                 made.say(f"{_who(campaign, i)} is no longer weak from being dead.", "note")

@@ -81,7 +81,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .line import Line, Thing
 
@@ -115,11 +115,21 @@ TRACKED = ("fixed",)
 CURED = 0
 
 
-#: The five cards that kill, and the stage that does it. The last three print no such
+#: The cards that kill, and the stage that does it. The last three print no such
 #: stage: at their worst one the hero still rolls, can't get better, and dies of a roll
 #: that would make it worse. #1389. On a 24 there `x5_59` turns the hero into a monster,
 #: and that is left out.
-KILLS = {"x5_18": 3, "x5_66": 4, "x5_59": 4, "x5_81": 4, "x5_91": 4}
+KILLS = {"x5_15": 4, "x5_18": 3, "x5_41": 3, "x5_48": 3, "x5_50": 3, "x5_58": 3,
+         "x5_61": 3, "x5_66": 4, "x5_59": 4, "x5_81": 4, "x5_91": 4}
+
+#: Whoever has one of these begins the day without an action point, and gains none from
+#: the stage named on.
+DRAINS = {"x5_16": 2}
+
+
+def gains_points(sheet: Any) -> bool:
+    """Whether a milestone gives this hero an action point."""
+    return not any(sheet.afflictions.get(ref, 0) >= at for ref, at in DRAINS.items())
 
 
 def worst(got: Printed) -> int:
@@ -333,4 +343,8 @@ def tick(party: Party, seed: int) -> list[Line]:
                 f"The {who} is still ill with {_ILL}, and {_WENT[went]}{_cared(by)}.",
                 (Thing(ref, _ILL),),
             ))
+        if not sheet.down and any(ref in DRAINS for ref in sheet.afflictions):
+            sheet.action_points = 0
+            said.append(Line(f"{sheet.cls} starts the day with no action point", "note",
+                             f"The {who} is too ill to have an action point today."))
     return said
