@@ -133637,6 +133637,25 @@ def a_note_told_again_is_no_worse(out: Result) -> None:
         out.that(whose(note, "Halvard Roe") == (note[0].upper() + note[1:] + ".", 0),
                  f"left as it is, and nobody is asked: {why}", f"{whose(note, 'Halvard Roe')}")
 
+    # A "they" that can only be the party, once "the party" has become "you". #2668
+    for note, says in (
+            ("the party may rest here for as long as they wish",
+             "You may rest here for as long as you wish."),
+            ("the party can take the boat whenever they like",
+             "You can take the boat whenever you like."),
+            ("the miller means to rob the party and leave them in the woods",
+             "The miller means to rob you and leave you in the woods."),
+            ("the party should know that they are coming",
+             "You should know that they are coming."),
+            ("the party must feed the hounds as much as they want",
+             "You must feed the hounds as much as they want."),
+            ("the party may wait for the watch if they like",
+             "You may wait for the watch if they like."),
+            ("the rooms are free; they like it quiet",
+             "The rooms are free; they like it quiet.")):
+        out.that(whose(note, "a stranger")[0] == says, f"{note!r} is told as {says!r}",
+                 f"{whose(note, 'a stranger')[0]!r}")
+
     unsure = told("", "Perhaps it rains.", "You will have no say in it.",
                   knows=("he means to break the stone in his ritual",),
                   asks="Halvard, how long will your ritual take?",

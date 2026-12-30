@@ -1107,6 +1107,24 @@ def _as_me(says: str) -> str:
     return out[:1].upper() + out[1:]
 
 
+#: Another many a "they" could be: "wait for the guards until they please".
+_OTHERS = re.compile(
+    r"\b(?!(?:his|its|this|is|was|has|as|always|unless|pass|across)\b)\w+s\b"
+    r"|\b(?:people|folk|men|women|children|watch|patrol|both|others?|and)\b", re.I)
+
+
+def _to_you(note: str) -> str:
+    """A note with "the party" as "you", and the "they" that can only be them. #2668.
+
+    Not every one: "the party should know they are coming" is about somebody else.
+    """
+    note = re.sub(r"(\bthe party and \w+) them\b", r"\1 you", note, flags=re.I)
+    note = re.sub(
+        r"(\bthe party\b)([^.;]*?)\bthey(?= (?:wish|like|want|please|choose|care|need)\b)",
+        lambda m: m[0] if _OTHERS.search(m[2]) else f"{m[1]}{m[2]}you", note, flags=re.I)
+    return re.sub(r"\b(?:the|The) party\b", "you", note)
+
+
 def _by_name(who: str, says: str) -> str:
     """"Tam has had it for years," said by Tam, as "I have had it". #2641.
 
@@ -4000,7 +4018,7 @@ class Director:
         """One note of the page's as this person says it, or `""` if it won't come right."""
         who = f"YOU ARE {npc.name}. {npc.looks}." + (
             f" You speak like this: {npc.voice}." if npc.voice else "")
-        note = whosays.one_of_us(npc.name, re.sub(r"\b(?:the|The) party\b", "you", note))
+        note = whosays.one_of_us(npc.name, _to_you(note))
         note = self._their_own(npc, note)
         says = sentence(self._retell(who, Intent(slot=-1, name="", note=note)))
         if _HE_OR_SHE.match(note) and (_HE_OR_SHE.search(says) or says.startswith("You ")):
