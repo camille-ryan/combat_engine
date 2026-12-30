@@ -130271,7 +130271,31 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
 
     Real fights, one after the other, through `run.step`. The second is played
     twice from the same moment: once with somebody away, once with nobody.
+
+    Nothing here rests on how well anybody fights, and thinking was nine tenths of seven
+    minutes. So whoever can strike an enemy does, and only the others think. #2618.
     """
+    from unittest.mock import patch
+
+    from combat_engine.engine import Side
+    from combat_engine.policy.doctrine import DoctrinePolicy
+    from combat_engine.story import run as run_mod
+
+    class Blunt(DoctrinePolicy):
+        def act(self, world: Any, encounter: Any, actor: int, options: list[Any]) -> Any:
+            team = world.need(actor, Side).team
+            for one in options:
+                if one.kind == "power" and one.targets and all(
+                        (side := world.get(e, Side)) is not None and side.team is not team
+                        for e in one.targets):
+                    return one
+            return super().act(world, encounter, actor, options)
+
+    with patch.object(run_mod, "DoctrinePolicy", Blunt):
+        _who_got_away(out)
+
+
+def _who_got_away(out: Result) -> None:
     import json
     from copy import deepcopy
     from pathlib import Path
@@ -159507,6 +159531,24 @@ def whoever_is_asked_rolls(out: Result) -> None:
     first = step.challenge_tries[0]
     out.that((first.slot, first.skill, first.rolled) == (2, "endurance", True),
              "a skill the page does not list is theirs to try as well", f"{first}")
+
+    # A check the whole party makes has no one die, and was told as if nobody had rolled.
+    for dc, went in ((1, "It works."), (60, "It fails.")):
+        whole = mod.parse({
+            "id": "pG", "party_level": 1, "party_size": 5, "start": "c", "scenes": [
+                {"id": "c", "kind": "skill_challenge", "name": "C", "sets": "A wall.",
+                 "complexity": 1, "exits": [], "primary": [
+                     {"skill": s, "what": f"try {s}", "dc": dc, "group": "half"}
+                     for s in ("athletics", "nature")]}]}, Path("<driver>"))
+        sent.clear()
+        step, _, _ = play(whole, "climb the wall")
+        first = step.challenge_tries[0]
+        tried = sent[0].partition("WHAT WAS TRIED:\n")[2].split("\n")[0] if sent else ""
+        out.that(first.rolled_by == 5 and tried.endswith(f"climb the wall. {went}"),
+                 f"when everybody rolls, whoever tells it is told how it went: {went}",
+                 f"{first} | {tried}")
+        out.that("all together" in str(step.played.beats[0].rulings[0]),
+                 "and it is written down as everybody's", str(step.played.beats[0].rulings))
 
     # #2380: two of them in one line. The second was dropped without a word.
     sent.clear()
