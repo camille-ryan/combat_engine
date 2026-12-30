@@ -148,6 +148,7 @@ from combat_engine.engine.query import (
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
+    both,
     by_me,
     by_melee,
     targets_me,
@@ -242,14 +243,15 @@ def m1111a1(c: Cast) -> None:
     "m1111a2", level=9, usage=AT_WILL, action=INTERRUPT, reach=Melee(1), target=NO_TARGET,
     attack=Attack(vs=FORT, printed=14), damage=Damage("1d6", 5),
     trigger="it is hit by a melee attack",
-    on=Trigger(Hit, _targeted_by_melee, "it is hit by a melee attack"),
+    on=Trigger(AttackRolled, both(would_hit_me, _targeted_by_melee), "it is hit by a melee attack"),
 )
 def m1111a2(c: Cast) -> None:
+    """The +2 is part of its hit, and in time to turn the blow it answers. #2693."""
     attacker = getattr(c.trigger, "attacker", None)
     if attacker is not None and c.strike(on=attacker):
         c.hit(on=attacker)
-    for which in (AC, REF):
-        c.bonus(which, 2, on=c.me, until=When.EONT)
+        for which in (AC, REF):
+            c.bonus(which, 2, on=c.me, until=When.EONT)
 
 
 @power(
@@ -1424,7 +1426,7 @@ def m3592a1(c: Cast) -> None:
 def m3592a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.heal(48)
+        c.heal(48, on=c.me)
 
 
 @power(
@@ -2250,7 +2252,13 @@ def m5604a4(c: Cast) -> None:
     # was never the right call. `m1815a4` is the same shape: strike, then the
     # consequence.
     me = c.me
-    insane = c.effect(f"{c.ref} insane", until=When.SAVE_ENDS, on=victim)
+    label = f"{c.ref} insane"
+    # The same thing twice is one die a turn, not two.
+    if any(e.label == label and e.source == me for e in c.world.effects.of(victim)):
+        return
+    insane = c.effect(label, until=When.SAVE_ENDS, on=victim)
+    if insane is None:
+        return
 
     def roll(ev: TurnStart) -> None:
         if ev.ghost or ev.actor != victim or insane not in c.world.effects.of(victim):
@@ -2258,7 +2266,8 @@ def m5604a4(c: Cast) -> None:
         if c.roll("1d6") % 2 == 1:
             c.condition(Condition.DOMINATED, until=When.SOTNT, on=victim)
 
-    c.watch(TurnStart, roll, until=When.SAVE_ENDS, on=me, label=f"{c.ref} {victim}")
+    watcher = c.watch(TurnStart, roll, until=When.ENCOUNTER, on=me, label=f"{c.ref} {victim}")
+    insane.on_end.append(lambda: c.world.effects.end(watcher, "the target saved"))
 
 
 # ==========================================================================

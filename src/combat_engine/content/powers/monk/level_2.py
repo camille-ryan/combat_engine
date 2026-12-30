@@ -34,12 +34,14 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.events import (
+    AttackRolled,
     DamageApplied,
     ForcedMove,
     Hit,
     Miss,
     PowerResolved,
 )
+from combat_engine.engine.triggers import would_hit_me
 
 from .level_0 import FLURRIES
 
@@ -139,7 +141,7 @@ def p13145(c: Cast) -> None:
     target=SELF,
     keywords=[Keyword.PSIONIC],
     trigger="you are hit by a ranged weapon attack",
-    on=Trigger(Hit, both(targets_me, by_ranged), "you are hit by a ranged attack"),
+    on=Trigger(AttackRolled, both(would_hit_me, by_ranged), "you are hit by a ranged attack"),
 )
 def p15983(c: Cast) -> None:
     """Superior cover is +5 to AC and Reflex, gated on the attack being a

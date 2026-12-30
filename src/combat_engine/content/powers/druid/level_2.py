@@ -39,6 +39,7 @@ from combat_engine.engine import (
     YOU_OR_ONE_ALLY,
     Ability,
     AreaBurst,
+    AttackRolled,
     Cast,
     CloseBurst,
     DamageRolled,
@@ -61,6 +62,7 @@ from combat_engine.engine import (
     hits_me,
     power,
     spread,
+    would_hit_me,
 )
 from combat_engine.engine.query import types_of
 from combat_engine.engine.types import Light
@@ -451,20 +453,18 @@ def p9647(c: Cast) -> None:
     keywords=PRIMAL,
     trigger="you are hit by a melee attack",
     on=Trigger(
-        Hit, when=both(hits_me, by_melee), text="you are hit by a melee attack"
+        AttackRolled, when=both(would_hit_me, by_melee), text="you are hit by a melee attack"
     ),
 )
 def p9648(c: Cast) -> None:
-    """Declared on the hit rather than on the roll, because the printed
-    trigger is being hit -- but the defences it raises are what may turn the
-    blow aside, so they are laid with `once=True`, which for a defence is
-    spent when the blow lands or misses rather than when it was announced.
+    """Offered on a roll that hits as things stand: the defences are read again once this
+    window closes, so the +2 counts against that very blow. On `Hit` it was too late. #2688.
 
-    "If the triggering attack misses you" cannot be answered here: the
-    outcome is recomputed after this window closes. The slide therefore
-    hangs on the `Miss` that would follow.
+    "If the triggering attack misses you" is known only after that, so the slide hangs on
+    the `Miss` that would follow, and only on the one that tells of the same roll.
     """
     foe = getattr(c.trigger, "attacker", None)
+    roll = getattr(c.trigger, "result", None)
     for d in (AC, FORT, REF, WILL):
         c.bonus(d, 2, on=c.me, until=When.EONT, kind="power")
     if foe is None:
@@ -472,7 +472,7 @@ def p9648(c: Cast) -> None:
     me = c.me
 
     def fumbled(ev: Miss) -> None:
-        if ev.attacker == foe and ev.target == me:
+        if ev.attacker == foe and ev.target == me and ev.result is roll:
             c.slide(2, on=foe)
 
-    c.watch(Miss, fumbled, until=When.EONT, on=me, once=True, label=c.ref, waits=True)
+    c.watch(Miss, fumbled, until=When.EOT, on=me, once=True, label=c.ref, waits=True)

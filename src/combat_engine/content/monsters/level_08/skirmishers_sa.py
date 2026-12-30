@@ -1105,7 +1105,7 @@ def m2010a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.weakened(until=When.SAVE_ENDS)
-        c.heal(24)
+        c.heal(24, on=c.me)
 
 
 @power("m2010a2", level=8, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET)

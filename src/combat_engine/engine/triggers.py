@@ -1395,6 +1395,11 @@ def would_hit_me(world: World, me: int, ev: Event) -> bool:
     return getattr(ev, "target", None) == me and bool(result and result.hit)
 
 
+def would_land(world: World, me: int, ev: Event) -> bool:
+    """`would_hit_me` for a blow at anybody: this roll hits, as things stand. #2693."""
+    return bool((result := getattr(ev, "result", None)) and result.hit)
+
+
 def by_keyword(word: Keyword) -> Callable[[World, int, Event], bool]:
     """Was the attack that caused this of a given kind -- cold, fire, radiant?
 

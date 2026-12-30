@@ -1215,7 +1215,7 @@ def m115844a3(c: Cast) -> None:
 def m115844a4(c: Cast) -> None:
     """The splash is tied to the burn ticking, which is a `DamageApplied`
     whose `detail` carries the effect that dealt it -- `Effects._on_turn_start`
-    stamps `str(eff)` there, and the label inside it is this row's ref. The
+    stamps `str(eff)` there, and that is what is compared. The
     listener hangs on the burn's own `subs`, so it dies with the burn rather
     than drifting on a clock of its own.
 
@@ -1230,10 +1230,10 @@ def m115844a4(c: Cast) -> None:
     burn = c.ongoing(5, DamageType.NECROTIC, on=victim)
     if burn is None:
         return
-    ref, me = c.ref, c.me
+    me = c.me
 
     def splash(ev: DamageApplied) -> None:
-        if ev.target != victim or ref not in ev.detail:
+        if ev.target != victim or ev.detail != str(burn):
             return
         for mate in c.within(1, of=victim):
             if mate != victim and team(c.world, mate) is team(c.world, victim):
@@ -4127,7 +4127,7 @@ def m3796a1(c: Cast) -> None:
 
     The pack closes in when the burn bites, which is a `DamageApplied` whose
     `detail` carries the effect that dealt it -- `Effects._on_turn_start`
-    stamps `str(eff)` there and the label inside it is this row's ref. The
+    stamps `str(eff)` there, and that is what is compared. The
     listener lives on the burn's own `subs` so it dies with the burn.
 
     Each ally steps for itself, which `c.shift(who=)` is; `_step_toward` moves
@@ -4142,10 +4142,10 @@ def m3796a1(c: Cast) -> None:
     burn = c.ongoing(5, DamageType.NECROTIC, on=victim)
     if burn is None:
         return
-    me, ref = c.me, c.ref
+    me = c.me
 
     def close_in(ev: DamageApplied) -> None:
-        if ev.target != victim or ref not in ev.detail:
+        if ev.target != victim or ev.detail != str(burn):
             return
         for mate in c.allies():
             if distance_between(c.world, mate, victim) <= 3:

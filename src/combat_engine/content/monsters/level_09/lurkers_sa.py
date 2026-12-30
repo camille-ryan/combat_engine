@@ -255,16 +255,24 @@ def m1988a1(c: Cast) -> None:
     attack=Attack(vs=WILL, printed=12),
 )
 def m1988a2(c: Cast) -> None:
+    """The hold is on the target, which is who saves; the watch lasts as long as the hold.
+    A second use on the same target adds nothing, since it is the same effect."""
     victim = c.target
     me = c.me
     if not c.strike() or victim is None:
         return
+    if any(e.label == c.ref and e.source == me for e in c.world.effects.of(victim)):
+        return
+    hold = c.effect(c.ref, until=When.SAVE_ENDS, on=victim)
+    if hold is None:
+        return
 
     def punish(ev: AttackDeclared) -> None:
         if ev.attacker == victim and ev.target == me:
-            c.flat(10, dtype=DamageType.PSYCHIC, on=victim)
+            c.flat(10, dtype=DamageType.PSYCHIC, on=victim, from_attack=False)
 
-    c.watch(AttackDeclared, punish, until=When.SAVE_ENDS, on=me, label=c.ref)
+    watcher = c.watch(AttackDeclared, punish, until=When.ENCOUNTER, on=me, label=f"{c.ref} watch")
+    hold.on_end.append(lambda: c.world.effects.end(watcher, "the target saved"))
 
 
 # ==========================================================================

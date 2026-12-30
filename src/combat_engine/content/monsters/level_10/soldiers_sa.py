@@ -291,7 +291,9 @@ def _ca_synergy(c: Cast) -> None:
     c.gains_advantage(shared, until=When.ENCOUNTER, on=me)
 
 
-def _grants_ca_until_it_swings(c: Cast, victim: int | None, *, on_miss_too: bool = False) -> None:
+def _grants_ca_until_it_swings(
+    c: Cast, victim: int | None, *, on_miss_too: bool = False, until: When = When.SAVE_ENDS,
+) -> None:
     """ "Grants combat advantage until it hits [or misses] the attacker."
 
     `c.grants_advantage` alone only answers the save-ends half; the early
@@ -300,7 +302,7 @@ def _grants_ca_until_it_swings(c: Cast, victim: int | None, *, on_miss_too: bool
     """
     if victim is None:
         return
-    hold = c.grants_advantage(until=When.SAVE_ENDS, on=victim)
+    hold = c.grants_advantage(until=until, on=victim)
     if hold is None:
         return
     me = c.me
@@ -309,9 +311,10 @@ def _grants_ca_until_it_swings(c: Cast, victim: int | None, *, on_miss_too: bool
         if getattr(ev, "attacker", None) == victim and getattr(ev, "target", None) == me:
             c.world.effects.end(hold, "it swung")
 
-    c.watch(Hit, freed, until=When.SAVE_ENDS, on=me, once=True, label=f"{c.ref} freed-hit")
-    if on_miss_too:
-        c.watch(Miss, freed, until=When.SAVE_ENDS, on=me, once=True, label=f"{c.ref} freed-miss")
+    for event in (Hit, Miss) if on_miss_too else (Hit,):
+        watcher = c.watch(event, freed, until=When.ENCOUNTER, on=me,
+                          label=f"{c.ref} freed-{event.__name__.lower()}")
+        hold.on_end.append(lambda w=watcher: c.world.effects.end(w, "the advantage ended"))
 
 
 def _punish_departure(c: Cast, use_ref: str) -> None:
@@ -4920,7 +4923,8 @@ def m6365a0(c: Cast) -> None:
             c.damage("2d8", 0, dtype=DamageType.NECROTIC, on=victim)
         else:
             c.hit()
-        _grants_ca_until_it_swings(c, victim, on_miss_too=True)
+        # The card gives no save: it lasts until the target swings.
+        _grants_ca_until_it_swings(c, victim, on_miss_too=True, until=When.ENCOUNTER)
 
 
 @power("m6365a1", level=10, usage=AT_WILL, action=MINOR, reach=PERSONAL, target=NO_TARGET)

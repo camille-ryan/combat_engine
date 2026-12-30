@@ -80164,6 +80164,419 @@ def a_disease_a_bite_gives_does_something(out: Result) -> None:
              str(party.sheets[0].afflictions))
 
 
+def a_save_is_the_targets_to_make(out: Result) -> None:
+    """Whoever an effect sits on rolls to end it. Rows whose card has the target save laid
+    the part that acts on their own user, who then shook off its own power. #2687, #2688."""
+    import ast
+    import pathlib
+
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        AttackDeclared,
+        AttackRolled,
+        DamageRolled,
+        Hit,
+        Miss,
+        SavingThrow,
+        TurnEnd,
+        TurnStart,
+    )
+    from combat_engine.engine.query import (
+        distance_between,
+        enemies,
+        has_combat_advantage,
+        is_,
+    )
+    from combat_engine.engine.resolve import attack
+    from combat_engine.engine.types import Condition, Defense
+    from combat_engine.engine.types import Window as Win
+
+    content = pathlib.Path(__file__).resolve().parents[1] / "src/combat_engine/content"
+    own, seen = set(), 0
+    for path in sorted(content.rglob("*.py")):
+        text = path.read_text()
+        if "SAVE_ENDS" not in text:
+            continue
+        for fn in [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)]:
+            for call in ast.walk(fn):
+                if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                        and call.func.attr == "watch"):
+                    continue
+                said = {k.arg: ast.unparse(k.value) for k in call.keywords}
+                if "SAVE_ENDS" in said.get("until", ""):
+                    seen += 1
+                    if said.get("on", "c.me") in ("me", "c.me"):
+                        own.add(fn.name)
+    out.that(seen > 10 and not own,
+             "**no row's own watch ends on a save its user rolls**", f"{seen} {sorted(own)}")
+
+    def play(ref: str, die: int = 19) -> tuple[Any, int, int, Any]:
+        """The row's body, at the nearest foe, with that die for its attack."""
+        world, me, _ = _board(ref)
+        victim = min(enemies(world, me), key=lambda who: (distance_between(world, me, who), who))
+        ready = Cast(world=world, me=me, ref="drivers", target=victim, targets=[victim])
+        if ref == "m5604a4":
+            ready.condition(Condition.IMMOBILIZED, on=victim, until=When.ENCOUNTER)
+        c = Cast(world=world, me=me, ref=ref, target=victim, targets=[victim])
+        if ref == "m4771a4":
+            c.trigger = Hit(attacker=me, target=victim, power="m4771a1", critical=False)
+        world.rng.loaded = die
+        REGISTRY[ref].body(c)
+        return world, me, victim, c
+
+    def ends_its_turn(world: Any, who: int, die: int) -> None:
+        world.rng.loaded = die
+        world.bus.emit(TurnEnd(actor=who, round=world.round))
+
+    def acts(world: Any, me: int, label: str) -> list[str]:
+        return [e.label for e in world.effects.of(me) if label in e.label]
+
+    for ref, label in (
+        ("m1988a2", "m1988a2 watch"), ("m5923a3", "rattled watch"), ("m2050a2", "backlash"),
+        ("m5600a5", "beguile watch"), ("m5594a1", "feed"), ("m4398a7", "barred"),
+        ("m5604a4", "m5604a4 "), ("m4296a1", "grind"), ("m4771a4", "recharge"),
+        ("m6176a1", "freed-hit"), ("m6179a1", "freed-hit"), ("p1268", "recoil"),
+        ("i1557p1", "i1557p1 trigger"), ("i3518p1", "i3518p1 trigger"),
+        ("p11172", "p11172 trigger"),
+    ):
+        world, me, victim, _ = play(ref)
+        laid = acts(world, me, label)
+        ends_its_turn(world, me, 19)
+        kept = acts(world, me, label)
+        ends_its_turn(world, victim, 1)
+        failed = acts(world, me, label) if ref != "p11172" else kept   # a quiet turn ends that
+        ends_its_turn(world, victim, 19)
+        gone = acts(world, me, label)
+        out.that(len(laid) == 1 and kept == laid and failed == laid and gone == [],
+                 f"**{ref} outlasts its user's turn and ends on the target's save**",
+                 f"{laid} {kept} {failed} {gone}")
+
+    def lost(world: Any, who: int, does: Any) -> int:
+        was = world.need(who, Health).hp
+        does()
+        return was - world.need(who, Health).hp
+
+    def swings(world: Any, who: int, at: int) -> Any:
+        return lambda: world.bus.emit(
+            AttackDeclared(attacker=who, target=at, power="mba", vs=Defense.AC))
+
+    world, me, victim, c = play("m1988a2")
+    world.rng.loaded = 19
+    REGISTRY["m1988a2"].body(c)
+    ends_its_turn(world, me, 19)
+    hurt = lost(world, victim, swings(world, victim, me))
+    ends_its_turn(world, victim, 19)
+    after = lost(world, victim, swings(world, victim, me))
+    out.that((hurt, after) == (10, 0),
+             "**m1988a2, used twice: 10 for attacking it, and none once the target has saved**",
+             f"{hurt} {after}")
+
+    world, me, victim, _ = play("p1268")
+    world.turn = victim
+    ends_its_turn(world, me, 19)
+    world.need(victim, Health).hp = 60
+    # What is added to its attacks is no part of that die.
+    Cast(world=world, me=me, ref="drivers").bonus("damage", 9, on=me, until=When.ENCOUNTER)
+    seen_already = len(world.bus.log)
+    swings(world, victim, me)()
+    hurt = sum(e.amount for e in world.bus.log[seen_already:]     # others may answer it too
+               if isinstance(e, DamageRolled) and e.detail == "p1268")
+    out.that(1 <= hurt <= 8, "**p1268 still costs the target after its user's turn**", str(hurt))
+
+    # The rest of what these cards say.
+    world, me, victim, _ = play("m5594a1")
+    c = Cast(world=world, me=me, ref="m5594a1", target=victim, targets=[victim])
+    kin = [who for who in world.having(Health, Position) if who not in enemies(world, me)
+           and (c.is_kind("fey", on=who) or c.is_kind("plant", on=who))]
+    for who in kin:
+        world.need(who, Health).hp -= 6
+    near = min((distance_between(world, victim, who) for who in kin), default=0)
+    was = {who: world.need(who, Health).hp for who in kin}
+    world.bus.emit(TurnStart(actor=victim, round=world.round))
+    fed = [(world.need(who, Health).hp - hp, distance_between(world, victim, who))
+           for who, hp in was.items() if world.need(who, Health).hp != hp]
+    out.that(fed == [(5, near)], "**m5594a1: the ongoing 5 heals the nearest of its kin for 5**",
+             f"{fed} of {len(kin)}, nearest {near}")
+    ends_its_turn(world, victim, 19)
+    out.that(not is_(world, victim, Condition.IMMOBILIZED)
+             and not [e for e in world.effects.of(victim) if e.ongoing],
+             "**and one save ends both halves**", str(world.effects.of(victim)))
+
+    world, me, victim, _ = play("m4296a1", die=1)
+    out.that(not acts(world, victim, "m4296a1") and not acts(world, me, "m4296a1"),
+             "**m4296a1 buries nobody it missed**", str(world.effects.of(victim)))
+    world, me, victim, _ = play("m4296a1")
+    hold = next(e for e in world.effects.of(victim) if "buried" in e.label)
+    other = lost(world, victim, lambda: world.bus.emit(
+        SavingThrow(actor=victim, against="e0[something else]", natural=1, bonus=0, saved=False)))
+    world.rng.loaded = 1
+    this = lost(world, victim, lambda: world.effects.save(hold))
+    out.that((other, this) == (0, 5),
+             "**its 5 damage is for a failed save against this, and against nothing else**",
+             f"{other} {this}")
+    world.rng.loaded = 19
+    world.effects.save(hold)
+    out.that(is_(world, victim, Condition.PRONE) and is_(world, victim, Condition.IMMOBILIZED)
+             and not is_(world, victim, Condition.BLINDED),
+             "**and a save leaves the target half buried**", str(world.effects.of(victim)))
+
+    world, me, victim, _ = play("m4398a7")
+    at = [world.need(victim, Position).square]
+    for _ in range(2):
+        world.bus.emit(TurnStart(actor=victim, round=world.round))
+        at.append(world.need(victim, Position).square)
+        ends_its_turn(world, victim, 1)
+    out.that(at[0] != at[1] and at[1] == at[2],
+             "**m4398a7: the target runs on its next turn, and on that one only**", str(at))
+
+    world, me, victim, _ = play("m6365a0")
+    ends_its_turn(world, victim, 19)
+    # Its two watches end with the advantage. Others on this board may grant it too.
+    held = len(acts(world, me, "freed")) == 2 and has_combat_advantage(world, me, victim)
+    world.bus.emit(Miss(attacker=victim, target=me, power="mba"))
+    out.that(held and not acts(world, victim, "m6365a0") and not acts(world, me, "freed"),
+             "**m6365a0: no save ends the advantage, and the target's swing does**",
+             f"{held} {world.effects.of(victim)}")
+
+    # p9648 answers one attack. The roll is put a point over its raised defence, or a point
+    # under, and the attack that follows misses either way.
+    def slid(first: int) -> list[bool]:
+        world, me, _ = _board("p9648")
+        foe = min(enemies(world, me), key=lambda who: (distance_between(world, me, who), who))
+        used: list[int] = []
+
+        def answers(ev: AttackRolled) -> None:
+            if ev.target == me and not used and must(ev.result, "a roll").hit:
+                used.append(1)
+                REGISTRY["p9648"].body(
+                    Cast(world=world, me=me, ref="p9648", target=me, targets=[me], trigger=ev))
+
+        world.bus.on(AttackRolled, answers, window=Win.BEFORE)
+        moved = []
+        for bonus in (first, -40):
+            was = world.need(foe, Position).square
+            world.rng.loaded = 10
+            attack(world, foe, me, bonus, Defense.AC, power="mba", advantage=False)
+            moved.append(world.need(foe, Position).square != was)
+        return [bool(used), *moved]
+
+    world, me, _ = _board("p9648")
+    from combat_engine.engine.query import defence
+    needs = defence(world, me, Defense.AC) - 10
+    # The least that hits: what else is on that board moves it by a few points.
+    just = next((n for n in range(needs - 5, needs + 15) if slid(n)[0]), needs)
+    turned, landed = slid(just), slid(just + 20)
+    out.that(turned == [True, True, False],
+             "**p9648 slides the attacker whose blow it turned aside**", str(turned))
+    out.that(landed == [True, False, False],
+             "**and when that blow lands, a later miss slides nobody**", str(landed))
+
+
+def a_defence_raised_in_time_turns_the_blow(out: Result) -> None:
+    """*"You are hit"*, and an interrupt raises a defence: that very blow may miss now. These
+    rows answered `Hit`, past the last look at the defence. #2693."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World, foresee
+    from combat_engine.engine.components import Companion, Gear, Health, Powers, Stats
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import AttackRolled, Hit, PowerUsed
+    from combat_engine.engine.foresee import _bare_board, _blow, turns
+    from combat_engine.engine.query import DEFENCES, defence
+    from combat_engine.engine.resolve import AttackResult
+    from combat_engine.engine.types import Ability, ActionType, Defense, Team
+
+    def met(ref: str, over: int, vs: Defense = Defense.AC, *, far: bool = False,
+            friend: str = "") -> tuple[bool, bool]:
+        """Was it used, and did the blow land? It hits by `over` before the answer."""
+        mine, theirs = ((Team.ENEMY, Team.PC) if ref.startswith("m")
+                        else (Team.PC, Team.ENEMY))
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = dummy.spawn(world, 5, (4, 6), team=mine)
+        pal = dummy.spawn(world, 5, (4, 7), team=mine)
+        foe = dummy.spawn(world, 5, (5, 6), team=theirs)
+        for who in (me, pal, foe):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 400
+            world.need(who, Stats).scores = dict.fromkeys(Ability, 16)
+        sword = replace(chargen.LONGSWORD, ref="w3721") if ref == "f3222b" else chargen.LONGSWORD
+        world.add(me, Gear(weapons=[sword]))
+        if friend in ("spirit", "familiar"):
+            world.add(pal, Companion(owner=me, kind=friend))
+        world.need(me, Powers).known = [ref]
+        world.encounter = fight = Encounter(world)
+        fight.start()
+        world.turn = foe
+        world.bus.log.clear()
+        world.decider = lambda _w, _k, options, _p="": next((o for o in options if o), options[0])
+        world.rng.loaded = 10
+        struck = pal if friend else me
+        got = Cast(world=world, me=foe, ref="dummy:rba" if far else "dummy:mba", targets=[struck],
+                   target=struck).attack(defence(world, struck, vs) - 10 + over, vs, on=struck)
+        return (any(isinstance(e, PowerUsed) and e.power == ref for e in world.bus.log),
+                got.hit)
+
+    for ref, more in (
+            ("p2475", {}), ("p8231", {}), ("p15929", {}), ("p15983", {"far": True}),
+            ("f3222b", {}), ("p7548", {"vs": Defense.WILL}), ("m6006a5", {}),
+            ("m6440a4", {}), ("m229a5", {}), ("m1111a2", {}), ("p9648", {}),
+            ("f1765b", {"friend": "friend"}), ("i504p1", {"friend": "friend"}),
+            ("p9758", {"friend": "spirit"}), ("i865p1", {"friend": "familiar"})):
+        just, well = met(ref, 0, **untyped(more)), met(ref, 9, **untyped(more))
+        out.that(just == (True, False) and well == (True, True),
+                 f"**{ref} turns a blow that just hits, and not one that hits by 9**",
+                 f"{just} {well}")
+    out.that(met("p7548", 0)[0] is False, "p7548 answers no attack against AC")
+    out.that(met("i865p1", 0, friend="friend")[0] is False, "nor i865p1 a blow at a friend")
+    out.that(all(met(r, -1)[0] is False for r in ("p2475", "p8231", "m6440a4")),
+             "a miss sets off none that wait for a hit")
+
+    # Any other row that lays a defence on whoever was struck, one step too late.
+    world, me, friend, foe = _bare_board()
+
+    def raises(ref: str, kind: Any) -> bool:
+        return any(turns(world, me, ref, _blow(kind, foe, struck, vs, AttackResult(
+            hit=True, natural=10, total=30, target_defence=30, advantage=True)),
+            targets=[foe]) is not None for struck in (me, friend) for vs in DEFENCES)
+
+    late, seen = [], 0
+    for ref, row in sorted(REGISTRY.items()):
+        if row.action is not ActionType.IMMEDIATE_INTERRUPT:
+            continue
+        events = {e for t in row.triggers
+                  for e in (t.event if isinstance(t.event, tuple) else (t.event,))}
+        if Hit not in events:
+            continue
+        seen += 1
+        if raises(ref, AttackRolled) and not raises(ref, Hit):
+            late.append(ref)
+    out.that(seen > 40 and not late, f"**none of the {seen} interrupts on a hit raises a defence"
+             " too late**", str(late))
+    out.that(foresee.may_turn("p2475"), "and a player is told that p2475 may turn the hit")
+
+
+def a_monster_heals_itself_with_its_blow(out: Result) -> None:
+    """*"... and the monster regains 53 hit points."* It gave them to whoever it struck. #2692."""
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Healed, TempHP
+    from combat_engine.engine.query import distance_between, enemies
+
+    for ref, much in (("m3586a4", 53), ("m3592a2", 48), ("m2010a1", 24), ("m1937a0", 5),
+                      ("m5858a3", 5)):
+        world, me, _ = _board(ref)
+        foe = min(enemies(world, me), key=lambda who: (distance_between(world, me, who), who))
+        mine, its = world.need(me, Health), world.need(foe, Health)
+        mine.max_hp, mine.hp, mine.temp = 400, 100, 0
+        its.max_hp = 400
+        its.hp = 201 if ref == "m5858a3" else 300       # its blow has to bloody the target
+        c = Cast(world=world, me=me, ref=ref, target=foe, targets=[foe])
+        c.grants_advantage(on=foe)
+        world.bus.log.clear()
+        world.rng.loaded = 19
+        REGISTRY[ref].body(c)
+        got = [(e.target, e.amount) for e in world.bus.log if isinstance(e, Healed | TempHP)
+               and e.power == ref]
+        out.that(got == [(me, much)], f"**{ref} gives itself {much}, and its target nothing**",
+                 f"{got}, it is {me} and struck {foe}")
+
+
+def a_burn_is_known_by_its_effect(out: Result) -> None:
+    """Ongoing damage carries its effect's label, and five rows asked it for their own ref,
+    so what the card gives for that damage never came. #2689."""
+    from combat_engine.content import loader
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Afflictions, Health, Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnEnd, TurnStart
+    from combat_engine.engine.query import distance_between, enemies, team
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.turns import arm_afflictions
+    from combat_engine.engine.types import DamageType
+
+    def burning(ref: str) -> tuple[Any, int, int]:
+        world, me, _ = _board(ref)
+        victim = min(enemies(world, me), key=lambda who: (distance_between(world, me, who), who))
+        world.rng.loaded = 19
+        REGISTRY[ref].body(Cast(world=world, me=me, ref=ref, target=victim, targets=[victim]))
+        world.need(victim, Health).hp = 60
+        return world, me, victim
+
+    def turn(world: Any, who: int, die: int) -> None:
+        world.bus.emit(TurnStart(actor=who, round=world.round))
+        world.rng.loaded = die
+        world.bus.emit(TurnEnd(actor=who, round=world.round))
+
+    for ref in ("m3469a3", "m3476a3"):
+        world, me, victim = burning(ref)
+        temp, got = world.need(me, Health), []
+        for hit_too in (True, False):
+            temp.temp = 0
+            if hit_too:             # other fire is not this burn
+                deal_damage(world, me, victim, 3, DamageType.FIRE, from_attack=False)
+                got.append(temp.temp)
+            turn(world, victim, 1 if hit_too else 19)
+            got.append(temp.temp)
+        temp.temp = 0
+        turn(world, victim, 19)
+        out.that([*got, temp.temp] == [0, 5, 5, 0],
+                 f"**{ref} has 5 temporary hit points from each tick, until the save**",
+                 f"{[*got, temp.temp]}")
+
+    def beside(world: Any, victim: int, far: int, side: int) -> int:
+        """Somebody new on that creature's side, that many squares from the target."""
+        x, y = world.need(victim, Position).square
+        free = [(x + dx, y + dy) for dx in range(-far, far + 1) for dy in range(-far, far + 1)
+                if max(abs(dx), abs(dy)) == far and world.grid.inside((x + dx, y + dy))
+                and world.grid.passable((x + dx, y + dy))
+                and not world.grid.bodies((x + dx, y + dy))]
+        return loader.spawn(world, "m75", free[0], team=must(team(world, side), "a side"))
+
+    world, me, victim = burning("m115844a4")
+    folk = [beside(world, victim, 1, victim), beside(world, victim, 2, victim),
+            beside(world, victim, 1, me)]
+    was = [world.need(who, Health).hp for who in folk]
+    turn(world, victim, 1)
+    lost = [hp - world.need(who, Health).hp for who, hp in zip(folk, was, strict=True)]
+    out.that(lost == [5, 0, 0],
+             "**m115844a4: each tick costs the target's friend beside it 5, and nobody else**",
+             str(lost))
+
+    world, me, victim = burning("m3796a1")
+    folk = [beside(world, victim, 3, me), beside(world, victim, 4, me),
+            beside(world, victim, 3, victim)]
+    turn(world, victim, 1)
+    now = [distance_between(world, victim, who) for who in folk]
+    out.that(now == [2, 4, 3],
+             "**m3796a1: its friends within 3 come 1 square closer when the target burns**",
+             str(now))
+
+    def dies(burns: bool) -> bool:
+        world, me, _ = _board("p9648")          # a hero that necrotic damage can hurt
+        world.add(me, Afflictions()).contracted["x5_22"] = 2
+        arm_afflictions(world, me)
+        health = world.need(me, Health)
+        c = Cast(world=world, me=me, ref="x5_22", target=me, targets=[me])
+        if burns:
+            c.ongoing(10, DamageType.NECROTIC, on=me)
+        else:                       # somebody else's necrotic burn, and not the disease's
+            Cast(world=world, me=me, ref="p1268").ongoing(
+                10, DamageType.NECROTIC, on=me, until=When.SAVE_ENDS)
+        health.hp = 3
+        world.bus.emit(TurnStart(actor=me, round=world.round))
+        return health.hp <= health.dying_at
+
+    out.that(dies(True) and not dies(False),
+             "**x5_22: its own burn kills at 0 hit points, and another one doesn't**",
+             f"{dies(True)} {dies(False)}")
+
+
 def notes_that_said_it_could_not_be_done(out: Result) -> None:
     """Three dozen monster powers left a clause out because a note said nothing could play it.
     Each could be played. #2388."""
@@ -120113,8 +120526,8 @@ def a_question_says_whether_yes_turns_the_hit(out: Result) -> None:
     from combat_engine.engine.types import Ability, Defense, Team
 
     # -- the card, with no fight on ----------------------------------------
-    raises = ("p1235", "p1411", "p4398", "p9313", "p11580", "p14143", "p10774", "p9299", "p7643",
-              "i846p1", "i1055p1", "i3028p1", "p10498")
+    raises = ("p1235", "p9648", "p1411", "p4398", "p9313", "p11580", "p14143", "p10774", "p9299",
+              "p7643", "i846p1", "i1055p1", "i3028p1", "p10498", "p2475", "f1765b")
     out.that(all(map(may_turn, raises)), "a power that raises a defence or stops the blow may",
              str([r for r in raises if not may_turn(r)]))
     others = ("p12412", "p7021", "p16400", "p10513", "p1146", "p11041", "p12193", "i1375p1",
@@ -120123,7 +120536,7 @@ def a_question_says_whether_yes_turns_the_hit(out: Result) -> None:
              "one that rolls again, rolls its bonus, steps away or strikes back has no answer",
              str([r for r in others if may_turn(r)]))
 
-    later = ("p4380", "p16376", "i1122p1", "f368", "p9648", "p12701", "p749", "p2475", "f1765b")
+    later = ("p4380", "p16376", "i1122p1", "f368", "p12701", "p749")
     out.that(not any(map(may_turn, later)),
              "nor one that answers your own hit, or guards against the attacks after this one",
              str([r for r in later if may_turn(r)]))
@@ -246583,6 +246996,14 @@ DRIVERS = {
                    "a monster bow reaches its long range, at -2 (#2628)"),
     "stops_moving": (a_blow_can_end_a_move,
                    "a hit ends the move it answers, where the card says so (#2630)"),
+    "whose_save": (a_save_is_the_targets_to_make,
+                   "the target saves against it, not its user (#2687, #2688)"),
+    "in_time": (a_defence_raised_in_time_turns_the_blow,
+                "a defence raised when you are hit can turn that blow (#2693)"),
+    "heals_itself": (a_monster_heals_itself_with_its_blow,
+                     "a monster's blow heals the monster, not its target (#2692)"),
+    "own_burn": (a_burn_is_known_by_its_effect,
+                 "a row knows its own ongoing damage (#2689)"),
     "bites_that_sicken": (a_disease_a_bite_gives_does_something,
                    "a disease a bite hands on has its effect (#2631)"),
     "notes_mended": (notes_that_said_it_could_not_be_done,

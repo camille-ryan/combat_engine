@@ -99,7 +99,7 @@ from combat_engine.engine.query import (
     team,
 )
 from combat_engine.engine.query import is_ as query_is
-from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me
+from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me, would_hit_me
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -1230,8 +1230,9 @@ def m4398a7(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    label = f"{c.ref} fled"
-    c.effect(label, until=When.SAVE_ENDS, on=victim)
+    hold = c.effect(f"{c.ref} fled", until=When.SAVE_ENDS, on=victim)
+    if hold is None:
+        return
     me = c.me
 
     def no_reactions() -> None:
@@ -1241,17 +1242,21 @@ def m4398a7(c: Cast) -> None:
         fight.spend(victim, ActionType.IMMEDIATE_REACTION)
         fight.spend(victim, ActionType.OPPORTUNITY)
 
+    def barred(ev: TurnStart) -> None:
+        if not ev.ghost:
+            no_reactions()
+
     def run_away(ev: TurnStart) -> None:
-        if ev.ghost:
+        if ev.ghost or ev.actor != victim:
             return
-        if not any(e.label == label for e in c.world.effects.of(victim)):
-            return
-        no_reactions()
-        if ev.actor == victim:
-            c.flee(c.speed_of(victim), on=victim)
+        c.world.effects.end(run, "it has run")
+        c.flee(c.speed_of(victim), on=victim)
 
     no_reactions()
-    c.watch(TurnStart, run_away, until=When.SAVE_ENDS, on=me, label=f"{c.ref} {victim} flee")
+    ban = c.watch(TurnStart, barred, until=When.ENCOUNTER, on=me, label=f"{c.ref} {victim} barred")
+    hold.on_end.append(lambda: c.world.effects.end(ban, "the target saved"))
+    # Its next turn only, and no save is thrown for it.
+    run = c.watch(TurnStart, run_away, until=When.ENCOUNTER, on=me, label=f"{c.ref} {victim} flee")
 
 
 # ==========================================================================
@@ -2082,7 +2087,7 @@ _M6440_HIT = "it is hit by an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6440_HIT,
-    on=Trigger(Hit, targets_me, _M6440_HIT),
+    on=Trigger(AttackRolled, would_hit_me, _M6440_HIT),
 )
 def m6440a4(c: Cast) -> None:
     me = c.me

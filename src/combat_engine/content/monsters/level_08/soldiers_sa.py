@@ -947,7 +947,7 @@ def m1937a0(c: Cast) -> None:
     victim = c.target
     if victim is not None:
         c.spend_surge(on=victim)
-    c.heal(5)
+    c.heal(5, on=c.me)
 
 
 @power(
@@ -1515,34 +1515,37 @@ def m4296a0(c: Cast) -> None:
 @power(
     "m4296a1", level=8, usage=ENCOUNTER, action=STANDARD, reach=CloseBurst(3),
     target=Target(
-        side="enemy", count=99, everyone=True,
+        side="enemy", count=1,
         label="slowed or immobilized creature",
         conditions=frozenset({Condition.SLOWED, Condition.IMMOBILIZED}),
     ),
+    keywords=[Keyword.RELIABLE],
     attack=Attack(vs=FORT, printed=11),
 )
 def m4296a1(c: Cast) -> None:
-    """Buries a creature already slowed or pinned down."""
+    """Buries a creature already slowed or pinned down. One hold and so one save, and only
+    a failed save against that one costs the 5."""
     victim = c.target
-    if victim is None:
+    if victim is None or not c.strike(on=victim):
         return
-    hold = c.effect(f"{c.ref} buried", until=When.SAVE_ENDS, on=victim)
-    if hold is None or not c.strike(on=victim):
+    hold = c.condition(Condition.RESTRAINED, Condition.BLINDED, until=When.SAVE_ENDS,
+                       on=victim, label=f"{c.ref} buried")
+    if hold is None:
         return
-    c.condition(Condition.RESTRAINED, Condition.BLINDED, until=When.SAVE_ENDS, on=victim)
 
     def failed(ev: SavingThrow) -> None:
-        if ev.actor == victim and not ev.saved:
-            c.flat(5, on=victim)
-            c.heal(5)
+        if ev.actor == victim and not ev.saved and ev.against == str(hold):
+            c.flat(5, on=victim, from_attack=False)
+            c.heal(5, on=c.me)
 
-    c.watch(SavingThrow, failed, until=When.SAVE_ENDS, on=c.me, label=f"{c.ref} grind")
+    grind = c.watch(SavingThrow, failed, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} grind")
+    hold.on_end.append(lambda: c.world.effects.end(grind, "the target saved"))
 
     def half_buried() -> None:
         c.condition(Condition.IMMOBILIZED, until=When.SAVE_ENDS, on=victim)
         c.prone(on=victim)
 
-    hold.on_end.append(half_buried)
+    c.aftereffect(hold, half_buried)
 
 
 @power("m4296a2", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -2420,28 +2423,26 @@ def m5594a1(c: Cast) -> None:
     its own failed use rather than from a watch on somebody else's turn."""
     if c.strike():
         c.hit()
-        c.immobilized(until=When.SAVE_ENDS)
-        held = c.ongoing(5, on=c.target, until=When.SAVE_ENDS)
         victim = c.target
+        held = c.condition(Condition.IMMOBILIZED, on=victim, until=When.SAVE_ENDS,
+                           ongoing=(5, DamageType.UNTYPED))
         if held is not None and victim is not None:
-            me = c.me
 
             def paid(ev: DamageApplied) -> None:
-                if ev.target != victim or ev.detail != "m5594a1 ongoing":
+                if ev.target != victim or ev.detail != str(held):
                     return
-                mate = next(
-                    (
-                        who
-                        for who in creatures(c.world)
-                        if who != me and (c.is_kind("fey", on=who) or c.is_kind("plant", on=who))
-                        and team(c.world, who) is not team(c.world, victim)
-                    ),
-                    None,
-                )
-                if mate is not None:
-                    c.heal(ev.amount, on=mate)
+                fed = [
+                    who for who in creatures(c.world)
+                    if (c.is_kind("fey", on=who) or c.is_kind("plant", on=who))
+                    and team(c.world, who) is not team(c.world, victim)
+                ]
+                if fed:
+                    c.heal(ev.amount,
+                           on=min(fed, key=lambda who: distance_between(c.world, victim, who)))
 
-            c.watch(DamageApplied, paid, until=When.SAVE_ENDS, on=c.me, label="m5594a1 feed")
+            feed = c.watch(DamageApplied, paid, until=When.ENCOUNTER, on=c.me,
+                           label="m5594a1 feed")
+            held.on_end.append(lambda: c.world.effects.end(feed, "the target saved"))
     else:
         known = c.world.get(c.me, Powers)
         if known is not None:
@@ -3248,7 +3249,7 @@ def m5858a3(c: Cast) -> None:
         c.hit()
         c.prone()
         if victim is not None and not was_bloodied and c.bloodied(victim):
-            c.temp_hp(5)
+            c.temp_hp(5, on=c.me)
     else:
         c.hit(half=True)
 

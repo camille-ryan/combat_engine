@@ -112,6 +112,7 @@ from combat_engine.engine.query import (
     my_hits_this_turn,
     trait_gated_worn,
 )
+from combat_engine.engine.triggers import would_hit_me
 from combat_engine.engine.types import Cover
 
 if TYPE_CHECKING:
@@ -754,7 +755,7 @@ def p16034(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="you are hit by an attack",
-    on=Trigger(Hit, targets_me, "you are hit by an attack"),
+    on=Trigger(AttackRolled, would_hit_me, "you are hit by an attack"),
 )
 def p2475(c: Cast) -> None:
     for defence in (AC, FORT, REF, WILL):

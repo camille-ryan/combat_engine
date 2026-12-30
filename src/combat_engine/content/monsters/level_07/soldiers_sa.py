@@ -1128,7 +1128,7 @@ def m2050a2(c: Cast) -> None:
             c.flat(5, on=victim)
 
     watcher = c.watch(
-        DamageApplied, lashback, until=When.SAVE_ENDS, on=me, label=f"{c.ref} backlash"
+        DamageApplied, lashback, until=When.ENCOUNTER, on=me, label=f"{c.ref} backlash"
     )
     hold.on_end.append(lambda: c.world.effects.end(watcher, "the hold ended"))
 
@@ -2187,7 +2187,7 @@ def m5600a5(c: Cast) -> None:
             return
         c.use_power("m5600a1", on=ev.attacker, who=victim)
 
-    watcher = c.watch(Hit, struck, until=When.SAVE_ENDS, on=me, label=f"{ref} beguile watch",
+    watcher = c.watch(Hit, struck, until=When.ENCOUNTER, on=me, label=f"{ref} beguile watch",
                       waits=lambda ev: distance_between(c.world, victim, ev.attacker) <= 1)
     hold.on_end.append(lambda: c.world.effects.end(watcher, "no longer beguiled"))
 
