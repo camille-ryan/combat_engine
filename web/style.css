@@ -1737,6 +1737,7 @@ body.tabletop:not(.replay-page) main {
 
 /* What the person typed. Theirs, and never rewritten by the DM. */
 .line-mine { color: #9ecbff; }
+.line-sent { white-space: pre-wrap; margin: .35rem 0; line-height: 1.45; opacity: .75; }
 
 /* The dice: a knowledge roll the party already made, and a check. Both are
    facts rather than prose, so both are quieter and monospaced. */

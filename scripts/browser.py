@@ -2797,6 +2797,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_hint(page, check)
     _check_town_map(page, check)
     _check_waking(page, check)
+    _check_sent(page, check)
     _check_skills(page, check)
     _open_story(page, page.url.split("/story.html")[0])
     _check_own_fight(page, check)
@@ -4621,6 +4622,46 @@ def _check_waking(page, check: Checks) -> None:  # noqa: ANN001
     check.that(told and opened == 1 and reads and after,
                "a story's model is asked for on opening, and the page says when it waits for that",
                f"{told} {opened} {reads} {after}")
+    page.reload()
+
+
+def _check_sent(page, check: Checks) -> None:  # noqa: ANN001
+    """What is typed stands on the page until the story's own line of it comes, and never
+    twice. Refused, it goes back in the box. #2682."""
+    where, says = re.compile(r"/api/story/[0-9a-f]+$"), re.compile(r"/api/story/[0-9a-f]+/say$")
+    now = page.request.get(page.url.replace("story.html?story=", "api/story/")).json()
+    writing = {**now, "asking": None, "working": True, "phase": "thinking"}
+    text, told = "Is the wheel old?", {"state": writing}
+    page.route(where, lambda route: route.fulfill(json=told["state"]))
+    page.route(says, lambda route: route.fulfill(json=told["state"]))
+    mine, box = page.locator("#transcript > *", has_text=text), page.locator("#speech")
+    box.fill(text)
+    page.click("#send")
+    at_once = _became(page, lambda: mine.count() == 1 and mine.is_visible(), 3000)
+    page.wait_for_timeout(1700)  # Two more looks at the server, with nothing new.
+    waits = mine.count() == 1 and page.locator("#waiting").is_visible()
+    told["state"] = {**writing, "lines": [
+        *now["lines"], {"kind": "mine", "text": f'  Bo: "{text}"'},
+        {"kind": "dm", "text": "Older than me."}]}
+    answer = page.locator(".line", has_text="Older than me.")
+    came = _became(page, lambda: answer.count() == 1, 5000)
+    once = mine.all_inner_texts()
+    check.that(at_once and waits, "what is typed stands on the page while the answer is written",
+               f"{at_once} {waits} {mine.count()}")
+    check.that(came and len(once) == 1 and "Bo:" in once[0],
+               "and the story's own line takes its place", str(once))
+    page.unroute(says)
+    page.route(says, lambda route: route.fulfill(status=409, json={"detail": "not now"}))
+    told["state"] = now
+    _became(page, box.is_visible, 5000)
+    box.fill("Another thing.")
+    page.click("#send")
+    back = _became(page, lambda: box.input_value() == "Another thing.", 5000)
+    check.that(back and page.locator(".line-sent").count() == 0,
+               "a line that is refused is in the box again, and not on the page",
+               f"{back} {page.locator('.line-sent').count()}")
+    page.unroute(says)
+    page.unroute(where)
     page.reload()
 
 
