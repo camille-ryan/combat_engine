@@ -121555,6 +121555,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
         ForcedMove,
         MoveEnd,
         MoveStart,
+        Note,
         OpportunityWindow,
         PowerResolved,
         PowerUsed,
@@ -121799,6 +121800,13 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
                              f"{she} is no longer slowed (saved)"],
              "a state that isn't a word for a creature gets a sentence of its own",
              f"{came} {went_by}")
+    noted = [render.narrate(page, Note(text=t)) for t in (
+        f"{hero} stops moving", f"{hero} stands", f"{hero} is 3 squares up", "2 squares wide")]
+    out.that(noted == [f"{she} stops moving", f"{she} stands", f"{she} is 3 squares up",
+                       "2 squares wide"]
+             and told(Note(text=f"{hero} stops moving")) == [f"{she} stops moving"]
+             and told(Note(text=f"{hero} stands")) == [],
+             "a note says who, and a move cut short is told to everybody", str(noted))
 
 
 def the_page_lets_a_player_pick_a_find(out: Result) -> None:
