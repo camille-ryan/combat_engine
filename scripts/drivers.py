@@ -119253,6 +119253,7 @@ def the_hero_page_lights_what_goes_with_the_party(out: Result) -> None:
     one half, the page marks the other half, and says whose it is. #1782."""
     from combat_engine.api import hero as page
     from combat_engine.chargen import tricks
+    from combat_engine.db import game
     from combat_engine.engine.dsl import get
     from combat_engine.story import Party
 
@@ -119331,10 +119332,12 @@ def the_hero_page_lights_what_goes_with_the_party(out: Result) -> None:
     out.that("prone" not in tricks.sets("p4482") and "held" in tricks.sets("p1008"),
              "what a card saves you from is not what it does",
              str((sorted(tricks.sets("p4482")), sorted(tricks.sets("p1008")))))
-    lost = [r for r in tricks.GAINS if get(r) is None]
+    blocks = [r for r, in game().execute("select ref from item_block")]
+    lost = [r for r in tricks.GAINS if get(r) is None and not (
+        r[0] == "i" and any(get(b) for b in blocks if re.match(rf"{r}[xp]\d", b)))]
     idle = [r for r, how in tricks.GAINS.items() if not all(
         any(tricks.fits(p, g) for p in ("p7400", "p5103", "p1008", "p11560", "p10888", "p10470",
-                                        "p13672", *_KINDRED)) for g in how)]
+                                        "p13672", "p3759", *_KINDRED)) for g in how)]
     out.that(not lost and not idle, "every card on the list is written, and has a partner",
              str((lost, idle)))
 
@@ -119357,6 +119360,28 @@ def the_hero_page_lights_what_goes_with_the_party(out: Result) -> None:
               for o in x.options if o.combo}
     out.that("f2598" in marked and marked["f2598"].combo == "Works with Ana",
              "a hero going up a level is shown it too", str([*marked]))
+    party.sheets[1].powers = []
+
+    def rising(*kit: str) -> dict[str, str]:
+        party.sheets[0].kit = [{"ref": r, "slot": "head", "plus": 0} for r in kit]
+        up = page.level_draft(party.sheets[0], "Bo", 1, {}, party, ("Bo", "Ana"), 0)
+        return {o.ref: f"{o.combo}: {' '.join(o.combos)}" for s in up.steps for g in s.groups
+                for x in g.slots for o in x.options if o.combo and "gear" in o.combo}
+    plain, geared = rising(), rising("i1576")
+    out.that(not plain and geared and all(
+                 "charge" in tricks.sets(r) and t.startswith("Works with your gear: This works "
+                                                             "with a charge. Your ")
+                 for r, t in geared.items()),
+             "and what goes with the magic item they carry", f"{plain} {geared}")
+
+    # -- fire, and then cold
+    hands = frozenset({"staff"})
+    told_ = [tricks.pair(a, b, own, hands) for a, b, own in (
+        ("f1113", "p10191", True), ("f309", "f1113", True), ("f309", "f1113", False),
+        ("f309", "p3759", False), ("f309", "p10191", True))]
+    out.that(told_ == [("fire", True), ("chill", True), None, ("chill", True), None],
+             "**fire that lays a foe open to cold goes with what gains from that**, a power's "
+             "for the whole party and a feat's for its own hero", str(told_))
 
 
 #: One power of each sort, for a card that gains from that sort.

@@ -1531,7 +1531,8 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str],
         made.setdefault("known" if q.key == "ready" else q.key, []).append(dto.HeroSlotDTO(
             id=slot, prompt=q.prompt, picked=q.options[took].ref,
             suggested=q.options[first].ref, options=options))
-    combos.light(_pickable(made), [*sheet.powers, *sheet.feats, *standing.values()],
+    combos.light(_pickable(made), [*sheet.powers, *sheet.feats, *standing.values(),
+                                   *(str(i["ref"]) for i in sheet.kit)],
                  combos.friends(party, names, place) if party else [], combos.hands(gear), wire)
     own = _of_theme(made, questions)
     steps = []
