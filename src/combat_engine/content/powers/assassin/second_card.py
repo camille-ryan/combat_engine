@@ -102,6 +102,7 @@ def p12564b(c: Cast) -> None:
         and c.world.grid.occupant(sq) is None
         and distance(c.here, sq) <= 5
     ]
+    reachable = c.seen(reachable)
     if not reachable:
         return
     where = c.choose(reachable, "where the shadows put you down")

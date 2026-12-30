@@ -85,6 +85,7 @@ def p16241(c: Cast) -> None:
         and c.world.grid.occupant(sq) is None
         and min(distance(mine, sq) for mine in here) <= 10
     )
+    spots = c.seen(spots)
     where = c.choose(spots, "which fire to step out of")
     if where is not None:
         c.teleport(10, to=where)

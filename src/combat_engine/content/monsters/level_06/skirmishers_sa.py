@@ -1873,6 +1873,7 @@ def m4246a3(c: Cast) -> None:
             for sq in spread({here}, 5)
             if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
         )
+        options = c.seen(options)
         if options:
             dest = c.world.decide(c.me, "teleport", options, f"{c.ref}: return")
             c.teleport(5, to=dest)

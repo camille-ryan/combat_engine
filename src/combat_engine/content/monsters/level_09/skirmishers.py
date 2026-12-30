@@ -630,6 +630,7 @@ def m165a2(c: Cast) -> None:
             if sq in reachable
         }
     )
+    spots = c.seen(spots)
     if spots:
         c.teleport(8, to=c.world.decide(c.me, "teleport", spots, f"{c.ref}: to which thicket"))
 

@@ -453,7 +453,7 @@ def p13992(c: Cast) -> None:
     )
     where = c.choose(room, f"{c.ref}: which shadow to step into") if room else None
     if where is not None:
-        c.teleport(10, to=where)
+        c.teleport(10, to=where, unseen=True)
 
 
 @power(

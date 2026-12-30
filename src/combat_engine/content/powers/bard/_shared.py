@@ -32,7 +32,7 @@ def free_near(c: Cast, spot: Square | None, skip: frozenset[Square] = frozenset(
     if spot is None:
         return None
     grid = c.world.grid
-    for sq in sorted(spread({spot}, 1)):
+    for sq in c.seen(sorted(spread({spot}, 1)), rest=True):
         if sq == spot or sq in skip:
             continue
         if grid.passable(sq) and grid.occupant(sq) is None:

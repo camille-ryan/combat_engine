@@ -752,7 +752,7 @@ def _free_square_beside(c: Cast, who: int) -> Square | None:
 
     taken = squares_of(c.world, who)
     size = c.size_of(on=c.me)
-    for sq in sorted(spread(taken, 1) - taken):
+    for sq in c.seen(sorted(spread(taken, 1) - taken), rest=True):
         if all(
             c.world.grid.passable(part) and c.world.grid.occupant(part) in (None, c.me)
             for part in footprint(sq, size)

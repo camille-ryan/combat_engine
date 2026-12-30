@@ -65,6 +65,7 @@ from .query import (
     enemies,
     is_,
     line_of_sight,
+    sees_square,
     set_items_on,
     set_of,
     squares,
@@ -10492,6 +10493,16 @@ class Cast:
         except (TypeError, ValueError):
             return 0
 
+    def seen(self, squares_: Iterable[Square], *, rest: bool = False) -> list[Square]:
+        """Those of `squares_` this creature can see, in the order given. #2625.
+
+        For a row that picks where a teleport ends. `rest=True` puts the others after
+        them, for a helper whose square isn't always teleported to.
+        """
+        spots = list(squares_)
+        inside = [sq for sq in spots if sees_square(self.world, self.me, sq)]
+        return inside + [sq for sq in spots if sq not in inside] if rest else inside
+
     def teleport(
         self,
         squares_: int,
@@ -10502,6 +10513,7 @@ class Cast:
         away_from: int | None = None,
         into: Callable[[Square], bool] | None = None,
         share: bool = False,
+        unseen: bool = False,
     ) -> bool:
         """Blink somewhere. `to` names the square, as `c.shift` already allowed.
 
@@ -10531,6 +10543,10 @@ class Cast:
         does: `query.light_level` reads `Grid.light` and any darkening
         zone, and its own docstring counts 13 rows waiting on it. The
         predicate is theirs to write; this is the door. #685.
+
+        **Whoever teleports has to see where they go**, PHB 287, though a wall or a
+        gap between is no matter. `unseen=True` is a card that says they needn't. A row
+        that picks its own square picks from `c.seen(squares)`. #2625.
         """
         from .grid import distance as _apart
 
@@ -10538,7 +10554,8 @@ class Cast:
         # See `c.shift`: the print before anything lengthens it, so the
         # arrival can say how much of the extra was actually used.
         origin = squares(self.world, mover)
-        if to is not None and squares_ == 0:
+        named = to is not None and squares_ == 0
+        if named and to is not None:
             squares_ = min((_apart(at, to) for at in origin), default=0)
         printed = squares_
         # **The reach is asked per candidate square, not once.** An
@@ -10581,8 +10598,15 @@ class Cast:
             return far <= printed + self._extra_every(
                 mover, "teleport", dest=sq)
 
+        from .resolve import _mods
+
+        # Whoever uses the power sees where it goes, or the one who goes does. A row
+        # that names the very square, at no distance, has said otherwise.
+        asks = not (unseen or named or _mods(self.world, mover, "teleports_unseen", {}) > 0)
         options = [sq for sq in spread(origin, max(squares_, reach))
-                   if fits(sq) and allowed(sq)]
+                   if fits(sq) and allowed(sq) and not (
+                       asks and not sees_square(self.world, self.me, sq)
+                       and not (mover != self.me and sees_square(self.world, mover, sq)))]
         if into is not None:
             options = [sq for sq in options if into(sq)]
         if to is not None:

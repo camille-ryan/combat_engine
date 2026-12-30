@@ -90,5 +90,6 @@ def p11673(c: Cast) -> None:
         for sq in sorted(spread(beside, 1) - beside)
         if c.world.grid.inside(sq) and not c.in_squares([sq])
     ]
+    free = c.seen(free)
     if free:
         c.teleport(len(free), to=c.choose(free, "teleport beside the target"))

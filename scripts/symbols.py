@@ -200,7 +200,7 @@ CATEGORIES: dict[str, dict] = {
                 # across a removal from play, and falls back to the
                 # nearest unoccupied one. #1322.
                 "reappear",
-                "shift_as", "teleport", "teleport_as", "walk_toward",
+                "seen", "shift_as", "teleport", "teleport_as", "walk_toward",
                 # **Here rather than under "forced", and the distinction is
                 # load-bearing.** `c.steer` moves nobody: it constrains
                 # where a creature may move *itself*, by filtering what
@@ -1687,7 +1687,7 @@ READERS: dict[str, list[str]] = {
         # all". `p13701` has to ask the second **before** granting the
         # exemption itself, which is why the reader is public. #1341.
         "ignores_difficult", "kept_away_from", "leash_of", "line_of_effect",
-        "line_of_sight", "sight_squares",
+        "line_of_sight", "sees_square", "sight_squares",
         # Beside `sight_squares` because they are the pair and the same
         # sentence -- "its own squares, unless something lent it one" --
         # asked of two different things. That one answers where sight is

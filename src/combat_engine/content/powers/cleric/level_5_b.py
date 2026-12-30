@@ -325,6 +325,7 @@ def p7089(c: Cast) -> None:
         for sq in spread({c.there}, 1) - {c.there}
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     )
+    landing = c.seen(landing)
     spot = c.choose(landing, "where the ally arrives") if landing else None
     standing = c.world.get(friend, Position)
     if spot is not None and standing is not None:

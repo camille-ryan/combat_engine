@@ -279,7 +279,7 @@ def _free_near(c: Cast, of: int, radius: int = 1) -> Square | None:
     if here is None:
         return None
     grid = c.world.grid
-    for sq in sorted(spread({here}, radius)):
+    for sq in c.seen(sorted(spread({here}, radius)), rest=True):
         if sq != here and grid.occupant(sq) is None:
             return sq
     return None

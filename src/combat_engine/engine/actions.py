@@ -2666,17 +2666,18 @@ def _teleports(world: World, encounter: Encounter, actor: int) -> list[Action]:
     rather than doing anything when the row runs.
 
     **Destinations are not filtered for a clear path, deliberately.**
-    That is the whole of what teleporting is -- `movement.teleport`
-    refuses an occupied or illegal square and nothing else, so offering
-    every square within range is offering exactly what the printed line
-    allows. `reachable` would be the wrong reader: it walks.
+    That is the whole of what teleporting is: a square it can see and stand
+    in, whatever lies between. `reachable` would be the wrong reader: it walks.
     """
     from .grid import spread
+    from .query import sees_square
+    from .resolve import _mods
 
     out: list[Action] = []
     pos = world.get(actor, Position)
     if pos is None:
         return out
+    unseen = _mods(world, actor, "teleports_unseen", {}) > 0
     for (what, cost), squares in sorted(_granted(world, actor).items()):
         if what != "teleport":
             continue
@@ -2686,7 +2687,7 @@ def _teleports(world: World, encounter: Encounter, actor: int) -> list[Action]:
         for dest in sorted(spread(pos.squares, squares) - pos.squares):
             if not world.grid.passable(dest) or world.grid.occupant(dest):
                 continue
-            if not allowed(dest):
+            if not allowed(dest) or not (unseen or sees_square(world, actor, dest)):
                 continue
             out.append(Action(kind="teleport", cost=cost, dest=dest,
                               path=(dest,)))

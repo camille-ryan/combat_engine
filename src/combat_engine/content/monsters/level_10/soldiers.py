@@ -1648,6 +1648,7 @@ def m4964a3(c: Cast) -> None:
         if gone is not None:
             gone.on_end.append(lambda: _put_beside(c, victim, tree))
     beside = _beside(c, me, tree)
+    beside = c.seen(beside)
     if beside:
         c.teleport(8, to=c.world.decide(me, "teleport", beside, f"{c.ref}: back to it"))
 
@@ -1731,6 +1732,7 @@ def m4964a5(c: Cast) -> None:
     if tree is None:
         return
     beside = _beside(c, me, tree)
+    beside = c.seen(beside)
     if beside:
         where = c.world.decide(me, "teleport", beside, f"{c.ref}: back to its tree")
         c.teleport(6, to=where)

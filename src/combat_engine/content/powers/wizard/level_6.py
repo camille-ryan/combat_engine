@@ -416,6 +416,7 @@ def p14554(c: Cast) -> None:
             for sq in sorted(spread({vacated}, 5))
             if c.world.grid.passable(sq) and c.world.grid.occupant(sq) in (None, me)
         ]
+        room = c.seen(room)
         where = c.choose(room, f"{c.ref}: where you step back in")
         if where is not None:
             c.teleport(5, to=where)
@@ -688,6 +689,7 @@ def p6902(c: Cast) -> None:
         and c.world.grid.occupant(sq) in (None, me)
         and sq not in threatened
     ]
+    room = c.seen(room)
     where = c.choose(room, f"{c.ref}: where you step out to")
     if where is not None:
         c.teleport(5, to=where)

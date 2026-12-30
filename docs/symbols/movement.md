@@ -51,6 +51,8 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - The run of your own charge, for a row that is itself the blow. #2389.
 - `c.running_start(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - Count as having run up to a jump without having run up.
+- `c.seen(self, squares_: 'Iterable[Square]', *, rest: 'bool' = False) -> 'list[Square]'`
+  - Those of `squares_` this creature can see, in the order given. #2625.
 - `c.shift(self, squares_: 'int' = 1, *, who: 'int | None' = None, to: 'Square | None' = None, toward: 'int | None' = None, away_from: 'int | None' = None, share: 'bool' = False) -> 'bool'`
   - Shift, choosing the destination through the world's decider.
 - `c.shift_as(self, cost: 'ActionType', squares_: 'int' = 1, *, on: 'int | None' = None, until: 'When' = <When.STANCE: 'stance'>) -> 'Effect | None'`
@@ -59,7 +61,7 @@ Verbs that move a creature. The **mode** it travels in -- fly, swim, burrow -- i
   - "When a power lets you shift, you can instead move that
 - `c.steer(self, square: 'Square | None' = None, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">) -> 'Effect | None'`
   - "You determine the first square the creature moves to."
-- `c.teleport(self, squares_: 'int', *, who: 'int | None' = None, to: 'Square | None' = None, toward: 'int | None' = None, away_from: 'int | None' = None, into: 'Callable[[Square], bool] | None' = None, share: 'bool' = False) -> 'bool'`
+- `c.teleport(self, squares_: 'int', *, who: 'int | None' = None, to: 'Square | None' = None, toward: 'int | None' = None, away_from: 'int | None' = None, into: 'Callable[[Square], bool] | None' = None, share: 'bool' = False, unseen: 'bool' = False) -> 'bool'`
   - Blink somewhere. `to` names the square, as `c.shift` already allowed.
 - `c.teleport_as(self, cost: 'ActionType', squares_: 'int' = 1, *, on: 'int | None' = None, until: 'When' = <When.STANCE: 'stance'>) -> 'Effect | None'`
   - "You can teleport 3 squares as a move action."

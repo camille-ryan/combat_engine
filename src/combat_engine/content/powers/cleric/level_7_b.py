@@ -156,6 +156,7 @@ def p12640(c: Cast) -> None:
         for sq in spread(squares(c.world, victim), 1)
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None
     )
+    landing = c.seen(landing)
     if not landing:
         return
     who = c.choose(sorted(c.within(5, side="ally")), "who steps in beside it")

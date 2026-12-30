@@ -112,7 +112,7 @@ def _free_square_beside(c: Cast, who: int) -> Square | None:
     op will pick the square, and an occupied one is simply refused.
     """
     taken = squares(c.world, who)
-    for sq in sorted(spread(taken, 1) - taken):
+    for sq in c.seen(sorted(spread(taken, 1) - taken), rest=True):
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) is None:
             return sq
     return None

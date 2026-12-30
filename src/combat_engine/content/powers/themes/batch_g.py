@@ -2443,11 +2443,10 @@ def p16020(c: Cast) -> None:
     own turn, which is `query.since_turn_began`. `TurnEnd` is an ordinary
     declared trigger; nineteen rows in the tree already react to one.
 
-    The teleport names its square, which is how it ignores line of sight.
     """
     foe = c.trigger.actor
     for sq in sorted(query.spread(query.squares(c.world, foe), 1)):
-        if c.teleport(c.distance(foe) + 1, to=sq):
+        if c.teleport(c.distance(foe) + 1, to=sq, unseen=True):
             return
 
 

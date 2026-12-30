@@ -29,4 +29,5 @@ def beside(c: Cast, who: int | None) -> Square | None:
         for sq in ringing(c, who)
         if c.world.grid.passable(sq) and c.world.grid.occupant(sq) in (None, c.me)
     )
+    room = c.seen(room) or room
     return c.choose(room, f"{c.ref}: where you land") if room else None

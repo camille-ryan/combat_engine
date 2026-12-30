@@ -10178,90 +10178,109 @@ def a_shift_is_priced_as_safe(out: Result) -> None:
              " are, when some of them cost a swing", f"{away}")
 
 
-def a_teleport_asks_nothing_about_sight(out: Result) -> None:
-    """`i3469x1` is an empty body, and these are the two clauses it prints.
+def a_teleport_needs_sight_of_where_it_ends(out: Result) -> None:
+    """PHB 287: *"You have to be able to see your destination."* #2625.
 
-    *"You do not need line of sight to a space you have seen"* and a
-    teleport into an occupied space *"fails and spends the power"*. Both
-    already hold for every creature, so the row has nothing to write --
-    and it carried `todo=` for it, refusing the item's property in play.
-    #1499.
-
-    The engine-wide question of whether a teleport **should** require
-    sight is `#1439`: open, 528 calling rows, and a balance decision. This
-    rule asserts only what is true today, which is what an empty body
-    rests on.
-
-    Two arms, and the second is the one that could silently stop meaning
-    anything: a teleport onto an occupied square must fail **and** the use
-    must still be gone. `dsl.use` spends after the body whatever it
-    returned, so the second half is about `use` and not about `c.teleport`.
-
-    **The occupancy refusal is enforced TWICE, which a passing plant is
-    what found.** Removing `Cast.teleport`'s own
-    `grid.occupant(s) in (None, mover)` test from `fits` left all five
-    assertions green: with the square back in `options`, `c.teleport`
-    goes on to call `movement.teleport`, whose `step(..., through=share)`
-    reaches `_clear` and refuses it there. So the row's clause holds on
-    two independent guards and breaking either one alone is invisible,
-    which also means this rule's first draft attributed the refusal to
-    the wrong one of them.
-
-    Both arms do red with **both** off (`fits` loosened and `through=True`
-    forced), which is the honest plant for a doubly-guarded property: the
-    assertion moves when the behaviour moves, and not when one of two
-    redundant gates is removed.
+    A wall stops it where there is no seeing past, though nothing else between does. A
+    card that says no sight is needed is let off, and so is whoever wears `i3469x1`.
     """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import _teleports
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
-    from combat_engine.engine.movement import reachable
-    from combat_engine.engine.query import line_of_sight
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.query import sees_square
+    from combat_engine.engine.types import ActionType, Condition, Team
 
-    # ---- sight is not consulted for a destination
-    world, me, _ = _board("i3469x1", 1)
-    c = Cast(world=world, me=me, ref="drivers")
-    here = world.need(me, Position).square
-    blind = [sq for sq in sorted(reachable(world, me, 6))
-             if sq != here and not line_of_sight(world, me, sq)]
-    out.that(bool(blind),
-             "the board offers a square this creature cannot see -- the"
-             " premise, because an arm that teleports somewhere visible"
-             " asserts nothing about sight",
-             f"{len(blind)} unseen reachable square(s), e.g. {blind[:3]}")
-    if blind:
-        reach = max(abs(blind[0][0] - here[0]), abs(blind[0][1] - here[1]))
-        went = c.teleport(reach, who=me, to=blind[0])
-        out.that(bool(went) and world.need(me, Position).square == blind[0],
-                 "and a teleport lands there anyway: nothing in"
-                 " `movement.py` consults `line_of_sight` for a"
-                 " destination, so i3469x1's waiver grants what every"
-                 " creature already has",
-                 f"teleported={went}, now at"
-                 f" {world.need(me, Position).square}")
+    behind, open_ = (9, 5), (5, 9)
 
-    # ---- an occupied square fails, and the use is gone regardless
-    world, me, _ = _board("i3469x1", 1)
-    c = Cast(world=world, me=me, ref="drivers")
-    foes = c.enemies()
-    out.that(bool(foes), "somebody else is standing somewhere -- the premise")
-    if foes:
-        taken = world.need(sorted(foes)[0], Position).square
-        before = world.need(me, Position).square
-        reach = max(abs(taken[0] - before[0]), abs(taken[1] - before[1]))
-        went = c.teleport(reach, who=me, to=taken)
-        out.that(not went and world.need(me, Position).square == before,
-                 "a teleport aimed at an occupied space fails and nobody"
-                 " moves, which is the half of i3469x1's card that reads"
-                 " as a penalty. Refused TWICE -- `fits` keeps the square"
-                 " out of `options`, and `step`'s `_clear` refuses it"
-                 " again -- so this reds only with both guards off",
-                 f"teleported={went}, still at"
-                 f" {world.need(me, Position).square}")
-        out.that(world.need(me, Position).square == before,
-                 "and the mover is where it started rather than somewhere"
-                 " else the decider liked, so the refusal is a refusal and"
-                 " not a redirect",
-                 f"{before} -> {world.need(me, Position).square}")
+    def yard(cut: bool = True) -> tuple[World, int, int, Cast]:
+        """A wall across the board, and one hero to its left."""
+        world = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(world, "m75", (12, 5), team=Team.ENEMY)
+        if cut:
+            world.grid.blocking |= {(7, y) for y in range(12)}
+        return world, me, foe, Cast(world=world, me=me, ref="drivers", target=me, targets=[me])
+
+    def at(world: World, who: int) -> tuple[int, int]:
+        return world.need(who, Position).square
+
+    world, me, foe, c = yard()
+    out.that(not c.teleport(6, to=behind) and at(world, me) == (5, 5),
+             "**nobody teleports to a square behind a wall**", str(at(world, me)))
+    out.that(c.teleport(6, to=open_), "and an open square is no trouble")
+    world, me, foe, c = yard(cut=False)
+    out.that(c.teleport(6, to=behind), "nor is the same square with no wall")
+
+    asked: list[Any] = []
+
+    def pick(_actor: int, kind: Any, options: Any, prompt: str = "") -> Any:
+        if kind == "teleport":
+            asked.extend(options)
+        return options[0]
+
+    world, me, foe, c = yard()
+    world.decider = pick
+    c.teleport(6)
+    out.that(bool(asked) and all(x < 7 for x, _ in asked),
+             "**the squares offered are those in sight**", str(sorted(asked)[-3:]))
+
+    world, me, foe, c = yard()
+    enc = Encounter(world)
+    c.grant_action("teleport", ActionType.FREE, squares_=6, on=me, until=When.ENCOUNTER)
+    enc.start()
+    offers = {a.dest for a in _teleports(world, enc, me)}
+    out.that(bool(offers) and all(d is not None and d[0] < 7 for d in offers),
+             "**and so are those on the page's list of actions**", str(len(offers)))
+
+    # The wall with a hole in it, and what else sight stops at.
+    world, me, foe, c = yard()
+    world.grid.blocking -= {(7, 5)}
+    out.that(c.teleport(6, to=behind), "through a gap one sees past the wall")
+    world, me, foe, c = yard(cut=False)
+    c.zone({(7, y) for y in range(12)}, blocks_sight=True, until=When.ENCOUNTER,
+           seen_through="darkvision")
+    out.that(not c.teleport(6, to=behind), "**a dark cloud between them stops it**")
+    c.darkvision(on=me)
+    out.that(c.teleport(6, to=behind), "and not for whoever sees through it")
+    world, me, foe, c = yard(cut=False)
+    c.condition(Condition.BLINDED, on=me)
+    out.that(not c.teleport(6, to=open_), "**the blind teleport nowhere**")
+    world, me, foe, c = yard(cut=False)
+    Cast(world=world, me=foe, ref="drivers", target=me, targets=[me]).sight_range(
+        3, until=When.ENCOUNTER)
+    out.that(not sees_square(world, me, behind) and sees_square(world, me, (7, 5)),
+             "sight cut to three squares is cut for squares too")
+
+    # One that the mover sees and the caster doesn't, and one that neither does.
+    world, me, foe, c = yard()
+    out.that(c.teleport(3, who=foe, to=(10, 5)),
+             "whoever is teleported may be the one who sees the square")
+
+    # A row that picks its own square looks for one in sight.
+    world, me, foe, c = yard()
+    out.that(c.seen([behind, open_]) == [open_] and c.seen([behind, open_], rest=True)
+             == [open_, behind], "`c.seen` keeps those in sight, or puts them first")
+
+    # The cards that say no sight is needed.
+    for ref in ("p662", "p13809", "p16477", "i805p1", "m1405a13", "m6408a6"):
+        world, me, foe, _ = yard()
+        world.decider = lambda _a, kind, options, prompt="": (
+            max(options) if kind == "teleport" else options[0])
+        REGISTRY[ref].body(Cast(world=world, me=me, ref=ref, target=me, targets=[me]))
+        out.that(at(world, me)[0] > 7, f"**{ref}: no sight needed**", str(at(world, me)))
+    world, me, foe, c = yard()
+    REGISTRY["i3469x1"].body(Cast(world=world, me=me, ref="i3469x1"))
+    out.that(c.teleport(6, to=behind), "**i3469x1: nor for whoever wears it**")
+
+    # What a teleport never does.
+    world, me, foe, c = yard(cut=False)
+    out.that(not c.teleport(9, to=(12, 5)) and at(world, me) == (5, 5),
+             "an occupied square is refused, and the mover stays put")
 
 
 def the_last_two_target_lines_of_that_census(out: Result) -> None:
@@ -244670,11 +244689,8 @@ DRIVERS = {
         "the AI charges a shift for no free swing, and weighs it and the nearest safe"
         " squares beside the rest",
     ),
-    "a_teleport_asks_nothing_about_sight": (
-        a_teleport_asks_nothing_about_sight,
-        "i3469x1's empty body: no sight is needed to a destination, and an"
-        " occupied one fails",
-    ),
+    "teleport_in_sight": (a_teleport_needs_sight_of_where_it_ends,
+                          "a teleport ends where somebody can see (#2625)"),
     "an_instinctive_swing_is_told_from_a_commanded_one": (
         an_instinctive_swing_is_told_from_a_commanded_one,
         "f1876's +1 reaches a summon's instinctive attack and not a"

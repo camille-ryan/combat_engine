@@ -1136,7 +1136,7 @@ def m1405a12(c: Cast) -> None:
     keywords=[Keyword.TELEPORTATION],
 )
 def m1405a13(c: Cast) -> None:
-    c.teleport(6)
+    c.teleport(6, unseen=True)
 
 
 # ==========================================================================

@@ -419,6 +419,7 @@ def m115702a2(c: Cast) -> None:
         for sq in spread(query_squares(world, me), 8)
         if sq in wooded and grid.passable(sq) and grid.occupant(sq) in (None, me)
     )
+    options = c.seen(options)
     dest = c.choose(options, f"{c.ref}: blink to a square beside a tree")
     if dest is not None:
         c.teleport(8, to=dest)

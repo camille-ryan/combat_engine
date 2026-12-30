@@ -1216,7 +1216,7 @@ def m6408a6(c: Cast) -> None:
     if going is not None and veil is not None:
         going.on_end.append(lambda: c.end_effect(veil))
     until_its_attack_is_over(c, going, veil, listen=When.ENCOUNTER)
-    c.teleport(10)
+    c.teleport(10, unseen=True)
 
 @power(
     "m6408a7",

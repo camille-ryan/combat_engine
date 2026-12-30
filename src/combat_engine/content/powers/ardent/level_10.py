@@ -315,5 +315,6 @@ def p12967(c: Cast) -> None:
         for sq in sorted(spread({pos.square}, 1))
         if sq != pos.square and not c.in_squares([sq])
     ]
+    free = c.seen(free)
     if free:
         c.teleport(40, who=who, to=free[0])

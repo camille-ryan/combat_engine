@@ -90,6 +90,7 @@ def p10320(c: Cast) -> None:
         and c.world.grid.passable(sq)
         and c.world.grid.occupant(sq) in (None, victim)
     )
+    room = c.seen(room)
     where = c.choose(room, f"{c.ref}: where it comes out") if room else None
     if where is not None:
         c.teleport(far, who=victim, to=where)
