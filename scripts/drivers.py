@@ -131454,6 +131454,67 @@ def it_does_not_count_on_a_charge_it_cannot_make(out: Result) -> None:
              "and with its walk used up it can't charge any more")
 
 
+def it_counts_what_blinding_spoils(out: Result) -> None:
+    """Going blind costs -5 with a melee or ranged attack, and nothing with an area. #2649.
+
+    The AI read a flat penalty off the condition, and the condition has none any more:
+    the -5 is for a target one can't see. #2644.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.query import cover_between
+    from combat_engine.engine.types import Condition, Cover
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    def lost(ref: str, wall: bool = False, hidden: bool = False, **laid: Any) -> float:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(3))
+        cls = "swordmage" if ref == BURST else "fighter"
+        me = chargen.spawn(w, chargen.Character(cls, 15, [], race="r7"), (6, 6))
+        foe = spawn(w, "m80", (9, 7) if wall else (7, 7))
+        if wall:
+            w.grid.blocking.add((8, 7))
+            out.that(cover_between(w, me, foe, melee=True) == Cover.PARTIAL,
+                     "the corner is cover")
+        w.need(me, Powers).known = [ref]
+        Encounter(w).start()
+        if hidden:
+            Cast(w, foe, "driver:hides").condition(
+                Condition.BLINDED, on=me, until=When.ENCOUNTER)
+        threat.keep_up(w)
+        return threat.denial(w, me, [threat.Laid(when=When.EONT, **laid)])
+
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mod
+    from combat_engine.engine.dsl import get
+
+    blind = {"conditions": (Condition.BLINDED,)}
+    SWING, BURST = "mba", "p1710"
+    def minus(n: int) -> dict[str, Any]:
+        return {"mods": (Mod("attack", -n),)}
+
+    three, eight = (lost(SWING, **minus(n)) for n in (3, 8))
+    out.that(0 < three < eight, "each point still counts: the hero hits often enough",
+             f"{three:.3f}, {eight:.3f}")
+    out.that(get(BURST).reach.kind == "close_burst", "the area attack is a close burst")
+
+    got, five = lost(SWING, **blind), lost(SWING, **minus(5))
+    out.that(got > 0 and abs(got - five) < 1e-6,
+             "blind, a swing loses what -5 to hit takes", f"{got:.3f}, {five:.3f}")
+    got = lost(BURST, **blind)
+    out.that(got == 0 and lost(BURST, **minus(5)) > 0, "a close burst loses nothing", f"{got}")
+    got, three = lost(SWING, wall=True, **blind), lost(SWING, wall=True, **minus(3))
+    out.that(got > 0 and abs(got - three) < 1e-6,
+             "round a corner it already pays 2, so only 3 more", f"{got:.3f}, {three:.3f}")
+    got = lost(SWING, hidden=True, **blind)
+    out.that(got == 0, "and who is blind already loses nothing more", f"{got}")
+
+
 def it_counts_a_lowered_defence(out: Result) -> None:
     """An attack that lowers a defence helps the friends who aim at that defence. #2634.
 
@@ -240582,6 +240643,10 @@ DRIVERS = {
         the_ai_takes_a_stance_worth_having,
         "the AI takes a stance for what it adds to its blows, stays in it, and does"
         " not spend a daily just to be in one (#1923)",
+    ),
+    "blinding_spoils_aim": (
+        it_counts_what_blinding_spoils,
+        "blinding a foe costs its melee and ranged attacks 5, in the AI's price (#2649)",
     ),
     "lowered_defence": (
         it_counts_a_lowered_defence,

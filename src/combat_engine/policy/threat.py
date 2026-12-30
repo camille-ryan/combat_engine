@@ -3116,6 +3116,8 @@ class Pinned:
     one_action: bool = False
     #: Somebody else chooses what it does, and makes it hit its own friends. #2587.
     turned: bool = False
+    #: It sees nobody, which spoils the aim of some blows and not of others: `_unsighted`.
+    blind: bool = False
 
 
 def from_rules(conds: Sequence[Condition], mods: Sequence[Any] = ()) -> Pinned:
@@ -3146,6 +3148,7 @@ def from_rules(conds: Sequence[Condition], mods: Sequence[Any] = ()) -> Pinned:
             attack=out.attack + r.attack,
             one_action=out.one_action or r.one_action,
             turned=out.turned or cond is Condition.DOMINATED,
+            blind=out.blind or r.blind,
         )
     extra = sum(m.value for m in mods if getattr(m, "what", "") == "attack")
     if extra:
@@ -3260,6 +3263,27 @@ def per_round(world: Any, eid: int, pin: Pinned | None = None,
     return got
 
 
+def _unsighted(world: Any, eid: int, ref: str, target: int) -> int:
+    """What going blind would take off this blow's roll. #2649.
+
+    As much as not seeing the target costs, which only a melee or a ranged attack pays.
+    It doesn't add to cover, and who can't see this one already pays it already.
+    """
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.query import cover_between
+    from combat_engine.engine.types import Cover
+
+    p = get(ref)
+    if p is None or p.reach is None or p.reach.kind in (
+            "close_burst", "close_blast", "area_burst", "wall"):
+        return 0
+    if unseen_by(world, eid, target):
+        return 0
+    paid = cover_between(world, eid, target, ranged=p.reach.kind.startswith("ranged"),
+                         melee=p.reach.kind.startswith("melee"))
+    return max(0, int(Cover.SUPERIOR) - int(paid))
+
+
 def _per_round(world: Any, eid: int, pin: Pinned | None,
                *, anywhere: bool, where: Any = None) -> float:
     """`per_round` without the memo. Split so the cache has one entry point."""
@@ -3308,7 +3332,9 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
     for top, times, ref, target in tries:
         if top <= best:
             break
-        got = expected_vs(world, eid, ref, target, attack=pin.attack if pin else 0) * times
+        off = 0 if pin is None else pin.attack - (
+            _unsighted(world, eid, ref, target) if pin.blind else 0)
+        got = expected_vs(world, eid, ref, target, attack=off) * times
         best = max(best, got)
     # `Rules.weakened`: the damage it deals is halved
     return best / 2 if pin is not None and pin.weakened else best
