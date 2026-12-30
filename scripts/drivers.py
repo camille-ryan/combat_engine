@@ -119922,7 +119922,7 @@ def a_hit_that_is_refused_misses(out: Result) -> None:
         out.that(got[:2] == (0, ["Hit", "Miss"]), f"**{ref}: it is a miss, and does nothing**",
                  str(got))
     out.that(shot("i3467p1", "friend")[0] == 0, "a friend beside you is spared as well")
-    out.that(shot("i3467p1", "far") == (lost, ["Hit"], 1) == shot("i3467p1", "foe"),
+    out.that(shot("i3467p1", "far") == (lost, ["Hit"], 0) == shot("i3467p1", "foe"),
              "one 7 squares off is not, nor a foe, and the power is kept",
              f"{shot('i3467p1', 'far')} {shot('i3467p1', 'foe')}")
 
