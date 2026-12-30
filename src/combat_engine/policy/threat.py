@@ -259,10 +259,12 @@ VERDICT = "verdict"
 PLACED = {VS, CHANCE, ROUND_OF, BEST_CASE, DENIED, INCOMING, BEST_HIT}
 
 
-#: The modifiers a row's estimate reads. The last two say whether its owner has combat
-#: advantage, which is part of the chance to hit. #2137.
+#: The modifiers a row's estimate reads. Two say whether its owner has combat advantage,
+#: which is part of the chance to hit. #2137. The last ones are how far it goes. #2664.
 _PRICED = frozenset({"damage", "crit_damage", "attack", "crit_range",
-                     "gains_ca_when", "no_ca_gained"})
+                     "gains_ca_when", "no_ca_gained",
+                     *(f"{far}{more}" for far in ("reach", "range", "within", "blast_size")
+                       for more in ("", " times"))})
 
 
 def _passing(world: Any, eid: int) -> set[int]:

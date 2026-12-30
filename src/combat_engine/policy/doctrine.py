@@ -885,7 +885,8 @@ NO_OPENING = _SAFE | {
 }
 #: Who may swing at a creature as it moves, and from where, per (round, creature).
 OPENERS = "openers"
-T.PLACED |= {FOES, BEST, COVER, OPENERS}
+# Whether a power has anybody to aim at, and whom a trap reaches, change with a step. #2664.
+T.PLACED |= {FOES, BEST, COVER, OPENERS, INERT, TRAPS}
 
 def _round(world: Any) -> int:
     return getattr(world, "round", 0)

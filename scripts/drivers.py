@@ -131620,6 +131620,76 @@ def it_forgets_what_was_asked_before_the_start(out: Result) -> None:
              f"{asked:.2f}, {fresh:.2f}")
 
 
+def it_drops_a_price_that_has_gone_old(out: Result) -> None:
+    """What was true before a step, or before a reach grew, isn't kept after it. #2664."""
+    import sqlite3
+    from random import Random
+
+    from combat_engine import chargen, db
+    from combat_engine.content.loader import spawn
+    from combat_engine.content.terrain import arm
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Mod, Position, Powers, Trap
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.traps import covers
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    def begun(cls: str, wide: int = 60) -> tuple[Any, int, int]:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(wide, 14), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character(cls, 10, [], race="r7"), (5, 7))
+        return w, me, spawn(w, "m80", (wide - 2, 7))
+
+    def goes(w: Any, who: int, to: tuple[int, int]) -> None:
+        """Somebody is put elsewhere, and something happens, so the AI looks again."""
+        w.need(who, Position).square = to
+        w.effects.apply(who, who, When.ENCOUNTER, label="driver:nothing")
+        threat.keep_up(w)
+
+    ref = "p10422"
+    w, me, foe = begun("wizard")
+    w.need(me, Powers).known.append(ref)
+    Encounter(w).start()
+    threat.keep_up(w)
+    far = D.inert(w, me, ref)
+    goes(w, foe, (6, 7))
+    out.that(far and not D.inert(w, me, ref),
+             "a power with nobody to aim at is wanted again once somebody comes near",
+             f"far {far}, near {D.inert(w, me, ref)}")
+
+    w, me, foe = begun("fighter", 20)
+    Encounter(w).start()
+    threat.keep_up(w)
+    blow = get("m80a0")
+    was = threat.how_far(w, foe, blow)
+    w.effects.apply(foe, foe, When.ENCOUNTER, label="driver:long",
+                    mods=((foe, Mod("reach", 4)),))
+    threat.keep_up(w)
+    out.that(threat.how_far(w, foe, blow) == was + 4, "a reach that grew is asked for again",
+             f"{was}, {threat.how_far(w, foe, blow)}")
+
+    con = sqlite3.connect(db.GAME)
+    con.row_factory = sqlite3.Row
+    row = dict(con.execute("SELECT * FROM trap WHERE ref = 't:931'").fetchone())
+    w, me, foe = begun("fighter", 20)
+    eid = arm(w, (9, 7), level=row["level"], ref="t:931", pick=Random(1), printed=row)
+    w.need(eid, Trap).found = True
+    Encounter(w).start()
+    threat.keep_up(w)
+    area = covers(w, eid)
+    out_, in_ = (next((x, y) for x in range(1, 18) for y in range(1, 13)
+                      if ((x, y) in area) is want and (x, y) != (9, 7)) for want in (False, True))
+    goes(w, me, out_)
+    away = D.trap_threat(w, me, eid)
+    goes(w, me, in_)
+    close = D.trap_threat(w, me, eid)
+    out.that(close > away, "a trap threatens more once somebody has stepped into its reach",
+             f"{away:.1f}, {close:.1f}")
+
+
 def it_counts_what_blinding_spoils(out: Result) -> None:
     """Going blind costs -5 with a melee or ranged attack, and nothing with an area. #2649.
 
@@ -131797,6 +131867,7 @@ def it_walks_to_a_friend_who_is_down(out: Result) -> None:
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Health, Powers
+    from combat_engine.engine.query import alive
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat
 
@@ -131851,6 +131922,12 @@ def it_walks_to_a_friend_who_is_down(out: Result) -> None:
     got = gain(fine, BESIDE)
     out.that(near(got, 0.0) and not D.helps(*fine[:3]),
              "nor is walking up to a friend who stands", f"{got}")
+    w, enc, me, (pal,) = dead = posed("fighter", (9, 5))
+    Cast(world=w, me=me, ref="mba").flat(w.need(pal, Health).max_hp * 3, on=pal)
+    threat.keep_up(w)
+    got = gain(dead, BESIDE)
+    out.that(not alive(w, pal) and near(got, 0.0) and not D.helps(w, enc, me),
+             "nor is walking up to a friend who is dead", f"{got}")
     w, enc, me, _ = far
     w.need(me, Budget).standard = 0
     threat.keep_up(w)
@@ -240838,6 +240915,10 @@ DRIVERS = {
     "worth_inside": (
         it_sees_what_an_area_does_for_those_inside,
         "a power that helps friends or hinders enemies inside its area is worth it (#2629)",
+    ),
+    "old_prices": (
+        it_drops_a_price_that_has_gone_old,
+        "a price isn't kept once a step or a longer reach has changed it (#2664)",
     ),
     "walks_to_help": (
         it_walks_to_a_friend_who_is_down,
