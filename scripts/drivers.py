@@ -80812,6 +80812,86 @@ def what_the_notes_said_was_missing_is_there(out: Result) -> None:
              "**p15911: a jump or a fall this turn gives combat advantage, a walk doesn't**")
 
 
+def four_feats_do_their_whole_card(out: Result) -> None:
+    """Feats whose notes said a narrowing couldn't be asked. #2388."""
+    from types import SimpleNamespace
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import REGISTRY, Trigger
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Dropped, Hit
+    from combat_engine.engine.movement import shift
+    from combat_engine.engine.query import granted_actions
+    from combat_engine.engine.resolve import AttackResult
+    from combat_engine.engine.types import Condition, Team
+
+    def board(ref: str) -> tuple[World, int, int, int, Cast]:
+        world = World(Grid(24, 16), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        me = chargen.spawn(world, chargen.Character("cleric", 5, [], race="r7"), (5, 5))
+        mate = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 6))
+        foe = loader.spawn(world, "m75", (6, 6), team=Team.ENEMY)
+        return world, me, mate, foe, Cast(world=world, me=me, ref=ref, target=me, targets=[me])
+
+    # f1030: one shift, and only before anything else.
+    for first in ("shift", "a power"):
+        world, me, mate, foe, c = board("f1030")
+        c.trigger = SimpleNamespace(actor=mate)
+        REGISTRY["f1030"].body(c)
+        out.that(("shift", "free") in granted_actions(world, mate), "f1030 offers the ally a shift")
+        if first == "shift":
+            shift(world, mate, (4, 7))
+        else:
+            Cast(world=world, me=mate, ref="mba", target=foe, targets=[foe]).basic(on=foe)
+        out.that(("shift", "free") not in granted_actions(world, mate),
+                 f"**f1030: and no more once they did {first}**")
+
+    # f444: a saving throw against anything.
+    for held in (False, True):
+        world, me, mate, foe, c = board("p2485")
+        if held:
+            world.need(me, Powers).known.append("f444")
+        Cast(world=world, me=foe, ref="mba", target=me, targets=[me]).condition(
+            Condition.SLOWED, on=me, until=When.SAVE_ENDS)
+        world.rng.loaded = 19
+        REGISTRY["p2485"].body(c)
+        out.that(c.is_(Condition.SLOWED, on=me) is not held,
+                 "**f444: p2485 saves against being slowed**" if held
+                 else "p2485 alone saves only against ongoing damage")
+
+    # f3106: my effect, not anybody's.
+    for by_me in (True, False):
+        world, me, mate, foe, c = board("f3106")
+        REGISTRY["f3106"].body(c)
+        lays = Cast(world=world, me=me if by_me else mate, ref="mba", target=foe, targets=[foe])
+        lays.condition(Condition.SLOWED, on=foe, until=When.SAVE_ENDS)
+        # And something of mine that no save ends.
+        c.condition(Condition.DAZED, on=foe, until=When.ENCOUNTER)
+        world.rng.loaded = 2
+        Cast(world=world, me=foe, ref="mba", target=foe, targets=[foe]).save(on=foe)
+        out.that(world.need(me, Health).temp == (5 if by_me else 0),
+                 "f3106 pays when a foe fails against my effect" if by_me
+                 else "**f3106: a friend's effect pays me nothing**")
+
+    # f3696b: the fallen granted combat advantage.
+    answers = REGISTRY["f3696b"].on
+    assert isinstance(answers, Trigger)
+    when = answers.when
+    for edge in (True, False):
+        world, me, mate, foe, c = board("f3696b")
+        blow = Hit(attacker=mate, target=foe, power="mba", critical=False)
+        blow.result = AttackResult(hit=True, advantage=edge)
+        world.bus.emit(blow)
+        fell = Dropped(actor=foe, dead=True, source=mate)
+        out.that(when(world, me, fell) is edge,
+                 "f3696b answers a foe struck with combat advantage" if edge
+                 else "**f3696b doesn't answer one struck without**")
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -243143,6 +243223,8 @@ DRIVERS = {
                        "the dying with no surges left get 1 hit point (#2661)"),
     "notes_now_written": (what_the_notes_said_was_missing_is_there,
                           "hero rows do what their notes said they could not (#2388)"),
+    "whole_feats": (four_feats_do_their_whole_card,
+                    "f444, f1030, f3106 and f3696b do their whole card (#2388)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

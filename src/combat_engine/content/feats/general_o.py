@@ -1553,16 +1553,15 @@ def f3102(c: Cast) -> None:
 @power("f3106", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f3106(c: Cast) -> None:
-    """"An effect you imposed" is `c.suffering`, which is the only thing
-    that knows who laid what -- and it cannot be asked from a trigger
-    predicate, which is handed `(world, me, event)` and no `Cast`. So
-    this is a trait with a watch rather than a declared trigger."""
+    """"An effect you imposed": `SavingThrow.against` is the effect's own text, so the
+    one that wasn't shaken off is found by it, and says who laid it."""
     me = c.me
 
     def failed(ev: Any) -> None:
-        if ev.saved or ev.actor == me:
+        if ev.saved or ev.actor not in c.enemies():
             return
-        if ev.actor in c.suffering():
+        if any(eff.source == me and str(eff) == ev.against
+               for eff in c.world.effects.of(ev.actor)):
             c.temp_hp(5, on=me)
 
     c.watch(SavingThrow, failed, on=me, until=When.ENCOUNTER)

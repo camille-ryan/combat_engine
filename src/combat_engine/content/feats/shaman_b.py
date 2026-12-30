@@ -69,6 +69,7 @@ from combat_engine.engine import (
     ForcedMove,
     Hit,
     Moved,
+    MoveStart,
     PowerUsed,
     Relation,
     RelationSet,
@@ -279,10 +280,19 @@ def f1887(c: Cast) -> None:
        on=Trigger(TurnStart, _mate_beside_spirit,
                   "an ally starts its turn beside the spirit"))
 def f1030(c: Cast) -> None:
-    """"As the first action during his or her turn" is an ordering rule
-    the action menu has no way to express; the shift itself is granted
-    for the turn it was earned in and expires with it."""
-    c.grant_action("shift", FREE, on=c.trigger.actor, until=When.EOT)
+    """"As the first action during his or her turn": whatever they do first ends the
+    offer, the shift itself with it."""
+    who = c.trigger.actor
+    offer = c.grant_action("shift", FREE, on=who, until=When.EOT)
+    if offer is None:
+        return
+
+    def acted(ev: ActionSpent | MoveStart | PowerUsed) -> None:
+        if ev.actor == who:
+            c.end_effect(offer)
+
+    for first in (ActionSpent, MoveStart, PowerUsed):
+        c.watch(first, acted, on=who, until=When.EOT)
 
 
 @power("f1862", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

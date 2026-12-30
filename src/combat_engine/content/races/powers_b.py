@@ -1021,7 +1021,12 @@ def p2485(c: Cast) -> None:
     if c.feat("f443"):
         temp += min(trait_gated_worn(c.world, c.me), c.con_mod)
     c.temp_hp(temp, on=c.me)
-    c.save(on=c.me, against="ongoing")
+    # `f444`: "against any effect instead of only an effect that deals ongoing damage".
+    # The plain card first: the AI prices the first throw it reads here.
+    if not c.feat("f444"):
+        c.save(on=c.me, against="ongoing")
+    else:
+        c.save(on=c.me)
     if c.bloodied(c.me):
         c.heal(amount, on=c.me)
 
