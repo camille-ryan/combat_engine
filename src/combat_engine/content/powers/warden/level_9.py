@@ -122,13 +122,8 @@ def p5128(c: Cast) -> None:
     turns, which is what the rule is."""
     c.heal(c.surge_value(c.me), on=c.me)
     form = assume(c)
-    mending = c.con_mod
-
-    def regenerate(ev: TurnStart) -> None:
-        if ev.actor == c.me and mending > 0:
-            c.heal(mending, on=c.me)
-
-    while_in(c, form, c.watch(TurnStart, regenerate, until=When.ENCOUNTER))
+    if c.con_mod > 0:
+        while_in(c, form, c.regeneration(c.con_mod, on=c.me, until=When.ENCOUNTER))
 
 
 @power(

@@ -126,7 +126,7 @@ from combat_engine.engine.events import (
     ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import adjacent, allies, distance_between, team
+from combat_engine.engine.query import adjacent, allies, distance_between, inside_count, team
 from combat_engine.engine.query import holding as held_by
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.triggers import (
@@ -1337,35 +1337,22 @@ def m1652a7(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=8),
     damage=Damage("1d6", 5),
-    dropped=("query.line_of_sight(inside=)",),
+    requires=lambda world, eid: not inside_count(world, eid),
+    requires_text="the m3511 must not have swallowed a creature",
 )
 def m3511a0(c: Cast) -> None:
-    """Being inside the creature is modelled as what the card says it does --
-    stunned and burning, both ended by one save. What is dropped is the rest
-    of being swallowed: nothing has line of sight or effect to the victim, and
-    only one creature can be held at a time, so the row is not refused while
-    it already has somebody.
-    **Half of what `c.swallowed()` named now exists, so the marker is
-    narrowed.** `Relation.SWALLOWED_BY` records *inside whom* and
-    `query.inside_count` answers the capacity rule, both off one store
-    rather than a per-file label (#1489). What is left here is the sight
-    half, which is why the symbol names that and not swallowing: a
-    creature inside another has line of sight and effect **only** to its
-    host, and nobody has either to it. `query.sealed` is still the wrong
-    verb -- it cuts line of effect to everybody including the host -- and
-    the one-way version does not exist.
-    """
+    """One save ends all of it. Only one at a time, and no biting with somebody inside."""
     if not c.strike():
         return
     c.hit()
     victim = c.target
     if victim is not None and c.size_of(on=victim) in _SMALL_ENOUGH:
-        c.condition(
+        c.shut_in(c.carries(c.condition(
             Condition.STUNNED,
             until=When.SAVE_ENDS,
             on=victim,
             ongoing=(5, DamageType.UNTYPED),
-        )
+        ), on=victim), on=victim)
 
 
 @power(

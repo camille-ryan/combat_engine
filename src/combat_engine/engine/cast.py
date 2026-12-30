@@ -4591,8 +4591,10 @@ class Cast:
         `c.mod` alone would miss every `c.int_mod` in the tree -- which is
         most of the call sites.
 
-        `ability:<value>` is the key, so "+1 to your Intelligence
-        modifier" is one modifier rather than a field on `Stats`. That
+        `modifier:<value>` is the key, so "+1 to your Intelligence
+        modifier" is one modifier rather than a field on `Stats`. It isn't
+        `ability:<value>`, which is a bonus to ability checks alone: a +1 to
+        Dexterity checks raised the damage of every such attack. #2613. That
         matters for the printed last sentence: *"this does not change your
         Intelligence modifier for any other purpose"*, so the score and
         the attack bonus are both untouched.
@@ -4610,8 +4612,8 @@ class Cast:
         # rule's own arm; it is the second time this default has caught
         # me inside the engine today.
         return part(self.stats.mod(a), "ability", a.value) + Sum(
-            raised := self.total(f"ability:{a.value}", on=self.me),
-            settled(mod_shares(self.world.get(self.me, Mods), f"ability:{a.value}", {}),
+            raised := self.total(f"modifier:{a.value}", on=self.me),
+            settled(mod_shares(self.world.get(self.me, Mods), f"modifier:{a.value}", {}),
                     raised))
 
     def ability_bonus(
@@ -4653,7 +4655,7 @@ class Cast:
         if who is None or not amount:
             return None
         return self.bonus(
-            f"ability:{a.value}", amount, on=who, until=until, kind=kind,
+            f"modifier:{a.value}", amount, on=who, until=until, kind=kind,
         )
 
     def score(self, a: Ability) -> int:
@@ -14627,6 +14629,51 @@ class Cast:
             by=self.ref,
         )
 
+    def carries(self, onto: Effect | None, *, on: int | None = None,
+                by: int | None = None) -> Effect | None:
+        """*"...pulls the target into its space. When it moves, the target moves with it."*
+
+        `onto` is the hold that keeps it there, a grab or a restraint. When that ends, or
+        the host dies, the creature comes out in a free square beside its host that it
+        chooses. `by` is the host when that isn't the caster. For one held beside it, see
+        `hauls`. #2607.
+        """
+        from .events import Died
+        from .movement import saddle, step_out
+
+        who, host = self._who(on), self.me if by is None else by
+        if who is None or onto is None or onto.ended:
+            return None
+        inside = self.swallow(on=who, by=host)
+        if inside is None:
+            return None
+        saddle(self.world, who, host)
+
+        def out(ev: Died | None = None) -> None:
+            if ev is None or ev.actor == host:
+                self.world.effects.end(inside, "it is out")
+
+        inside.on_end.append(lambda: step_out(self.world, who, host))
+        inside.subs.append(self.world.bus.on(Died, out))
+        onto.on_end.append(out)
+        return inside
+
+    def shut_in(self, onto: Effect | None, *, on: int | None = None,
+                but: int | Callable[[int | None], bool] | None = None,
+                one_way: bool = False) -> Effect | None:
+        """*"The target has line of sight and line of effect only to it, and no creature has
+        line of sight or line of effect to the target."*
+
+        For as long as `onto` lasts, which is mostly what `carries` gave back. `but` is the
+        one creature it still has a line to, both ways, or a test for them; without it there
+        is none. `one_way` leaves everybody else their line to it. #2388.
+        """
+        spared = but if callable(but) else (lambda who: but is not None and who == but)
+        if onto is None or onto.ended:
+            return None
+        return self.bonus("shut_up" if one_way else "sealed", 1, on=on, onto=onto,
+                          when=lambda ctx: not spared(ctx.get("other")))
+
     def swallowed_by(self, who: int | None = None) -> list[int]:
         """Who this creature has swallowed. The capacity reader.
 
@@ -20232,6 +20279,24 @@ class Cast:
             by=self.ref,
         )
 
+    def bar_beside(self, *, on: int | None = None, until: When = When.EONT) -> Effect | None:
+        """*"The target cannot enter a square adjacent to any of your allies."*
+
+        By any means: it is asked at each step, so a shove or a teleport stops there too.
+        It goes by where the allies stand when the target moves. #2388.
+        """
+        from .components import Movement
+
+        who = self._who(on)
+        moves = self.world.get(who, Movement) if who is not None else None
+        if who is None or moves is None:
+            return None
+        moves.kept_off.append(self.me)
+        return self.world.effects.apply(
+            who, self.me, until, label=f"{self.ref} keeps it from your allies",
+            on_end=[lambda: moves.kept_off.remove(self.me)], by=self.ref,
+        )
+
     def attacks_defence(
         self,
         defence: Defense,
@@ -22117,6 +22182,9 @@ class Cast:
         `while_bloodied` is the commoner printed form of the two: a
         regenerating monster usually only does it while hurt.
 
+        **Nothing at 0 hit points or fewer.** The handbook gives it to somebody
+        "with at least 1 hit point", and no card says otherwise. #2617.
+
         `unless` reads *state* at the moment of the tick, and is the other
         printed shape -- "if it starts its turn on the ground, its
         regeneration does not function that turn". Distinct from
@@ -22234,11 +22302,15 @@ class Cast:
         def tick(ev: Any) -> None:
             if ev.actor != who or ev.ghost:
                 return
+            if self.world.need(who, Health).hp < 1:
+                return
             if while_bloodied and not self.bloodied(on=who):
                 return
             if unless is not None and unless():
                 return
             if (unless_struck_by or unless_damaged_by) and suppressed():
+                return
+            if not self.wounded(on=who):
                 return
             # **Read at the tick when it is a callable**, which is what
             # lets another row raise it. A number closed over here is

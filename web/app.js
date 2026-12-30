@@ -125,7 +125,7 @@ let armed = null;
 //: The ways of moving, as the page names them, against the `Action.kind`
 //: each one resolves to. Walking is called "walk" here and "move" on the wire
 //: because "move" is also the name of the action it costs.
-const MOVE_MODES = { walk: "move", run: "run", shift: "shift", jump: "jump" };
+const MOVE_MODES = { walk: "move", run: "run", shift: "shift", jump: "jump", climb: "climb" };
 
 function isMoveMode(mode) {
   return typeof mode === "string" && Object.hasOwn(MOVE_MODES, mode);
@@ -274,8 +274,9 @@ function previewPath(at) {
     return;
   }
   const move = (state && state.movement) || {};
-  const leap = aiming === "jump" ? (move.jumps || {})[at] : null;
-  const path = !at ? null : aiming === "jump" ? leap?.path : (move.paths || {})[at];
+  const rolled = { jump: move.jumps, climb: move.climbs }[aiming];
+  const leap = rolled?.[at];
+  const path = !at ? null : rolled ? leap?.path : (move.paths || {})[at];
   if (at === shownPath) return;
   shownPath = at;
   clear(el.highlights);
@@ -702,6 +703,10 @@ function movementRows(s) {
   if (jumps.length) {
     rows.push(["Jump", "jump", jumps.map((j) => j.path.at(-1)), `over a pit or another danger, with an Athletics check${traded}`]);
   }
+  const climbs = Object.values(move.climbs || {});
+  if (climbs.length) {
+    rows.push(["Climb", "climb", climbs.map((j) => j.path.at(-1)), `up or down a side, with an Athletics check${traded}`]);
+  }
   return rows;
 }
 
@@ -1020,8 +1025,9 @@ function pickAt(square) {
   const o = state.options[picking.index];
   const back = picking.who.find((id) => standsOn([id], at));
   const more = openToPick().find((id) => standsOn([id], at));
-  if (back) picking.who = picking.who.filter((id) => id !== back);
-  else if (more) picking.who = [...picking.who, more];
+  // Two can share a square, a rider and its mount: the second click takes the other one.
+  if (more) picking.who = [...picking.who, more];
+  else if (back) picking.who = picking.who.filter((id) => id !== back);
   else {
     say(standsOn(o.pool, at) ? "Not together with those already picked." : "Click somebody lit.", "warn");
     return;
@@ -1084,9 +1090,10 @@ function lightPicking() {
   each(picking.who, "hl-hit");
 }
 
-/** Where it goes. For a door that is all of the door, however wide it is. */
-function placesOf({ kind, dest }) {
-  const door = /door|open_lock/.test(kind) && (state.board.doors || []).find((d) => d.squares.some((sq) => key(sq) === key(dest)));
+/** Where it goes. For a door that fills squares that is all of them, however many. */
+function placesOf({ kind, dest, side }) {
+  if (side) return [dest];
+  const door = /door|open_lock/.test(kind) && (state.board.doors || []).find((d) => !d.sides?.length && d.squares.some((sq) => key(sq) === key(dest)));
   return door ? door.squares : [dest];
 }
 
@@ -1164,7 +1171,7 @@ function lightOptions(indices) {
   // A thing that is sent somewhere: the squares are the choice.
   if (spots.size && !(state.actors || []).some((a) => who.has(a.id))) who.clear();
   // Red is for what gets hurt, and these only say where one ends up. #2415.
-  const tone = options.every((o) => o.kind === "drag") ? "hl-place" : "hl-affected";
+  const tone = options.every((o) => /^(drag|door|force_door|open_lock)$/.test(o.kind)) ? "hl-place" : "hl-affected";
   if (!who.size) for (const sq of spots.values()) tint(el.highlights, `hl ${tone}`, sq);
   for (const id of who) for (const sq of onBoard(id)?.squares || []) tint(el.highlights, "hl hl-target", sq);
 }
@@ -2405,6 +2412,7 @@ function pick([x, y]) {
         aiming === "shift"
           ? "A shift is one square, and not onto somebody else."
           : aiming === "jump" ? "No jump lands there."
+          : aiming === "climb" ? "No climb goes there."
           : "You cannot reach that square.",
         "warn",
       );

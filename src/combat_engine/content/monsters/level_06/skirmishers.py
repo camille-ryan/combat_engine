@@ -1806,24 +1806,10 @@ def m2929a2(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=9),
 )
 def m2929a3(c: Cast) -> None:
-    """Everybody down, and then it shuts.
-
-    The shell is a `c.form`: some conditions, and a printed action cost to
-    step back out of it, which is exactly what `revert` is for.
-    `Condition.IMMOBILIZED` is the whole of "its speed is 0" -- there is no
-    other consequence of a speed of nought -- and the four defence bonuses
-    hang on the form so that opening drops them together.
+    """Everybody down, and then it shuts, with whoever it holds inside.
 
     The bonus is gated rather than granted, because the printed line excepts
-    whatever it is holding and who that is changes while the shell is shut;
-    the defence is read through the attack context, which carries
-    `attacker`.
-
-    Two sentences are left unsaid. Line of effect is computed from the grid
-    and nothing can make one creature an exception to it, so "no line of
-    effect to any creature other than the one it has grabbed" is not
-    written; and the prisoner is already in the shell's own square, so
-    "appears in a space adjacent if it escapes" needs nothing.
+    whatever it is holding and who that is changes while the shell is shut.
     """
     if c.strike():
         c.prone()
@@ -1837,20 +1823,18 @@ def m2929a3(c: Cast) -> None:
         label="m2929a3 shell",
     )
 
-    def outside(ctx: dict[str, Any]) -> bool:
-        held = c.world.relations.targets(Relation.GRABBED_BY, me)
-        return ctx.get("attacker") not in held
+    def held(who: Any) -> bool:
+        return who in c.world.relations.targets(Relation.GRABBED_BY, me)
 
     for d in (AC, FORT, REF, WILL):
-        guard = c.bonus(
-            d, 5, until=When.ENCOUNTER, on=me, kind="untyped", when=outside
-        )
-        if guard is not None:
-            shell.on_end.append(
-                lambda g=guard: c.world.effects.end(g, "the shell opened")
-            )
+        c.bonus(d, 5, on=me, onto=shell, when=lambda ctx: not held(ctx.get("attacker")))
+    # Others can still hit the shell; it can't reach them.
+    c.shut_in(shell, on=me, but=held, one_way=True)
     for prisoner in c.world.relations.targets(Relation.GRABBED_BY, me):
-        c.shift(who=prisoner, to=c.here, share=True)
+        grip = next((eff for eff in c.world.effects.of(prisoner)
+                     if (Relation.GRABBED_BY, me, prisoner) in eff.relations), None)
+        c.shut_in(c.carries(grip, on=prisoner), on=prisoner,
+                  but=lambda who: who == me or shell.ended)
 
 
 # --------------------------------------------------------------------------

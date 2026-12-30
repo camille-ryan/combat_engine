@@ -16,10 +16,11 @@ from collections.abc import Collection, Iterable
 
 from combat_engine.engine import World
 from combat_engine.engine.components import Barrier, Side, Stats
-from combat_engine.engine.grid import Door, Square
+from combat_engine.engine.grid import CLIMB_DC, LINES, Door, Edge, Grid, Square, neighbours
 from combat_engine.engine.query import light_level
-from combat_engine.engine.types import Ability, Light, Team
+from combat_engine.engine.types import Ability, Cover, Light, Team
 from combat_engine.engine.zones import Zone
+from combat_engine.story.bars import Shelter
 from combat_engine.story.battlemap import BOTH, Ground
 
 from . import shorter
@@ -28,6 +29,8 @@ ABILITIES = {"strength": Ability.STR, "constitution": Ability.CON, "dexterity": 
              "intelligence": Ability.INT, "wisdom": Ability.WIS, "charisma": Ability.CHA}
 MOVE, EFFECT, SIGHT = "Blocks movement", "Blocks line of effect", "Blocks line of sight"
 COVER = "Provides partial cover"
+#: Bars, right behind which the cover is the better sort: DMG 43.
+BARS = ("Can be seen and shot through", "Provides superior cover to whoever is behind it")
 ROUGH = "Difficult terrain"
 OBSCURED = {Light.DIM: "Lightly obscured", Light.DARK: "Totally obscured"}
 
@@ -38,6 +41,59 @@ def solid(world: World, sq: Square) -> list[str]:
     # Cover is traced past the same squares that stop line of effect: `Grid.cover`.
     return ([] if grid.passable(sq) else [MOVE]) + (
         [EFFECT, COVER] if sq in grid.blocking else [])
+
+
+def levels(grid: Grid) -> dict[tuple[int, bool], list[Square]]:
+    """Every square that is higher or lower than the rest, by how far. #2360."""
+    found: dict[tuple[int, bool], list[Square]] = {}
+    for sq in sorted(grid.elevation.keys() | grid.slopes):
+        up, slope = grid.floor(sq), sq in grid.slopes
+        if (up or slope) and grid.inside(sq):
+            found.setdefault((up, slope), []).append(sq)
+    return found
+
+
+def height(grid: Grid, sq: Square) -> list[str]:
+    """How high or low this square is, and what it takes to get up, off or out of it: the
+    numbers `movement.climb_offers` and `falling.drop` use. #2360, #2200."""
+    here = grid.floor(sq)
+    if not here:
+        return []
+    says = [f"{5 * abs(here)} feet {'up' if here > 0 else 'down'}"]
+    beside = [n for n in neighbours(sq) if grid.passable(n)]
+    gaps = {n: here - grid.floor(n) for n in beside}
+    if sq in grid.slopes:
+        says.append("A slope: walked up and down")
+    elif 1 in gaps.values() and not any(
+            n in grid.slopes for n, gap in gaps.items() if gap == 1):
+        says.append("Step up: 1 extra square of movement")
+    # The number stands on the higher square of the two.
+    sides = [grid.climbs.get(sq if gap > 0 else n, CLIMB_DC["rough"])
+             for n, gap in gaps.items() if abs(gap) > 1]
+    if sides:
+        way = "Climb up" if here > 0 else "Climb out"
+        says.append(f"{way}: a ladder" if not min(sides) else
+                    f"{way}: Athletics DC {min(sides)}, at half speed")
+    if here > 0 and (far := max(gaps.values(), default=0)) > 1:
+        foot = next(n for n, gap in gaps.items() if gap == far)
+        says.append(_fall("Falling off", grid.landings.get(foot), far))
+    if here < 0 and (deep := -min(gaps.values(), default=0)) > 1:
+        says.append(_fall("Falling in", grid.landings.get(sq), deep))
+    return says
+
+
+def _fall(what: str, printed: str | None, far: int) -> str:
+    dice = printed if printed is not None else f"{far // 2}d10"
+    return f"{what}: {dice if dice != '0' else 'no'} damage"
+
+
+def line(edge: Edge) -> list[str]:
+    """What stands on the line between two squares. #2416."""
+    if not edge.sees:
+        return [MOVE, EFFECT, COVER]
+    if edge.kind == "railing":
+        return [MOVE, "Can be seen and shot over", COVER]
+    return [MOVE, *BARS]
 
 
 def dark(world: World, squares: Iterable[Square]) -> list[str]:
@@ -53,7 +109,9 @@ def ground(
     `told` have a card already."""
     grid = world.grid
     found: dict[tuple[str, tuple[str, ...]], list[Square]] = {}
-    for sq in sorted((grid.blocking | set(grid.difficult) | set(grid.light)) - set(told)):
+    raised = {sq for squares in levels(grid).values() for sq in squares}
+    for sq in sorted((grid.blocking | set(grid.difficult) | set(grid.light) | raised)
+                     - set(told)):
         if not grid.inside(sq):
             continue
         what = "Wall"
@@ -61,6 +119,10 @@ def ground(
             what, says = grid.difficult[sq] or "rough ground", [ROUGH]
         if sq in grid.light and (dim := dark(world, [sq])):
             what, says = what if says else "shadow", says + dim
+        if up := height(grid, sq):
+            what = what if says else "slope" if sq in grid.slopes else (
+                "pit" if grid.floor(sq) < 0 else "ledge")
+            says = up + says
         if says:
             found.setdefault((what[:1].upper() + what[1:], tuple(says)), []).append(sq)
     return [(what, list(says), squares) for (what, says), squares in found.items()]
@@ -68,7 +130,7 @@ def ground(
 
 def land(world: World, here: Ground, squares: Collection[Square]) -> list[str]:
     """What a patch of the scene's own map does. #2297."""
-    says = solid(world, min(squares))
+    says = height(world.grid, min(squares)) + solid(world, min(squares))
     if set(squares) & world.difficult():
         says.append(ROUGH)
     if here.hides:
@@ -86,7 +148,11 @@ def scenery(world: World, eid: int, squares: Collection[Square]) -> list[str]:
         return solid(world, min(squares))
     held = any(eid in world.grid.bodies(sq) for sq in squares)
     # A cage or a railing is seen and shot through. #2475.
-    shields = [COVER] if world.get(eid, Barrier) is not None else []
+    shields: list[str] = []
+    if world.get(eid, Barrier) is not None:
+        # A low one is shot over, and the rest through. #2594.
+        gives = world.get(eid, Shelter)
+        shields = [BARS[1] if gives and gives.cover is Cover.SUPERIOR else COVER]
     return [MOVE if held else "Does not block movement", *shields]
 
 
@@ -94,9 +160,9 @@ def door(world: World, it: Door) -> list[str]:
     """How it stands, and the rolls that move it: `actions._doors`. #2300."""
     if not it.shut:
         return ["Open"]
-    lock = max((world.grid.locked.get(sq, 0) for sq in it.squares), default=0)
+    lock = world.grid.lock_on(it)
     held = it.barred or lock > 0
-    does = [MOVE, EFFECT, COVER]
+    does = [MOVE, *BARS] if LINES[it.kind] else [MOVE, EFFECT, COVER]
     if it.keys is Team.PC and held and not it.stuck:
         return ["Barred on your side" if it.barred else "Locked, and you have the key", *does,
                 "Open: minor action, next to it"]

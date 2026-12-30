@@ -552,6 +552,8 @@ class Sheet:
     #: tuples, and `Sheet(**{k: v ...})` rebuilds anything JSON-native by
     #: field name. #1101.
     kit: list[dict] = field(default_factory=list)
+    #: Has it had the set it is dealt? One with nothing on may have sold it. #2611.
+    fitted: bool = True
     #: When each of their powers that answer something asks the player first: by power,
     #: then by case, `use`, `ask` or `leave`. Written by `api/asks.py` when the player
     #: chooses. No rule and no prompt in here reads it. #2447.
@@ -703,6 +705,7 @@ class Sheet:
 
         from .wear import settle
 
+        self.fitted = True
         worn = {k["slot"] for k in self.kit}
         for one in chargen.treasure(self.character, Random(f"{seed}:{self.cls}:gear")):
             if one.slot in worn:

@@ -265,14 +265,15 @@ def p10632(c: Cast) -> None:
     attack_alt=Attack(DEX, vs=AC),
 )
 def p10633(c: Cast) -> None:
-    """The last sentence adds two dice to cf:ranger-f1 damage against this
-    target. That damage is a rider held inside `cf:ranger-f1`, closed
-    over its own dice string, and nothing reaches into it from here -- so the
-    clause is left unwritten rather than paid out as flat damage, which is a
-    different card."""
+    """The two extra dice are added to whatever `cf:ranger-f1` rolls by then, so a feat that
+    makes them bigger still counts."""
     if c.strike():
         c.damage(c.w(3), c.attack_mod)
         c.mark(until=When.EONT)
+        victim, quarry = c.target, "cf:ranger-f1"
+        many, _, face = c.dice_for(quarry, c.quarry_damage(), {"target": victim}).partition("d")
+        c.change_dice(quarry, f"{int(many) + 2}d{face}", on=c.me, until=When.ENCOUNTER,
+                      when=lambda ctx: ctx.get("target") == victim)
 
 
 @power(

@@ -817,7 +817,10 @@ def _bless(text: str, targets: list[str], wide: bool) -> int:
     for f in dropped:
         del base[f]
     BASELINE.parent.mkdir(parents=True, exist_ok=True)
-    BASELINE.write_text(json.dumps(base, indent=2, sort_keys=True) + "\n")
+    # A new version only when the whole scope was measured with it. #2569.
+    checker = (_checker_version() if wide else "") or _recorded_checker()
+    record = {**base, **({CHECKER_KEY: checker} if checker else {})}
+    BASELINE.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
 
     for f, down in sorted(lowered.items()):
         for fp, (was, n) in sorted(down.items()):

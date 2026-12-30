@@ -48,6 +48,17 @@ _GETS_AWAY = re.compile(r"\bescape\b[^.]{0,80}\b(?:gains?|earns?|counts? as)\s+"
                         r"(?:1|one|a)\s+failure", re.I)
 _MORE = re.compile(r"need\s+(\d|one|two)\s+additional\s+success", re.I)
 
+#: Of the things where everybody rolls, how many come up in one challenge, unless the page
+#: says. The rest of it is trouble one hero can meet. #2374.
+SURPRISES = 2
+_COUNT = {w: n for n, w in enumerate(("one", "two", "three", "four", "five", "six"), 1)}
+#: "at least three surprises", "all four events"; never "one of the following", which is
+#: how a page says to take them singly.
+_HOW_MANY = re.compile(
+    r"\b(?:at least|at most|up to|no more than|exactly|a total of|all)\s+"
+    rf"(?P<n>[1-9]|{'|'.join(_COUNT)})\s+(?:of\s+(?:the|these)\s+)?(?:\w+\s+)?"
+    r"(?:surprises?|events?|complications?|obstacles?|hazards?)\b", re.I)
+
 #: What a failure can do, by the page's words for it: what the players are told, and what
 #: it changes. The worst that a paragraph names is the one that counts.
 _DOES: tuple[tuple[re.Pattern[str], str, str, bool], ...] = (
@@ -178,7 +189,8 @@ def _hurdles(text: str) -> list[dict[str, Any]]:
 
 
 def read(pages: list[str], level: int, limit: int = FAILURES) -> dict[str, Any]:
-    """What the pages say about it as it goes on: `hurdles`, `steps`, `escapes`, `more`."""
+    """What the pages say about it as it goes on: `hurdles`, `steps`, `escapes`, `more`,
+    and how many `surprises`, where the page says."""
     text = _joined(pages)
     steps = []
     for m, said in _parts(text, _STEP):
@@ -196,6 +208,8 @@ def read(pages: list[str], level: int, limit: int = FAILURES) -> dict[str, Any]:
     more = _MORE.search(flat)
     return {"hurdles": _hurdles(text), "steps": steps,
             "escapes": bool(_GETS_AWAY.search(flat)),
+            "surprises": (_COUNT.get(said["n"].lower()) or int(said["n"])
+                          if (said := _HOW_MANY.search(flat)) else None),
             "more": {"one": 1, "two": 2}.get(more[1].lower(), 0) or int(more[1]) if more else 0}
 
 
@@ -297,7 +311,11 @@ def put_in(raw: dict[str, Any], page_text: Callable[[int], str],
             say(f"p{page}: A LONG CHALLENGE PLAYED IN ONE GO: the page runs it through the "
                 "adventure, and prints nothing in the way that could be read")
             continue
-        more = ours(scene, len(got["hurdles"]), len(spans) * MOST)
+        together = sum(any("group" in r for r in h["primary"]) for h in got["hurdles"])
+        most = SURPRISES if got["surprises"] is None else got["surprises"]
+        more = ours(scene, len(got["hurdles"]) - max(0, together - most), len(spans) * MOST)
+        if together:
+            scene["surprises"] = most
         scene["spans"], scene["hurdles"] = spans, _mixed(got["hurdles"], more)
         if got["steps"]:
             scene["steps"] = got["steps"]
@@ -315,6 +333,9 @@ def put_in(raw: dict[str, Any], page_text: Callable[[int], str],
             f"{len(got['hurdles'])} things in the way, and what "
             f"{', '.join(str(s['at']) for s in got['steps']) or 'no'} failure(s) do. "
             f"{len(more)} more things in the way ARE OURS, and WHICH SCENES IT COVERS")
+        if together > most and got["surprises"] is None:
+            say(f"p{page}: everybody rolls at {together} of them, and at most {most} come up in "
+                "one game, WHICH IS OURS")
     return raw
 
 

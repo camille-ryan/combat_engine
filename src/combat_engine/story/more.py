@@ -393,8 +393,8 @@ EXTRAS = (
     Extra("challenge", "It goes on all through a part of the adventure, a check or two before "
           "each scene. `spans` is those scenes, and `hurdles` what is in the way: what the "
           "party sees, and the skills that get past it, or any if it lists none. `group` "
-          "makes everybody roll.",
-          {"on_failure": "", "spans": ["next-room", "cellar"], "hurdles": [
+          "makes everybody roll, and `surprises` is how many of those come up at most.",
+          {"on_failure": "", "spans": ["next-room", "cellar"], "surprises": 1, "hurdles": [
               {"sets": "A guard sits on the stairs with his boots off."},
               {"sets": "A patrol comes round the corner.",
                "primary": [{"skill": "stealth", "dc": 12, "what": "get out of sight",

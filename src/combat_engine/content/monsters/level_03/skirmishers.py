@@ -1484,13 +1484,6 @@ def m5053a1(c: Cast) -> None:
 def m5053a2(c: Cast) -> None:
     """It rides the target's shadow until the target shakes it off.
 
-    Standing in the target's square cannot be said -- `movement.step` refuses
-    an occupied one and there is no way to ask for it -- so the meld is
-    written as everything else it does: it goes wherever the target goes
-    without provoking, which is what a shift already is; it is much harder to
-    hit; it is much harder to miss *that* creature with; and when the save
-    lands it is left adjacent, which is where the printed line puts it.
-
     Only the hold on the target runs on the saving-throw clock. The bonuses
     sit on the creature itself, so giving them their own `SAVE_ENDS` would
     have the wrong creature rolling to end them -- they are hung on the
@@ -1508,17 +1501,7 @@ def m5053a2(c: Cast) -> None:
     if meld is None:
         return
 
-    def follow(ev: Moved) -> None:
-        if ev.actor != victim:
-            return
-        landing = _free_square_beside(c, victim)
-        if landing is not None:
-            c.shift(to=landing)
-
     held: list[Effect | None] = [
-        c.watch(Moved, follow, until=When.ENCOUNTER, on=me, label="m5053a2 follow", waits=True)
-    ]
-    held += [
         c.bonus(d, 4, until=When.ENCOUNTER, on=me, kind="untyped")
         for d in (AC, FORT, REF, WILL)
     ]
@@ -1537,11 +1520,9 @@ def m5053a2(c: Cast) -> None:
         for effect in held:
             if effect is not None:
                 c.world.effects.end(effect, "the target shook it off")
-        landing = _free_square_beside(c, victim)
-        if landing is not None:
-            c.shift(to=landing)
 
     meld.on_end.append(release)
+    c.carries(meld, on=me, by=victim)
 
 
 _M5053_DROPPED = "a living creature within 5 squares drops to 0 hit points or fewer"

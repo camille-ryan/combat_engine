@@ -25,6 +25,7 @@ from typing import Any
 
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.content.monsters.level_07.soldiers import _tolls
+from combat_engine.content.monsters.pack import hive_falls
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -78,7 +79,6 @@ from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import cover_between, distance_between, squares
 from combat_engine.engine.triggers import (
     Trigger,
-    ally_within,
     both,
     by_me,
     by_melee,
@@ -737,7 +737,7 @@ def m2798a0(c: Cast) -> None:
         c.damage("1d10", dtype=DamageType.ACID)
 
 
-_M2798_ALLY_DOWN = "an ally within 10 squares drops to 0 hit points"
+_M2798_ALLY_DOWN = "another of the hive within 10 squares drops to 0 hit points"
 
 
 @power(
@@ -748,15 +748,10 @@ _M2798_ALLY_DOWN = "an ally within 10 squares drops to 0 hit points"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2798_ALLY_DOWN,
-    on=Trigger(Dropped, when=ally_within(10), text=_M2798_ALLY_DOWN),
+    on=Trigger(Dropped, when=hive_falls(), text=_M2798_ALLY_DOWN),
 )
 def m2798a1(c: Cast) -> None:
-    """It loses interest in whoever was holding it and moves off.
-
-    The printed line names one kind of ally; nothing distinguishes a
-    creature's own kind from any other ally at ten squares, so every ally
-    counts. Narrow it if a "same stat block" predicate is ever written.
-    """
+    """It loses interest in whoever was holding it and moves off."""
     _shed(c, Relation.MARKED_BY, Relation.CURSED_BY)
     c.shift(2)
 

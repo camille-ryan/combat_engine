@@ -93,6 +93,7 @@ from combat_engine.engine.events import (
     Bloodied,
     ConditionApplied,
     DamageApplied,
+    Died,
     Dropped,
     EffectApplied,
     Escaped,
@@ -1505,50 +1506,14 @@ def m4014a0(c: Cast) -> None:
         affected_by="m4014a2",
     ),
     attack=Attack(vs=FORT, printed=11),
-    dropped=("c.sight_range(shared_only=)",),
 )
 def m4014a1(c: Cast) -> None:
-    """The restrained hold and the recurring damage both play.
+    """"A creature immobilized by the m4014" is `affected_by`: one that m4014a2 holds, and
+    not one that somebody else does.
 
-    **"A creature immobilized by it" is `Target.affected_by`, and the old
-    note was hunting the wrong field.** It was right that `Relation` has no
-    member for being immobilised -- and it should not grow one, because the
-    field that says this already exists under another name. `affected_by`
-    names the *row* whose effect the target must be carrying, read off
-    `Effect.by`, and `m4014a2` is the sibling of this stat block that does
-    the immobilising. So the note's own worry -- that a bare
-    `Condition.IMMOBILIZED` would accept a creature held by somebody else
-    entirely -- is exactly what this rules out, and the pick comes out of
-    the body. It is in `dsl.candidates`' guard list, so the offer path
-    honours it rather than only the explicit-target arm.
-
-    **Two faults fixed alongside it, neither named by the marker.** The body
-    threw `c.target` away and picked off `c.grabbing()` instead, so it swung
-    at whoever was being held rather than at whoever was offered; and the
-    printed "the target is no longer grabbed or immobilized" was never
-    honoured, so the hold this replaces stayed standing beside it.
-    `c.cure` is the removal, and it reaches both -- the grab is a relation
-    and the immobilisation is an effect, and `Effects.cure` clears either.
-
-    **The tick hangs off the engulf hold rather than carrying a `SAVE_ENDS`
-    of its own.** `c.watch(until=When.SAVE_ENDS, on=me)` lays a save-ends
-    effect on *this creature*, and `SAVE_ENDS` clocks on whoever carries it
-    -- so the damage stopped when the monster made a save it is not owed and
-    went on after the victim made the one it is.
-
-    The closing clause -- the target reappearing in a square of its choice
-    when this creature dies or it saves -- has nothing to undo: the victim
-    is never moved into this creature's space, so there is nowhere to put it
-    back from. Writing the displacement is a bigger change than the line of
-    sight the remaining marker names, and it is not what that marker is
-    about.
-
-    "Line of sight and line of effect only to the m4014, and no creature has
-    it to the target" still has no verb. One note for whoever takes it:
-    `c.sight_range` shrinks a radius and is probably the wrong symbol here
-    too -- `m6572a2` prints the second half of this sentence word for word
-    and is written as a refusal in the `AttackDeclared` window, which is a
-    shape that would serve both halves."""
+    The burn hangs on the hold: a save-ends watch on this creature would end by a save of
+    its own.
+    """
     victim = c.target
     if victim is None or not c.strike():
         return
@@ -1557,21 +1522,22 @@ def m4014a1(c: Cast) -> None:
     c.cure(Condition.GRABBED, Condition.IMMOBILIZED, on=victim)
     # No damage on the hit itself: the printed 3d8 + 5 lands at the start of
     # this creature's turn while the hold lasts, which is the `tick` below.
-    # `c.hit()` raises without a damage line and was the wrong call here.
     hold = c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS, on=victim)
     if hold is None:
         return
     me = c.me
+    c.shut_in(c.carries(hold, on=victim), on=victim, but=me)
 
     def tick(ev: TurnStart) -> None:
-        if hold.ended or ev.ghost or ev.actor != me:
+        if ev.ghost or ev.actor != me:
             return
         c.flat(c.roll("3d8") + 5, dtype=DamageType.NECROTIC, on=victim)
 
-    watcher = c.watch(
-        TurnStart, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} {victim}",
-    )
-    hold.on_end.append(lambda: c.world.effects.end(watcher, "the hold ended"))
+    def dead(ev: Died) -> None:
+        if ev.actor == me:
+            c.world.effects.end(hold, "the m4014 is dead")
+
+    hold.subs += [c.world.bus.on(TurnStart, tick), c.world.bus.on(Died, dead)]
 
 
 @power(

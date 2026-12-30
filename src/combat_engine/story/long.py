@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import replace
+from random import Random
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from . import challenge as ch
@@ -94,6 +95,31 @@ def _open(whole: Scene, number: int, was: dict[str, Any]) -> bool:
                for s in scene.primary)
 
 
+def surprise(whole: Scene, number: int) -> bool:
+    """Is it one where the whole party rolls?"""
+    scene = whole.hurdles[number]
+    return any(scene.group_of(s) for s in scene.primary)
+
+
+def _next(campaign: Campaign, whole: Scene, was: dict[str, Any]) -> int | None:
+    """The first in the file that is left. With `surprises`, no more than so many of those
+    where everybody rolls: spread over the challenge, never first and never two in a row.
+    Which ones they are is drawn, so that two games differ.
+    """
+    left = [n for n in range(len(whole.hurdles))
+            if n not in was["used"] and _open(whole, n, was)]
+    if whole.surprises is None:
+        return left[0] if left else None
+    others = [n for n in left if not surprise(whole, n)]
+    kinds = [surprise(whole, n) for n in was["used"]]
+    had, met = sum(kinds), len(kinds)
+    if had < whole.surprises and met and not kinds[-1] and len(others) < len(left) and (
+            not others or met >= was["needs"] * (had + 1) // (whole.surprises + 1) - 1):
+        return Random(f"{campaign.seed}:{whole.id}:{had}").choice(
+            [n for n in left if n not in others])
+    return others[0] if others else None
+
+
 def due(campaign: Campaign, module: Module, here: Scene) -> Due | None:
     """What stands in the way of `here`, if a challenge the party is in covers it.
 
@@ -106,9 +132,8 @@ def due(campaign: Campaign, module: Module, here: Scene) -> Due | None:
             continue
         share = -(-(was["needs"] - was["successes"]) // len(ahead(campaign, whole)))
         left = was["left"].get(here.id, min(MOST, share))
-        for number in range(len(whole.hurdles)) if left > 0 else ():
-            if number not in was["used"] and _open(whole, number, was):
-                return Due(whole, number, left - 1)
+        if left > 0 and (number := _next(campaign, whole, was)) is not None:
+            return Due(whole, number, left - 1)
     return None
 
 

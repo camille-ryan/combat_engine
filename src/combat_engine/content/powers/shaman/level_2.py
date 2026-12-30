@@ -31,7 +31,6 @@ from combat_engine.engine import (
     Ranged,
     Target,
     Trigger,
-    TurnStart,
     When,
     about_me,
     power,
@@ -266,13 +265,8 @@ def p12869(c: Cast) -> None:
     if c.int_mod <= 0:
         return
 
-    def mend(ev: Any) -> None:
-        if getattr(ev, "actor", None) != mate or c.companion() is not None:
-            return
-        if c.wounded(on=mate):
-            c.heal(c.int_mod, on=mate)
-
-    c.watch(TurnStart, mend, until=When.ENCOUNTER, on=mate)
+    c.regeneration(c.int_mod, on=mate, until=When.ENCOUNTER,
+                   unless=lambda: c.companion() is not None)
 
 
 @power(

@@ -618,7 +618,7 @@ class Campaign:
         self.log.append(line)
 
 
-def _sheet(raw: dict) -> Sheet:
+def _sheet(raw: dict, seed: int = 0) -> Sheet:
     """A `Sheet` from a saved dict, tolerant of a field it has not met.
 
     Unknown keys are dropped rather than raising, so a save written by a newer
@@ -629,6 +629,9 @@ def _sheet(raw: dict) -> Sheet:
     known = {f for f in Sheet.__dataclass_fields__}
     sheet = Sheet(**{k: v for k, v in raw.items() if k in known})
     _catch_up(sheet)
+    # A save from before #2213 may hold a grown hero who was never given magic items.
+    if "fitted" not in raw and sheet.level > 1 and not sheet.kit and not sheet.packed:
+        sheet.fit_out(seed)
     # A hero who still owes a level goes back to `before`, so that needs it too.
     if sheet.owed:
         was = sheet.before
@@ -807,14 +810,6 @@ class SaveError(Exception):
     """
 
 
-def _fitted(party: Party, seed: int) -> Party:
-    """A save from before #2213 may hold a grown hero with no magic items."""
-    for sheet in party.sheets:
-        if sheet.level > 1 and not sheet.kit and not sheet.packed:
-            sheet.fit_out(seed)
-    return party
-
-
 def from_dict(raw: dict) -> Campaign:
     got = raw.get("version", 0)
     if got != VERSION:
@@ -842,8 +837,8 @@ def from_dict(raw: dict) -> Campaign:
         log=[str(line) for line in raw.get("log", ())],
         recalled=[str(k) for k in raw.get("recalled", ())],
         met=[str(k) for k in raw.get("met", ["*"] if raw.get("visited") else ())],
-        party=_fitted(Party(sheets=[_sheet(s) for s in raw.get("party", ())]),
-                      int(raw.get("seed", 0))),
+        party=Party(sheets=[_sheet(s, int(raw.get("seed", 0)))
+                            for s in raw.get("party", ())]),
         told=(graph_mod.from_dict(raw["told"]) if raw.get("told")
               else graph_mod.Graph()),
         personas=[

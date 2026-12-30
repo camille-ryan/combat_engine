@@ -1062,15 +1062,32 @@ def _check_sums(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         return page.close()
     card = page.locator("#card")
     wrong = []
-    for at in range(numbers.count()):
+
+    def pointed(at: int) -> list | None:
+        """The number and its card in one read, or None if the pointer is not on it: a new
+        line scrolls the log, the number slides away and its card shuts."""
         numbers.nth(at).hover()
-        _became(page, lambda: card.locator(".sum-card").count() == 1)
-        shown = [int(t) for t in card.locator(".sum-amount").all_inner_texts()]
-        heads = [int(t.split()[0]) for t in card.locator(".card-name").all_inner_texts()]
-        if not shown or sum(shown) != sum(heads) or not all(
-                t.strip() for t in card.locator(".sum-says").all_inner_texts()):
-            wrong.append((numbers.nth(at).inner_text(), card.inner_text()))
-    check.that(not wrong, "each lists its parts, and they add up", str(wrong[:1]))
+        return page.evaluate("""at => {
+            const on = document.querySelectorAll("#log .narration .sum")[at];
+            const card = document.querySelector("#card");
+            if (!on.matches(":hover") || !card.querySelector(".sum-card")) return null;
+            return [on.innerText, ...[".card-name", ".sum-amount", ".sum-says"].map(
+                part => [...card.querySelectorAll(part)].map(e => e.innerText))];
+        }""", at)
+
+    for at in range(numbers.count()):
+        seen: list = []
+        if not _became(page, lambda at=at, seen=seen: seen.append(pointed(at)) or seen[-1]):
+            wrong.append((at, "no card"))
+            continue
+        number, heads, amounts, says = seen[-1]
+        total = sum(int(t.split()[0]) for t in heads)
+        # "13+10" is the die and what is added to it.
+        if not amounts or not all(t.strip() for t in says) \
+                or {sum(map(int, amounts)), sum(map(int, re.findall(r"[+-]?\d+", number)))
+                    } != {total}:
+            wrong.append(tuple(seen[-1]))
+    check.that(not wrong, "each lists its parts, and they add up to that number", str(wrong[:1]))
     page.mouse.move(5, 5)
     check.that(_became(page, lambda: not card.is_visible()),
                "the list goes away with the pointer", card.inner_text()[:80])
@@ -1443,7 +1460,7 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
 
         found = _point_until(page, at("f"))
         said = page.locator("#card").inner_text() if found else ""
-        check.that("zz bars" in said and "Provides partial cover" in said
+        check.that("zz bars" in said and "Provides superior cover" in said
                    and "Blocks line of effect" not in said,
                    "and the railing's, which can be seen through", said[:120])
 
@@ -1469,6 +1486,171 @@ def _check_land(page, check: Checks) -> None:  # noqa: ANN001
         check.that(went and set(_table(page)["pressed"].split()) == lies & standing(),
                    "and pressed down where somebody walks into it",
                    f"{spot} {_table(page)['pressed']} of {sorted(reach)[:6]}")
+        page.locator("#tabletop").uncheck()
+        page.goto(f"{base}/story.html")
+
+
+def _check_lines(page, check: Checks) -> None:  # noqa: ANN001
+    """Walls, bars, railings and doors that stand between two squares. #2416."""
+    base = page.url.split("/story.html")[0]
+    rows = ["##############",
+            "#p.....l..MMA#",
+            "#p.....l..MM.#",
+            "#p....w.....A#",
+            "#pf...bb.k.rr#",
+            "#........h.rr#",
+            "##############"]
+    runs = [((3, 1), (3, 3), "wall", ""), ((3, 3), (3, 4), "door", ""),
+            ((5, 1), (5, 3), "fence", "zz bars"), ((5, 3), (5, 4), "portcullis", "zz grate"),
+            ((5, 4), (7, 4), "railing", "zz rail"),
+            # Out in the open: a creature right behind bars is what is pointed at, not they.
+            ((8, 4), (10, 4), "fence", "zz bars")]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "l", "party_level": 3, "party_size": 4, "start": "f", "scenes": [{
+                "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A room.",
+                "foes": [{"count": 2, "name": "zz first", "role": "brute", "level": 3}],
+                "map": {"rows": rows, "key": {
+                    "A": "zz first", "M": {"is": "solid", "what": "magic circle"},
+                    **{k: {"is": "open", "what": v} for k, v in {
+                        "l": "iron ladder", "w": "basin of water", "b": "ladder", "f": "well",
+                        "k": "broken door", "r": "red binding circle", "h": "zz mark"}.items()}},
+                    "lines": [
+                    {"from": a, "to": b, "is": kind, **({"what": what} if what else {})}
+                    for a, b, kind, what in runs]}}]}))
+        made = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "fights": True})
+        page.goto(f"{base}/story.html?story={made}")
+        offer = page.locator("#choices button", has_text="Play the fight")
+        on = page.locator("#advance")
+        for _ in range(60):
+            if offer.count():
+                break
+            if on.is_visible() and on.is_enabled():
+                on.click()
+            page.wait_for_timeout(250)
+        offer.click()
+        page.wait_for_url("**fight=*")
+
+        page.locator("#tabletop").uncheck()
+        edges = page.locator("#board .edge")
+        _became(page, lambda: edges.count() > 0)
+        kinds = sorted(re.sub(r"edge-?| ", "", c) for c in edges.evaluate_all(
+            "all => all.map(n => n.className)"))
+        check.that(kinds.count("wall") == 2 and kinds.count("fence") == 4
+                   and kinds.count("railing") == 2 and sum("door" in k for k in kinds) == 2,
+                   "the flat board draws each wall, bar, railing and door on its line", str(kinds))
+
+        page.locator("#tabletop").check()
+        _became(page, lambda: "lines" in _table(page), 30000)
+        now = _table(page)
+        want = {"2,1;3,1:wall", "2,2;3,2:wall", "4,1;5,1:fence", "4,2;5,2:fence",
+                "5,3;5,4:railing", "6,3;6,4:railing", "8,3;8,4:fence", "9,3;9,4:fence"}
+        check.that(set(now["lines"].split()) == want, "and so does the table", now["lines"])
+        hung = {one.rsplit(":", 1)[0] for one in now.get("doors", "").split()}
+        check.that(hung == {"2,3;3,3", "4,3;5,3"}, "with the doors hung on theirs", str(hung))
+        check.that(now["unknown"] == now["lying"] == "zz mark" and now["bricks"].split() == sorted(
+            f"{x},{y}" for y, row in enumerate(rows) for x, c in enumerate(row) if c == "#"),
+                   "a circle nobody enters is no wall and no block, and a ladder, a well, a basin "
+                   "and a broken door have shapes of their own",
+                   f"{now['unknown']} | {now['lying']} | {now['bricks'][:80]}")
+
+        page.locator("#recentre").click()
+        card = page.locator("#card")
+        box = page.locator("#table canvas").bounding_box()
+        cards: dict[str, str] = {}
+        for i, j in itertools.product(range(8, 93, 2), range(12, 93, 2)):
+            page.mouse.move(box["x"] + box["width"] * i / 100, box["y"] + box["height"] * j / 100)
+            if card.is_visible():
+                said = card.inner_text()
+                cards.setdefault(said.split("\n")[0], said)
+        bars, rail = cards.get("zz bars", ""), cards.get("zz rail", "")
+        check.that("superior cover" in bars and "Blocks line of effect" not in bars,
+                   "bars on a line say they are shot through, for superior cover",
+                   f"{bars[:140]} of {sorted(cards)}")
+        check.that("partial cover" in rail and "superior" not in rail,
+                   "and a railing that it gives partial cover", rail[:140])
+        page.locator("#tabletop").uncheck()
+        page.goto(f"{base}/story.html")
+
+
+def _check_heights(page, check: Checks) -> None:  # noqa: ANN001
+    """A ledge, stairs up to it and a pit, from a map to the board, the table and a climb. #2360."""
+    base = page.url.split("/story.html")[0]
+    rows = ["##############",
+            "#p..........A#",
+            "#p...........#",
+            "#p...........#",
+            "#p..........A#",
+            "#............#",
+            "##############"]
+    high = ["..............",
+            "....hhh.......",
+            "....hhh.......",
+            "....s.........",
+            "........qq....",
+            "........qq....",
+            ".............."]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "l", "party_level": 3, "party_size": 4, "start": "f", "scenes": [{
+                "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A room.",
+                "foes": [{"count": 2, "name": "zz first", "role": "brute", "level": 3}],
+                "map": {"rows": rows, "key": {"A": "zz first"}, "heights": {
+                    "rows": high, "key": {"h": {"feet": 10, "climb": 17},
+                                          "s": {"feet": 5, "slope": True},
+                                          "q": {"feet": -20, "climb": 15}}}}}]}))
+        made = _begun(page, base, {
+            "module": str(path), "seed": 5, "scripted": True, "fights": True})
+        page.goto(f"{base}/story.html?story={made}")
+        offer = page.locator("#choices button", has_text="Play the fight")
+        on = page.locator("#advance")
+        for _ in range(60):
+            if offer.count():
+                break
+            if on.is_visible() and on.is_enabled():
+                on.click()
+            page.wait_for_timeout(250)
+        offer.click()
+        page.wait_for_url("**fight=*")
+
+        page.locator("#tabletop").uncheck()
+        marks = page.locator("#board .height")
+        _became(page, lambda: marks.count() > 0)
+        up = page.locator("#board .height.up").count()
+        check.that(marks.count() == 11 and up == 7,
+                   "the flat board marks the ledge, the stairs and the pit",
+                   f"{marks.count()} marked, {up} of them up")
+
+        page.locator("#tabletop").check()
+        _became(page, lambda: "heights" in _table(page), 30000)
+        now = dict(one.rsplit(":", 1) for one in _table(page)["heights"].split())
+        ledge = {f"{x},{y}" for x in (4, 5, 6) for y in (1, 2)}
+        check.that(set(now) == ledge | {"4,3"} and all(float(now[sq]) == 2 for sq in ledge)
+                   and 1 < float(now["4,3"]) < 2,
+                   "the table builds the ledge two steps up, and stairs that nearly reach it",
+                   str(now))
+
+        page.locator("#recentre").click()
+        card = page.locator("#card")
+        box = page.locator("#table canvas").bounding_box()
+        cards: dict[str, str] = {}
+        for i, j in itertools.product(range(8, 93, 2), range(12, 93, 2)):
+            page.mouse.move(box["x"] + box["width"] * i / 100, box["y"] + box["height"] * j / 100)
+            if card.is_visible():
+                said = card.inner_text()
+                cards.setdefault(said.split("\n")[0], said)
+        ledge_says, pit = cards.get("Ledge", ""), cards.get("Pit", "")
+        stairs = cards.get("Slope", "")
+        check.that("10 feet up" in ledge_says and "DC 17" in ledge_says,
+                   "pointed at, the ledge says how high it is and how hard to climb",
+                   f"{ledge_says[:140]} of {sorted(cards)}")
+        check.that("5 feet up" in stairs and "walked up and down" in stairs
+                   and "Climb" not in stairs, "the stairs, that they are walked", stairs[:140])
+        check.that("20 feet down" in pit and "DC 15" in pit,
+                   "and the pit how deep it is and how hard to leave", pit[:140])
         page.locator("#tabletop").uncheck()
         page.goto(f"{base}/story.html")
 
@@ -2621,6 +2803,8 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     _check_gate(page, check)
     _check_apart(page, check)
     _check_land(page, check)
+    _check_lines(page, check)
+    _check_heights(page, check)
     _check_puzzle(page, check)
     _check_gear(page, check)
     _check_item_asks(page, check)

@@ -2852,38 +2852,21 @@ def _holds_nobody(world: World, eid: int) -> bool:
     requires_text="usable only when nothing is engulfed",
 )
 def m4665a1(c: Cast) -> None:
-    """Swallowing somebody, as far as the engine holds it: beside it rather than inside.
-
-    The victim comes along and gets no swing for it, and everything ends with the grab.
-    The shift out is on the grab's `on_end`, which runs after the hold is lifted.
-    No damage line at all: the hold is the whole of a hit.
-    """
+    """The victim gets no swing when the m4665 moves off with it, and everything ends with
+    the grab. No damage line at all: the hold is the whole of a hit."""
     victim = c.target
-    if victim is None:
+    if victim is None or not (c.is_(Condition.IMMOBILIZED, on=victim) or c.strike(on=victim)):
         return
-    held = c.is_(Condition.IMMOBILIZED, on=victim) or c.strike(on=victim)
-    if not held:
-        return
-    me = c.me
-    c.pull(3, on=victim)
     grabbed = c.grab(on=victim)
     if grabbed is None:
         return
-    swallowed = c.condition(Condition.DAZED, on=victim, until=When.ENCOUNTER,
-                            ongoing=(10, DamageType.ACID))
-    if swallowed is None:
-        return
-
-    carried = c.hauls(only=victim)
-
-    def released() -> None:
-        c.world.effects.end(swallowed, "the grab ended")
-        for laid in carried:
-            c.world.effects.end(laid, "the grab ended")
-        if alive(c.world, victim):
-            c.shift(1, who=victim, toward=me)
-
-    grabbed.on_end.append(released)
+    c.carries(grabbed, on=victim)
+    laid = [c.condition(Condition.DAZED, on=victim, until=When.ENCOUNTER,
+                        ongoing=(10, DamageType.ACID)),
+            c.no_provoke(from_=victim, until=When.ENCOUNTER)]
+    for one in laid:
+        if one is not None:
+            grabbed.on_end.append(lambda e=one: c.world.effects.end(e, "the grab ended"))
 
 
 @power(

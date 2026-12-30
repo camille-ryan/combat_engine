@@ -4005,8 +4005,8 @@ class Character:
     #: them -- so this does not become a second class everybody has.
     multiclass: str = ""
     #: The magic items this character arrives wearing, as `Magic` records.
-    #: Empty means "deal me a kit", the same as `powers` and `feats` above
-    #: and read at the same place in `spawn`.
+    #: None means "deal me a kit", and empty that they wear nothing: a story's
+    #: hero who took it all off was dealt a new one by the next fight. #2611.
     #:
     #: **A record and not a request, which is why it holds `Magic` and not
     #: refs.** `treasure` settles four things per item -- the slot, the
@@ -4017,7 +4017,7 @@ class Character:
     #: character keeps the enhancement bonus and silently loses every item
     #: power. That is the version of this fix that looks right and removes
     #: the thing it was built for. #1101.
-    gear: tuple[Magic, ...] = ()
+    gear: tuple[Magic, ...] | None = None
     #: One-use items on this character's person, by ref -- the entry, not
     #: the block. Empty deals two, which is Camille's ruling on `#1233`.
     #:
@@ -14264,7 +14264,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # #1101.
     worn: tuple[str, ...] = ()
     copies: list[Magic] = []
-    for magic in (who.gear or treasure(
+    for magic in (who.gear if who.gear is not None else treasure(
             who, Random(f"{world.rng.seed}:{who.ref}:{who.level}:gear"),
             implement=_specialty_of(took_options))):
         # **The off hand is named by the reserved selector, not by a

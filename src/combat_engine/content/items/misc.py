@@ -1147,114 +1147,13 @@ def i1697p1(c: Cast) -> None:
 
 
 @power("i1700x1", level=3, cls=ITEM, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, dropped=("etl.rules_break",))
+       reach=PERSONAL, target=SELF)
 def i1700x1(c: Cast) -> None:
-    """The Athletics half is unconditional and written.
-
-    **"Strength checks made to break objects" was two absences and the
-    marker named the smaller one. That half has landed, so the marker
-    moves to the one that is left.** It used to read
-    `c.ability_check(purpose=)`; `#1391` added that parameter, threaded it
-    through `skills.ability_check` into the modifier context beside
-    `#1111`'s skill-path key, and the +5 is now *gateable*:
-
-        c.bonus("ability:str", 5, on=c.me, until=When.ENCOUNTER,
-                kind="item",
-                when=lambda ctx: ctx.get("purpose") == "break objects")
-
-    **`"ability:str"` and not `"ability:strength"`**, which the first draft
-    of this recipe had wrong. `skills.ability_check` builds its key as
-    `f"ability:{ability.value}"` and `Ability.STR.value` is `"str"`, so the
-    longer spelling is a modifier nothing ever reads -- dead on the key as
-    well as on the purpose, and neither would have raised.
-
-    **It is deliberately not written, and that is the point of the new
-    marker.** Nothing in this engine rolls a check to break anything, so
-    that gate is satisfiable by nothing -- a uniformly dead `when=`, which
-    looks exactly like a working one and hides drift in the key it tests.
-    Re-measured for `#1391`: the engine supplies four purposes
-    (`"climb"`, `"swim"`, `"escape"`, `"suffocation"`) plus
-    `actions.SPOT_PURPOSE` and `actions.FEINT_PURPOSE`, and a `Scenery` is
-    broken by being **attacked** -- it carries `Health` and
-    `query.combatants` subtracts it. There is no break action, so there is
-    no check for a purpose to label.
-
-    So the gap is an action, the marker names it, and the recipe above is
-    left here so whoever lands it does not have to re-derive the gate.
-
-    **The DC it would roll against is printed TWICE, differently, and
-    `#1471` is RULED rather than parked -- `ETL-deferred`.** Camille,
-    asked whether to let ETL run for these three, take them out of the
-    tail, or decline them:
-
-    > *"2"*
-
-    Option 2 being *"take them out of the tail -- mark them ETL-deferred
-    and treat 'tail done' as the other 55"*. So this row is **deferred,
-    not owed**: it keeps `etl.rules_break` by that ruling, because the
-    work is real and `blocked.py` should still report it, and it is
-    counted with the ETL batch rather than against the feat/item tail.
-
-    The paragraph below is kept because the *measurement* in it still
-    holds and is why the ruling went that way; only its description of
-    `#1471` as an open question was stale. Two books carry these
-    tables and the compendium holds both: a wooden door is DC 16 in one
-    and 13 in the other, and the glossary contains **two portcullis
-    tables that disagree with each other** -- 23/28/33 against 21/28/35.
-    So the number is not a transcription job, it is a ruling, and
-    `CLAUDE.md`'s *"never a silent substitution"* is why it is a
-    `question` rather than a pick.
-
-    The first version of this note cited the PDF's numbers as *the*
-    source and was wrong to: the compendium glossary has the tables
-    structured, which is where `dc.py` gets its ninety numbers from, and
-    reaching for the PDF skipped the check my own note demands.
-
-    So the DC is a **second gap in a different component** -- an
-    extracted `rules_break`-style column, the way `#1001` built
-    `rules_dc`.
-
-    **And it is the half the marker names, which leaves the other half
-    unnamed.** Written out because the two are not equally far away and a
-    reader of `blocked.py` cannot tell:
-
-    * the **DC column** is `etl.rules_break`, deferred by the ruling
-      above, and it is the easier of the two -- the tables are in the
-      compendium glossary, structured, which is where `dc.py` already
-      gets its ninety numbers;
-    * the **break action** is not named by any symbol and is the one that
-      actually gates this clause. There is no action to roll a check for,
-      so the `when=` in the recipe above is satisfiable by nothing on
-      every board -- a uniformly dead gate, which looks exactly like a
-      working one.
-
-    Not given a second symbol here, because the ruling says this row
-    keeps the one it has and a row carrying two is the thing this tree
-    forbids. If the action is ever built, that is the moment to split
-    them.
-
-    **The marker names THAT and no longer the action**, which is
-    `#1471`'s recorded ruling: Camille picked the newer printing with the
-    older behind a named opt-in switch, and said the first half is an
-    extraction queued with the ETL batch. The action is not the gap --
-    the table it would roll against is.
-
-    And this paragraph has now caught a second session out, which is why
-    it is worth the length. I read the note's first half, went to the
-    PDF, hand-transcribed `DCS TO BREAK OR BURST COMMON ITEMS` off
-    Player's Handbook Deluxe page 262, and landed it as `BREAK_DCS` with
-    an action on top -- the exact move the paragraph above records as
-    wrong, while `Glossary` entries 387 and 388 hold the same tables
-    **structured**. Both are backed out. #1562.
-
-    `grid.CLIMB_DC` is **not** part of any of it: it holds the PHB's
-    generic Athletics surfaces, a different printed table, and neither
-    column of the DMG wall table is in the tree.
-
-    Still not `narrative=`: that field is a closed `skill:<name>`
-    vocabulary and a raw Strength check is not one of the seventeen
-    skills."""
-    _skills(c, 2, "athletics")
+    """What breaks by a check is a door that is forced, and that check says it is to
+    "break objects". #2300, #1391."""
+    c.bonus("skill:athletics", 2, on=c.me, until=When.ENCOUNTER, kind="item")
+    c.bonus("ability:str", 5, on=c.me, until=When.ENCOUNTER, kind="item",
+            when=lambda ctx: ctx.get("purpose") == "break objects")
 
 
 @power("i1700p1", level=3, cls=ITEM, usage=DAILY, action=MINOR,

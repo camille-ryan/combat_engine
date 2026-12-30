@@ -66,12 +66,14 @@ from combat_engine.engine.events import (
     TurnEnd,
     TurnStart,
 )
-from combat_engine.engine.movement import leaps, risk_along, swim_dc
+from combat_engine.engine.grid import HUNG
+from combat_engine.engine.movement import Climb, climb_offers, leaps, risk_along, swim_dc
 from combat_engine.engine.query import (
     alive,
     creatures,
     defence,
     is_,
+    legs,
     mind,
     speed,
     squares,
@@ -215,13 +217,18 @@ def board(session: Session) -> dto.BoardDTO:
         width=world.grid.width,
         height=world.grid.height,
         blocking=sorted(world.grid.blocking),
+        heights=[dto.HeightDTO(up=up, slope=slope, squares=squares)
+                 for (up, slope), squares in terms.levels(world.grid).items()],
+        edges=[dto.EdgeDTO(squares=pair, kind=edge.kind, what=edge.what, does=terms.line(edge))
+               for pair, edge in sorted(world.grid.edges.items()) if edge.kind not in HUNG],
         # A door has its own frame on the page, and a broken one is only a gap.
         doorways=[way for way in session.doorways if not any(
-            set(way) == door.squares for door in world.grid.doors)] + [
-            sorted(door.squares) for door in world.grid.doors if door.broken],
+            set(way) == door.squares for door in world.grid.doors if not door.sides)] + [
+            sorted(door.squares) for door in world.grid.doors if door.broken and not door.sides],
         doors=[dto.DoorDTO(
-            squares=sorted(door.squares), shut=door.shut, stuck=door.stuck > 0,
-            locked=any(sq in world.grid.locked for sq in door.squares), barred=door.barred,
+            squares=sorted(door.squares), sides=sorted(door.sides), kind=door.kind,
+            what=door.what, shut=door.shut, stuck=door.stuck > 0,
+            locked=world.grid.lock_on(door) > 0, barred=door.barred,
             does=terms.door(world, door),
         ) for door in world.grid.doors if not door.broken],
         difficult=_on(world, world.difficult()),
@@ -268,7 +275,8 @@ def board(session: Session) -> dto.BoardDTO:
         things=_things(session) + _land(session),
         ground=[dto.GroundDTO(label=what, does=says, squares=squares)
                 for what, says, squares in terms.ground(world, {
-                    sq for door in world.grid.doors if not door.broken for sq in door.squares
+                    sq for door in world.grid.doors if not (door.broken or door.sides)
+                    for sq in door.squares
                 } | {sq for _what, squares in land for sq in squares})],
         floors=[dto.FloorDTO(of=word, squares=sorted(squares))
                 for word, squares in (session.plan.floors if session.plan else ())],
@@ -322,11 +330,13 @@ _AT_THE_DOOR = {
     "break objects": ("tries to break a door down", "it gives", "it holds"),
     "open lock": ("picks at a lock", "it opens", "it stays shut"),
     "jump": ("jumps", "far enough", "it falls short"),
+    "climb": ("climbs", "it goes up", "it gets no further"),
 }
 
 
 def _door_line(who: str, moved: dict) -> str:
-    how = "breaks down" if moved["broken"] else "shuts" if moved["shut"] else "opens"
+    how = ("breaks down" if moved["broken"] else "shuts" if moved["shut"]
+           else "picks the lock of and opens" if moved.get("picked") else "opens")
     return f"{who} {how} a door"
 
 
@@ -462,7 +472,7 @@ def _things(session: Session) -> list[dto.ThingDTO]:
             label=wire.power(trap.ref), sprung=trap.sprung, over=trap.disabled,
             **_body(world, eid, trap, dangers.trap(trap, awake, world.round)),
             # One that is spent or turned off hits nobody.
-            covers=[] if trap.disabled or (trap.sprung and not awake)
+            covers=[] if trap.disabled or dangers.spent(trap, awake)
             else sorted((traps.plate(world, eid) or (pos.squares if pos else ()))
                         if dangers.only_who_woke_it(trap) else traps.covers(world, eid)),
         ))
@@ -514,6 +524,10 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         and side.team is Team.NEUTRAL,
         square=pos.square,
         squares=sorted(pos.squares),
+        up=pos.height,
+        rides=next((on for mount in world.relations.sources(Relation.RIDDEN_BY, eid)
+                    if (on := wire.id(mount)) is not None
+                    and pos.squares & world.need(mount, Position).squares), None),
         hp=health.hp,
         hp_max=health.max_hp,
         temp_hp=health.temp,
@@ -543,7 +557,8 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         role=_monster_field(ident.ref, "role"),
         rank=rank_of(ident.ref),
         size=pos.size.value,
-        speed=_speed(world, eid),
+        # On a horse, the horse's. #2598.
+        speed=_speed(world, legs(world, eid) or eid),
         initiative_mod=(init.bonus if (init := world.get(eid, Initiative)) else 0),
         senses=_monster_field(ident.ref, "senses"),
         mtype=_monster_field(ident.ref, "kind"),
@@ -604,6 +619,20 @@ _TIES = {Relation.GRANTS_CA_TO: "gives combat advantage to"}
 
 #: A condition whose own word reads wrong in a sentence.
 _READS = {"removed": "off the board"}
+#: Those that don't follow "is", as they come and as they go.
+_STATES = {
+    "cannot shift": ("cannot shift", "can shift again"),
+    "only one action": ("gets only one action", "gets all its actions again"),
+    "shaped": ("changes shape", "is back in its own shape"),
+    "surrendered": ("surrenders", "fights again"),
+}
+
+
+def _state(word: str, *, over: bool = False) -> str:
+    """What to say of whoever a condition comes on, or leaves."""
+    if word in _STATES:
+        return _STATES[word][over]
+    return f"is {'no longer ' if over else ''}{_READS.get(word, word)}"
 
 
 def _bonus(mod: Mod) -> str:
@@ -626,6 +655,11 @@ def _bonus(mod: Mod) -> str:
     return f"{much} {to}{', at times' if rolled and mod.when is not None else ''}"
 
 
+def _row_of(effect) -> str:  # noqa: ANN001
+    """The row an effect comes from: "p164 slowed", or "zone p164" for what holds a zone."""
+    return next(iter(effect.label.removeprefix("zone ").split()), "")
+
+
 def condition_dto(session: Session, effect) -> dto.ConditionDTO:  # noqa: ANN001
     wire = session.wire
     bits = [_READS.get(c.value, c.value) for c in effect.conditions]
@@ -644,7 +678,7 @@ def condition_dto(session: Session, effect) -> dto.ConditionDTO:  # noqa: ANN001
         # Said plainly, because the rule here is not the printed one: this
         # keeps itself going unless the action it names goes elsewhere.
         bits.append(f"holds unless you spend your {effect.sustain_cost.value}")
-    label = effect.label.split()[0] if effect.label else ""
+    label = _row_of(effect)
     by = wire.power(label) if label else ""
     if wire.show_names and by == label and get(label) is not None:
         by = ""  # a class's own rule with no printed name
@@ -806,6 +840,7 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         targets=_aimed_at(session, action),
         **_choice(session, action),
         dest=action.dest,
+        side=action.side,
         origin=action.origin,
         weapon=_weapon_word(session, actor, action.weapon) if action.weapon and actor else "",
         way=way,
@@ -1020,8 +1055,21 @@ def _ending(session: Session, action: Action, actor: int) -> str:
     does = ("keep up" if action.kind == "sustain"
             else "try to shake off" if effect.drop_check is not None else "end")
     said = f"{does} {known.name or known.text}"
-    if effect.owner != actor and session.wire.id(effect.owner):
+    borne = session.wire.id(effect.owner)
+    if effect.owner != actor and borne:
         said += f" on {_name(session, effect.owner)}"
+    # The page takes two choices with the same words for one, so a second effect of the same
+    # row says where its zone lies, or what it does.
+    cost = "sustain_cost" if action.kind == "sustain" else "drop_cost"
+    if any(e.id != effect.id and _row_of(e) == _row_of(effect) and e.source == effect.source
+           and getattr(e, cost) is not None
+           and (e.owner == effect.owner or not (borne or session.wire.id(e.owner)))
+           for e in session.world.effects.live.values()):
+        zone = session.world.get(effect.owner, Zone)
+        if zone is not None and zone.squares:
+            said += f" at {sorted(zone.squares)[len(zone.squares) // 2]}"
+        elif known.name and known.text != known.name:
+            said += f": {known.text}"
     return said
 
 
@@ -1034,6 +1082,7 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
     same words, and a player cannot tell them apart or see that the list is
     ordered by what each one catches.
     """
+    to = tuple(action.dest or ())
     wire = session.wire
     if action.kind == "power":
         name = wire.power(action.ref)
@@ -1052,7 +1101,7 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
             name += f" (+{action.augment} power point{'s' if action.augment > 1 else ''})"
         return f"{name} -> {who}" if who else name
     if action.kind == "move":
-        return f"move to {tuple(action.dest)}"
+        return f"move to {to}"
     if action.kind == "door":
         return f"{action.ref} the door"
     if action.kind == "force_door":
@@ -1060,7 +1109,7 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
     if action.kind == "open_lock" and action.dest and session.world.grid.door_at(action.dest):
         return f"pick the lock (Thievery, {_odds(session, actor, action)})"
     if action.kind == "shift":
-        return f"shift to {tuple(action.dest)}"
+        return f"shift to {to}"
     if action.kind == "instinctive" and action.subject is not None:
         return f"{wire.label(action.subject)} acts on instinct"
     if action.kind == "command" and action.subject is not None:
@@ -1068,11 +1117,13 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         mine = wire.label(action.subject)
         return f"command {mine} to attack {who}" if who else f"command {mine}"
     if action.kind == "run":
-        return f"run to {tuple(action.dest)}"
+        return f"run to {to}"
     if action.kind == "jump":
-        return f"jump to {tuple(action.dest)}"
+        return f"jump to {to}"
+    if action.kind == "climb":
+        return f"climb to {to}"
     if action.kind == "drag":
-        return f"drag {_name(session, action.targets[0])} along to {tuple(action.dest)}"
+        return f"drag {_name(session, action.targets[0])} along to {to}"
     if action.kind == "wield":
         # **Which weapon.** Every swap read "wield", so three of them on a
         # ranger's card were the same word three times.
@@ -1135,9 +1186,10 @@ def _forecast(session: Session, action: Action, p) -> dto.ForecastDTO | None:  #
     actor = session.current
     if actor is None:
         return None
+    how = "charge" if action.kind == "charge" else ""  # +1 to hit, and more by some rows. #2219
     chances = [c for t in action.targets
                if (c := p.hit_chance(world, actor, t, action.branch, action.augment,
-                                     weapon=action.weapon)) is not None]
+                                     weapon=action.weapon, how=how)) is not None]
     if len(chances) != len(action.targets):
         return None
     mean = sum(chances) / len(chances)
@@ -1145,7 +1197,7 @@ def _forecast(session: Session, action: Action, p) -> dto.ForecastDTO | None:  #
     # weapon, and priced against this target. The chance to hit is in it.
     arm = (action.weapon, action.branch) if action.weapon or action.branch else None
     keep_up(world)  # or a strike spent since is still counted
-    deals = [expected_vs(world, actor, action.ref, t, arm=arm) for t in action.targets]
+    deals = [expected_vs(world, actor, action.ref, t, arm=arm, how=how) for t in action.targets]
     # A blast that catches friends does not count what they take as gain.
     team = world.need(actor, Side).team
     friendly = [(s := world.get(t, Side)) is not None and s.team is team for t in action.targets]
@@ -1491,19 +1543,24 @@ def _no_door(session: Session, actor: int, kind: str) -> str:
     from combat_engine.engine.query import squares
 
     world = session.world
-    near = spread(squares(world, actor), 1)
-    beside = [d for d in world.grid.doors if not d.broken and near & d.squares]
+    mine = squares(world, actor)
+    near = spread(mine, 1)
+    # One on a line is worked by who stands right at it.
+    beside = [d for d in world.grid.doors if not d.broken and (
+        any(mine & {*pair} for pair in d.sides) if d.sides else near & d.squares)]
     if not beside:
         return "no door beside you"
     door = beside[0]
     if kind == "open_lock":
-        return "" if any(s in world.grid.locked for s in door.squares) else "it isn't locked"
+        return "" if world.grid.lock_on(door) else "it isn't locked"
     if kind == "force_door":
         return "" if door.shut and door_held(world, actor, door) else "it isn't held shut"
     if door.shut and door_held(world, actor, door):
         return "the door is " + (
             "stuck" if door.stuck else "barred" if door.barred else "locked")
-    if not door.shut and any(world.grid.bodies(s) for s in door.squares):
+    bodies = world.grid.bodies
+    if not door.shut and any(
+            {*bodies(a)} & {*bodies(b)} for a, b in door.sides or [(s, s) for s in door.squares]):
         return "somebody stands in it"
     return ""
 
@@ -1537,6 +1594,12 @@ def _stuck(session: Session, actor: int) -> str:
     from combat_engine.engine.conditions import rules
     from combat_engine.engine.query import active
 
+    mover = legs(session.world, actor)
+    if mover is None:
+        return f"{_name(session, actor)} rides, and the mount moves on its own turn"
+    if mover != actor and Condition.PRONE in active(session.world, mover):
+        return f"{_name(session, mover)} is lying down"
+    actor = mover
     now = active(session.world, actor)
     if held := [c.value for c in now if rules(c).cannot_move]:
         return f"{_name(session, actor)} is {' and '.join(held)} and can't move"
@@ -1620,24 +1683,33 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
     rank = {"move": 3, "run": 2, "shift": 1}
     best: dict[str, int] = {}
     jumps: dict[str, dto.JumpDTO] = {}
-    over = leaps(world, actor) if any(a.kind == "jump" for a in options) else {}
-    springs = modifier(world, actor, "athletics", purpose="jump") if over else 0
+    # Whose feet they are: a rider goes by its mount's. #2598.
+    mover = legs(world, actor) or actor
+    over = leaps(world, mover) if any(a.kind == "jump" for a in options) else {}
+    springs = modifier(world, mover, "athletics", purpose="jump") if over else 0
+    climbs: dict[str, dto.JumpDTO] = {}
+    sides = climb_offers(world, mover) if any(a.kind == "climb" for a in options) else {}
+    grips = modifier(world, mover, "athletics", purpose="climb") if sides else 0
     for action in options:
         if action.kind == "jump" and action.dest in over:
             lands = max(0.0, min(1.0, (21 - over[action.dest].dc + springs) / 20))
-            why = risk_along(world, actor, list(action.path), leap=over[action.dest].length)
+            why = risk_along(world, mover, list(action.path), leap=over[action.dest].length)
             sure = "Sure to land there" if lands >= 1 else (
                 f"{lands:.0%} to land there (Athletics), or it comes down short")
             jumps[f"{action.dest[0]},{action.dest[1]}"] = dto.JumpDTO(
                 path=list(action.path), risky=bool(why) or lands < 1,
                 says=sure + (f". It {why}" if why else ""))
             continue
+        if action.kind == "climb" and action.dest in sides:
+            climbs[f"{action.dest[0]},{action.dest[1]}"] = _climb(
+                world, mover, sides[action.dest], grips)
+            continue
         if action.kind not in rank or action.dest is None:
             continue
         square = tuple(action.dest)
         key = f"{square[0]},{square[1]}"
         path = list(action.path)
-        why = risk_along(world, actor, path)
+        why = risk_along(world, mover, path)
         if best.get(key, 0) < rank[action.kind]:
             best[key] = rank[action.kind]
             paths[key] = path
@@ -1654,21 +1726,40 @@ def movement(session: Session, options: list[Action]) -> dto.MovementDTO | None:
         else:
             free.append(square)
 
-    mv = world.get(actor, Movement)
+    mv = world.get(mover, Movement)
     # Only whoever has rolled this round: asking is not to roll. See `_speed`.
     sank = (mv is not None and _wet(world) and not mv.modes.get("swim")
             and mv.swim_round == world.round and not mv.swim_squares)
     return dto.MovementDTO(
-        why_not=(f"{_name(session, actor)} could not swim this round" if sank
+        why_not=(f"{_name(session, mover)} could not swim this round" if sank
                  else _stuck(session, actor)),
         free=sorted(free),
         risky=sorted(risky),
         shift=sorted(shift),
         run=sorted(run),
         jumps=jumps,
+        climbs=climbs,
         paths=paths,
         warnings=warnings,
     )
+
+
+def _climb(world: World, actor: int, offer: Climb, grips: int) -> dto.JumpDTO:
+    """One climb, its chance, and what a bad roll does. #2200."""
+    does = max(0.0, min(1.0, (21 - offer.dc + grips) / 20))
+    up = world.grid.floor(offer.to) >= world.need(actor, Position).height
+    # Five short is a fall, but only for one who hangs on the side already.
+    held = world.need(actor, Movement).scaling is not None
+    said = "Sure to climb" if does >= 1 else f"{does:.0%} to climb"
+    said += f" {5 * offer.far} feet {'up' if up else 'down'}"
+    if does < 1:
+        said += f" (Athletics DC {offer.dc}). " + (
+            "If it fails by 5, you fall" if held else "If it fails, you stay at the foot")
+    if offer.far < offer.left:
+        said += f". {5 * (offer.left - offer.far)} feet are left after that"
+    why = risk_along(world, actor, list(offer.path))
+    return dto.JumpDTO(path=[*offer.path, offer.to], risky=bool(why) or does < 1,
+                       says=said + (f". It {why}" if why else ""))
 
 
 def _triggered(session: Session, q: Any) -> str:
@@ -2367,8 +2458,7 @@ def narrate_span(session: Session, events: list[Event],
             lines.append(f"{_name(session, d['target'])} {verb} {d['amount']}{what}")
         elif kind == "ConditionApplied" and not (
                 d["target"] in {*built, *fell} and d["condition"] in _FALLEN):
-            word = _READS.get(d["condition"], d["condition"])
-            lines.append(f"{_name(session, d['target'])} is {word}")
+            lines.append(f"{_name(session, d['target'])} {_state(d['condition'])}")
         elif kind == "ForcedMove":
             floor = d["power"] if d["power"] in session.dangers else ""
             this = (d["target"], _FORCED[d["how"]], floor)
@@ -2521,9 +2611,9 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "Died":
         return f"{who('actor')} dies"
     if kind == "ConditionApplied":
-        return f"{who('target')} is {d['condition']} ({d['duration']})"
+        return f"{who('target')} {_state(d['condition'])} ({d['duration']})"
     if kind == "ConditionEnded":
-        return f"{who('target')} is no longer {d['condition']} ({d['why']})"
+        return f"{who('target')} {_state(d['condition'], over=True)} ({d['why']})"
     if kind == "SavingThrow":
         return (
             f"{who('actor')} saves: {d['natural']}{d['bonus']:+d} -- "

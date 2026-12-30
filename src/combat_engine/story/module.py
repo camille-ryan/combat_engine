@@ -2110,6 +2110,9 @@ class Scene:
     #: stands in the way there: each a small challenge scene. `long.py`. #2374.
     spans: tuple[str, ...] = ()
     hurdles: tuple[Scene, ...] = ()
+    #: At most this many of the hurdles where everybody rolls, spread out by `long._next`.
+    #: Without it all of them come, in the order they are written.
+    surprises: int | None = None
     #: What each failure does as it comes, and what else moves the tally: a foe who gets
     #: away from a fight it covers (by name, or `("",)` for any), and choices won.
     steps: tuple[Bite, ...] = ()
@@ -3542,9 +3545,12 @@ def _as_moves(raw: dict, where: str, long: bool, problems: list[str],
               ) -> tuple[tuple[Bite, ...], tuple[str, ...], tuple[tuple[str, int], ...]]:
     """What a long challenge's failures do, and what else moves its tally. #2374."""
     steps, runs, feeds = raw.get("steps") or [], raw.get("escapes"), raw.get("feeds") or {}
-    if (steps or runs or feeds) and not long:
-        problems.append(f"{where}: steps, escapes and feeds are for a challenge with spans")
+    if (steps or runs or feeds or "surprises" in raw) and not long:
+        problems.append(f"{where}: steps, escapes, feeds and surprises are for a challenge "
+                        "with spans")
         return (), (), ()
+    if type(raw.get("surprises", 0)) is not int or raw.get("surprises", 0) < 0:
+        problems.append(f"{where}: surprises is how many at most, 0 or more")
     names = {f.name for f in fields(Bite)}
     bites = []
     for one in steps if isinstance(steps, list) else [steps]:
@@ -4878,6 +4884,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         complexity=complexity,
         level=int(raw.get("level", 0) or 0),
         spans=spans, hurdles=hurdles, steps=bites, escapes=escapes, feeds=feeds,
+        surprises=raw.get("surprises"),
         primary=primary,
         secondary=secondary,
         tries=tries,

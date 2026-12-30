@@ -44,10 +44,14 @@ The 27 `Condition` members and the states next to them. Every writer takes a dur
 
 ## writers -- a condition under another name, or the generic
 
+- `c.bar_beside(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">) -> 'Effect | None'`
+  - *"The target cannot enter a square adjacent to any of your allies."*
 - `c.bind(self, *, on: 'int | None' = None) -> 'bool'`
   - Make that creature this one's servant.
 - `c.cannot_approach(self, *, to: 'int | None' = None, on: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>) -> 'Effect | None'`
   - *"The target cannot move closer to the X (save ends)."*
+- `c.carries(self, onto: 'Effect | None', *, on: 'int | None' = None, by: 'int | None' = None) -> 'Effect | None'`
+  - *"...pulls the target into its space. When it moves, the target moves with it."*
 - `c.command(self, who: 'int', *, on: 'int | None' = None, charge: 'bool' = False) -> 'AttackResult | None'`
   - Spend your action making a summon attack with **its own** line.
 - `c.condition(self, *conditions: 'Condition', until: 'When' = <When.EONT: "end of source's next turn">, on: 'int | None' = None, save_mod: 'int' = 0, ongoing: 'tuple[int, DamageType] | None' = None, escalate: 'Callable[[Effect], None] | None' = None, escape_dc: 'int' = 0, label: 'str' = '', by: 'str' = '', source: 'int | None' = None, sustain_cost: 'ActionType | None' = None, drop_cost: 'ActionType | None' = None, on_end: 'Iterable[Callable[[], object]]' = (), relations: 'Iterable[tuple[Relation, int, int]]' = (), mods: 'Iterable[tuple[int, Mod]]' = (), ongoing_types: 'tuple[DamageType, ...]' = ()) -> 'Effect | None'`
@@ -76,6 +80,8 @@ The 27 `Condition` members and the states next to them. Every writer takes a dur
   - Mark the target -- for you, or for somebody else.
 - `c.move_grabbed(self, *, on: 'int | None' = None) -> 'bool'`
   - Drag a creature you have hold of. A Strength attack vs Fortitude.
+- `c.shut_in(self, onto: 'Effect | None', *, on: 'int | None' = None, but: 'int | Callable[[int | None], bool] | None' = None, one_way: 'bool' = False) -> 'Effect | None'`
+  - *"The target has line of sight and line of effect only to it, and no creature has
 - `c.swallow(self, *, on: 'int | None' = None, by: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>, room: 'int' = 0, conditions: 'tuple[Condition, ...]' = (), ongoing: 'tuple[int, DamageType] | None' = None) -> 'Effect | None'`
   - Record that one creature is **inside** another.
 - `c.unlatch(self, label: 'str', *, on: 'int | None' = None) -> 'bool'`

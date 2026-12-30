@@ -3121,7 +3121,7 @@ def i2814x1(c: Cast) -> None:
     the call sites. #1518.
 
     **The last printed sentence falls out of the shape.** The raise is a
-    `Mod` under `ability:int`, not a field on `Stats`, so `c.score` --
+    `Mod` under `modifier:int`, not a field on `Stats`, so `c.score` --
     which a printed "Intelligence 15" Requirement reads -- is untouched.
 
     `kind="item"` is a real non-stacking category here rather than

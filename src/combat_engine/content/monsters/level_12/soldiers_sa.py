@@ -3109,46 +3109,26 @@ def m3932a1(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=REF, printed=17),
     damage=Damage("2d6", 5, kind=LIMITED),
-    dropped=("query.line_of_sight(inside=)",),
+    dropped=("c.carries(leave=)",),
 )
 def m3932a2(c: Cast) -> None:
-    """Inside the creature, written as what the card says it costs.
+    """Grabbed, restrained and inside it, all until it escapes. It has the use back when
+    nobody is.
 
-    Grabbed and restrained is the half the engine has. The rest of being
-    swallowed -- line of sight and effect only to the m3932, and nobody
-    having either to the victim -- is what `c.swallowed` would be and
-    nothing expresses any of it. "Escape ends" is no duration either, so the
-    hold is the save-ends one the engine does have, and the release puts the
-    victim down beside the m3932 and hands the use back, which is the
-    printed recharge.
-    **Half of what `c.swallowed()` named now exists, so the marker is
-    narrowed.** `Relation.SWALLOWED_BY` records *inside whom* and
-    `query.inside_count` answers the capacity rule, both off one store
-    rather than a per-file label (#1489). What is left here is the sight
-    half, which is why the symbol names that and not swallowing: a
-    creature inside another has line of sight and effect **only** to its
-    host, and nobody has either to it. `query.sealed` is still the wrong
-    verb -- it cuts line of effect to everybody including the host -- and
-    the one-way version does not exist.
+    Killing the m3932 lets the victim out at once, where the card has it spend a move
+    action on that.
     """
-    me = c.me
-    victim = c.target
+    me, victim = c.me, c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
     if c.size_of(on=victim) not in SMALL_ENOUGH:
         return
-    c.grab(on=victim)
-    hold = c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS, on=victim)
-
-    def freed() -> None:
-        spots = _free_beside(c, me)
-        if spots:
-            c.teleport(1, who=victim, to=spots[0])
-        c.restore_use(c.ref, on=me)
-
+    hold = c.grab(on=victim)
+    c.condition(Condition.RESTRAINED, until=When.ESCAPE, on=victim)
+    c.shut_in(c.carries(hold, on=victim), on=victim, but=me)
     if hold is not None:
-        hold.on_end.append(freed)
+        hold.on_end.append(lambda: c.restore_use(c.ref, on=me))
 
 
 @power(
@@ -3828,33 +3808,19 @@ def _nothing_restrained(world: World, eid: int) -> bool:
     damage=Damage("2d8", 5),
     requires=_nothing_restrained,
     requires_text="the m5124 must not have a creature restrained",
-    dropped=("c.carries()",),
 )
 def m5124a4(c: Cast) -> None:
-    """Dragged inside it, and held there.
-
-    `c.shares_space` is the half that plays: the m5124's squares stop being
-    closed to anybody, which is what lets the victim be inside it at all.
-    The other half -- the victim actually being carried, so that it travels
-    when the m5124 does -- has no verb. A mount carries its rider and
-    nothing carries a prisoner, so that is the one clause named; a
-    `c.teleport` into the footprint was tried and the mover refuses it, so
-    it is not left in the body to fail quietly.
-
-    The damage, the restraint and the burn are exact.
-    """
-    me = c.me
+    """Dragged inside it, and held there."""
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
-    c.shares_space(on=me, until=When.ENCOUNTER)
-    c.condition(
+    c.carries(c.condition(
         Condition.RESTRAINED,
         until=When.SAVE_ENDS,
         on=victim,
         ongoing=(10, DamageType.UNTYPED),
-    )
+    ), on=victim)
 
 
 _M5124_BURNED = "the m5124 takes acid, cold, fire, lightning or thunder damage"

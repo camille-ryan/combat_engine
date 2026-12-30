@@ -47,6 +47,7 @@ from .query import (
     # module-lookup on every menu draw. `#1390`.
     compelled_targets,
     creatures,
+    cut_off,
     defence,
     enemies,
     line_of_effect,
@@ -5475,6 +5476,7 @@ def candidates(
             if can_aim(c)
             and squares(world, c) & area
             and any(world.grid.line_of_effect(origin, sq) for sq in squares(world, c))
+            and (c == actor or not cut_off(world, actor, c))
         ]
     # Line of effect is traced from whatever the range was measured from, so
     # a spirit round the corner reaches what *it* can see rather than what
@@ -5938,6 +5940,17 @@ def usable(
             and held.total("no_immediate_attacks", {}) > 0
         ):
             return False, "cannot make immediate action attacks"
+        # *"A swallowed creature can make only melee or close attacks"*: m2237a2. A row
+        # with a melee form keeps it. #2388.
+        if (
+            (p.attack is not None or p.target_of(augment).side in ("enemy", "other"))
+            and (held := world.get(actor, Mods)) is not None
+            and bool(held.items)
+            and held.total("near_only", {}) > 0
+            and all(reach_of(world, actor, p, b).kind in ("ranged", "area_burst", "wall", "sight")
+                    for b in p.branches)
+        ):
+            return False, "can make only melee or close attacks"
         if (powers.only_attacks and p.attack is not None
                 and p.ref not in powers.only_attacks):
             return False, "it can only attack with another power"

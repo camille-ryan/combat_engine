@@ -37,6 +37,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.level_05.artillery import _mobbed, _reach_of
+from combat_engine.content.monsters.pack import hive_falls, of_the_hive
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -93,7 +94,6 @@ from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
-    ally_within,
     both,
     by_melee,
     enemy_within,
@@ -307,7 +307,7 @@ def m2801a1(c: Cast) -> None:
         c.push(3)
 
 
-_M2801_KIN_DOWN = "one of its own within 10 squares drops to 0 hit points"
+_M2801_KIN_DOWN = "another of the hive within 10 squares drops to 0 hit points"
 
 
 @power(
@@ -318,7 +318,7 @@ _M2801_KIN_DOWN = "one of its own within 10 squares drops to 0 hit points"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2801_KIN_DOWN,
-    on=Trigger(Dropped, when=ally_within(10), text=_M2801_KIN_DOWN),
+    on=Trigger(Dropped, when=hive_falls(), text=_M2801_KIN_DOWN),
 )
 def m2801a2(c: Cast) -> None:
     """The step comes first, as printed, so the bite reaches whatever the
@@ -346,10 +346,7 @@ def m2801a3(c: Cast) -> None:
     because the number is two points per ally standing in the gas and a
     hazard bites for a fixed amount.
 
-    Which allies count is every one of them inside the cloud. The stat block
-    names a kind of creature there and this file may not read that name, so
-    the reading is its own swarm, which is what the printed sentence is
-    about.
+    Every one of the hive inside the cloud counts, the m2801 too.
     """
     me = c.me
     cloud = c.aura(4, until=When.ENCOUNTER, label=c.ref)
@@ -360,7 +357,7 @@ def m2801a3(c: Cast) -> None:
         inside = c.world.zones.occupants(cloud)
         if ev.actor not in inside:
             return
-        swarm = sum(1 for a in allies(c.world, me) if a in inside)
+        swarm = sum(of_the_hive(c.world, a) for a in inside)
         if swarm:
             c.flat(2 * swarm, dtype=DamageType.ACID, on=ev.actor)
 
@@ -401,19 +398,33 @@ _M2801_BLED = "the m2801 is first bloodied"
     on=Trigger(Bloodied, when=about_me, text=_M2801_BLED),
 )
 def m2801a5(c: Cast) -> None:
-    """Four of them, each in a free square within 5, on the m2801's side.
-
-    `c.summon` is both halves -- `loader.spawn` alone leaves a creature
-    standing outside the initiative order, never acting. It rolls the
-    newcomer its own initiative, so "acts on the m2801's initiative count"
-    is the one clause not kept: the order is spliced by the roll and there
-    is no way in to place a slot beside another creature's.
+    """Four of the hive's workers, each in a free square within 5, on the m2801's side and
+    on its count.
 
     Declared with no target: `Bloodied` names nobody but the creature it is
     about, so a targeted row would be aimed back at the m2801 itself.
     """
     for where in _free_squares_near(c, 5, 4):
-        c.summon("m1065", at=where)
+        c.summon("m2797", at=where, after=c.me)
+
+
+@power(
+    "m2801a6",
+    level=5,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def m2801a6(c: Cast) -> None:
+    ring = c.aura(10, until=When.ENCOUNTER, label=c.ref)
+
+    def give(what: str) -> None:
+        c._while_inside(
+            ring, lambda who: c.bonus(what, 2, on=who, until=When.ENCOUNTER, kind="untyped"),
+            "team", when=lambda who: of_the_hive(c.world, who))
+
+    give("attack")
+    give("damage")
 
 
 # --------------------------------------------------------------------------

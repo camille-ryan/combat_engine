@@ -11,6 +11,7 @@ and rescales with everything else. See `engine/scaling.py` and
 
 from __future__ import annotations
 
+from combat_engine.content.monsters.pack import hive_falls
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -48,7 +49,6 @@ from combat_engine.engine.events import DamageApplied, Dropped, Hit, Miss
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.triggers import (
     Trigger,
-    ally_within,
     both,
     by_melee,
     enemy_within,
@@ -173,7 +173,7 @@ def m2797a0(c: Cast) -> None:
         c.hit()
 
 
-_M2797_ALLY_DROPS = "an ally within 10 squares drops to 0 hit points"
+_M2797_ALLY_DROPS = "another of the hive within 10 squares drops to 0 hit points"
 
 
 @power(
@@ -184,7 +184,7 @@ _M2797_ALLY_DROPS = "an ally within 10 squares drops to 0 hit points"
     reach=PERSONAL,
     target=SELF,
     trigger=_M2797_ALLY_DROPS,
-    on=Trigger(Dropped, when=ally_within(10), text=_M2797_ALLY_DROPS),
+    on=Trigger(Dropped, when=hive_falls(), text=_M2797_ALLY_DROPS),
 )
 def m2797a1(c: Cast) -> None:
     c.shift(2)

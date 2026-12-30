@@ -127,6 +127,7 @@ from . import falls as falls_mod
 from . import floors as floors_mod
 from . import formation as formation_mod
 from . import grip as grip_mod
+from . import heights as heights_mod
 from . import long as long_mod
 from . import plan as plan_mod
 from . import quake as quake_mod
@@ -1059,6 +1060,7 @@ def _fight(
         lay_named(world, dressed.armed, board_seed, awake=frozenset(dressed.awake),
                   spares=frozenset(dressed.spares))
 
+    heights_mod.settle(world)
     encounter = Encounter(world)
     policy: Policy = DoctrinePolicy()
     if seat is not None:
@@ -1270,7 +1272,7 @@ def _fight(
     # Driven off `world.round` changing rather than a `RoundEnd`
     # subscription, because round 1's arrivals have to be on the board
     # *before* the first turn and there is no round boundary before it.
-    arrived_in: int | None = None
+    arrived_in = 0
     #: The `(wave, round)` arrivals already made ahead of their round.
     early: set[tuple[int, int]] = set()
 
@@ -1303,10 +1305,13 @@ def _fight(
         return i not in off
 
     def to_come() -> list[int]:
-        """The waves that may still walk on."""
+        """The waves that may still walk on.
+
+        One due this round is still to come until it is in: the empty turn of one who
+        fell ends before it. #2593."""
         return [i for i, w in enumerate(dressed.waves) if i not in off and not w.square
                 and (i not in called if w.when is not None
-                     else max(w.at, w.until) > world.round)]
+                     else max(w.at, w.until) > min(arrived_in, world.round))]
 
     def nobody_else() -> None:
         """The way in is shut. Paid as in `coming`."""
@@ -4309,6 +4314,7 @@ def reinforce(
             if not make_room(world, eid):
                 world.despawn(eid)      # too big for what is left. #1887
                 continue
+            heights_mod.settle(world, [eid])
             apply_flavour(world, eid, wave.flavour)
             if wave.flavour.apart:
                 world.add(eid, Apart())

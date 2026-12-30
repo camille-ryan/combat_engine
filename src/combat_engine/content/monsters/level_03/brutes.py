@@ -11,6 +11,7 @@ another edition's maths. See `engine/scaling.py` and
 from __future__ import annotations
 
 from combat_engine.content.monsters.gear import armed_with
+from combat_engine.content.monsters.pack import hive_falls
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -88,7 +89,6 @@ from combat_engine.engine.query import (
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
-    ally_within,
     both,
     by_melee,
     by_ranged,
@@ -570,7 +570,7 @@ def m2799a2(c: Cast) -> None:
         c.prone()
 
 
-_M2799_KIN_DOWN = "an ally within 10 squares of the m2799 drops to 0 hit points"
+_M2799_KIN_DOWN = "another of the hive within 10 squares drops to 0 hit points"
 
 
 @power(
@@ -581,13 +581,9 @@ _M2799_KIN_DOWN = "an ally within 10 squares of the m2799 drops to 0 hit points"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M2799_KIN_DOWN,
-    on=Trigger(Dropped, when=ally_within(10), text=_M2799_KIN_DOWN),
+    on=Trigger(Dropped, when=hive_falls(), text=_M2799_KIN_DOWN),
 )
 def m2799a3(c: Cast) -> None:
-    """The printed line names one family of stat blocks rather than a type
-    word, and nothing can ask that -- `_same_row` matches this stat block
-    alone, which is narrower. Any ally within 10 is the nearest thing
-    sayable; see the report."""
     c.bonus("attack", 2, until=When.EONT, on=c.me)
 
 
@@ -1664,10 +1660,7 @@ def m495a1(c: Cast) -> None:
     there, and the rest of that turn's budget is spent, because the printed
     line buys a free action move and not a whole second turn.
 
-    Two things are left out. "Resist 5 to all damage during the move" has
-    nowhere to go: resistance is held per damage type and there is no
-    all-damage entry. The stun or domination that would have stopped the
-    move ends instead of it, as printed.
+    The stun or domination that would have stopped the move ends instead of it, as printed.
     """
     me = c.me
     slots: dict[int, int] = {}
@@ -1687,7 +1680,10 @@ def m495a1(c: Cast) -> None:
             for eff in gripped:
                 c.world.effects.end(eff, "m495a1")
             return
-        _run_down(c, c.overrun())
+        tough = c.resist(5, on=me, until=When.EOT)
+        c.overrun(each=lambda who: _run_down(c, [who]))
+        if tough is not None:
+            c.world.effects.end(tough, "the move is over")
         budget = c.world.get(me, Budget)
         if budget is not None:
             budget.standard = budget.move = budget.minor = 0

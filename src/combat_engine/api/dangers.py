@@ -106,6 +106,8 @@ def gate(bars: Bars, locks: tuple[Obstacle, ...] = ()) -> list[str]:
     ours = bars.holds == PARTY
     said = [f"Blocks movement for {'your side' if ours else 'your foes'}",
             "Does not block line of effect",
+            f"Provides {'partial' if bars.plain else 'superior'} cover to whoever is behind it"
+            + (", unless the attacker is next to it" if bars.clear_beside else ""),
             "Can be attacked and broken" if bars.hp else "Cannot be attacked or broken"]
     said += [_opened(o) for o in locks if o.opens and ours]
     if bars.slips:
@@ -161,6 +163,10 @@ def _wakers(it: Trap, who: str) -> str:
             said.append(step)
         elif what == "leaves":
             said.append("walking off it")
+        elif what == "opens":
+            spared = {"picked": "picking its lock", "broken": "breaking it down"}
+            safe = f", unless by {_and([spared[k] for k in how[0]], 'or')}" if how[0] else ""
+            said.append(f"opening a door on it or next to it{safe}")
         elif what == "ends":
             said.append(f"ending a turn{_where(how[0])}")
         elif what == "attacks":
@@ -252,11 +258,16 @@ def _also(it: Trap) -> list[str]:
     return out
 
 
+def spent(it: Trap, awake: bool) -> bool:
+    """Is it done? One whose turns have run out keeps its place in the order. #2599."""
+    return it.sprung and (not awake or it.initiative is None)
+
+
 def trap(it: Trap, awake: bool, now: int) -> list[str]:
     """What sets a trap off, whom it attacks and what a hit does. #2075."""
     if it.disabled:
         return ["Disabled"]
-    if it.sprung and not awake:
+    if spent(it, awake):
         return ["Already set off"]
     said = ["Delayed for now"] if (it.delayed_until or 0) >= now > 0 else []
     if not awake:
@@ -268,10 +279,16 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
         if it.initiative is not None:
             said.append("Then attacks at once, and every round" if "at once" in words
                         else "Then attacks every round")
+        elif it.goes_on is not None:
+            turns = it.goes_on[1]
+            said.append("Then attacks at once, and " + (
+                f"on each of its next {turns} turns" if turns else "every round"))
         elif "again" in words:
             said.append(f"Can go off once each {words['again'][0]}")
     else:
-        said.append("Attacks every round")
+        left = it.goes_on[1] if it.goes_on is not None else 0
+        said.append(f"Attacks every round, {left} more time{'s'[:left > 1]}" if left
+                    else "Attacks every round")
     whom, does = _blow(it, "whoever set it off" if only_who_woke_it(it) else "")
     said.append(f"Attack: {whom}")
     if does:

@@ -322,7 +322,7 @@ CATEGORIES: dict[str, dict] = {
             # movement outright. Four rows' notes reached for the wrong one
             # of those for years. #728.
             ("writers -- a condition under another name, or the generic", [
-                "bind", "cannot_approach", "command", "condition", "control",
+                "bar_beside", "bind", "cannot_approach", "command", "condition", "control",
                 "dominate", "grab", "grab_attempt", "latch", "leash", "link",
                 "move_grabbed", "hauls", "hauling",
                 "mark", "unlatch", "unpin", "worsen",
@@ -336,6 +336,9 @@ CATEGORIES: dict[str, dict] = {
                 # relation, which is what lets the condition go with it.
                 # #1489.
                 "swallow", "disgorge",
+                # `carries` is the milder kind: held in its space and on the board. #2607.
+                # `shut_in` is the sight half of being in there. #2388.
+                "carries", "shut_in",
             ]),
             ("readers", [
                 "dying", "grabbed_by", "grabbing", "latched", "marked",
@@ -1710,7 +1713,7 @@ READERS: dict[str, list[str]] = {
         # `f2364` and `f2365`.
         "power_conditions",
         "prefers_range", "ran_this_action", "range_profile",
-        "sealed", "speed", "squares",
+        "cut_off", "sealed", "speed", "squares",
         # **The footprint a creature earns by its OWN size**, which
         # `squares` deliberately is not: a rider answers its mount's
         # squares there, because every question about its reach is

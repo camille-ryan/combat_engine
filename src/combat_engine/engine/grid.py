@@ -299,10 +299,12 @@ def _ends(area: Iterable[Square]) -> tuple[Square, Square]:
 
 @lru_cache(maxsize=1 << 13)
 def _in_sight(body: tuple[Square, ...], radius: int, solid: frozenset[Square],
-              lines: frozenset[tuple[Square, Square]]) -> frozenset[Square]:
+              lines: frozenset[tuple[Square, Square]], size: Square) -> frozenset[Square]:
     """The squares of a `spread` that some square of the body has a clear line to. The whole
-    answer is kept: thinking asks for the same few areas over and over. #2601."""
-    area = spread(frozenset(body), radius)
+    answer is kept: thinking asks for the same few areas over and over. #2601. Squares off
+    the map aren't looked at, and stay in: "within 100" is 40,401 squares."""
+    whole = spread(frozenset(body), radius)
+    area = {sq for sq in whole if 0 <= sq[0] < size[0] and 0 <= sq[1] < size[1]}
     out: set[Square] = set()
     for x, y in body:
         # Asked as if this square were (0, 0), so that every square shares the same lines.
@@ -313,7 +315,7 @@ def _in_sight(body: tuple[Square, ...], radius: int, solid: frozenset[Square],
             near, pairs = _in_the_way((0, 0), to, walls), _lines_near((0, 0), to, sides)
             if to == (0, 0) or not (near or pairs) or _any_clear((0, 0), to, near, pairs):
                 out.add(sq)
-    return frozenset(sq for sq in area if sq in out)
+    return whole - (area - out)
 
 
 def _passes(a: Point, b: Point, src: Square, dst: Square, solid: frozenset[Square],
@@ -845,7 +847,8 @@ class Grid:
             solid = _one(_boxed(low, top).intersection(self.blocking))
             lines = _lines_near(low, top, self.opaque)
             if solid or lines:
-                out = _in_sight(tuple(sorted(squares_)), radius, solid, lines)
+                out = _in_sight(tuple(sorted(squares_)), radius, solid, lines,
+                                (self.width, self.height))
         if not self.elevation or not squares_:
             return out
         level = self.stand(squares_)

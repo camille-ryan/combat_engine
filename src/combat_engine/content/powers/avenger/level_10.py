@@ -133,13 +133,7 @@ def p2938(c: Cast) -> None:
     """Regeneration is a `TurnStart` watcher, the arrangement every other
     regenerating row in the tree uses. It stops once the avenger is down:
     regeneration heals a creature that still has hit points."""
-    me = c.me
-
-    def mend(ev: TurnStart) -> None:
-        if ev.actor == me and not ev.ghost and c.wounded(on=me):
-            c.heal(5, on=me)
-
-    c.watch(TurnStart, mend, until=When.ENCOUNTER, on=me, label=f"{c.ref} regeneration")
+    c.regeneration(5, on=c.me, until=When.ENCOUNTER)
 
 
 @power(

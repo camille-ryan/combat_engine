@@ -62,7 +62,6 @@ from combat_engine.engine import (
     MoveEnd,
     Ranged,
     Trigger,
-    TurnStart,
     When,
     World,
     ZoneEntered,
@@ -70,7 +69,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.events import DamageRolled
+from combat_engine.engine.events import Bloodied, DamageRolled
 from combat_engine.engine.query import bloodied, distance_between, team
 from combat_engine.engine.query import squares as squares_of
 from combat_engine.engine.zones import Zone
@@ -399,36 +398,17 @@ def p7101(c: Cast) -> None:
     requires_text="you must not be bloodied",
 )
 def p7888(c: Cast) -> None:
-    """Regeneration is not something the engine holds, so it is written out
-    as healing at the start of the ally's turns. The cleric being bloodied
-    is read there rather than on `Bloodied`: the pay-out is the only moment
-    the hold does anything, so ending it then is the same board and one
-    watcher instead of two.
-    """
     friend = c.target
     if friend is None:
         return
     me = c.me
-    hold: list[Effect] = []
+    mending = c.regeneration(10, on=friend, until=When.ENCOUNTER)
 
-    def regenerate(ev: TurnStart) -> None:
-        if ev.actor != friend or ev.ghost:
-            return
-        if c.bloodied(on=me):
-            if hold:
-                c.world.effects.end(hold[0], "the cleric was bloodied")
-            return
-        c.heal(10, on=friend)
+    def lapse(ev: Bloodied) -> None:
+        if ev.actor == me:
+            c.world.effects.end(mending, "the cleric was bloodied")
 
-    hold.append(
-        c.watch(
-            TurnStart,
-            regenerate,
-            until=When.ENCOUNTER,
-            on=friend,
-            label=f"{c.ref} regeneration",
-        )
-    )
+    c.watch(Bloodied, lapse, until=When.ENCOUNTER, on=me, once=True)
 
 
 @power(

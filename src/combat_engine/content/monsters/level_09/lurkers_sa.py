@@ -558,7 +558,7 @@ def m2619a1(c: Cast) -> None:
     )
     if not landed:
         return
-    c.grab(on=victim)
+    c.carries(c.grab(on=victim), on=victim)
     c.dazed(on=victim, until=When.ESCAPE)
     c.ongoing(10, on=victim, until=When.ESCAPE)
 

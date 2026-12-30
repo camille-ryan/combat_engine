@@ -39,6 +39,8 @@ import { hasDie, makeDie, paintDie } from "./dice.js";
 import { dressed } from "./looks.js";
 import { dice, MINI_ASPECT, MINI_HEIGHT, paintMini, seedOf } from "./minis.js";
 import { climbOf, isFloor, makeLand, paintFloors } from "./land.js";
+import { drawnHeights, groundLevel, makeHeights, paintPits } from "./heights.js";
+import { lineOf, makeLines } from "./lines.js";
 import { makeProp } from "./props.js";
 
 const TILT = 0.66;
@@ -135,7 +137,7 @@ function planks() {
 }
 
 /** The printed battle map: flagstones, with an inked grid. */
-function battleMat(width, height, rough, floors, shaded, lying) {
+function battleMat(width, height, rough, floors, shaded, lying, heights) {
   const px = Math.min(112, Math.floor(4096 / Math.max(width, height)));
   const roll = dice(seedOf(`${width}x${height}`));
   return paint(width * px, height * px, (c, w, h) => {
@@ -165,6 +167,7 @@ function battleMat(width, height, rough, floors, shaded, lying) {
       c.fillStyle = "rgba(24, 34, 14, .3)";
       c.fillRect(x * px, y * px, px, px);
     }
+    paintPits(c, heights, px);
     c.strokeStyle = land ? "rgba(30, 32, 18, .42)" : "rgba(52,40,30,.7)";
     c.lineWidth = Math.max(2, px / 36);
     for (let x = 0; x <= width; x++) {
@@ -302,6 +305,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     return texture;
   };
   const brick = keep(bricks());
+  brick.wrapS = brick.wrapT = THREE.RepeatWrapping;
   const trapFace = keep(trapTile());
   const counterFaces = new Map();
   const disc = new THREE.CircleGeometry(COUNTER / 2, 28);
@@ -320,6 +324,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     return dieKinds.get(key);
   }
 
+  /** How high the table is at a place. */
+  let level = groundLevel({});
   const ground = new THREE.Group();
   const overlay = new THREE.Group();
   const effects = new THREE.Group();
@@ -451,6 +457,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     camera.updateMatrixWorld();
     for (const s of stands.values()) {
       s.yaw.rotation.y = yawOf(s);
+      behind(s);
       s.tray.rotation.y = view.yaw;
     }
     host.dataset.dots = dots().toFixed(1);
@@ -486,7 +493,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       for (const up of [0.1, 0.4, 0.75]) {
         for (const across of [-0.7, 0, 0.7]) {
           const spot = s.root.position.clone().addScaledVector(side, across * s.radius);
-          spot.y = up * (s.down ? 0.4 : s.tall);
+          spot.y += up * (s.down ? 0.4 : s.tall) + (s.raised || 0);
           const to = spot.clone().sub(camera.position);
           look.far = to.length();
           look.set(camera.position, to.normalize());
@@ -508,7 +515,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const seen = { side: 0, top: -Infinity, bottom: Infinity };
     for (const x of [0, size.width]) {
       for (const z of [0, size.height]) {
-        for (const y of [0, TALL.medium]) {
+        for (const y of [0, TALL.medium + level.top]) {
           const p = new THREE.Vector3(x, y, z).project(camera);
           seen.side = Math.max(seen.side, Math.abs(p.x));
           seen.top = Math.max(seen.top, p.y);
@@ -639,6 +646,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   function faceTo(s, dx, dz, ms = 0) {
     if ((!dx && !dz) || s.down || s.still) return Promise.resolve();
     s.face = { x: dx, z: dz };
+    behind(s);
+    for (const up of ridersOf(s)) faceTo(up, dx, dz, ms);
     const from = s.yaw.rotation.y;
     const by = yawOf(s) - from;
     if (Math.abs(by) < 0.01) return Promise.resolve();
@@ -816,6 +825,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       glow,
       tray,
       counters: [],
+      base,
+      feet: card.position.y,
+      raised: 0,
       radius,
       tall,
       span,
@@ -828,6 +840,32 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       print: "",
       full: 1,
     };
+  }
+
+  /**
+   * Put a mini on another's back: the figure behind that one and so high that it looks out
+   * over it, and its own ring inside the bigger base. `null` sets it down again. #2392.
+   */
+  function seat(s, mount) {
+    if (s.still) return;
+    s.raised = mount ? Math.max(0.3, 0.66 * (TALL[mount.size] || TALL.medium) - 0.4 * s.tall) : 0;
+    s.card.position.y = s.feet + s.raised;
+    if (mount) s.face = stands.get(mount.id)?.face || s.face;
+    behind(s);
+    s.base.visible = !mount;
+    s.glow.position.y = mount ? BASE_THICK + 0.008 : 0.03;
+  }
+
+  /** The figure stands behind the one it rides, as the viewer sees it, whichever way it is turned. */
+  function behind(s) {
+    if (s.card && !s.still) s.card.position.z = s.raised ? -0.12 * (Math.sign(Math.cos(yawOf(s) - view.yaw)) || 1) : 0;
+  }
+
+  const ridersOf = (s) => [...stands.values()].filter((up) => up.raised && actors.get(up.id)?.rides === s.id);
+
+  /** Whoever is on this one's back goes where it goes. */
+  function carry(s) {
+    for (const up of ridersOf(s)) up.root.position.copy(s.root.position);
   }
 
   function dress(s, actor) {
@@ -936,7 +974,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     for (const [x1, z1, x2, z2] of squaresOutline(squares)) {
       const bar = new THREE.Mesh(plank, rim);
       bar.scale.set(Math.abs(x2 - x1) + 0.07, 0.03, Math.abs(z2 - z1) + 0.07);
-      bar.position.set((x1 + x2) / 2, 0.06, (z1 + z2) / 2);
+      bar.position.set((x1 + x2) / 2, 0.06 + level.over((x1 + x2) / 2, (z1 + z2) / 2), (z1 + z2) / 2);
       marks.add(bar);
     }
   }
@@ -958,7 +996,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       }
       const tile = new THREE.Mesh(flat, tones[tone]);
       // On top of the brush, or it would not be seen.
-      tile.position.set(x, lift + (grown.some((l) => l.low && l.at === square.join()) ? 0.4 : 0), z);
+      tile.position.set(x, level.at(x, z) + lift + (grown.some((l) => l.low && l.at === square.join()) ? 0.4 : 0), z);
       tile.renderOrder = lift;
       marks.add(tile);
       if (pick) clickable.add(square.join());
@@ -991,13 +1029,17 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         mesh.position.set(-end * at, y, 0);
         mesh.castShadow = mesh.receiveShadow = true;
         // It turns to glass like a wall, and says what it is when pointed at.
-        Object.assign(mesh.userData, { wall: `door${door.squares.join(";")}`, thing: door });
+        Object.assign(mesh.userData, { ...(!door.bars && { wall: `door${door.squares.join(";")}` }), thing: door });
+        if (!mesh.material.visible) mesh.castShadow = false;
         hinge.add(mesh);
       };
-      const boards = Math.round(wide / 0.24);
+      const boards = Math.round(wide / (door.bars ? 0.17 : 0.24));
       for (let i = 0; i < boards; i++) {
-        part(wide / boards - 0.02, 1.1, 0.09, ((i + 0.5) * wide) / boards, 0.58, wood);
+        if (door.bars) part(0.05, 1.1, 0.05, ((i + 0.5) * wide) / boards, 0.58, iron);
+        else part(wide / boards - 0.02, 1.1, 0.09, ((i + 0.5) * wide) / boards, 0.58, wood);
       }
+      // Between the bars is still the portcullis, to whoever points at it.
+      if (door.bars) part(wide, 1.1, 0.05, wide / 2, 0.58, () => new THREE.MeshBasicMaterial({ visible: false }));
       for (const y of [0.28, 0.88]) part(wide * 0.92, 0.07, 0.12, wide / 2, y, iron);
       if (door.locked && end === -1) part(0.16, 0.2, 0.2, wide - 0.14, 0.58, () => new THREE.MeshStandardMaterial({ color: "#d9b24a", roughness: 0.4, metalness: 0.5 }));
       if (door.barred) part(wide, 0.15, 0.24, wide / 2, 0.6, () => new THREE.MeshStandardMaterial({ color: "#4a3018", roughness: 0.9 }));
@@ -1007,12 +1049,30 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     /** `wideOpen` goes from 0, shut, to 1. `flat` lays it on the floor. */
     const swing = (wideOpen, flat = 0) => {
       for (const { hinge, end } of hinges) {
-        hinge.rotation.set((flat * Math.PI) / 2, end * wideOpen * 1.75, 0);
+        // A portcullis goes up, and its foot stays in sight.
+        if (door.bars) hinge.position.y = wideOpen * 0.95;
+        hinge.scale.y = door.bars ? 1 - wideOpen * 0.7 : 1;
+        hinge.rotation.set((flat * Math.PI) / 2, door.bars ? 0 : end * wideOpen * 1.75, 0);
       }
     };
     swing(door.shut ? 0 : 1);
     leaves.set(door.squares.map(String).sort().join(" "), { swing, shut: door.shut });
     host.dataset.doors = [...leaves].map(([at, one]) => `${at.replace(/ /g, ";")}:${one.shut ? "shut" : "open"}`).join(" ");
+  }
+
+  /** A door on the line between squares, with a slim post at each end. #2416. */
+  function hangOnLine(door) {
+    const at = door.sides.map(lineOf);
+    const mid = (k) => at.reduce((sum, l) => sum + l[k], 0) / at.length;
+    const [x, z, long, deep] = [mid("x"), mid("y"), at.length, at[0].down];
+    hang(door, x, z, long, deep);
+    for (const end of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.3, 0.2), new THREE.MeshStandardMaterial({ color: "#9b9382", roughness: 0.9 }));
+      const off = (end * long) / 2;
+      post.position.set(deep ? x : x + off, 0.65, deep ? z + off : z);
+      post.castShadow = post.receiveShadow = true;
+      ground.add(post);
+    }
   }
 
   function buildGround(board) {
@@ -1023,20 +1083,22 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const land = (board.things || []).filter((t) => t.land);
     const drawn = new Set(land.flatMap((t) => t.squares.map(String)));
     const rough = (board.difficult || []).filter((sq) => !wet.has(String(sq)) && !drawn.has(String(sq)));
-    const key = JSON.stringify([land, board.floors, board.width, board.height, board.blocking, board.doorways, board.doors, rough, board.obscuring, board.water]);
+    const key = JSON.stringify([land, board.heights, board.floors, board.width, board.height, board.blocking, board.doorways, board.doors, board.edges, rough, board.obscuring, board.water]);
     if (key === groundKey) return false;
     groundKey = key;
     for (const o of [...ground.children]) throwAway(o);
     const { width, height } = board;
     size = { width, height };
+    level = groundLevel(board);
     walls = board.blocking || [];
     doorways = 0;
+    leaves.clear();
     delete host.dataset.doors;
 
     const edge = new THREE.MeshStandardMaterial({ color: "#3a2c22", roughness: 0.9 });
     const face = new THREE.MeshStandardMaterial({
       map: battleMat(width, height, rough, board.floors || [], land.filter((t) => !t.flat).flatMap((t) => t.squares),
-        land.filter((t) => t.flat && isFloor(t.label)).map((t) => ({ of: t.label, squares: t.squares }))),
+        land.filter((t) => t.flat && isFloor(t.label)).map((t) => ({ of: t.label, squares: t.squares })), board.heights),
       roughness: 0.92,
     });
     const mat = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, height), [edge, edge, face, edge, edge, edge]);
@@ -1051,6 +1113,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       );
       sheet.rotation.x = -Math.PI / 2;
       sheet.position.set(width / 2, 0.16, height / 2);
+      sheet.userData.level = true;
       ground.add(sheet);
     }
 
@@ -1060,7 +1123,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       ground.add(mesh);
       return mesh;
     };
-    const wooden = new Set((board.doors || []).flatMap((d) => d.squares.map(String)));
+    const wooden = new Set((board.doors || []).filter((d) => !d.sides?.length).flatMap((d) => d.squares.map(String)));
     const solid = new Set((board.blocking || []).map(String).filter((k) => !wooden.has(k)));
     grown = [];
     const [unknown, lies, climbs] = [new Set(), new Set(), []];
@@ -1070,6 +1133,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       const along = way ? thing.squares.map(([x, y]) => x * way[0] + y * way[1]) : [0];
       const foot = Math.min(...along);
       const of = Math.max(...along) - foot + 1;
+      const all = squaresToWorld(thing.squares);
+      const wide = (n) => Math.max(...thing.squares.map((sq) => sq[n])) - Math.min(...thing.squares.map((sq) => sq[n])) + 1;
       if (way) climbs.push(`${thing.squares[0]}:${way}`);
       for (const sq of thing.squares) {
         const next = (all) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => all.has(`${sq[0] + a},${sq[1] + b}`));
@@ -1077,13 +1142,15 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         const shut = solid.has(String(sq));
         const { model, high, low, known, lying } = makeLand(THREE, thing.label, dice(seedOf(`${thing.label}${sq}`)),
           { beside: next(same), walls: next(solid), flat: thing.flat, shut, brick,
+            whole: { first: sq === thing.squares[0], x: all.x - x, z: all.z - z, wide: wide(0), deep: wide(1) },
             ...(way && { climb: { way, of, said: Boolean(thing.up) && !thing.up.includes(" or "), at: sq[0] * way[0] + sq[1] * way[1] - foot } }) });
         model.position.set(x, 0, z);
         model.traverse((o) => Object.assign(o.userData, { thing, ...(shut && o.isMesh && { wall: String(sq) }) }));
         ground.add(model);
         if (!known) unknown.add(thing.label);
         if (lying) lies.add(thing.label);
-        grown.push({ model, at: String(sq), high, low, shut });
+        // A ladder two squares wide is one ladder: the second square has nothing of its own.
+        if (model.children.length) grown.push({ model, at: String(sq), high, low, shut });
       }
     }
     host.dataset.unknown = [...unknown].join(", ");
@@ -1101,10 +1168,14 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       wall(new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.8, 0.98), new THREE.MeshStandardMaterial({ map: brick, roughness: 0.9 })), 0.4);
       wall(new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.12, 1.04), new THREE.MeshStandardMaterial({ color: "#9b9382", roughness: 0.9 })), 0.86);
     }
+    const lines = makeLines(THREE, board.edges || [], brick);
+    ground.add(lines);
+    for (const door of doorsOf(board).filter((d) => d.line)) hangOnLine(door);
+    // Read off the pieces, not off what was sent.
+    host.dataset.lines = [...new Set(lines.children.map((m) => m.userData.drawn))].join(" ");
     // A way through: a stone sill where the wall would run, and a post on each side. With
     // them the pieces read as one wall, and nothing stands in front of a mini. #2149.
-    leaves.clear();
-    for (const [gap, door] of [...(board.doorways || []).map((g) => [g]), ...doorsOf(board).map((d) => [d.squares, d])]) {
+    for (const [gap, door] of [...(board.doorways || []).map((g) => [g]), ...doorsOf(board).filter((d) => !d.line).map((d) => [d.squares, d])]) {
       const { x, z } = squaresToWorld(gap);
       // One square doesn't say which way the wall runs. What stands beside it does.
       const [gx, gy] = gap[0];
@@ -1151,6 +1222,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       }
     }
 
+    raise(ground, [mat]);
+    const raised = makeHeights(THREE, board, level, { side: brick, map: face.map });
+    ground.add(raised);
+    host.dataset.heights = drawnHeights(raised);
     host.dataset.rough = rough.map(String).join(" ");
     const reach = Math.hypot(width, height) / 2 + 2;
     lamp.target.position.set(width / 2, 0, height / 2);
@@ -1158,6 +1233,17 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     Object.assign(lamp.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: reach * 4 });
     lamp.shadow.camera.updateProjectionMatrix();
     return true;
+  }
+
+  /** Put what was laid out on a flat table up onto its ledge. A line is as high as its higher side. */
+  function raise(group, flatOnes = []) {
+    if (!level.top) return;
+    for (const o of group.children) {
+      if (flatOnes.includes(o) || o.userData.level) continue;
+      // The lines come as one group, of pieces with places of their own.
+      if (!o.isMesh && !o.position.x && !o.position.z) raise(o);
+      else o.position.y += level.over(o.position.x, o.position.z);
+    }
   }
 
   /** The small models on the board, each with the middle of its squares and how wide it is. */
@@ -1310,6 +1396,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         overlay.add(mesh);
       }
     }
+    raise(overlay);
+    for (const plate of plates.values()) plate.root.position.y = level.at(plate.root.position.x, plate.root.position.z);
     host.dataset.fences = rails.join(" ");
     host.dataset.traps = [...plates].map(([id, p]) => `${id}${p.over ? ":over" : ""}`).join(" ");
   }
@@ -1317,6 +1405,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   // ----------------------------------------------------------------- showing
 
   let actors = new Map();
+
+  /** How high somebody stands there: on the highest of the squares under them. */
+  const footing = (s, x, z) => level.over(x, z, s.span > 1 ? (s.span - 1) / 2 : 0.1);
 
   function report() {
     host.dataset.stands = String([...stands.values()].filter((s) => !s.still).length);
@@ -1365,7 +1456,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         stands.set(actor.id, s);
         s.yaw.rotation.y = yawOf(s);
       }
-      s.root.position.set(at.x, 0, at.z);
+      const mount = actors.get(actor.rides);
+      const on = mount ? squaresToWorld(mount.squares) : at;
+      s.root.position.set(on.x, footing(s, on.x, on.z), on.z);
+      seat(s, mount);
       s.full = actor.hp_max || 1;
       dress(s, actor);
       s.health.material.color.set(sideOf(actor));
@@ -1394,10 +1488,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
 
   // ----------------------------------------------------------------- playing
 
-  const above = (s) => (s.down ? 0.7 : s.tall + 0.25);
+  const above = (s) => (s.down ? 0.7 : s.tall + 0.25) + (s.raised || 0);
 
   function say(s, text, colour, ms, up = 0) {
-    write(text, colour, s.root.position, above(s) + up, 0.7, ms * 5);
+    write(text, colour, s.root.position, s.root.position.y + above(s) + up, 0.7, ms * 5);
   }
 
   /** Words in the air over a spot, rising by `rise` and then fading. */
@@ -1432,6 +1526,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
         spots.push(new THREE.Vector3(
           s.root.position.x + Math.sin(a) * (near + out), 0, s.root.position.z + Math.cos(a) * (near + out),
         ));
+        spots.at(-1).y = level.at(spots.at(-1).x, spots.at(-1).z);
       }
     }
     return spots.find((p) => taken.every(
@@ -1465,14 +1560,14 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const right = new THREE.Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw));
     const away = new THREE.Vector3(-Math.sin(view.yaw), 0, -Math.cos(view.yaw));
     const end = clearing(beside);
-    const start = from.root.position.clone().setY(0);
+    const start = from.root.position.clone();
     if (start.distanceTo(end) < 1.6) start.copy(end).addScaledVector(right, 2);
     const axle = new THREE.Vector3(end.z - start.z, 0, start.x - end.x).normalize();
 
     const across = Math.min(numbers.length, DICE_ACROSS);
     const lifted = numbers.length > 2 ? 1.15 : DIE_LIFTED;
     const gap = (DIE_GAP * lifted) / DIE_LIFTED;
-    const middle = end.clone().setY(1.15);
+    const middle = end.clone().setY(end.y + 1.15);
     const out = camera.position.clone().sub(middle).normalize();
     const up = new THREE.Vector3(0, 1, 0).addScaledVector(out, -out.y).normalize();
     // Square on, a d6 is a flat card. A little off, it is a block.
@@ -1504,7 +1599,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
       const left = (1 - t) ** 2;
       for (const d of thrown) {
         d.mesh.position.lerpVectors(start, d.stop, 1 - left);
-        d.mesh.position.y = die.rests + Math.abs(Math.cos(t * Math.PI * 2.5)) * d.bounce * left;
+        d.mesh.position.y += die.rests + Math.abs(Math.cos(t * Math.PI * 2.5)) * d.bounce * left;
         spin.setFromAxisAngle(axle, -left * Math.PI * d.spins);
         d.mesh.quaternion.multiplyQuaternions(spin, d.rest);
       }
@@ -1531,13 +1626,19 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     await tween(ms * 0.8, () => {});
   }
 
+  /** Up a ledge before going onto it, and off it before going down. */
+  const climb = (t, up) => ease(Math.max(0, Math.min(1, up ? t * 2 : t * 2 - 1)));
+
   function step(s, ev, walking, ms) {
     const { dx, dz } = worldDelta(ev.data.from, ev.data.to);
     const from = s.root.position.clone();
     if (walking) faceTo(s, dx, dz, ms * 0.8);
+    const to = footing(s, from.x + dx, from.z + dz);
     return tween(ms * (walking ? 1.15 : 0.7), (t) => {
       const e = walking ? ease(t) : t;
-      s.root.position.set(from.x + dx * e, walking ? Math.sin(t * Math.PI) * 0.26 : 0, from.z + dz * e);
+      const y = from.y + (to - from.y) * climb(t, to > from.y);
+      s.root.position.set(from.x + dx * e, y + (walking ? Math.sin(t * Math.PI) * 0.26 : 0), from.z + dz * e);
+      carry(s);
       s.yaw.rotation.z = walking ? Math.sin(t * Math.PI * 2) * 0.09 : 0;
     });
   }
@@ -1559,10 +1660,12 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const { dx, dz } = worldDelta(ev.data.from, ev.data.to);
     const from = s.root.position.clone();
     const high = 0.45 + 0.2 * of;
+    const [low, to] = [footing(s, from.x, from.z), footing(s, from.x + dx, from.z + dz)];
     if (n === 1) faceTo(s, dx, dz, ms * 0.8);
     return tween(ms, (t) => {
       const y = n === of && t >= 1 ? 0 : Math.sin(((n - 1 + t) / of) * Math.PI) * high;
-      s.root.position.set(from.x + dx * t, y, from.z + dz * t);
+      s.root.position.set(from.x + dx * t, y + low + (to - low) * t, from.z + dz * t);
+      carry(s);
       host.dataset.high = Math.max(Number(host.dataset.high || 0), y).toFixed(2);
     });
   }
@@ -1577,7 +1680,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     const close = far < (s.span + foe.span) / 2 + 0.6;
     const lunge = (by) => (t) => {
       const e = Math.sin(t * Math.PI) * by;
-      s.root.position.set(from.x + (dx / far) * e, 0, from.z + (dz / far) * e);
+      s.root.position.set(from.x + (dx / far) * e, from.y, from.z + (dz / far) * e);
       s.tip.rotation.x = s.down ? -s.flat : -Math.sin(t * Math.PI) * 0.06;
     };
     if (close) return tween(ms * 1.9, lunge(0.5));
@@ -1587,9 +1690,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     bolt.scale.z = 3;
     effects.add(bolt);
     const arc = Math.min(1.4, far * 0.12);
+    const high = (t) => 0.85 + from.y + (foe.root.position.y - from.y) * t;
     await tween(Math.max(ms * 1.3, far * ms * 0.28), (t) => {
-      bolt.position.set(from.x + dx * t, 0.85 + Math.sin(t * Math.PI) * arc, from.z + dz * t);
-      bolt.lookAt(from.x + dx * (t + 0.05), 0.85 + Math.sin((t + 0.05) * Math.PI) * arc, from.z + dz * (t + 0.05));
+      bolt.position.set(from.x + dx * t, high(t) + Math.sin(t * Math.PI) * arc, from.z + dz * t);
+      bolt.lookAt(from.x + dx * (t + 0.05), high(t + 0.05) + Math.sin((t + 0.05) * Math.PI) * arc, from.z + dz * (t + 0.05));
     });
     throwAway(bolt);
   }
@@ -1664,6 +1768,13 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
             break;
           case "moved":
             if (s && data.from && data.to) {
+              s.came = String(data.to);
+              if (s.raised) {
+                // Carried: the mount's own step brought them, and is told first, though
+                // maybe in the batch before this one.
+                if (stands.get(actors.get(ev.actor)?.rides)?.came === s.came) break;
+                seat(s, null);
+              }
               follow([squaresToWorld([data.to])]);
               if (data.leapt) {
                 const whole = sameJump(events, ev);
@@ -1761,6 +1872,16 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     return ray.ray.intersectPlane(floor, new THREE.Vector3());
   }
 
+  /** Where the ray meets the floor, or the ledge that stands before it, as a place on the map. */
+  function meets() {
+    const blocks = level.top ? ground.children.flatMap((o) => o.children).filter((o) => o.userData.raised) : [];
+    const [hit] = ray.intersectObjects(blocks, false);
+    if (!hit) return ray.ray.intersectPlane(floor, new THREE.Vector3());
+    const inside = (k, sq) => Math.max(sq + 0.01, Math.min(sq + 0.99, k));
+    const [x, z] = hit.object.userData.raised;
+    return new THREE.Vector3(inside(hit.point.x, x), 0, inside(hit.point.z, z));
+  }
+
   function doorLeaves() {
     const all = [];
     if (leaves.size) ground.traverse((o) => o.userData.thing?.kind === "door" && all.push(o));
@@ -1778,13 +1899,22 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     return Math.max(...ys) - Math.min(...ys);
   }
 
+  const onLines = () => ground.children.flatMap((o) => o.children).filter((o) => o.userData.thing?.line);
+
   /** The figure or shut door drawn at the ray, with whose or what it is. */
   function standsThere() {
-    for (const hit of ray.intersectObjects([...[...stands.values()].map((s) => s.root), ...doorLeaves(), ...grown.filter((l) => l.shut).map((l) => l.model)], true)) {
+    const hits = ray.intersectObjects([...[...stands.values()].map((s) => s.root), ...doorLeaves(), ...onLines(), ...grown.filter((l) => l.shut).map((l) => l.model)], true);
+    const onPaper = (hit) => hit.object.userData.printed !== undefined && Math.abs(hit.uv.x - 0.5) <= 0.32;
+    for (const hit of hits) {
       const { actor, thing } = hit.object.userData;
       // The card is wider than the figure printed on it.
       if (actor && hit.object.userData.printed !== undefined && Math.abs(hit.uv.x - 0.5) > 0.32) continue;
-      if (actor) return { actor: actors.get(actor) };
+      if (actor) {
+        // The mount's paper is clear above its back, and the rider shows through there.
+        const up = onPaper(hit) && hit.uv.y > 0.6
+          && hits.find((h) => onPaper(h) && actors.get(h.object.userData.actor)?.rides === actor);
+        return { actor: actors.get(up ? up.object.userData.actor : actor) };
+      }
       if (thing) return { thing };
     }
     return null;
@@ -1800,22 +1930,24 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
   function under(ev) {
     pointRay(ev);
     const figure = standsThere();
-    const flat = ray.ray.intersectPlane(floor, new THREE.Vector3());
+    const flat = meets();
     const r = renderer.domElement.getBoundingClientRect();
     // The front row has no row before it to give its lowest part to.
     if (flat) {
       pointRay({ clientX: ev.clientX, clientY: ev.clientY + (LIFT * drawnTall(flat) * r.height) / 2 });
-      const low = ray.ray.intersectPlane(floor, new THREE.Vector3());
+      const low = meets();
       if (!low || !onBoard([worldToSquare(low.x, low.z)], size).length) pointRay(ev);
     }
-    const p = ray.ray.intersectPlane(floor, new THREE.Vector3());
+    const p = meets();
     const key = p && worldToSquare(p.x, p.z).join();
     if (figure && lit((figure.actor || figure.thing).squares) && !clickable.has(key)) return figure;
     const actor = [...actors.values()].find((a) => (a.squares || []).some((sq) => sq.join() === key));
-    if (actor) return { actor };
+    // A rider and its mount share the square: whichever figure is pointed at is meant.
+    const pair = figure?.actor && actor && (figure.actor.rides === actor.id || actor.rides === figure.actor.id);
+    if (actor) return pair ? figure : { actor };
     // The edge round a trap, whose tile is smaller than its square, still means the trap.
     const thing = [...overlay.children, ...doorLeaves(), ...grown.map((l) => l.model)].map((o) => o.userData.thing)
-      .find((o) => (o?.squares || []).some((sq) => sq.join() === key));
+      .find((o) => !o?.line && (o?.squares || []).some((sq) => sq.join() === key));
     // What stands in front is meant only where the square itself has nothing.
     if (figure && !thing && !clickable.has(key)) return figure;
     for (const hit of ray.intersectObjects([overlay], true)) {
@@ -1840,7 +1972,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
    * you could go.
    */
   function squareAt(found) {
-    const p = ray.ray.intersectPlane(floor, new THREE.Vector3());
+    const p = meets();
     const [behind] = p ? onBoard([worldToSquare(p.x, p.z)], size) : [];
     // A shut door stands up as well.
     const theirs = found?.actor?.squares || (found?.thing?.shut && found.thing.squares) || [];
@@ -1857,8 +1989,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick, showsDi
     cursor.visible = Boolean(square) && host.classList.contains("aiming");
     if (square) {
       const { x, z } = squaresToWorld([square]);
-      cursor.position.x = x;
-      cursor.position.z = z;
+      cursor.position.set(x, 0.074 + level.at(x, z), z);
     }
     if (now !== was) draw();
     if (onPoint) onPoint(square);

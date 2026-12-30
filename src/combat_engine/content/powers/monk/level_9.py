@@ -244,11 +244,11 @@ def p13175(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_ALLY,
     keywords=[Keyword.PSIONIC],
+    dropped=("query.just_rested()",),
 )
 def p15989(c: Cast) -> None:
-    """Rests are not modelled, so the printed Requirement is not declared
-    and the pact runs to the end of the encounter instead of to the next
-    rest."""
+    """A fight doesn't know when anybody last rested, so "you must have just ended a rest"
+    isn't asked, and the pact lasts for the fight instead of until the next rest."""
     mate = c.target
     if mate is None:
         return

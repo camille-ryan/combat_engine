@@ -61,7 +61,7 @@ from combat_engine.content.monsters.level_03.brutes_sa import (
 from combat_engine.content.monsters.level_03.skirmishers_sa import _two_basics
 from combat_engine.content.monsters.level_04.brutes import _crit_line, _holding, _is_bloodied
 from combat_engine.content.monsters.level_04.skirmishers import _has_advantage
-from combat_engine.content.monsters.pack import kin_charges
+from combat_engine.content.monsters.pack import hive_falls, kin_charges
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -91,7 +91,6 @@ from combat_engine.engine import (
     DamageType,
     Effect,
     Health,
-    Ident,
     Keyword,
     Melee,
     Ranged,
@@ -1171,20 +1170,6 @@ def m4295a2(c: Cast) -> None:
 # --------------------------------------------------------------------------
 
 
-def _m1065_fell_near(world: World, me: int, ev: Dropped) -> bool:
-    """Another named stat block went down within 10 squares.
-
-    `ev.actor` has been lifted off the grid by the time this is asked, so the
-    distance is measured to whoever struck it -- which is where the body was --
-    and the row is false when nothing struck it, ongoing damage carrying no
-    position at all.
-    """
-    ident = world.get(ev.actor, Ident)
-    if ident is None or ident.ref != "m1065" or ev.source is None:
-        return False
-    return distance_between(world, me, ev.source) <= 10
-
-
 @power(
     "m4313a0",
     level=4,
@@ -1247,8 +1232,9 @@ def m4313a2(c: Cast) -> None:
     action=FREE,
     reach=PERSONAL,
     target=NO_TARGET,
-    trigger="a creature of the named block within 10 squares drops",
-    on=Trigger(Dropped, _m1065_fell_near, "one of the named block nearby drops"),
+    trigger="another of the hive within 10 squares drops to 0 hit points",
+    on=Trigger(Dropped, hive_falls(),
+               "another of the hive within 10 squares drops to 0 hit points"),
 )
 def m4313a3(c: Cast) -> None:
     c.use_on_a_foe("m4313a0")
