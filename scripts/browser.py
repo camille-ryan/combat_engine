@@ -4586,6 +4586,20 @@ def _check_waking(page, check: Checks) -> None:  # noqa: ANN001
     now.update(working=True, waking=False)
     after = _became(page, lambda: said.is_visible() and "getting ready" not in said.inner_text(),
                     5000)
+    # A turn of a challenge: the roll is told, and the words about it are being written. #2662.
+    was = page.locator(".line").count()
+    more = {"lines": [*page.request.get(
+        page.url.replace("story.html?story=", "api/story/")).json()["lines"],
+        {"kind": "mine", "text": "Bo: I climb."}, {"kind": "roll", "text": "Athletics 17"}]}
+    now.update(more, phase="content")
+    writes = _became(page, lambda: page.locator(".line").count() == was + 2
+                     and said.is_visible() and "writing" in said.inner_text(), 5000)
+    now["working"] = False
+    done = _became(page, said.is_hidden, 5000)
+    check.that(writes and done, "while a reply is written the roll is there and the page says so",
+               f"{writes} {done} {page.locator('.line').count()} {was}")
+    del now["phase"], now["lines"]
+    now["working"] = True
     page.unroute(asks)
     page.route(asks, woke)
     sent.clear()
@@ -8634,6 +8648,88 @@ def _check_aim_hint(page, check: Checks, served: list[dict], calls: list[str]) -
     _restart(page, START_SEED, served)
 
 
+def _check_shared_square(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """Two foes in one square stand apart, whichever side the board is looked at from, and
+    the one pointed at is the one whose card shows and whom a click attacks. #2660."""
+    makes, acts = re.compile(r"/api/encounter$"), re.compile(r"/api/encounter/[^/]+/act$")
+    seen: dict = {}
+    sent: list[int] = []
+
+    def crowded(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        now = answer.json()
+        side = {a["id"]: a["side"] for a in now["actors"]}
+        # An attack on one foe, given again on a second one who is put in the same square.
+        found = next(((p, o) for p in now["roster"] if not p["footprints"]
+                      for i in p["option_indices"] if (o := now["options"][i])["forecast"]
+                      and o["affordable"] and side.get(o["targets"][0]) == "npc"), None)
+        if found:
+            power, one = found
+            first = next(a for a in now["actors"] if a["id"] == one["targets"][0])
+            other = next(a for a in now["actors"] if a["side"] == "npc" and a is not first
+                         and a["size"] == first["size"] and a["hp"] > 0)
+            other |= {"square": first["square"], "squares": first["squares"]}
+            two = {**one, "index": len(now["options"]), "targets": [other["id"]],
+                   "label": one["label"] + " on the other"}
+            power["option_indices"] = [one["index"], two["index"]]
+            now["options"].append(two)
+            seen.update(now=now, power=power["name"], who={
+                first["id"]: (first["label"], one["index"]),
+                other["id"]: (other["label"], two["index"])}, at=first["squares"])
+        route.fulfill(response=answer, json=now)
+
+    def struck(route) -> None:  # noqa: ANN001
+        sent.append(json.loads(route.request.post_data)["action_index"])
+        route.fulfill(json=seen["now"])
+
+    page.route(makes, crowded)
+    page.route(acts, struck)
+    _restart(page, BLAST_SEED, served)
+    card = page.locator("#card")
+    who = seen.get("who", {})
+
+    def spots() -> dict[str, tuple[float, float]]:
+        """Where the pointer shows the card of each of the two, near their square."""
+        found: dict[str, tuple[float, float]] = {}
+        near = _point_until(page, {f"{x},{y}" for x, y in seen["at"]})
+        # `near` is the leftmost place that is their square, and there the topmost.
+        for dy in (0, 10, -10, 20, -20):
+            for dx in (8, 16, 24, 32, 0, 40, -8):
+                if near and len(found) < 2:
+                    page.mouse.move(near[0] + dx, near[1] + dy)
+                    said = card.inner_text() if card.is_visible() else ""
+                    found.update({w: (near[0] + dx, near[1] + dy) for w, (name, _) in who.items()
+                                  if said.startswith(name) and w not in found})
+        return found
+
+    seen_from = []
+    for _ in range(4 if who else 0):
+        stood = dict(p.split(":") for p in _table(page).get("apart", "").split())
+        seen_from.append((stood.keys() == who.keys() and len(set(stood.values())) == 2,
+                          len(spots())))
+        page.locator("button", has_text="\u21bb").first.click()
+        page.wait_for_timeout(700)
+    check.that(seen_from == [(True, 2)] * 4,
+               "two in one square stand apart from every side, and each shows its own card",
+               str(seen_from))
+    hits = {}
+    for w in who:
+        sent.clear()
+        _press_icon(page, seen["power"])
+        # Looked for now: an open tray moves the table.
+        if at := spots().get(w):
+            page.mouse.move(*at)
+            page.mouse.click(*at)
+            _became(page, lambda: bool(sent), 5000)
+        hits[w] = sent[:1]
+        page.keyboard.press("Escape")
+    check.that(len(hits) == 2 and all(hits[w] == [n] for w, (_, n) in who.items()),
+               "and a click on one of them attacks that one", f"{hits} {who}")
+    page.unroute(makes)
+    page.unroute(acts)
+    _restart(page, START_SEED, served)
+
+
 def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                     served: list[dict], calls: list[str]) -> None:
     """Play a turn on the 3D table with nothing but the mouse. #1857.
@@ -8664,6 +8760,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
 
     _check_skip(page, check, served)
     _check_aim_hint(page, check, served, calls)
+    _check_shared_square(page, check, served)
     _check_view(page, check, served)
     _restart(page, HIDDEN_SEED, served)
     _check_glass(page, check, served[-1])
