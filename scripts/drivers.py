@@ -80468,7 +80468,7 @@ def a_monster_heals_itself_with_its_blow(out: Result) -> None:
     from combat_engine.engine.query import distance_between, enemies
 
     for ref, much in (("m3586a4", 53), ("m3592a2", 48), ("m2010a1", 24), ("m1937a0", 5),
-                      ("m5858a3", 5)):
+                      ("m5858a3", 5), ("m5582a4", 10)):
         world, me, _ = _board(ref)
         foe = min(enemies(world, me), key=lambda who: (distance_between(world, me, who), who))
         mine, its = world.need(me, Health), world.need(foe, Health)

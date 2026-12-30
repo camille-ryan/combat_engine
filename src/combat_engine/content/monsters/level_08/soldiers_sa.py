@@ -2350,7 +2350,7 @@ def m5582a4(c: Cast) -> None:
     if not use_result and c.strike(on=victim):
         c.hit(on=victim)
         c.dazed(until=When.SAVE_ENDS, on=victim)
-        c.heal(10)
+        c.heal(10, on=c.me)
 
 
 @power(
