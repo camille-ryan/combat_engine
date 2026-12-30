@@ -567,6 +567,9 @@ class Playing:
     hints: Callable[[Intent], bool] | None = None
     #: Hears what everybody is about to try, before the first roll. #2652.
     tried: Callable[[list[Intent]], None] | None = None
+    #: Shown the exchange once whoever was spoken to has answered, while what a friend
+    #: adds is still being written. #2654.
+    answered: Callable[[Beat], None] | None = None
     #: Tries nobody listed that the DM allows, by id.
     allowed_too: dict[str, Affordance] = field(default_factory=dict)
     #: A companion the player asked, and the words they were asked with. Theirs is the
@@ -4617,6 +4620,8 @@ def one_beat(
     beat.reaction = "\n\n".join(x for x in (*answers, beat.reaction) if x)
     if business:
         if not beat.leads_to and not playing.resting:
+            if playing.answered is not None:
+                playing.answered(beat)
             playing.beats.append(beat)
             theirs_said = [
                 whosays.shown(i.name, "", whosays.by_name(i.name, said, director.sorts))
@@ -4740,6 +4745,7 @@ def play_scene(
     met: set[str] | None = None,
     hints: Callable[[Intent], bool] | None = None,
     tried: Callable[[list[Intent]], None] | None = None,
+    answered: Callable[[Beat], None] | None = None,
 ) -> Playing:
     """Run a roleplay scene to its end.
 
@@ -4753,7 +4759,8 @@ def play_scene(
     playing = Playing(scene=scene, asked=set(asked or ()), carried=carried,
                       canon=canon, told=told, options=options, rests=rests,
                       may_say=may_say, party=party or {}, way=way, shut=shut,
-                      takes=takes, tells=tells, met=met, hints=hints, tried=tried)
+                      takes=takes, tells=tells, met=met, hints=hints, tried=tried,
+                      answered=answered)
     # Nobody else is here to talk to, so whoever comes later is here already.
     if not playing.cast() and (first := playing.next_in()) is not None:
         playing.came.add(first.name)

@@ -160618,6 +160618,80 @@ def the_party_finds_the_letter_when_the_fight_is_won(out: Result) -> None:
              "and whoever converts a book is told to look for them", "")
 
 
+def the_answer_is_shown_before_a_friend_speaks(out: Result) -> None:
+    """**A player reads the answer while a friend's own business is still being written.** #2654.
+
+    A whole scene through `run.step`, three exchanges, with a writer that notes what the
+    player had been shown at the moment it was asked.
+    """
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import llm, run
+    from combat_engine.story import module as mod
+
+    way = {"skill": "Perception", "dc": 1}
+    made = mod.parse({
+        "id": "pA", "party_level": 1, "party_size": 3, "start": "t", "scenes": [
+            {"id": "t", "kind": "roleplay", "name": "T", "exits": [], "max_beats": 3,
+             "sets": "A mill by a pond.",
+             "npcs": [{"name": "Halvard", "wants": "the wheel mended"}],
+             "affordances": [
+                {"id": "wheel", "what": "look at the wheel", "win": "a spoke is broken",
+                 "lose": "it turns", **way},
+                {"id": "pond", "what": "look at the pond", "win": "the pond is deep",
+                 "lose": "it is dark", **way}]}]}, Path("<driver>"))
+    lines: list[tuple[str, str]] = []
+    sent = ["Halvard says, \"One.\"", "Halvard says, \"Two.\"", "Halvard says, \"Three.\"",
+            "Halvard says, \"Four.\""]
+    had: list[list[tuple[str, str]]] = []
+
+    class Of(bt.Director):
+        def joins(self, playing: Any, actors: Any) -> list[int]:
+            del playing
+            return [a.slot for a in actors if a.played][:1]
+
+        def declare(self, actor: Any, playing: Any, situation: str) -> Any:
+            del playing, situation
+            return bt.Intent(actor.slot, actor.name, played=True, speech="Is the pond deep?")
+
+        def match(self, playing: Any, intents: Any) -> dict[int, str]:
+            if len(playing.beats) != 1:
+                return {}
+            return {i.slot: "pond" if i.played else "wheel" for i in intents}
+
+        def people_say(self, *_a: Any, **_k: Any) -> str:
+            had.append(list(lines))
+            return sent.pop(0)
+
+    campaign = run.begin(made, seed=7)
+    campaign.control = ["human"] + ["ai"] * (len(campaign.party.sheets) - 1)
+    typed = ["Good day, Halvard.", "I am no miller, Halvard, but let me see to it.",
+             "We will be off, Halvard."]
+    with patch.object(llm, "structured", lambda *_a, **_k: {}), \
+            patch.object(llm, "chat", lambda *_a, **_k: ""):
+        run.step(campaign, made, record=False, director=Of(roles=llm.ROLES),
+                 ask_human=lambda _a, _s: (typed.pop(0) if typed else "", ""),
+                 narrate=lambda line: lines.append((line.kind, line.shown.strip())))
+    out.that(len(had) == 4, "one answer, one more, the friend's, and one after it", str(len(had)))
+    early = "\n".join(x for _, x in had[2])
+    out.that("Two." in early and "I am no miller" in early
+             and "a spoke is broken" in early.lower(),
+             "**what was asked, the answer and the roll are on the page before the friend "
+             "is answered**", early[-300:])
+    out.that("deep" not in early, "and nothing of the friend's yet", early[-300:])
+    whole = "\n".join(x for _, x in lines)
+    for what in ("One.", "Two.", "Three.", "Four.", "I am no miller",
+                 "We will be off",
+                 "Is the pond deep?", "a spoke is broken", "the pond is deep"):
+        out.that(whole.lower().count(what.lower()) == 1,
+                 f"told once, no more and no less: {what}", whole[-500:])
+    out.that(-1 < whole.find("Two.") < whole.find("Is the pond deep?") < whole.find("Three."),
+             "in the order they were said", whole[-500:])
+    out.that(sum(k == "roll" for k, _ in lines) == 2, "each roll once",
+             str([x for x in lines if x[0] == "roll"]))
+
+
 def everybody_speaks_for_themselves(out: Result) -> None:
     """**Who is here speaks, as themselves, and tells what the page gives them.** #2354.
 
@@ -240433,6 +240507,10 @@ DRIVERS = {
     "page_of_talk": (
         a_page_of_talk_becomes_somebody_to_meet,
         "a page with somebody on it becomes a talk, in its place, with the news (#2353)",
+    ),
+    "answer_first": (
+        the_answer_is_shown_before_a_friend_speaks,
+        "the answer is on the page while a friend's own question is still written (#2654)",
     ),
     "says_as_themselves": (
         everybody_speaks_for_themselves,

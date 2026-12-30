@@ -2258,7 +2258,17 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         step.say(f"  ({', '.join(out)} cannot speak.)", "note")
     seed = seed_for(campaign, scene, "beats")
     table = table_mod.lay(campaign.party, seed=seed)
+    #: What a player has been shown of the exchange now going on: its text and its rolls.
+    shown: list[tuple[str, list[beat_mod.Ruling]]] = []
+
+    def answered(made: beat_mod.Beat) -> None:
+        tell(made)
+        shown.append((made.reaction, list(made.rulings)))
+
     def tell(made: beat_mod.Beat) -> None:
+        # The second time round, only what a friend has added. #2654.
+        again = bool(shown)
+        before, rolled = shown.pop() if again else ("", [])
         # **The player's own recall, before anything else in the beat and
         # in their own second person.** It is what their character already
         # knew walking in, so it comes first, and it is not handed to the
@@ -2297,7 +2307,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         # sort leaves each tier in the order the adventure prints it.
         #
         # Knower-count still says what the DC cannot, in the "only" below.
-        delivered = [knew for knew in made.recalled if knew.knew]
+        delivered = [knew for knew in made.recalled if knew.knew and not again]
         if len(delivered) > 1:
             step.say(f"  Between you, {len(delivered)} things are already "
                      f"known -- common talk first:", "recall")
@@ -2326,10 +2336,10 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         # declarations and then a reply to them. The person's own line is
         # printed because they typed it and it is theirs.
         for intent in made.intents:
-            if not intent.played:
+            if not intent.played and not again:
                 step.say(f"  {intent.shown}", "mine")
-        if made.reaction:
-            step.say(f"  {made.reaction}", "dm")
+        if now := made.reaction[len(before):].strip():
+            step.say(f"  {now}", "dm")
         # The dice after the prose, not before it: a roll is the result of
         # the moment and reads as one. Before, it pre-announced the outcome
         # of a paragraph nobody had read yet.
@@ -2350,7 +2360,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         # true by construction rather than by prompt, and the worst case
         # becomes a harmless restatement instead of a lost payoff.
         for ruling in made.rulings:
-            if ruling.affordance != "none":
+            if ruling.affordance != "none" and not any(ruling is r for r in rolled):
                 step.say(str(ruling), "roll", "  " + told_ruling(ruling, next(
                     (a.what for a in scene.affordances if a.id == ruling.affordance), "")))
                 # Not again, where what stands above was written by code and has it.
@@ -2375,7 +2385,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         scene, table, actors_for(campaign),
         speaks,
         ask_human=ask_human, party_level=module.party_level,
-        after=tell, asked=set(campaign.recalled),
+        after=tell, answered=answered, asked=set(campaign.recalled),
         may_say=_may_say(campaign, module),
         canon=_canon(module, _books(campaign)), told=campaign.told,
         carried=carried,
