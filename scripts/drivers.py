@@ -160896,6 +160896,30 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              and [i.name for i in talk.playing.beats[-1].intents] == ["Sten"],
              "a friend with nothing to put to anybody stays quiet", second)
 
+    # Of several who answer, each is written from their own aims. #2653
+    both = scene(npcs=[
+        {"name": "Halvard", "wants": "the mill wheel mended", "looks": "a tall miller",
+         "knows": ["he found a broken lantern under the wheel"]},
+        {"name": "Orsa", "wants": "to go home", "looks": "a girl with a basket",
+         "knows": ["the road to the bridge is flooded"]}])
+    talk = Talk([good, ("Halvard", "", "Dry your feet."), ("Orsa", "", "I will, Halvard.")],
+                both, retold="")
+    talk.says("Hello.")
+    talk.playing.beats.clear()
+    talk.director.answers = lambda _p, _i: ["Halvard", "Orsa"]  # ty: ignore[invalid-assignment]
+    got = talk.says("Come in, both of you.")
+    mill, home = "wants: the mill wheel mended", "wants: to go home"
+    out.that(talk.offered[1:] == [["Halvard"], ["Orsa"]] and mill in talk.asked[1]
+             and home not in talk.asked[1] and home in talk.asked[2]
+             and mill not in talk.asked[2],
+             "of two who answer, neither is written by somebody who has read what the "
+             "other wants", str(talk.offered))
+    out.that("Dry your feet." in talk.asked[2] and "JUST SAID IN ANSWER" not in talk.asked[1]
+             and -1 < got.find("Dry your feet.") < got.find("I will, Halvard."),
+             "the second has heard what the first said, and both are told", got)
+    out.that("lantern" in got and "flooded" not in got,
+             "and only one of them tells what the page gives", got)
+
     # What a scene leaves to the player is not settled by a friend nobody asked. #2658
     pond = [{"id": "drain", "what": "drain the pond; let the water out",
              "win": "the pond is empty"},

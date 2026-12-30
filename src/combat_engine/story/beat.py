@@ -3557,15 +3557,24 @@ class Director:
 
     def people_say(self, playing: Playing, intents: list[Intent],
                    rulings: list[Ruling], recalled: list[Recalled],
-                   standing: list[Standing]) -> str:
+                   standing: list[Standing], *, only: str = "", just: str = "") -> str:
         """What the people here do and say back, each under their own name. #2354.
+
+        Several who answer are written one at a time (`only`), each from what they want
+        themselves and what was `just` said aloud: in one call every line came from a
+        model that had read everybody's aims. #2653.
 
         Each line is read by `whosays.wrong` and `clash`. One that fails is asked for
         again with the reason, once. After that the page's own words are used.
         """
         scene, here = playing.scene, playing.cast()
-        chosen = self.answers(playing, intents)
+        chosen = [only] if only else self.answers(playing, intents)
         cast = [n for n in here if n.name in chosen] or list(here)[:1]
+        if len(cast) > 1:
+            for n in cast:
+                just += " " * bool(just) + self.people_say(
+                    playing, intents, rulings, recalled, standing, only=n.name, just=just)
+            return just
         if any(_MUTE.search(k) for n in cast for k in n.knows):
             return SILENT.format(who=whosays.begins(cast[0].name))
         so_far = " ".join(b.reaction for b in playing.beats)
@@ -3583,7 +3592,7 @@ class Director:
                              if not _gives_away(so_far, [k]) and not _MUTE.search(k)]
             # One thing a time, and the nearest to what the player said. Handed the
             # whole list they told none of it and talked about the weather.
-            tell[n.name] = tabletalk.told(next(iter(
+            tell[n.name] = "" if just else tabletalk.told(next(iter(
                 nearest(" ".join(typed or [i.speech for i in intents]), fresh[n.name])
                 or fresh[n.name]), ""))
             told.append("\n".join(x for x in (
@@ -3633,6 +3642,8 @@ class Director:
         told.append("WHAT THE PARTY JUST SAID AND DID. What somebody only tries has "
                     "changed nothing:\n" + "\n".join(now) if intents else
                     "NOBODY IN THE PARTY SAID OR DID ANYTHING. They wait to hear more.")
+        if just:
+            told.append(f"JUST SAID IN ANSWER, by somebody else here:\n{just}")
         everybody = [n.name for n in here]
         record = re.findall(r"[^.!?]+[.!?]+", tabletalk.told(scene.seen))
         kept: dict[str, tuple[str, str]] = {}
