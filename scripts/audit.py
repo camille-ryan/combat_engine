@@ -6418,21 +6418,6 @@ def _pose_the_parent_power(world, caster: int, declared) -> None:  # noqa: ANN00
         return
     if parent not in known.known:
         known.known.append(parent)
-    if sibling:
-        # **A hand has to be free, or the conjuring row refuses.** `p15895`
-        # prints *"Requirement: you must have a hand free"* and the board
-        # arms the caster -- so the pose granted the row, `use` answered
-        # the Requirement, and both children went on reading UNUSED with a
-        # weapon in hand and none conjured.
-        #
-        # Stowed rather than discarded: `Gear.held` is `weapons` minus
-        # `stowed`, so this frees the hand without taking anything away,
-        # and the conjured weapon's own teardown puts the board back.
-        from combat_engine.engine.components import Gear as _Gear
-
-        gear = world.get(caster, _Gear)
-        if gear is not None:
-            gear.stowed.update(w.ref for w in gear.held)
     # **The parent's own Requirement has to be met too**, and this is
     # where three sessions' worth of "whatever 'active' means is not set
     # by using the parent" came from. Running the parent's body directly
@@ -6465,6 +6450,22 @@ def _pose_the_parent_power(world, caster: int, declared) -> None:  # noqa: ANN00
     # arming every board that way would move verdicts nobody asked about.
     # Only a row the pose is already rescuing gets this.
     _hand_it_a_shooter(world, caster, REGISTRY.get(parent))
+    if sibling:
+        # **A hand has to be free, or the conjuring row refuses.** `p15895`
+        # prints *"Requirement: you must have a hand free"* and the board
+        # arms the caster -- so the pose granted the row, `use` answered
+        # the Requirement, and both children went on reading UNUSED with a
+        # weapon in hand and none conjured.
+        #
+        # Stowed rather than discarded: `Gear.held` is `weapons` minus
+        # `stowed`, so this frees the hand without taking anything away,
+        # and the conjured weapon's own teardown puts the board back. After the two
+        # calls above, since the first lends a blade to whoever has none. #2580.
+        from combat_engine.engine.components import Gear as _Gear
+
+        gear = world.get(caster, _Gear)
+        if gear is not None:
+            gear.stowed.update(w.ref for w in gear.held)
     with _ctx.suppress(Exception):
         _use(world, caster, parent)
     _free_the_immediate(world, caster)
