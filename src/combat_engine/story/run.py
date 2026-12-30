@@ -2848,7 +2848,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
                              bonus=made.total - made.natural,
                              total=made.total, dc=made.dc,
                              success=made.success) if made.natural else None,
-            won=made.success, fact=fact)
+            won=made.success, fact=fact, together=made.rolled and bool(made.rolled_by))
 
     def way(slot: int) -> Any:
         """What this companion tries, for `Playing.way`."""

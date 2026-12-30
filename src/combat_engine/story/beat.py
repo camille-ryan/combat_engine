@@ -402,10 +402,12 @@ class Ruling:
     #: The module's own `win` or `lose` text. The only fact the DM may state
     #: about this ruling.
     fact: str = ""
+    #: The whole party rolled, so there is an outcome and no one die to show for it.
+    together: bool = False
 
     @property
     def rolled(self) -> bool:
-        return self.roll is not None
+        return self.together or self.roll is not None
 
     #: This ruling ended the scene, so its fact is narration rather than
     #: something anybody in the room said or did. #807.
@@ -417,6 +419,8 @@ class Ruling:
         if not self.rolled:
             return f"  {self.name}: {self.affordance}"
         mark = "+" if self.won else "-"
+        if self.roll is None:
+            return f"  {mark} {self.name}: {self.affordance} [{self.skill}, all together]"
         return (
             f"  {mark} {self.name}: {self.affordance} "
             f"[{self.skill} d20={self.roll.natural} "
