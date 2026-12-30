@@ -63,8 +63,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_01 import aquatic_edge
-from combat_engine.content.monsters.level_02.skirmishers_sa import _blinding_cloud
 from combat_engine.content.monsters.level_03.skirmishers import _vanish_until_it_swings
 from combat_engine.content.monsters.level_06.controllers import _living
 from combat_engine.content.monsters.level_07.controllers import _vanish
@@ -591,12 +591,7 @@ def m115733a2(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m115733a3(c: Cast) -> None:
-    """The cloud blinds whoever is standing in it and blocks sight both ways.
-
-    The printed exemption -- everyone *except* this creature -- is the half
-    the blind can honour and the sight cannot: `blocks_sight` is terrain.
-    """
-    _blinding_cloud(c, 1)
+    blinding_cloud(c, c.area())
 
 
 # ==========================================================================

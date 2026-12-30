@@ -42,6 +42,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
 from combat_engine.content.monsters.level_02.artillery_sa import _saves_off_prone
 from combat_engine.content.monsters.level_02.lurkers_sa import (
@@ -50,7 +51,6 @@ from combat_engine.content.monsters.level_02.lurkers_sa import (
     _triggering_enemy,
 )
 from combat_engine.content.monsters.level_02.skirmishers_sa import (
-    _aura_holds,
     _melee_only,
 )
 from combat_engine.content.monsters.level_03.lurkers_sa import _my_captive_escaped
@@ -120,6 +120,7 @@ from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import (
     hidden_from,
     moving_as,
+    squares,
 )
 from combat_engine.engine.query import squares as query_squares
 from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, by_power, targets_me
@@ -1698,20 +1699,8 @@ def m5311a1(c: Cast) -> None:
     keywords=[Keyword.TELEPORTATION, Keyword.ZONE],
 )
 def m5311a2(c: Cast) -> None:
-    """Both halves of the exemption are written. The blind was always laid
-    per occupant and skipped this creature; the sight-blocking did not, so
-    the zone left its own maker unable to see out. `exempt={me}` is that
-    half, read by `query._blinding_squares`."""
     c.teleport(5)
-    area = spread({c.here}, 1)
-    me = c.me
-    zone = c.zone(area, blocks_sight=True, until=When.SONT, label=c.ref,
-                  exempt={me})
-
-    def blind(who: int) -> Effect | None:
-        return None if who == me else c.blinded(on=who, until=When.ENCOUNTER)
-
-    _aura_holds(c, zone, blind)
+    blinding_cloud(c, spread(squares(c.world, c.me), 1), until=When.SONT)
 
 
 # ==========================================================================

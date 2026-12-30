@@ -43,6 +43,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _recharge_when_using,
     _triggering_enemy,
@@ -67,6 +68,7 @@ from combat_engine.engine import (
     STANDARD,
     WILL,
     ActionType,
+    AreaBurst,
     Attack,
     Cast,
     CloseBlast,
@@ -102,8 +104,6 @@ from combat_engine.engine.events import (
     SkillChallengeEnded,
     TurnEnd,
     TurnStart,
-    ZoneEntered,
-    ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import distance_between, has_combat_advantage, team, unseen_by
@@ -306,40 +306,12 @@ def m2483a6(c: Cast) -> None:
     usage=AT_WILL,
     once_per_round=True,
     action=MINOR,
-    reach=PERSONAL,
+    reach=AreaBurst(2, 10),
     target=NO_TARGET,
     keywords=[Keyword.ZONE],
 )
 def m2483a7(c: Cast) -> None:
-    """"Entirely within the area" is approximated as "in the zone at all" --
-    the same broad reading every other zone row here takes, since nothing
-    measures how much of a creature's own square a footprint covers."""
-    me = c.me
-    zone = c.zone(c.area(), blocks_sight=True, until=When.SUSTAIN, sustain=MINOR, label=c.ref)
-    held: dict[int, Effect] = {}
-
-    def arrive(who: int) -> None:
-        if who == me or who in held:
-            return
-        eff = c.blinded(on=who, until=When.ENCOUNTER)
-        if eff is not None:
-            held[who] = eff
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == zone:
-            arrive(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        if ev.zone != zone:
-            return
-        eff = held.pop(ev.actor, None)
-        if eff is not None:
-            c.world.effects.end(eff, "left the dark")
-
-    c.watch(ZoneEntered, entered, until=When.ENCOUNTER, on=me, label=f"{c.ref} in")
-    c.watch(ZoneExited, left, until=When.ENCOUNTER, on=me, label=f"{c.ref} out")
-    for who in c.world.zones.occupants(zone):
-        arrive(who)
+    blinding_cloud(c, c.area(), until=When.SUSTAIN, sustain=MINOR)
 
 
 @power(

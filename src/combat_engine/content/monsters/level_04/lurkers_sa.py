@@ -36,6 +36,7 @@ Nineteen helpers are imported rather than rewritten.
 
 from __future__ import annotations
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_01.artillery_sa import (
     _recharge_when_bloodied,
 )
@@ -49,7 +50,6 @@ from combat_engine.content.monsters.level_02.lurkers_sa import (
     _triggering_enemy,
     _twice,
 )
-from combat_engine.content.monsters.level_02.skirmishers_sa import _blinding_cloud
 from combat_engine.content.monsters.level_03.brutes import _squeezes_freely
 from combat_engine.content.monsters.level_03.brutes_sa import _recharge_and_fire
 from combat_engine.content.monsters.level_03.skirmishers import (
@@ -1131,13 +1131,8 @@ def m5805a2(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m5805a3(c: Cast) -> None:
-    """The cloud is laid and blinds whoever is standing in it, held per
-    occupant and lifted on the way out -- "while entirely within" is geometry
-    rather than a duration. The exemption is `_blinding_cloud`'s now: it
-    passes `exempt={me}`, so the zone blocks sight for every creature except
-    this one, which is what the card prints."""
     _recharge_when_using(c, "m5805a2")
-    _blinding_cloud(c, 1)
+    blinding_cloud(c, c.area())
 
 
 @power(
@@ -1500,10 +1495,7 @@ def m6395a3(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m6395a4(c: Cast) -> None:
-    """As its sibling elsewhere: the cloud and the blind play, and the
-    exemption the card prints -- every creature except this one loses sight --
-    is the half `c.zone(blocks_sight=)` has nothing to carve out of."""
-    _blinding_cloud(c, 1)
+    blinding_cloud(c, c.area())
 
 
 # ==========================================================================

@@ -311,7 +311,7 @@ def m2987a3(c: Cast) -> None:
         sustain=MINOR,
         height=2,
     )
-    c.burns(blaze, c.roll("2d6") + 3, DamageType.FIRE)
+    c.burns(blaze, "2d6+3", DamageType.FIRE)
     beside = spread({start}, 1) - {start}
 
     def singe(ev: TurnStart) -> None:

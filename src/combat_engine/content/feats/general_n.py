@@ -131,6 +131,7 @@ from combat_engine.engine.query import (
 )
 from combat_engine.engine.skills import SKILLS
 from combat_engine.engine.triggers import by_me, familiar_dropped, struck_bloodied
+from combat_engine.engine.types import Light
 
 #: A racial power or trait the benefit names in prose rather than by ref.
 RACIAL = ("c.on_racial_power()",)
@@ -3150,13 +3151,7 @@ def f2898(c: Cast) -> None:
     away and the square this row is about is the one being left -- by
     the default window it has already gone. `query.spread` of the
     caster's own squares is "the square you leave and each square
-    adjacent to it".
-
-    Lightly obscured is carried as the zone's cover: `c.cover_in` is the
-    one way a patch of ground shelters what stands in it, and
-    `resolve.attack` takes the larger of cover and concealment, so the
-    -2 a blow meets is the printed one either way.
-    """
+    adjacent to it"."""
     me = c.me
     if not c.build("fey"):
         return
@@ -3169,7 +3164,7 @@ def f2898(c: Cast) -> None:
         here = squares(c.world, me)
         if not here:
             return
-        c.cover_in(c.zone(spread(here, 1), until=When.SONT), side="any")
+        c.zone(spread(here, 1), until=When.SONT, obscured=Light.DIM)
 
     c.watch(Dropped, boon, on=me, until=When.ENCOUNTER, window=Window.BEFORE)
 

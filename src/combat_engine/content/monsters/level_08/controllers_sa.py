@@ -171,6 +171,7 @@ from combat_engine.engine.triggers import (
     hits_me,
     targets_me,
 )
+from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
 
 # --------------------------------------------------------------------------
@@ -2869,27 +2870,7 @@ def m3645a2(c: Cast) -> None:
     damage=Damage("1d8", 4, dtype=DamageType.POISON),
 )
 def m3645a3(c: Cast) -> None:
-    """"Can move the cloud 3 squares as a move action" is this same row
-    used again once the burst already stands -- the shape
-    `level_07/controllers.py`'s `m2294a3` uses. The burn, the cover, and the
-    crit die all play.
-
-    **Re-pointed to `c.forbid(only=)`**, which `m4312a2` wants for the same
-    sentence: *"can use only basic attacks"*. `c.forbid` already takes
-    `ref=`, `keyword=`, `lacking=`, `usage=` and `attacks_only=`, and none of
-    them says **"all but this one"** -- a parameter, not a mechanism. The old
-    symbol lumped it with "only a single standard action", which is a budget
-    and not a menu. #733.
-
-    **The rise is written, and `c.reanimate(dominated=)` was a false
-    marker.** Nothing had to be able to raise a creature *and* charm it in
-    one call: `c.reanimate` puts the body back and `c.dominate(by=)` files
-    the `DOMINATED_BY` triple and the condition together, naming this
-    creature as the master -- which is the whole point of #405, since every
-    reader of that relation is silently false when the condition is laid
-    alone. "(no save)" is `until=When.ENCOUNTER`.
-
-    "Rises on its turn" is the **ghost slot**, and the one subtlety is
+    """"Rises on its turn" is the **ghost slot**, and the one subtlety is
     `p13925`'s: that slot only ticks while something is still clocked on the
     corpse, and `Effects.bereave` empties the corpse the instant after
     `Died`. So the hold that keeps the slot alive is *owned* by this
@@ -2899,35 +2880,14 @@ def m3645a3(c: Cast) -> None:
 
     Healing ending it is a subscription on the hold itself, so it dies with
     the domination rather than outliving it.
-
-    Still dropped: "can use only basic attacks". Nothing narrows a dominated
-    creature's menu to one kind of row -- `c.forbid` takes refs, and the set
-    here is everything that is *not* a basic attack.
     """
     me = c.me
-    standing = [z for z in c.my_zones() if (b := c.world.get(z, Zone)) and b.label == c.ref]
-    if standing:
-        if c.first:
-            c.move_zone(standing[0], 3)
-        return
     if c.first:
-        ring = c.zone(c.area(), until=When.SUSTAIN, sustain=MINOR, label=c.ref)
-        c.cover_in(ring, side="any")
-        squares_ = frozenset(c.area())
-
-        def burn(who: int) -> None:
-            c.flat(4 + c.roll("1d8"), dtype=DamageType.POISON, on=who)
-
-        def entered(ev: ZoneEntered) -> None:
-            if ev.zone == ring:
-                burn(ev.actor)
-
-        def started(ev: TurnStart) -> None:
-            if not ev.ghost and ev.actor in c.in_squares(squares_, side="any"):
-                burn(ev.actor)
-
-        c.watch(ZoneEntered, entered, until=When.SUSTAIN, on=me, label=f"{c.ref} zone")
-        c.watch(TurnStart, started, until=When.SUSTAIN, on=me, label=f"{c.ref} zone")
+        area = frozenset(c.area())
+        ring = c.zone(area, until=When.SUSTAIN, sustain=MINOR, label=c.ref,
+                      obscured=Light.DIM)
+        c.burns(ring, "1d8+4", DamageType.POISON)
+        c.grant_action("move_zone", MOVE, squares_=3, zone=ring)
 
         waiting: set[int] = set()
 
@@ -2938,8 +2898,8 @@ def m3645a3(c: Cast) -> None:
             # is this component's named failure mode. `grid.lift` runs after
             # the event, so the body is still standing where it fell.
             live = c.world.get(ring, Zone)
-            area = live.squares if live is not None else squares_
-            return bool(squares_of(c.world, who) & area)
+            ground = live.squares if live is not None else area
+            return bool(squares_of(c.world, who) & ground)
 
         def rises(ev: TurnStart) -> None:
             who = ev.actor
@@ -2979,8 +2939,11 @@ def m3645a3(c: Cast) -> None:
             # sweeps what a corpse *owns*, and the slot has to outlive it.
             c.world.effects.apply(me, who, When.EONT, label=f"{c.ref} slot")
 
-        c.watch(Died, felled, until=When.SUSTAIN, on=me, label=f"{c.ref} felled")
-        c.watch(TurnStart, rises, until=When.SUSTAIN, on=me, label=f"{c.ref} rises")
+        cloud = c.world.get(ring, Zone)
+        if cloud is not None and cloud.effect is not None:
+            cloud.effect.subs.append(c.world.bus.on(Died, felled, owner=me))
+        # Whoever fell in it still rises when it has gone.
+        c.watch(TurnStart, rises, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
     if c.strike():
         c.hit()
         if c.crit:

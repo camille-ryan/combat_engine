@@ -42,6 +42,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.skirmishers import _level_of
 from combat_engine.content.monsters.level_01.skirmishers_sa import (
@@ -261,29 +262,6 @@ def _ends_turn_in_aura(c: Cast, radius: int, amount: int) -> None:
         c.flat(amount, on=ev.actor)
 
     c.watch(TurnEnd, toll, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
-
-
-def _blinding_cloud(c: Cast, radius: int) -> None:
-    """A cloud that blocks sight and blinds whoever is standing in it.
-
-    The blind is held per occupant and lifted on the way out, because "while
-    entirely in the cloud" is geometry rather than a duration.
-
-    **Both halves of the exemption are written now.** The blind below always
-    skipped the owner; the sight-blocking did not, so the cloud left its own
-    maker unable to see out -- which is the opposite of what the card is
-    for. `exempt={me}` is the second half, read by
-    `query._blinding_squares`, which asks whether the looker is exempt.
-    """
-    area = spread({c.here}, radius)
-    me = c.me
-    zone = c.zone(area, blocks_sight=True, until=When.EONT, label=c.ref,
-                  exempt={me})
-
-    def blind(who: int) -> Effect | None:
-        return None if who == me else c.blinded(on=who, until=When.ENCOUNTER)
-
-    _aura_holds(c, zone, blind)
 
 
 def _two_swings(c: Cast, *, then: Any) -> None:
@@ -2940,14 +2918,7 @@ def m6396a2(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m6396a3(c: Cast) -> None:
-    """The blind the occupants take is written per creature and lifted as they leave,
-    which is what "while entirely in the cloud" means."""
-    _blinding_cloud(c, 1)
-
-
-# --------------------------------------------------------------------------
-# m6511
-# --------------------------------------------------------------------------
+    blinding_cloud(c, c.area())
 
 
 @power(
@@ -3508,15 +3479,7 @@ def m6672a3(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m6672a4(c: Cast) -> None:
-    """The exemption is the dropped half: everyone **except** this creature is
-    blinded by the cloud and blind inside it, and `c.zone(blocks_sight=)` is
-    terrain with nothing to carve out of it."""
-    _blinding_cloud(c, 1)
-
-
-# --------------------------------------------------------------------------
-# m862
-# --------------------------------------------------------------------------
+    blinding_cloud(c, c.area())
 
 
 @power(

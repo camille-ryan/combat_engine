@@ -61,6 +61,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_07.brutes import _aura
 from combat_engine.content.monsters.level_11.lurkers import (
     _breathe_again,
@@ -106,15 +107,12 @@ from combat_engine.engine import (
     Usage,
     When,
     World,
-    ZoneEntered,
     power,
     use,
 )
-from combat_engine.engine.events import ZoneExited
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import alive, distance_between, team
 from combat_engine.engine.triggers import Trigger, about_me
-from combat_engine.engine.zones import Zone
 
 #: The four defences, for a printed bonus or penalty to all of them.
 EVERY_DEFENCE = (AC, FORT, REF, WILL)
@@ -258,53 +256,7 @@ def m161a4(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m161a5(c: Cast) -> None:
-    """A cloud nobody can see through and nobody inside can see at all.
-
-    `blocks_sight` is what `cover_between` reads and it applies to
-    everybody; there is no way to exempt one creature from it, so the m161's
-    own sight through its own cloud is noted rather than invented.
-
-    The blinding is held per occupant and diffed by the two events that say
-    who is standing in it, because a zone's own fields make squares rough or
-    dark and carry no conditions. Ending the zone emits a `ZoneExited` for
-    everybody inside, which is what takes the holds off.
-    """
-    me = c.me
-    area = c.area()
-    if not area:
-        return
-    fog = c.zone(area, label=c.ref, until=When.EONT, blocks_sight=True)
-    held: dict[int, Effect] = {}
-
-    def swallow(who: int) -> None:
-        if who == me or who in held:
-            return
-        blinded = c.blinded(until=When.ENCOUNTER, on=who)
-        if blinded is not None:
-            held[who] = blinded
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == fog:
-            swallow(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        blinded = held.pop(ev.actor, None) if ev.zone == fog else None
-        if blinded is not None:
-            c.world.effects.end(blinded, "out of the cloud")
-
-    watches = (
-        c.watch(ZoneEntered, entered, until=When.ENCOUNTER, on=me, label=f"{c.ref} in"),
-        c.watch(ZoneExited, left, until=When.ENCOUNTER, on=me, label=f"{c.ref} out"),
-    )
-    zone = c.world.get(fog, Zone)
-    if zone is not None and zone.effect is not None:
-        for watch in watches:
-            zone.effect.on_end.append(
-                lambda w=watch: c.world.effects.end(w, "the cloud is gone")
-            )
-    for actor in c.world.zones.occupants(fog):
-        swallow(actor)
-    c.note("m161a5: the m161 sees through its own cloud")
+    blinding_cloud(c, c.area())
 
 
 # ==========================================================================

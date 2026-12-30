@@ -30919,8 +30919,9 @@ def f1305_exempts_a_designated_ally_from_its_own_cloud(out: Result) -> None:
             at = must(world.get(mate, Position), "Position").square
             movement.walk(world, mate, [(at[0], at[1] + 1), at])
         spared = sorted(
+            # The hero who laid it is always spared.
             {w for _zid, z in world.zones.all() if z.label == "p2473"
-             for w in z.exempt}
+             for w in z.exempt if w != z.owner}
         )
         return cast.is_(Condition.BLINDED, on=mate), spared
 
@@ -30932,7 +30933,7 @@ def f1305_exempts_a_designated_ally_from_its_own_cloud(out: Result) -> None:
     out.that(
         blinded and not spared,
         "without f1305 the ally standing in the cloud is blinded and the"
-        f" cloud exempts nobody (blinded {blinded}, exempt {spared})",
+        f" cloud spares only the hero (blinded {blinded}, exempt {spared})",
     )
 
     with_feat = play("f1305")
@@ -81193,6 +81194,146 @@ def a_lent_implement_is_for_the_powers_it_names(out: Result) -> None:
     out.that(crit.total("crit_range", {"weapon": "w3610"}) == 1
              and crit.total("crit_range", {"implement": "i612", "power": WIZARD}) == 0,
              "**i612 crits wider on weapon attacks only**")
+
+
+#: Rows laying a cloud that "blocks line of sight for all creatures except" its maker.
+_CLOUDS = (
+    "m1117a4", "m115733a3", "m1496a3", "m1588a5", "m161a5", "m1622a5", "m2247a6",
+    "m2483a7", "m3299a5", "m3754a4", "m3948a3", "m43a6", "m5311a2", "m5805a3", "m5954a2",
+    "m5955a2", "m6010a5", "m6274a2", "m6276a4", "m6395a4", "m6396a3", "m6670a2", "m6672a4",
+    "m984a5", "p2473",
+)
+
+
+def a_cloud_blinds_all_but_its_maker(out: Result) -> None:
+    """*"The cloud blocks line of sight for all creatures except the m161. While entirely
+    within the cloud, any creature other than the m161 is blinded."*
+
+    Any creature, so its friends too, and only while they are in it. 11 of these rows shut
+    their maker in with everybody else, the heroes' own p2473 among them. #2388.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Condition, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.movement import forced
+    from combat_engine.engine.query import cover_between, is_
+    from combat_engine.engine.types import Cover, Forced, Size
+    from combat_engine.engine.zones import Zone
+
+    def board(ref: str):  # noqa: ANN202
+        world = World(Grid(20, 12), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        maker = loader.spawn(world, "m75", (8, 6), team=Team.ENEMY)
+        friend = loader.spawn(world, "m75", (8, 5), team=Team.ENEMY)
+        hero = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (7, 6))
+        far = chargen.spawn(world, chargen.Character("rogue", 5, [], race="r7"), (8, 1))
+        c = Cast(world=world, me=maker, ref=ref, origin=(8, 6))
+        return world, c, maker, friend, hero, far
+
+    def blind(world: World, *who: int) -> list[bool]:
+        return [is_(world, one, Condition.BLINDED) for one in who]
+
+    for ref in _CLOUDS:
+        world, c, maker, friend, hero, far = board(ref)
+        REGISTRY[ref].body(c)
+        clouds = [z for z, zone in world.zones.all() if zone.blocks_sight]
+        out.that(len(clouds) == 1, f"{ref} lays one cloud")
+        if len(clouds) != 1:
+            continue
+        here = world.need(clouds[0], Zone).squares
+        out.that({(7, 6), (8, 5)} <= here, f"{ref}: both neighbours stand in it")
+        out.that(blind(world, hero, friend, maker, far) == [True, True, False, False],
+                 f"{ref} blinds a foe and a friend inside it, not its maker nor who is outside")
+        out.that(cover_between(world, maker, far) < Cover.SUPERIOR,
+                 f"{ref}: **its maker sees out of it**")
+        world.zones.end(clouds[0], "over")
+        out.that(blind(world, hero, friend) == [False, False], f"{ref}: over, and they see again")
+
+    world, c, maker, friend, hero, far = board("m161a5")
+    REGISTRY["m161a5"].body(c)
+    for step in ((6, 6), (5, 6), (4, 6)):
+        forced(world, maker, hero, Forced.SLIDE, 1, to=step)
+    out.that(blind(world, hero) == [False], "**out of the cloud, it sees**")
+    out.that(cover_between(world, hero, friend) == Cover.SUPERIOR,
+             "and cannot see into it")
+
+    # Half in is not "entirely within".
+    world, c, maker, friend, hero, far = board("m43a6")
+    big = world.need(hero, Position)
+    big.square, big.size = (4, 4), Size.LARGE
+    REGISTRY["m43a6"].body(c)
+    forced(world, maker, hero, Forced.SLIDE, 1, to=(5, 4))
+    out.that(blind(world, hero) == [False], "with half of it outside, a big creature sees")
+    forced(world, maker, hero, Forced.SLIDE, 1, to=(6, 4))
+    out.that(blind(world, hero) == [True], "and is blind once all of it is in")
+
+
+def a_mist_hides_whoever_stands_in_it(out: Result) -> None:
+    """*"Squares in the zone are lightly obscured."*
+
+    Some rows laid a plain zone, some gave cover for it, and p12868 laid a wall of sight
+    and burned the shaman's friends. #2388.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, Team, World
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import DamageApplied, TurnStart
+    from combat_engine.engine.query import cover_between, light_concealment, team
+    from combat_engine.engine.types import Cover, Light
+
+    def board(ref: str, cls: str):  # noqa: ANN202
+        """The maker, a friend and a foe in the mist, and a foe with plain eyes outside it."""
+        world = World(Grid(24, 14), Rng(3), Bus())
+        world.encounter = Encounter(world)
+        human = "r7"
+        maker = chargen.spawn(world, chargen.Character(cls, 10, [], race=human), (8, 6))
+        friend = chargen.spawn(world, chargen.Character("rogue", 10, [], race=human), (9, 6))
+        foe = loader.spawn(world, "m75", (9, 7), team=Team.ENEMY)
+        far = chargen.spawn(world, chargen.Character("rogue", 10, [], race=human), (8, 1))
+        c = Cast(world=world, me=maker, ref=ref, origin=(8, 6), target=foe, targets=[foe])
+        return world, c, maker, friend, foe, far
+
+    for ref, cls, grade in (
+        ("i1311p1", "rogue", Light.DIM), ("i2540p1", "rogue", Light.DIM),
+        ("i3322p1", "rogue", Light.DIM), ("m115796a3", "rogue", Light.DIM),
+        ("m3645a3", "rogue", Light.DIM), ("m5020a5", "rogue", Light.DIM),
+        ("p12564", "assassin", Light.DIM), ("p16285", "wizard", Light.DIM),
+        ("p12868", "shaman", Light.DARK),
+    ):
+        world, c, maker, friend, foe, far = board(ref, cls)
+        REGISTRY[ref].body(c)
+        mist = [zone for _z, zone in world.zones.all() if zone.obscured]
+        out.that(len(mist) == 1 and mist[0].obscured == grade, f"{ref} obscures its squares")
+        out.that(light_concealment(world, far, friend) == (
+            Cover.PARTIAL if grade == Light.DIM else Cover.SUPERIOR),
+            f"{ref} hides who stands in it from plain eyes outside")
+        out.that(cover_between(world, far, friend) == Cover.NONE,
+                 f"{ref}: hidden, and not behind a wall")
+        if ref == "p12564":
+            out.that(light_concealment(world, maker, friend) == Cover.NONE,
+                     "p12564: \"for all creatures other than you\"")
+
+    world, c, maker, friend, foe, far = board("p12868", "shaman")
+    hurt: list[int] = []
+    REGISTRY["p12868"].body(c)
+    world.bus.on(DamageApplied, lambda ev: hurt.append(ev.target))
+    for who in (friend, foe):
+        world.bus.emit(TurnStart(actor=who, round=1))
+    out.that(hurt == [foe], "**p12868 bites an enemy that starts its turn in it, not a friend**")
+    out.that(team(world, friend) == team(world, maker), "(the friend is one)")
+
+    for ref, shape in (("m2483a7", "Area burst 2 within 10"),
+                       ("m5930a3", "Area burst 1 within 10"), ("p14506", "Close burst 2")):
+        out.that(str(REGISTRY[ref].reach) == shape, f"{ref} covers a {shape.lower()}")
+    world, c, maker, *_ = board("m5930a3", "rogue")
+    c.origin = (15, 6)
+    REGISTRY["m5930a3"].body(c)
+    out.that([world.need(maker, Position).square in z.squares for _z, z in world.zones.all()]
+             == [False], "m5930a3 lays its zone where it aims it")
 
 
 def _rod_in_hand(world: World, me: int, item: str) -> None:
@@ -244664,6 +244805,10 @@ DRIVERS = {
                        "an item that serves as an implement serves its own class (#2388)"),
     "through_it": (an_implement_pays_only_what_goes_through_it,
                    "an implement's property is for what is cast through it (#2388)"),
+    "one_cloud": (a_cloud_blinds_all_but_its_maker,
+                  "a cloud blinds everybody in it but its maker (#2388)"),
+    "mist": (a_mist_hides_whoever_stands_in_it,
+             "an obscured zone hides who is in it, and is no wall (#2388)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (

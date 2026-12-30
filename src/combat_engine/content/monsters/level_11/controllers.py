@@ -130,7 +130,10 @@ from combat_engine.engine.query import (
     squares,
 )
 from combat_engine.engine.triggers import Trigger
-from combat_engine.engine.types import Cover
+from combat_engine.engine.types import (
+    Cover,
+    Light,
+)
 
 #: The four defences, for a printed "a -2 penalty to all defenses".
 EVERY_DEFENCE: tuple[Defense, ...] = (AC, FORT, REF, WILL)
@@ -1319,17 +1322,12 @@ def m5020a4(c: Cast) -> None:
 def m5020a5(c: Cast) -> None:
     """A murk its own kind see through.
 
-    "Lightly obscured" is concealment, which the engine does not hold at all
-    -- `blocks_sight` is a wall rather than a haze, and using it here would
-    cut the line of sight the second half of this row depends on. So the
-    zone is plain and the obscurement is noted.
-
     "Any m5020" is two creatures off the same stat block, which is `Ident.ref`
     and nothing else. The opening is against creatures standing outside the
     zone, which is what the printed line narrows it to.
     """
     me = c.me
-    zone = c.zone(c.area(), label=c.ref, until=When.ENCOUNTER)
+    zone = c.zone(c.area(), label=c.ref, until=When.ENCOUNTER, obscured=Light.DIM)
 
     def peer(ev: TurnStart) -> None:
         if ev.ghost or not _same_stock(c.world, me, ev.actor):
@@ -1341,7 +1339,6 @@ def m5020a5(c: Cast) -> None:
             c.grants_advantage(on=foe, to=ev.actor, until=When.EOT)
 
     c.watch(TurnStart, peer, until=When.ENCOUNTER, on=me, label=c.ref)
-    c.note("m5020a5: the zone is lightly obscured")
 
 
 # ==========================================================================

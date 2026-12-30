@@ -179,7 +179,7 @@ def p62(c: Cast) -> None:
     dark = c.zone(
         area, label="p62", until=When.SUSTAIN, blocks_sight=True, sustain=MINOR
     )
-    c.burns(dark, c.roll("2d10"), DamageType.NECROTIC)
+    c.burns(dark, "2d10", DamageType.NECROTIC)
 
     def secondary() -> None:
         # "Each creature within the zone" -- allies included, as printed.

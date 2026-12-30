@@ -59,6 +59,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_02.skirmishers import (
     _advantage_rider,
     _squeezes_freely,
@@ -103,7 +104,6 @@ from combat_engine.engine import (
     DamageApplied,
     DamageType,
     Dropped,
-    Effect,
     Hit,
     Keyword,
     Melee,
@@ -117,14 +117,13 @@ from combat_engine.engine import (
     When,
     Window,
     World,
-    ZoneEntered,
     distance,
     footprint,
     power,
     spread,
     use,
 )
-from combat_engine.engine.events import AdjacencyGained, LeaveSquare, ZoneExited
+from combat_engine.engine.events import AdjacencyGained, LeaveSquare
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     alive,
@@ -671,41 +670,7 @@ def m1622a4(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m1622a5(c: Cast) -> None:
-    """A cloud that blinds whoever is inside it, for as long as they are.
-
-    "Until it exits" is not a duration the enum has, so the hold is laid on
-    entering and taken off on leaving -- the `ZoneEntered`/`ZoneExited` diff
-    m137a0 settled on. Anyone standing in it when it is laid is caught too.
-
-    `blocks_sight` is a wall rather than a haze and blocks the line for
-    everybody, including this creature; the printed exemption has nowhere to
-    go and is noted.
-    """
-    me = c.me
-    held: dict[int, Effect] = {}
-    zone = c.zone(c.area(), label=_M1622_CLOUD, until=When.EONT, blocks_sight=True)
-
-    def caught(who: int) -> None:
-        if who == me or who in held:
-            return
-        blind = c.blinded(until=When.ENCOUNTER, on=who)
-        if blind is not None:
-            held[who] = blind
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == zone:
-            caught(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        blind = held.pop(ev.actor, None) if ev.zone == zone else None
-        if blind is not None:
-            c.world.effects.end(blind, "it walked out of the cloud")
-
-    c.watch(ZoneEntered, entered, until=When.EONT, on=me, label=f"{c.ref} in")
-    c.watch(ZoneExited, left, until=When.EONT, on=me, label=f"{c.ref} out")
-    for actor in c.world.zones.occupants(zone):
-        caught(actor)
-    c.note("m1622a5: the m1622 itself sees through the cloud")
+    blinding_cloud(c, c.area())
 
 
 @power(

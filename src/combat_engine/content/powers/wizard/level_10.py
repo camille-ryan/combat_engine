@@ -39,6 +39,7 @@ printing it say so.
 
 from __future__ import annotations
 
+from combat_engine.content.clouds import blinds_inside
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -68,7 +69,6 @@ from combat_engine.engine import (
     Condition,
     Damage,
     DamageType,
-    Effect,
     Hit,
     Keyword,
     Miss,
@@ -101,11 +101,11 @@ from combat_engine.engine.events import (
     MoveStart,
     PowerResolved,
     RelationSet,
-    ZoneEntered,
-    ZoneExited,
 )
 from combat_engine.engine.query import light_level
-from combat_engine.engine.types import Light
+from combat_engine.engine.types import (
+    Light,
+)
 from combat_engine.engine.zones import Zone
 
 
@@ -467,54 +467,18 @@ def p13992(c: Cast) -> None:
     keywords=[Keyword.ARCANE, Keyword.AREA, Keyword.ZONE, Keyword.NETHERMANCY, Keyword.SHADOW],
 )
 def p13993(c: Cast) -> None:
-    """Blindness is a property of standing in the dark rather than a duration,
-    so it goes on at the edge and comes off again; a zone ending announces
-    everyone leaving it, which unwinds the rest.
-
-    "Squares adjacent to it are lightly obscured" is concealment, which this
-    engine keeps no state for.
-    """
     squares_ = _wall(c, 10, 8)
     if not squares_:
         return
-    zone = c.zone(
-        squares_,
-        label=c.ref,
-        until=When.SUSTAIN,
-        sustain=MINOR,
-        difficult=True,
-        blocks_sight=True,
-        height=4,
-    )
-    me = c.me
-    unseeing: dict[int, Effect] = {}
-
-    def enter(who: int) -> None:
-        if who == me or who in unseeing:
-            return
-        held = c.blinded(until=When.ENCOUNTER, on=who)
-        if held is not None:
-            unseeing[who] = held
-
-    def walked_in(ev: ZoneEntered) -> None:
-        if ev.zone == zone:
-            enter(ev.actor)
-
-    def walked_out(ev: ZoneExited) -> None:
-        held = unseeing.pop(ev.actor, None)
-        if ev.zone == zone and held is not None:
-            c.world.effects.end(held, "out of the dark")
-
-    standing = c.world.get(zone, Zone)
-    if standing is not None and standing.effect is not None:
-        standing.effect.subs.extend(
-            [
-                c.world.bus.on(ZoneEntered, walked_in),
-                c.world.bus.on(ZoneExited, walked_out),
-            ]
-        )
-    for who in c.world.zones.occupants(zone):
-        enter(who)
+    me, zones = c.me, c.world.zones
+    wall = c.zone(squares_, label=c.ref, until=When.SUSTAIN, sustain=MINOR,
+                  difficult=True, obscured=Light.DARK, height=4)
+    blinds_inside(c, wall, unless=lambda who: who == me)
+    beside = c.zone(spread(squares_, 1) - set(squares_), label=f"{c.ref} edge",
+                    until=When.ENCOUNTER, obscured=Light.DIM)
+    held = c.world.get(wall, Zone)
+    if held is not None and held.effect is not None:
+        held.effect.on_end.append(lambda: zones.end(beside, "the wall is gone"))
 
 
 @power(

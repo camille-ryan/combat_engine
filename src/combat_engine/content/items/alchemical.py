@@ -33,9 +33,8 @@ Six judgements run through the file.
   extended rests, so those rows are `out_of_combat=True` -- deliberately
   inert rather than unwritten.
 * **A zone of smoke is two different sentences.** "Totally obscured" is
-  `c.zone(blocks_sight=True)`; "lightly obscured" is concealment for
-  whoever stands in it, which `_obscured` below hangs on the zone's
-  geometry the way `c.cover_in` hangs cover on it.
+  `c.zone(blocks_sight=True)`; "lightly obscured" is
+  `c.zone(obscured=Light.DIM)`.
 * **The item being consumed is `usage=DAILY`.** Every row here is spent
   when it is used and the engine has one use of it to spend, so a printed
   "Effect: The item is consumed" asks for nothing the header has not
@@ -110,6 +109,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.components import Budget
+from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
 
 ITEM = "item"
@@ -372,17 +372,6 @@ def _while_in(
         offer(who)
     c.watch(ZoneEntered, entered, until=until, label=f"{c.ref} in")
     c.watch(ZoneExited, exited, until=until, label=f"{c.ref} out")
-
-
-def _obscured(c: Cast, zone: int, area: Iterable[Square], *, until: When) -> None:
-    """"All squares within the zone are lightly obscured."
-
-    Concealment for whoever stands in it. Not `c.zone(blocks_sight=True)`:
-    that is the *totally* obscured reading, it is terrain rather than a
-    thing the creature carries, and it blinds both sides.
-    """
-    _while_in(c, zone, area, lambda who: c.conceal(on=who, until=until),
-              until=until)
 
 
 def _in_zone(c: Cast, zone: int, who: int) -> bool:
@@ -1760,10 +1749,7 @@ def i1456p1(c: Cast) -> None:
 @power("i2540p1", level=6, cls=ITEM, usage=DAILY, action=STANDARD,
        reach=AreaBurst(1, 5), target=NO_TARGET, keywords=[Keyword.ZONE])
 def i2540p1(c: Cast) -> None:
-    """Lightly obscured is concealment for whoever stands in it, which
-    `_obscured` hangs on the zone's geometry."""
-    area = c.area()
-    _obscured(c, c.zone(area, until=When.EONT), area, until=When.EONT)
+    c.zone(c.area(), until=When.EONT, obscured=Light.DIM)
 
 
 @power("i3321p1", level=6, cls=ITEM, usage=DAILY, action=MINOR,
@@ -1781,8 +1767,7 @@ def i3321p1(c: Cast) -> None:
        )
 def i1311p1(c: Cast) -> None:
     """The free Stealth check is `c.hide(from_=)`, which is what being
-    hidden from one enemy is. The smoke is the zone and `_obscured` is the
-    light obscuring of it.
+    hidden from one enemy is.
 
     **Written: the immunity was never a gap.** The marker said blindsight
     and tremorsense are not senses the board keeps. They are -- both are
@@ -1792,8 +1777,7 @@ def i1311p1(c: Cast) -> None:
     to detect other creatures" is those two, asked per target, so the
     smoke still obscures and only the hiding is skipped."""
     if c.first:
-        area = c.area()
-        _obscured(c, c.zone(area, until=When.EONT), area, until=When.EONT)
+        c.zone(c.area(), until=When.EONT, obscured=Light.DIM)
     if c.strike() and c.target is not None:
         if c.has_sense("blindsight", on=c.target) or c.has_sense(
             "tremorsense", on=c.target
@@ -2084,9 +2068,7 @@ def i3319p1(c: Cast) -> None:
        reach=AreaBurst(1, 10), target=NO_TARGET, keywords=[Keyword.ZONE])
 def i3322p1(c: Cast) -> None:
     """A zone of lightly obscured squares and nothing else."""
-    area = c.area()
-    _obscured(c, c.zone(area, until=When.ENCOUNTER), area,
-              until=When.ENCOUNTER)
+    c.zone(c.area(), until=When.ENCOUNTER, obscured=Light.DIM)
 
 
 @power("i3324x1", level=10, cls=ITEM, action=ActionType.NONE,

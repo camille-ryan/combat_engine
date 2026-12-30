@@ -83,6 +83,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.forms import _shapechange, _shapes
 from combat_engine.content.monsters.level_05.skirmishers_sa import _edge_on_target
 from combat_engine.content.monsters.level_06.skirmishers import _after_moving, _renew
@@ -4242,12 +4243,8 @@ def m5895a2(c: Cast) -> None:
         return
     if c.strike(on=foe):
         c.hit(on=foe)
-    dark = squares(c.world, foe)
-    c.zone(dark, label=c.ref, until=When.EONT, blocks_sight=True,
-           obscured="dark", seen_through="darkvision")
-    for who in sorted(c.in_squares(dark)):
-        if not c.has_sense("darkvision", on=who):
-            c.blinded(until=When.EONT, on=who)
+    blinding_cloud(c, squares(c.world, foe), maker_sees=False, obscured="dark",
+                   seen_through="darkvision", no_light=True)
 
 
 @power(

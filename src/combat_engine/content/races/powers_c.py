@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.powers.augment import lent
 from combat_engine.engine import (
     AC,
@@ -51,14 +52,12 @@ from combat_engine.engine import (
     DamageType,
     Died,
     Dropped,
-    EnterSquare,
     ForcedMove,
     Health,
     Hit,
     Keyword,
     Melee,
     Miss,
-    MoveEnd,
     Ranged,
     SavingThrow,
     Size,
@@ -658,10 +657,7 @@ def p1831(c: Cast) -> None:
     target=NO_TARGET,
 )
 def p2473(c: Cast) -> None:
-    """The cloud blocks sight for everyone, which is terrain and so is a
-    zone. "Blinded until they exit" is occupancy and not a sweep at the
-    moment it forms, so each creature's blindness is held and ended when
-    it leaves; the caster is exempt either way.
+    """The hero sees out of it and is not blinded in it: "you are immune".
 
     **`f765`'s clause is written here**, not in its own row, which is the
     `implemented_in=` pattern: *"you can choose for it to lightly or
@@ -695,48 +691,7 @@ def p2473(c: Cast) -> None:
         # armed and gated.
         c.zone(area, until=When.EONT, obscured=thinner)
         return
-    c.zone(area, until=When.EONT, blocks_sight=True)
-    held: dict[int, Any] = {}
-
-    def refresh(_ev: Any = None) -> None:
-        # **`Zone.exempt` is the record of who this cloud does not touch**,
-        # and the caster is only the first entry. *"You are immune to these
-        # effects"* is the `w != c.me` below; `f1305` adds *"the ally you
-        # designate"* from inside `p620`, which is the one row that
-        # designates one. Reading the field here rather than a second set
-        # keeps one answer to "is this creature immune to the cloud" --
-        # `query.cover_between` already reads the same field for the
-        # sight-blocking half.
-        # **The zone's CURRENT squares, not the ones captured when it was
-        # cast**, which is `f1305`'s `p2473.live_area()` and was a real
-        # bug rather than only a blocked clause. `area` is a snapshot from
-        # the moment of casting; `c.move_zone` translates a zone keeping
-        # its shape, so a cloud that had moved went on blinding whoever
-        # stood in the **old** footprint while `query.cover_between` --
-        # which reads `Zone.squares` -- blocked sight from the new one.
-        # Two halves of one card disagreeing about where the cloud is.
-        #
-        # Read from the same walk that collects `exempt`, so there is one
-        # pass and one answer to "which zone is mine". Falls back to
-        # `area` when no matching zone is found, which is the state
-        # between `c.zone` returning and anything moving it.
-        spared = {c.me}
-        live = set(area)
-        for _zid, zone in c.world.zones.all():
-            if zone.label == c.ref and zone.owner == c.me:
-                spared |= set(zone.exempt)
-                live = set(zone.squares)
-        inside = {w for w in c.in_squares(live) if w not in spared}
-        for who in inside - set(held):
-            blind = c.blinded(on=who, until=When.EONT)
-            if blind is not None:
-                held[who] = blind
-        for who in set(held) - inside:
-            c.end_effect(held.pop(who), why=c.ref)
-
-    refresh()
-    c.watch(MoveEnd, refresh, until=When.EONT)
-    c.watch(EnterSquare, refresh, until=When.EONT)
+    blinding_cloud(c, area)
 
 
 @power(

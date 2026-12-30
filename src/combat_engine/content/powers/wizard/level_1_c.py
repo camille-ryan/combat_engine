@@ -83,14 +83,16 @@ def _on_zone(
     effect nothing is able to keep alive, and the shorter durations would
     outlive or predecease the ground they belong to.
     """
-    struck: dict[int, int] = {}
+    struck: dict[int, object] = {}
 
     def bite(who: int) -> None:
         if side == "enemy" and who not in c.enemies():
             return
-        if once_per_turn and struck.get(who) == c.world.round:
+        # Once per turn, not per round: pushed back in on somebody else's turn pays again.
+        turn = c.payment_window(per_turn=True)
+        if once_per_turn and struck.get(who) == turn:
             return
-        struck[who] = c.world.round
+        struck[who] = turn
         fn(who)
 
     def entered(ev: ZoneEntered) -> None:

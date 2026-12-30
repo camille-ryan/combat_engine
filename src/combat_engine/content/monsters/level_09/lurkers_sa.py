@@ -33,6 +33,7 @@ condition wires up on its own, and `_kin_adjacent_count` is `_kin_count`
 
 from __future__ import annotations
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_02.lurkers_sa import _recharge_when_using
 from combat_engine.content.monsters.level_03.skirmishers import _free_square_beside
 from combat_engine.engine import (
@@ -79,8 +80,6 @@ from combat_engine.engine.events import (
     Escaped,
     Hit,
     MoveEnd,
-    ZoneEntered,
-    ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import has_combat_advantage, unseen_by
@@ -711,26 +710,7 @@ def m3299a4(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m3299a5(c: Cast) -> None:
-    me = c.me
-    ring = c.zone(c.area(), blocks_sight=True, until=When.EONT, label=c.ref)
-
-    def blind(who: int) -> None:
-        if who != me:
-            c.blinded(on=who, until=When.EONT)
-
-    for who in c.world.zones.occupants(ring):
-        blind(who)
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == ring:
-            blind(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        if ev.zone == ring and ev.actor != me:
-            c.cure(Condition.BLINDED, on=ev.actor)
-
-    c.watch(ZoneEntered, entered, until=When.EONT, on=me, label=f"{c.ref} in")
-    c.watch(ZoneExited, left, until=When.EONT, on=me, label=f"{c.ref} out")
+    blinding_cloud(c, c.area())
 
 
 @power(

@@ -45,13 +45,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.forms import _shapechange, _shapes
 from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.content.monsters.level_01.skirmishers_sa import _by_hand
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.skirmishers_sa import (
-    _blinding_cloud,
     _pass_route,
     _swings_in_passing,
 )
@@ -362,12 +362,7 @@ def m1117a3(c: Cast) -> None:
 
 @power("m1117a4", level=6, usage=ENCOUNTER, action=MINOR, reach=CloseBurst(1), target=NO_TARGET)
 def m1117a4(c: Cast) -> None:
-    _blinding_cloud(c, 1)
-
-
-# --------------------------------------------------------------------------
-# m115887
-# --------------------------------------------------------------------------
+    blinding_cloud(c, c.area())
 
 
 @power(
@@ -2915,12 +2910,7 @@ def m6274a1(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m6274a2(c: Cast) -> None:
-    _blinding_cloud(c, 1)
-
-
-# --------------------------------------------------------------------------
-# m6353
-# --------------------------------------------------------------------------
+    blinding_cloud(c, c.area())
 
 
 @power("m6353a0", level=6, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)

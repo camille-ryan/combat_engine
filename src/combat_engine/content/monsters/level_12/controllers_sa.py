@@ -63,9 +63,9 @@ Each stat block in ref order.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
 from combat_engine.content.monsters.level_04.skirmishers import _until_the_grab_ends
 from combat_engine.content.monsters.level_05.skirmishers import _reach_kind
@@ -153,7 +153,6 @@ from combat_engine.engine import (
     Window,
     World,
     ZoneEntered,
-    ZoneExited,
     about_me,
     get,
     power,
@@ -172,6 +171,7 @@ from combat_engine.engine.query import (
     team,
 )
 from combat_engine.engine.triggers import Trigger
+from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
 
 #: The conditions a printed "any dazing, stunning, or dominating effect"
@@ -933,47 +933,6 @@ def _burns_others(
     c.watch(TurnStart, began, until=When.ENCOUNTER, on=me, label=f"{c.ref} stays")
 
 
-def _held_inside(
-    c: Cast,
-    zone: int,
-    hold: Callable[[int], Effect | None],
-    *,
-    eligible: Callable[[int], bool] | None = None,
-) -> None:
-    """A hold carried for as long as a creature stands in a named zone.
-
-    `_aura` at level 7 does this for an aura it makes itself; a zone laid
-    somewhere other than around the caster needs the same diffing against an
-    id it is handed. Membership comes off `ZoneEntered`/`ZoneExited`, and
-    whoever is already inside is caught at the end.
-    """
-    me = c.me
-    inside: dict[int, Effect] = {}
-
-    def take(who: int) -> None:
-        if who in inside or who == me:
-            return
-        if eligible is not None and not eligible(who):
-            return
-        effect = hold(who)
-        if effect is not None:
-            inside[who] = effect
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == zone:
-            take(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        effect = inside.pop(ev.actor, None) if ev.zone == zone else None
-        if effect is not None:
-            c.world.effects.end(effect, "left the zone")
-
-    c.watch(ZoneEntered, entered, until=When.ENCOUNTER, on=me, label=f"{c.ref} enters")
-    c.watch(ZoneExited, left, until=When.ENCOUNTER, on=me, label=f"{c.ref} leaves")
-    for who in c.world.zones.occupants(zone):
-        take(who)
-
-
 def _hits_this_use(c: Cast) -> int:
     """How many of this row's targets it has hit on this use.
 
@@ -1098,16 +1057,12 @@ def m115796a2(c: Cast) -> None:
     damage=Damage("2d10", 11, dtype=DamageType.POISON, kind=LIMITED),
 )
 def m115796a3(c: Cast) -> None:
-    """"Lightly obscured" is concealment, which a zone cannot carry, and
-    `blocks_sight` is a wall rather than a haze -- so the squares are plain
-    and the obscurement is noted, the reading m5020a5 settled."""
     if c.strike():
         c.hit()
     if not c.first:
         return
-    zone = c.zone(c.area(), label=c.ref, until=When.EONT)
+    zone = c.zone(c.area(), label=c.ref, until=When.EONT, obscured=Light.DIM)
     _ends_its_turn_in(c, zone, lambda who: c.flat(10, dtype=DamageType.POISON, on=who))
-    c.note(f"{c.ref}: the zone is lightly obscured")
 
 
 _M115796_SHAPE = "m115796a4 shape"
@@ -2127,34 +2082,9 @@ def m1599a1(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m1599a2(c: Cast) -> None:
-    """Darkness that blinds whoever is standing in it.
-
-    **The exemption is written.** The old marker said nothing on a zone
-    excuses its maker and its own kind; `Zone.exempt` is exactly that field,
-    `c.zone(exempt=)` is the parameter, and `query._blinding_squares` reads
-    it live with the looker already in hand -- eight monster cards print
-    this clause and it is what the field was added for.
-
-    A set of ids is a snapshot, which is sound here only because being off
-    the same stat block is not something that changes during a fight; a
-    same-stock ally summoned after the darkness is laid would not be in it.
-
-    The blinding is a hold carried for as long as a creature is inside,
-    diffed off the zone's own membership rather than hung on a clock: the
-    printed line is about being there, not about arriving.
-    """
-    kin = {c.me} | {
-        who for who in c.allies() if _same_stock(c.world, c.me, who)
-    }
-    zone = c.zone(
-        c.area(), label=c.ref, until=When.EONT, blocks_sight=True, exempt=kin
-    )
-    _held_inside(
-        c,
-        zone,
-        lambda who: c.blinded(until=When.ENCOUNTER, on=who),
-        eligible=lambda who: not _same_stock(c.world, c.me, who),
-    )
+    """Its own kind see through it too."""
+    kin = {who for who in c.allies() if _same_stock(c.world, c.me, who)}
+    blinding_cloud(c, c.area(), spares=kin)
 
 
 # ==========================================================================

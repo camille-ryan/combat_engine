@@ -38,7 +38,10 @@ from __future__ import annotations
 
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_02.lurkers_sa import _twice
-from combat_engine.content.monsters.level_03.lurkers_sa import _restricted_to  # noqa: F401
+from combat_engine.content.monsters.level_03.lurkers_sa import (
+    _lingering_field,
+    _restricted_to,  # noqa: F401
+)
 from combat_engine.content.monsters.level_08.brutes import _aura
 from combat_engine.content.monsters.veil import until_its_attack_is_over
 from combat_engine.engine import (
@@ -367,18 +370,8 @@ def m1419a3(c: Cast) -> None:
     damage=Damage("3d8", 3, kind=LIMITED),
 )
 def m1419a4(c: Cast) -> None:
-    me = c.me
     if c.first:
-        ring = c.zone(c.area(), until=When.EONT, blocks_sight=True, label=c.ref)
-
-        def scorches(who: int) -> bool:
-            return who != me and (who in c.world.zones.occupants(ring) or c.distance(who) <= 1)
-
-        def burn(ev: TurnStart) -> None:
-            if not ev.ghost and scorches(ev.actor):
-                c.flat(5, on=ev.actor)
-
-        c.watch(TurnStart, burn, until=When.EONT, on=me, label=f"{c.ref} sand")
+        _lingering_field(c, 5, until=When.EONT)
     if c.strike():
         c.hit()
 

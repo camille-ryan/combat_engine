@@ -33,6 +33,7 @@ that swaps which block drives a creature mid-fight -- so both are `todo=`.
 
 from __future__ import annotations
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _recharge_when_using,
@@ -78,7 +79,6 @@ from combat_engine.engine import (
     World,
     get,
     power,
-    spread,
 )
 from combat_engine.engine.events import (
     AttackDeclared,
@@ -424,16 +424,7 @@ def m1496a2(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m1496a3(c: Cast) -> None:
-    from combat_engine.content.monsters.level_02.skirmishers_sa import _aura_holds
-
-    me = c.me
-    area = spread({c.here}, 1)
-    zone = c.zone(area, blocks_sight=True, until=When.EONT, label=c.ref)
-
-    def blind(who: int) -> Effect | None:
-        return None if who == me else c.blinded(on=who, until=When.ENCOUNTER)
-
-    _aura_holds(c, zone, blind)
+    blinding_cloud(c, c.area())
 
 
 @power("m1496a4", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)

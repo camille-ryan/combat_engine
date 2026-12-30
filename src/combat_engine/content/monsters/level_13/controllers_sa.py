@@ -88,6 +88,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_03.skirmishers import (
     _grabbing as _holding_someone,
 )
@@ -185,7 +186,6 @@ from combat_engine.engine.query import (
     squares,
 )
 from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, by_ranged
-from combat_engine.engine.zones import Zone
 
 #: The sizes m1096a0 may slide or grab: its card says Large or smaller, and
 #: `Size` is ordered the way the book orders it.
@@ -276,61 +276,6 @@ def _is_limited_attack(p: Any) -> bool:
 def _is_gear_power(p: Any) -> bool:
     """A weapon or implement power, which is what the illusion takes away."""
     return Keyword.WEAPON in p.keywords or Keyword.IMPLEMENT in p.keywords
-
-
-def _dark_cloud(c: Cast, *, until: When) -> int:
-    """A cloud nobody sees through and nobody inside sees out of.
-
-    **The caster's own exemption is written now**, as `exempt={me}`:
-    `blocks_sight` is terrain and applies to everybody, and
-    `query._blinding_squares` now asks whether the *looker* is exempt. That
-    was the whole of the `c.zone(exempt=)` gap for this helper -- the
-    blinding below already skipped the owner, so the cloud blinded everyone
-    but its maker while still hiding its maker's own targets from it, which
-    inverts the card.
-
-    The blinding is held per occupant and diffed by the two events that say
-    who is standing in it, because a zone's fields make squares rough or
-    dark and carry no conditions.
-    """
-    from combat_engine.engine.events import ZoneEntered, ZoneExited
-
-    me = c.me
-    area = c.area() or {c.here}
-    dark = c.zone(area, label=c.ref, until=until, blocks_sight=True,
-                  exempt={me})
-    held: dict[int, Effect] = {}
-
-    def swallow(who: int) -> None:
-        if who == me or who in held:
-            return
-        blinded = c.blinded(until=When.ENCOUNTER, on=who)
-        if blinded is not None:
-            held[who] = blinded
-
-    for standing in c.world.zones.occupants(dark):
-        swallow(standing)
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == dark:
-            swallow(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        blinded = held.pop(ev.actor, None) if ev.zone == dark else None
-        if blinded is not None:
-            c.world.effects.end(blinded, "out of the dark")
-
-    watches = (
-        c.watch(ZoneEntered, entered, until=When.ENCOUNTER, on=me, label=f"{c.ref} in"),
-        c.watch(ZoneExited, left, until=When.ENCOUNTER, on=me, label=f"{c.ref} out"),
-    )
-    live = c.world.get(dark, Zone)
-    if live is not None and live.effect is not None:
-        for watch in watches:
-            live.effect.on_end.append(
-                lambda w=watch: c.world.effects.end(w, "the dark is gone")
-            )
-    return dark
 
 
 def _foe_in_reach(
@@ -3021,11 +2966,7 @@ def m3754a3(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m3754a4(c: Cast) -> None:
-    """Darkness nobody sees through and nobody inside sees out of. The
-    caster's own exemption is the dropped clause: `blocks_sight` is what
-    `cover_between` reads and it applies to everybody, with no way to leave
-    one creature out."""
-    _dark_cloud(c, until=When.EONT)
+    blinding_cloud(c, c.area())
 
 
 @power(
@@ -5229,9 +5170,7 @@ def m6276a3(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m6276a4(c: Cast) -> None:
-    """Her own exemption from the cloud is the dropped clause: `blocks_sight`
-    applies to everybody and there is no way to leave one creature out."""
-    _dark_cloud(c, until=When.EONT)
+    blinding_cloud(c, c.area())
 
 
 @power(

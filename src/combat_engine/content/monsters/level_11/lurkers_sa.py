@@ -78,6 +78,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_04.skirmishers import _has_advantage
 from combat_engine.content.monsters.level_07.soldiers import _recharge_on
 from combat_engine.content.monsters.level_09.lurkers_sa import _dominated_by_me
@@ -142,7 +143,6 @@ from combat_engine.engine import (
     UpTo,
     Usage,
     When,
-    ZoneEntered,
     by_melee,
     by_ranged,
     either,
@@ -150,11 +150,10 @@ from combat_engine.engine import (
     use,
 )
 from combat_engine.engine.dsl import get
-from combat_engine.engine.events import PowerUsed, ZoneExited
+from combat_engine.engine.events import PowerUsed
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import adjacent, unseen_by
 from combat_engine.engine.triggers import Trigger, about_me, both, targets_me, would_hit_me
-from combat_engine.engine.zones import Zone
 
 #: What "ranged and area attacks" comes to as range kinds. A close burst is
 #: neither, which is the whole reason the pair is written out.
@@ -192,59 +191,6 @@ def _acid_pool(c: Cast) -> None:
                        ongoing=(5, DamageType.ACID), label=c.ref)
     if hold is not None:
         c.penalty(AC, 4, on=victim, onto=hold)
-
-
-def _darkness(c: Cast) -> None:
-    """The dragons' cloud: nobody sees through it and nobody inside sees at all.
-
-    `blocks_sight` is what `cover_between` reads and it applies to everybody;
-    there is no way to exempt one creature from it, so the dragon's own sight
-    through its own cloud is noted rather than invented -- the arrangement
-    m43a6 settled on.
-
-    The blinding is held per occupant and diffed by the two events that say
-    who is standing in it, because a zone's own fields make squares rough or
-    dark and carry no conditions. Ending the zone emits a `ZoneExited` for
-    everybody inside, which is what takes the holds off.
-    """
-    me = c.me
-    area = c.area()
-    if not area:
-        return
-    dark = c.zone(
-        area, label=c.ref, until=When.SUSTAIN, blocks_sight=True, sustain=MINOR
-    )
-    held: dict[int, Effect] = {}
-
-    def swallow(who: int) -> None:
-        if who == me or who in held:
-            return
-        blinded = c.blinded(until=When.ENCOUNTER, on=who)
-        if blinded is not None:
-            held[who] = blinded
-
-    def entered(ev: ZoneEntered) -> None:
-        if ev.zone == dark:
-            swallow(ev.actor)
-
-    def left(ev: ZoneExited) -> None:
-        blinded = held.pop(ev.actor, None) if ev.zone == dark else None
-        if blinded is not None:
-            c.world.effects.end(blinded, "out of the dark")
-
-    watches = (
-        c.watch(ZoneEntered, entered, until=When.ENCOUNTER, on=me, label=f"{c.ref} in"),
-        c.watch(ZoneExited, left, until=When.ENCOUNTER, on=me, label=f"{c.ref} out"),
-    )
-    zone = c.world.get(dark, Zone)
-    if zone is not None and zone.effect is not None:
-        for watch in watches:
-            zone.effect.on_end.append(
-                lambda w=watch: c.world.effects.end(w, "the dark is gone")
-            )
-    for actor in c.world.zones.occupants(dark):
-        swallow(actor)
-    c.note(f"{c.ref}: it sees through its own darkness")
 
 
 def _advantage_on_arrival(c: Cast, squares: int) -> None:
@@ -415,9 +361,7 @@ def m1588a4(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m1588a5(c: Cast) -> None:
-    """"Until the end of its next turn" with a printed Sustain Minor is
-    `When.SUSTAIN`, which is that clock and the way to push it back."""
-    _darkness(c)
+    blinding_cloud(c, c.area(), until=When.SUSTAIN, sustain=MINOR)
 
 
 @power(
@@ -561,7 +505,7 @@ def m2247a5(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m2247a6(c: Cast) -> None:
-    _darkness(c)
+    blinding_cloud(c, c.area(), until=When.SUSTAIN, sustain=MINOR)
 
 
 @power(

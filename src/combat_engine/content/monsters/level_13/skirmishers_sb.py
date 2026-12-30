@@ -79,6 +79,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from combat_engine.content.clouds import blinding_cloud
 from combat_engine.content.monsters.level_02.skirmishers import _advantage_rider
 from combat_engine.content.monsters.level_05.skirmishers import _reach_kind
 from combat_engine.content.monsters.level_06.skirmishers import _after_moving
@@ -2151,41 +2152,7 @@ def m3948a2(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m3948a3(c: Cast) -> None:
-    """A cloud that stops sight and blinds whoever is in it.
-
-    **The exemption is written.** The old note said a zone has no side and
-    the owner sees no better through its own; `Zone.exempt` is the field for
-    exactly this clause -- its own docstring counts eight monster cards
-    printing it -- and `query._blinding_squares` reads it with the looker
-    already in hand. `c.zone(exempt=)` is the parameter, and one id is the
-    common case.
-
-    The blind is laid on whoever is in the cloud now and on whoever walks
-    into it, which is the only reading of "while entirely within" the
-    engine can measure.
-    """
-    area = c.area()
-    if not area:
-        return
-    zone = c.zone(
-        area, blocks_sight=True, until=When.EONT, label=c.ref, exempt={c.me}
-    )
-    me = c.me
-
-    def fog(who: int) -> None:
-        if who != me:
-            c.blinded(until=When.EONT, on=who)
-
-    for who in c.world.zones.occupants(zone):
-        fog(who)
-
-    def arrived(ev: Any) -> None:
-        if ev.zone == zone:
-            fog(ev.actor)
-
-    from combat_engine.engine.events import ZoneEntered
-
-    c.watch(ZoneEntered, arrived, until=When.EONT, on=me, label=f"{c.ref} in")
+    blinding_cloud(c, c.area())
 
 
 # ==========================================================================

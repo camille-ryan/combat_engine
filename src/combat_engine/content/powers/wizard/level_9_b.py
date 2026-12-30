@@ -38,6 +38,7 @@ names -- an adjacent enemy walking.
 from __future__ import annotations
 
 from combat_engine.content.powers.druid.summons import close_on
+from combat_engine.content.powers.wizard.level_1_c import _on_zone
 from combat_engine.content.powers.wizard.level_1_d import (
     _at_will_or_basic,
     _commands_on_opportunity,
@@ -52,6 +53,7 @@ from combat_engine.engine import (
     FREE,
     INT,
     MINOR,
+    MOVE,
     NO_TARGET,
     ONE_CREATURE,
     PERSONAL,
@@ -90,6 +92,7 @@ from combat_engine.engine.events import (
     ZoneExited,
 )
 from combat_engine.engine.query import nearest_creature
+from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -526,6 +529,9 @@ def p14560(c: Cast) -> None:
         held.effect.subs.append(c.world.bus.on(TurnEnd, dusk))
 
 
+_BLIGHT = (DamageType.NECROTIC, DamageType.POISON)
+
+
 @power(
     "p16285",
     level=9,
@@ -543,25 +549,21 @@ def p14560(c: Cast) -> None:
     attack=Attack(INT, vs=FORT),
 )
 def p16285(c: Cast) -> None:
-    """One hit counting as two damage types has no spelling -- `DamageType`
-    names one -- so the blow is necrotic and the poison is a note.
-
-    The cloud does drift on the sustain: a zone's squares are a field on it,
-    and moving them and asking `Zones.refresh` is the whole of it. The printed
-    move action that walks it three squares has no door of its own.
-    """
+    """The zone's drift on a sustain is a move of its squares: it is random, so
+    `c.move_zone`, which asks somebody where, is not it."""
     if c.strike():
-        c.damage("2d8", c.int_mod, dtype=DamageType.NECROTIC)
+        c.damage("2d8", c.int_mod, dtypes=_BLIGHT)
     else:
-        c.half_damage("2d8", c.int_mod, dtype=DamageType.NECROTIC)
+        c.half_damage("2d8", c.int_mod, dtypes=_BLIGHT)
     if not c.first:
         return
     area = c.area()
     if not area:
         return
-    zone = c.hazard(
-        area, 5, DamageType.NECROTIC, label=c.ref, until=When.SUSTAIN, sustain=MINOR
-    )
+    zone = c.zone(area, label=c.ref, until=When.SUSTAIN, sustain=MINOR, obscured=Light.DIM)
+    _on_zone(c, zone, lambda who: c.flat(5, dtypes=_BLIGHT, on=who), entering=True,
+             ending=True, once_per_turn=True)
+    c.grant_action("move_zone", MOVE, squares_=3, zone=zone)
     held = c.world.get(zone, Zone)
 
     def drift() -> None:
@@ -580,7 +582,6 @@ def p16285(c: Cast) -> None:
             c.world.zones.refresh()
 
     c.on_sustain(held.effect if held is not None else None, drift)
-    c.note(f"{c.ref}: the blow is necrotic and poison both, and damage carries one type")
 
 
 @power(

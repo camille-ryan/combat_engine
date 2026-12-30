@@ -2563,7 +2563,7 @@ def m5930a2(c: Cast) -> None:
     level=10,
     usage=ENCOUNTER,
     action=MINOR,
-    reach=PERSONAL,
+    reach=AreaBurst(1, 10),
     target=NO_TARGET,
     keywords=[Keyword.ZONE],
 )
