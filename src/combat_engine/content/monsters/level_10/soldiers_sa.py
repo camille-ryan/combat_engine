@@ -89,6 +89,7 @@ from combat_engine.content.monsters.level_10.soldiers import (
     _qualified_rider,
     _release,
 )
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -121,7 +122,6 @@ from combat_engine.engine import (
     Damage,
     DamageType,
     Effect,
-    Health,
     Ident,
     Initiative,
     Keyword,
@@ -163,13 +163,11 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
-    alive,
     bloodied,
     creatures,
     distance_between,
     has_combat_advantage,
     team,
-    types_of,
 )
 from combat_engine.engine.triggers import Trigger, about_me, by_melee, targets_me
 from combat_engine.engine.zones import Zone
@@ -1093,7 +1091,6 @@ def m2025a1(c: Cast) -> None:
         c.condition(*conds, until=When.EOTNT)
 
 
-_M2025_KILLS = (DamageType.FIRE, DamageType.RADIANT)
 
 
 @power(
@@ -1106,43 +1103,7 @@ _M2025_KILLS = (DamageType.FIRE, DamageType.RADIANT)
     keywords=[Keyword.HEALING],
 )
 def m2025a2(c: Cast) -> None:
-    """Refusing to die unless the killing blow is fire or radiant -- the
-    `m1578a2` shape (a level below) settled this for a different kill
-    pair; here it is this creature's own."""
-    me = c.me
-    down = f"{c.ref} down"
-    c.revives_unless(*_M2025_KILLS, on=me)
-
-    def get_up() -> None:
-        health = c.world.get(me, Health)
-        if health is not None and alive(c.world, me) and health.hp < 15:
-            c.heal(15 - health.hp, on=me)
-
-    def falls(ev: Dropped) -> None:
-        if ev.actor != me:
-            return
-        damaged = next(
-            (
-                past
-                for past in reversed(c.world.bus.log[: ev.seq])
-                if getattr(past, "target", None) == me and hasattr(past, "dtype")
-            ),
-            None,
-        )
-        if damaged is not None and types_of(damaged, _M2025_KILLS):
-            return
-        c.heal(1, on=me)
-        if any(eff.label == down for eff in c.world.effects.of(me)):
-            return
-        c.prone(on=me)
-        # `on_end=` rather than reaching into the returned Effect, which
-        # is the door `#1326` opened. `label=` stays: the guard three
-        # lines up reads this hold BY NAME, so dropping it to the ref
-        # would make that test ask about a label nothing lays.
-        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
-                    label=down, on_end=[get_up])
-
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
+    gets_back_up(c, 15, DamageType.FIRE, DamageType.RADIANT)
 
 
 # ==========================================================================
@@ -1457,7 +1418,6 @@ def m2068a3(c: Cast) -> None:
     if pick is not None:
         c.resume_regeneration(on=pick)
 
-_M2068_KILLS = (DamageType.ACID, DamageType.FIRE)
 
 
 @power(
@@ -1470,40 +1430,7 @@ _M2068_KILLS = (DamageType.ACID, DamageType.FIRE)
     keywords=[Keyword.HEALING],
 )
 def m2068a4(c: Cast) -> None:
-    me = c.me
-    down = f"{c.ref} down"
-    c.revives_unless(*_M2068_KILLS, on=me)
-
-    def get_up() -> None:
-        health = c.world.get(me, Health)
-        if health is not None and alive(c.world, me) and health.hp < 10:
-            c.heal(10 - health.hp, on=me)
-
-    def falls(ev: Dropped) -> None:
-        if ev.actor != me:
-            return
-        damaged = next(
-            (
-                past
-                for past in reversed(c.world.bus.log[: ev.seq])
-                if getattr(past, "target", None) == me and hasattr(past, "dtype")
-            ),
-            None,
-        )
-        if damaged is not None and types_of(damaged, _M2068_KILLS):
-            return
-        c.heal(1, on=me)
-        if any(eff.label == down for eff in c.world.effects.of(me)):
-            return
-        c.prone(on=me)
-        # `on_end=` rather than reaching into the returned Effect, which
-        # is the door `#1326` opened. `label=` stays: the guard three
-        # lines up reads this hold BY NAME, so dropping it to the ref
-        # would make that test ask about a label nothing lays.
-        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
-                    label=down, on_end=[get_up])
-
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================
@@ -2066,7 +1993,6 @@ def m3795a2(c: Cast) -> None:
     c.threatens(2)
 
 
-_M3795_KILLS = (DamageType.ACID, DamageType.FIRE)
 
 
 @power(
@@ -2079,40 +2005,7 @@ _M3795_KILLS = (DamageType.ACID, DamageType.FIRE)
     keywords=[Keyword.HEALING],
 )
 def m3795a3(c: Cast) -> None:
-    me = c.me
-    down = f"{c.ref} down"
-    c.revives_unless(*_M3795_KILLS, on=me)
-
-    def get_up() -> None:
-        health = c.world.get(me, Health)
-        if health is not None and alive(c.world, me) and health.hp < 10:
-            c.heal(10 - health.hp, on=me)
-
-    def falls(ev: Dropped) -> None:
-        if ev.actor != me:
-            return
-        damaged = next(
-            (
-                past
-                for past in reversed(c.world.bus.log[: ev.seq])
-                if getattr(past, "target", None) == me and hasattr(past, "dtype")
-            ),
-            None,
-        )
-        if damaged is not None and types_of(damaged, _M3795_KILLS):
-            return
-        c.heal(1, on=me)
-        if any(eff.label == down for eff in c.world.effects.of(me)):
-            return
-        c.prone(on=me)
-        # `on_end=` rather than reaching into the returned Effect, which
-        # is the door `#1326` opened. `label=` stays: the guard three
-        # lines up reads this hold BY NAME, so dropping it to the ref
-        # would make that test ask about a label nothing lays.
-        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
-                    label=down, on_end=[get_up])
-
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE)
 
 
 # ==========================================================================

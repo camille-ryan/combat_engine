@@ -27,6 +27,7 @@ from .components import (
     Powers,
     Side,
     Stats,
+    Undying,
 )
 from .dsl import (
     _stretched,
@@ -203,6 +204,7 @@ def legal(
     out.extend(_drags(world, encounter, actor))
     out.extend(_stabilising(world, encounter, actor))
     out.extend(_first_aid(world, encounter, actor))
+    out.extend(_burning(world, encounter, actor))
     out.extend(_ally_unlocks(world, encounter, actor))
     out.extend(_cowing(world, encounter, actor))
     out.extend(_hiding(world, encounter, actor))
@@ -506,6 +508,23 @@ def _first_aid(world: World, encounter: Encounter, actor: int) -> list[Action]:
             out.append(Action(kind="grant_save",
                               cost=ActionType.STANDARD, targets=(friend,)))
     return out
+
+
+def _burning(world: World, encounter: Encounter, actor: int) -> list[Action]:
+    """Burn a fallen body that would get up again. No roll, and no power needed. #2690.
+
+    House rule: without fire or acid a party could never end such a fight. Heroes only.
+    """
+    if world.get(actor, Build) is None or not encounter.can_spend(actor, ActionType.STANDARD):
+        return []
+    return [Action(kind="burn_body", cost=ActionType.STANDARD, targets=(body,))
+            for body in enemies(world, actor) if can_burn(world, actor, body)]
+
+
+def can_burn(world: World, actor: int, body: int) -> bool:
+    mark = world.get(body, Undying)
+    return (mark is not None and mark.burnable is not None and mark.burnable()
+            and distance_between(world, actor, body) <= 1)
 
 
 def _cowing(world: World, encounter: Encounter, actor: int) -> list[Action]:
@@ -5261,6 +5280,17 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         world.bus.emit(Note(
             text=f"{actor} stabilises {friend} "
                  f"({got.total} vs {STABILISE_DC})"))
+        return True
+
+    if action.kind == "burn_body":
+        from .cast import Cast
+
+        if not action.targets or not can_burn(world, actor, action.targets[0]):
+            return False
+        body = action.targets[0]
+        world.need(body, Undying).burned = True
+        world.bus.emit(Note(text=f"{actor} burns the body of {body}"))
+        Cast(world=world, me=actor, ref="burn-body").kill(on=body)
         return True
 
     if action.kind in ("use_second_wind", "grant_save"):

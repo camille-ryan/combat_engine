@@ -832,6 +832,11 @@ class Undying:
     """
 
     by: frozenset[DamageType] = field(default_factory=frozenset)
+    #: Is it lying there now, where somebody beside it could burn it? None if fire is not
+    #: what finishes it. `actions` offers `burn_body` by this. #2690.
+    burnable: Callable[[], bool] | None = field(default=None, repr=False)
+    #: Somebody has, so it stays down.
+    burned: bool = False
 
 
 @dataclass

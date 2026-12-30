@@ -71,6 +71,7 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
 )
 from combat_engine.content.monsters.level_04.controllers import DEFENCES, _level_of
 from combat_engine.content.monsters.level_04.skirmishers import _has_advantage
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -2732,30 +2733,14 @@ def m5314a4(c: Cast) -> None:
     "m5314a5",
     level=4,
     usage=ENCOUNTER,
-    action=FREE,
+    action=ActionType.NONE,
     reach=PERSONAL,
     target=SELF,
-    trigger=_M4202_FELLED,
-    on=Trigger(Dropped, about_me, _M4202_FELLED),
 )
 def m5314a5(c: Cast) -> None:
-    """Off the board and then back on it with half its hit points. The return
-    is paid by `c.reanimate`, which gives the corpse a square again -- a heal
-    cannot, because the creature is already down -- and the relocation waits
-    for the turn the card says it waits for."""
-    me = c.me
-    health = c.world.get(me, Health)
-    half = max(1, (health.max_hp // 2) if health is not None else 1)
-    c.condition(Condition.REMOVED, until=When.SONT, on=me)
-
-    def returns(ev: TurnStart) -> None:
-        if ev.actor != me or ev.ghost:
-            return
-        if not alive(c.world, me):
-            c.reanimate(on=me, hp=half, until=When.ENCOUNTER)
-        c.teleport(5, who=me)
-
-    c.watch(TurnStart, returns, until=When.SONT, on=me, once=True, label=c.ref)
+    health = c.world.get(c.me, Health)
+    half = max(1, health.max_hp // 2) if health is not None else 1
+    gets_back_up(c, half, times=1, gone=True, returns=lambda: c.teleport(5, who=c.me))
 
 
 # --------------------------------------------------------------------------

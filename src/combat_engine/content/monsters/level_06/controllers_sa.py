@@ -49,6 +49,7 @@ from combat_engine.content.monsters.level_03.brutes_sa import (
 )
 from combat_engine.content.monsters.level_06.controllers import DEFENCES, _all_defences
 from combat_engine.content.monsters.pack import kin_charges
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -2826,31 +2827,7 @@ def m5087a2(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m5087a3(c: Cast) -> None:
-    """The false-death shape `docs/AUTHORING.md` points at: `DamageApplied`
-    is read for the killing blow's type and `Dropped` for the fall, with the
-    rise deferred to the creature's own next turn rather than paid at once,
-    which is the printed difference from `m3533a3`."""
-    me = c.me
-    last: dict[str, bool] = {"lethal": False}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            last["lethal"] = any(d in (DamageType.ACID, DamageType.FIRE) for d in ev.types())
-
-    def drop(ev: Dropped) -> None:
-        if ev.actor == me and not last["lethal"]:
-            c.prone(on=me)
-
-    def rise(ev: TurnStart) -> None:
-        if ev.actor != me or ev.ghost or last["lethal"]:
-            return
-        health = c.world.get(me, Health)
-        if health is not None and health.hp <= 0:
-            c.reanimate(on=me, hp=5)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, drop, until=When.ENCOUNTER, on=me, label=f"{c.ref} falls", waits=False)
-    c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
+    gets_back_up(c, 5, DamageType.ACID, DamageType.FIRE)
 
 
 @power(

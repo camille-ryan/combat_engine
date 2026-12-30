@@ -90,9 +90,9 @@ from combat_engine.content.monsters.level_10.lurkers import EVERY_DEFENCE
 from combat_engine.content.monsters.level_11.controllers import _held_and_softened
 from combat_engine.content.monsters.level_12.artillery import _one_hold, _wilted
 from combat_engine.content.monsters.level_12.brutes import _DULLED, _refuse
-from combat_engine.content.monsters.level_12.brutes_sa import _rises_unless
 from combat_engine.content.monsters.level_12.minions import _squares_moved_this_turn
 from combat_engine.content.monsters.payback import pay_back
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1671,15 +1671,7 @@ def m1785a2(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m1785a3(c: Cast) -> None:
-    """It gets back up unless acid or fire put it down.
-
-    `c.revives_unless` implements nothing -- its own docstring says so; it
-    records the fact for the policy, which otherwise writes off anything at
-    0 hit points. The watch pair is what stands the creature up, and the
-    damage type comes off the `DamageApplied` immediately before the
-    `Dropped` because `Dropped` says who struck the blow and not what with.
-    """
-    _rises_unless(c, 10, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================

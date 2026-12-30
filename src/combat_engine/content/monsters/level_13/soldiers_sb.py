@@ -81,6 +81,7 @@ from combat_engine.content.monsters.level_09.brutes import _put_beside, _volley
 from combat_engine.content.monsters.level_11.skirmishers import _release_earlier
 from combat_engine.content.monsters.level_13.soldiers import _burn_and_hold
 from combat_engine.content.monsters.opening import hides_at_the_start
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -562,34 +563,7 @@ def m1589a5(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m1589a6(c: Cast) -> None:
-    """It gets back up unless acid or fire put it down.
-
-    `c.revives_unless` implements nothing -- it is the declaration that stops
-    the AI policy writing the body off -- so the watches below are what
-    actually stand it up. `Dropped` says who struck the blow and not what
-    with, so the type is taken off the `DamageApplied` immediately before it.
-    The rise is taken in the same window rather than deferred to a move
-    action on its next turn: nothing owes a body an action, and a body that
-    waits a round has already been written off.
-    """
-    me = c.me
-    c.revives_unless(DamageType.ACID, DamageType.FIRE, on=me)
-    last: dict[str, bool] = {"finished": False}
-    risen: dict[str, int] = {"count": 0}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            kinds = ev.types()
-            last["finished"] = DamageType.ACID in kinds or DamageType.FIRE in kinds
-
-    def rise(ev: Dropped) -> None:
-        if ev.actor != me or last["finished"] or risen["count"]:
-            return
-        risen["count"] += 1
-        c.reanimate(on=me, hp=10)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================

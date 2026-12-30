@@ -120724,6 +120724,191 @@ def only_the_attack_that_was_boosted(out: Result) -> None:
              "f1490: laid at the boost, and gone after the attack, hit or miss", f"{got}")
 
 
+def what_rises_lies_there_a_round_first(out: Result) -> None:
+    """"It rises on its next turn (as a move action) with 10 hit points." #2690.
+
+    Most rose in the middle of the blow that felled them, and only once.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Health
+    from combat_engine.engine.events import Healed
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import alive
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.types import Condition, DamageType, Team
+
+    acid, fire, radiant = DamageType.ACID, DamageType.FIRE, DamageType.RADIANT
+    # The card: hit points, what stops it, "as a move action", how many times (0: no limit).
+    printed: dict[str, tuple[int, tuple[DamageType, ...], bool, int]] = {
+        "m3533a3": (5, (radiant,), True, 2),
+        "m1877a2": (10, (fire, radiant), False, 0),
+        "m6512a1": (15, (acid, fire), False, 0),
+        "m5087a3": (5, (acid, fire), False, 0),
+        "m5666a1": (11, (acid, fire), False, 0),
+        "m723a1": (15, (acid, fire), False, 0),
+        "m2613a6": (10, (acid, fire), True, 0),
+        "m5798a0": (30, (acid, fire), False, 0),
+        "m2069a4": (10, (acid, fire), True, 0),
+        "m1578a2": (10, (acid, fire), False, 0),
+        "m2025a2": (15, (fire, radiant), False, 0),
+        "m2068a4": (10, (acid, fire), True, 0),
+        "m3795a3": (10, (acid, fire), False, 0),
+        "m1582a3": (10, (acid, fire), True, 0),
+        "m5220a0": (15, (fire, radiant), False, 0),
+        "m3797a1": (1, (acid, fire), False, 0),
+        "m4338a4": (10, (acid, fire), False, 0),
+        "m1155a5": (10, (acid, fire), True, 0),
+        "m3796a4": (10, (acid, fire), False, 0),
+        "m1785a3": (10, (acid, fire), True, 0),
+        "m115903a1": (15, (acid, fire), False, 0),
+        "m1590a4": (10, (acid, fire), True, 0),
+        "m1593a5": (10, (acid, fire), True, 0),
+        "m1589a6": (10, (acid, fire), True, 0),
+    }
+    away = {"m1037a2": 44, "m3829a3": 44, "m5314a5": 0, "m6120a5": 104}
+
+    def fought(ref: str, twin: bool = False) -> tuple[World, Any, int, int, int]:
+        world = World(Grid(24, 16), Rng(5), Bus())
+        hero = dummy.spawn(world, 10, (4, 6), team=Team.PC)
+        block = ref.rpartition("a")[0]
+        it = loader.spawn(world, block, (12, 6), team=Team.ENEMY)
+        other = loader.spawn(world, block if twin else "m75", (14, 10), team=Team.ENEMY)
+        # It must outlast its own mates' help and harm, and the hero whatever comes.
+        world.need(hero, Health).hp = world.need(hero, Health).max_hp = 5000
+        fight = Encounter(world)
+        world.encounter = fight
+        fight.start()
+        while world.turn != hero:
+            fight.advance()
+        return world, fight, hero, it, other
+
+    def felled(world: World, hero: int, it: int, *kinds: DamageType) -> None:
+        deal_damage(world, hero, it, 2000, kinds[0] if kinds else DamageType.UNTYPED,
+                    "drivers", unpreventable=True)
+
+    def its_turn(world: World, fight: Any, it: int) -> None:
+        fight.advance()
+        for _ in range(8):
+            if world.turn == it or fight.finished:
+                return
+            fight.advance()
+
+    for ref, (hp, ends, as_move, times) in printed.items():
+        world, fight, hero, it, _ = fought(ref, twin=ref == "m5798a0")
+        at = Cast(world, it, "drivers")
+        most = world.need(it, Health).max_hp
+        rises = []
+        # As it rises: some of them regenerate on that same turn, right after.
+        up_to: list[int] = []
+        world.bus.on(Healed, lambda ev, ref=ref, it=it, world=world, up_to=up_to: up_to.append(
+            ev.hp + ev.amount) if ev.power == ref and ev.target == it else None)
+        for _ in range(3):
+            felled(world, hero, it)
+            down = (alive(world, it), world.need(it, Health).hp,
+                    at.is_(Condition.UNCONSCIOUS, on=it), at.is_(Condition.PRONE, on=it))
+            if not down[0]:
+                rises.append(None)
+                break
+            felled(world, hero, it)
+            held = alive(world, it) and at.is_(Condition.UNCONSCIOUS, on=it)
+            its_turn(world, fight, it)
+            rises.append((down == (True, 1, True, True) and held,
+                          up_to[-1] if up_to else 1, world.need(it, Health).max_hp == most,
+                          at.is_(Condition.UNCONSCIOUS, on=it),
+                          at.is_(Condition.PRONE, on=it), world.need(it, Budget).move))
+            while world.turn != hero and not fight.finished:
+                fight.advance()
+        up = (True, hp, True, False, not as_move, 0 if as_move else 1)
+        want = [up] * (times or 3) + ([None] if times else [])
+        out.that(rises == want, f"{ref}: down for a round, then up with {hp}",
+                 f"{rises}")
+
+        ended = []
+        for kind in ends:
+            world, fight, hero, it, _ = fought(ref)
+            felled(world, hero, it, kind)
+            ended.append(alive(world, it))
+        out.that(not any(ended), f"{ref}: what the card names finishes it", f"{ended}")
+        # m5798a0 asks who is near as well, below.
+        if ref != "m5798a0":
+            world, fight, hero, it, _ = fought(ref)
+            felled(world, hero, it)
+            felled(world, hero, it, ends[0])
+            its_turn(world, fight, it)
+            out.that(not alive(world, it), f"{ref}: and does so while it lies there")
+
+    # -- a hero beside the body may burn it, and nobody else, nor any other body
+    def ways(world: World, fight: Any, who: int) -> list[Any]:
+        return [x for x in legal(world, fight, who) if x.kind == "burn_body"]
+
+    for ref in ("m2068a4", "m1877a2", "m3533a3", "m1037a2"):
+        world, fight, _, it, _ = fought(ref)
+        hero = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (11, 6))
+        fight.order.insert(0, hero)
+        world.turn = hero
+        world.need(hero, Budget).refresh()
+        standing = ways(world, fight, hero)
+        felled(world, hero, it)
+        place(world, hero, (9, 6))
+        away_ = ways(world, fight, hero)
+        place(world, hero, (11, 6))
+        near = ways(world, fight, hero)
+        burns = ref in ("m2068a4", "m1877a2")
+        out.that(not standing and not away_ and len(near) == burns,
+                 f"{ref}: {'burned' if burns else 'not to be burned'}, beside it and down",
+                 f"{standing}, {away_}, {near}")
+        if near:
+            perform(world, fight, hero, near[0])
+            out.that(not alive(world, it) and world.need(hero, Budget).standard == 0,
+                     f"{ref}: burned, it stays dead, for a standard action")
+
+    # -- m3533a3: a critical hit, once it has used this, is the end of it ----
+    got = []
+    for used in (False, True):
+        world, fight, hero, it, _ = fought("m3533a3")
+        if used:
+            felled(world, hero, it)
+            its_turn(world, fight, it)
+        place(world, hero, (11, 6))
+        world.rng.loaded = 20
+        must(Cast(world, hero, "drivers").basic(on=it), "a swing at it")
+        got.append(alive(world, it))
+    out.that(got == [True, False], "m3533a3: a critical hit ends it only once it has risen",
+             f"{got}")
+
+    # -- m5798a0: burned while down, near the twin or not; and the twin's death
+    got = []
+    for near, dies in ((True, False), (False, False), (False, True)):
+        world, fight, hero, it, twin = fought("m5798a0", twin=True)
+        place(world, twin, (14, 6) if near else (22, 14))
+        felled(world, hero, it)
+        felled(world, hero, twin if dies else it, fire)
+        its_turn(world, fight, it)
+        got.append(alive(world, it))
+    out.that(got == [False, True, False],
+             "m5798a0: fire finishes it by its twin, and its twin's death does", f"{got}")
+
+    # -- gone from the board, once, and back within reach of where it was ----
+    for ref, hp in away.items():
+        world, fight, hero, it, _ = fought(ref)
+        at = Cast(world, it, "drivers")
+        health = world.need(it, Health)
+        felled(world, hero, it)
+        gone = alive(world, it) and at.is_(Condition.REMOVED, on=it)
+        its_turn(world, fight, it)
+        back = (health.hp, at.is_(Condition.REMOVED, on=it), at.is_(Condition.PRONE, on=it))
+        felled(world, hero, it)
+        out.that(gone and back == (hp or max(1, health.max_hp // 2), False, False)
+                 and not alive(world, it),
+                 f"{ref}: out of reach for a round, then back, and only once",
+                 f"{gone}, {back}, then {alive(world, it)}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -249012,6 +249197,10 @@ DRIVERS = {
     "the_save_a_penalty_is_for": (
         the_save_a_penalty_is_for,
         "a penalty to the save against one effect waits for that save (#2686)",
+    ),
+    "what_rises_lies_there_a_round_first": (
+        what_rises_lies_there_a_round_first,
+        "a monster that rises lies there for a round first, and rises each time (#2690)",
     ),
     "only_the_attack_that_was_boosted": (
         only_the_attack_that_was_boosted,

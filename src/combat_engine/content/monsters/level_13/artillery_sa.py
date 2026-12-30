@@ -81,6 +81,7 @@ from combat_engine.content.monsters.level_11.lurkers import _extra_against_the_u
 from combat_engine.content.monsters.level_13.artillery import EVERY_DEFENCE
 from combat_engine.content.monsters.level_13.soldiers import _burn_and_hold
 from combat_engine.content.monsters.payback import pay_back
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -112,7 +113,6 @@ from combat_engine.engine import (
     DamageApplied,
     DamageType,
     Defences,
-    Dropped,
     Effect,
     Health,
     Hit,
@@ -1943,49 +1943,30 @@ def m6120a4(c: Cast) -> None:
         c.no_healing(until=When.SAVE_ENDS)
 
 
-_M6120_FELLED = "it drops to 0 hit points"
 
 
 @power(
     "m6120a5",
     level=13,
     usage=ENCOUNTER,
-    action=FREE,
+    action=ActionType.NONE,
     reach=PERSONAL,
     target=SELF,
-    trigger=_M6120_FELLED,
-    on=Trigger(Dropped, about_me, _M6120_FELLED),
 )
 def m6120a5(c: Cast) -> None:
-    """Off the board and then back on it whole.
+    """What others laid on her ends. Her own traits do not: they are what she is."""
+    def leave() -> None:
+        for eff in list(c.world.effects.of(c.me)):
+            if eff.source != c.me:
+                c.world.effects.end(eff, "she is gone")
 
-    The return is paid by `c.reanimate` and not by `c.heal`: the creature is
-    already down, and a heal cannot give a corpse a square again. The hit
-    points it comes back with are its printed maximum, which is a column, so
-    they are read rather than written.
+    def returns() -> None:
+        c.teleport(5, who=c.me)
+        c.restore_use("m6120a4", on=c.me)
 
-    "All effects on her end" is run before the removal, so the removal is not
-    one of the effects it ends. The relocation waits for the turn the card
-    waits for.
-    """
-    me = c.me
-    health = c.world.get(me, Health)
-    whole = health.max_hp if health is not None else 1
-    for eff in list(c.world.effects.of(me)):
-        c.world.effects.end(eff, "she is gone")
-    c.condition(Condition.REMOVED, until=When.SONT, on=me)
-
-    def returns(ev: TurnStart) -> None:
-        if ev.actor != me or ev.ghost:
-            return
-        if not alive(c.world, me):
-            c.reanimate(on=me, hp=whole, until=When.ENCOUNTER)
-        else:
-            c.heal(whole, on=me)
-        c.teleport(5, who=me)
-        c.restore_use("m6120a4", on=me)
-
-    c.watch(TurnStart, returns, until=When.SONT, on=me, once=True, label=c.ref)
+    health = c.world.get(c.me, Health)
+    gets_back_up(c, health.max_hp if health is not None else 1, times=1, gone=True,
+                 falls=leave, returns=returns)
 
 
 # ==========================================================================

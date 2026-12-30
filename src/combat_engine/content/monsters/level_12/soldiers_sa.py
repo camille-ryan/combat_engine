@@ -68,6 +68,7 @@ from combat_engine.content.monsters.level_08.brutes import (
 )
 from combat_engine.content.monsters.level_09.brutes import _volley
 from combat_engine.content.monsters.payback import hit_me_since_my_turn, pay_back
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -333,45 +334,6 @@ def _opportunity_rider(c: Cast, apply: Any) -> None:
             apply(ev.target)
 
     c.watch(Hit, landed, until=When.ENCOUNTER, on=me, label=f"{c.ref} opening")
-
-
-def _rises_unless(c: Cast, hp: int, *types: DamageType) -> None:
-    """Down but not out: back up at the top of its next turn, with `hp`.
-
-    `c.revives_unless` implements nothing -- its own docstring says so -- it
-    records the fact so the policy stops writing a body at 0 hit points off
-    as finished. The watches below are what stands it up. `Dropped` says who
-    struck the blow and not what with, so the damage type comes off the
-    `DamageApplied` immediately before it; the same flag answers the printed
-    "if an attack deals acid or fire damage while it lies there, it does not
-    return".
-    """
-    me = c.me
-    c.revives_unless(*types, on=me)
-    state = {"burned": False, "down": False, "used": False}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me and set(types) & set(ev.types()):
-            state["burned"] = True
-
-    def fall(ev: Dropped) -> None:
-        if ev.actor != me or state["burned"] or state["used"]:
-            return
-        state["used"] = True
-        state["down"] = True
-        state["burned"] = False
-        c.condition(Condition.UNCONSCIOUS, until=When.SONT, on=me)
-
-    def wake(ev: TurnStart) -> None:
-        if ev.actor != me or not state["down"]:
-            return
-        state["down"] = False
-        if not state["burned"]:
-            c.reanimate(on=me, hp=hp)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} burns")
-    c.watch(Dropped, fall, until=When.ENCOUNTER, on=me, label=f"{c.ref} falls")
-    c.watch(TurnStart, wake, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
 
 def _element_guard(c: Cast, amount: int) -> None:
@@ -943,9 +905,7 @@ def m115903a0(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m115903a1(c: Cast) -> None:
-    """Fifteen back at the top of its next turn, unless acid or fire put it
-    down -- or reached it while it lay there."""
-    _rises_unless(c, 15, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 15, DamageType.ACID, DamageType.FIRE)
 
 
 @power(
@@ -1710,10 +1670,7 @@ def m1590a3(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m1590a4(c: Cast) -> None:
-    """Ten back at the top of its next turn. "As a move action" is not a cost
-    the engine owes a body at 0 hit points, and a creature that waits a round
-    is one `threat_removed` has already written off."""
-    _rises_unless(c, 10, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================

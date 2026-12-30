@@ -73,11 +73,10 @@ from combat_engine.content.monsters.level_08.brutes import (
     _struck_by,
 )
 from combat_engine.content.monsters.level_09.brutes import (
-    CAUTERISING,
-    _dealt,
     _put_beside,
     _volley,
 )
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -620,46 +619,7 @@ def m1578a1(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m1578a2(c: Cast) -> None:
-    """Refusing to die, answered on its own `Dropped`.
-
-    `_check_down` re-reads hit points after the emit, which is what makes a
-    row that heals itself inside that window stay up -- so one point goes
-    back, the body lies there unconscious until the start of its next turn,
-    and it gets up with ten.
-
-    An ordinary blow landing on the body drops it again and puts the point
-    back without laying a second hold: it stays down and still gets up. Acid
-    or fire is the clause that kills, and it kills by this watch declining
-    to catch it, which is the only reading under which "it is destroyed" and
-    "an ordinary attack does not stop it" are both true.
-    """
-    me = c.me
-    down = f"{c.ref} down"
-    # **Declared as well as implemented.** The watch below is the mechanic; this
-    # tells the scorer the body on the floor is going to stand up, which it had no
-    # way to know -- so it priced a troll at 0 hit points as worth nothing and the
-    # fight ran to the round cap. #318.
-    c.revives_unless(*CAUTERISING, on=me)
-
-    def get_up() -> None:
-        health = c.world.get(me, Health)
-        if health is not None and alive(c.world, me) and health.hp < 10:
-            c.heal(10 - health.hp, on=me)
-
-    def falls(ev: Dropped) -> None:
-        if ev.actor != me or _dealt(c.world, ev, me, CAUTERISING):
-            return
-        c.heal(1, on=me)
-        if any(eff.label == down for eff in c.world.effects.of(me)):
-            return
-        c.prone(on=me)
-        # `label=` stays: the guard three lines up reads this hold by
-        # name, so dropping it to the ref would make that test ask about
-        # a label nothing lays.
-        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
-                    label=down, on_end=[get_up])
-
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE)
 
 
 # ==========================================================================

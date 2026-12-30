@@ -85,6 +85,7 @@ from combat_engine.content.monsters.level_11.controllers import (
 )
 from combat_engine.content.monsters.level_12.controllers import _is_charm, _stood_still
 from combat_engine.content.monsters.opening import hides_at_the_start
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -229,35 +230,6 @@ def _shrugs_off_the_mind(c: Cast, *, save_ends_only: bool = False) -> None:
                 c.world.effects.end(eff, c.ref)
 
     c.watch(TurnEnd, shrug, until=When.ENCOUNTER, on=me, label=c.ref)
-
-
-def _rises_unless(c: Cast, hp: int, *types: DamageType) -> None:
-    """It gets back up unless one of those types put it down.
-
-    `Dropped` names who struck the blow and not what with, so the type is
-    taken off the `DamageApplied` immediately before it -- the blow that
-    crossed the line, and the only one that can be. `c.revives_unless` is
-    the declaration that stops the policy writing the body off as finished;
-    this watch is what actually stands it up.
-    """
-    me = c.me
-    c.revives_unless(*types, on=me)
-    last: dict[str, bool] = {"doused": False}
-    risen: dict[str, int] = {"count": 0}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            last["doused"] = bool(set(ev.types()) & set(types))
-
-    def rise(ev: Dropped) -> None:
-        if ev.actor != me or last["doused"] or risen["count"]:
-            return
-        risen["count"] += 1
-        c.reanimate(on=me, hp=hp)
-        c.prone(on=me)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
 
 def _per_square(c: Cast, zone: int, amount: int, dtype: DamageType) -> Effect:
@@ -658,14 +630,7 @@ def m1155a4(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m1155a5(c: Cast) -> None:
-    """It gets back up with 10 hit points unless acid or fire finished it.
-
-    Stood up inside the blow that felled it rather than on its next turn:
-    nothing in the engine owes a corpse an action, and a body that waits a
-    round is one `threat_removed` has already written off. The reading
-    m3533a3 settled at level 2.
-    """
-    _rises_unless(c, 10, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================
@@ -4245,11 +4210,7 @@ def m3796a3(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m3796a4(c: Cast) -> None:
-    """It falls and gets back up with 10 hit points unless acid or fire
-    finished it, and it is stood up inside the blow that felled it: nothing in
-    the engine owes a corpse an action, and a body that waits a round is one
-    `threat_removed` has already written off. The prone is the printed one."""
-    _rises_unless(c, 10, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE)
 
 
 # ==========================================================================
