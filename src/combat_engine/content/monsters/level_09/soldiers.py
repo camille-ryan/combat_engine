@@ -374,14 +374,10 @@ def m3063a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m3063a2(c: Cast) -> None:
-    """Only the shove half of the swarm trait.
-
-    Not written: sharing a square with another creature, an enemy entering
-    that square and finding it difficult, and squeezing through gaps. All
-    three are facts about occupancy that the grid decides, and no `Cast`
-    method reaches them. See the report.
-    """
     _refuses_the_shove(c)
+    c.shares_space(on=c.me, until=When.ENCOUNTER, difficult=True)
+    c.may_enter(on=c.me)
+    c.squeeze_through(on=c.me)
 
 
 @power(

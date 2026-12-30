@@ -188,18 +188,14 @@ def m130a1(c: Cast) -> None:
     keywords=[Keyword.ZONE],
 )
 def m130a2(c: Cast) -> None:
-    """A zone of darkness, held up by sustaining it.
-
-    `blocks_sight` is what `cover_between` reads, and it deliberately
+    """`blocks_sight` is what `cover_between` reads, and it deliberately
     excludes the squares either party is standing in -- so this shelters what
     is behind it rather than what is inside it, which is what a wall of
-    darkness does. Darkvision is a sense and the engine holds none, so the
-    exemption is noted rather than invented.
-    """
+    darkness does."""
     c.zone(
-        c.area(), label=c.ref, until=When.SUSTAIN, blocks_sight=True, sustain=MINOR
+        c.area(), label=c.ref, until=When.SUSTAIN, blocks_sight=True, sustain=MINOR,
+        seen_through="darkvision",
     )
-    c.note("m130a2: a creature with darkvision sees through it")
 
 
 _M130_FELL = "the m130 drops to 0 hit points"

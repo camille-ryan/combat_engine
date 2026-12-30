@@ -3898,12 +3898,9 @@ _M4329_CLOSED_IN = "an enemy moves adjacent to it"
     damage=Damage("2d8", 5),
 )
 def m4329a0(c: Cast) -> None:
-    """The blow is exact. There is no contraction mechanism for the disease,
-    so that clause waits; the row plays."""
     if c.strike():
         c.hit()
-        c.note(f"{c.ref}: the target would be exposed to this stat block's disease")
-        c.contract("x5_18")
+        c.expose("x5_18")
 
 
 @power(

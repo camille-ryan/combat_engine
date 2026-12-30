@@ -2147,7 +2147,7 @@ def m6405a3(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=0,
     action=STANDARD,
-    reach=CloseBurst(1),
+    reach=CloseBurst(1, other_size=2, other_when="bloodied"),
     target=EACH_ENEMY,
     attack=Attack(vs=AC, printed=13),
     damage=Damage("3d8", 11, kind=LIMITED, half_on_miss=True),
@@ -2155,10 +2155,6 @@ def m6405a3(c: Cast) -> None:
         "when first bloodied"),
 )
 def m6405a4(c: Cast) -> None:
-    """"Close burst 1, or 2 if bloodied" keeps the printed baseline in the
-    header, the way a bloodied attack bonus keeps its own printed total
-    there -- a burst's radius has no live `plus=` to read the difference
-    through, so the wider footprint while bloodied is not modelled."""
     _recharge_when_bloodied(c)
     if c.strike():
         c.hit()

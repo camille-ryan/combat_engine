@@ -529,9 +529,6 @@ def m5589a1(c: Cast) -> None:
     requires_text="must be in its humanoid or hybrid shape",
 )
 def m5590a0(c: Cast) -> None:
-    """The shape Requirement is the named gap: `c.form` holds one but nothing
-    asks which one is standing, so the gate cannot be written in the header or in
-    the body. The blow is exact."""
     if c.strike():
         c.hit()
         _extra_with_advantage(c, 1)

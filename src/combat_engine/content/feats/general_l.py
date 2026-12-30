@@ -82,7 +82,6 @@ from combat_engine.engine import (
     Gear,
     Healed,
     Hit,
-    InitiativeRolled,
     Keyword,
     Miss,
     Moved,
@@ -4269,10 +4268,8 @@ def f2718(c: Cast) -> None:
     the feat is for, so `c.hide(check=True)` is handed the Stealth check
     rather than the action being borrowed.
 
-    On `InitiativeRolled` because the card says *"when you make an
-    initiative check"*, which is one moment per fight; `once=True` would be
-    redundant against that and is left off so the watch reads as the event
-    it is.
+    Done as the trait comes on, because the rolls are made just before that and a
+    watch laid here never hears them. #2637.
     """
     c.bonus("skill:perception", 2, on=c.me, until=When.ENCOUNTER, kind="feat")
 
@@ -4286,14 +4283,8 @@ def f2718(c: Cast) -> None:
             for foe in query.enemies(c.world, c.me)
         )
 
-    def opening(ev: InitiativeRolled) -> None:
-        if getattr(ev, "actor", 0) != c.me:
-            return
-        if c.terrain("outdoors") and sheltered():
-            c.hide(check=True)
-
-    c.watch(InitiativeRolled, opening, until=When.ENCOUNTER, on=c.me,
-            label=c.ref)
+    if c.terrain("outdoors") and sheltered():
+        c.hide(check=True)
 
 
 @power("f2728", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

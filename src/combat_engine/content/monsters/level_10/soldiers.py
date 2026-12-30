@@ -128,7 +128,7 @@ from combat_engine.engine import (
     spread,
     use,
 )
-from combat_engine.engine.components import Conjuration
+from combat_engine.engine.components import Conjuration, Powers
 from combat_engine.engine.events import (
     ConditionApplied,
     DamageApplied,
@@ -853,10 +853,6 @@ def m201a2(c: Cast) -> None:
 
     The way out is the m201 dying, so it hangs on `Dropped` and sets the
     creature down in a square the body used to fill.
-
-    Not written: the swallowed creature may make only basic attacks.
-    `c.forbid` takes one row away and `c.no_basic` takes away what a row is
-    *used as*; neither can say "everything except". See the report.
     """
     me = c.me
     edible = sorted(
@@ -886,7 +882,12 @@ def m201a2(c: Cast) -> None:
     inside.subs.append(c.world.bus.on(TurnStart, digest, owner=me))
     inside.subs.append(c.world.bus.on(Dropped, spill, owner=me))
     inside.on_end.append(lambda: _put_beside(c, victim, me))
-    c.note("m201a2: the swallowed creature can make only basic attacks")
+    known = c.world.get(victim, Powers)
+    swings = [ref for ref in (known.basic, known.ranged) if ref] if known else []
+    if swings:
+        only = c.forbid(only=swings, on=victim, until=When.ENCOUNTER)
+        if only is not None:
+            inside.on_end.append(lambda: c.world.effects.end(only, "it is out"))
 
 
 # ==========================================================================

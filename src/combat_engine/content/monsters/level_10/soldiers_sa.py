@@ -822,14 +822,12 @@ def m115863a1(c: Cast) -> None:
     keywords=[Keyword.DISEASE, Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("2d12", 6, dtype=DamageType.NECROTIC),
-    dropped=("x5_26",),
 )
 def m115863a2(c: Cast) -> None:
-    """The disease contraction at the encounter's end has no track to land
-    on; the damage and burn play."""
     if c.strike():
         c.hit()
         c.ongoing(5, DamageType.NECROTIC)
+        c.expose("x5_26")
 
 
 @power(
@@ -2823,14 +2821,14 @@ def m5160a2(c: Cast) -> None:
     damage=Damage("2d10", 7),
 )
 def m5160a3(c: Cast) -> None:
-    """ "Cannot escape the grab until it saves against this effect" is not
-    modelled -- the grab and the restrained hold stay two independent
-    things, which is the more generous reading rather than a stingier one."""
     if c.strike():
         c.hit()
-        c.condition(
+        hold = c.condition(
             Condition.RESTRAINED, until=When.SAVE_ENDS, ongoing=(10, DamageType.UNTYPED)
         )
+        if hold is not None:
+            c.bonus("no_escape", 1, on=c.target, onto=hold, kind="untyped",
+                    when=lambda ctx: ctx.get("holder") == c.me)
     else:
         c.restore_use(c.ref, on=c.me)
 

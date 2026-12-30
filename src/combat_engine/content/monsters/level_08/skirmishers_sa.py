@@ -2486,9 +2486,6 @@ _M5293_DMG = "the m5293 takes damage"
     on=Trigger(DamageApplied, targets_me, _M5293_DMG),
 )
 def m5293a5(c: Cast) -> None:
-    """The early end -- "until after it hits or misses" -- is not asked;
-    the fixed end of its next turn is the safe upper bound that is
-    written."""
     c.invisible(until=When.EONT, until_it_attacks=True)
 
 

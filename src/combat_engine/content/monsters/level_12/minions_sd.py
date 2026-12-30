@@ -240,20 +240,11 @@ def m1150a0(c: Cast) -> None:
     on=Trigger(Dropped, when=about_me, text=_M1150_FELLED),
 )
 def m1150a1(c: Cast) -> None:
-    """It takes somebody with it when it goes.
-
-    The printed consequence names an affliction and the only mechanic in the
-    name is domination, so that is what lands. No duration is printed at all;
-    save ends is what every other hold of this weight on this level carries,
-    and inventing a longer one would be inventing a printed line. See the
-    report.
-
-    No damage is printed, so `c.hit` is never called and the header declares
+    """No damage is printed, so `c.hit` is never called and the header declares
     none. `FREE` rather than `ActionType.NONE`: the latter is the spelling of
-    a trait and the burst would go off as the fight began.
-    """
+    a trait and the burst would go off as the fight began."""
     if c.strike():
-        c.condition(Condition.DOMINATED, until=When.SAVE_ENDS)
+        c.contract("x5_51")
 
 
 @power(

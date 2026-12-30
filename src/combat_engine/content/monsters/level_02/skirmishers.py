@@ -25,6 +25,7 @@ from typing import Any
 
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.content.monsters.level_07.soldiers import _tolls
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.content.monsters.pack import hive_falls
 from combat_engine.engine import (
     AC,
@@ -46,7 +47,6 @@ from combat_engine.engine import (
     Attack,
     Cast,
     Condition,
-    Cover,
     Damage,
     DamageType,
     Effect,
@@ -76,7 +76,7 @@ from combat_engine.engine.events import (
     ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import cover_between, distance_between, squares
+from combat_engine.engine.query import distance_between, squares
 from combat_engine.engine.triggers import (
     Trigger,
     both,
@@ -111,13 +111,6 @@ def _shed(c: Cast, *kinds: Relation) -> None:
     for kind in kinds:
         for source in c.world.relations.sources(kind, c.me):
             c.world.relations.clear(kind, source, c.me, c.ref)
-
-
-def _conceal(c: Cast) -> None:
-    """Go unseen by every enemy whose line to the creature is blocked."""
-    for foe in c.enemies():
-        if not c.is_hidden(from_=foe) and cover_between(c.world, foe, c.me) is not Cover.NONE:
-            c.hide(from_=foe)
 
 
 def _hides_with_cover(c: Cast) -> None:
@@ -596,14 +589,7 @@ def m236a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m236a4(c: Cast) -> None:
-    """Starts the fight unseen by whoever it had something to stand behind.
-
-    A trait is armed as the encounter starts, which is the moment the printed
-    line names. There are no skill checks in the engine, so the Stealth check
-    is taken as made; the cover is testable and is asked of each enemy
-    separately, because one may have a clear line where another does not.
-    """
-    _conceal(c)
+    hides_at_the_start(c)
 
 
 @power(

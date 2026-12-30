@@ -667,14 +667,22 @@ def m3033a0(c: Cast) -> None:
     requires_text="the m3033 must be in its beast shape",
 )
 def m3033a1(c: Cast) -> None:
-    """The contagion is a disease track the engine has no model of, so it is
-    a named hold on the save-ends clock rather than an invented condition --
-    which is what `c.effect` is for, and what the rows that read it would
-    look for."""
+    """"Exposed to x5_35 (save ends)": a save during the fight shakes it off, and one who
+    hasn't by the end makes the throw everybody exposed makes."""
     if not c.strike():
         return
     c.hit()
-    c.effect("m3033a1 exposed", until=When.SAVE_ENDS)
+    exposed = c.expose("x5_35")
+    hold = c.effect("m3033a1 exposed", until=When.SAVE_ENDS)
+    if exposed is None or hold is None:
+        return
+    effects = c.world.effects
+
+    def shaken_off() -> None:
+        if not effects.closing:
+            effects.end(exposed, "saved against it")
+
+    hold.on_end.append(shaken_off)
 
 
 @power(
@@ -824,15 +832,14 @@ def m3064a0(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=16),
+    dropped=("c.decay(armour=)",),
     damage=Damage("2d6", 11),
 )
 def m3064a1(c: Cast) -> None:
-    """The rider is left as a note rather than invented: `Gear` records what
-    a creature is wearing and nothing about an enhancement bonus, so there
-    is no number for the printed line to reduce. See the report."""
+    """`c.decay` takes a point off a weapon. Armour's bonus is in the AC the creature was
+    built with."""
     if c.strike():
         c.hit()
-        c.note("m3064a1: the target's magic armour is decaying")
 
 
 # ==========================================================================

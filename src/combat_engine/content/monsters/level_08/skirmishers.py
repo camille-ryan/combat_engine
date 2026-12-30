@@ -504,24 +504,16 @@ def m4981a1(c: Cast) -> None:
     keywords=[Keyword.DISEASE, Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("2d6", 9, kind=LIMITED),
-    dropped=("x5_41",),
 )
 def m4981a2(c: Cast) -> None:
     """The necrotic is a second expression on the same hit, so it is rolled in
-    the body and the header keeps the printed line that rescales.
-
-    The Effect line is a saving throw taken *at the end of the encounter*
-    against contracting a disease, and neither half exists: there is no
-    post-encounter step to roll it in and nothing a creature can catch. It is
-    noted rather than approximated, because inventing a combat effect for it
-    would be inventing one the card does not have.
-    """
-    if not c.strike():
-        return
-    c.hit()
-    c.damage("2d6", dtype=DamageType.NECROTIC)
+    the body and the header keeps the printed line that rescales. The disease is on the
+    Effect line, so a miss exposes too."""
+    if c.strike():
+        c.hit()
+        c.damage("2d6", dtype=DamageType.NECROTIC)
     if c.bloodied():
-        c.note("m4981a2: a save at the end of the encounter, or m6000a3 (stage 1)")
+        c.expose("x5_41")
 
 
 _M4981_DOWN = "the m4981 drops to 0 hit points"

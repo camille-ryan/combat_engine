@@ -1230,23 +1230,18 @@ def m364a1(c: Cast) -> None:
     keywords=[Keyword.DISEASE],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d10", 8),
-    dropped=("x5_29",),
 )
 def m364a2(c: Cast) -> None:
     """A creature already in its grip swaps the expression rather than adding
     to it, so the header keeps the printed line that rescales and the larger
-    one is rolled here.
-
-    The contagion is a disease track with a saving throw after the fight,
-    which the engine has no model of, so it is noted rather than invented.
-    """
+    one is rolled here."""
     if not c.strike():
         return
     if c.target in _holding(c):
         c.damage("1d10", 12)
     else:
         c.hit()
-    c.note("m364a2: the target is exposed to this stat block's disease")
+    c.expose("x5_29")
 
 
 # ==========================================================================

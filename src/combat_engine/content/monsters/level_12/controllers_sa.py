@@ -84,6 +84,7 @@ from combat_engine.content.monsters.level_11.controllers import (
     _held_and_softened,
 )
 from combat_engine.content.monsters.level_12.controllers import _is_charm, _stood_still
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -166,6 +167,7 @@ from combat_engine.engine.query import (
     bloodied,
     distance_between,
     flanked_by,
+    line_of_sight,
     squares,
     team,
 )
@@ -2973,7 +2975,8 @@ def _ally_killed_in_sight(world: World, me: int, ev: Any) -> bool:
     if team(world, who) is not team(world, me):
         return False
     killer = getattr(ev, "source", None)
-    return killer is not None and team(world, killer) is not team(world, me)
+    return (killer is not None and team(world, killer) is not team(world, me)
+            and line_of_sight(world, me, who))
 
 
 @power(
@@ -2990,10 +2993,6 @@ def _ally_killed_in_sight(world: World, me: int, ev: Any) -> bool:
     on=Trigger(Dropped, when=_ally_killed_in_sight, text=_M2323_BEREFT),
 )
 def m2323a2(c: Cast) -> None:
-    """"Killed by an enemy" is `Dropped.source`, which is who crossed the line
-    and is None when nothing did -- a burn or a failed death save is not a
-    kill. Line of sight is not asked: `Dropped` carries no position and the
-    burst is measured from the m2323 anyway."""
     if c.strike():
         c.hit()
 
@@ -4101,12 +4100,9 @@ def m3313a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    out_of_combat=True,
 )
 def m3313a5(c: Cast) -> None:
-    """Narrative only: a Stealth check taken at the moment initiative is
-    rolled, which is before there is a board to hide on."""
-    c.note(f"{c.ref}: with cover or concealment it starts the fight hidden")
+    hides_at_the_start(c)
 
 
 # ==========================================================================

@@ -2681,10 +2681,7 @@ def m6656a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6656a1(c: Cast) -> None:
-    """`c.phasing` is the engine's only switch for moving through what is in
-    the way, and it is wider than the printed line -- which names enemies'
-    spaces and not walls. See the report."""
-    c.phasing(on=c.me, until=When.ENCOUNTER)
+    c.may_enter(side="enemy", on=c.me)
 
 
 @power(

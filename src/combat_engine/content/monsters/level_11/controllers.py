@@ -1222,7 +1222,7 @@ def m5020a0(c: Cast) -> None:
 
     There are no skill checks in the engine, so the printed Stealth check is
     taken as made wherever it could have been tried -- the arrangement
-    `_conceal` settled on eight levels down, narrowed to the printed cover:
+    of the lower levels, narrowed to the printed cover:
     superior, not any. Asked at the top of each of its turns, because what is
     in the way changes as the fight moves.
     """

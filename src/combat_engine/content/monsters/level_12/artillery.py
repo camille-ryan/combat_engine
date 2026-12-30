@@ -858,10 +858,6 @@ def m2867a4(c: Cast) -> None:
     "One extra point for each creature in the burst" counts the crowd off the
     squares the burst covers rather than off the target list, because the
     printed line counts creatures rather than targets.
-
-    The recharge bonus cannot be written: `actions.recharge` rolls a d20
-    against the number in the header and reads no modifier, so there is
-    nowhere for a +1 to go. Noted rather than approximated. See the report.
     """
     crowd = len(c.in_squares(c.area()))
     if not c.strike():

@@ -307,8 +307,8 @@ class Zone:
     #: can.
     #:
     #: A set of ids and **not a predicate**, which is the narrower choice on
-    #: purpose. Three more rows want an exemption by *sense* ("whatever can
-    #: see in darkness") or by *movement mode*, and one wants `difficult`
+    #: purpose. An exemption by *sense* is `seen_through`, below; two
+    #: rows want one by *movement mode*, and one wants `difficult`
     #: waived for a side; a set cannot say any of those, and pretending it
     #: can by snapshotting who qualifies when the zone is laid would be
     #: wrong the moment anything changed. Those rows keep their markers and
@@ -316,6 +316,9 @@ class Zone:
     #:
     #: Read by `query._blinding_squares`, which already knows the looker.
     exempt: frozenset[int] = frozenset()
+    #: "Creatures with darkvision ignore this effect": the sense that sees through the
+    #: dark here, asked of whoever is looking, when they look. #2388.
+    seen_through: str = ""
     #: Creatures these squares are difficult terrain **for, and for nobody
     #: else** -- the narrowing `difficult` above cannot express, since that
     #: flag is terrain and roughs the ground for everyone standing on it.
@@ -709,6 +712,7 @@ class Zones:
         no_light: bool = False,
         lit: bool = False,
         exempt: frozenset[int] | set[int] | None = None,
+        seen_through: str = "",
         sustain: ActionType | None = None,
         sustain_inside: bool = False,
         hindering: str = "",
@@ -824,6 +828,7 @@ class Zones:
             no_light=no_light,
             lit=lit,
             exempt=frozenset(exempt or ()),
+            seen_through=seen_through,
             hindering=hindering,
             hindering_type=hindering_type,
             power=power,

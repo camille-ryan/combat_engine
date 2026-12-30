@@ -87,6 +87,7 @@ from combat_engine.content.monsters.level_09.skirmishers import _free_square_wit
 from combat_engine.content.monsters.level_10.brutes import _same_stock
 from combat_engine.content.monsters.level_10.skirmishers import _in_the_saddle
 from combat_engine.content.monsters.level_11.lurkers import _breathe_again
+from combat_engine.content.monsters.opening import hides_at_the_start
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -2411,35 +2412,7 @@ def m4464a5(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4464a6(c: Cast) -> None:
-    """A Stealth check at the opening roll, and `InitiativeRolled` is the
-    event that announces one.
-
-    "Cover or concealment" is asked of the board: concealment is a modifier
-    on the creature, and cover is computed between two positions, so the
-    question is whether any enemy's line to it is blocked. The DC is the best
-    passive Perception on the other side, which is what a hidden creature has
-    to beat.
-    """
-    me = c.me
-
-    def opening(ev: Any) -> None:
-        if ev.actor != me:
-            return
-        from combat_engine.engine.query import cover_between
-
-        foes = sorted(enemies(c.world, me))
-        hidden = c.total("concealment", on=me) > 0 or any(
-            cover_between(c.world, foe, me) for foe in foes
-        )
-        if not hidden or not foes:
-            return
-        dc = max(c.passive("perception", of=foe) for foe in foes)
-        if c.check("stealth", dc):
-            c.hide(until=When.ENCOUNTER)
-
-    from combat_engine.engine.events import InitiativeRolled
-
-    c.watch(InitiativeRolled, opening, until=When.ENCOUNTER, on=me, label=c.ref)
+    hides_at_the_start(c)
 
 
 @power(

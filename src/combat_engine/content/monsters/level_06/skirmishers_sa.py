@@ -126,7 +126,6 @@ from combat_engine.engine.events import (
     Dropped,
     ForcedMove,
     Hit,
-    InitiativeRolled,
     Miss,
     Moved,
     SkillCheck,
@@ -2679,15 +2678,15 @@ def m5837a0(c: Cast) -> None:
     me = c.me
     c.aura(5, until=When.ENCOUNTER)
 
-    def boost_init(ev: InitiativeRolled) -> None:
-        if ev.actor != me and ev.actor in c.allies() and c.in_my_aura(ev.actor):
-            c.initiative(4, on=ev.actor, kind="power")
+    # The rolls are made before a trait comes on. #2637.
+    for ally in c.within(5, side="ally"):
+        if ally != me:
+            c.initiative(4, on=ally, kind="power")
 
     def boost_stealth(ev: SkillCheck) -> None:
         if ev.skill == "stealth" and ev.actor in c.allies() and c.in_my_aura(ev.actor):
             ev.bonus += 4
 
-    c.watch(InitiativeRolled, boost_init, until=When.ENCOUNTER, on=me, label=f"{c.ref} init")
     c.watch(
         SkillCheck,
         boost_stealth,

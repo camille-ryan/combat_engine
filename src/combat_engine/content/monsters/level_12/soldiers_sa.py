@@ -3530,8 +3530,6 @@ def m4251a2(c: Cast) -> None:
     damage=Damage("2d10", 3, dtype=[DamageType.RADIANT, DamageType.THUNDER], kind=LIMITED),
 )
 def m4251a3(c: Cast) -> None:
-    """A blow of two types has nowhere to go in the header -- `Damage` holds
-    one `dtype` -- so it is rolled in the body and the gap is named."""
     if not c.strike():
         return
     c.damage("2d10", 3, dtypes=(DamageType.RADIANT, DamageType.THUNDER))

@@ -62,14 +62,11 @@ _ITS_OPPORTUNITY_ATTACK = "this creature makes an opportunity attack"
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=6),
     damage=Damage("1d10", 5),
-    dropped=("x5_19",),
 )
 def m145a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        # The disease is a save at the end of the fight, not during it, so
-        # it hangs on the encounter clock and rolls once when that runs out.
-        c.condition(until=When.ENCOUNTER, save_mod=0)
+        c.expose("x5_19")
 
 
 @power(
