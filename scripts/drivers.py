@@ -80334,6 +80334,94 @@ def what_a_first_roll_starts(out: Result) -> None:
     out.that(went == [True, False], "**m5668a1: it moves as its rider rolls**", str(went))
 
 
+def a_heal_does_nothing_for_the_dead(out: Result) -> None:
+    """Dead is dead, unless the card says it raises them. #2656."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import Action, _first_aid, _perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Dropped, SecondWind
+    from combat_engine.engine.query import alive
+    from combat_engine.engine.types import ActionType, Condition, Team
+
+    def pair() -> tuple[World, Encounter, int, int, Cast]:
+        world = World(Grid(20, 12), Rng(3), Bus())
+        enc = world.encounter = Encounter(world)
+        me = chargen.spawn(world, chargen.Character("cleric", 5, [], race="r7"), (5, 5))
+        mate = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (6, 5))
+        loader.spawn(world, "m75", (15, 5), team=Team.ENEMY)
+        enc.start()
+        world.turn = me
+        return world, enc, me, mate, Cast(world=world, me=me, ref="drivers", target=mate,
+                                          targets=[mate])
+
+    def aid(world: World, enc: Encounter, me: int, mate: int) -> list[str]:
+        return sorted(a.kind for a in _first_aid(world, enc, me) if a.targets == (mate,))
+
+    # Dying isn't dead: both still work.
+    world, enc, me, mate, c = pair()
+    hp = world.need(mate, Health)
+    c.flat(hp.hp + 1, on=mate)
+    out.that(alive(world, mate) and c.is_(Condition.DYING, on=mate), "the friend is dying")
+    out.that("use_second_wind" in aid(world, enc, me, mate), "first aid is offered for them")
+    c.heal(5, on=mate)
+    out.that(hp.hp == 5 and not c.is_(Condition.DYING, on=mate), "**a heal gets the dying up**",
+             str(hp.hp))
+
+    world, enc, me, mate, c = pair()
+    hp = world.need(mate, Health)
+    c.condition(Condition.SLOWED, on=mate, until=When.SAVE_ENDS)
+    c.flat(hp.max_hp * 3, on=mate)
+    out.that(c.is_(Condition.DEAD, on=mate) and not alive(world, mate), "the friend is dead")
+    # Whatever outlived them: something a save would end.
+    c.condition(Condition.SLOWED, on=mate, until=When.SAVE_ENDS)
+    out.that(aid(world, enc, me, mate) == [], "**first aid isn't offered for the dead**",
+             str(aid(world, enc, me, mate)))
+    winds: list[int] = []
+    world.bus.on(SecondWind, lambda ev: winds.append(ev.actor))
+    for kind in ("use_second_wind", "grant_save"):
+        world.rng.loaded = 20
+        out.that(not _perform(world, enc, me, Action(kind=kind, cost=ActionType.STANDARD,
+                                                     targets=(mate,))),
+                 f"nor can {kind} be done for them")
+    was, surges = hp.hp, hp.surges
+    out.that(c.heal(30, on=mate) == 0 and hp.hp == was, "**a heal does nothing for the dead**",
+             str(hp.hp))
+    out.that(not c.spend_surge(on=mate) and hp.surges == surges and not winds,
+             "and they spend no surge", f"{surges} -> {hp.surges}")
+    out.that(c.is_(Condition.DEAD, on=mate) and not alive(world, mate), "they are still dead")
+    out.that(c.reanimate(on=mate, hp=7) and alive(world, mate) and hp.hp == 7
+             and not c.is_(Condition.DEAD, on=mate), "**a card that raises them does**",
+             str(hp.hp))
+    c.heal(1, on=mate)
+    out.that(alive(world, mate), "and then they can be healed again")
+
+    # Healed in answer to the blow, before the death is settled.
+    world, enc, me, mate, c = pair()
+    world.bus.on(Dropped, lambda ev: c.heal(9, on=ev.actor) if ev.actor == mate else None)
+    hp = world.need(mate, Health)
+    c.flat(hp.max_hp * 3, on=mate)
+    out.that(alive(world, mate) and hp.hp == 9 and not c.is_(Condition.DEAD, on=mate),
+             "**one healed as they fall never died**", str(hp.hp))
+
+    # The two rows that raised with a plain heal.
+    for ref, corpse in (("m135a3", "m4457"), ("m417a2", "m115924")):
+        world, enc, me, mate, c = pair()
+        raiser = loader.spawn(world, "m75", (10, 5), team=Team.ENEMY)
+        body = loader.spawn(world, corpse, (12, 5), team=Team.ENEMY)
+        n = Cast(world=world, me=raiser, ref=ref, target=None, targets=[])
+        n.flat(world.need(body, Health).max_hp * 3 + 1, on=body)
+        out.that(not alive(world, body), f"an undead one is destroyed, for {ref}")
+        REGISTRY[ref].body(n)
+        out.that(alive(world, body) and bool(world.grid.squares_of(body)),
+                 f"**{ref} raises it, and it stands on the board**",
+                 str(world.need(body, Health).hp))
+
+
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
     """A "+1 to Dexterity checks" raised the modifier, and with it the damage of every
     Dexterity attack. No card of the eight speaks of attacks. #2613."""
@@ -242655,6 +242743,8 @@ DRIVERS = {
                    "monster clauses a note called impossible are played (#2388)"),
     "first_roll": (what_a_first_roll_starts,
                    "what a first initiative roll starts is done (#2637)"),
+    "dead_is_dead": (a_heal_does_nothing_for_the_dead,
+                     "a heal does nothing for the dead (#2656)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (
