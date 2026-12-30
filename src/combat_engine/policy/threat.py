@@ -2540,6 +2540,31 @@ class Inside:
 
 
 @cache
+def may_stop(ref: str) -> bool:
+    """Does this row end the move of whoever its owner hits with an opportunity attack? Read
+    off its text, as no header says so. #2636.
+
+    Only the ones that listen all fight. A reaction that ends a move is a blow of its own.
+    """
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    if p is None or p.body is None or p.action is not ActionType.NONE:
+        return False
+    try:
+        text = inspect.getsource(p.body)
+    except (OSError, TypeError):
+        return False
+    return ".stops_moving(" in text and ".opportunity" in text
+
+
+def stops_walkers(world: Any, eid: int) -> bool:
+    """Does a hit of its opportunity attack hold a walker where it is? #2636."""
+    known = world.get(eid, Powers)
+    return known is not None and any(may_stop(ref) for ref in known.known)
+
+
+@cache
 def may_fill(ref: str) -> bool:
     """Could this row, with no attack of its own, do something for whoever stands inside an
     area? Read off its text, so that only those are tried."""

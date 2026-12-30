@@ -131454,6 +131454,75 @@ def it_does_not_count_on_a_charge_it_cannot_make(out: Result) -> None:
              "and with its walk used up it can't charge any more")
 
 
+def it_thinks_twice_before_a_fighter(out: Result) -> None:
+    """A walk past somebody who can end it counts by the chance that it gets by. #2636.
+
+    The AI paid the blow it would take and then counted the whole walk, as if a hit let it
+    go on.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import Action
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import ActionType
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    STOP = "cf:fighter-weaponmaster-f2"
+
+    def posed(stop: bool, foe: str = "m1039", at: tuple = (7, 6)) -> tuple:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(24, 12), rng=Rng(3))
+        guard = chargen.spawn(w, chargen.Character("fighter", 10, [], race="r7"), (6, 6))
+        soft = chargen.spawn(w, chargen.Character("wizard", 10, [], race="r7"), (12, 6))
+        it = spawn(w, foe, at)
+        w.need(guard, Powers).known = ["mba", *([STOP] if stop else [])]
+        enc = Encounter(w)
+        enc.start()
+        threat.keep_up(w)
+        return w, enc, guard, soft, it
+
+    def walk(kind: str = "move", start: int = 7) -> Action:
+        path = tuple((x, 6) for x in range(start + 1, 12))
+        return Action(kind=kind, dest=path[-1], path=path, cost=ActionType.MOVE)
+
+    def gain(pose: tuple, go: Action) -> float:
+        w, enc, _, _, it = pose
+        return D.doctrine_features(w, enc, it, go).get("reach_gained", 0.0)
+
+    out.that(threat.may_stop(STOP) and threat.may_stop("m4212a2")
+             and not threat.may_stop("cf:fighter-weaponmaster-f1"),
+             "it knows who can end a walk")
+    held, free = posed(True), posed(False)
+    w, _, guard, _, it = held
+    lands = threat.chance(w, guard, it, get("mba"), how="opportunity")
+    by = D.gets_by(w, it, walk())
+    out.that(0 < lands < 1 and abs(by - (1 - lands)) < 1e-9,
+             "it gets by when the blow misses", f"{by:.2f}, hit {lands:.2f}")
+    out.that(D.gets_by(w, it, walk("shift")) == 1, "a shift gives no opening")
+    out.that(D.gets_by(free[0], free[4], walk()) == 1, "nor does anyone else end its walk")
+    past = posed(True, at=(7, 4))
+    far = Action(kind="move", dest=(11, 3), path=((8, 3), (9, 3), (10, 3), (11, 3)),
+                 cost=ActionType.MOVE)
+    out.that(D.gets_by(past[0], past[4], far) == 1, "nor a walk that stays out of his reach")
+
+    whole, less = gain(posed(False), walk()), gain(posed(True), walk())
+    out.that(whole > 0 and abs(less - whole * (1 - lands)) < 1e-6,
+             "what the walk brings counts by that chance", f"{less:.2f} of {whole:.2f}")
+
+    def worth(stop: bool, foe: str, sq: tuple) -> float:
+        w, _, guard, _, _ = posed(stop, foe, at=(9, 6))
+        return D.pins(w, guard, sq)
+
+    near, off = worth(True, "m1039", (8, 6)), worth(True, "m1039", (6, 6))
+    out.that(near > 0 and off == 0, "the fighter wants to stand beside it, before the wizard",
+             f"{near:.2f}, {off:.2f}")
+    out.that(worth(False, "m1039", (8, 6)) == 0, "but not one who can't end a walk")
+
+
 def it_counts_what_blinding_spoils(out: Result) -> None:
     """Going blind costs -5 with a melee or ranged attack, and nothing with an area. #2649.
 
@@ -240648,6 +240717,10 @@ DRIVERS = {
         the_ai_takes_a_stance_worth_having,
         "the AI takes a stance for what it adds to its blows, stays in it, and does"
         " not spend a daily just to be in one (#1923)",
+    ),
+    "past_a_fighter": (
+        it_thinks_twice_before_a_fighter,
+        "the AI counts the chance that a fighter ends its walk (#2636)",
     ),
     "blinding_spoils_aim": (
         it_counts_what_blinding_spoils,
