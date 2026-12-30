@@ -947,7 +947,7 @@ def i738p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, through_this("i929p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i929p1"), "you hit with this holy symbol"),
 )
 def i929p1(c: Cast) -> None:
     """"Move his place in the initiative order to directly after your own"
@@ -1812,7 +1812,7 @@ def i2804p1(c: Cast) -> None:
     no_provoke=True,
     target=ONE_CREATURE,
     trigger="you hit with an attack using this holy symbol",
-    on=Trigger(Hit, through_this("i2807p1"), "you hit with this holy symbol", creature=True),
+    on=Trigger(Hit, through_this("i2807p1"), "you hit with this holy symbol"),
 )
 def i2807p1(c: Cast) -> None:
     """"Cannot make opportunity attacks" is `c.threatens(0)`: how far a
@@ -2707,7 +2707,7 @@ def i2608p1(c: Cast) -> None:
     trigger="you hit with a primal attack power using this totem",
     on=Trigger(
         Hit, through_this("i2674p1", Keyword.PRIMAL),
-        "you hit with a primal power using this totem", creature=True),
+        "you hit with a primal power using this totem"),
 )
 def i2674p1(c: Cast) -> None:
     """"As if you had spent a healing surge" costs no surge, so this is the
@@ -2788,7 +2788,7 @@ def i2905p1(c: Cast) -> None:
     trigger="you hit with a primal attack power using this totem",
     on=Trigger(
         Hit, through_this("i2909p1", Keyword.PRIMAL),
-        "you hit with a primal power using this totem", creature=True),
+        "you hit with a primal power using this totem"),
 )
 def i2909p1(c: Cast) -> None:
     """The companion is measured from as well as the caster, which is the
@@ -3351,7 +3351,8 @@ def i3553p2(c: Cast) -> None:
         Hit,
         both(through_this("i3553p3", Keyword.ARCANE, Keyword.IMPLEMENT),
              lambda w, me, ev: not ev.critical),
-        "you hit with an arcane implement power using this staff", at_once=True, creature=True),
+        "you hit an enemy with an arcane implement power using this staff",
+        at_once=True, creature=True),
 )
 def i3553p3(c: Cast) -> None:
     """`c.maximise` is the next damage rolled coming out maximum, which is

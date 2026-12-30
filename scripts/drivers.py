@@ -98316,13 +98316,13 @@ _RETRACTED = {
         "quotes the premise and answers it",
     "druid/level_1_c.py:419":
         "quotes the premise and answers it",
-    "druid/level_3.py:324":
+    "druid/level_3.py:325":
         "quotes the premise and answers it",
     "druid/level_7.py:324":
         "quotes the premise and answers it",
     "druid/level_7.py:348":
         "quotes the premise and answers it",
-    "sorcerer/level_1.py:267":
+    "sorcerer/level_1.py:262":
         "quotes the premise across a `\"\"\"` boundary, calling it false",
     "warlock/level_7_b.py:166":
         "`#1346`'s own retraction -- 'no leg to ask for' and the leg was "
