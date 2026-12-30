@@ -619,6 +619,20 @@ _TIES = {Relation.GRANTS_CA_TO: "gives combat advantage to"}
 
 #: A condition whose own word reads wrong in a sentence.
 _READS = {"removed": "off the board"}
+#: Those that don't follow "is", as they come and as they go.
+_STATES = {
+    "cannot shift": ("cannot shift", "can shift again"),
+    "only one action": ("gets only one action", "gets all its actions again"),
+    "shaped": ("changes shape", "is back in its own shape"),
+    "surrendered": ("surrenders", "fights again"),
+}
+
+
+def _state(word: str, *, over: bool = False) -> str:
+    """What to say of whoever a condition comes on, or leaves."""
+    if word in _STATES:
+        return _STATES[word][over]
+    return f"is {'no longer ' if over else ''}{_READS.get(word, word)}"
 
 
 def _bonus(mod: Mod) -> str:
@@ -2444,8 +2458,7 @@ def narrate_span(session: Session, events: list[Event],
             lines.append(f"{_name(session, d['target'])} {verb} {d['amount']}{what}")
         elif kind == "ConditionApplied" and not (
                 d["target"] in {*built, *fell} and d["condition"] in _FALLEN):
-            word = _READS.get(d["condition"], d["condition"])
-            lines.append(f"{_name(session, d['target'])} is {word}")
+            lines.append(f"{_name(session, d['target'])} {_state(d['condition'])}")
         elif kind == "ForcedMove":
             floor = d["power"] if d["power"] in session.dangers else ""
             this = (d["target"], _FORCED[d["how"]], floor)
@@ -2598,9 +2611,9 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "Died":
         return f"{who('actor')} dies"
     if kind == "ConditionApplied":
-        return f"{who('target')} is {d['condition']} ({d['duration']})"
+        return f"{who('target')} {_state(d['condition'])} ({d['duration']})"
     if kind == "ConditionEnded":
-        return f"{who('target')} is no longer {d['condition']} ({d['why']})"
+        return f"{who('target')} {_state(d['condition'], over=True)} ({d['why']})"
     if kind == "SavingThrow":
         return (
             f"{who('actor')} saves: {d['natural']}{d['bonus']:+d} -- "

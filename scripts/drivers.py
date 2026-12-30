@@ -120039,6 +120039,7 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
         ActionSpent,
         Boosted,
         ConditionApplied,
+        ConditionEnded,
         DamageApplied,
         EffectApplied,
         EffectExpired,
@@ -120281,6 +120282,15 @@ def a_blow_broken_into_keeps_its_name(out: Result) -> None:
                         (Condition.UNCONSCIOUS, Condition.PRONE, Condition.DYING))]
     out.that(lines == [[f"{she} is prone"], []],
              "nor again when the blow's line was cut in two", str(lines))
+    came = [told(ConditionApplied(source=foe, target=hero, condition=c, duration=""))[0]
+            for c in (Condition.CANNOT_SHIFT, Condition.ONE_ACTION, Condition.SLOWED)]
+    went_by = [render.narrate(page, ConditionEnded(target=hero, condition=c, why="saved"))
+               for c in (Condition.CANNOT_SHIFT, Condition.SLOWED)]
+    out.that(came == [f"{she} cannot shift", f"{she} gets only one action", f"{she} is slowed"]
+             and went_by == [f"{she} can shift again (saved)",
+                             f"{she} is no longer slowed (saved)"],
+             "a state that isn't a word for a creature gets a sentence of its own",
+             f"{came} {went_by}")
 
 
 def the_page_lets_a_player_pick_a_find(out: Result) -> None:
