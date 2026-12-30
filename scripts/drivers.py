@@ -131548,6 +131548,45 @@ def it_thinks_twice_before_a_fighter(out: Result) -> None:
              "and that is in what his walk there is worth", f"{f.get('reach_gained')}, {bare}")
 
 
+def it_pays_a_penalty_the_same_near_and_far(out: Result) -> None:
+    """-1 to hit is worth as much on a foe who must still walk up. A hold is worth more. #2655.
+
+    The AI took the walk a foe had yet to make for something the penalty did to it.
+    """
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Mod
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Condition
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    NEAR, FAR = (7, 6), (22, 6)
+
+    def lost(at: tuple, **laid: Any) -> float:
+        threat.clear()
+        D.forget()
+        w = World(bus=Bus(), grid=Grid(26, 12), rng=Rng(3))
+        chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), (6, 6))
+        foe = spawn(w, "m1039", at)
+        Encounter(w).start()
+        threat.keep_up(w)
+        return threat.denial(w, foe, [threat.Laid(when=When.EONT, **laid)])
+
+    out.that(lost(FAR, conditions=(Condition.IMMOBILIZED,)) == 1,
+             "premise: held far off, it can do nothing")
+    for name, laid in (("-1 to hit", {"mods": (Mod("attack", -1),)}),
+                       ("weakened", {"conditions": (Condition.WEAKENED,)}),
+                       ("blinded", {"conditions": (Condition.BLINDED,)})):
+        near, far = lost(NEAR, **laid), lost(FAR, **laid)
+        out.that(0 < near < 1 and abs(near - far) < 1e-6, f"{name} is worth the same near and far",
+                 f"{near:.3f}, {far:.3f}")
+    out.that(lost(FAR, conditions=(Condition.STUNNED,)) == 1, "stunned, it loses the round")
+    slow = {"conditions": (Condition.SLOWED,)}
+    out.that(lost(FAR, **slow) > lost(NEAR, **slow), "a slow foe loses more far off")
+
+
 def it_forgets_what_was_asked_before_the_start(out: Result) -> None:
     """A price asked for before the fight begins isn't kept once the traits are in. #2657."""
     from combat_engine import chargen
@@ -240779,6 +240818,10 @@ DRIVERS = {
     "past_a_fighter": (
         it_thinks_twice_before_a_fighter,
         "the AI counts the chance that a fighter ends its walk (#2636)",
+    ),
+    "penalty_near_and_far": (
+        it_pays_a_penalty_the_same_near_and_far,
+        "a penalty to hit is worth the same on a foe near and far (#2655)",
     ),
     "asked_before_the_start": (
         it_forgets_what_was_asked_before_the_start,

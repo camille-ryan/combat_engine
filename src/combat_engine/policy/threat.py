@@ -3174,6 +3174,12 @@ class Pinned:
     #: It sees nobody, which spoils the aim of some blows and not of others: `_blindfold`.
     blind: bool = False
 
+    @property
+    def holds(self) -> bool:
+        """Does it keep the creature from getting where it wants to be? #2655."""
+        return (self.cannot_move or self.halve_speed or self.one_action
+                or self.speed_cap is not None)
+
 
 def from_rules(conds: Sequence[Condition], mods: Sequence[Any] = ()) -> Pinned:
     """Fold conditions and modifiers into one `Pinned`.
@@ -3481,6 +3487,7 @@ def denial(world: Any, target: int, laid: Sequence[Laid],
     | stunned, petrified, dying                | `cannot_act`, so the whole round |
     | attack debuff of N                       | hit chance falls N/20, pro rata |
     | weakened                                 | damage halved, so half a round |
+    | either, with the walk still to make      | the same: it keeps nobody away |
     | slowed                                   | bites only when the target is far |
 
     The second and third rows are the point: `notes/DOCTRINE.md` §1 calls the
@@ -3532,7 +3539,9 @@ def _denial(world: Any, target: int, laid: Sequence[Laid], pushed: int) -> float
             continue      # the effect does nothing to what it can do
         # Dominated, it does nothing for its own side, and strikes at it. #2587.
         pinned = (-against_its_own(world, target) if pin.turned
-                  else per_round(world, target, pin, where=where))
+                  else per_round(world, target, pin, where=where,
+                                 # The walk it has yet to make is no fault of a penalty.
+                                 anywhere=where is None and not pin.holds))
         lost = max(0.0, 1.0 - pinned / free)
         best = max(best, min(float(ROUNDS), turns) * lost)
     return best
