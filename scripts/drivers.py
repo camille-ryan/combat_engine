@@ -11430,10 +11430,12 @@ def narrowed_cover(out: Result) -> None:
     from combat_engine.engine.durations import When
     from combat_engine.engine.query import allies, enemies
     from combat_engine.engine.resolve import _reach_kind, situational_attack
-    from combat_engine.engine.types import Defense
+    from combat_engine.engine.types import Defense, Relation
 
     world, me, _ = _board()
     foe = sorted(enemies(world, me))[0]
+    # The board hides somebody, and total concealment would swallow the cover. #2644.
+    world.relations.clear(Relation.HIDDEN_FROM, me, foe, "the board's own")
 
     shapes = {}
     for kind in ("melee", "ranged", "close_burst", "area_burst"):
@@ -80338,6 +80340,83 @@ def what_a_first_roll_starts(out: Result) -> None:
         world.encounter.start()
         went.append(world.need(mount, Position).square != stood)
     out.that(went == [True, False], "**m5668a1: it moves as its rider rolls**", str(went))
+
+
+def an_attack_on_the_unseen_takes_minus_five(out: Result) -> None:
+    """PHB 281: *"You can't see the target"* is total concealment, -5 to a melee or ranged
+    attack and nothing to a close or an area one. The blind can't see anybody. #2644."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.events import AttackRolled
+    from combat_engine.engine.made import Share
+    from combat_engine.engine.resolve import situational_attack
+    from combat_engine.engine.types import Condition, Team
+
+    def pair() -> tuple[World, int, int, Cast, Cast]:
+        world = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(world, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        foe = loader.spawn(world, "m75", (6, 5), team=Team.ENEMY)
+        return (world, me, foe,
+                Cast(world=world, me=me, ref="drivers", target=foe, targets=[foe]),
+                Cast(world=world, me=foe, ref="drivers", target=me, targets=[me]))
+
+    def cost(world: World, me: int, foe: int, reach: str = "melee") -> tuple[int, str]:
+        parts: list[Share] = []
+        n = situational_attack(
+            world, me, foe, "", {"attacker": me, "target": foe, "reach": reach},
+            ca=False, charge=False, ignore_cover=False, into=parts)
+        return n, " ".join(p.what for p in parts if p.amount)
+
+    world, me, foe, mine, theirs = pair()
+    out.that(cost(world, me, foe) == (0, ""), "in plain sight there is nothing to pay",
+             str(cost(world, me, foe)))
+    theirs.hide()
+    for reach, want in (("melee", -5), ("ranged", -5), ("close_burst", 0), ("close_blast", 0),
+                        ("area_burst", 0)):
+        got = cost(world, me, foe, reach)
+        out.that(got[0] == want, f"**{reach} at one who is hidden: {want}**", str(got))
+    out.that(cost(world, me, foe)[1] == "unseen", "and the part is named `unseen`",
+             cost(world, me, foe)[1])
+    out.that(cost(world, foe, me)[0] == 0, "the hidden one pays nothing to hit back")
+    mine.see_invisible(on=me)
+    out.that(cost(world, me, foe)[0] == 0, "**nor does whoever sees the invisible**",
+             str(cost(world, me, foe)))
+
+    # The blind, who used to take -2 with every attack.
+    world, me, foe, mine, theirs = pair()
+    mine.condition(Condition.BLINDED, on=me)
+    out.that(cost(world, me, foe)[0] == -5, "**the blind take -5, and once**",
+             str(cost(world, me, foe)))
+    out.that(cost(world, me, foe, "close_burst")[0] == 0, "**and nothing in a close burst**",
+             str(cost(world, me, foe, "close_burst")))
+    theirs.hide()
+    theirs.conceal(on=foe, total=True)
+    theirs.cover(on=foe, superior=True)
+    out.that(cost(world, me, foe)[0] == -5,
+             "blind, at one hidden in fog and behind a wall: still -5", str(cost(world, me, foe)))
+
+    # What takes concealment away takes this away.
+    world, me, foe, mine, theirs = pair()
+    theirs.hide()
+    mine.ignore_cover(on=me, concealment_only=True)
+    out.that(cost(world, me, foe)[0] == 0, "a card that ignores total concealment ignores this",
+             str(cost(world, me, foe)))
+
+    # And in a real swing, with the odds told beforehand.
+    totals = []
+    for hidden in (False, True):
+        world, me, foe, mine, theirs = pair()
+        if hidden:
+            theirs.hide()
+        rolled: list[AttackRolled] = []
+        world.bus.on(AttackRolled, rolled.append)
+        world.rng.loaded = 10
+        mine.basic(who=me, on=foe)
+        totals.append(rolled[0].total if rolled else None)
+    out.that(None not in totals and totals[0] - totals[1] == 5,
+             "**a basic attack rolls 5 less at one it can't see**", str(totals))
 
 
 def a_bonus_to_checks_is_only_that(out: Result) -> None:
@@ -242649,6 +242728,8 @@ DRIVERS = {
                    "monster clauses a note called impossible are played (#2388)"),
     "first_roll": (what_a_first_roll_starts,
                    "what a first initiative roll starts is done (#2637)"),
+    "unseen_costs_five": (an_attack_on_the_unseen_takes_minus_five,
+                          "an attack on somebody unseen takes -5 (#2644)"),
     "after_the_charge": (a_flurry_follows_the_charge,
                          "p15932's flurry, and only near attacks inside m2237 (#2388)"),
     "clause_with_no_verb": (
