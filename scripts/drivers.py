@@ -84906,7 +84906,7 @@ def a_clause_said_impossible_is_there(out: Result) -> None:
     passed: list[bool] = []
 
     def watch_shift(_who: int, kind: str, options: list[Any], prompt: str = "") -> Any:
-        if kind == "shift":
+        if kind == "shift" and "p10735" in prompt:    # the hero may know another
             passed.extend(may_enter(world, me, foe) for foe in them)
         return True if True in options else options[0]
 
