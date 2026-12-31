@@ -70,6 +70,7 @@ from combat_engine.engine import (
     Cover,
     Damage,
     DamageType,
+    Effect,
     Keyword,
     Melee,
     MeleeOrRanged,
@@ -1156,12 +1157,10 @@ def m4214a1(c: Cast) -> None:
     keywords=[Keyword.FORCE, Keyword.IMPLEMENT],
     attack=Attack(vs=REF, printed=15),
     damage=Damage("2d8", 5, dtype=DamageType.FORCE, kind=LIMITED),
-    dropped=("c.damage(ignore_temp_hp=)",),
 )
 def m4214a2(c: Cast) -> None:
-    """The blow and the prone both play. Nothing lets a row's damage skip
-    past temporary hit points -- `DamageApplied.absorbed` is a fact read
-    afterwards, not a knob set beforehand."""
+    if c.first:
+        c.past_temp_hp()
     if c.strike():
         c.hit()
         c.prone()
@@ -2170,13 +2169,29 @@ def m5786a6(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.immune(vs=)",),
 )
 def m5789a0(c: Cast) -> None:
-    """"Takes damage as normal but ignores all other effects" of a Will
-    attack has no general hook -- a rider is applied by the attacking
-    row's own body right after `c.hit()`, not through anything this
-    creature could intercept or cancel after the fact."""
+    """The damage lands and the rest is undone. Held from the hit until that hit is over,
+    so the next blow of the same attacker, at its AC say, is whole again."""
+    me = c.me
+    held: list[Effect | None] = []
+
+    def at_its_will(ev: Hit) -> bool:
+        return ev.target == me and ev.vs is WILL
+
+    def shrug(ev: Hit) -> None:
+        if at_its_will(ev):
+            held.extend((c.undo_riders(ev, on=me, until=When.ENCOUNTER),
+                         c.resist_forced(99, on=me, until=When.ENCOUNTER)))
+
+    def over(_ev: Hit) -> None:
+        while held:
+            eff = held.pop()
+            if eff is not None and not eff.ended:
+                c.world.effects.end(eff, "that attack is over")
+
+    c.watch(Hit, shrug, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, over, until=When.ENCOUNTER, on=me, waits=at_its_will, label=f"{c.ref} over")
 
 
 @power(

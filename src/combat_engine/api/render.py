@@ -14,6 +14,7 @@ from dataclasses import replace
 from functools import lru_cache
 from typing import Any
 
+from combat_engine.content.loader import rank_of
 from combat_engine.engine import (
     Action,
     Budget,
@@ -36,7 +37,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.actions import legal
 from combat_engine.engine.basic import MELEE, RANGED
-from combat_engine.engine.components import Mod, Movement, Trap
+from combat_engine.engine.components import Mod, Mods, Movement, Trap
 from combat_engine.engine.dsl import (
     aim_points,
     area_of,
@@ -101,9 +102,6 @@ from .mini import mini
 from .session import Session
 from .wire import Wire, _spec_lines, part_of, printed_rules
 
-RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
-
-
 
 def _points(n: int) -> str:
     return "point" if n == 1 else "points"
@@ -128,6 +126,22 @@ def _speed(world: Any, eid: int) -> int:
             and not mv.modes.get("swim") and mv.swim_round != world.round):
         return mv.speed
     return speed(world, eid)
+
+
+_AFOOT = {"ceiling": "along ceilings"}
+
+
+def _ways(world: Any, eid: int) -> list[str]:
+    """How it gets about but on foot. Going through things has no speed of its own. #2741."""
+    mv = world.get(eid, Movement)
+    return [how if how == "phasing" else f"{_AFOOT.get(how, how)} {far}"
+            for how, far in sorted(mv.modes.items())] if mv is not None else []
+
+
+def _early(session: Session, eid: int) -> list[str]:
+    """What it does outside its turn, at a count of its own. #2738."""
+    return [f"Acts once more each round, at initiative {one.at}. That is not a turn"
+            for one in session.encounter.counts if one.eid == eid]
 
 
 def _not_a_pc(world: Any, eid: int) -> bool:
@@ -423,20 +437,32 @@ def picked(session: Session, index: int, ids: list[str]) -> list[int]:
     return whom
 
 
+def _may_be_hit(world, eid: int) -> bool:  # noqa: ANN001
+    """Would the engine let a hero attack this trap? Not one that is done, unless it has
+    hold of somebody."""
+    return any(eid in traps.breakable(world, who) for who, side in world.each(Side)
+               if side.team is Team.PC)
+
+
 def _body(world, eid: int, trap, does: list[str]) -> dict[str, Any]:  # noqa: ANN001
     """What a trap does, and what it takes to break it where its card says. #2076."""
     health, pos = world.get(eid, Health), world.get(eid, Position)
     # Hit points that are one square's own say nothing of a trap on several.
     if health is None or pos is None or (trap.each_square and len(pos.squares) > 1):
         return {"does": does}
+    awake = world.get(eid, Initiative) is not None
     if health.hp <= 0:
-        does = ["Broken"]
-    elif not trap.disabled:
+        # One that is about to fall still has its attack to make. #2579.
+        does = ["Broken"] if trap.disabled or not awake else does
+    elif trap.hit_awake and not awake:
+        does = [*does, "Can be attacked once it is set off"]
+    elif _may_be_hit(world, eid):
         # One its card has no number for is set out of reach, and is left out.
         has = [f"{word} {defence(world, eid, d)}" for word, d in (
             ("AC", Defense.AC), ("Fortitude", Defense.FORT), ("Reflex", Defense.REF),
             ("Will", Defense.WILL)) if world.need(eid, Defenses).values[d] < 90]
         does = [*does, f"Can be attacked: {', '.join(has)}"]
+        does += dangers.struck(trap, awake)
     res = world.get(eid, Defences)
     return {"does": does, "hp": max(0, health.hp), "hp_max": health.max_hp,
             "resist": _damage_line(res.resist if res else {}),
@@ -519,7 +545,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         id=wire.id(eid) or str(eid),
         label=wire.label(eid),
         calling=wire.callings.get(wire.id(eid) or "", ""),
-        does=session.bars if eid in wire.built else [],
+        does=(session.bars if eid in wire.built else []) + _early(session, eid),
         side="pc" if side and side.team is Team.PC else "npc",
         apart=world.get(eid, Apart) is not None and side is not None
         and side.team is Team.NEUTRAL,
@@ -560,6 +586,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         size=pos.size.value,
         # On a horse, the horse's. #2598.
         speed=_speed(world, legs(world, eid) or eid),
+        ways=_ways(world, legs(world, eid) or eid),
         initiative_mod=(init.bonus if (init := world.get(eid, Initiative)) else 0),
         senses=_monster_field(ident.ref, "senses"),
         mtype=_monster_field(ident.ref, "kind"),
@@ -783,21 +810,6 @@ def _monster_field(ref: str, column: str) -> str | None:
         return None
 
 
-def rank_of(ref: str) -> str:
-    if not ref.startswith("m"):
-        return "standard"
-    from combat_engine.content.loader import load
-
-    try:
-        row = load(ref).row
-    except KeyError:
-        return "standard"
-    for flag, name in RANK.items():
-        if row.get(flag):
-            return name
-    return "standard"
-
-
 def _threat(session: Session, eid: int) -> float:
     """How dangerous this creature is, as a share of the **other side's** health.
 
@@ -861,6 +873,7 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         kind=action.kind,
         label=_option_label(session, action, p, actor),
         cost=action.cost.value,
+        text=_takes(session, action, actor) if actor else "",
         targets=_aimed_at(session, action),
         **_choice(session, action),
         dest=action.dest,
@@ -880,6 +893,27 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         if actor
         else 0.0,
     )
+
+
+def _takes(session: Session, action: Action, actor: int) -> str:
+    """Getting up and getting free: the action it takes, which a foe can make dearer, and
+    the roll, which can fail with the action gone. #2737."""
+    from combat_engine.engine.escape import fastened, grabbed
+
+    world, roll, dc = session.world, "", 0
+    if action.kind == "stand":
+        mods = world.get(actor, Mods)
+        dc = mods.total("stand_dc", {}) if mods is not None else 0
+        roll = "Strength" if dc > 0 else ""
+    elif action.kind == "escape":
+        roll = "the better of Acrobatics and Athletics"
+        hold = None if grabbed(world, actor) else fastened(world, actor)
+        dc = hold.escape_dc if hold is not None else 0
+    else:
+        return ""
+    said = f"Takes your {_pays(session, action).value} action"
+    return said + (f". Roll {roll}{f' against DC {dc}' if dc else ''}. "
+                   "A failed try still uses the action" if roll else "")
 
 
 def _notes(session: Session, action: Action, p) -> list[str]:  # noqa: ANN001

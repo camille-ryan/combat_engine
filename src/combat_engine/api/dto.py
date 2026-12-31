@@ -319,6 +319,8 @@ class ActorDTO(BaseModel):
     rank: str = "standard"
     size: str = "medium"
     speed: int = 6
+    #: How else it gets about: `fly 8`, or a bare `phasing`.
+    ways: list[str] = Field(default_factory=list)
     initiative_mod: int = 0
     senses: str | None = None
     mtype: str | None = None
@@ -362,6 +364,8 @@ class OptionDTO(BaseModel):
     kind: str
     label: str
     cost: str
+    #: What it takes and what can go wrong, for a kind whose name doesn't say. #2737.
+    text: str = ""
     #: Creatures, things and zones, by the ids the board has for them.
     targets: list[str] = Field(default_factory=list)
     #: Where a move, run or shift ends up. It was only ever in the label

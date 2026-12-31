@@ -762,6 +762,9 @@ def _numbers(m: Monster, blob: str) -> None:
         m.speed = first_int(line, m.speed)
         for mode, value in re.findall(r"(fly|climb|swim|burrow|teleport)\s*(\d*)", line, re.I):
             m.modes[mode.lower()] = int(value) if value else m.speed
+        # Printed with no number: it goes through things as fast as it goes. #2741.
+        if re.search(r"\bphasing\b", line, re.I):
+            m.modes["phasing"] = max((m.speed, *m.modes.values()))
         m.walks = sorted({w.lower() for w in re.findall(
             r"\b(ice|forest|swamp|earth|jungle)[ -]?walk\b", line, re.I)})
 

@@ -229,6 +229,9 @@ def _defiling_moment(world: World, me: int, ev: object) -> bool:
     row in `detail` -- measured, a basic attack's `DamageRolled.detail` is
     `'mba'`.
     """
+    ref = getattr(ev, "power", "") or getattr(ev, "detail", "") or ""
+    if ("p16699", ref) in world.latches:
+        return False        # Once for each daily.
     if isinstance(ev, AttackRolled):
         if ev.attacker != me:
             return False
@@ -236,8 +239,9 @@ def _defiling_moment(world: World, me: int, ev: object) -> bool:
         # replacing it -- a holder still defiles its dailies.
         return (_arcane_daily(ev.power)
                 or _opened_by_f3190(world, me, ev))
-    return (getattr(ev, "source", None) == me
-            and _arcane_daily(getattr(ev, "detail", "") or ""))
+    # A critical hit's damage is not rolled.
+    return (getattr(ev, "source", None) == me and getattr(ev, "roll", None) is not None
+            and _arcane_daily(ref))
 
 
 @power(
@@ -252,9 +256,6 @@ def _defiling_moment(world: World, me: int, ev: object) -> bool:
             " daily attack power",
     on=Trigger(AttackRolled, _defiling_moment, "an arcane daily's roll",
                events=(DamageRolled,)),
-    dropped=(
-        'c.reroll_damage(keep="new", ev=)',
-    ),
 )
 def p16699(c: Cast) -> None:
     """Reroll an arcane daily's roll, and every ally nearby pays for it.
@@ -278,19 +279,14 @@ def p16699(c: Cast) -> None:
     same daily used twice does not -- and `once_per_board` keys on the
     calling row's ref already, so this adds the only part that varies.
 
-    One clause is `dropped=` and named in the header. The
-    damage-roll half of the trigger fires and finds no verb that rerolls
-    one damage roll keeping the new number, so it reaches the reroll and
-    does nothing; the allies still pay, which is the half of that sentence
-    the engine can say. The card says the damage ignores immunity and
-    cannot be reduced, so an insubstantial ally pays in full.
+    A declined reroll leaves the choice open for the use's next roll. The card says the
+    damage ignores immunity and cannot be reduced, so an insubstantial ally pays in full.
     """
     ev = c.trigger
     ref = getattr(ev, "power", "") or getattr(ev, "detail", "") or ""
-    if not c.once_per_board(ref):
-        return
     if not c.may("reroll it and keep the second result"):
         return
+    c.once_per_board(ref)
     # **`f3244` is laid on either arm of the trigger, and that is the
     # card rather than a convenience.** Its condition is *"when you use
     # an arcane daily attack power with your arcane defiling"* -- the
@@ -330,6 +326,8 @@ def p16699(c: Cast) -> None:
                 c.reroll_attack(ev=ev, keep="new", bonus=2)
         else:
             c.reroll_attack(ev=ev, keep="new")
+    else:
+        c.reroll_faces(ev=ev, whole=True)
     for ally in c.allies():
         if c.distance(ally) > 20:
             continue

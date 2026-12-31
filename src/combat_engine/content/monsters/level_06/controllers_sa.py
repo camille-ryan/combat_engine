@@ -127,6 +127,7 @@ from combat_engine.engine.triggers import (
     both,
     by_melee,
     can_be_charged,
+    save_ends_on_me,
     targets_me,
 )
 from combat_engine.engine.types import Relation
@@ -2184,7 +2185,7 @@ def m3255a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it is subjected to an effect that a save can end",
-    on=Trigger(EffectApplied, targets_me, "an effect a save can end lands on it"),
+    on=Trigger(EffectApplied, save_ends_on_me, "an effect a save can end lands on it"),
 )
 def m3255a4(c: Cast) -> None:
     _shake_off_latest_hold(c)
@@ -2652,7 +2653,7 @@ def m3761a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it suffers an effect that a save can end",
-    on=Trigger(EffectApplied, targets_me, "an effect a save can end lands on it"),
+    on=Trigger(EffectApplied, save_ends_on_me, "an effect a save can end lands on it"),
 )
 def m3761a4(c: Cast) -> None:
     _shake_off_latest_hold(c)

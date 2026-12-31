@@ -1849,6 +1849,17 @@ def room_to_stand(world: World, eid: int) -> list[Square] | None:
             and not cuts_corner(world, eid, pos.squares, standing_at(pos, sq))]
 
 
+def rises(world: World, eid: int) -> bool:
+    """"Prone until it succeeds on a DC 20 Strength check to stand up": the check. #2737."""
+    from .components import Mods
+    from .skills import ability_check
+    from .types import Ability
+
+    mods = world.get(eid, Mods)
+    dc = mods.total("stand_dc", {}) if mods is not None and mods.items else 0
+    return dc <= 0 or bool(ability_check(world, eid, Ability.STR, dc, purpose="stand"))
+
+
 def stand(world: World, eid: int) -> bool:
     """Get up, stepping out of a shared space. False if it could not.
 

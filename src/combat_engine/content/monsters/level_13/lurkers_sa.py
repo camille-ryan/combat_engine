@@ -102,10 +102,12 @@ from combat_engine.engine import (
     Condition,
     Damage,
     DamageType,
+    Effect,
     Hit,
     Keyword,
     Melee,
     MeleeOrRanged,
+    Moved,
     Ranged,
     Relation,
     Summon,
@@ -115,9 +117,10 @@ from combat_engine.engine import (
     When,
     Window,
     both,
+    get,
     power,
 )
-from combat_engine.engine.components import Initiative, Movement, Powers
+from combat_engine.engine.components import Movement, Powers
 from combat_engine.engine.events import (
     AdjacencyGained,
     AdjacencyLost,
@@ -658,16 +661,32 @@ def m1577a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("query.phased_through(world, eid)",),
 )
 def m1942a0(c: Cast) -> None:
-    """Nothing records that a creature has passed *through* anything.
+    """Asked at every step it takes: is it inside something solid now? It can go through,
+    and has to come out before it stops."""
+    me = c.me
+    held: list[Effect] = []
 
-    `movement.phasing` answers whether a creature may, and `Moved` carries
-    where it came from and where it went and not what was in between -- so
-    the trigger this whole trait hangs on cannot be asked, and there is no
-    half of it to play without it.
-    """
+    def own_shot(ctx: dict[str, Any]) -> bool:
+        p = get(str(ctx.get("power") or ""))
+        return p is not None and p.reach.kind in ("melee", "ranged")
+
+    def through(ev: Moved) -> None:
+        if ev.actor != me or getattr(ev, "kind_", "") in ("teleport", "push", "pull", "slide"):
+            return
+        if not squares(c.world, me) & c.world.grid.blocking or any(
+                not eff.ended for eff in held):
+            return
+        held[:] = [eff for eff in (
+            c.bonus("attack", 2, on=me, until=When.SONT, kind="untyped"),
+            *(c.bonus(d, 2, on=me, until=When.SONT, kind="untyped")
+              for d in (AC, FORT, REF, WILL)),
+            c.bonus("damage", 0, dice="1d6", on=me, until=When.SONT, kind="untyped",
+                    when=own_shot),
+        ) if eff is not None]
+
+    c.watch(Moved, through, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 @power(
@@ -1437,17 +1456,11 @@ def m3222a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.stealth_speed()",),
 )
 def m3222a5(c: Cast) -> None:
-    """Filed as a standard action and plainly a trait, and all of it waits on
-    one absence.
-
-    The card waives a penalty and softens another, and the engine holds
-    neither: `skills.modifier` knows nothing about how fast the creature was
-    moving when it rolled. There is nothing here to cancel, so there is no
-    half of this to play.
-    """
+    """A move costs a Stealth check 5 and a run 10, so waiving 5 of either says both
+    halves of the line. Printed as a standard action, and plainly a trait."""
+    c.bonus("stealth:moved", 5, on=c.me, until=When.ENCOUNTER)
 
 
 @power(
@@ -2428,41 +2441,17 @@ def m6161a1(c: Cast) -> None:
     keywords=[Keyword.TELEPORTATION],
 )
 def m6161a2(c: Cast) -> None:
-    """A second slot in the order, and a scripted turn inside it.
+    """At 10 above her own count, and not a turn. It ran at the start of her ordinary turn,
+    after a whole free one. #2738."""
 
-    "On an initiative of 10 + her initiative check" is a spliced slot, which
-    is how every double-initiative creature in the tree is written -- and
-    because the slot is a real turn, the script has to be hung on its start
-    rather than offered as an action. The two turns are told apart by
-    counting them within the round: the second is the spliced one.
-
-    The last sentence is the alternative rather than an extra: a creature
-    that cannot take free actions does the one thing it can, which is shed
-    whatever is stopping it.
-    """
-    me = c.me
-    init = c.world.get(me, Initiative)
-    if init is not None:
-        c.extra_turn(init.rolled + 10)
-    seen: dict[int, int] = {}
-
-    def spliced(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        seen[ev.round] = seen.get(ev.round, 0) + 1
-        if seen[ev.round] < 2:
-            return
-        for cond in (Condition.DOMINATED, Condition.STUNNED, Condition.UNCONSCIOUS):
-            if c.is_(cond, on=me):
-                c.end_effect(on=me, carrying=cond)
-                return
+    def act() -> None:
         c.teleport(5)
-        veil = c.invisible(until=When.EOT, on=me)
-        c.use_power("m6161a4", who=me, spend=False)
+        veil = c.invisible(until=When.ENCOUNTER, on=c.me)
+        c.use_power("m6161a4", spend=False)
         if veil is not None and not veil.ended:
             c.world.effects.end(veil, "she becomes visible again")
 
-    c.watch(TurnStart, spliced, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.acts_at(10, act, ends=(Condition.DOMINATED, Condition.STUNNED, Condition.UNCONSCIOUS))
 
 
 @power(

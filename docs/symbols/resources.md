@@ -11,6 +11,8 @@ Things a creature spends, and the budget it spends them from.
   - Move how many surges or power points this creature **has to
 - `c.dailies_per_day(self, count: 'int', *, cls: 'str' = '', on: 'int | None' = None) -> 'int'`
   - "Each day you can use only one bard attack power." Returns the
+- `c.death_save(self, *, on: 'int | None' = None) -> 'bool | None'`
+  - "The target makes a death saving throw." Did it save? `None` if nobody is dying.
 - `c.death_save_failure(self, *, on: 'int | None' = None) -> 'int'`
   - Charge a failed death save as a price. Returns the new count.
 - `c.dies_at_failures(self, failures: 'int', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
@@ -108,6 +110,8 @@ Things a creature spends, and the budget it spends them from.
   - Spend an action point for an extra action. Yours, so it defaults
 - `c.action_points(self, *, of: 'int | None' = None) -> 'int'`
   - How many action points this creature could spend right now.
+- `c.acts_at(self, above: 'int', act: 'Callable[[], object]', *, ends: 'tuple[Condition, ...]' = (<Condition.STUNNED: 'stunned'>, <Condition.DOMINATED: 'dominated'>)) -> 'bool'`
+  - "On an initiative of 10 + its initiative check, it can use a free action to..."
 - `c.end_turn(self) -> 'bool'`
   - "Your turn ends when you use this power."
 - `c.extra_action(self, cost: 'ActionType' = <ActionType.MOVE: 'move'>, *, on: 'int | None' = None, what: 'str' = '') -> 'bool'`

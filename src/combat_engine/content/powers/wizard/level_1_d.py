@@ -42,6 +42,8 @@ from combat_engine.engine import (
     SELF,
     STANDARD,
     WILL,
+    ActionSpent,
+    ActionType,
     AreaBurst,
     Attack,
     Cast,
@@ -111,16 +113,12 @@ def _p11840_nature(c: Cast, who: int) -> None:
     `c.command(charge=True)` is the charge, and *"in place of a melee basic
     attack"* is what `c.command` already means -- it rolls the block's own
     `attack` line rather than a basic.
-
-    **The summoner's half is dropped and named.** *"You take 1d6 damage
-    each time you take a standard or move action before the end of your
-    next turn"* is a per-action rider, and nothing announces an action
-    being spent in a way a watch can count -- `Budget` records what is
-    left rather than emitting when it is taken, so there is no event to
-    hang a per-action toll on. It is the one of the six that is not
-    expressible today, and `dropped=("Budget.spent_announced",)` on the
-    header says so.
     """
+    def toll(ev: ActionSpent) -> None:
+        if ev.actor == c.me and ev.cost in (ActionType.STANDARD, ActionType.MOVE):
+            c.flat(c.roll("1d6"), on=c.me)
+
+    c.watch(ActionSpent, toll, until=When.EONT, on=c.me, label=f"{c.ref} left alone")
     near = nearest_creature(c.world, of=who)
     beside = [f for f in near if f in c.within(1, of=who)]
     if beside and c.command(who, on=beside[0]):
@@ -654,7 +652,6 @@ def _commands_on_opportunity(c: Cast, made: int, *, mark: bool = False) -> None:
         speed=5, attack=Attack(INT, vs=REF), damage=Damage("2d6", "int"),
         commands=((STANDARD, "p11840c1"),),
     ),
-    dropped=("Budget.spent_announced",),
 )
 def p11840(c: Cast) -> None:
     """**The special command is a row now and "one or two creatures" is its

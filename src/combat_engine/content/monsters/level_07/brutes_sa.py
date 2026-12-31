@@ -2531,25 +2531,23 @@ def m5956a2(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("c.basic(half_on_miss=)",),
     requires=_shapes("beast", "hybrid"),
     requires_text="it must be in beast or hybrid form",
 )
 def m5956a3(c: Cast) -> None:
-    """"Makes a melee basic attack" is `c.basic()`, which rolls whichever
-    row that creature's basic actually is and returns only hit-or-miss --
-    there is no door to read back the roll it made, so the printed
-    half-damage-on-a-miss has nowhere to read a number from.
-
-    The row declares no target, so the creature it is about to swing at is
-    picked *before* the move rather than after it -- the move is what brings
-    it into reach, and it cannot be aimed at a choice not yet made."""
+    """Whom it runs down is picked before it moves, since the move is what brings it into
+    reach. A miss deals half of what that basic attack prints, with the +8."""
     foe = c.choose(c.enemies(), f"{c.ref}: who to run down")
     c.move(c.speed_of() * 2, toward=foe)
     if foe is None:
         return
-    c.bonus("damage", 8, kind="power", on=c.me, until=When.EOT, once=True)
+    me, before = c.me, len(c.world.bus.log)
+    c.bonus("damage", 8, kind="power", on=me, until=When.EOT, once=True)
     c.basic(on=foe)
+    missed = next((ev for ev in c.world.bus.log[before:] if isinstance(ev, Miss)
+                   and ev.attacker == me and ev.target == foe), None)
+    if missed is not None:
+        Cast(world=c.world, me=me, ref=missed.power, target=foe, targets=[foe]).hit(half=True)
 
 
 @power(

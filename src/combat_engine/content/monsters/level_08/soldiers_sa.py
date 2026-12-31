@@ -3194,12 +3194,10 @@ def m5835a5(c: Cast) -> None:
 
 @power(
     "m5858a0", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET,
-    todo=("c.ignores_charge_lockout()",),
 )
 def m5858a0(c: Cast) -> None:
-    """`actions.py` zeroes `Budget.standard/move/minor` unconditionally
-    once a charge resolves, with no per-creature override a row can reach.
-    Nothing here plays."""
+    """*"Not limited to taking only free actions immediately after a charge."*"""
+    c.bonus("charge_on", 1, on=c.me, until=When.ENCOUNTER)
 
 
 @power("m5858a1", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)

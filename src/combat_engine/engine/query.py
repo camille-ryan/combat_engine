@@ -963,6 +963,17 @@ COUNTS_AS_BLOODIED = "counts-as-bloodied"
 HIDES_BLOODIED = "hides-bloodied"
 
 
+#: "Treated as bloodied by" this creature alone. See `Cast.sees_bloodied`. #2737.
+SEES_BLOODIED = "sees bloodied"
+
+
+def sees_bloodied(world: World, asker: int, eid: int) -> bool:
+    """Is `eid` bloodied as far as `asker` is concerned, whatever its hit points?"""
+    mods = world.get(asker, Mods)
+    return (mods is not None and bool(mods.items)
+            and mods.total(SEES_BLOODIED, {"target": eid}) > 0)
+
+
 def bloodied(world: World, eid: int, *, asked_by: int = -1) -> bool:
     """Is this creature bloodied -- by its hit points, or by a card saying so.
 
@@ -998,6 +1009,8 @@ def bloodied(world: World, eid: int, *, asked_by: int = -1) -> bool:
         return False
     health = world.get(eid, Health)
     if health is not None and health.bloodied:
+        return True
+    if asked_by >= 0 and sees_bloodied(world, asked_by, eid):
         return True
     return any(
         eff.label == COUNTS_AS_BLOODIED for eff in world.effects.of(eid)
@@ -3869,6 +3882,12 @@ def _side_conjurations(world: World, eid: int) -> list[int]:
     ]
 
 
+def _flanks_anyhow(world: World, eid: int) -> int:
+    """`c.flanks_from_anywhere`: 1 for itself, 2 for the allies beside the enemy as well."""
+    mods = world.get(eid, Mods)
+    return mods.total("flanks_from_anywhere", {}) if mods is not None and mods.items else 0
+
+
 def _barred_from_flanking(world: World, eid: int) -> bool:
     """Is this creature under a printed "cannot flank" clause?
 
@@ -4048,7 +4067,13 @@ def flanked_by(
                 for b in pair[n + 1:]:
                     if world.grid.flanks(a, b, space):
                         return True
-    for mate in flankers(world, attacker):
+    mates = flankers(world, attacker)
+    # "You and those allies are considered to be flanking": no line through it. #2744.
+    own = _flanks_anyhow(world, attacker) > 0
+    if any((own or _flanks_anyhow(world, e) > 1) and e != target and can_act(world, e)
+           and _near(world, e, space) for e in mates):
+        return True
+    for mate in mates:
         # **`can_act` needs no exception for a conjuration**, and a plant
         # is what established that: a waiver was written here on the
         # reasoning that "a conjuration never acts, so the furniture rule
@@ -4937,6 +4962,10 @@ def blinded(world: World, eid: int) -> bool:
     return any(rules(c).blind for c in active(world, eid))
 
 
+#: "Enemies 5 or more squares away cannot see him." See `Cast.unseen_from`. #2737.
+UNSEEN_FROM_AFAR = "unseen from afar"
+
+
 def unseen_by(world: World, watcher: int, who: int) -> bool:
     """Is `who` invisible to `watcher`?
 
@@ -4958,9 +4987,11 @@ def unseen_by(world: World, watcher: int, who: int) -> bool:
         return True
     if revealed(world, who):
         return False
-    return world.relations.holds(Relation.HIDDEN_FROM, who, watcher) and not sees_through(
-        world, watcher, who
-    )
+    hidden = world.relations.holds(Relation.HIDDEN_FROM, who, watcher)
+    if not hidden and (veil := world.get(who, Mods)) is not None and veil.items:
+        far = veil.total(UNSEEN_FROM_AFAR, {"attacker": watcher})
+        hidden = far > 0 and distance_between(world, watcher, who) >= far
+    return hidden and not sees_through(world, watcher, who)
 
 
 def revealed(world: World, who: int) -> bool:
@@ -5592,6 +5623,10 @@ def kind_waived(
     return False
 
 
+#: The allies of whoever this creature grabs count it as an enemy for cover. #2737.
+HELD_IS_COVER = "held is cover"
+
+
 def cover_between(
     world: World, attacker: int, target: int, *, ranged: bool = False,
     ctx: dict | None = None, target_at: Square | None = None,
@@ -5654,6 +5689,14 @@ def cover_between(
             and alive(world, other)
             and team(world, other) is side
             for sq in squares(world, other)
+        }
+        bodies |= {
+            sq
+            for by, held in world.relations.pairs(Relation.GRABBED_BY)
+            if held not in (attacker, target)
+            and (grip := world.get(by, Mods)) is not None
+            and grip.total(HELD_IS_COVER, {}) > 0
+            for sq in squares(world, held)
         }
 
     best = Cover.SUPERIOR

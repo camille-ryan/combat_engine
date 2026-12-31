@@ -1371,13 +1371,14 @@ def m4241a1(c: Cast) -> None:
     action=MINOR,
     once_per_round=True,
     reach=PERSONAL,
-    target=Target(side="other", count=1, label="one dying creature"),
-    todo=("c.death_save()",),
+    target=Target("other", 1, conditions=frozenset({Condition.DYING}),
+                  label="one dying creature"),
 )
 def m4241a2(c: Cast) -> None:
-    """Refused in play: a monster never rolls a death save at all -- only a
-    character does, per `Health`'s own comment -- so there is no verb to force
-    one here and nothing of the row plays."""
+    """No attack roll: the dying one makes a death saving throw, there and then, and a
+    failure is worth an action point to it."""
+    if c.death_save() is False:
+        c.grant_action_point(on=c.me)
 
 
 @power(

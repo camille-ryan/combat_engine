@@ -520,10 +520,10 @@ def _overheals_my_ally(world: Any, me: int, ev: Any) -> bool:
     health = world.get(ev.target, Health)
     return (
         health is not None
-        and ev.amount > 0
+        and ev.amount + ev.over > 0
         and team(world, ev.target) == team(world, me)
         and distance_between(world, me, ev.target) <= 5
-        and ev.hp + ev.amount >= health.max_hp
+        and ev.hp >= health.max_hp
     )
 
 
@@ -758,18 +758,9 @@ _granted("f1385", "f1385b")
        trigger="a healing power restores an ally to maximum hit points",
        on=Trigger(Healed, _overheals_my_ally, "an ally is healed to full"))
 def f1385b(c: Cast) -> None:
-    """The surplus is only knowable *before* the hit points go on, and
-    `resolve.heal` announces `Healed` exactly there -- `ev.hp` is the total
-    before and `ev.amount` the offer, so the overflow is arithmetic. A
-    moment later the event has been rewritten to what actually landed and
-    the surplus is gone."""
-    ev = c.trigger
-    health = c.world.get(ev.target, Health)
-    if health is None:
-        return
-    excess = ev.amount - (health.max_hp - ev.hp)
-    if excess > 0:
-        c.temp_hp(excess, on=ev.target)
+    """What would not fit is on the event: `Healed.over`."""
+    if c.trigger.over > 0:
+        c.temp_hp(c.trigger.over, on=c.trigger.target)
 
 
 _granted("f1386", "f1386b")

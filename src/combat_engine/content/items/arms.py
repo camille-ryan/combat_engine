@@ -2251,7 +2251,7 @@ def i1487p1(c: Cast) -> None:
        reach=PERSONAL, target=NO_TARGET, keywords=[Keyword.HEALING],
        trigger="you or an ally in line of sight regains hit points",
        on=Trigger(Healed, _healed_in_sight,
-                  "somebody on your side is healed"),
+                  "somebody on your side is healed", window=Window.BEFORE),
 )
 def i1525p1(c: Cast) -> None:
     """`Healed` is announced before the hit points go on and `resolve.heal`

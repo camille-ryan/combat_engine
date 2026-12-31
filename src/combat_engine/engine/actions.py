@@ -4184,6 +4184,9 @@ def _recovery(world: World, encounter: Encounter, actor: int) -> list[Action]:
         costs = {ActionType.MOVE} | {
             cost for (what, cost) in _granted(world, actor) if what == "stand"
         }
+        # "The target must take a standard action to stand up." #2737.
+        if held is not None and held.items and held.total("stands_as_standard", {}) > 0:
+            costs = {ActionType.STANDARD}
         for cost in sorted(costs, key=lambda a: a.value):
             if encounter.can_spend(actor, cost):
                 out.append(Action(kind="stand", cost=cost))
@@ -4199,7 +4202,8 @@ def _recovery(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # granted-word road and the `Escaped` event are all shared: a row
     # watching for an escape must not have to know which kind it was.
     if ((grabbed(world, actor) and not held_tight(world, actor))
-            or fastened(world, actor) is not None):
+            or fastened(world, actor) is not None) and not (
+            held is not None and held.items and held.total("cannot_escape", {}) > 0):
         hold = None if grabbed(world, actor) else fastened(world, actor)
         by = world.get(hold.source, Trap) if hold is not None else None
         costs = {ActionType.STANDARD if by is not None and by.slow_escape
@@ -5370,9 +5374,10 @@ def _perform(world: World, encounter: Encounter, actor: int, action: Action) -> 
         return True
 
     if action.kind == "stand":
-        from .movement import stand
+        from .movement import rises, stand
 
-        return stand(world, actor)
+        # A failed check is a spent action all the same.
+        return not rises(world, actor) or stand(world, actor)
 
     if action.kind == "move_companion":
         # The grant says a square and `Cast.move` is what walks anybody,

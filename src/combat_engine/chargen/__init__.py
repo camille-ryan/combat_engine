@@ -8248,6 +8248,8 @@ BUILD_OPTIONS: dict[
     # What a second wind brings.
     "x7_917f5": ("x7_917f5a", "x7_917f5b"),
     "x7_936f10": ("bluff", "intimidate"),
+    # The land it knows. #2744.
+    "x7_864f5": ("forest", "desert", "mountain", "swamp", "snow"),
     # *"One military melee weapon of your choice."*
     "x7_940f0": lambda: tuple(sorted(
         ref for ref, arm in PRINTED.items()

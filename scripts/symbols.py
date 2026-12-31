@@ -677,7 +677,7 @@ CATEGORIES: dict[str, dict] = {
                 # concealment together, these waive concealment alone.
                 # The row whose marker conflated the two is why. #1301.
                 "no_conceal", "no_conceal_in",
-                "no_cover", "no_invisibility",
+                "no_cover", "held_is_cover", "no_invisibility",
                 "no_invisibility_in", "unhide",
                 # **Not a sight waiver at all** -- it is here because it is
                 # the same shape: a printed attack-roll penalty a card
@@ -720,7 +720,10 @@ CATEGORIES: dict[str, dict] = {
                 # clock: `when=` is asked when the creature tries to stand,
                 # so the answer reads where it is then. Read by
                 # `actions._recovery`, the one place standing is offered.
-                "cannot_stand",
+                "cannot_stand", "stands_as_standard", "cannot_escape", "loses_action",
+                "flanks_from_anywhere", "immune_to_disease",
+                "lengthens_mode", "past_temp_hp", "lose_temp_hp", "passes_traps", "unseen_from",
+                "shifts_only_beside", "less_healing",
                 # Beside `cannot_be_flanked` and not folded into it:
                 # that one is about being flanked and this is about
                 # flanking, which are different creatures' clauses
@@ -900,7 +903,7 @@ CATEGORIES: dict[str, dict] = {
                 # character counts as that build", and `build` is the other
                 # half of the answer.
                 "set_build",
-                "considered_bloodied", "appears_unbloodied", "element",
+                "considered_bloodied", "sees_bloodied", "appears_unbloodied", "element",
                 "feat", "feats", "granted_by",
                 "granted_via", "healed_by", "index", "instinctive", "is_",
                 "alignment", "is_evil",
@@ -970,7 +973,7 @@ CATEGORIES: dict[str, dict] = {
                 # pay** -- one printed row spends a failed death save the
                 # way others spend a surge -- and not a state anything
                 # reads about. #1222.
-                "death_save_failure",
+                "death_save", "death_save_failure",
                 # `dies_at_failures` moves the THRESHOLD, where
                 # `death_save_failure` above spends one failure against it.
                 "dies_at_failures",
@@ -1090,7 +1093,7 @@ CATEGORIES: dict[str, dict] = {
             # different shelves is exactly what this file exists to answer.
             ("actions and turns", [
                 "action_point", "action_points", "end_turn", "extra_action",
-                "extra_turn", "grant_action", "grant_action_point",
+                "acts_at", "extra_turn", "grant_action", "grant_action_point",
                 # **Beside `grant_action` because it is its mirror**, and
                 # the only verb here that takes an action *away*. The
                 # others in this group hand one out or end a turn; an
@@ -1254,6 +1257,9 @@ CTX_KEYS: dict[str, str] = {
     "as_": "the action it is being taken as.",
     "attacker": "who is swinging. `target` is who it lands on.",
     "branch": "which half of a melee-or-ranged row is in use.",
+    "by_attack": (
+        "did an attack deal it, as against a burn or a zone. A resistance's gate only."
+    ),
     "charge": "is this use a charge.",
     "conditions": "the conditions in play for this read.",
     "crit": "was it a critical hit.",
@@ -1541,6 +1547,7 @@ CTX_KEYS: dict[str, str] = {
         "in every replay envelope. #671."
     ),
     "why": "the reason recorded for this.",
+    "walked": "who just moved, when a hidden creature is looked at again. #2671.",
 }
 
 #: Gates reading a key that is not in `CTX_KEYS`, named with the issue that
@@ -1839,7 +1846,7 @@ READERS: dict[str, list[str]] = {
         "ready_to_throw", "rideable_by", "willing_mount",
     ],
     "what has already happened": [
-        "attacked_since", "bloodied", "damaged_since", "dropped_since",
+        "attacked_since", "bloodied", "sees_bloodied", "damaged_since", "dropped_since",
         "hit_me_this_turn", "in_form", "in_the_shape_of", "granted_amount", "lingers",
         "mimicking",
         "my_hits_this_turn", "my_misses_this_turn", "shaped",

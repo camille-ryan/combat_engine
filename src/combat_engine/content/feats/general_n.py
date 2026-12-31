@@ -2669,18 +2669,14 @@ def f1351(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you regain hit points after dropping",
        on=Trigger(Healed, lambda w, me, ev: (
-           ev.target == me and ev.amount > 0 and ev.hp == 0
+           ev.target == me and ev.amount > 0 and ev.hp == ev.amount
        ), "you regain hit points while down"))
 def f1352(c: Cast) -> None:
-    """The moment is on `Healed` after all. `resolve.heal` floors a
-    negative total at 0 and calls `_revive` *before* it announces, so a
-    `Healed` carrying `hp == 0` is exactly "you were at or below 0 and
-    are coming back" and nothing else reaches that reading.
+    """`resolve.heal` floors a negative total at 0 first, so a `Healed` whose `hp` is all of
+    its `amount` is exactly "you were at or below 0 and are coming back"."""
+    from combat_engine.engine.movement import stand
 
-    Standing costs nothing to say: `_revive` has already taken off the
-    prone the drop imposed, so what is left of the printed line is the
-    shift.
-    """
+    stand(c.world, c.me)
     c.shift(1, who=c.me)
 
 

@@ -2639,27 +2639,6 @@ def _ends_dazing_stunning_dominating(c: Cast) -> None:
     c.watch(TurnEnd, clear, until=When.ENCOUNTER, on=me, label=f"{c.ref} clear")
 
 
-def _extra_turn_or_instead(c: Cast) -> None:
-    """A solo's second slot: `c.extra_turn` says what the printed free
-    action gets translated to, and what happens in it is the policy's
-    business -- `m492a2`'s own call. "If it cannot act for being stunned
-    or dominated, that effect ends instead" is the one half this row can
-    still say for itself."""
-    me = c.me
-    init = c.world.get(me, Initiative)
-    if init is not None:
-        c.extra_turn(at=init.rolled + 10)
-
-    def instead(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        for eff in list(c.world.effects.of(me)):
-            if set(eff.conditions) & {Condition.STUNNED, Condition.DOMINATED}:
-                c.world.effects.end(eff, f"{c.ref}")
-
-    c.watch(TurnStart, instead, until=When.ENCOUNTER, on=me, label=f"{c.ref} instead")
-
-
 @power(
     "m5621a0",
     level=10,
@@ -2681,7 +2660,31 @@ def m5621a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m5621a1(c: Cast) -> None:
-    _extra_turn_or_instead(c)
+    """At 10 above her own count she tramples: a move through whoever is in the way, and
+    m5621a4 at each, who falls if it hits. Not a second turn, which this was. #2738."""
+
+    def act() -> None:
+        tough = c.resist(5, on=c.me, until=When.ENCOUNTER)
+        try:
+            c.overrun(each=lambda who: _claw_down(c, who))
+        finally:
+            if tough is not None:
+                c.world.effects.end(tough, "the move is over")
+
+    c.acts_at(10, act)
+
+
+def _claw_down(c: Cast, who: int) -> None:
+    """m5621a4 at whoever was run through, once, and the fall if it hits."""
+    hit: list[int] = []
+    sub = c.world.bus.on(
+        Hit, lambda ev: hit.append(ev.target) if ev.attacker == c.me else None, owner=c.me)
+    try:
+        c.use_power("m5621a4", on=who, spend=False)
+    finally:
+        c.world.bus.off(sub)
+    if who in hit:
+        c.prone(on=who)
 
 
 @power(
@@ -3106,7 +3109,15 @@ def m6117a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m6117a1(c: Cast) -> None:
-    _extra_turn_or_instead(c)
+    """At 10 above her own count she bites or claws, and that is all: not a second turn,
+    which this was. #2738."""
+
+    def act() -> None:
+        ref = c.choose(["m6117a3", "m6117a4"], f"{c.ref}: which attack")
+        if ref:
+            c.use_power(ref, spend=False)
+
+    c.acts_at(10, act)
 
 
 @power(

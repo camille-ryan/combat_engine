@@ -198,6 +198,7 @@ MOVE_KIND = "move:"
 #: can collide with, so the gates, the durations and the removal all work
 #: unchanged. `Cast.double_granted_move` writes it and `Cast.mode` reads it.
 MODE_TIMES = "mode_times:"
+MODE_PLUS = "mode_plus:"
 #: The bonus to the *check* an aid another action rolls, as against the bonus
 #: it hands out. Two different numbers on two cards that print both of them
 #: in one sentence -- "a +5 bonus to checks you make to aid another. When you
@@ -338,7 +339,8 @@ _SPENT_ON_ATTACK = frozenset({
 #: both indoors and only one is what `p11544` means.
 TERRAIN_WORDS = frozenset({
     "aquatic", "ice", "snow", "forest",
-    "calm", "rough", "stormy",
+    "calm", "rough", "stormy", "rocky", "mountain",
+    "desert", "hills", "marsh", "swamp", "tundra",
     "bright", "dim light", "darkness",
     "sunlight", "moonlight", "starlight",
     "outdoors", "underground", "urban",
@@ -1338,6 +1340,87 @@ class Cast:
             until=until, kind="untyped", when=when,
         )
 
+    def stands_as_standard(
+        self, *, on: int | None = None, until: When = When.EONT,
+    ) -> Effect | None:
+        """"The target must take a standard action to stand up." #2737."""
+        return self.bonus("stands_as_standard", 1, on=on, until=until)
+
+    def cannot_escape(
+        self, *, on: int | None = None, until: When = When.SAVE_ENDS,
+    ) -> Effect | None:
+        """"The target cannot use the escape action." It may still be freed. #2737."""
+        return self.bonus("cannot_escape", 1, on=on, until=until)
+
+    def loses_action(self, what: ActionType, *, on: int | None = None) -> Effect | None:
+        """"The target loses its standard action on its next turn." The rest it keeps. #2737."""
+        from .components import Budget
+        from .events import TurnStart
+
+        who = self._who(on)
+        if who is None:
+            return None
+
+        def gone(ev: TurnStart) -> None:
+            budget = self.world.get(who, Budget)
+            if ev.actor != who or ev.ghost or held.ended:
+                return
+            if budget is not None:
+                setattr(budget, what.value, max(0, getattr(budget, what.value) - 1))
+            self.world.effects.end(held, "that turn has come")
+
+        held = self.watch(TurnStart, gone, until=When.ENCOUNTER, on=who, window=Window.BEFORE,
+                          label=f"{self.ref} loses its {what.value} action")
+        return held
+
+    def past_temp_hp(self, *, until: When = When.EOT) -> Effect | None:
+        """"Damage from this attack ignores temporary hit points." This row's own. #2737."""
+        ref = self.ref
+        return self.bonus("past temp hp", 1, on=self.me, until=until, kind=ref,
+                          when=lambda ctx: ctx.get("power") == ref)
+
+    def lose_temp_hp(self, amount: int, *, on: int | None = None) -> int:
+        """Take temporary hit points off somebody, the caster by default. How many went."""
+        from .components import Health
+
+        health = self.world.get(self.me if on is None else on, Health)
+        if health is None:
+            return 0
+        gone = max(0, min(amount, health.temp))
+        health.temp -= gone
+        return gone
+
+    def passes_traps(self, *, until: When = When.EOT) -> Effect | None:
+        """"This movement does not trigger any traps of which it is aware." End it after
+        the move. A creature is taken to know the traps where it lives. #2737."""
+        from .traps import PASSES_TRAPS
+
+        return self.bonus(PASSES_TRAPS, 1, on=self.me, until=until)
+
+    def unseen_from(self, squares_: int, *, until: When = When.ENCOUNTER) -> Effect | None:
+        """"Enemies 5 or more squares away cannot see him." Asked at every look. #2737."""
+        from .query import UNSEEN_FROM_AFAR
+
+        return self.bonus(UNSEEN_FROM_AFAR, squares_, on=self.me, until=until, kind=self.ref,
+                          when=lambda ctx: ctx.get("attacker") in self.enemies())
+
+    def shifts_only_beside(
+        self, *, on: int | None = None, until: When = When.EONT,
+    ) -> Effect | None:
+        """"It cannot shift unless it ends the shift in a square adjacent to" the caster.
+        #2737."""
+        from .components import Movement
+
+        who = self._who(on)
+        moves = self.world.get(who, Movement) if who is not None else None
+        if who is None or moves is None:
+            return None
+        moves.shifts_beside.append(self.me)
+        return self.world.effects.apply(
+            who, self.me, until, label=f"{self.ref} shifts only beside it",
+            on_end=[lambda: moves.shifts_beside.remove(self.me)], by=self.ref,
+        )
+
     def cannot_stand(
         self, *, on: int | None = None, until: When = When.ENCOUNTER,
         when: Callable[[dict[str, Any]], bool] | None = None,
@@ -1411,9 +1494,11 @@ class Cast:
         See `c.considered_bloodied`.
         """
         from .query import bloodied as _bloodied
+        from .query import sees_bloodied as _sees_bloodied
 
         who = self._who(on)
-        return who is not None and _bloodied(self.world, who)
+        return who is not None and (
+            _bloodied(self.world, who) or _sees_bloodied(self.world, self.me, who))
 
     def appears_unbloodied(
         self, *, on: int | None = None, until: When = When.ENCOUNTER,
@@ -1446,6 +1531,15 @@ class Cast:
         return self.world.effects.apply(
             who, self.me, until, label=HIDES_BLOODIED, by=self.ref,
         )
+
+    def sees_bloodied(
+        self, when: Callable[[dict[str, Any]], bool], *, until: When = When.ENCOUNTER,
+    ) -> Effect | None:
+        """"A creature that is ... is treated as bloodied by it": by the caster and nobody
+        else. `when` is handed the creature as `target`. #2737."""
+        from .query import SEES_BLOODIED
+
+        return self.bonus(SEES_BLOODIED, 1, on=self.me, until=until, when=when)
 
     def considered_bloodied(
         self, *, on: int | None = None, until: When = When.ENCOUNTER,
@@ -9855,7 +9949,11 @@ class Cast:
             from .components import Movement
 
             mv = self.world.get(mover, Movement)
-            extra = max(0, (mv.modes.get(at, 0) if mv else 0) - self.speed_of(mover))
+            has = mv.modes.get(at, 0) if mv else 0
+            # What it has already counts it in: `c.mode`.
+            if not has or squares_ < has:
+                squares_ += self._mode_plus(mover, at)
+            extra = max(0, has - self.speed_of(mover))
             if extra:
                 lent = self.bonus(
                     "speed", extra, until=When.EOT, on=mover, kind="untyped"
@@ -10986,7 +11084,7 @@ class Cast:
         )
 
     def prone(
-        self, *, on: int | None = None, held: When | None = None
+        self, *, on: int | None = None, held: When | None = None, dc: int = 0,
     ) -> Effect | None:
         """Knocked prone. It lasts until the creature stands up, not until a
         turn boundary, so it hangs on the encounter clock.
@@ -10995,8 +11093,16 @@ class Cast:
         second, shorter clock on top of the first: the creature is prone for
         as long as prone normally lasts, and for `held` it may not do the one
         thing that ends it.
+
+        `dc` is "until it succeeds on a DC 20 Strength check to stand up": the check is
+        made as it tries, and failing costs the action. #2737.
         """
         effect = self.condition(Condition.PRONE, until=When.ENCOUNTER, on=on)
+        if dc and effect is not None:
+            hard = self.bonus("stand_dc", dc, on=effect.owner, until=When.ENCOUNTER,
+                              kind="stand dc")
+            if hard is not None:
+                effect.on_end.append(lambda: self.world.effects.end(hard, "it is up"))
         if held is not None:
             self.condition(Condition.PINNED, until=held, on=on)
         return effect
@@ -14145,7 +14251,7 @@ class Cast:
         # through this verb and **none** grants climbing *squares*, so
         # "climbing movement granted by powers" has exactly one referent
         # in this tree and the old note's two readings collapse to this.
-        speed = speed * self._mode_multiplier(who, name)
+        speed = speed * self._mode_multiplier(who, name) + self._mode_plus(who, name)
         had = moves.modes.get(name)
         moves.modes[name] = max(speed, had or 0)
 
@@ -14159,6 +14265,20 @@ class Cast:
             who, self.me, until, label=f"{self.ref} {name}", on_end=[undo],
             by=self.ref,
         )
+
+    def _mode_plus(self, who: int, name: str) -> int:
+        mods = self.world.get(who, Mods)
+        return mods.total(f"{MODE_PLUS}{name}", {}) if mods is not None else 0
+
+    def lengthens_mode(self, name: str, by: int = 1, *, until: When = When.ENCOUNTER,
+                       on: int | None = None) -> Effect | None:
+        """"Whenever an effect enables you to fly, you can fly 1 additional square."
+
+        Reaches a mode granted while it stands (`c.mode`) and a move made in one
+        (`c.move(at="fly")`). #2744.
+        """
+        return self.bonus(f"{MODE_PLUS}{name}", by, on=on if on is not None else self.me,
+                          until=until, kind=self.ref)
 
     def _mode_multiplier(self, who: int, name: str) -> int:
         """How much a grant of this movement mode is multiplied by. 1 normally.
@@ -15393,6 +15513,23 @@ class Cast:
             and not alive(self.world, self.me)
         )
 
+    def less_healing(
+        self, amount: int, *, on: int | None = None, until: When = When.SAVE_ENDS
+    ) -> Effect | None:
+        """"The target regains 5 fewer hit points than normal from healing effects." #2737."""
+        from .events import Healed
+
+        who = on or self._who(None) or self.me
+
+        def dock(ev: Healed) -> None:
+            if ev.target == who:
+                ev.amount = max(0, ev.amount - amount)
+
+        return self.watch(
+            Healed, dock, until=until, window=Window.BEFORE, on=who,
+            label=f"{self.ref} {amount} less healing",
+        )
+
     def half_healing(
         self, *, on: int | None = None, until: When = When.SAVE_ENDS
     ) -> Effect | None:
@@ -15414,6 +15551,31 @@ class Cast:
             Healed, halve, until=until, window=Window.BEFORE, on=who,
             label=f"{self.ref} half healing",
         )
+
+    def flanks_from_anywhere(self, *, allies: bool = True, on: int | None = None,
+                             until: When = When.ENCOUNTER) -> Effect | None:
+        """"If you and one or more allies are adjacent to an enemy, you and those allies
+        are considered to be flanking that enemy." `allies=False` where the card says it
+        of one creature alone. #2744."""
+        return self.bonus("flanks_from_anywhere", 2 if allies else 1,
+                          on=on if on is not None else self.me,
+                          until=until, kind="power")
+
+    def immune_to_disease(self, level: int, *, on: int | None = None,
+                          until: When = When.ENCOUNTER) -> Effect | None:
+        """"Immunity to diseases of your level or lower." Asked as one is caught. #2744."""
+        return self.bonus("disease_proof", level, on=on if on is not None else self.me,
+                          until=until, kind="untyped")
+
+    def _disease_proof(self, who: int, ref: str) -> bool:
+        from combat_engine.db import game
+
+        mods = self.world.get(who, Mods)
+        safe = mods.total("disease_proof", {}) if mods is not None else 0
+        if not safe:
+            return False
+        row = game().execute("SELECT level FROM disease WHERE ref = ?", (ref,)).fetchone()
+        return row is not None and row["level"] is not None and row["level"] <= safe
 
     def cannot_be_flanked(
         self,
@@ -18819,6 +18981,36 @@ class Cast:
         self.world.encounter.extra_turn(self.me, at)
         return True
 
+    def acts_at(
+        self, above: int, act: Callable[[], object], *,
+        ends: tuple[Condition, ...] = (Condition.STUNNED, Condition.DOMINATED),
+    ) -> bool:
+        """"On an initiative of 10 + its initiative check, it can use a free action to..."
+
+        `act` once a round, that far above its own count. **Not a turn**, where
+        `c.extra_turn` is: no save, no ongoing damage, and nothing that lasts "until its
+        next turn" is over. `ends` is the other half those cards print: "if it cannot use
+        a free action due to a dominating or stunning effect, that effect ends instead".
+        #2738.
+        """
+        from .components import Initiative
+        from .query import can_act
+
+        fight, init = self.world.encounter, self.world.get(self.me, Initiative)
+        if fight is None or init is None:
+            return False
+
+        def go() -> None:
+            held = [eff for eff in list(self.world.effects.of(self.me))
+                    if set(eff.conditions) & set(ends)]
+            for eff in held:
+                self.world.effects.end(eff, f"{self.ref} ended it")
+            if not held and can_act(self.world, self.me):
+                act()
+
+        fight.acts_at(self.me, init.rolled + above, go)
+        return True
+
     def reroll_initiative(self, *, on: int | None = None) -> int:
         """Take a new initiative check and move in the order. Returns the roll.
 
@@ -19088,6 +19280,8 @@ class Cast:
 
             onto.escalate = worsen
             return None
+        if self._disease_proof(who, ref):
+            return None
         caught = self.world.get(who, Afflictions) or self.world.add(
             who, Afflictions()
         )
@@ -19237,6 +19431,8 @@ class Cast:
 
         who = self._who(on)
         if who is None:
+            return None
+        if self._disease_proof(who, ref):
             return None
         caught = self.world.get(who, Afflictions) or self.world.add(
             who, Afflictions()
@@ -22560,6 +22756,23 @@ class Cast:
         """
         who = self._who(on) if on is not None else self.me
         return who is not None and self._regen_suppressed(who) is not None
+
+    def death_save(self, *, on: int | None = None) -> bool | None:
+        """"The target makes a death saving throw." Did it save? `None` if nobody is dying."""
+        from .query import is_
+        from .turns import death_save
+
+        who = self._who(on)
+        if who is None or not is_(self.world, who, Condition.DYING):
+            return None
+        return death_save(self.world, who)
+
+    def held_is_cover(self, *, until: When = When.ENCOUNTER) -> Effect | None:
+        """"That creature's allies consider the grabbed creature to be an enemy for
+        determining cover": whoever the caster grabs is in the way of its friends' shots."""
+        from .query import HELD_IS_COVER
+
+        return self.bonus(HELD_IS_COVER, 1, on=self.me, until=until)
 
     def resume_regeneration(self, *, on: int | None = None) -> bool:
         """"Its regeneration immediately reactivates." Switch it back on.
@@ -26973,9 +27186,11 @@ class Cast:
         pick: int = 1,
         below: int = 0,
         crit_dice: bool = False,
+        whole: bool = False,
     ) -> int:
         """Reroll faces of a damage roll **already made**, keeping the second
-        result. Returns how many dice were rerolled.
+        result. Returns how many dice were rerolled. `whole` is "reroll the roll": every
+        die, the good ones too.
 
         The reactive sibling of `c.reroll_ones`, on the `instead_of` /
         `instead_of_now` pattern, and the two are not interchangeable:
@@ -27041,9 +27256,9 @@ class Cast:
             return 0
         floor = faces // 2 + 1 if below <= 0 or below >= ANY_FACE else below
         low = sorted(
-            (face, i) for i, face in enumerate(roll.dice) if face < floor
+            (face, i) for i, face in enumerate(roll.dice) if whole or face < floor
         )
-        count = len(roll.dice) if pick >= EVERY_DIE else max(0, pick)
+        count = len(roll.dice) if whole or pick >= EVERY_DIE else max(0, pick)
         chosen = low[:count]
         if not chosen:
             return 0

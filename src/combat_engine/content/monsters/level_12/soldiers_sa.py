@@ -4510,16 +4510,9 @@ _M5683_WARDED = "the m5683 gains temporary hit points"
     target=NO_TARGET,
     trigger=_M5683_WARDED,
     on=Trigger(TempHP, when=targets_me, text=_M5683_WARDED),
-    dropped=("c.temp_hp(remove=)",),
 )
 def m5683a3(c: Cast) -> None:
-    """The ally's share is given; the caster's is not taken away.
-
-    `TempHP` names its subject `target`, so `targets_me` is the predicate and
-    `about_me` -- which reads `actor` and only `actor` -- would be false
-    forever. Nothing takes temporary hit points *off* a creature, so the
-    "transfers" half is named: the ally gains and the m5683 keeps.
-    """
+    """"Transfers": what the ally gains comes off its own."""
     amount = getattr(c.trigger, "amount", 0)
     if amount < 5:
         return
@@ -4527,7 +4520,7 @@ def m5683a3(c: Cast) -> None:
     mates = sorted(mate for mate in c.within(10, side="ally") if mate != c.me)
     mate = c.choose(mates, f"{c.ref}: who gets it") if mates else None
     if mate is not None:
-        c.temp_hp(share, on=mate)
+        c.temp_hp(c.lose_temp_hp(share), on=mate)
 
 
 # ==========================================================================

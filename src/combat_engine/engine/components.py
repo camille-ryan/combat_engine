@@ -401,6 +401,8 @@ class Movement:
     opens_doors: bool | None = None
     #: Whoever's allies this creature may not step next to. `c.bar_beside`. #2388.
     kept_off: list[int] = field(default_factory=list)
+    #: "It cannot shift unless it ends the shift adjacent to" these. #2737.
+    shifts_beside: list[int] = field(default_factory=list)
     #: **True while this creature is in the middle of a charge.** A charge is
     #: a walk and then a swing, and three rows ask about the creature *doing*
     #: it rather than about the attack: "while charging, it gains +4 to all
@@ -1078,6 +1080,9 @@ class Trap:
     last_went: tuple[int, int] = (-1, -1)
     #: Its hit points are one square's, so one lying on several can't be broken whole.
     each_square: bool = False
+    #: The squares its burst covers are rough ground after: for the `fight`, to the end of
+    #: its next `turn`, or for the fight from when it `wakes`. #2734.
+    roughens: str = ""
     #: There is nothing to hit until it is set off.
     hit_awake: bool = False
     #: Getting out of its hold takes a standard action, not a move.

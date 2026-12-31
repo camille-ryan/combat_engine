@@ -440,6 +440,7 @@ FEAT_ASKS = {
     "f2694": "Which of these powers do you learn?",
     # And on a theme. #2011.
     "x7_849f0": "Which recipe do you know?",
+    "x7_864f5": "Which kind of land do you know best?",
     "x7_867f0": "Which blessing do you have?",
     "x7_867f5": "Which other blessing do you have?",
     "x7_876f0": "Which of these can you do?",

@@ -986,7 +986,7 @@ def i1523x1(c: Cast) -> None:
             return
         ev.amount += c.enhancement
 
-    c.watch(Healed, more, until=When.ENCOUNTER, on=c.me)
+    c.watch(Healed, more, until=When.ENCOUNTER, on=c.me, window=Window.BEFORE)
 
 
 @power("i1759p1", level=4, cls=ITEM, usage=DAILY, action=ActionType.NONE,

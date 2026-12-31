@@ -138,9 +138,8 @@ def _my_attack(ev: Any) -> str:
 
 
 def _big(world: World, eid: int) -> bool:
+    from combat_engine.content.loader import rank_of
     from combat_engine.engine.components import Ident
-
-    from .render import rank_of
 
     who = world.get(eid, Ident)
     return who is not None and rank_of(who.ref) in ("elite", "solo")

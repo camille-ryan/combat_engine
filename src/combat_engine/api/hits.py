@@ -16,6 +16,8 @@ _LASTS = {"save": "save ends", "turn": "until the end of their next turn",
           "trap": "until the start of the trap's next turn"}
 _LESS = {"attack": "attack rolls", "saves": "saving throws", "checks": "skill checks",
          "will": "Will", "defences": "all defences"}
+#: A state whose name alone doesn't say what it is.
+_MEANS = {"pinned": "pinned (can't stand up)"}
 
 
 def _list(things: list[str], last: str = "and") -> str:
@@ -31,7 +33,7 @@ def _damage(points: Any, kinds: str) -> str:
 def _hold(words: str, lasts: str, *, burn: Any = None, worse: Any = None, after: Any = None,
           saves: int = 0, escape: int = 0, fails: Any = None, less: Any = None,
           weak: Any = None, open_: bool = False) -> str:
-    does = [w for w in words.split()]
+    does = [_MEANS.get(w, w) for w in words.split()]
     if burn:
         does.append(f"ongoing {_damage(*burn)}")
     if less:
@@ -72,6 +74,8 @@ def _step(what: str, how: tuple[Any, ...]) -> str:
     if what == "crit":
         rest = steps(how[1:])
         return f"{steps(how[:1])} on a critical hit" + (f", otherwise {rest}" if rest else "")
+    if what == "push" and how[0] == "out":
+        return "pushed to the nearest square it doesn't reach"
     if what in ("push", "pull", "slide"):
         far = "their speed" if how[0] == "speed" else f"{how[0]} square{'s'[:how[0] != 1]}"
         done = {"push": "pushed", "pull": "pulled", "slide": "slid"}[what]

@@ -392,6 +392,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Every swing this creature has **missed** with since its turn began.
 - `query.resting(world: 'World', eid: 'int | None' = None) -> 'bool'`
   - Is the party between fights, having rested?
+- `query.sees_bloodied(world: 'World', asker: 'int', eid: 'int') -> 'bool'`
+  - Is `eid` bloodied as far as `asker` is concerned, whatever its hit points?
 - `query.shaped(world: 'World', eid: 'int') -> 'bool'`
   - Has this creature taken a shape that is not its own?
 - `query.since_turn_began(world: 'World', eid: 'int') -> 'list[Any]'`

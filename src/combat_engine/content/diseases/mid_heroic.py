@@ -140,7 +140,7 @@ def _weakened_while_bloodied(c: Cast) -> None:
         health = c.world.get(me, Health)
         if ev.target != me or not hold or health is None:
             return
-        if min(health.max_hp, ev.hp + max(0, ev.amount)) > health.max_hp // 2:
+        if not health.bloodied:
             relieve()
 
     def opens(ev: TurnStart) -> None:

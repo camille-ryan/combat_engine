@@ -600,6 +600,15 @@ def _action_points(ref: str, row) -> int:  # noqa: ANN001
     return 2 if row["solo"] else 1 if row["elite"] else 0
 
 
+def rank_of(ref: str) -> str:
+    """`minion`, `elite`, `solo` or `standard`, by the stat block."""
+    try:
+        row = load(ref).row
+    except KeyError:
+        return "standard"
+    return next((name for name in ("minion", "elite", "solo") if row.get(name)), "standard")
+
+
 def _lay_saves(world: World, eid: int, ref: str, row) -> None:  # noqa: ANN001
     """The printed `Saving Throws` line, as standing bonuses. #2048.
 

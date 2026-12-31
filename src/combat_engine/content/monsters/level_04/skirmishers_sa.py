@@ -888,22 +888,12 @@ def m1525a1(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=SELF,
-    dropped=("c.ignores_traps()",),
 )
 def m1525a2(c: Cast) -> None:
-    """The move is the whole row and it works. Walking past a trap without
-    setting it off is the clause with nothing to say it.
-
-    **Re-aimed off `c.spring_trap()`.** That symbol is `m1523a3`'s gap -- a
-    verb that makes a trap go off on purpose -- and it would not finish this
-    row if it landed: this clause is the opposite, an *exemption* from a
-    trap's trigger for one creature's step, which is the shape `c.no_provoke`
-    has for opportunity attacks and nothing has for traps. One symbol was
-    standing for two different needs. (Both bottom out in the same place for
-    now: `components.py` says a trap "attacks like anything else" and nothing
-    on a board is one yet.)
-    """
+    careful = c.passes_traps()
     c.move(c.speed_of())
+    if careful is not None and not careful.ended:
+        c.world.effects.end(careful, "the move is over")
 
 
 @power(
@@ -2919,15 +2909,10 @@ def m5834a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.act_after_charge()",),
 )
 def m5854a0(c: Cast) -> None:
-    """The restriction this waives is in `actions.perform`, which zeroes the
-    standard, move and minor slots the moment the charge resolves. Nothing a
-    row can do reaches it: the zeroing happens after the charge's own attack
-    has run, so a watch that hands the slot back is overwritten a line later.
-    An action point is the engine's one printed exception and it already
-    works."""
+    """*"Not limited to taking only free actions immediately after a charge."*"""
+    c.bonus("charge_on", 1, on=c.me, until=When.ENCOUNTER)
 
 
 @power(

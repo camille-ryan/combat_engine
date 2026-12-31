@@ -69,7 +69,6 @@ from combat_engine.engine import (
     DamageType,
     Hit,
     Ident,
-    Initiative,
     Keyword,
     Melee,
     Movement,
@@ -78,7 +77,6 @@ from combat_engine.engine import (
     Ranged,
     Target,
     TurnEnd,
-    TurnStart,
     Usage,
     When,
     World,
@@ -566,30 +564,16 @@ def m492a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m492a2(c: Cast) -> None:
-    """A solo acting twice a round: a second slot in the initiative order.
+    """At 10 above its own count it flies and lets the burst go, and that is all: not a
+    second turn, which this was. #2738."""
 
-    The printed line gives it a free action at that count rather than a whole
-    turn, and there is no way to hand out a turn with one action in it; what
-    it does with the slot is then the policy's business, because nothing
-    afterwards can tell one slot from the other.
+    def act() -> None:
+        moves = c.world.get(c.me, Movement)
+        far = max(c.speed_of(), moves.modes.get("fly", 0) if moves is not None else 0)
+        c.move(far, at="fly", no_provoke=True)
+        c.use_power("m492a5", spend=False)
 
-    The last sentence is answered on the turn boundary for the same reason:
-    if it cannot act for being stunned or dominated, the thing stopping it
-    ends instead.
-    """
-    me = c.me
-    init = c.world.get(me, Initiative)
-    if init is not None:
-        c.extra_turn(at=init.rolled + 10)
-
-    def instead(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        for effect in list(c.world.effects.of(me)):
-            if set(effect.conditions) & {Condition.STUNNED, Condition.DOMINATED}:
-                c.world.effects.end(effect, "m492a2")
-
-    c.watch(TurnStart, instead, until=When.ENCOUNTER, on=me, label="m492a2")
+    c.acts_at(10, act)
 
 
 @power(

@@ -244,6 +244,14 @@ _HAZE = {"shape": "burst", "size": 11, "range": 0, "hit_awake": True}
 #: What a card says of the trap that no column holds.
 ALSO_IS: dict[str, dict[str, Any]] = {
     "t:169": _HAZE, "t:273": _HAZE, "t:301": {"slow_escape": True}}
+#: *"The burst area becomes difficult terrain"*, and how long, in `Trap.roughens`'s words.
+#: Not here: `t:406` is never laid, `t:64` prints no size, and the burst of `t:317`, `t:401`
+#: and `t:402` comes with an attack nothing makes yet. #2734.
+ROUGHENS = {
+    "t:19": "fight", "t:120": "wakes", "t:172": "fight", "t:301": "fight", "t:307": "fight",
+    "t:356": "fight", "t:519": "fight", "t:901": "fight", "t:944": "turn",
+    "t:1018": "fight", "t:1019": "fight", "t:1027": "fight", "t:1088": "fight",
+    "t:1098": "fight", "t:1150": "fight"}
 #: The one kind of damage that hurts it.
 HURT_ONLY_BY = {"t:67": "radiant", "t:198": "radiant", "t:471": "fire"}
 #: The kinds of attack that do it half damage.
@@ -1596,6 +1604,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             for key, value in (pick or Random(f"{world.rng.seed}/{eid}/which")).choice(
                     chances).items():
                 setattr(trap, key, value)
+        trap.roughens = ROUGHENS.get(trap.ref, "")
         for key, value in ALSO_IS.get(trap.ref, {}).items():
             setattr(trap, key, value)
         trap.also, trap.any_type = ALSO.get(trap.ref, ()), ANY_TYPE.get(trap.ref, ())

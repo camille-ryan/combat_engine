@@ -1220,18 +1220,11 @@ def m1105a7(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.ARCANE, Keyword.ILLUSION],
-    dropped=("c.invisible(when=)",),
 )
 def m1105a8(c: Cast) -> None:
-    """"+2 power bonus to all defenses" is four modifiers, and the word the
-    card prints in front of "bonus" is the type.
-
-    Being unseeable only by whoever is five squares off or more cannot be
-    said: `c.invisible` is held against one creature or against everybody and
-    takes no gate, and the distance is re-asked every time somebody looks.
-    """
     for defended in EVERY_DEFENCE:
         c.bonus(defended, 2, on=c.me, until=When.ENCOUNTER, kind="power")
+    c.unseen_from(5)
 
 
 # ==========================================================================

@@ -128,6 +128,7 @@ from combat_engine.engine.events import (
     DamageRolled,
     Dropped,
     Hit,
+    Miss,
     MoveEnd,
     MoveStart,
     PowerUsed,
@@ -1129,39 +1130,18 @@ def m3249a4(c: Cast) -> None:
     c.temp_hp(5)
 
 
+def _it_charged(_world: World, me: int, ev: Hit | Miss) -> bool:
+    return ev.attacker == me and ev.charge
+
+
 @power(
-    "m3249a5", level=9, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET,
-    dropped=("query.charged(world, eid)",),
+    "m3249a5", level=9, usage=AT_WILL, action=FREE, reach=PERSONAL, target=NO_TARGET,
+    trigger="it charges",
+    on=(Trigger(Hit, _it_charged, "it charges"), Trigger(Miss, _it_charged, "it charges")),
 )
 def m3249a5(c: Cast) -> None:
-    """"Usable after it charges" cannot be asked from a `requires=` gate --
-    nothing persists the fact that this creature's last action was a
-    charge, only the live `c.charge` on the use in flight.
-
-    **The grant was pointed at `c.command` and could never have fired.**
-    That verb reads `summon=` off the row's own header -- it is for
-    spending an action on a creature you conjured, with that block's
-    attack line -- and this row declares none, so it returned `None` on its
-    second statement. The ally is an ordinary ally, not a summon, so the
-    swing is `c.grant_attack`; and that needs a victim, which was the
-    second half of the same fault. #631.
-
-    **The run-in is written now, and `c.charge_at(who=)` is the verb** --
-    its own comment names this printed line. It sets `Movement.charging`,
-    walks the runner into reach and spends the swing with `charge=True`,
-    so the +1 and every rider that reads a charge apply where
-    `c.grant_attack` gave the swing alone. `c.no_provoke` is laid before
-    the run, since that is the movement it excuses.
-
-    **The victim is ranked from the ally, not from the caster.** With the
-    move in hand the enemy no longer has to be standing beside the runner,
-    which is what the old adjacency bound was working around, so the
-    offered list is every enemy nearest-first from where the ally stands
-    and `c.charge_at` answers False if the run cannot reach it.
-
-    Still dropped: `query.charged(world, eid)`, the "usable after it
-    charges" gate.
-    """
+    """A free action as its own charge ends, hit or miss: a turn that charged has no
+    other to spend."""
     near = sorted((a for a in c.allies()
                    if a != c.me and c.distance(a) <= 10 and c.chargeable(a)), key=c.distance)
     mate = c.choose(near, "m3249a5: which ally charges") if near else None

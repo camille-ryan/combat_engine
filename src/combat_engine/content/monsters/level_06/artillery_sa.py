@@ -1393,14 +1393,12 @@ def m4120a4(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=5,
     action=STANDARD,
-    reach=AreaBurst(1, 40),
+    reach=AreaBurst(1, 40, minimum=10),
     target=EACH_ENEMY,
     attack=Attack(vs=AC, printed=15),
     damage=Damage("4d6", 0, kind=LIMITED),
-    dropped=("Range(minimum=)",),
 )
 def m4145a0(c: Cast) -> None:
-    """"Minimum range 10" has nowhere to go -- `Range` has no such field."""
     if c.strike():
         c.hit()
 

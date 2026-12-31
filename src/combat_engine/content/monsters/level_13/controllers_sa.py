@@ -3810,16 +3810,9 @@ def m4329a0(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC],
     attack=Attack(vs=WILL, printed=16),
     damage=Damage("2d12", 5, dtype=DamageType.PSYCHIC, kind=LIMITED),
-    dropped=("c.stand_costs(ActionType)",),
 )
 def m4329a1(c: Cast) -> None:
-    """Two recharge sentences, both armed on top of the die the header rolls.
-
-    "Until the end of its next turn the target must take a **standard**
-    action to stand up" is the dropped clause: `c.grant_action` makes an
-    ordinary thing cost *less*, and nothing makes one cost more -- standing
-    is priced in `actions.legal` and there is no modifier on it.
-    """
+    """Two recharge sentences, both armed on top of the die the header rolls."""
     me = c.me
     if c.first:
         _recharge_on(c, Bloodied, lambda ev: ev.actor == me)
@@ -3828,6 +3821,7 @@ def m4329a1(c: Cast) -> None:
         c.hit()
         c.slide(3)
         c.prone()
+        c.stands_as_standard(until=When.EOTNT)
 
 
 @power(

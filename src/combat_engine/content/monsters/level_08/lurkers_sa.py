@@ -888,15 +888,10 @@ def m3460a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.treat_as_enemy_for_cover()",),
 )
 def m3460a5(c: Cast) -> None:
-    """Refused in play: nothing recomputes cover with a grabbed creature's
-    own allies treated as hostile to it. `c.cover_in` lays resistance in a
-    zone by side, not a per-pair reclassification of who blocks whose line.
-    Confirmed absent: `grep -n "def treat_as_enemy" cast.py` and
-    `uv run scripts/vocab.py --brief | grep treat_as_enemy` are both
-    empty."""
+    """Whoever it holds stands in the way of its own friends' shots."""
+    c.held_is_cover()
 
 
 # ==========================================================================
@@ -1944,16 +1939,14 @@ def m5736a4(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=WILL, printed=11),
     damage=Damage("2d6", 7),
-    dropped=("c.deny_action()",),
 )
 def m5920a0(c: Cast) -> None:
-    """"Loses its minor action on its next turn" has nowhere to go -- every
-    verb in `cast.py` that touches an action grants one, and none takes a
-    category away for a future turn. The extra move for m5920 himself,
-    right now, is exact."""
+    """The extra move is part of the Hit, and only on its own turn."""
     if c.strike():
         c.hit()
-    c.extra_action(MOVE, on=c.me)
+        c.loses_action(MINOR)
+        if c.world.turn == c.me:
+            c.extra_action(MOVE, on=c.me)
 
 
 @power(

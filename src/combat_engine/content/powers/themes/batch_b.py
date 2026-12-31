@@ -2300,13 +2300,11 @@ def p16404(c: Cast) -> None:
     requires_text="you must be bloodied",
 )
 def p16405(c: Cast) -> None:
-    """`c.can_flank` is the exception `query.flankers` reads, which is
-    exactly what "is considered to be flanking" asks for."""
     who = c.target
     if who is None:
         return
     c.shift(_half_speed(c, who), who=who)
-    c.can_flank(on=who, until=When.SONT)
+    c.flanks_from_anywhere(allies=False, on=who, until=When.SONT)
 
 
 # ==========================================================================
