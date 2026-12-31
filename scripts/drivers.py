@@ -202486,6 +202486,74 @@ def the_bar_says_why_not(out: Result) -> None:
              str(why(session, me, "action_point")))
 
 
+def getting_up_says_what_it_takes(out: Result) -> None:
+    """The bar said "Stand" and no more, and a foe can make it cost the standard action or
+    ask for a roll. What it says is held to what the engine then takes. #2737."""
+    from combat_engine.api import render
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Side, Team
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Escaped
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.types import Condition
+
+    FAILS = "A failed try still uses the action"
+
+    def posed() -> tuple[Any, int, Any, Budget]:
+        session = wire_session()
+        world, me = session.world, must(session.current, "somebody's turn")
+        budget = world.need(me, Budget)
+        budget.standard = budget.minor = budget.move = 1
+        return session, me, Cast(world=world, me=me, ref="p1"), budget
+
+    def way(session: Any, me: int, kind: str) -> tuple[Any, str]:
+        options = legal(session.world, session.encounter, me)
+        n, a = next((n, a) for n, a in enumerate(options) if a.kind == kind)
+        return a, render.option_dto(session, n, a).text
+
+    session, me, c, budget = posed()
+    c.prone(on=me)
+    act, plain = way(session, me, "stand")
+    out.that(plain == "Takes your move action", "standing up says which action it takes", plain)
+    budget.move = 0
+    out.that(way(session, me, "stand")[1] == "Takes your standard action",
+             "and with the move gone, that it is paid with the standard action",
+             way(session, me, "stand")[1])
+    budget.move = 1
+    c.stands_as_standard(on=me, until=When.ENCOUNTER)
+    act, dear = way(session, me, "stand")
+    perform(session.world, session.encounter, me, act)
+    out.that(dear == "Takes your standard action" and (budget.standard, budget.move) == (0, 1),
+             "where a foe makes it dearer it says that, and that is what it takes",
+             f"{dear} {budget}")
+
+    session, me, c, budget = posed()
+    c.prone(on=me)
+    c.bonus("stand_dc", 20, on=me, until=When.ENCOUNTER)
+    act, hard = way(session, me, "stand")
+    session.world.rng.loaded = 1
+    perform(session.world, session.encounter, me, act)
+    session.world.rng.loaded = None
+    out.that(hard == f"Takes your move action. Roll Strength against DC 20. {FAILS}"
+             and budget.move == 0 and is_(session.world, me, Condition.PRONE),
+             "**where it takes a roll it says so, and that failing costs the action**", hard)
+
+    session, me, c, budget = posed()
+    foe = next(e for e, side in session.world.each(Side) if side.team is Team.ENEMY)
+    session.world.effects.apply(me, foe, When.ENCOUNTER, label="net", escape_dc=18)
+    act, net = way(session, me, "escape")
+    session.world.rng.loaded = 1
+    perform(session.world, session.encounter, me, act)
+    session.world.rng.loaded = None
+    tried = [e.skill for e in session.world.bus.log if isinstance(e, Escaped)]
+    out.that(net == "Takes your move action. Roll the better of Acrobatics and Athletics "
+             f"against DC 18. {FAILS}" and budget.move == 0
+             and len(tried) == 1 and tried[0] in ("acrobatics", "athletics"),
+             "getting out of a net says the same", f"{net} {tried}")
+    out.that(way(session, me, "end")[1] == "", "CONTROL: ending the turn says nothing of the kind")
+
+
 def the_page_is_told_of_doors(out: Result) -> None:
     """A door's card and buttons say what the engine will do with it. #2300."""
     from combat_engine.api import render
@@ -249362,6 +249430,10 @@ DRIVERS = {
     "jump_told": (
         a_jump_is_offered_and_told,
         "a jump over a danger is offered with its chance, and told in the log (#2555)",
+    ),
+    "getting_up": (
+        getting_up_says_what_it_takes,
+        "standing up and getting free say what they take and that they can fail (#2737)",
     ),
     "page_card": (
         a_card_says_what_its_page_does,
