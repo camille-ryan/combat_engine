@@ -125951,6 +125951,74 @@ def a_fang_is_weighed(out: Result) -> None:
     out.that(threat.bleeds(w, me, "p11353") == 0, "a power that costs no blood has no such price")
 
 
+def a_curse_pays_once_a_turn(out: Result) -> None:
+    """ "You can deal this extra damage only once per turn": a warlock whose friend gives them
+    an attack on another turn has it again. A ranger's is "once per round", and has not."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.content.features.warlock import CURSE
+    from combat_engine.content.items import implement_a
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, Team, World, dsl
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.events import DamageApplied
+
+    def paid(cls: str, build: str, ref: str, label: str, blow: str
+             ) -> tuple[list[int], list[int], list[int]]:
+        """What each blow paid, and what one a turn and one a round would be."""
+        w = World(Grid(20, 12), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character(cls, 5, [], race="r7", build=build), (5, 5))
+        w.need(me, Powers).known = [ref, blow]
+        foe = dummy.spawn(w, 5, (6, 5), team=Team.ENEMY)
+        w.need(foe, Health).max_hp = w.need(foe, Health).hp = 500
+        fight = Encounter(w)
+        fight.start()
+        while w.turn != me:
+            fight.advance()
+        w.rng.loaded = 19
+        dsl.use(w, me, ref, targets=[foe], spend=False)
+        got, turns, rounds = [], [], []
+        for step in ("mine", "mine again", "the foe's", "the foe's again", "mine, next round"):
+            if step in ("the foe's", "mine, next round"):
+                fight.advance()
+            turns.append((w.round, w.turn))
+            rounds.append(w.round)
+            n = len(w.bus.log)
+            w.rng.loaded = 19
+            dsl.use(w, me, blow, targets=[foe], spend=False)
+            got.append(sum(isinstance(e, DamageApplied) and e.detail == label
+                           for e in w.bus.log[n:]))
+        return (got, [int(x not in turns[:i]) for i, x in enumerate(turns)],
+                [int(x not in rounds[:i]) for i, x in enumerate(rounds)])
+
+    got, turn, once = paid("warlock", "infernal", "cf:warlock-f4", CURSE, "p1456")
+    out.that(got == turn != once, "**a curse pays once a turn, and again on somebody else's**",
+             f"{got} {turn} {once}")
+    got, turn, once = paid("ranger", "two-blade", "cf:ranger-f1", "cf:ranger-f1", "p7390")
+    out.that(got == once != turn, "a quarry pays once a round", f"{got} {turn} {once}")
+    got, turn, once = paid("warlock", "vestige", "cf:warlock-f1c11", CURSE, "p1456")
+    out.that(got == turn != once, "and so does a curse that another power has laid",
+             f"{got} {turn} {once}")
+
+    # Every row that lays the curse or pays it says so.
+    import ast
+    import pathlib
+
+    from combat_engine.content.features import strikers, warlock
+    odd, seen = [], 0
+    for home in (strikers, warlock, implement_a):
+        for node in ast.walk(ast.parse(pathlib.Path(str(home.__file__)).read_text())):
+            if not isinstance(node, ast.Call) or ast.unparse(node.func) not in (
+                    "extra_damage", "pay_extra"):
+                continue
+            said = ast.unparse(node)
+            if "CURSE" in said or "cf:warlock-f4" in said:
+                seen += 1
+                if "per_turn=True" not in said:
+                    odd.append(said)
+    out.that(seen >= 4 and not odd, "and each of the four places that pay it counts by the turn",
+             f"{seen} {odd}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -255481,6 +255549,10 @@ DRIVERS = {
     "weighs_a_fang": (
         a_fang_is_weighed,
         "the AI counts what an item costs its wearer each turn (#2749)",
+    ),
+    "curse_a_turn": (
+        a_curse_pays_once_a_turn,
+        "a warlock's curse pays once a turn, a ranger's quarry once a round",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,

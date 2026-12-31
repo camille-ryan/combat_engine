@@ -3983,8 +3983,8 @@ def i2296x1(c: Cast) -> None:
     `c.curse` only sets the state, so the curse's extra damage is armed
     here too, as `cf:warlock-f1c11` does -- **one** watch over the whole
     set under the shared `CURSE` label, because one per creature carries
-    its own latch and would pay the printed once-a-round damage several
-    times in a round.
+    its own latch and would pay the printed once-a-turn damage several
+    times in a turn.
 
     Nothing is asked in the body: `instead_of_now` puts the offer itself,
     and `instead_of` reads a menu entry already chosen. The `c.may` that
@@ -4032,7 +4032,7 @@ def i2296x1(c: Cast) -> None:
             return
         for foe in moved:
             c.curse(on=foe)
-        extra_damage(c, "1d6", applies=lambda who: who in moved, label=CURSE)
+        extra_damage(c, "1d6", applies=lambda who: who in moved, label=CURSE, per_turn=True)
 
     for boon in BOONS:
         c.pre_empt(boon, BOON, transfer, until=When.ENCOUNTER)

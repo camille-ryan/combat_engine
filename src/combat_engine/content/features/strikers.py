@@ -225,7 +225,7 @@ def extra_damage(
     per_turn: bool = False,
     armed: bool = False,
 ) -> None:
-    """Arm "once per round, when you hit X, add dice".
+    """Arm "once per round, or per turn, when you hit X, add dice".
 
     Written once because all three strikers are this and differ only in what
     counts as X. The latch is per *striker*, not per target -- hitting two
@@ -233,8 +233,8 @@ def extra_damage(
     three printed texts say.
 
     Which window is the one difference between them, and it is not
-    cosmetic. `per_turn` is the rogue's card, which says "only once per
-    turn": the rogue may pay again on somebody else's turn, off an
+    cosmetic. `per_turn` is the rogue's card and the warlock's, which say
+    "only once per turn": they may pay again on somebody else's turn, off an
     immediate action or an opportunity attack, and a per-round latch
     silently refused that. The initiative slot being played is what names a
     turn -- the round alone cannot, and the actor cannot either, because a
@@ -427,8 +427,7 @@ def rogue_bonus(c: Cast) -> None:
     than stored, which is the same reason `query` computes it: flanking ends
     the instant an ally steps away, and a stored flag would not notice.
 
-    Per **turn**, which is what this card says and the other two strikers'
-    cards do not -- so the rogue pays again on an opportunity attack in a
+    Per **turn**, so the rogue pays again on an opportunity attack in a
     round it has already paid in. See `extra_damage`.
     """
     extra_damage(
@@ -812,7 +811,7 @@ def ranger_running(c: Cast) -> None:
     once_per_turn=True,
 )
 def warlock_curse(c: Cast) -> None:
-    """Curse an enemy; hitting it pays once a round, for the rest of the fight.
+    """Curse an enemy; hitting it pays once a turn, for the rest of the fight.
 
     Several warlock powers read "if the target is cursed", and this is what
     makes that true. `c.cursed(target)` is how they ask.
@@ -820,16 +819,14 @@ def warlock_curse(c: Cast) -> None:
     The class page's whole sentence about this row is that it may be used
     **once a turn**, and that was not written: an at-will minor action with
     nothing remembering it could be laid on every enemy in reach in one
-    turn. `once_per_round` is the nearest the engine says it -- the guard is
-    keyed to `world.round`, so the one creature that takes two turns in a
-    round gets one curse across both rather than one each.
+    turn.
     """
     victim = c.target
     if victim is None:
         return
     c.curse(on=victim)
     extra_damage(
-        c, "1d6", applies=lambda target: target == victim, label="cf:warlock-f4"
+        c, "1d6", applies=lambda target: target == victim, label="cf:warlock-f4", per_turn=True
     )
 
 
