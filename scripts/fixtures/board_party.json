@@ -21,7 +21,7 @@
      "p13940",
      "p14292",
      "p1455",
-     "p7077",
+     "p16510",
      "p7885"
     ],
     "race": "r10",
@@ -39,7 +39,7 @@
     "background": "x6_300",
     "cls": "fighter",
     "feats": [
-     "f977"
+     "f973"
     ],
     "gear": [],
     "leg": "",
@@ -85,8 +85,8 @@
      "cf:cleric-templar-f1",
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
+     "p12605",
      "p12648",
-     "p13922",
      "p14247",
      "p14292",
      "p14293",
@@ -145,7 +145,7 @@
     "background": "x6_194",
     "cls": "cleric",
     "feats": [
-     "f3520"
+     "f3516"
     ],
     "gear": [],
     "leg": "",
@@ -155,7 +155,7 @@
      "cf:cleric-templar-f1",
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
-     "p12603",
+     "p10088",
      "p13940",
      "p14247",
      "p14249",
@@ -178,7 +178,7 @@
     "background": "x6_151",
     "cls": "fighter",
     "feats": [
-     "f2596"
+     "f2595"
     ],
     "gear": [],
     "leg": "",
@@ -215,7 +215,7 @@
     "cls": "cleric",
     "feats": [
      "f1393",
-     "f3175"
+     "f3157"
     ],
     "gear": [],
     "leg": "",
@@ -226,7 +226,7 @@
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
      "p12205",
-     "p12604",
+     "p12603",
      "p12647",
      "p12650",
      "p14293",
@@ -286,7 +286,7 @@
     "background": "x6_669",
     "cls": "cleric",
     "feats": [
-     "f664"
+     "f658"
     ],
     "gear": [],
     "leg": "",
@@ -296,7 +296,7 @@
      "cf:cleric-templar-f1",
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
-     "p12604",
+     "p12603",
      "p13709",
      "p14234",
      "p14272",
@@ -307,7 +307,6 @@
     "race": "r33",
     "race2": "",
     "skills": [
-     "acrobatics",
      "diplomacy",
      "heal",
      "history",
@@ -357,7 +356,7 @@
     "cls": "cleric",
     "feats": [
      "f140",
-     "f3121"
+     "f3119"
     ],
     "gear": [],
     "leg": "",
@@ -373,7 +372,7 @@
      "p1589",
      "p7073",
      "p7885",
-     "p913"
+     "p914"
     ],
     "race": "r7",
     "race2": "",
@@ -427,7 +426,7 @@
     "background": "x6_91",
     "cls": "cleric",
     "feats": [
-     "f3628"
+     "f3611"
     ],
     "gear": [],
     "leg": "",
@@ -437,14 +436,14 @@
      "cf:cleric-templar-f1",
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
+     "p13922",
      "p14234",
      "p14247",
      "p14249",
      "p14293",
      "p14293b",
      "p1455",
-     "p1589",
-     "p7076"
+     "p1589"
     ],
     "race": "r43",
     "race2": "",
@@ -452,7 +451,6 @@
      "diplomacy",
      "heal",
      "insight",
-     "nature",
      "religion"
     ],
     "worships": "x1_39"
@@ -462,7 +460,7 @@
     "background": "x6_99",
     "cls": "fighter",
     "feats": [
-     "f919"
+     "f9"
     ],
     "gear": [],
     "leg": "",
@@ -487,8 +485,7 @@
     "skills": [
      "athletics",
      "endurance",
-     "heal",
-     "stealth"
+     "heal"
     ],
     "worships": "x1_14"
    }
@@ -499,7 +496,7 @@
     "background": "x6_420",
     "cls": "cleric",
     "feats": [
-     "f2628"
+     "f2627"
     ],
     "gear": [],
     "leg": "",
@@ -509,20 +506,19 @@
      "cf:cleric-templar-f1",
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
-     "p13922",
      "p14259",
      "p14293",
      "p14293b",
      "p1455",
      "p1589",
      "p3432",
-     "p8286"
+     "p8286",
+     "p914"
     ],
     "race": "r26",
     "race2": "",
     "skills": [
      "arcana",
-     "bluff",
      "heal",
      "insight",
      "religion"
@@ -534,7 +530,7 @@
     "background": "x6_80",
     "cls": "fighter",
     "feats": [
-     "f3522"
+     "f3521"
     ],
     "gear": [],
     "leg": "",
