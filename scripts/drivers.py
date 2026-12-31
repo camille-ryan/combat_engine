@@ -123071,6 +123071,249 @@ def a_conjured_thing_makes_no_opening(out: Result) -> None:
              str(walked(beast)))
 
 
+def a_beast_has_the_skills_its_page_prints(out: Result) -> None:
+    """All 11 animal pages say what the animal is trained in, and none was: its Perception
+    was 5 too low against a foe that hides. f752 and f754 add to it. #2716, #2448."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn_companion
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Mods, Skills, Stats
+    from combat_engine.engine.skills import SKILLS, modifier
+
+    wrong, seen = [], 0
+    for row in game().execute("SELECT ref, spec FROM companion WHERE kind = 'companion'"):
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        pet = spawn_companion(w, row["ref"], (7, 7), level=4)
+        line = row["spec"].partition("Trained Skill")[2].split(". ")[0].lower()
+        # What follows the list on five pages is another trait, and names no skill.
+        said = {s for s in SKILLS if s in line[:60]}
+        mine = w.need(pet, Stats)
+        got = {s for s, a in SKILLS.items() if modifier(w, pet, s) == mine.half_level
+               + mine.mod(a) + 5}
+        seen += 1
+        if not said or got != said:
+            wrong.append((row["ref"], sorted(said), sorted(got)))
+    out.that(seen == 11 and not wrong, "**each is 5 better at what its page names, and at"
+             " nothing else**", f"{seen} {wrong[:3]}")
+
+    def keeper(*feats: str, said: str = "") -> tuple[dict[str, int], frozenset[str]]:
+        """How good the beast of a ranger with these feats is, and what its owner knows."""
+        who = chargen.Character("ranger", 4, feats=[*feats, "f166"], race="r1",
+                                build="companion", chassis="original",
+                                choices_pinned=(f"option:f754:{said}",) if said else ())
+        w = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(5))
+        me = chargen.spawn(w, who, (6, 5))
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        pet = Cast(world=w, me=me, ref="drivers").beast()
+        assert pet is not None and w.get(pet, Mods) is not None
+        return {s: modifier(w, pet, s) for s in SKILLS}, w.need(me, Skills).trained
+
+    plain, knows = keeper()
+    better, _ = keeper("f752")
+    out.that(0 < len(knows) < len(SKILLS) and {s for s in SKILLS if better[s] - plain[s] == 2}
+             == knows == {s for s in SKILLS if better[s] != plain[s]},
+             "**f752: 2 more on what its owner is trained in, and on nothing else**",
+             f"{sorted(knows)} {sorted(s for s in SKILLS if better[s] != plain[s])}")
+    taught, _ = keeper("f754", said="insight")
+    out.that({s: taught[s] - plain[s] for s in SKILLS if taught[s] != plain[s]}
+             == {"insight": 5}, "**f754: it is trained in the skill its owner picked**")
+    out.that(keeper("f754")[0] == plain, "and in nothing more when nobody was asked")
+
+
+def the_feature_must_be_what_conceals_you(out: Result) -> None:
+    """i2444x1 and four feats want the concealment of one class feature. The armor worked for
+    anybody with the feature, concealed or not, and none of them knew the feature's second
+    page, `cf:warlock-binder-f5`. #2717."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackRolled, TurnStart
+    from combat_engine.engine.movement import walk
+    from combat_engine.engine.skills import modifier
+    from combat_engine.engine.types import Team
+
+    def armed(feature: str, moved: bool, otherwise: bool = False) -> tuple[bool, int]:
+        """Has the wearer the edge on a cursed foe, and what f2082 adds to a skill."""
+        w = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        who = chargen.Character("warlock", 4, race="r1", feats=["f2082"], choices_pinned=(
+            "option:f2082:bluff", "option:f2082.2:arcana"))
+        me = chargen.spawn(w, who, (3, 5))
+        foe = dummy.spawn(w, 1, (12, 5), team=Team.ENEMY)
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = me
+        for held in list(w.effects.of(me)):
+            if held.label.startswith("cf:warlock-"):
+                w.effects.end(held, "drivers")
+        plain = modifier(w, me, "arcana")
+        for ref in (feature, "i2444x1"):
+            REGISTRY[ref].body(Cast(world=w, me=me, ref=ref))
+        c = Cast(world=w, me=me, ref="drivers", target=foe)
+        c.curse(on=foe)
+        w.bus.emit(TurnStart(actor=me, round=w.round))
+        if otherwise:
+            c.conceal(on=me, until=When.ENCOUNTER)
+        if moved:
+            walk(w, me, [(4, 5), (5, 5), (6, 5), (7, 5), (8, 5)])
+        added = modifier(w, me, "arcana") - plain
+        edge: list[bool] = []
+        w.bus.on(AttackRolled, lambda ev: edge.append(ev.advantage)
+                 if ev.attacker == me else None)
+        w.need(me, Powers).known.append("rba")
+        use(w, me, "rba", targets=[foe], spend=False)
+        assert edge, "nobody swung"
+        return edge[0], added
+
+    for feature in ("cf:warlock-f3", "cf:warlock-binder-f5"):
+        out.that(armed(feature, True) == (True, 2),
+                 f"**{feature}: concealed by it, both pay**", str(armed(feature, True)))
+        out.that(armed(feature, False) == (False, 0),
+                 f"**{feature}: not concealed, neither does**", str(armed(feature, False)))
+    out.that(armed("cf:warlock-f3", False, otherwise=True) == (False, 0),
+             "and concealment from elsewhere is no use")
+
+
+def one_trained_skill_is_better(out: Result) -> None:
+    """f165: 3 more on one skill its taker is trained in. Nobody was ever offered it, since
+    "training in the chosen skill" could not be read. #2448."""
+    from dataclasses import replace
+
+    from combat_engine.engine.skills import SKILLS
+    from combat_engine.story import Party, maker
+    from combat_engine.story.table import lay
+
+    asked: list[Any] = []
+
+    def answer(q: Any) -> int:
+        refs = [o.ref for o in q.options]
+        if q.key == "feat" and "f165" in refs:
+            q.meant = True
+            return refs.index("f165")
+        if q.key == "opens" and q.kind == "f165":
+            asked.append(q)
+            q.meant = True
+            return len(refs) - 1
+        return q.default
+
+    sheet = maker.interview(answer, cls="fighter", level=1, seed=3, show=None)
+    picks = [o.ref for q in asked for o in q.options]
+    out.that(len(asked) == 1 and set(picks) == {s.lower() for s in sheet.skills},
+             "**the maker offers it, and asks which of the hero's trained skills**",
+             f"{len(asked)} {picks} {sheet.skills}")
+    if not picks:
+        return
+
+    def rolls(feats: list[str]) -> dict[str, int]:
+        """What the hero adds to each skill when the story asks for a roll."""
+        board = lay(Party(sheets=[replace(sheet, feats=feats)]))
+        return {s: board.modifier(0, s) for s in SKILLS}
+
+    have, without = rolls(sheet.feats), rolls([f for f in sheet.feats if f != "f165"])
+    out.that({s: have[s] - without[s] for s in SKILLS if have[s] != without[s]}
+             == {picks[-1]: 3}, "**a roll in a talk is 3 better with that one, and no other**",
+             str({s: have[s] - without[s] for s in SKILLS if have[s] != without[s]}))
+
+
+def a_choice_and_not_the_hand_decides(out: Result) -> None:
+    """Five feats let their taker choose, and went by the weapon in hand or the best ability
+    whatever was said. Nobody was asked. #2448."""
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Gear, Health, Powers
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import AttackRolled, DamageRolled
+    from combat_engine.engine.types import Team
+    from combat_engine.story import maker
+
+    def swing(feat: str, said: str = "", cls: str = "fighter", ref: str = "mba",
+              give: bool = False) -> tuple[int, int, bool]:
+        """The bonus, the damage and whether the foe is marked, on one hit."""
+        w = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character(
+            cls=cls, level=4, feats=[feat], race="r1",
+            choices_pinned=(f"option:{feat}:{said}",) if said else ()), (5, 5))
+        foe = dummy.spawn(w, 1, (6, 5), team=Team.ENEMY)
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = me
+        if give:
+            mine = [a for a in legal(w, fight, me) if a.ref == feat]
+            assert mine, "nothing to use"
+            perform(w, fight, me, mine[0])
+        rolls: list[int] = []
+        hurt: list[int] = []
+        w.bus.on(AttackRolled, lambda ev: rolls.append(ev.bonus) if ev.attacker == me else None)
+        w.bus.on(DamageRolled, lambda ev: hurt.append(ev.amount) if ev.source == me else None)
+        if ref not in w.need(me, Powers).known:
+            w.need(me, Powers).known.append(ref)
+        w.rng = Rng(7)
+        w.rng.loaded = 15
+        use(w, me, ref, targets=[foe], spend=False)
+        w.rng.loaded = None
+        return rolls[0], sum(hurt), Cast(world=w, me=me, ref="drivers").marked(foe)
+
+    w = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(3))
+    arm = w.need(chargen.spawn(w, chargen.Character("fighter", 4, race="r1"), (4, 4)),
+                 Gear).main
+    assert arm is not None
+    other = "axe" if arm.group != "axe" else "hammer"
+    for feat, at in (("f233", 1), ("f1032", 0)):
+        plain = swing("f166")[at]
+        got = [swing(feat, said)[at] - plain for said in ("", arm.group, other)]
+        out.that(got == [1, 1, 0], f"**{feat}: 1 more with the kind chosen, and not with another**",
+                 f"nobody asked, {arm.group}, {other}: {got}")
+    mine, not_mine = (("two-handed", "one-handed") if arm.two_handed
+                      else ("one-handed", "two-handed"))
+    plain = swing("f166")
+    got2 = [(swing("f334", said, give=True)) for said in ("", mine, not_mine)]
+    out.that([(b - plain[0], m) for b, _, m in got2] == [(1, True), (1, True), (0, False)],
+             "**f334: 1 more and a mark, with a weapon of the kind chosen**", str(got2))
+    best, worst = swing("f1016", "int", "wizard"), swing("f1016", "cha", "wizard")
+    out.that(best == swing("f1016", "", "wizard") and best[0] > worst[0],
+             "**f1016: a swing goes by the ability chosen**", f"{best} {worst}")
+    legs = [leg for cls in ("wizard", "bard") for leg in chargen.BUILDS[cls]]
+    out.that(not any(choices._on_a_dump_stat(REGISTRY["f1016"], leg) for leg in legs),
+             "and the dealer still has it down as good for who is weak")
+    strong, weak = swing("f2206", "str", ref="p1448"), swing("f2206", "int", ref="p1448")
+    out.that(strong == swing("f2206", ref="p1448") and strong[0] > weak[0],
+             "**f2206: so does the breath**", f"{strong} {weak}")
+
+    for feat, cls, want in (("f233", "fighter", {arm.group}), ("f1032", "fighter", {arm.group}),
+                            ("f334", "ranger", {"one-handed", "two-handed"}),
+                            ("f1016", "wizard", {"int", "wis"}),
+                            ("f2206", "fighter", {"str", "int"})):
+        asked: list[Any] = []
+
+        def answer(q: Any, feat: str = feat, asked: list[Any] = asked) -> int:
+            refs = [o.ref for o in q.options]
+            if q.key != "feat" and "p1448" in refs:
+                q.meant = True
+                return refs.index("p1448")
+            if q.key == "race":
+                q.meant = True
+                return refs.index("r1")
+            if q.key == "feat" and feat in refs:
+                q.meant = True
+                return refs.index(feat)
+            if q.key == "opens" and q.kind == feat:
+                asked.append(refs)
+            return q.default
+
+        maker.interview(answer, cls=cls, level=1, seed=3, show=None)
+        out.that(len(asked) == 1 and want <= set(asked[0]) and len(asked[0]) > 1,
+                 f"{feat}: the maker asks once", str(asked))
+
+
 def feats_for_what_a_hero_was_born_with(out: Result) -> None:
     """A feat that asks for the race's own power is there for whoever has that power. #2719."""
     from combat_engine import chargen
@@ -124050,7 +124293,7 @@ def every_feat_that_chooses_asks(out: Result) -> None:
     from combat_engine import chargen
     from combat_engine.chargen import picks
     from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
-    from combat_engine.engine.components import Build, Defences, Mods, Powers
+    from combat_engine.engine.components import Build, Defences, Item, Mods, Powers, Skills
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.types import ActionType
     from combat_engine.story import maker
@@ -124059,11 +124302,13 @@ def every_feat_that_chooses_asks(out: Result) -> None:
     EACH_FIGHT = {"f1664": "before you roll initiative", "f3310": "when you roll initiative",
                   "f3404": "when you use the power", "f3530": "whenever you choose an aspect",
                   "f2989": "after each extended rest"}
-    TAKER = {"f3582": "rogue", "f2865": "wizard", "f3398": "psion"}
+    TAKER = {"f3582": "rogue", "f2865": "wizard", "f3398": "psion",
+             "f754": "ranger", "f1016": "wizard"}
 
     def hero(feat: str, cls: str = "fighter", *records: str) -> Any:
+        keeper = {"build": "companion", "chassis": "original"} if feat == "f754" else {}
         return chargen.Character(cls=cls, level=4, race="r1", feats=[feat],
-                                 choices_pinned=tuple(records))
+                                 choices_pinned=tuple(records), **keeper)
 
     def fight(who: Any, feat: str) -> tuple[int, str]:
         """How often its row asks as the fight starts, and what the hero then has."""
@@ -124086,7 +124331,10 @@ def every_feat_that_chooses_asks(out: Result) -> None:
                 w for x in cells if callable(x) and x is not fn for w in about(x)]
 
         subs = [w for sub in world.bus._subs for w in about(sub.fn)]
+        pet = Cast(world=world, me=me, ref=feat).beast()
         return len(asked) - before, repr((
+            sorted(world.need(pet, Skills).trained) if pet is not None else (),
+            [about(one.spend) for _, one in world.each(Item)],
             sorted(world.need(me, Powers).known),
             sorted(c for c in world.need(me, Build).choices if not c.startswith("option:")),
             [(m.what, m.value, about(m.when)) for m in world.need(me, Mods).items],
@@ -251898,6 +252146,22 @@ DRIVERS = {
     "conjured_no_opening": (
         a_conjured_thing_makes_no_opening,
         "a conjured thing can't strike at who walks away from it (#2711)",
+    ),
+    "beast_skills": (
+        a_beast_has_the_skills_its_page_prints,
+        "a beast is trained in what its page says, and two feats add to that (#2716)",
+    ),
+    "feature_conceals": (
+        the_feature_must_be_what_conceals_you,
+        "an armor and a feat pay only while the class feature conceals you (#2717)",
+    ),
+    "skill_focus": (
+        one_trained_skill_is_better,
+        "a feat makes one trained skill better, and asks which (#2448)",
+    ),
+    "choice_not_hand": (
+        a_choice_and_not_the_hand_decides,
+        "five feats go by what their taker chose, not by what is in hand (#2448)",
     ),
     "born_with": (
         feats_for_what_a_hero_was_born_with,

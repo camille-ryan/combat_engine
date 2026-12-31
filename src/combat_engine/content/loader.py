@@ -768,6 +768,7 @@ class Block:
     attack: int
     damage: str
     ability: Ability
+    trained: frozenset[str] = frozenset()
 
 
 _SCORES = (
@@ -799,6 +800,7 @@ def companion(ref: str) -> Block:
     # them is a point or two of damage quietly missing on the fast ones.
     mod = re.search(r"\+ (Strength|Dexterity|Constitution|Wisdom) modifier damage", spec)
     size = re.search(r"Size: (\w+)", spec)
+    skills = re.search(r"Trained Skills?: (\w+(?:, \w+)*)", spec)
     return Block(
         ref=ref,
         scores={a: one(word + r" (\d+)", 10) for word, a in _SCORES},
@@ -814,6 +816,7 @@ def companion(ref: str) -> Block:
         attack=one(r"Attack Bonus: Level \+ (\d+)", 4),
         damage=die.group(1) if die else "1d8",
         ability=Ability.DEX if mod and mod.group(1) == "Dexterity" else Ability.STR,
+        trained=frozenset(skills.group(1).lower().split(", ")) if skills else frozenset(),
     )
 
 
@@ -972,7 +975,7 @@ def spawn_companion(
     to know the block exists.
     """
     from combat_engine.engine.basic import BEAST
-    from combat_engine.engine.components import Mod
+    from combat_engine.engine.components import Mod, Skills
 
     block = companion(ref)
     hp = max(1, block.hp_base + block.hp_per_level * level)
@@ -991,6 +994,7 @@ def spawn_companion(
         Mods(items=[Mod(what="attack", value=printed - built, label=ref)]),
         Budget(),
         Powers(known=[], basic=BEAST),
+        Skills(trained=block.trained),
     )
     place(world, eid, square)
     return eid

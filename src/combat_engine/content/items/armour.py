@@ -54,6 +54,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features import CHANNEL_DIVINITY
+from combat_engine.content.features.warlock import shadowed
 from combat_engine.content.monsters.level_11.skirmishers_sc import _through_them
 from combat_engine.content.powers.avenger.oath import oath_target
 from combat_engine.content.powers.druid.forms import in_beast_form
@@ -4334,28 +4335,19 @@ def i1729x1(c: Cast) -> None:
 @power("i2444x1", level=10, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i2444x1(c: Cast) -> None:
-    """The gate was thought unsayable and is not. `c.conceal` is
-    `c.bonus`, so the concealment `cf:warlock-f3` grants is a hold wearing
-    that feature's ref as its label -- which is what tells it from
-    concealment out of a spell, a zone or the dark. The modifier itself
-    records no source; the hold that carries it does.
-
-    Laid on `AttackDeclared` rather than as a standing relation because
+    """Laid on `AttackDeclared` rather than as a standing relation because
     both halves come and go within a turn and `c.grants_advantage` takes
     no `when=`. `once=True`, so the grant is spent on the attack that
     asked for it."""
 
-    def shadowed(ev: AttackDeclared) -> None:
+    def dared(ev: AttackDeclared) -> None:
         if ev.attacker != c.me or not c.cursed(ev.target):
             return
-        if not any(
-            e.label.startswith("cf:warlock-f3") and not e.ended
-            for e in c.world.effects.of(c.me)
-        ):
+        if not shadowed(c.world, c.me):
             return
         c.grants_advantage(on=ev.target, to=c.me, until=When.EONT, once=True)
 
-    c.watch(AttackDeclared, shadowed, until=When.ENCOUNTER, on=c.me,
+    c.watch(AttackDeclared, dared, until=When.ENCOUNTER, on=c.me,
             window=Window.BEFORE)
 
 

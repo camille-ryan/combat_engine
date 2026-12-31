@@ -58,6 +58,7 @@ from combat_engine.engine import (
 from combat_engine.engine import Build as BuildState
 from combat_engine.engine.equipment import equip
 from combat_engine.engine.movement import place
+from combat_engine.engine.skills import SKILLS
 from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
@@ -6504,6 +6505,9 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     # this term in `f3788`'s own `any`, so the card reads "either of the
     # two" and now does.
     "q60": {"race": "r67"},
+    # "Training in chosen skill": trained in any will do, and the feat's own question
+    # offers no other. #2448.
+    "q215": {"any": [{"skill": s} for s in sorted(SKILLS)]},
     # -- proficiency: one named weapon, by ref ----------------------------
     # Each of these prints *"proficiency with <weapon>"* for one superior
     # weapon, and each resolves to exactly one `weapon` row. Paired by
@@ -6515,8 +6519,7 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     # *"any one-handed hammer"* and two more are predicates over a group
     # **and** a property, which neither this atom nor `weapon_prof`
     # expresses -- `weapon_prof` matches one word against group, category
-    # or slug. `q215` (*"training in chosen skill"*) is a skill and not a
-    # weapon at all.
+    # or slug.
     "q184": {"weapon": "w3711"},
     "q185": {"weapon": "w3716"},
     "q186": {"weapon": "w3719"},
@@ -13058,8 +13061,6 @@ def skills_offered(feat: str) -> tuple[tuple[str, ...], bool]:
     if got["trains"]:
         return tuple(sorted(s for s in got["trains"].split(",") if s)), False
     if feat in TRAINS_ANY:
-        from combat_engine.engine.skills import SKILLS
-
         return tuple(sorted(SKILLS)), True
     pool = {s for s in (got["trains_choice"] or "").split(",") if s}
     if got["trains_from"]:

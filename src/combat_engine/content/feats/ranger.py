@@ -50,8 +50,10 @@ from combat_engine.engine import (
     after_reroll_by,
     power,
 )
+from combat_engine.engine.components import Skills
 from combat_engine.engine.dsl import get
 from combat_engine.engine.query import team
+from combat_engine.engine.skills import SKILLS
 
 
 def _swings_at_beast(world, me: int, ev: Any) -> bool:  # noqa: ANN001
@@ -217,10 +219,14 @@ def f777(c: Cast) -> None:
 
 
 @power("f752", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, out_of_combat=True)
+       reach=PERSONAL, target=SELF)
 def f752(c: Cast) -> None:
-    """A skill bonus for the beast and nothing else. Narrative-only, the
-    way a cantrip that lights a torch is."""
+    """The beast is better at whatever its owner is trained in. A foe that hides
+    from it is up against its Perception. #2716."""
+    pet, mine = c.beast(), c.world.get(c.me, Skills)
+    if pet is not None and mine is not None:
+        c.bonus("skill", 2, on=pet, until=When.ENCOUNTER, kind="feat",
+                when=lambda ctx: ctx.get("skill") in mine.trained)
 
 
 @power("f753", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -269,9 +275,16 @@ def f753(c: Cast) -> None:
 
 
 @power("f754", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, out_of_combat=True)
+       reach=PERSONAL, target=SELF,
+       asks=("Which skill does your beast learn?",))
 def f754(c: Cast) -> None:
-    """Skill training for the beast. Not a fight."""
+    """One more trained skill for the beast. Nothing for a hero nobody asked. #2448."""
+    pet = c.beast()
+    has = c.world.get(pet, Skills) if pet is not None else None
+    pick = c.pick([s for s in sorted(SKILLS) if has is None or s not in has.trained],
+                  ask=False)
+    if has is not None and pick is not None:
+        has.trained |= {pick}
 
 
 @power("f760", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

@@ -2542,22 +2542,22 @@ def f2202(c: Cast) -> None:
 
 
 @power("f2206", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which ability does your breath go by?",))
 def f2206(c: Cast) -> None:
     """Rolls `p1448` off a chosen ability from now on.
 
     The card names the row outright, so there is nothing to resolve. The
-    *ability* is "choose one" and is settled once when the feat is taken,
-    which nothing records -- so it takes the best modifier on the sheet,
-    the same answer a player writes down and the same reading `f1103b`
-    gives its three-way choice.
+    ability is asked when the feat is taken. The best one for a hero nobody
+    asked. #2448.
 
     Attack and damage both, which is one call: `c.attack_mod` resolves
     through `Attack.ability_for`, so a damage line that says "your
     attacking ability modifier" follows the swap without being told.
     """
-    best = max(Ability, key=c.stats.mod)
-    c.rolls_with("p1448", best, on=c.me, until=When.ENCOUNTER)
+    pick = c.pick(list(Ability), ask=False, usual=max(Ability, key=c.stats.mod))
+    if pick is not None:
+        c.rolls_with("p1448", pick, on=c.me, until=When.ENCOUNTER)
 
 
 @power("f2203", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

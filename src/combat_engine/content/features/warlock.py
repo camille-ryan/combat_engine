@@ -230,6 +230,13 @@ def pay_boon(c: Cast) -> bool:
 # -- the pacts ----------------------------------------------------------
 
 
+def shadowed(world: Any, me: int) -> bool:
+    """Concealed by the class feature, and not by a zone or the dark. It is printed on two
+    pages under one name. Its watches are effects too, labelled with the bare ref. #2717."""
+    return any(e.label.startswith(("cf:warlock-f3 concealment", "cf:warlock-binder-f5 concealment"))
+               for e in world.effects.of(me))
+
+
 @power(
     "cf:warlock-f1s0",
     level=0,

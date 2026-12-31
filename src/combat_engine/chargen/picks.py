@@ -233,6 +233,8 @@ def _more_gifts(who: Character, build: Build) -> list[str]:
 
 PICKS: dict[str, Pick] = {
     NEW_GIFT: Pick("Which one do you learn to show as well?", _more_gifts),
+    "f233": Pick("Which kind of weapon do you hit harder with?", _groups),
+    "f1032": Pick("Which kind of weapon do you hit better with?", _groups),
     "f734": Pick("Which kind of implement do you hit better with?", my_kinds),
     NEW_KIND: Pick("Which kind of implement do you learn to use?", _new_kinds,
                    refused=_known_kinds, why="You can use this kind already."),
