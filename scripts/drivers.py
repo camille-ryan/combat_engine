@@ -123683,6 +123683,49 @@ def a_death_throe_answers_who_did_it(out: Result) -> None:
              str(falls("f3524", "foe attack")))
 
 
+def an_echo_waits_for_somebody_to_hit(out: Result) -> None:
+    """*"Target: your oath target in the burst"*. A daily that answers a critical was used up
+    with nobody sworn against. #2733."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import PowerUsed
+    from combat_engine.engine.types import Team
+
+    def struck(*, oath: bool, far: bool = False, die: int = 20) -> tuple[bool, int, int]:
+        """Is p5341 used, what the blow did to the hero, and what the sworn one took."""
+        world = World(bus=Bus(), grid=Grid(24, 12), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character("avenger", 10, ["p5341"], feats=["f166"]),
+                           (5, 5))
+        foe, other = (dummy.spawn(world, 10, at, team=Team.ENEMY) for at in ((6, 5), (7, 7)))
+        world.need(me, Powers).known.append("p3069")
+        world.need(foe, Powers).known = ["mba"]
+        for who in (me, foe, other):
+            world.need(who, Health).max_hp = world.need(who, Health).hp = 300
+        world.encounter = fight = Encounter(world)
+        fight.start()
+        if oath:
+            world.turn = me
+            use(world, me, "p3069", targets=[other], spend=False)
+        if far:
+            world.need(other, Position).square = (20, 5)
+        used: list[str] = []
+        world.bus.on(PowerUsed, lambda ev: used.append(ev.power))
+        world.turn, world.rng.loaded = foe, die
+        use(world, foe, "mba", targets=[me], spend=False)
+        return ("p5341" in used, 300 - world.need(me, Health).hp,
+                300 - world.need(other, Health).hp)
+
+    used, took, paid = struck(oath=True)
+    out.that(used and took == paid > 0, "the sworn one takes what the critical did",
+             f"{took} {paid}")
+    out.that(not struck(oath=False)[0], "**with nobody sworn against it isn't used up**")
+    out.that(not struck(oath=True, far=True)[0], "nor with the sworn one 15 squares off")
+    out.that(not struck(oath=True, die=17)[0], "nor for a hit that is no critical")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -252484,6 +252527,8 @@ DRIVERS = {
                      "a zone raises whoever is brought to 0 in it, and healing frees them (#2723)"),
     "death_answers": (a_death_throe_answers_who_did_it,
                       "a card that answers a fatal blow answers the enemy who struck it (#2732)"),
+    "sworn_echo": (an_echo_waits_for_somebody_to_hit,
+                   "a daily that needs a sworn target isn't spent without one (#2733)"),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
         "extra damage a power adds to its own hit is part of it (#2702)",
