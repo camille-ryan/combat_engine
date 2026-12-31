@@ -176,9 +176,13 @@ def p1401(c: Cast) -> None:
     attack=Attack(CHA, vs=FORT),
 )
 def p661(c: Cast) -> None:
+    pact = augmenting(c, "f3425")
     if c.target is not None and c.strike():
         c.damage("1d8", c.cha_mod)
         c.immobilized()
+        if pact:
+            with c.credit(pact):
+                c.cannot_attack(against=c.me, until=When.SONT)
     # The Effect line lands whether anything was hit or not, and after the
     # burst rather than before it -- so it goes on the last target, which is
     # also the one call the body gets when the burst catches nobody.

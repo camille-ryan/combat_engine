@@ -1458,7 +1458,10 @@ def m3571a3(c: Cast) -> None:
     here = c.target
     while here is not None and len(struck) < 3:
         struck.append(here)
-        c.hit(on=here, half=not c.strike(on=here))
+        if c.strike(on=here):
+            c.hit(on=here)
+        else:
+            c.hit(on=here, half=True)
         here = c.choose(sorted(
             (e for e in c.enemies() if e not in struck
              and distance_between(c.world, struck[-1], e) <= 10),

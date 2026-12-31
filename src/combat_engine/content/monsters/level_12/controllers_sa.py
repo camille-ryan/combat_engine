@@ -6497,7 +6497,10 @@ def m6537a5(c: Cast) -> None:
             ctx.get("power") == "m6537a5" and ctx.get("target") is not None
             and any(c.is_(held, on=ctx["target"])
                     for held in (Condition.SLOWED, Condition.IMMOBILIZED))))
-    c.hit(half=not c.strike())
+    if c.strike():
+        c.hit()
+    else:
+        c.hit(half=True)
     if c.last:
         c.no_provoke(until=When.EOT, on=c.me)
         c.move(10, at="fly")

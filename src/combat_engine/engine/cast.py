@@ -198,6 +198,7 @@ MOVE_KIND = "move:"
 #: can collide with, so the gates, the durations and the removal all work
 #: unchanged. `Cast.double_granted_move` writes it and `Cast.mode` reads it.
 MODE_TIMES = "mode_times:"
+MODE_PLUS = "mode_plus:"
 #: The bonus to the *check* an aid another action rolls, as against the bonus
 #: it hands out. Two different numbers on two cards that print both of them
 #: in one sentence -- "a +5 bonus to checks you make to aid another. When you
@@ -339,6 +340,7 @@ _SPENT_ON_ATTACK = frozenset({
 TERRAIN_WORDS = frozenset({
     "aquatic", "ice", "snow", "forest",
     "calm", "rough", "stormy", "rocky", "mountain",
+    "desert", "hills", "marsh", "swamp", "tundra",
     "bright", "dim light", "darkness",
     "sunlight", "moonlight", "starlight",
     "outdoors", "underground", "urban",
@@ -9947,7 +9949,11 @@ class Cast:
             from .components import Movement
 
             mv = self.world.get(mover, Movement)
-            extra = max(0, (mv.modes.get(at, 0) if mv else 0) - self.speed_of(mover))
+            has = mv.modes.get(at, 0) if mv else 0
+            # What it has already counts it in: `c.mode`.
+            if not has or squares_ < has:
+                squares_ += self._mode_plus(mover, at)
+            extra = max(0, has - self.speed_of(mover))
             if extra:
                 lent = self.bonus(
                     "speed", extra, until=When.EOT, on=mover, kind="untyped"
@@ -14245,7 +14251,7 @@ class Cast:
         # through this verb and **none** grants climbing *squares*, so
         # "climbing movement granted by powers" has exactly one referent
         # in this tree and the old note's two readings collapse to this.
-        speed = speed * self._mode_multiplier(who, name)
+        speed = speed * self._mode_multiplier(who, name) + self._mode_plus(who, name)
         had = moves.modes.get(name)
         moves.modes[name] = max(speed, had or 0)
 
@@ -14259,6 +14265,20 @@ class Cast:
             who, self.me, until, label=f"{self.ref} {name}", on_end=[undo],
             by=self.ref,
         )
+
+    def _mode_plus(self, who: int, name: str) -> int:
+        mods = self.world.get(who, Mods)
+        return mods.total(f"{MODE_PLUS}{name}", {}) if mods is not None else 0
+
+    def lengthens_mode(self, name: str, by: int = 1, *, until: When = When.ENCOUNTER,
+                       on: int | None = None) -> Effect | None:
+        """"Whenever an effect enables you to fly, you can fly 1 additional square."
+
+        Reaches a mode granted while it stands (`c.mode`) and a move made in one
+        (`c.move(at="fly")`). #2744.
+        """
+        return self.bonus(f"{MODE_PLUS}{name}", by, on=on if on is not None else self.me,
+                          until=until, kind=self.ref)
 
     def _mode_multiplier(self, who: int, name: str) -> int:
         """How much a grant of this movement mode is multiplied by. 1 normally.
@@ -15531,6 +15551,31 @@ class Cast:
             Healed, halve, until=until, window=Window.BEFORE, on=who,
             label=f"{self.ref} half healing",
         )
+
+    def flanks_from_anywhere(self, *, allies: bool = True, on: int | None = None,
+                             until: When = When.ENCOUNTER) -> Effect | None:
+        """"If you and one or more allies are adjacent to an enemy, you and those allies
+        are considered to be flanking that enemy." `allies=False` where the card says it
+        of one creature alone. #2744."""
+        return self.bonus("flanks_from_anywhere", 2 if allies else 1,
+                          on=on if on is not None else self.me,
+                          until=until, kind="power")
+
+    def immune_to_disease(self, level: int, *, on: int | None = None,
+                          until: When = When.ENCOUNTER) -> Effect | None:
+        """"Immunity to diseases of your level or lower." Asked as one is caught. #2744."""
+        return self.bonus("disease_proof", level, on=on if on is not None else self.me,
+                          until=until, kind="untyped")
+
+    def _disease_proof(self, who: int, ref: str) -> bool:
+        from combat_engine.db import game
+
+        mods = self.world.get(who, Mods)
+        safe = mods.total("disease_proof", {}) if mods is not None else 0
+        if not safe:
+            return False
+        row = game().execute("SELECT level FROM disease WHERE ref = ?", (ref,)).fetchone()
+        return row is not None and row["level"] is not None and row["level"] <= safe
 
     def cannot_be_flanked(
         self,
@@ -19235,6 +19280,8 @@ class Cast:
 
             onto.escalate = worsen
             return None
+        if self._disease_proof(who, ref):
+            return None
         caught = self.world.get(who, Afflictions) or self.world.add(
             who, Afflictions()
         )
@@ -19384,6 +19431,8 @@ class Cast:
 
         who = self._who(on)
         if who is None:
+            return None
+        if self._disease_proof(who, ref):
             return None
         caught = self.world.get(who, Afflictions) or self.world.add(
             who, Afflictions()
@@ -27137,9 +27186,11 @@ class Cast:
         pick: int = 1,
         below: int = 0,
         crit_dice: bool = False,
+        whole: bool = False,
     ) -> int:
         """Reroll faces of a damage roll **already made**, keeping the second
-        result. Returns how many dice were rerolled.
+        result. Returns how many dice were rerolled. `whole` is "reroll the roll": every
+        die, the good ones too.
 
         The reactive sibling of `c.reroll_ones`, on the `instead_of` /
         `instead_of_now` pattern, and the two are not interchangeable:
@@ -27205,9 +27256,9 @@ class Cast:
             return 0
         floor = faces // 2 + 1 if below <= 0 or below >= ANY_FACE else below
         low = sorted(
-            (face, i) for i, face in enumerate(roll.dice) if face < floor
+            (face, i) for i, face in enumerate(roll.dice) if whole or face < floor
         )
-        count = len(roll.dice) if pick >= EVERY_DIE else max(0, pick)
+        count = len(roll.dice) if whole or pick >= EVERY_DIE else max(0, pick)
         chosen = low[:count]
         if not chosen:
             return 0

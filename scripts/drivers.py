@@ -24325,8 +24325,8 @@ def themes_start_with_a_feature(out: Result) -> None:
     out.that(len(every) > 110 and not [t for t in every if not rows[t]],
              "every theme has a row for its first level", str([t for t in every if not rows[t]]))
     empty = {t for t in every if not themes.starts_with(t)}
-    out.that(empty == {"x7_889", "x7_997", "x7_1016", "x7_982"},
-             "and hands one over, but for two themes declined whole and two whose"
+    out.that(empty == {"x7_889", "x7_997", "x7_1016"},
+             "and hands one over, but for two themes declined whole and one whose"
              " row waits on the engine", str(sorted(empty)))
     out.that(not [r for t in every for r in themes.starts_with(t)
                   if REGISTRY[r].unfinished or REGISTRY[r].declined],
@@ -25381,9 +25381,9 @@ def what_a_theme_gives_later_counts_in_a_fight(out: Result) -> None:
         (both, "me", "mba"), (both, "ally", "mba"), (apart, "me", "mba"),
         (away, "ally", "mba"), (apart, "ally", "mba"), (both, "me", "p10280"))), ally=(2, 3))
         for ref in ("x7_871f5", "x7_980f10")}
-    out.that(got == {"x7_871f5": [1, 1, 0, 0, 0, 1], "x7_980f10": [1, 1, 0, 0, 0, 0]},
-             "x7_871 and x7_980 give advantage to two beside one enemy, and x7_980 in"
-             " melee only", str(got))
+    out.that(got == {"x7_871f5": [1, 1, 0, 0, 0, 1], "x7_980f10": [1, 1, 0, 0, 0, 1]},
+             "x7_871 and x7_980 give advantage to two beside one enemy, with any attack:"
+             " the book gives it for flanking without a word of melee (page 285)", str(got))
 
     def throw(spot: tuple[int, int], *, bloody: bool = False, deaf: bool = False,
               blind: bool = False) -> Callable[[Any, int, int], int]:
@@ -26707,6 +26707,7 @@ def a_player_is_asked_for_what_a_theme_leaves_open(out: Result) -> None:
         "x7_849": {1: ("opens", "x7_849f0", None)},
         "x7_853": {1: ("opens", "x7_853", 2)},
         "x7_854": {1: ("language", "x7_854", None), 5: ("skill", "x7_854f5", None)},
+        "x7_864": {5: ("opens", "x7_864f5", 5)},
         "x7_876": {1: ("opens", "x7_876f0", 3), 10: ("opens", "x7_876f10", 2)},
         "x7_915": {1: ("opens", "x7_915f0", 4)},
         "x7_917": {1: ("opens", "x7_917f0", 2), 5: ("opens", "x7_917f5", 2),
@@ -125036,6 +125037,246 @@ def healed_and_then_heard(out: Result) -> None:
     w, _, pal = answers("i1525p1", 50, 10, "pal")
     out.that(must(w.get(pal, Health), "hp").hp > 60, "**i1525p1's answer comes in time to count**",
              str(must(w.get(pal, Health), "hp").hp))
+
+
+def hero_clause_was_missing(out: Result) -> None:
+    """Hero cards that played all of their text but one clause: that clause. #2744."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Afflictions, Build, Health, Movement, Powers
+    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.events import (
+        AttackDeclared,
+        DamageApplied,
+        DamageRolled,
+        Moved,
+    )
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import flanked_by, has_combat_advantage
+    from combat_engine.engine.types import Ability, ActionType, Team
+
+    Spot = tuple[int, int]
+
+    def board(cls: str, *foes: tuple[str, Spot], words: tuple[str, ...] = (),
+              level: int = 5) -> tuple[World, Encounter, int, list[int]]:
+        world = World(bus=Bus(), grid=Grid(24, 16), rng=Rng(5))
+        world.terrain = set(words)
+        hero = chargen.spawn(world, chargen.Character(cls, level, race="r7"), (6, 6))
+        them = [loader.spawn(world, ref, at, team=Team.ENEMY) for ref, at in foes]
+        for eid in (hero, *them):
+            world.need(eid, Health).max_hp = world.need(eid, Health).hp = 500
+        fight = world.encounter = Encounter(world)
+        fight.start()
+        return world, fight, hero, them
+
+    def has(world: World, who: int, *refs: str) -> None:
+        for ref in refs:
+            world.need(who, Powers).known.append(ref)
+            if get(ref).action is ActionType.NONE and not get(ref).triggers:
+                must(use(world, who, ref, spend=False), ref)
+
+    def friend(world: World, at: Spot) -> int:
+        pal = chargen.spawn(world, chargen.Character("cleric", 5, race="r7"), at)
+        world.need(pal, Health).max_hp = world.need(pal, Health).hp = 500
+        return pal
+
+    # A flight one square longer.
+    flown = []
+    for held in ((), ("x7_955f5",)):
+        world, _fight, hero, _ = board("fighter", ("m80", (20, 12)))
+        has(world, hero, *held)
+        c = Cast(world=world, me=hero, ref="drivers")
+        c.mode("fly", 4)
+        flying = world.need(hero, Movement).modes["fly"]
+        c.mode("climb", 4)
+        climbing = world.need(hero, Movement).modes["climb"]
+        steps = []
+        for at in ("fly", ""):
+            world, _fight, hero, _ = board("fighter", ("m80", (23, 6)))
+            has(world, hero, *held)
+            world.decider = lambda _w, _k, options, _p="": max(
+                options, key=lambda o: o[0] if isinstance(o, tuple) else 0)
+            c = Cast(world=world, me=hero, ref="drivers")
+            pace = c.speed_of(hero)
+            c.move(pace, at=at)
+            steps.append(sum(isinstance(ev, Moved) and ev.actor == hero
+                             for ev in world.bus.log) - pace)
+        flown.append((flying, climbing, *steps))
+    out.that(flown == [(4, 4, 0, 0), (5, 4, 1, 0)],
+             "**x7_955f5: a flight somebody gives it goes one square further, and no walk does**",
+             str(flown))
+
+    # Flanking from any side.
+    def sides(held: bool, spot: Spot) -> tuple[bool, bool, bool]:
+        world, _fight, hero, (foe,) = board("fighter", ("m80", (7, 6)))
+        pal = friend(world, spot)
+        if held:
+            has(world, hero, "x7_980f10")
+        return (flanked_by(world, foe, hero), flanked_by(world, foe, pal),
+                has_combat_advantage(world, hero, foe, "mba"))
+
+    got = [sides(True, (6, 7)), sides(False, (6, 7)), sides(True, (4, 6)), sides(False, (8, 6))]
+    out.that(got == [(True,) * 3, (False,) * 3, (False,) * 3, (True,) * 3],
+             "**x7_980f10: hero and ally beside an enemy flank it from any two sides**", str(got))
+    world, _fight, hero, (foe,) = board("fighter", ("m80", (7, 6)))
+    pals = [friend(world, (6, 7)), friend(world, (6, 5)), friend(world, (3, 3))]
+    has(world, hero, "x7_980f10")
+    place(world, hero, (3, 4))
+    out.that(not any(flanked_by(world, foe, p) for p in pals),
+             "and nobody does while the hero is somewhere else")
+
+    # And two that say it of one creature alone.
+    alone = []
+    for ref in ("p16405", "i1308p1", ""):
+        world, _fight, hero, (foe,) = board("fighter", ("m80", (7, 6)))
+        pal = friend(world, (6, 7))
+        world.need(hero, Health).hp = 100
+        if ref:
+            world.need(hero, Powers).known.append(ref)
+            whom = [pal] if ref == "p16405" else None
+            must(use(world, hero, ref, targets=whom, spend=False), ref)
+        place(world, pal, (6, 7))
+        alone.append((flanked_by(world, foe, hero), flanked_by(world, foe, pal)))
+    out.that(alone == [(False, True), (True, False), (False, False)],
+             "**p16405's ally and i1308p1's owner flank so too, and the one beside them does not**",
+             str(alone))
+
+    # No disease of its level or lower.
+    by_level = {r["ref"]: r["level"] for r in loader.game().execute(
+        "SELECT ref, level FROM disease WHERE level IS NOT NULL ORDER BY level")}
+    low = next(r for r, n in by_level.items() if n <= 5)
+    high = next(r for r, n in by_level.items() if n > 5)
+    ill = []
+    for held in ((), ("x7_982f0",)):
+        world, fight, hero, (foe,) = board("fighter", ("m80", (7, 6)))
+        has(world, hero, *held)
+        c = Cast(world=world, me=foe, ref="m80a0")
+        world.rng.loaded = 1
+        c.contract(low, on=hero)
+        c.contract(high, on=hero)
+        sick = world.get(hero, Afflictions)
+        ill.append(sorted(sick.contracted) if sick else [])
+        exposed = c.expose(next(r for r, n in by_level.items() if n <= 5 and r != low), on=hero)
+        ill.append(bool(exposed))
+    out.that(ill == [sorted((low, high)), True, [high], False],
+             "**x7_982f0: safe from a disease of level 5, not from a harder one**", str(ill))
+
+    # The land it knows.
+    def strides(words: tuple[str, ...], pick: str = "") -> bool:
+        world, _fight, hero, _ = board("fighter", ("m80", (20, 12)), words=words)
+        if pick:
+            world.need(hero, Build).choices |= {f"option:x7_864f5:{pick}"}
+        before = {e.id for e in world.effects.of(hero)}
+        has(world, hero, "x7_864f5")
+        return any(e.id not in before for e in world.effects.of(hero))
+
+    got = [strides(("forest",)), strides(("desert",)), strides(("desert",), "desert"),
+           strides(("hills",), "mountain"), strides(("marsh",), "swamp"),
+           strides(("tundra",), "snow"), strides((), "snow")]
+    out.that(got == [True, False, True, True, True, True, False],
+             "**x7_864f5: rough ground is no trouble in the land it picked, and only there**",
+             str(got))
+
+    # One left out of its attacks.
+    for ref, level in (("p661", 5), ("p1351", 7)):
+        seen = []
+        for feat in ("f3425", ""):
+            world, fight, hero, (foe,) = board("warlock", ("m80", (7, 6)), level=level)
+            pal = friend(world, (8, 6))
+            world.need(hero, Powers).known += [ref, *filter(None, [feat])]
+            world.decider = lambda _w, _k, options, _p="": (
+                options[0])
+            while world.turn != hero:
+                fight.advance()
+            world.rng.loaded = 19
+            use(world, hero, ref, targets=[foe], spend=False)
+            place(world, hero, (6, 6))
+            c = Cast(world=world, me=foe, ref="m80a0")
+            for _ in range(2):
+                start = len(world.bus.log)
+                c.basic(on=hero)
+                c.basic(on=pal)
+                seen.append([ev.target == hero for ev in world.bus.log[start:]
+                             if isinstance(ev, AttackDeclared) and ev.attacker == foe
+                             and not ev.cancelled])
+                fight.advance()
+                while world.turn != hero:
+                    fight.advance()
+        out.that(seen == [[False], [True, False], [True, False], [True, False]],
+                 f"**{ref} boosted by f3425: it can't attack the hero until their next turn**",
+                 str(seen))
+
+    # What it costs to leave a summons to itself.
+    world, fight, hero, (foe,) = board("wizard", ("m80", (14, 6)))
+    while world.turn != hero:
+        fight.advance()
+    world.need(hero, Powers).known.append("p11840")
+    use(world, hero, "p11840", origin=(9, 6), spend=False)
+
+    def tolls() -> int:
+        return sum(isinstance(ev, DamageApplied) and ev.target == hero and ev.source == hero
+                   for ev in world.bus.log)
+
+    fight.spend(hero, ActionType.STANDARD)
+    free = tolls()
+    fight.advance()
+    while world.turn != hero:
+        fight.advance()
+    paid = [tolls()]
+    for cost in (ActionType.STANDARD, ActionType.MOVE, ActionType.MINOR):
+        fight.spend(hero, cost)
+        paid.append(tolls())
+    out.that((free, paid) == (0, [0, 1, 2, 2]),
+             "**p11840 left without an order: 1d6 for a standard or a move, none for a minor**",
+             f"{free} {paid}")
+
+    # A damage roll made again.
+    def rolled(attack: bool, damage: bool, face: int = 15) -> tuple[int, int, int]:
+        """How often it was asked, how often allies paid, and the die rolls made."""
+        world, _fight, hero, (foe,) = board("wizard", ("m80", (9, 6)))
+        pal = friend(world, (4, 4))
+        world.need(hero, Powers).known += ["p14545", "p16699"]
+        asked = []
+
+        def says(_w: Any, kind: str, options: Any, prompt: str = "", *_a: Any) -> Any:
+            if "second result" in str(prompt):
+                asked.append(prompt)
+                return options[0 if (attack if len(asked) == 1 else damage) else 1]
+            # "p16699" to answer with it; no reroll of anybody else's.
+            return "p16699" if "p16699" in options else options[0]
+
+        world.decider = says
+        world.rng.loaded = face
+        use(world, hero, "p14545", targets=[foe], spend=False)
+        hurt = [ev for ev in world.bus.log if isinstance(ev, DamageApplied) and ev.target == pal]
+        blow = next((ev for ev in world.bus.log if isinstance(ev, DamageRolled)
+                     and ev.target == foe), None)
+        return len(asked), len(hurt), blow.amount if blow else -1
+
+    got = [rolled(False, False), rolled(False, True), rolled(True, True)]
+    out.that([g[:2] for g in got] == [(2, 0), (2, 1), (1, 1)] and got[1][2] != got[0][2],
+             "**p16699 rolls the damage again too, once for each daily, and allies pay once**",
+             str(got))
+
+    # A boon on Strength checks, by what is underfoot.
+    boons = []
+    for ground, held in (("stone", True), ("earth", True), ("wood", True), ("stone", False)):
+        world, _fight, hero, _ = board("fighter", ("m80", (20, 12)))
+        world.grid.ground = ground
+        if held:
+            has(world, hero, "i2603x1")
+        c = Cast(world=world, me=hero, ref="drivers")
+        got = []
+        for ask in (lambda c=c: c.check("athletics"), lambda c=c: c.ability_check(Ability.STR)):
+            world.rng.loaded = 10
+            got.append(ask().total)
+        boons.append(got)
+    bare = boons[-1]
+    out.that([[n - b for n, b in zip(row, bare, strict=True)] for row in boons]
+             == [[2, 2], [2, 2], [0, 0], [0, 0]],
+             "**i2603x1: +2 to Athletics and to Strength checks, on stone or earth only**",
+             str(boons))
 
 
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
@@ -254005,6 +254246,10 @@ DRIVERS = {
     "healed_first": (
         healed_and_then_heard,
         "whoever waits for a heal looks once the hit points are on (#2742)",
+    ),
+    "hero_clause": (
+        hero_clause_was_missing,
+        "a hero's card plays the clause it missed (#2744)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,

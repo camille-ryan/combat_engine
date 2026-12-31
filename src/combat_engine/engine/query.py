@@ -3882,6 +3882,12 @@ def _side_conjurations(world: World, eid: int) -> list[int]:
     ]
 
 
+def _flanks_anyhow(world: World, eid: int) -> int:
+    """`c.flanks_from_anywhere`: 1 for itself, 2 for the allies beside the enemy as well."""
+    mods = world.get(eid, Mods)
+    return mods.total("flanks_from_anywhere", {}) if mods is not None and mods.items else 0
+
+
 def _barred_from_flanking(world: World, eid: int) -> bool:
     """Is this creature under a printed "cannot flank" clause?
 
@@ -4061,7 +4067,13 @@ def flanked_by(
                 for b in pair[n + 1:]:
                     if world.grid.flanks(a, b, space):
                         return True
-    for mate in flankers(world, attacker):
+    mates = flankers(world, attacker)
+    # "You and those allies are considered to be flanking": no line through it. #2744.
+    own = _flanks_anyhow(world, attacker) > 0
+    if any((own or _flanks_anyhow(world, e) > 1) and e != target and can_act(world, e)
+           and _near(world, e, space) for e in mates):
+        return True
+    for mate in mates:
         # **`can_act` needs no exception for a conjuration**, and a plant
         # is what established that: a waiver was written here on the
         # reasoning that "a conjuration never acts, so the furniture rule

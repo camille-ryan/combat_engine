@@ -6418,10 +6418,7 @@ def i1159p1(c: Cast) -> None:
     target=SELF,
 )
 def i1308p1(c: Cast) -> None:
-    """`c.can_flank` is the modifier the flanking question reads to make an
-    exception of somebody, which is exactly "you count as flanking whenever
-    an ally is also adjacent"."""
-    c.can_flank(on=c.me, until=When.EONT)
+    c.flanks_from_anywhere(allies=False, on=c.me, until=When.EONT)
 
 
 @power(

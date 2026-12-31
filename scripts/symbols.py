@@ -721,7 +721,8 @@ CATEGORIES: dict[str, dict] = {
                 # so the answer reads where it is then. Read by
                 # `actions._recovery`, the one place standing is offered.
                 "cannot_stand", "stands_as_standard", "cannot_escape", "loses_action",
-                "past_temp_hp", "lose_temp_hp", "passes_traps", "unseen_from",
+                "flanks_from_anywhere", "immune_to_disease",
+                "lengthens_mode", "past_temp_hp", "lose_temp_hp", "passes_traps", "unseen_from",
                 "shifts_only_beside", "less_healing",
                 # Beside `cannot_be_flanked` and not folded into it:
                 # that one is about being flanked and this is about

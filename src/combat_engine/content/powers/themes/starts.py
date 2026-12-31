@@ -440,11 +440,11 @@ def x7_940f0(c: Cast) -> None:
 
 
 @power("x7_982f0", level=0, cls="x7_982", usage=ENCOUNTER,
-       action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET,
-       todo=("c.immune(disease=)",))
+       action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def x7_982f0(c: Cast) -> None:
     """No ageing, which nothing here does, and no disease of the hero's level or
-    lower. `c.contract` and `c.expose` ask nobody before one is caught."""
+    lower."""
+    c.immune_to_disease(c.level, on=c.me)
 
 
 # -- x7_997 -----------------------------------------------------------------

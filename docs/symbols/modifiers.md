@@ -58,7 +58,7 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - Roll a skill check again. `keep` is new, best or worst.
 - `c.reroll_damage(self, *, keyword: 'Keyword | None' = None, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - "Roll the damage twice and use the higher result."
-- `c.reroll_faces(self, *, ev: 'Any' = None, pick: 'int' = 1, below: 'int' = 0, crit_dice: 'bool' = False) -> 'int'`
+- `c.reroll_faces(self, *, ev: 'Any' = None, pick: 'int' = 1, below: 'int' = 0, crit_dice: 'bool' = False, whole: 'bool' = False) -> 'int'`
   - Reroll faces of a damage roll **already made**, keeping the second
 - `c.reroll_initiative(self, *, on: 'int | None' = None) -> 'int'`
   - Take a new initiative check and move in the order. Returns the roll.
@@ -202,6 +202,8 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - "Your <row> is considered an arcane attack power."
 - `c.flanks_alone(self, *, on: 'int | None' = None, until: 'When' = <When.SONT: "start of source's next turn">) -> 'Effect | None'`
   - "You can flank with yourself."
+- `c.flanks_from_anywhere(self, *, allies: 'bool' = True, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+  - "If you and one or more allies are adjacent to an enemy, you and those allies
 - `c.flanks_from_reach(self, *, within: 'int' = 1, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - "You are considered to occupy a square you can reach, to flank."
 - `c.forbid(self, ref: 'str' = '', *, keyword: 'Keyword | None' = None, lacking: 'Keyword | None' = None, usage: 'Usage | Sequence[Usage] | None' = None, action: 'ActionType | Sequence[ActionType] | None' = None, weapon: 'str | Sequence[str]' = (), only: 'str | Sequence[str]' = (), attacks_only: 'bool' = False, ran_out: 'bool' = False, on: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>) -> 'Effect | None'`
@@ -216,6 +218,10 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - Lay a printed weapon property on that creature's weapons. Returns how many.
 - `c.ignore_requirement(self, ref: 'str', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[Any, int], bool] | None' = None) -> 'Effect | None'`
   - One named row's printed Requirement is met, while `when` holds.
+- `c.immune_to_disease(self, level: 'int', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+  - "Immunity to diseases of your level or lower." Asked as one is caught. #2744.
+- `c.lengthens_mode(self, name: 'str', by: 'int' = 1, *, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, on: 'int | None' = None) -> 'Effect | None'`
+  - "Whenever an effect enables you to fly, you can fly 1 additional square."
 - `c.less_healing(self, amount: 'int', *, on: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>) -> 'Effect | None'`
   - "The target regains 5 fewer hit points than normal from healing effects." #2737.
 - `c.lose_temp_hp(self, amount: 'int', *, on: 'int | None' = None) -> 'int'`

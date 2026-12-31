@@ -4190,11 +4190,13 @@ def i2442x1(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=SELF,
-    out_of_combat=True,
 )
 def i2603x1(c: Cast) -> None:
     """Skill and ability checks, and the line says outright that it is not
-    Strength-based attacks."""
+    Strength-based attacks. What is underfoot is asked as each is rolled."""
+    for what in ("skill:athletics", "ability:str"):
+        c.bonus(what, 2, on=c.me, until=When.ENCOUNTER, kind="item",
+                when=lambda _ctx: c.surface("earth", "stone"))
 
 
 @power(
