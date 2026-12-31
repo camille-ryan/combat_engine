@@ -133922,6 +133922,31 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
                  "and after the third time it is the place's own line, and nothing made up", got)
         got = Talk(scene()).say("I look at the ladle. any marks on it?", bad)
         out.that("nothing about it stands out" in got, "or nothing stands out, with none", got)
+    # A page with a noisy crowd had its voices turned down three times, half a minute. #2721.
+    for heard_there in ("You hear voices and laughter over it.", "You see someone lean on it."):
+        for tells, told in ((" The market outside is busy.", True), (" The door is shut.", False)):
+            talk = Talk(scene(tells=tells))
+            got = talk.say(LOOK, heard_there)
+            out.that((got == heard_there) == told and len(talk.sent) == (1 if told else 3),
+                     f"{'with' if told else 'without'} a crowd on the page, "
+                     f"{'told at once' if told else 'not told'}: {heard_there}", got)
+    got = Talk(scene(tells=" The market outside is busy.")).say(LOOK, "You see fresh footprints.")
+    out.that("footprints" not in got, "and a crowd lets in no clue that isn't one of a crowd", got)
+    # "Trips over his own feet" was said as "trips over my own feet". #2720.
+    for bad in ("Trips over my own feet, and sits.", "Trips over his own feet, and sits."):
+        talk = Talk(scene(voice="quiet, trips over his own feet"))
+        got = talk.say("Good evening to you, Halvard.", bad, "Evening. Sit where you like.")
+        out.that("feet" not in got and "Sit where you like" in got,
+                 f"nobody says aloud the note on how they speak: {bad}", got)
+        talk = Talk(scene(voice="quiet, trips over his own feet"), small=True)
+        got = talk.say("what do you put in the soup?", bad, "Onions, mostly.")
+        out.that("feet" not in got and "Onions" in got and len(talk.sent) == 2
+                 and "own feet" in talk.sent[0] and "own feet" not in talk.sent[1]
+                 and "peace" not in talk.sent[1],
+                 "nor in small talk, and it is asked again without the note in view", got)
+    got = Talk(scene(voice="quiet, trips over his own feet")).say(
+        "Good evening to you, Halvard.", "Mind your own feet, the floor is wet.")
+    out.that("feet" in got, "and may say a word or two that is in it", got)
     talk = Talk(scene())
     got = talk.say(LOOK, "You see a long scratch across the base. You find gold.")
     out.that(got == "You see a long scratch across the base." and len(talk.sent) == 1,

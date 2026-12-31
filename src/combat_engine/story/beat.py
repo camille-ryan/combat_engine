@@ -1229,13 +1229,6 @@ def _to_the_word(one: str, two: str) -> bool:
     return bool(a) and a == b
 
 
-def _reads_out(says: str, voice: str) -> bool:
-    """Four words running of how somebody speaks, said aloud."""
-    words = _bare(voice)
-    said = " ".join(_bare(says))
-    return any(" ".join(words[n:n + 4]) in said for n in range(len(words) - 3))
-
-
 def _new_names(says: str, known: str) -> list[str]:
     """Names in an answer that nothing on record has."""
     # "Yes, Master" names nobody.
@@ -1526,6 +1519,12 @@ _CLUE = re.compile(
     r"locks?|locked|mechanisms?|levers?|doors?|doorways?|hatch|writing|written|letters?|runes?|"
     r"symbols?|sigils?|carv\w+|engrav\w+|inscri\w+|voices?|whisper\w*|laugh\w*|figures?|"
     r"shadows?|somebody|someone|suddenly|leading|heading|recent(?:ly)?|fresh)\b", re.I)
+
+#: Where the page has a crowd, or the noise of one, these are no news. #2721.
+_CROWD = re.compile(
+    r"\b(?:crowd\w*|busy|bustl\w*|noisy|noise from|alehouse|tavern|taproom|inn|market\w*|stalls?|"
+    r"bazaar|festival|customers|patrons|townsfolk|villagers|drinkers|revel\w*)\b", re.I)
+_OF_A_CROWD = re.compile(r"(?:voices?|laugh\w*|somebody|someone)$", re.I)
 
 #: Skills that no look is a try at.
 _OF_HANDS = frozenset(("athletics", "acrobatics", "thievery", "stealth", "endurance", "bluff",
@@ -2905,7 +2904,7 @@ class Director:
                 # asked: did you wait for your escort? 2.
                 says = PUT_OFFS[3]
                 break
-            if not again and _reads_out(says, npc.voice):
+            if not again and whosays.reads_out(says, npc.voice):
                 # Some are written as stage directions, and it read them out.
                 # asked: which way is it to the hold? 2.
                 told[0] = who.removesuffix(voice)
@@ -3031,6 +3030,11 @@ class Director:
             # What it said before comes back in front of the answer, and it goes on and on.
             says = whosays.new_only(says, before)
             says = " ".join(x.strip() for x in re.findall(r"[^.!?]+[.!?]*", says)[:3])
+            if whosays.reads_out(says, npc.voice):
+                # asked: when did you last eat? "Trips over my own feet." #2720.
+                told[0] = f"YOU ARE {npc.name}. {npc.looks}."
+                self.refused.append("they said how they speak")
+                continue
             big = [w for w in _BIG.findall(says) if w.lower() not in have]
             if says and not big and not _empty(says) and not in_another_script(says) \
                     and not _new_names(says, known) \
@@ -3850,8 +3854,11 @@ class Director:
             "party": list(playing.party),
             "kinds": list(playing.party.values())}
 
+        crowd = _CROWD.search(" ".join((scene.seen, *true)))
+
         def amiss(line: str) -> str:
-            big = [w for x in (_BIG, _CLUE) for w in x.findall(line) if w.lower() not in have]
+            big = [w for x in (_BIG, _CLUE) for w in x.findall(line) if w.lower() not in have
+                   and not (crowd and _OF_A_CROWD.match(w))]
             return ("it was in another alphabet" if in_another_script(line) else
                     f'you brought in "{big[0]}"' if big else
                     "you brought in a name" if _new_names(line, known) else
