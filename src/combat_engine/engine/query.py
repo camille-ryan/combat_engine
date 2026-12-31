@@ -682,6 +682,21 @@ def struck_with(world: World, eid: int, by: Any, *words: str, hands: int = 0,
             and (not prop or prop in arm.properties))
 
 
+def rolled_with(world: World, eid: int, by: Any, ability: Ability) -> bool:
+    """Does this creature make that attack with this ability?
+
+    For a card that says *"your Charisma attacks"*. An attack may offer two abilities, or
+    take one from its holder, so what is printed on it is not the answer. `by` is the
+    context of a roll or a blow, or an attack event. #2727.
+    """
+    from .dsl import get
+
+    ref = str((by.get("power") if isinstance(by, dict) else by.power) or "")
+    line = getattr(get(ref), "attack", None)
+    return (line is not None and line.ability is not None
+            and line.ability_for(world, eid, ref) is ability)
+
+
 #: The slots of a thing that is held and attacked with, not worn.
 IN_HAND = ("weapon", "implement")
 

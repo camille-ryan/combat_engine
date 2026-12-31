@@ -100,6 +100,7 @@ from combat_engine.engine.components import Gear as _Gear
 from combat_engine.engine.components import Powers as _Powers
 from combat_engine.engine.dsl import PROVOKING_KINDS
 from combat_engine.engine.query import (
+    rolled_with,
     struck_with,
     types_of,
 )
@@ -1635,10 +1636,7 @@ def i791p1(c: Cast) -> None:
     me = c.me
 
     def gate(ctx: dict[str, Any]) -> bool:
-        p = get(ctx.get("power") or "")
-        return (
-            p is not None and p.attack is not None and p.attack.ability is STR
-        )
+        return rolled_with(c.world, me, ctx, STR)
 
     held = [
         c.bonus("attack", delta, on=me, until=When.EONT, when=gate),

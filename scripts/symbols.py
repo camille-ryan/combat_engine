@@ -1794,7 +1794,7 @@ READERS: dict[str, list[str]] = {
     # this file -- so it goes beside the other target numbers rather than
     # earning a section of one.
     "attacking and defending": [
-        "struck_with",
+        "struck_with", "rolled_with",
         # **Not beside `feat_categories`, despite being its sibling in
         # code.** That one is in "who, and whose side" because it answers
         # what the *character* is; this answers what the *power* is, and

@@ -12305,7 +12305,12 @@ def _fits(p, build: Build) -> bool:  # noqa: ANN001
         return leg == build.name
     if p.attack is None or p.attack.ability is None:
         return True
-    return p.attack.ability is build.primary
+    from combat_engine.engine.dsl import Pick
+
+    # A line may offer several, or take its holder's own. #2728.
+    offers = p.attack.ability
+    return build.primary in (offers if isinstance(offers, tuple) else (offers,)) \
+        or isinstance(offers, Pick)
 
 
 def _leans_on(declared, build: Build) -> int:  # noqa: ANN001

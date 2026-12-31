@@ -123433,9 +123433,10 @@ def the_ability_an_attack_rolled(out: Result) -> None:
     from combat_engine.engine import Bus, Grid, Rng, World
     from combat_engine.engine.components import Powers, Stats
     from combat_engine.engine.dsl import REGISTRY, use
-    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.events import AttackRolled, DamageApplied
+    from combat_engine.engine.query import distance_between
     from combat_engine.engine.turns import Encounter
-    from combat_engine.engine.types import Ability, Team
+    from combat_engine.engine.types import Ability, Relation, Team
 
     def board(row: str, *known: str, **mods: int) -> tuple[World, int, int, list[int]]:
         world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
@@ -123444,7 +123445,7 @@ def the_ability_an_attack_rolled(out: Result) -> None:
         for a in Ability:
             world.need(me, Stats).scores[a] = 10 + 2 * mods.get(a.value, 0)
         foe = dummy.spawn(world, 1, (6, 5), team=Team.ENEMY)
-        world.need(me, Powers).known += [r for r in (row, *known) if r[0] == "p"]
+        world.need(me, Powers).known += [*([row] if row[0] == "p" else []), *known]
         fight = Encounter(world)
         fight.start()
         world.turn = me
@@ -123472,6 +123473,84 @@ def the_ability_an_attack_rolled(out: Result) -> None:
                  and p.usage.value == "at-will" and p.attack.ability is Ability.INT
                  and p.reach.kind == "ranged" and not p.todo)
     out.that(stung(plain, int=3, cha=5) == 3, "and the one there is for an attack with one", plain)
+
+    def flung(breath: str, **mods: int) -> int:
+        world, me, foe, got = board("p14171", breath, **mods)
+        world.rng.loaded = 15
+        use(world, me, breath, targets=[foe], spend=False)
+        return sum(got)
+
+    out.that((flung("p1448", str=4, con=1), flung("p1448", str=1, con=3)) == (4, 3),
+             "**p14171 pays the better one for an attack that offers several**",
+             f"{flung('p1448', str=4, con=1)} {flung('p1448', str=1, con=3)}")
+
+    # -- "your Charisma attacks", asked of one that offers two. #2727.
+    def pays(row: str, shot: str, key: str, **mods: int) -> bool:
+        """Whether a blow with it is worth more once that row stands."""
+        from combat_engine.engine.resolve import _mods
+
+        sums = []
+        for on in (False, True):
+            world, me, _, _ = board("f166", shot, **mods)
+            if on:
+                world.need(me, Powers).known.append(row)
+                use(world, me, row, targets=[me], spend=False)
+            sums.append(_mods(world, me, key, {"power": shot}))
+        return sums[1] > sums[0]
+
+    for row, key, a in (("f2286", "damage", "con"), ("i1709p1", "attack", "cha"),
+                        ("i985p1", "attack", "cha"), ("p13520", "attack", "cha")):
+        b = "cha" if a == "con" else "con"
+        out.that(pays(row, "p1333", key, **{a: 4, b: 1}) and not pays(
+            row, "p1333", key, **{a: 1, b: 4}),
+            f"**{row}: p1333 is one of those when the hero rolls it so, and only then**")
+    for row, key, a in (("i1519p1", "attack", "int"), ("p13522", "attack", "int"),
+                        ("p13513", "damage", "str")):
+        shot = plain if a == "int" else "mba"
+        out.that(pays(row, shot, key, **{a: 3}) and not pays(row, "p1333", key, **{a: 3}),
+                 f"{row} pays on its own kind of attack, and not on another")
+    out.that(pays("i791p1", "mba", "attack", cha=4, str=1)
+             and not pays("i791p1", plain, "attack", cha=4, str=1),
+             "and i791p1 on a Strength attack")
+
+    # -- the two abilities a card names, and no other. #2726.
+    def rolls(shot: str, **mods: int) -> int:
+        world, me, foe, _ = board("f166", shot, **mods)
+        seen: list[int] = []
+        world.bus.on(AttackRolled, lambda ev: seen.append(ev.total)
+                     if ev.attacker == me and ev.power == shot else None)
+        world.rng.loaded = 10
+        world.relations.set(Relation.GRANTS_CA_TO, foe, me)
+        use(world, me, shot, targets=[foe], spend=False)
+        return must(seen, shot)[0]
+
+    for shot, first in (("f2103b", "dex"), ("f2105b", "dex"),
+                        ("f2106b", "str"), ("f2108b", "str")):
+        bare = rolls(shot)
+        got = [rolls(shot, **mods) - bare for mods in (
+            {first: 4, "cha": 2}, {first: 1, "cha": 4}, {"con": 5, first: 1})]
+        out.that(got == [4, 4, 1], f"**{shot} rolls with the better of its two, once**", f"{got}")
+    far = []
+    for seed in range(8):
+        world, me, foe, _ = board("f166", "f2105b", dex=3)
+        spots: list[bool] = []
+        world.bus.on(AttackRolled, lambda ev, w=world, a=me, b=foe, s=spots: s.append(
+            distance_between(w, a, b) == 1) if ev.attacker == a else None)
+        world.rng.loaded = 1 + seed
+        use(world, me, "f2105b", targets=[foe], spend=False)
+        far.append(spots)
+    out.that(all(spots == [True, True] for spots in far),
+             "**f2105b comes up beside its target for both blows, hit or miss**", f"{far}")
+
+    # -- and who is dealt one. #2728.
+    for shot, cls in (("p7241", "paladin"), ("p12888", "warlock")):
+        row = REGISTRY[shot]
+        fits = {leg.name: chargen._fits(row, leg) for leg in chargen.BUILDS[cls]}
+        want = {leg.name: leg.primary in must(row.attack, shot).ability
+                for leg in chargen.BUILDS[cls]}
+        out.that(any(fits.values()) and all(
+            fits[n] or not want[n] for n in fits), f"the dealer has {shot} down for its {cls}",
+            f"{fits}")
 
 
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:

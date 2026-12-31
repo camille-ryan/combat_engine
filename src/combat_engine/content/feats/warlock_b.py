@@ -77,6 +77,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Health, Position
 from combat_engine.engine.events import Bloodied
 from combat_engine.engine.grid import spread
+from combat_engine.engine.query import rolled_with
 from combat_engine.engine.skills import SKILLS
 from combat_engine.engine.triggers import both, struck_bloodied
 
@@ -608,21 +609,14 @@ def f2085(c: Cast) -> None:
 @power("f2286", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f2286(c: Cast) -> None:
-    """"Any warlock power that uses Constitution for attack rolls" is the
-    header's own `Attack.ability`, so the gate reads the registry rather
-    than a build flag -- a Constitution warlock still carries the odd
-    Charisma row and this must not pay on one."""
+    """Asked of the attack as this warlock rolls it: a warlock with the feat may still have
+    the odd Charisma row, and some rows take the better of the two. #2727."""
     me = c.me
     step = 2 + (c.level >= 11) + (c.level >= 21)
 
     def con_power(ctx: dict[str, Any]) -> bool:
         p = get(ctx.get("power", "") or "")
-        return (
-            p is not None
-            and p.cls == "warlock"
-            and p.attack is not None
-            and p.attack.ability is CON
-        )
+        return p is not None and p.cls == "warlock" and rolled_with(c.world, me, ctx, CON)
 
     c.bonus("damage", step, on=me, until=When.ENCOUNTER, when=con_power)
 

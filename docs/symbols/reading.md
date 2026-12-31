@@ -268,6 +268,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Does standing next to this conjuration make a creature grant combat
 - `query.has_combat_advantage(world: 'World', attacker: 'int', target: 'int', power: 'str' = '', hand: 'str' = '', mode: 'str' = '', weapon: 'str' = '') -> 'bool'`
   - Does `attacker` have combat advantage against `target`.
+- `query.rolled_with(world: 'World', eid: 'int', by: 'Any', ability: 'Ability') -> 'bool'`
+  - Does this creature make that attack with this ability?
 - `query.shield_bonus(world: 'World', eid: 'int') -> 'int'`
   - What this creature's shield adds to AC and Reflex. 0 for none.
 - `query.struck_with(world: 'World', eid: 'int', by: 'Any', *words: 'str', hands: 'int' = 0, prop: 'str' = '', implement: 'bool' = False) -> 'bool'`

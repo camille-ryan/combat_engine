@@ -163,11 +163,12 @@ def _mod_of(c: Cast, ref: str) -> int:
     """"The ability modifier used in the triggering attack", read off the row
     that rolled it. A monster's line names no ability and answers 0."""
     row = get(ref) if ref else None
-    ability = getattr(getattr(row, "attack", None), "ability", None)
-    if ability is None:
-        return 0
+    line = getattr(row, "attack", None)
     stats = c.world.get(c.me, Stats)
-    return stats.mod(ability) if stats is not None else 0
+    if line is None or line.ability is None or stats is None:
+        return 0
+    # A line may offer two abilities. #2724.
+    return stats.mod(line.ability_for(c.world, c.me, ref))
 
 
 def _next_ally(
